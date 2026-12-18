@@ -72,8 +72,12 @@ type opsStats struct {
 	// rolledThrough is the latest day stats.db is known to have rolled
 	// up; maintenance passes start after it. Only the loop touches it.
 	rolledThrough rollup.Day
-	mu            sync.Mutex
-	last          opsPasses
+	// importMu serializes one-time local stats.db imports between
+	// ops_statistics and usage_backfill so quality backfill never races
+	// local quality import on upgrade.
+	importMu sync.Mutex
+	mu       sync.Mutex
+	last     opsPasses
 }
 
 // opsPasses are the last maintenance results the status reports.
@@ -349,7 +353,7 @@ func errText(err error) string {
 // Leader-only scheduling activity, replicated day roll-ups and replicated
 // retention run in runUsageMaintenance (usage_rollup).
 func (o *opsStats) run(ctx context.Context) {
-	o.importLocalStats(ctx)
+	importDone := o.importLocalStats(ctx)
 	statsTick := time.NewTicker(statsFlushEvery)
 	gpuTick := time.NewTicker(gpuTimeEvery)
 	maintainTick := time.NewTicker(maintainEvery)
@@ -358,6 +362,9 @@ func (o *opsStats) run(ctx context.Context) {
 	defer maintainTick.Stop()
 	var lastRetain time.Time
 	maintain := func(force bool) {
+		if !importDone {
+			importDone = o.importLocalStats(ctx)
+		}
 		o.rollupDays(ctx)
 		if force || o.now().Sub(lastRetain) >= retainEvery {
 			lastRetain = o.now()
@@ -371,6 +378,9 @@ func (o *opsStats) run(ctx context.Context) {
 			o.finalFlush()
 			return
 		case <-statsTick.C:
+			if !importDone {
+				importDone = o.importLocalStats(ctx)
+			}
 			if err := o.flushStats(ctx); err != nil {
 				o.log.Warn("statistics flush failed; kept for the next one", "err", err)
 			}
@@ -404,7 +414,6 @@ func (o *opsStats) finalFlush() {
 	if err := o.flushLocalStats(ctx); err != nil {
 		o.log.Warn("final local card time flush failed", "err", err)
 	}
-	o.flushScheduling(ctx, true)
 }
 
 // rollupDays rolls up every finished day of this member's stats.db still

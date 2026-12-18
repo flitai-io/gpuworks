@@ -274,6 +274,19 @@ type StatsRollupState struct {
 
 func (StatsRollupState) TableName() string { return "stats_rollup_state" }
 
+// StatsLocalImport records a member's one-time import of one kind from its
+// legacy local stats.db so crashes or transport errors after commit never
+// double-count the same local file (ADR 0120 "存量与混跑").
+//
+// Ownership: platform.
+type StatsLocalImport struct {
+	ImportID     string `gorm:"primaryKey;size:64"`
+	Kind         string `gorm:"primaryKey;size:32"`
+	ImportedAtMS int64  `gorm:"not null"`
+}
+
+func (StatsLocalImport) TableName() string { return "stats_local_imports" }
+
 // StatsKind names one statistic stored in the replicated database.
 type StatsKind string
 

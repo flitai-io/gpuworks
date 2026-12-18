@@ -40,39 +40,6 @@ func (s *Store) ReplaceSchedulingHours(ctx context.Context, hours []SchedulingHo
 	})
 }
 
-// ImportSchedulingHoursMax merges pre-cutoff scheduling hours imported from a
-// member's local stats.db using MAX per metric (order-independent across
-// members), records mergedBeforeMS in stats_rollup_state, and invalidates
-// stats_rolled_days for touched days so the leader re-rolls them.
-func (s *Store) ImportSchedulingHoursMax(ctx context.Context, hours []SchedulingHour, mergedBeforeMS int64, loc *time.Location) error {
-	if len(hours) == 0 {
-		return nil
-	}
-	if loc == nil {
-		loc = time.UTC
-	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.writeSchedulingHoursTx(tx, hours, true); err != nil {
-			return err
-		}
-		if mergedBeforeMS > 0 {
-			if err := tx.Clauses(clause.OnConflict{
-				Columns: []clause.Column{{Name: "id"}},
-				DoUpdates: clause.Assignments(map[string]any{
-					"sched_merged_before_ms": gorm.Expr("MAX(stats_rollup_state.sched_merged_before_ms, excluded.sched_merged_before_ms)"),
-				}),
-			}).Create(&StatsRollupState{ID: 1, SchedMergedBeforeMS: mergedBeforeMS}).Error; err != nil {
-				return err
-			}
-		}
-		seen := map[int32]bool{}
-		for _, h := range hours {
-			seen[int32(rollup.DayOf(time.UnixMilli(h.HourMS), loc))] = true
-		}
-		return invalidateRolledDays(tx, slices.Sorted(maps.Keys(seen)))
-	})
-}
-
 func deleteSchedDeploymentHours(tx *gorm.DB, hourMSList []int64) error {
 	return acrossTenants(tx).db.Where("hour_ms IN ?", hourMSList).Delete(&SchedDeploymentHourly{}).Error
 }

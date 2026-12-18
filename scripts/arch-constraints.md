@@ -852,6 +852,8 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `scheduling_history_nodes.go` `NodeUUIDsOfInstances`（c）：调度历史按实例找节点。
 - `sleep_held.go` `ReleaseSleepHolds`（c）：按部署解除保持的睡眠。
 - `slurm_cluster_delete.go` `SlurmClusterDeleteBlockers`（c）：删除 Slurm 集群前读它的节点上的部署。
+- `stats_import.go` `deleteQualityDailyDays`（c）：导入成员本地 `stats.db` 历史服务质量小时数据时，删除受影响日期已过期的 `quality_daily` 跨租户行以便 leader 重汇总（ADR 0120 决策 4.3）。
+- `stats_import.go` `deleteSchedDeploymentDailyDays`（c）：导入成员本地 `stats.db` 历史调度活动小时数据时，删除受影响日期已过期的 `sched_deployment_daily` 跨租户行以便 leader 重汇总（ADR 0120 决策 4.3）。
 - `stats_maintain.go` `EventRetentionCutoffHour`（c）：调度活动重放与历史重算读 `instance_events` 的最早保留时间以确定保留截止整点（ADR 0120 决策 4.4）。
 - `stats_maintain.go` `RetainStats`（c）：复制库长期统计的按年龄清扫，删除所有租户过期的服务质量与调度活动行（ADR 0120 决策 4.3、4.4）。
 - `stats_maintain.go` `deleteSchedDeploymentHours`（c）：调度活动整小时替换前删掉该小时旧的按部署行，随后按租户经句柄写回（ADR 0120 决策 4.4）。

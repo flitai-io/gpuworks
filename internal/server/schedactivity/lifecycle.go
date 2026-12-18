@@ -24,13 +24,20 @@ func (s *Service) Replay(now time.Time) (read int, dropped int, err error) {
 	return s.ReplayContext(context.Background(), now)
 }
 
-// ReplayContext is Replay bounded by ctx.
-func (s *Service) ReplayContext(ctx context.Context, now time.Time) (read int, dropped int, err error) {
-	st := s.writeStore()
+// Reset clears the in-memory scheduling tracker and flush cursor so a member
+// that stepped down from leadership no longer holds stale state or flushes
+// hours belonging to a later leader (ADR 0120 decision 4.4).
+func (s *Service) Reset() {
 	s.flushMu.Lock()
 	s.flushedThrough = 0
 	s.flushMu.Unlock()
 	s.Tracker.Reset()
+}
+
+// ReplayContext is Replay bounded by ctx.
+func (s *Service) ReplayContext(ctx context.Context, now time.Time) (read int, dropped int, err error) {
+	st := s.writeStore()
+	s.Reset()
 
 	through, err := st.LastEventID()
 	if err != nil {
@@ -250,7 +257,7 @@ func (s *Service) recomputeSegment(ctx context.Context, st *store.Store, segStar
 		since := time.UnixMilli(segStart).UTC()
 		count := func(evs []store.ObservedEvent) { seg.Tracker.Replayed(evs) }
 		if err := st.ReplaySchedulingActivity(store.ActivityReplay{
-			Since: since, ThroughID: through, Scheduling: count, Residency: count,
+			Since: since, Until: endTime, ThroughID: through, Scheduling: count, Residency: count,
 		}, endTime); err != nil {
 			return err
 		}

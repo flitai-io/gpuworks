@@ -2,7 +2,10 @@ package statsdb
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
+	"errors"
 	"slices"
 
 	"gpuworks.ai/gpuworks/internal/server/rollup"
@@ -15,6 +18,41 @@ const replicatedImportDDL = `CREATE TABLE IF NOT EXISTS replicated_import (
 	kind TEXT PRIMARY KEY,
 	imported_at_ms INTEGER NOT NULL
 )`
+
+// replicatedImportMetaDDL persists a stable identifier for this local
+// stats.db file before any import begins, so the replicated database can
+// deduplicate retries after a crash or unknown-outcome transport error.
+const replicatedImportMetaDDL = `CREATE TABLE IF NOT EXISTS replicated_import_meta (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	import_id TEXT NOT NULL
+)`
+
+// ImportID returns the persistent random identifier of this local stats.db
+// file, creating and storing one before the first import attempt.
+func (s *Store) ImportID(ctx context.Context) (string, error) {
+	var id string
+	err := s.reader.QueryRowContext(ctx, `SELECT import_id FROM replicated_import_meta WHERE id = 1`).Scan(&id)
+	if err == nil && id != "" {
+		return id, nil
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	candidate := hex.EncodeToString(raw[:])
+	if _, err := s.writer.ExecContext(ctx,
+		`INSERT OR IGNORE INTO replicated_import_meta (id, import_id) VALUES (1, ?)`, candidate,
+	); err != nil {
+		return "", err
+	}
+	if err := s.writer.QueryRowContext(ctx, `SELECT import_id FROM replicated_import_meta WHERE id = 1`).Scan(&id); err != nil {
+		return "", err
+	}
+	return id, nil
+}
 
 // Imported reports whether kind has already been imported from this local
 // stats.db into the replicated database.

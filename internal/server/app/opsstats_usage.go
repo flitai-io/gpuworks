@@ -45,12 +45,12 @@ func (o *opsStats) runUsageMaintenance(ctx context.Context) {
 	defer maintainTick.Stop()
 	defer statsTick.Stop()
 
-	var usageThrough, statsThrough rollup.Day
+	var usageThrough rollup.Day
 	var retained time.Time
 	force := true
 	for {
 		o.rollupUsageDays(ctx, &usageThrough)
-		o.rollupReplicatedStatsDays(ctx, &statsThrough)
+		o.rollupReplicatedStatsDays(ctx)
 		if force || o.now().Sub(retained) >= retainEvery {
 			retained = o.now()
 			o.retainReplicated(ctx)
@@ -59,6 +59,9 @@ func (o *opsStats) runUsageMaintenance(ctx context.Context) {
 		case <-ctx.Done():
 			recomputeWG.Wait()
 			o.termEndFlush()
+			if o.sched != nil {
+				o.sched.Reset()
+			}
 			o.clearLeaderErrors()
 			return
 		case <-statsTick.C:
@@ -105,18 +108,41 @@ func (o *opsStats) rollupUsageDays(ctx context.Context, through *rollup.Day) {
 
 // rollupReplicatedStatsDays rolls up every finished day of replicated
 // quality, GPU utilization and scheduling activity still within hourly
-// retention.
-func (o *opsStats) rollupReplicatedStatsDays(ctx context.Context, through *rollup.Day) {
-	err := o.rollupEach(ctx, o.Retention().StatsHourlyDays, through, o.rollupReplicatedStatsDay)
-	if err != nil && ctx.Err() == nil {
+// retention that is not marked in stats_rolled_days. Checking the ledger
+// directly in one indexed range query ensures days invalidated by another
+// member's local stats.db import are re-rolled on the next pass.
+func (o *opsStats) rollupReplicatedStatsDays(ctx context.Context) {
+	loc := o.location()
+	now := o.now()
+	oldest := rollup.DayOf(now.AddDate(0, 0, -o.Retention().StatsHourlyDays), loc)
+	today := rollup.DayOf(now, loc)
+	rolled, err := o.term.StatsRolledDays(ctx, oldest, today)
+	var firstErr error
+	if err != nil {
+		firstErr = err
+	} else {
+		for d := oldest; d < today; d = d.Next() {
+			_, end := d.Bounds(loc)
+			if now.UnixMilli() < end+rollupGrace.Milliseconds() {
+				break
+			}
+			if rolled[d] {
+				continue
+			}
+			if err := o.rollupReplicatedStatsDay(ctx, d, loc, true); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	if firstErr != nil && ctx.Err() == nil {
 		o.mu.Lock()
 		if o.last.usageRollupErr == "" {
-			o.last.usageRollupErr = errText(err)
+			o.last.usageRollupErr = errText(firstErr)
 		} else {
-			o.last.usageRollupErr += "; statistics: " + err.Error()
+			o.last.usageRollupErr += "; statistics: " + firstErr.Error()
 		}
 		o.mu.Unlock()
-		o.log.Warn("replicated statistics day roll-up failed", "err", err)
+		o.log.Warn("replicated statistics day roll-up failed", "err", firstErr)
 	}
 }
 

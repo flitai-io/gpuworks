@@ -101,13 +101,13 @@ func TestLeaderFailoverContinuityWithFreshLocalStatsDB(t *testing.T) {
 	}
 	// Advance to Oct 22 09:15 UTC: Leader A rolls up Oct 21 and ingests partial T1 in 09:00 hour.
 	nowA = time.Date(2026, 10, 22, 9, 15, 0, 0, time.UTC)
-	var usageThrough, statsThrough rollup.Day
+	var usageThrough rollup.Day
 	leaderA.replayScheduling(ctx) // pick up the manually inserted Oct 21 event
 	if err := leaderA.sched.Flush(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	leaderA.rollupUsageDays(ctx, &usageThrough)
-	leaderA.rollupReplicatedStatsDays(ctx, &statsThrough)
+	leaderA.rollupReplicatedStatsDays(ctx)
 	if rolled, _ := st.StatsDayRolled(ctx, 20261021); !rolled {
 		t.Fatal("Leader A did not roll up Oct 21")
 	}
@@ -475,8 +475,7 @@ func TestOneTimeLocalStatsImportAcrossMembersAndLeaderRecompute(t *testing.T) {
 		t.Fatalf("pre-cutoff scheduling altered by recompute: %+v", preSched)
 	}
 	// Leader rolls up Oct 19 again; daily rows now reflect the full sum across all 3 members.
-	var through rollup.Day
-	members[0].rollupReplicatedStatsDays(ctx, &through)
+	members[0].rollupReplicatedStatsDays(ctx)
 	if rolled, _ := st.StatsDayRolled(ctx, 20261019); !rolled {
 		t.Fatal("Oct 19 was not re-rolled by leader")
 	}

@@ -210,7 +210,9 @@ func (s *Store) GPUHeat(ctx context.Context, r StatsRange, f GPUFilter, by GPUGr
 	if nodes != nil && (len(nodes) == 0 || len(r.keys()) == 0) {
 		return nil, nil
 	}
-	table, column, group, err := statsGPUSource(r, f, by)
+	eff := f
+	eff.NodeUUIDs = nodes
+	table, column, group, err := statsGPUSource(r, eff, by)
 	if err != nil {
 		return nil, err
 	}

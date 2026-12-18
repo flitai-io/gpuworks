@@ -99,7 +99,7 @@ No installation has a second tenant today, and no code can create one. Until one
      - Plugin trust, version markers and pushed state: `PluginFloor`, `PluginMarker`, `PluginRevocation`, `PluginTrustRoot`, `PluginTrustSerial`, and every pushed-state table listed by `pstate.Models()` (the table kinds extensions push, such as `node_holds` and `availability`).
      - The tenant itself: `Tenant` (the `tenants` table, created in step 1; each row is a tenant and belongs to no tenant).
      - Migration records and retired tables: `SchemaMigration`, `DataStep` (the record of one-time data steps), `NamespaceMigration`, `Profile`.
-     - Replicated platform-level statistics rollups and bookkeeping: `GPUHourly`, `GPUDaily`, `GPUNodeHourly`, `GPUNodeDaily`, `GPUModelHourly`, `GPUModelDaily`, `SchedReasonHourly`, `SchedReasonDaily`, `SchedCardHourly`, `SchedCardDaily`, `StatsRolledDay`, `StatsRollupState` ([ADR 0120](0120-member-local-data-in-a-cluster.md) decision 4.3).
+     - Replicated platform-level statistics rollups and bookkeeping: `GPUHourly`, `GPUDaily`, `GPUNodeHourly`, `GPUNodeDaily`, `GPUModelHourly`, `GPUModelDaily`, `SchedReasonHourly`, `SchedReasonDaily`, `SchedCardHourly`, `SchedCardDaily`, `StatsRolledDay`, `StatsRollupState`, `StatsLocalImport` ([ADR 0120](0120-member-local-data-in-a-cluster.md) decision 4.3).
    - **Classified in step 2, treated as tenant-owned data until then**: `Deployment`, `DeploymentNodeRequirement`, `DeletedDeployment`, `Instance`, `InstanceEvent`, `InstanceModelFile`, `LifecycleSchedule`, `Model`, `ModelFile`, `InferenceModel`, `InferenceSpecRow`, `Image`, `ImageNode`, `ImageSeries`, `PullSourceRule`, `PullSourceRuleEndpoint`, `PullSourceRuleRequirement`, `PullProxy`, `PullProxyRequirement`, `SyncGroup`, `SyncGroupRequirement`, `SourceCredential`, `Batch`, `BatchFile`, `BatchMetadata`, `BenchmarkRun`, `BenchmarkPoint`, `UsageHourly`, `UsageDaily`, `UsageRolledDay`, `UsageRollupState`, `NoticeRead`, `ClientRequestClaim`, `TerminalSession` (each row records the user who opened the terminal; step 2 decides whether it follows the user into the tenant, or stays with the platform as an audit record bounded by the caller).
    - An extension's own tables (`Host.Tables()`, tables created by namespace migrations) are not core tables and are not in these lists: the extension that owns them states their ownership, and one that stores tenant-owned data stores it by tenant id.
    - The part of `settings` that will belong to a tenant (such as the sign-in policy) is split out in step 3. (Revised by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) decision 9.2: step 3 splits nothing; the sign-in policy is in `server.yaml`, not in `settings`.)
@@ -130,7 +130,7 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
 
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
 
-<!-- translation-source-sha256: 519810d35e180f801bd4b84626c9028cc3b6271de037158d60ff62bde7d2664d ## Decision -->
+<!-- translation-source-sha256: f8124f5aa4f20a6f28ebc677a0377485a85d35c2d39563f9ee55f5ed7ab93f37 ## Decision -->
 
 <!-- translation-source-sha256: ed449f82a8e05298faa42cedfe63d9ba3490e869c94883e02eba9f9ed34cef8c ## Extension level -->
 

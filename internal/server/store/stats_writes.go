@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -140,7 +139,11 @@ func (s *Store) FlushStats(ctx context.Context, f StatsFlush) (StatsFlushResult,
 				return err
 			}
 		}
-		watermark := metering.Watermark(f.AtMS)
+		// When no writer row exists yet, leave FlushedThroughMS at 0 so
+		// metering periods stay open until FlushTokenUsage commits and
+		// advances the watermark (ADR 0103). When a row exists, preserve
+		// its FlushedThroughMS unchanged.
+		var watermark int64
 		memberID := f.MemberID
 		if found {
 			watermark = row.FlushedThroughMS
@@ -260,40 +263,6 @@ func (s *Store) AddQualityBackfill(ctx context.Context, delta map[rollup.Quality
 			QualityBackfillThroughMS: throughMS,
 			QualityBackfillDone:      done,
 		}).Error
-	})
-}
-
-// ImportStatsQuality adds historical quality hours imported from a member's
-// local stats.db (commutative across members) and clears stats_rolled_days
-// for touched days so the leader re-rolls them.
-func (s *Store) ImportStatsQuality(ctx context.Context, delta map[rollup.QualityKey]rollup.Quality, loc *time.Location) error {
-	if len(delta) == 0 {
-		return nil
-	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		tenantOf, err := qualityBackfillTenants(tx, delta)
-		if err != nil {
-			return err
-		}
-		if err := s.addQualityTx(tx, delta, tenantOf); err != nil {
-			return err
-		}
-		return invalidateRolledDays(tx, qualityDays(delta, loc))
-	})
-}
-
-// ImportStatsGPUs adds historical GPU hours imported from a member's local
-// stats.db (commutative across members) and clears stats_rolled_days for
-// touched days so the leader re-rolls them.
-func (s *Store) ImportStatsGPUs(ctx context.Context, delta map[rollup.GPUKey]rollup.GPU, models map[rollup.GPUKey]string, loc *time.Location) error {
-	if len(delta) == 0 {
-		return nil
-	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := addGPUsTx(tx, delta, models); err != nil {
-			return err
-		}
-		return invalidateRolledDays(tx, gpuDays(delta, loc))
 	})
 }
 
@@ -516,33 +485,4 @@ func addGPUsTx(tx *gorm.DB, delta map[rollup.GPUKey]rollup.GPU, models map[rollu
 		DoUpdates: gpuAddAssignments("gpu_model_hourly", false),
 	}
 	return tx.Clauses(modelUpsert).CreateInBatches(&modelRows, statsWriteBatch).Error
-}
-
-func qualityDays(delta map[rollup.QualityKey]rollup.Quality, loc *time.Location) []int32 {
-	if loc == nil {
-		loc = time.UTC
-	}
-	seen := map[int32]bool{}
-	for k := range delta {
-		seen[int32(rollup.DayOf(time.UnixMilli(k.HourMS), loc))] = true
-	}
-	return slices.Sorted(maps.Keys(seen))
-}
-
-func gpuDays(delta map[rollup.GPUKey]rollup.GPU, loc *time.Location) []int32 {
-	if loc == nil {
-		loc = time.UTC
-	}
-	seen := map[int32]bool{}
-	for k := range delta {
-		seen[int32(rollup.DayOf(time.UnixMilli(k.HourMS), loc))] = true
-	}
-	return slices.Sorted(maps.Keys(seen))
-}
-
-func invalidateRolledDays(tx *gorm.DB, days []int32) error {
-	if len(days) == 0 {
-		return nil
-	}
-	return tx.Where("day IN ?", days).Delete(&StatsRolledDay{}).Error
 }

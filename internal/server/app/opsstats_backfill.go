@@ -27,6 +27,11 @@ func (o *opsStats) backfill(ctx context.Context) {
 	if o.obs == nil || o.obs.UX() == nil {
 		return
 	}
+	// Ensure local stats.db quality import and its backfill-done state
+	// propagate before usage_backfill decides whether to scan ux.db for
+	// quality; otherwise an upgrade could import local backfilled quality
+	// AND re-backfill the same pre-liveSinceMS requests from ux.db.
+	qualityImportDone := o.importQualityFromLocal(ctx, o.location(), o.now().UnixMilli())
 	state, err := o.term.UsageRollupState(o.now())
 	if err != nil {
 		o.log.Warn("usage fill: read state", "err", err)
@@ -38,6 +43,10 @@ func (o *opsStats) backfill(ctx context.Context) {
 		return
 	}
 	qualityThrough, qualityDone := statsState.QualityBackfillThroughMS, statsState.QualityBackfillDone
+	if !qualityImportDone {
+		// Defer quality backfill until local stats.db quality import settles.
+		qualityDone = true
+	}
 	if qualityThrough == 0 && !qualityDone {
 		qualityThrough = o.liveSinceMS
 	}

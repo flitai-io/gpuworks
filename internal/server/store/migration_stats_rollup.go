@@ -15,7 +15,7 @@ func addReplicatedStatsRollup(db *gorm.DB) error {
 		&SchedReasonHourly{}, &SchedReasonDaily{},
 		&SchedCardHourly{}, &SchedCardDaily{},
 		&SchedDeploymentHourly{}, &SchedDeploymentDaily{},
-		&StatsRolledDay{}, &StatsRollupState{},
+		&StatsRolledDay{}, &StatsRollupState{}, &StatsLocalImport{},
 	); err != nil {
 		return err
 	}
@@ -33,8 +33,25 @@ func addReplicatedStatsRollup(db *gorm.DB) error {
 			recomputeDone = false
 		}
 	}
+	// On an upgraded database where token usage backfill already finished,
+	// service quality was backfilled into the member's local stats.db and
+	// will arrive through one-time local import; seed quality_backfill_done
+	// so usage_backfill cannot race ahead and double-count pre-liveSinceMS
+	// requests from ux.db.
+	var qualityBackfillThrough int64
+	var qualityBackfillDone bool
+	if db.Migrator().HasTable(&UsageRollupState{}) {
+		var uState UsageRollupState
+		if err := db.Where("id = 1").Limit(1).Find(&uState).Error; err != nil {
+			return err
+		}
+		if uState.BackfillDone {
+			qualityBackfillThrough = uState.BackfillThroughMS
+			qualityBackfillDone = true
+		}
+	}
 	return db.Exec(
-		`INSERT OR IGNORE INTO stats_rollup_state (id, quality_backfill_through_ms, quality_backfill_done, sched_recompute_done, sched_merged_before_ms) VALUES (1, 0, 0, ?, 0)`,
-		recomputeDone,
+		`INSERT OR IGNORE INTO stats_rollup_state (id, quality_backfill_through_ms, quality_backfill_done, sched_recompute_done, sched_merged_before_ms) VALUES (1, ?, ?, ?, 0)`,
+		qualityBackfillThrough, qualityBackfillDone, recomputeDone,
 	).Error
 }

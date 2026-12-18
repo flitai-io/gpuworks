@@ -130,10 +130,10 @@ func TestOpsStatsAccumulatesFlushesRollsUpAndRetains(t *testing.T) {
 	// The day has not ended: nothing rolls up. Past its end and the grace,
 	// it does, once: this member's stats.db by every member's loop, the
 	// replicated token usage and statistics only by the leader's.
-	var usageThrough, statsThrough rollup.Day
+	var usageThrough rollup.Day
 	ops.rollupDays(ctx)
 	ops.rollupUsageDays(ctx, &usageThrough)
-	ops.rollupReplicatedStatsDays(ctx, &statsThrough)
+	ops.rollupReplicatedStatsDays(ctx)
 	if rolled, _ := st.UsageDayRolled(ctx, 20261022); rolled {
 		t.Fatal("rolled up an unfinished day")
 	}
@@ -149,12 +149,12 @@ func TestOpsStatsAccumulatesFlushesRollsUpAndRetains(t *testing.T) {
 		t.Fatal("a member's own loop rolled up the replicated statistics")
 	}
 	ops.rollupUsageDays(ctx, &usageThrough)
-	ops.rollupReplicatedStatsDays(ctx, &statsThrough)
+	ops.rollupReplicatedStatsDays(ctx)
 	if rolled, _ := st.UsageDayRolled(ctx, 20261022); !rolled || usageThrough != 20261022 {
 		t.Fatalf("yesterday's token usage did not roll up on the leader: through %d", usageThrough)
 	}
-	if rolled, _ := st.StatsDayRolled(ctx, 20261022); !rolled || statsThrough != 20261022 {
-		t.Fatalf("yesterday's replicated statistics did not roll up on the leader: through %d", statsThrough)
+	if rolled, _ := st.StatsDayRolled(ctx, 20261022); !rolled {
+		t.Fatal("yesterday's replicated statistics did not roll up on the leader")
 	}
 	if rolled, _ := ops.stats.RolledDay(ctx, 20261022); !rolled {
 		t.Fatal("yesterday's local statistics did not roll up")
