@@ -23,11 +23,11 @@ func TestMaterialPeersUnboundOutcomeIsPendingNonClosing(t *testing.T) {
 }
 
 type decisionFakeMembershipDB struct {
-	members   []cluster.Member
-	leader    cluster.Member
-	proofs    []cluster.QuorumProof
-	proofIdx  int
-	ops       []string
+	members  []cluster.Member
+	leader   cluster.Member
+	proofs   []cluster.QuorumProof
+	proofIdx int
+	ops      []string
 }
 
 func (f *decisionFakeMembershipDB) Members(context.Context) ([]cluster.Member, error) {

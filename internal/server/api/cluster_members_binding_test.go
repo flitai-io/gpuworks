@@ -293,7 +293,9 @@ func TestClusterEnrollmentReplacementBindingRecoverAndRevocationUndelivered(t *t
 	}
 
 	// 7. Recover when CheckAdmissionInUse returns an error -> conservatively treated as in-use -> 200 OK!
-	checkInUse = func(context.Context, string, time.Time) (bool, error) { return true, errors.New("membership unavailable") }
+	checkInUse = func(context.Context, string, time.Time) (bool, error) {
+		return true, errors.New("membership unavailable")
+	}
 	rec = call(http.MethodPost, "/api/v1/cluster/enrollment/certificate/recover", string(recoverPayload), "", false)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("conservative recover on check error status=%d body=%s", rec.Code, rec.Body.String())

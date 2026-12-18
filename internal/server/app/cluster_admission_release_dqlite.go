@@ -90,7 +90,9 @@ func (a *App) buildMemberIDBackfiller() *clustermembers.Backfiller {
 	)
 }
 
-func localRaftMemberIdentity(dataDir string, st interface{ ClusterSessionRoute() (store.ClusterSessionRoute, bool) }) (uint64, string) {
+func localRaftMemberIdentity(dataDir string, st interface {
+	ClusterSessionRoute() (store.ClusterSessionRoute, bool)
+}) (uint64, string) {
 	var info struct {
 		ID      uint64 `yaml:"ID"`
 		Address string `yaml:"Address"`

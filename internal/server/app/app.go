@@ -146,7 +146,8 @@ type App struct {
 	memberState
 	// slurmSweep removes the Slurm nodes that left their cluster, asking the
 	// cloud about the nodes of entries made from a cloud cluster.
-	slurmSweep *slurmsweep.Sweeper
+	slurmSweep    *slurmsweep.Sweeper
+	catalogReplay catalogReplayState
 }
 
 // New builds the server from config.
@@ -212,10 +213,8 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	// them belong to the start of a server that owns its store, and the
 	// once-per-database ones to the leader's term (databaseSteps).
 	generation := ha != nil && ha.generation()
-	if !generation {
-		if err := applyStartupState(cfg, st, catalogPackages, log); err != nil {
-			return nil, err
-		}
+	if err := applyAssemblyState(cfg, st, catalogPackages, generation, log); err != nil {
+		return nil, err
 	}
 	// One network service for every component, so they all resolve against
 	// the same catalog: every network declared in the store.
@@ -361,13 +360,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		restart = a.requestRestart
 	}
 	a.settings = newServerSettings(cfg, restart, st.SnapshotTo)
-	a.settings.replicated = st.RuntimeBackend().Replicated()
-	a.settings.clusterMember = ha != nil && ha.clusterMember()
-	a.settings.cluster = memberSettings
-	a.settings.markers = st.PluginMarkers
-	a.settings.dataFileTenancy = a.dataFileTenancy
-	a.settings.readPrivateHosts = readPrivateHosts
-	a.settings.installID = installIDOf(master)
+	a.configureServerSettings(st, ha, memberSettings, provSvc, readPrivateHosts, master)
 	outside := outsideSources(st, readPrivateHosts, cfg.Distribution, cfg.OutsideTransport)
 	a.usage, a.notices = newImprovementProgram(a.termStore, obs.fan, a.settings, outside.Channel, log, h.SessionCount)
 	h.SetUsageCounters(a.usage.Counters())

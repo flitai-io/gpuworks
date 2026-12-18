@@ -154,6 +154,7 @@ func TestEveryClientTheServerBuildsIsListed(t *testing.T) {
 // the rest are not a request's writes: background work, the data plane, or
 // traffic between the cluster's own members.
 var clientInventory = map[string]string{
+	"accessaddress/checker.go:Checker.fetchOneProof":                        "reads: GET of /api/v1/entry-proof through the candidate access address",
 	"aihelper/client.go:NewClient":                                          "marked: over Transport or TransportWithPrivateHosts",
 	"aihelper/client.go:NewClientRouted":                                    "marked: over TransportWithRoute",
 	"api/benchmarks.go:apiHandlers.listBenchmarkModels":                     "marked: over the handlers' outboundTransport",
@@ -164,9 +165,11 @@ var clientInventory = map[string]string{
 	"api/model_url_register.go:apiHandlers.previewURLModel":                 "marked: over the handlers' outboundTransport, through MetadataClient",
 	"api/model_url_register.go:apiHandlers.registerURLModel":                "marked: over the handlers' outboundTransport, through MetadataClient",
 	"api/pull_credentials.go:apiHandlers.testCredential":                    "marked: over the handlers' outboundTransport",
+	"app/admin_session_dqlite.go:RequestLocalAdminSession":                  "local cli: calls the local member's Unix admin-session socket from the root CLI command, outside any HTTP request handler",
 	"app/app.go:assembleBusiness":                                           "marked: the metadata client over TransportWithPrivateHosts",
 	"app/image_catalog.go:outsideSources":                                   "marked: the community browser and the distribution channel over TransportWithPrivateHosts",
 	"app/material_peer_client.go:memberMaterialClient":                      "members: replicates materials between the cluster's members; a request that stores one answers for its own outcome",
+	"app/material_stream_fetch.go:memberMaterialStreamClient":               "members: streams material bytes via GET from another cluster member; read-only",
 	"app/member_agent_relay.go:memberAgentRelay.attach":                     "members: relays an agent's session to the leading member; no request's write",
 	"app/member_forward.go:memberForward.proxyTo":                           "members: forwards the client's request to the leading member, whose router keeps that request's ledger; the forwarder's refusals come before it",
 	"app/status_business_observation.go:observeBusiness":                    "reads: GET of a member's readiness",

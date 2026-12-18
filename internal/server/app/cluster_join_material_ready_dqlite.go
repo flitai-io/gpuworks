@@ -495,15 +495,14 @@ func materialMembershipGrantInterrupted(ctx context.Context, err error, previous
 	if proofClusterLost(err) {
 		return true, context.DeadlineExceeded
 	}
-	if err != nil {
-		return false, nil
-	}
-	prevAuth, curAuth := previous.Authorized(), current.Authorized()
-	prevCounted, curCounted := previous.Counted(), current.Counted()
-	authOK := slices.Equal(prevAuth, curAuth) || sameMembersAsideFromRoles(prevAuth, curAuth) || observedMembersOnlyShrink(prevAuth, curAuth) || observedMembersOnlyGrow(prevAuth, curAuth)
-	countedOK := slices.Equal(prevCounted, curCounted) || sameCountedAsideFromRoles(prevCounted, curCounted) || observedCountedOnlyShrinkOrGrow(prevCounted, curCounted)
-	if authOK && countedOK {
-		return true, context.DeadlineExceeded
+	if err == nil {
+		prevAuth, curAuth := previous.Authorized(), current.Authorized()
+		prevCounted, curCounted := previous.Counted(), current.Counted()
+		authOK := slices.Equal(prevAuth, curAuth) || sameMembersAsideFromRoles(prevAuth, curAuth) || observedMembersOnlyShrink(prevAuth, curAuth) || observedMembersOnlyGrow(prevAuth, curAuth)
+		countedOK := slices.Equal(prevCounted, curCounted) || sameCountedAsideFromRoles(prevCounted, curCounted) || observedCountedOnlyShrinkOrGrow(prevCounted, curCounted)
+		if authOK && countedOK {
+			return true, context.DeadlineExceeded
+		}
 	}
 	return false, nil
 }

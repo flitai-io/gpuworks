@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/accessaddress"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
@@ -82,11 +83,14 @@ type memberForward struct {
 	// a peer that streams it (member_diagnostics_stream.go); nil keeps none.
 	bundles func(id string) (*os.File, diagnostics.Bundle, error)
 	// build is the build this member tells its peers it runs; empty is
-	// this executable's (memberBuild). sinceStall is how this member
+	// this executable's (memberBuild). businessClosed, when set, reports
+	// that this member's business is currently closed so serveBuild refuses
+	// to answer (ADR 0151 decision 2). sinceStall is how this member
 	// answers the stall question; nil is this process's window
 	// (member_stalls_route.go).
-	build      string
-	sinceStall func() (time.Duration, bool)
+	build          string
+	businessClosed func() bool
+	sinceStall     func() (time.Duration, bool)
 	// agents keeps agent connections this member accepted attached to the
 	// member that leads; nil serves them like any other request.
 	agents *memberAgentRelay
@@ -145,6 +149,13 @@ type memberForward struct {
 	// readiness is what readyz answers from beyond the proof (ADR 0109
 	// decision 14); nil leaves readyz to the business handler.
 	readiness *memberReadiness
+	// entryProof answers GET /api/v1/entry-proof locally without forwarding
+	// and receives pre-registered checker nonces from /_member/entry-addresses
+	// (ADR 0153 decisions 4 and 5).
+	entryProof *accessaddress.ProofResponder
+	// agentListeners returns this member's FunctionAgent HTTP listen addresses
+	// (wildcards expanded to the member host) for /_member/entry-addresses.
+	agentListeners func() []string
 }
 
 type memberLeaderObservation struct {
@@ -344,9 +355,13 @@ func (f *memberForward) wrap(next http.Handler) http.Handler {
 		}
 		if memberProbe(r) {
 			// Readiness also says whether business sent here can reach the
-			// leader; liveness does not.
+			// leader; liveness and entry-proof stay local.
 			if r.URL.Path == "/api/v1/readyz" {
 				f.serveReadiness(w, r, next)
+				return
+			}
+			if r.URL.Path == accessaddress.EntryProofPath && f.entryProof != nil {
+				f.entryProof.ServeHTTP(w, r)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -385,7 +400,7 @@ func memberRoutePath(r *http.Request) bool {
 // memberProbe reports a request that asks about this member itself, the
 // member route's own probe included. A refusal of one is not counted.
 func memberProbe(r *http.Request) bool {
-	return r.Method == http.MethodGet && (r.URL.Path == "/healthz" || r.URL.Path == "/api/v1/healthz" || r.URL.Path == "/api/v1/readyz" || r.URL.Path == memberReachPath)
+	return r.Method == http.MethodGet && (r.URL.Path == "/healthz" || r.URL.Path == "/api/v1/healthz" || r.URL.Path == "/api/v1/readyz" || r.URL.Path == accessaddress.EntryProofPath || r.URL.Path == memberReachPath)
 }
 
 // forwardTarget decides one request. forward is false when this member

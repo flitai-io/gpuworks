@@ -275,9 +275,9 @@ func bindLiveClusterAdmissionsDetailed(live []cluster.Member, admissions []Clust
 //   - Existing MemberID == memberID -> idempotent nil.
 //   - Existing MemberID != 0 && != memberID -> ProductError CLUSTER_ADMISSION_MEMBER_ID_CONFLICT.
 //   - Existing MemberID == 0:
-//       - If memberID is in configuredMembers -> ProductError CLUSTER_ADMISSION_MEMBER_ID_IN_USE (reason=configured).
-//       - If another admission row already records memberID -> ProductError CLUSTER_ADMISSION_MEMBER_ID_IN_USE (reason=recorded).
-//       - Otherwise writes member_id = int64(memberID).
+//   - If memberID is in configuredMembers -> ProductError CLUSTER_ADMISSION_MEMBER_ID_IN_USE (reason=configured).
+//   - If another admission row already records memberID -> ProductError CLUSTER_ADMISSION_MEMBER_ID_IN_USE (reason=recorded).
+//   - Otherwise writes member_id = int64(memberID).
 func (s *Store) SetClusterAdmissionMemberID(ctx context.Context, clusterID, keyFingerprint string, memberID uint64, configuredMembers []cluster.Member) error {
 	if !validClusterDigest(keyFingerprint, 32) || memberID == 0 {
 		return ErrClusterAdmissionRejected

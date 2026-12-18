@@ -224,6 +224,7 @@ type Node struct {
 	ServerDialListen          string        `json:"server_dial_listen,omitempty"`
 	AgentVersionChange        string        `json:"agent_version_change,omitempty"`
 	AgentEligibility          string        `json:"agent_eligibility,omitempty"`
+	AccessAddressState        string        `json:"access_address_state,omitempty"`
 	AgentVersion              string        `json:"agent_version,omitempty"`
 	Caps                      []string      `json:"caps,omitempty"`
 	LastRemoteAddr            string        `json:"last_remote_addr,omitempty"`
@@ -342,6 +343,26 @@ type MemberAnswers struct {
 	// changing for three consecutive passes (ADR 0148 decisions 3 and 6).
 	// It is informational only and does not affect business readiness.
 	Materials *MemberMaterials `json:"materials,omitempty"`
+	// CatalogReplay reports why the leader has not yet replayed this build's
+	// embedded image and inference template catalogs (ADR 0151 decisions 1-2).
+	// Absent when the catalogs already match this build, once replay finishes,
+	// or on a member that does not lead.
+	CatalogReplay *MemberCatalogReplay `json:"catalog_replay,omitempty"`
+}
+
+// MemberCatalogReplay reports that the leader is waiting for every confirmed
+// cluster member to answer with its build before replaying embedded catalogs
+// (ADR 0151 decisions 1-2).
+type MemberCatalogReplay struct {
+	State             string    `json:"state"`
+	Reason            string    `json:"reason"`
+	Build             string    `json:"build"`
+	SeededBuild       string    `json:"seeded_build,omitempty"`
+	TotalMembers      int       `json:"total_members"`
+	MatchingMembers   int       `json:"matching_members"`
+	MismatchedMembers []string  `json:"mismatched_members,omitempty"`
+	UnansweredMembers []string  `json:"unanswered_members,omitempty"`
+	Since             time.Time `json:"since"`
 }
 
 // MemberMaterials is one control-plane member's visible material gaps and

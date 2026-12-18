@@ -148,8 +148,7 @@ func openHolderMaterialStream(ctx context.Context, bundle *enrollmentBundle, gua
 		release()
 		return nil, 0, answerUnreachable, errors.New("holder answered with unexpected length")
 	}
-	return newIdleStreamReader(body, idleTimeout, func() {
-		cancel()
+	return newIdleStreamReader(body, idleTimeout, cancel, func() {
 		client.CloseIdleConnections()
 		release()
 	}), length, 0, nil
@@ -165,12 +164,16 @@ func memberMaterialStreamClient(bundle *enrollmentBundle, origin, expectedKey st
 	}
 	tr := base.Transport.(*http.Transport).Clone()
 	dialer := &net.Dialer{Timeout: connectTimeout, KeepAlive: 30 * time.Second}
+	// Ensure the underlying connection read deadline never cuts off
+	// ResponseHeaderTimeout prematurely when idleTimeout < firstByteTimeout;
+	// post-header per-read idle stalls are enforced by idleStreamReader.
+	connIdle := max(idleTimeout, firstByteTimeout)
 	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		conn, err := dialer.DialContext(ctx, network, address)
 		if err != nil {
 			return nil, err
 		}
-		return &materialProgressConn{Conn: conn, idle: idleTimeout}, nil
+		return &materialProgressConn{Conn: conn, idle: connIdle}, nil
 	}
 	tr.TLSHandshakeTimeout = connectTimeout
 	tr.ResponseHeaderTimeout = firstByteTimeout
@@ -178,16 +181,17 @@ func memberMaterialStreamClient(bundle *enrollmentBundle, origin, expectedKey st
 }
 
 // idleStreamReader bounds per-read idle stalls on a forwarded stream and runs
-// cleanup once on Close.
+// cancel before body.Close followed by post-close cleanup once on Close.
 type idleStreamReader struct {
-	body    io.ReadCloser
-	idle    time.Duration
-	cleanup func()
-	once    sync.Once
+	body       io.ReadCloser
+	idle       time.Duration
+	cancel     context.CancelFunc
+	afterClose func()
+	once       sync.Once
 }
 
-func newIdleStreamReader(body io.ReadCloser, idle time.Duration, cleanup func()) *idleStreamReader {
-	return &idleStreamReader{body: body, idle: idle, cleanup: cleanup}
+func newIdleStreamReader(body io.ReadCloser, idle time.Duration, cancel context.CancelFunc, afterClose func()) *idleStreamReader {
+	return &idleStreamReader{body: body, idle: idle, cancel: cancel, afterClose: afterClose}
 }
 
 func (r *idleStreamReader) Read(p []byte) (int, error) {
@@ -215,9 +219,12 @@ func (r *idleStreamReader) Read(p []byte) (int, error) {
 func (r *idleStreamReader) Close() error {
 	var err error
 	r.once.Do(func() {
+		if r.cancel != nil {
+			r.cancel()
+		}
 		err = r.body.Close()
-		if r.cleanup != nil {
-			r.cleanup()
+		if r.afterClose != nil {
+			r.afterClose()
 		}
 	})
 	return err

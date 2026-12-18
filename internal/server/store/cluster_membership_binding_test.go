@@ -97,12 +97,12 @@ func TestMaterialMajorityTableAndUnboundDenominator(t *testing.T) {
 		return cluster.Member{ID: id, Address: "10.0.0.1:9001", Role: role}
 	}
 	for _, tc := range []struct {
-		name     string
-		auth     []ClusterTransportMember
-		counted  []cluster.Member
-		self     uint64
-		wantReq  int
-		wantIDs  []uint64
+		name    string
+		auth    []ClusterTransportMember
+		counted []cluster.Member
+		self    uint64
+		wantReq int
+		wantIDs []uint64
 	}{
 		{
 			name:    "N=2 both voters",

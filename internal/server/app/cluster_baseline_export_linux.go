@@ -29,15 +29,15 @@ import (
 )
 
 const (
-	baselineExportDirName        = "baseline-exports"
-	baselinePageSize             = 10000
-	baselineMaxFileBytes   int64 = 512 << 20
-	baselineMaxTotalBytes  int64 = 1 << 30
-	baselineIdleTTL              = 10 * time.Minute
-	baselineMaxPerKey            = 1
-	baselineMaxPerMember         = 2
-	baselineRetryAfter           = time.Second
-	baselineManifestClass        = "material-manifest"
+	baselineExportDirName       = "baseline-exports"
+	baselinePageSize            = 10000
+	baselineMaxFileBytes  int64 = 512 << 20
+	baselineMaxTotalBytes int64 = 1 << 30
+	baselineIdleTTL             = 10 * time.Minute
+	baselineMaxPerKey           = 1
+	baselineMaxPerMember        = 2
+	baselineRetryAfter          = time.Second
+	baselineManifestClass       = "material-manifest"
 )
 
 type baselineSession struct {

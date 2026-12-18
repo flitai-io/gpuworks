@@ -265,24 +265,20 @@ func (s *Store) ClusterAdmissionReplacesKey(ctx context.Context, clusterID, keyF
 	}
 	var replaces string
 	err := s.membershipTransaction(ctx, func(tx *gorm.DB) error {
-		var adm ClusterAdmission
-		if err := tx.Where("key_fingerprint = ?", keyFingerprint).First(&adm).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil
-			}
+		var admissions []ClusterAdmission
+		if err := tx.Where("key_fingerprint = ?", keyFingerprint).Limit(1).Find(&admissions).Error; err != nil {
 			return err
 		}
-		if adm.InvitationHash == "" {
+		if len(admissions) == 0 || admissions[0].InvitationHash == "" {
 			return nil
 		}
-		var inv ClusterInvitation
-		if err := tx.Where("token_hash = ? AND cluster_id = ?", adm.InvitationHash, clusterID).First(&inv).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil
-			}
+		var invitations []ClusterInvitation
+		if err := tx.Where("token_hash = ? AND cluster_id = ?", admissions[0].InvitationHash, clusterID).Limit(1).Find(&invitations).Error; err != nil {
 			return err
 		}
-		replaces = inv.ReplacesKeyFingerprint
+		if len(invitations) > 0 {
+			replaces = invitations[0].ReplacesKeyFingerprint
+		}
 		return nil
 	})
 	return replaces, err

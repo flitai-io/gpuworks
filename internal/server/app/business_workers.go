@@ -42,10 +42,12 @@ type businessWorkers struct {
 // three-member handover matrix.
 func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 	workers := []leaderterm.Worker{
-		// Reconcile deployments into instances and dispatch Agent upgrades.
+		// Reconcile deployments into instances, dispatch Agent upgrades, and drive access-address convergence.
 		leaderterm.Leader("controller",
 			leaderterm.Resumes("every deployment reconciled from its stored desired state, the term memory rebuilt from the store (TestEveryControllerFieldIsTermClassified); the cache operations and network tests an earlier term left running settled as the term begins (RecoverCacheOperations, InterruptRunningNetworkTests); agent upgrades from their stored phases (RecoverAgentUpgrades; drain preferences are dropped, ADR 0090 decision 10)"),
-			func(ctx context.Context) { a.agentUpgrades.RunBeside(ctx, a.ctrl.Run) }),
+			func(ctx context.Context) {
+				a.settings.runAccessAddressConvergerBeside(ctx, func(ctx context.Context) { a.agentUpgrades.RunBeside(ctx, a.ctrl.Run) })
+			}),
 		// Flip stale-online nodes to offline as a safety net, by the leader's
 		// clock.
 		leaderterm.Leader("stale_nodes",
@@ -79,11 +81,11 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 		leaderterm.Leader("automation",
 			leaderterm.Forgets("wakes and sleeps are the deployments' desired state in the store, which the next term reads, with the schedule occurrences' claims (last_fired_at) and the residency resume list and turns from the event log (residency_restart.go); the drains the arbiter set on this member's gateway are memory only and are undone as the term ends: the holder was not put to sleep yet and serves on, and the next term makes it give way again if it still must"),
 			a.runAutomation),
-		// The data rewrites a database gets once, which a business
-		// generation does not make (ADR 0151 decision 5).
+		// The data rewrites a database gets once and the embedded catalogs a
+		// build gets once, which a business generation does not make (ADR 0151).
 		leaderterm.Leader("database_steps",
-			leaderterm.Resumes("each step's own record of being done: the priority step's completion row (DataStepPriorityScheduling) and the network settings rows still there; a step is one transaction, so one the term cut wrote nothing and the next term runs it again"),
-			func(ctx context.Context) { runDatabaseSteps(ctx, a.termStore, databaseSteps, a.log) }),
+			leaderterm.Resumes("each database rewrite has its own record of being done (DataStepPriorityScheduling and the remaining network settings rows), and embedded catalog replay is gated by official_catalogs.seeded_build and uniform member builds; a step or replay cut short before recording completion is repeated idempotently by the next term"),
+			a.runStartSteps),
 		leaderterm.Leader("health_checks",
 			leaderterm.Forgets("the results are memory (package healthcheck): the new leader's history starts with its own round, run as the term begins; a check the term cut is not recorded"),
 			a.health.Run),
@@ -123,7 +125,7 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 		// Whoever deleted a node, forget it here (ADR 0138 decision 6).
 		leaderterm.Every("node_forgetting", "drops what this member keeps in memory of deleted nodes: the agent sessions it holds and its card checks",
 			func(ctx context.Context) {
-				forgetDeletedNodes(ctx, a.store.Bus, a.store, a.log, a.cards.ForgetNodes, a.hub.KickNodes)
+				forgetDeletedNodes(ctx, a.store.Bus, a.store, a.log, a.cards.ForgetNodes, a.hub.KickNodes, a.settings.forgetAccessAddressNodes)
 			}),
 	}
 	if a.obs != nil {

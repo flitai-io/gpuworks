@@ -5,7 +5,7 @@ import "gorm.io/gorm"
 // addClusterAdmissionMemberIDAndReplacement adds ClusterAdmission.MemberID
 // (with a unique partial index on member_id <> 0) and
 // ClusterInvitation.ReplacesKeyFingerprint (with a partial index on
-// replaces_key_fingerprint <> '') per ADR 0137 decisions 19 and 22.
+// replaces_key_fingerprint <> ”) per ADR 0137 decisions 19 and 22.
 func addClusterAdmissionMemberIDAndReplacement(db *gorm.DB) error {
 	if db.Migrator().HasTable("cluster_admissions") {
 		if !db.Migrator().HasColumn("cluster_admissions", "member_id") {

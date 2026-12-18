@@ -254,8 +254,8 @@ func (h *clusterJoinHold) recordAdmissionMemberID(ctx context.Context, localID u
 }
 
 func (h *clusterJoinHold) clearOccupiedAddress(ctx context.Context, localID uint64) error {
-	snapshot, err := h.liveSnapshot(ctx)
-	if err != nil {
+	snapshot, ok := h.liveSnapshotIfReachable(ctx)
+	if !ok {
 		return nil
 	}
 	var occupantID uint64
@@ -271,7 +271,7 @@ func (h *clusterJoinHold) clearOccupiedAddress(ctx context.Context, localID uint
 	if occupantID == 0 {
 		return nil
 	}
-	err = callMemberRouteOnLeader(ctx, h.info.EnrollmentURL, h.info.ClusterID, h.info.CAFingerprint, h.info.Protocol, []byte(h.snapshot.CertificatePEM), h.key, snapshot.Members, func(c *enrollment.Client) error {
+	err := callMemberRouteOnLeader(ctx, h.info.EnrollmentURL, h.info.ClusterID, h.info.CAFingerprint, h.info.Protocol, []byte(h.snapshot.CertificatePEM), h.key, snapshot.Members, func(c *enrollment.Client) error {
 		_, callErr := c.ClearClusterAddress(ctx, []byte(h.snapshot.CertificatePEM), h.key, occupantID)
 		return callErr
 	})
@@ -309,6 +309,14 @@ func (h *clusterJoinHold) isMemberIDLive(ctx context.Context, localID uint64) (b
 		}
 	}
 	return false, nil
+}
+
+func (h *clusterJoinHold) liveSnapshotIfReachable(ctx context.Context) (enrollment.ClusterMembershipSnapshot, bool) {
+	snapshot, err := h.liveSnapshot(ctx)
+	if err != nil {
+		return enrollment.ClusterMembershipSnapshot{}, false
+	}
+	return snapshot, true
 }
 
 func (h *clusterJoinHold) liveSnapshot(ctx context.Context) (enrollment.ClusterMembershipSnapshot, error) {

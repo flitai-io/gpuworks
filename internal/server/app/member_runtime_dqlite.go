@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/accessaddress"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/clustergeneration"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
@@ -100,6 +101,9 @@ type memberRuntime struct {
 	// hub of every business generation, a late one included, keeps its
 	// nodes' state as their sessions end.
 	stopping atomic.Bool
+	// entryProof answers GET /api/v1/entry-proof for this member across its
+	// closed gate and every business generation (ADR 0153 decision 4).
+	entryProof *accessaddress.ProofResponder
 }
 
 // startCertificateRenewal runs the member's certificate renewer on st until
@@ -312,6 +316,21 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		r.forward.answers = a.memberAnswerer
 		r.forward.files = a.memberFileReceiver
 		r.forward.bundles = a.ownBundle
+		r.forward.entryProof = r.ensureEntryProofResponder(r.gate, a.proxyTrust)
+		r.forward.agentListeners = r.memberAgentListeners(a.cfg)
+		if r.gate != nil && r.gate.entryProof == nil && r.forward.entryProof != nil {
+			r.gate.entryProof = r.forward.entryProof
+		}
+		forward := r.forward
+		forward.businessClosed = func() bool {
+			if r.gate != nil && (r.gate.clusterUpgrade.Load() || !r.gate.openUnrecorded()) {
+				return true
+			}
+			if forward.businessRefusal() != "" {
+				return true
+			}
+			return a.heldInProofGrace() || !a.memberService(context.Background(), false).BusinessReady
+		}
 		if r.route != nil {
 			r.route.current.Store(r.forward)
 		}
@@ -508,7 +527,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 // owner's accessor for the request set of the generation it serves.
 func (closed *memberRuntime) generationRuntime(bundle *enrollmentBundle, owner *enrollmentServer, holdScheduling bool, grace *proofGrace, gate *businessHandlerGate, admitted func() *requestdrain.Set) *memberRuntime {
 	return &memberRuntime{bundle: bundle, owner: owner, borrowed: true, holdScheduling: holdScheduling,
-		refusals: closed.refusals, upgradeHold: closed.upgradeHold, certificates: closed.certificates, route: closed.route, clock: closed.clock, reach: closed.reach, clusterGeneration: closed.clusterGeneration, grace: grace, gate: gate, eligibility: closed.eligibility, admitted: admitted, material: closed.material}
+		refusals: closed.refusals, upgradeHold: closed.upgradeHold, certificates: closed.certificates, route: closed.route, clock: closed.clock, reach: closed.reach, clusterGeneration: closed.clusterGeneration, grace: grace, gate: gate, eligibility: closed.eligibility, admitted: admitted, material: closed.material, entryProof: closed.entryProof}
 }
 
 // discardBusinessGeneration releases a generation that was assembled but

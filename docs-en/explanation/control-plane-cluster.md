@@ -53,13 +53,39 @@ flowchart LR
   | `standard` | `inter 2s fall 2 rise 2`, `timeout check 2s` | `interval 2`, `fall 2`, `rise 2`, `timeout 2` |
   | `slow-storage` (including `slow-storage@<latency>`) | `inter 2s fall 3 rise 2`, `timeout check 2s` | `interval 2`, `fall 3`, `rise 2`, `timeout 2` |
 
-  Reference entry health-check examples (shown for `standard`; change `fall` to `3` for `slow-storage`):
+  The entry health check classifies `/api/v1/readyz` answers into three classes ([ADR 0153](../adr/0153-access-address-is-a-replicated-setting.md) decision 6):
+
+  | Class | `/api/v1/readyz` answer | What the entry should do |
+  |---|---|---|
+  | Ready | 200 with body `{"status":"ready"}` | Forward normally |
+  | Answering | 503 with `X-Gpuworks-Refusal` (a refusal from the member's own gate, including `cluster_upgrade` during an upgrade window and `business_reads_unavailable`), and the code is not a persistent refusal that requires operator action (`member_revoked`, `cluster_identity_conflict`, `target_not_current`, `forward_peer_not_admitted`, `cluster_data_superseded`) | Forward when no ready member exists so clients receive a coded 503 with `Retry-After` |
+  | Not answering | Connection refused, timeout (2 s check timeout), any other status, a 503 without that header, or a 503 carrying a persistent refusal | Do not forward |
+
+  Reference entry health-check examples (shown for `standard`; change `fall` to `3` for `slow-storage`). HAProxy requires 2.2 or later (matching both status and headers uses multiple `http-check expect` rules): each member has two lines—the primary accepts only 200, and when all primaries are DOWN the `backup` servers take over so clients receive coded 503 answers with `X-Gpuworks-Refusal` (such as `CLUSTER_UPGRADE_IN_PROGRESS` during a cluster upgrade window) rather than a `<NOSRV>` disconnect. Sites on HAProxy below 2.2 can only use the single-check 200 form and drop all backends with `<NOSRV>` while all members close business during a cluster upgrade window:
 
   ```haproxy {tab="HAProxy" group="lb" value="haproxy"}
   backend gpuworks_cluster
     mode http
-    option httpchk GET /api/v1/readyz
+    option allbackups
+    option httpchk
+    http-check send meth GET uri /api/v1/readyz
     http-check expect status 200
+    timeout check 2s
+    default-server inter 2s fall 2 rise 2
+    server member1 10.0.0.11:8800 check
+    server member2 10.0.0.12:8800 check
+    server member3 10.0.0.13:8800 check
+    server member1-answering 10.0.0.11:8800 backup track gpuworks_answering_check/member1
+    server member2-answering 10.0.0.12:8800 backup track gpuworks_answering_check/member2
+    server member3-answering 10.0.0.13:8800 backup track gpuworks_answering_check/member3
+
+  backend gpuworks_answering_check
+    mode http
+    option httpchk
+    http-check send meth GET uri /api/v1/readyz
+    http-check expect status 503
+    http-check expect header name -i x-gpuworks-refusal
+    http-check expect ! header name -i x-gpuworks-refusal value -m reg ^(member_revoked|cluster_identity_conflict|target_not_current|forward_peer_not_admitted|cluster_data_superseded)$
     timeout check 2s
     default-server inter 2s fall 2 rise 2
     server member1 10.0.0.11:8800 check
@@ -77,7 +103,7 @@ flowchart LR
   }
   ```
 
-  - **Background business database read**: the member performs the business database read reported by readyz in the background on its own database connections, never queued behind business connections. Each read is bounded by the tier's renewal bound (`standard` 1.5 s, `slow-storage` 5 s); past it readyz answers 503 `request_deadline`, and when the last read failed it answers 503 without a code. A slow read within the bound does not turn readyz to 503, and `fall 3` keeps a single stall on slow storage from taking the member out.
+  - **Background business database read**: the member performs the business database read reported by readyz in the background on its own database connections, never queued behind business connections. Each read is bounded by the tier's renewal bound (`standard` 1.5 s, `slow-storage` 5 s); past it readyz answers 503 `request_deadline`, and when the last read failed, the generation's first read has not finished, or the reader is not running it answers 503 with `X-Gpuworks-Refusal: business_reads_unavailable` and `Retry-After: 2` (keeping it in the "Answering" class rather than treating it as unreachable). A slow read within the bound does not turn readyz to 503, and `fall 3` keeps a single stall on slow storage from taking the member out.
   - **Minority detection and removal**: a member that lost the majority is judged by its own database node—when the node steps down because no majority answers it, or has had no leader for longer than `max(election timeout, 2 seconds)` (2 s on `standard` and `slow-storage`, 2.4 s on `slow-storage@160ms`, 3 s on `slow-storage@200ms`), readyz answers 503 `no_known_leader` at once, each answer within 2 seconds. Non-voting members (stand-by, spare) are unaffected.
   - **Multi-member stop and slow-storage behavior**: when the other two members stop, a remaining former leader steps down after one to two election timeouts (0.75–1.5 s on `slow-storage`, 2.4–4.8 s at `@160ms`); a remaining or partitioned follower campaigns after one to two election timeouts and answers after the hold above (2.75–3.5 s on `slow-storage`, 4.8–7.2 s at `@160ms`, plus any slow write in progress), and the entry removes it within `fall` checks. On slow storage with only one member stopped, the leader may briefly step down after one slow write and answer `no_known_leader` until a new leader is elected; while shorter than `fall × inter`, the entry keeps it. Logs record `this member's database node knows no leader; readyz answers no_known_leader`, and `this member's database node knows a leader again` on recovery.
   - **Minority close vs shared storage stall**: no peer answers a minority member, so unanswered renewals stop extending its proof—readyz answers `proof_headroom` from about 10 s (`standard`) or 22 s (`slow-storage`) after the last success, business closes at about 15 s or 29 s, and only a successful renewal reopens it. During a shared storage stall peers still answer, so unanswered renewals extend the proof up to 4 proof windows (60 s on `standard`, 116 s on `slow-storage`) and the stall does not empty the entry pool. See [ADR 0109](../adr/0109-member-serving-state.md) decisions 10 and 14.
@@ -132,6 +158,7 @@ flowchart LR
   | `forward_peer_unidentified`, `forward_not_ready`, `forward_peer_undecided`, `forward_peer_not_admitted` | On the leader: the forwarding side has no member certificate; the member route is not ready; no answer about the forwarding member; the forwarding member is not admitted (403) |
   | `stopping` | The server process, or the business generation that admitted the request, is stopping; not counted in `business_refusals`, because the process or generation that answers it is going away and nothing reads the count after |
   | `proof_headroom`, `request_deadline` | Only on `/api/v1/readyz`: less than the readiness margin of the confirmation is left (the member is about to stop admitting); the background business database read has run past the tier's bound |
+  | `business_reads_unavailable` | Only on `/api/v1/readyz` (non-persistent, with `Retry-After: 2`): the last background business database read failed; the generation's first read has not finished yet; the background reader is not running; or a single server's `Store` or `AuthSigner` is absent |
   | `other` | A reason this table does not name |
 - **Why a member closed its business**: when a member closes its business admission it leaves one log line, `closed business admission`, whose `caller` is one of the causes below; `first_of_period` says whether it is the first close of this closed period. Each cause is logged once per closed period. Once the member is closed, the confirmation's own failures no longer leave this line; they are in `candidate material proof failed while business admission is closed`. Recovery leaves `candidate material proof succeeded after business admission closed`, where `close_callers` is the number of causes seen in the period. `caller` only ever holds a word of this table, no function name and no line number; a collector that matches the earlier form (for example `caller=app.(*materialEligibility).Reprove:422`) must match these words instead. Like the refusal codes they are diagnostics and may change between releases.
 
@@ -445,13 +472,13 @@ Current limits:
 The steps a single server takes at every start, before it serves, fall into two kinds on a cluster ([ADR 0151](../adr/0151-start-steps-in-a-cluster.md)):
 
 - **The data rewrites a database gets once are made by the database leader at the start of every term** (decision 5): the one-time fix of the deployments' priority scheduling switch (once done it has a completion record and is not read again), and turning the proxies of the old network settings into proxy entries (done once the old settings rows are gone). A member assembling a business generation makes none of them. When a step fails (the database is often busy right after a leader change), the leader tries it again within its term, from 2 seconds doubling up to once an hour, and logs `a data step of the database failed; retried` (with `step`); a term that ends first leaves it to the next term.
-- **The embedded image catalog and inference template catalog are not replayed with a build**: decisions 1–4 take effect only together with the rule that a member missing a data file degrades rather than closing business. Until then, after a build change the catalogs stay those of the earlier build, and so does the recorded build. A cluster with one member replays them at start as a single server does.
+- **The embedded image catalog and inference template catalog are replayed by the database leader once all members run the same build** (decisions 1–4): each member materializes its own binary's embedded inference catalog package locally under `catalog-packages/` when assembling a business generation without modifying the database (decision 3; members joining later or missing the package fetch it from holders as a data-tier material). At the start of its term, the database leader reads `official_catalogs.seeded_build` once: when it already matches this build, it writes nothing and queries no peers (preserving any uploaded or online-updated catalog on the same build, decision 4). When it differs, the leader periodically checks every member in the confirmed membership over the member route (`GET /_member/build`, including spares; unreachable or business-closed members do not answer and count as not ready, and build ordering is not compared, decision 2). While members run mixed builds or fail to answer, the catalogs stay on the previous build, and the leader logs `WARN` `embedded catalog replay is waiting for all cluster members to run this build` (with `reason`, `total_members`, `matching_members`, `mismatched_members`, and `unanswered_members`) and exposes `catalog_replay` in authenticated `GET /api/v1/healthz` (without affecting `/api/v1/readyz` or business admission). Once every confirmed member reports the same build, the leader replays the embedded image and inference template catalogs using the same shared implementation as single-node startup, stamps `official_catalogs.seeded_build`, clears `catalog_replay`, and logs `INFO` `embedded catalogs replayed for cluster build`; if leadership changes mid-replay before `seeded_build` is recorded, the new leader repeats it idempotently from the start. A cluster with one member replays them at start as a single server does.
 
 <!-- translation-source-sha256: d893a7614f922930a0120a0577e4098bee4fbdbc0a805c47575855a11736c20c # Control-Plane Cluster Behaviour and Limits -->
 
 <!-- translation-source-sha256: dca923bc3b28c21e5a06bd2cab3e7862342b2661b154368a905a65d66aa7d562 ## Composition -->
 
-<!-- translation-source-sha256: f289e8f4c140d68603c8a63b6644b648c502bec2d422911620c3b5819de15cee ## Behaviour on Failure -->
+<!-- translation-source-sha256: b2c0186e91ea0bd439c056f442e0a65c7c646d25299088a72d462e7038620d21 ## Behaviour on Failure -->
 
 <!-- translation-source-sha256: eaf19d1830677e8085999ab7f4b371f35cfe1b96b77e7f6c57394e504a30a5b7 ## Limits -->
 
@@ -469,7 +496,7 @@ The steps a single server takes at every start, before it serves, fall into two 
 
 <!-- translation-source-sha256: 74bad0ada3594f59f14df1916ff1a3c5b889a5b887229252859336bac6a507db ## Upgrading the Cluster's Schema -->
 
-<!-- translation-source-sha256: 7623825a47cb26469cc069a905cb33000174b56cd5100f2640385fb4a0d22063 ## Data Rewrites After a Build Change -->
+<!-- translation-source-sha256: 13154d14a2feab5dbc0737648c7df56788fdcd463faf6a9148b585bed4b28c17 ## Data Rewrites After a Build Change -->
 
 <!-- translation-localized-code-block: 050f5168691e2c8ac1e090db5a1f37e1fc7eb0048899ba471b5f767016412275 b7879e22fb1e82920b4de9ee936bcb1f64d69b434a6a59ce3cedfe75ba239a31 -->
 
