@@ -363,7 +363,11 @@ var functionalArgsExempt = map[string]string{
 	"qwen/qwen3.8-flash-next/int8-vllm-910b-tp4-mtp":         "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
 	"qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp4":             "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
 	"qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp4-mtp":         "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
-	"qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp8-mtp":         "the published eight-card vLLM-Ascend recipe uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
+	"qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp8-mtp":                     "the published eight-card vLLM-Ascend recipe uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
+	"qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910b-tp1-dflash2-32g-v034":      "vLLM-Ascend 0.34.0rc1 registers qwen3_coder and qwen3 (not qwen4) as tool/reasoning parsers; both tool calling and reasoning verified live on 1x 910B4 32 GiB",
+	"qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910b-tp2-dflash2-32g-v034-balanced": "vLLM-Ascend 0.34.0rc1 registers qwen3_coder and qwen3 (not qwen4) as tool/reasoning parsers; both tool calling and reasoning verified live on 2x 910B4 32 GiB",
+	"qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910b-tp2-dflash2-32g-v034-latency":  "vLLM-Ascend 0.34.0rc1 registers qwen3_coder and qwen3 (not qwen4) as tool/reasoning parsers; both tool calling and reasoning verified live on 2x 910B4 32 GiB",
+	"qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910b-tp2-mtp3-32g-v034":         "vLLM-Ascend 0.34.0rc1 registers qwen3_coder and qwen3 (not qwen4) as tool/reasoning parsers; both tool calling and reasoning verified live on 2x 910B4 32 GiB",
 }
 
 func TestNonNVIDIAChatSpecsInheritModelFunctionalArgs(t *testing.T) {
