@@ -291,3 +291,81 @@ func TestMaterialWantedSameTimestampAndClockSkewUpdates(t *testing.T) {
 		}
 	}
 }
+
+// GWKS-1164 regression: an un-timestamped backfill that sets a material column
+// on an older existing row (updated_at outside the 60s lookback window) while
+// the table already holds a recent high-water row must not be masked by the
+// lookback re-returning that already-cached high-water row during sweep delta
+// re-checks.
+func TestMaterialWantedUntimestampedBackfillDuringSweep(t *testing.T) {
+	f := newCompletionFixture(t)
+	ctx := t.Context()
+	db := f.st.DB().WithContext(ctx)
+
+	now := time.Now().UTC().Truncate(time.Second)
+	oldTS := now.Add(-10 * time.Minute)
+	dHigh := strings.Repeat("a", 64)
+	dBackfill := strings.Repeat("b", 64)
+
+	// Older row with empty offline_blob_path and updated_at 10 minutes ago,
+	// plus a recent high-water row whose updated_at is re-returned by the 60s
+	// lookback window.
+	older := store.Image{ImageRef: "backfill:older", UpdatedAt: oldTS}
+	recent := store.Image{
+		ImageRef: "backfill:recent", OfflineBlobPath: dHigh + ".tar",
+		OfflineBlobSHA256: dHigh, OfflineBlobBytes: 10, UpdatedAt: now,
+	}
+	for _, img := range []*store.Image{&older, &recent} {
+		if err := db.Create(img).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	backfillFile := filepath.Join(f.root, "images", dBackfill+".tar")
+	if err := os.MkdirAll(filepath.Dir(backfillFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(backfillFile, []byte("backfilled payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldMtime := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(backfillFile, oldMtime, oldMtime); err != nil {
+		t.Fatal(err)
+	}
+
+	var comp materialCompletion
+	comp.setInterval(30 * time.Second)
+	w1, err := comp.deriveWanted(ctx, f.st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// First sighting of backfillFile on disk.
+	if removed, err := comp.sweepMaterials(ctx, f.st, f.root, w1, time.Now(), nil); err != nil || len(removed) != 0 {
+		t.Fatalf("first sweep: removed=%v err=%v", removed, err)
+	}
+	w2, err := comp.deriveWanted(ctx, f.st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Between deriveWanted and sweepMaterials: backfill offline_blob_path on
+	// the older row WITHOUT advancing updated_at (still 10m before now).
+	if err := db.Model(&store.Image{}).Where("id = ?", older.ID).UpdateColumns(map[string]any{
+		"offline_blob_path":   dBackfill + ".tar",
+		"offline_blob_sha256": dBackfill,
+		"offline_blob_bytes":  int64(len("backfilled payload")),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	removed, err := comp.sweepMaterials(ctx, f.st, f.root, w2, time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) != 0 {
+		t.Fatalf("sweep removed %v despite un-timestamped backfill on older row", removed)
+	}
+	if _, err := os.Lstat(backfillFile); err != nil {
+		t.Fatalf("backfilled image file was removed by sweep: %v", err)
+	}
+}

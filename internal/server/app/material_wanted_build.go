@@ -208,30 +208,42 @@ func wantTokenizersFromSnapshot(ctx context.Context, tx materialWantedSource, sn
 
 type materialDeltaSnapshot struct {
 	imageWM            store.MaterialTableWatermark
-	imageCount         int64
+	images             map[uint]store.MaterialImageRow
 	packageWM          [store.CatalogSourceCount]store.MaterialTableWatermark
-	packageCounts      [store.CatalogSourceCount]int64
+	packages           [store.CatalogSourceCount]map[uint]store.MaterialCatalogPackageRow
 	detailWM           store.MaterialTableWatermark
-	detailCount        int64
+	details            map[uint]store.MaterialBenchmarkPointRow
 	logoWM             store.MaterialTableWatermark
-	logoCount          int64
+	logos              map[uint]store.MaterialModelLogoRow
 	tokenizerWM        store.MaterialTableWatermark
-	tokenizerCount     int64
+	tokenizers         map[uint]store.MaterialBenchmarkRunRow
 	batchWM            store.MaterialBatchWatermark
-	batchFileCount     int64
+	batchFiles         map[string]store.MaterialBatchFileRow
 	batchSegmentWM     store.MaterialBatchWatermark
-	batchSegmentCount  int64
+	batchSegments      map[batchSegmentKey]store.MaterialBatchResultSegmentRow
 	unresolvedPrefixes map[string]struct{}
 	knownKeys          map[string]bool
 	knownPaths         map[string]bool
 }
 
+func countNewMaterialIDs[K comparable, V any](rows []V, existing map[K]V, keyOf func(V) K) int64 {
+	var n int64
+	for _, row := range rows {
+		if _, ok := existing[keyOf(row)]; !ok {
+			n++
+		}
+	}
+	return n
+}
+
 // readMaterialDeltaNamed reads only rows inserted or updated since snap's
 // watermarks (plus any previously unresolved tokenizer prefixes) and returns
 // every consumer path and digest those newly observed rows name. It checks
-// live partial-index counts and rowid anchors per table so un-timestamped
-// backfills, in-place TakeOverBatchFileDigest updates, and SQLite rowid reuse
-// fall back to a paginated read of only the affected table before deletion.
+// live partial-index counts (counting only newly seen keys so 60s lookback
+// rows already in snap are never double-counted) and rowid anchors per table
+// so un-timestamped backfills, in-place TakeOverBatchFileDigest updates, and
+// SQLite rowid reuse fall back to a paginated read of only the affected table
+// before deletion.
 func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSource, snap materialDeltaSnapshot) (map[string]bool, error) {
 	counts, err := readMaterialTableCounts(ctx, tx)
 	if err != nil {
@@ -248,7 +260,8 @@ func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSou
 		if err != nil {
 			return nil, err
 		}
-		if counts.Images > snap.imageCount+int64(len(images)) {
+		newlySeen := countNewMaterialIDs(images, snap.images, func(r store.MaterialImageRow) uint { return r.ID })
+		if counts.Images > int64(len(snap.images))+newlySeen {
 			images, _, err = offlineImageMaterialRowsSince(ctx, tx, store.MaterialTableWatermark{})
 			if err != nil {
 				return nil, err
@@ -274,7 +287,8 @@ func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSou
 		if err != nil {
 			return nil, err
 		}
-		if counts.CatalogPackages[src] > snap.packageCounts[src]+int64(len(rows)) {
+		newlySeen := countNewMaterialIDs(rows, snap.packages[src], func(r store.MaterialCatalogPackageRow) uint { return r.ID })
+		if counts.CatalogPackages[src] > int64(len(snap.packages[src]))+newlySeen {
 			rows, _, err = catalogPackageMaterialRowsSince(ctx, tx, src, store.MaterialTableWatermark{})
 			if err != nil {
 				return nil, err
@@ -296,7 +310,8 @@ func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSou
 		if err != nil {
 			return nil, err
 		}
-		if counts.Details > snap.detailCount+int64(len(details)) {
+		newlySeen := countNewMaterialIDs(details, snap.details, func(r store.MaterialBenchmarkPointRow) uint { return r.ID })
+		if counts.Details > int64(len(snap.details))+newlySeen {
 			details, _, err = benchmarkDetailMaterialRowsSince(ctx, tx, store.MaterialTableWatermark{})
 			if err != nil {
 				return nil, err
@@ -317,7 +332,8 @@ func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSou
 		if err != nil {
 			return nil, err
 		}
-		if counts.Logos > snap.logoCount+int64(len(logos)) {
+		newlySeen := countNewMaterialIDs(logos, snap.logos, func(r store.MaterialModelLogoRow) uint { return r.ID })
+		if counts.Logos > int64(len(snap.logos))+newlySeen {
 			logos, _, err = modelLogoMaterialRowsSince(ctx, tx, store.MaterialTableWatermark{})
 			if err != nil {
 				return nil, err
@@ -342,7 +358,8 @@ func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSou
 		if err != nil {
 			return nil, err
 		}
-		if counts.Tokenizers > snap.tokenizerCount+int64(len(runs)) {
+		newlySeen := countNewMaterialIDs(runs, snap.tokenizers, func(r store.MaterialBenchmarkRunRow) uint { return r.ID })
+		if counts.Tokenizers > int64(len(snap.tokenizers))+newlySeen {
 			runs, _, err = benchmarkTokenizerMaterialRowsSince(ctx, tx, store.MaterialTableWatermark{})
 			if err != nil {
 				return nil, err
@@ -381,10 +398,13 @@ func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSou
 		if err != nil {
 			return nil, err
 		}
-		if !fullRefresh && counts.BatchFiles > snap.batchFileCount+int64(len(files)) {
-			files, _, _, err = batchFileMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
-			if err != nil {
-				return nil, err
+		if !fullRefresh {
+			newlySeen := countNewMaterialIDs(files, snap.batchFiles, func(r store.MaterialBatchFileRow) string { return r.ID })
+			if counts.BatchFiles > int64(len(snap.batchFiles))+newlySeen {
+				files, _, _, err = batchFileMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 		for _, row := range files {
@@ -401,10 +421,15 @@ func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSou
 		if err != nil {
 			return nil, err
 		}
-		if !fullRefresh && counts.BatchResultSegments > snap.batchSegmentCount+int64(len(segments)) {
-			segments, _, _, err = batchResultSegmentMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
-			if err != nil {
-				return nil, err
+		if !fullRefresh {
+			newlySeen := countNewMaterialIDs(segments, snap.batchSegments, func(r store.MaterialBatchResultSegmentRow) batchSegmentKey {
+				return batchSegmentKey{batchID: r.BatchID, seq: r.Seq}
+			})
+			if counts.BatchResultSegments > int64(len(snap.batchSegments))+newlySeen {
+				segments, _, _, err = batchResultSegmentMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 		for _, seg := range segments {

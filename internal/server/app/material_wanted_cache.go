@@ -229,26 +229,27 @@ func (c *materialWantedCache) checkRemovals(ctx context.Context, tx materialIncr
 	canDelta := c.initialized && wanted.revision != 0 && wanted.revision == c.revision
 	var snap materialDeltaSnapshot
 	if canDelta {
+		// Published c.state maps are immutable (derive always allocates fresh
+		// maps via newMaterialWantedSnapshot or clone), so sharing them
+		// read-only here is race-free and avoids copying large tables.
 		snap = materialDeltaSnapshot{
 			imageWM:            c.state.imageWM,
-			imageCount:         int64(len(c.state.images)),
+			images:             c.state.images,
 			packageWM:          c.state.packageWM,
+			packages:           c.state.packages,
 			detailWM:           c.state.detailWM,
-			detailCount:        int64(len(c.state.details)),
+			details:            c.state.details,
 			logoWM:             c.state.logoWM,
-			logoCount:          int64(len(c.state.logos)),
+			logos:              c.state.logos,
 			tokenizerWM:        c.state.tokenizerWM,
-			tokenizerCount:     int64(len(c.state.tokenizers)),
+			tokenizers:         c.state.tokenizers,
 			batchWM:            c.state.batchWM,
-			batchFileCount:     int64(len(c.state.batchFiles)),
+			batchFiles:         c.state.batchFiles,
 			batchSegmentWM:     c.state.batchSegmentWM,
-			batchSegmentCount:  int64(len(c.state.batchSegments)),
+			batchSegments:      c.state.batchSegments,
 			unresolvedPrefixes: maps.Clone(c.state.unresolvedPrefixes),
 			knownKeys:          c.state.knownKeys,
 			knownPaths:         c.state.knownPaths,
-		}
-		for src := store.CatalogSourceInferenceModel; src < store.CatalogSourceCount; src++ {
-			snap.packageCounts[src] = int64(len(c.state.packages[src]))
 		}
 	}
 	c.mu.Unlock()
