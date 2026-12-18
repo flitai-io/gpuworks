@@ -6,6 +6,10 @@ Existing Apple GGUF and NVIDIA Strata profiles remain separate. The NVIDIA 4× H
 
 The 96 GB and 141 GB H20 variants share the 4-GPU profile; admission uses the capacity reported by the node. This describes the SGLang profile; H20 inference with SGLang has not been validated on hardware.
 
+## Eight M890P cards on one node
+
+`fp8-sglang-ppu-m890p-tp8-256k` uses TP8 and a 256K context. All eight workers share a network namespace. The profile sets `NCCL_SOCKET_IFNAME` and `GLOO_SOCKET_IFNAME` to `lo` to avoid selecting an unreachable interface during bootstrap. This profile rejects multi-node deployments. The loopback interface serves only the eight workers in the same network namespace.
+
 ## vLLM profile (Hopper × 8, TP8)
 
 vLLM is the only engine on this platform that supports sleep/wake, so H200, H20 (96/141 GB) and H100 80 GB also have one single-node, 8-GPU, TP8 vLLM profile, `bf16-vllm-nvidia-hopper-tp8`; other GPU counts are rejected. Arguments follow the [vLLM recipe](https://recipes.vllm.ai/Qwen/Qwen3.8-Flash-Next) (`--max-num-seqs 256`, the `qwen3_coder` tool parser, the `qwen3` reasoning parser, `VLLM_ENGINE_READY_TIMEOUT_S=1800`). The image is the platform's own `gpuworks-runner:cuda13.0-vllm0.30.0-r4` (vLLM 0.30.0), not the upstream nightly: it registers `Qwen4ExpForConditionalGeneration`, and the recipe states that stable vLLM >= 0.30.0 is supported.
