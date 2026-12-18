@@ -70,10 +70,10 @@ func checkHelperProtocol(reported int) error {
 	}
 }
 
-// parseHelperVersion decodes the JSON reply of "gpuworks-dqlite version" and
+// ParseHelperVersion decodes the JSON reply of "gpuworks-dqlite version" and
 // validates its protocol version. Unknown fields are ignored so a newer helper
 // remains compatible with an older server or test.
-func parseHelperVersion(raw []byte) (HelperVersion, error) {
+func ParseHelperVersion(raw []byte) (HelperVersion, error) {
 	var v HelperVersion
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return HelperVersion{}, fmt.Errorf("parse dqlite helper version: %w", err)

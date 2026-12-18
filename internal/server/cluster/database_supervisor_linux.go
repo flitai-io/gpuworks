@@ -92,21 +92,40 @@ func helperCoreDumpsAllowed() bool {
 	return os.Getenv(HelperAllowCoreEnv) == "1"
 }
 
-// disableHelperCoreDumps lowers this process's soft and hard RLIMIT_CORE to
-// zero before spawning a database process, unless HelperAllowCoreEnv opts out.
-// The child inherits both limits across fork/exec, preventing file core dumps
-// of the in-memory replicated database on crash and preventing the child from
-// raising its own soft limit back up.
+// disableHelperCoreDumps lowers only this process's soft RLIMIT_CORE to zero
+// before spawning a database process, unless HelperAllowCoreEnv opts out. The
+// child inherits Cur=0 atomically across fork/exec (preventing file core dumps
+// from instruction 0) while the parent retains its hard limit so other tests
+// in the same process are not permanently restricted. lockHelperCoreLimitHard
+// then locks the child's hard limit to zero immediately after start.
 func disableHelperCoreDumps() error {
 	if helperCoreDumpsAllowed() {
 		return nil
 	}
 	var cur unix.Rlimit
-	if err := unix.Getrlimit(unix.RLIMIT_CORE, &cur); err == nil && cur.Cur == 0 && cur.Max == 0 {
+	if err := unix.Getrlimit(unix.RLIMIT_CORE, &cur); err != nil {
+		return fmt.Errorf("read RLIMIT_CORE for dqlite helper: %w", err)
+	}
+	if cur.Cur == 0 {
 		return nil
 	}
-	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{Cur: 0, Max: 0}); err != nil {
+	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{Cur: 0, Max: cur.Max}); err != nil {
 		return fmt.Errorf("disable core dumps for dqlite helper: %w", err)
+	}
+	return nil
+}
+
+// lockHelperCoreLimitHard lowers the started child's hard RLIMIT_CORE to zero
+// so the database process cannot raise its own soft limit back up. Called
+// before the child can be waited on, so its PID cannot have been recycled;
+// ESRCH means a short-lived helper already exited.
+func lockHelperCoreLimitHard(pid int) error {
+	if helperCoreDumpsAllowed() {
+		return nil
+	}
+	err := unix.Prlimit(pid, unix.RLIMIT_CORE, &unix.Rlimit{Cur: 0, Max: 0}, nil)
+	if err != nil && !errors.Is(err, unix.ESRCH) {
+		return fmt.Errorf("lock hard RLIMIT_CORE for dqlite helper pid %d: %w", pid, err)
 	}
 	return nil
 }
@@ -128,6 +147,13 @@ func spawnHelper(cmd *exec.Cmd) (*helperProcess, error) {
 		runtime.LockOSThread()
 		// Never unlocked: the thread ends with this goroutine, after the child.
 		err := cmd.Start()
+		if err == nil {
+			if limitErr := lockHelperCoreLimitHard(cmd.Process.Pid); limitErr != nil {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+				err = limitErr
+			}
+		}
 		started <- err
 		if err != nil {
 			return
@@ -447,7 +473,7 @@ func probeHelperVersion(ctx context.Context) (HelperVersion, error) {
 	if err != nil {
 		return HelperVersion{}, err
 	}
-	return parseHelperVersion(out)
+	return ParseHelperVersion(out)
 }
 
 // HelperExecutable is the database process's executable as this server would

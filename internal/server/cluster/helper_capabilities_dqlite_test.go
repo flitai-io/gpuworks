@@ -86,9 +86,11 @@ func probeConfiguredHelperVersion(ctx context.Context) (string, HelperVersion, e
 		return path, cached.version, cached.err
 	}
 	version, err := probeHelperVersion(ctx)
-	helperVersionCache.mu.Lock()
-	helperVersionCache.entries[key] = helperVersionCacheEntry{version: version, err: err}
-	helperVersionCache.mu.Unlock()
+	if err == nil || ctx.Err() == nil {
+		helperVersionCache.mu.Lock()
+		helperVersionCache.entries[key] = helperVersionCacheEntry{version: version, err: err}
+		helperVersionCache.mu.Unlock()
+	}
 	return path, version, err
 }
 
@@ -185,6 +187,24 @@ func TestHelperCapabilityProbeParsesVersionReply(t *testing.T) {
 		if _, _, err := probeConfiguredHelperVersion(t.Context()); err == nil || !strings.Contains(err.Error(), "parse dqlite helper version") {
 			t.Fatalf("err = %v, want parse error", err)
 		}
+	})
+
+	t.Run("canceled context does not poison probe cache", func(t *testing.T) {
+		fakeHelper(t, `[ "$1" = version ] || exit 9; echo '{"protocol":1,"capabilities":["raft-progress"]}'`)
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, _, err := probeConfiguredHelperVersion(canceled); err == nil {
+			t.Fatal("expected error with canceled context")
+		}
+		_, version, err := probeConfiguredHelperVersion(t.Context())
+		if err != nil || !version.HasCapability(HelperCapabilityRaftProgress) {
+			t.Fatalf("subsequent probe after cancellation = %+v, err=%v; cache was poisoned", version, err)
+		}
+	})
+
+	t.Run("requireHelperCapability passes when advertised", func(t *testing.T) {
+		fakeHelper(t, `[ "$1" = version ] || exit 9; echo '{"protocol":1,"capabilities":["raft-progress"]}'`)
+		requireHelperCapability(t, HelperCapabilityRaftProgress)
 	})
 }
 

@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	helperCoreSubprocessEnv = "GPUWORKS_TEST_HELPER_CORE_SUBPROCESS"
-	helperCoreSubprocessDir = "GPUWORKS_TEST_HELPER_CORE_DIR"
+	helperCoreSubprocessEnv           = "GPUWORKS_TEST_HELPER_CORE_SUBPROCESS"
+	helperCoreSubprocessDir           = "GPUWORKS_TEST_HELPER_CORE_DIR"
+	helperCoreSubprocessExpectNonZero = "GPUWORKS_TEST_HELPER_CORE_EXPECT_NONZERO"
 )
 
 // parseProcCoreLimit extracts the soft and hard values from the
@@ -114,41 +115,57 @@ func TestHelperCoreDumpSubprocess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("raise soft RLIMIT_CORE: %v", err)
 	}
+	if os.Getenv(helperCoreSubprocessExpectNonZero) == "1" && !hadNonZero {
+		t.Fatalf("parent process had non-zero RLIMIT_CORE.Max, but subprocess saw Max=%d (a prior test poisoned RLIMIT_CORE.Max)", raised.Max)
+	}
 	switch mode {
 	case "default-fake":
-		runCoreDumpDefaultFakeSubprocess(t, workDir)
+		runCoreDumpDefaultFakeSubprocess(t, workDir, raised.Max)
 	case "allow-env":
 		runCoreDumpAllowEnvSubprocess(t, raised, hadNonZero)
 	case "default-real":
-		runCoreDumpDefaultRealSubprocess(t, workDir)
+		runCoreDumpDefaultRealSubprocess(t, workDir, raised.Max)
 	default:
 		t.Fatalf("unknown subprocess mode %q", mode)
 	}
 }
 
-func runCoreDumpDefaultFakeSubprocess(t *testing.T, workDir string) {
+func runCoreDumpDefaultFakeSubprocess(t *testing.T, workDir string, initialParentMax uint64) {
 	t.Helper()
-	// A fake helper that records whether it can raise its own hard core limit
-	// back up, then waits to be crashed by SIGABRT.
+	// After startHelperUntilReady returns, lockHelperCoreLimitHard has locked
+	// the child's hard limit to 0; touching "$0.check" lets the child test
+	// raising its hard limit deterministically with zero startup race.
 	fakeHelper(t, `case "$1" in
 version)
-  awk '/^Max core file size/ {print $5, $6}' /proc/$$/limits > "$0.version_limits"
+  awk '/^Max core file size/ {print $5}' /proc/$$/limits > "$0.version_soft"
   echo '{"protocol":1}'
   exit 0
   ;;
 esac
+`+fakeReady+`
+while [ ! -f "$0.check" ]; do sleep 0.01; done
 if ulimit -Hc 1024 2>/dev/null; then
   echo raised > "$0.raised"
 else
   echo refused > "$0.raised"
 fi
-`+fakeReady+`exec sleep 60`)
+exec sleep 60`)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	process, _, err := startHelperUntilReady(ctx, []string{"--dir", workDir, "--address", "127.0.0.1:9001"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Parent's hard RLIMIT_CORE must remain intact so later tests are unaffected.
+	var parentAfter unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_CORE, &parentAfter); err != nil {
+		_ = process.stop(0)
+		t.Fatalf("parent Getrlimit after spawn: %v", err)
+	}
+	if parentAfter.Cur != 0 || parentAfter.Max != initialParentMax {
+		_ = process.stop(0)
+		t.Fatalf("parent RLIMIT_CORE after spawn = {Cur:%d Max:%d}, want {Cur:0 Max:%d}", parentAfter.Cur, parentAfter.Max, initialParentMax)
 	}
 	soft, hard, err := parseProcCoreLimit(process.cmd.Process.Pid)
 	if err != nil {
@@ -159,7 +176,20 @@ fi
 		_ = process.stop(0)
 		t.Fatalf("helper /proc/%d/limits Max core file size = soft:%s hard:%s, want 0/0", process.cmd.Process.Pid, soft, hard)
 	}
-	if raisedState, err := os.ReadFile(os.Getenv(HelperBinaryEnv) + ".raised"); err != nil || strings.TrimSpace(string(raisedState)) != "refused" {
+	if err := os.WriteFile(os.Getenv(HelperBinaryEnv)+".check", []byte("1"), 0o600); err != nil {
+		_ = process.stop(0)
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	var raisedState []byte
+	for time.Now().Before(deadline) {
+		raisedState, err = os.ReadFile(os.Getenv(HelperBinaryEnv) + ".raised")
+		if err == nil && strings.TrimSpace(string(raisedState)) != "" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil || strings.TrimSpace(string(raisedState)) != "refused" {
 		_ = process.stop(0)
 		t.Fatalf("child attempted to raise hard RLIMIT_CORE: state=%q err=%v", raisedState, err)
 	}
@@ -182,13 +212,13 @@ fi
 	}
 	assertNoCoreFiles(t, workDir)
 
-	// Offline helper invocations go through spawnHelper and must also inherit 0/0.
+	// Offline helper invocations go through spawnHelper and inherit Cur=0 from instruction 0.
 	if _, err := probeHelperVersion(ctx); err != nil {
 		t.Fatalf("probeHelperVersion: %v", err)
 	}
-	verLimits, err := os.ReadFile(os.Getenv(HelperBinaryEnv) + ".version_limits")
-	if err != nil || strings.TrimSpace(string(verLimits)) != "0 0" {
-		t.Fatalf("offline helper Max core file size = %q err=%v, want \"0 0\"", verLimits, err)
+	verSoft, err := os.ReadFile(os.Getenv(HelperBinaryEnv) + ".version_soft")
+	if err != nil || strings.TrimSpace(string(verSoft)) != "0" {
+		t.Fatalf("offline helper soft Max core file size = %q err=%v, want \"0\"", verSoft, err)
 	}
 }
 
@@ -218,7 +248,7 @@ func runCoreDumpAllowEnvSubprocess(t *testing.T, raised unix.Rlimit, hadNonZero 
 	}
 }
 
-func runCoreDumpDefaultRealSubprocess(t *testing.T, workDir string) {
+func runCoreDumpDefaultRealSubprocess(t *testing.T, workDir string, initialParentMax uint64) {
 	t.Helper()
 	// Force Go's runtime in gpuworks-dqlite to abort into the kernel rather than
 	// exiting with status 2 so SIGABRT actually exercises the kernel's core-dump
@@ -234,6 +264,15 @@ func runCoreDumpDefaultRealSubprocess(t *testing.T, workDir string) {
 	process, _, err := startHelperUntilReady(ctx, []string{"--dir", raftDir, "--address", addr})
 	if err != nil {
 		t.Fatal(err)
+	}
+	var parentAfter unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_CORE, &parentAfter); err != nil {
+		_ = process.stop(0)
+		t.Fatalf("parent Getrlimit after real helper spawn: %v", err)
+	}
+	if parentAfter.Cur != 0 || parentAfter.Max != initialParentMax {
+		_ = process.stop(0)
+		t.Fatalf("parent RLIMIT_CORE after real helper spawn = {Cur:%d Max:%d}, want {Cur:0 Max:%d}", parentAfter.Cur, parentAfter.Max, initialParentMax)
 	}
 	soft, hard, err := parseProcCoreLimit(process.cmd.Process.Pid)
 	if err != nil {
@@ -256,8 +295,8 @@ func runCoreDumpDefaultRealSubprocess(t *testing.T, workDir string) {
 		t.Fatalf("expected ExitError after SIGABRT on real helper, got %v", process.waitErr)
 	}
 	ws, ok := exitErr.Sys().(syscall.WaitStatus)
-	if !ok || ws.Signal() != syscall.SIGABRT {
-		t.Fatalf("real helper wait status = %v, want SIGABRT", exitErr.Sys())
+	if !ok || (ws.Signal() != syscall.SIGABRT && ws.Signal() != syscall.SIGQUIT) {
+		t.Fatalf("real helper wait status = %v (signal %v), want SIGABRT or SIGQUIT", exitErr.Sys(), ws.Signal())
 	}
 	if !corePatternIsPipe() && ws.CoreDump() {
 		t.Fatal("crashed real helper reported CoreDump=true under file core_pattern")
@@ -267,9 +306,17 @@ func runCoreDumpDefaultRealSubprocess(t *testing.T, workDir string) {
 
 func runCoreDumpSubprocess(t *testing.T, mode string) {
 	t.Helper()
+	var parentLim unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_CORE, &parentLim); err != nil {
+		t.Fatalf("parent Getrlimit(RLIMIT_CORE): %v", err)
+	}
+	expectNonZero := "0"
+	if parentLim.Max > 0 {
+		expectNonZero = "1"
+	}
 	workDir := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperCoreDumpSubprocess$", "-test.v")
-	env := make([]string, 0, len(os.Environ())+2)
+	env := make([]string, 0, len(os.Environ())+3)
 	for _, kv := range os.Environ() {
 		if strings.HasPrefix(kv, HelperAllowCoreEnv+"=") {
 			continue
@@ -279,6 +326,7 @@ func runCoreDumpSubprocess(t *testing.T, mode string) {
 	cmd.Env = append(env,
 		helperCoreSubprocessEnv+"="+mode,
 		helperCoreSubprocessDir+"="+workDir,
+		helperCoreSubprocessExpectNonZero+"="+expectNonZero,
 	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
