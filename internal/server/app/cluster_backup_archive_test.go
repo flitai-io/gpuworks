@@ -249,6 +249,16 @@ func TestClusterBackupInspectRefusesAlteredArchives(t *testing.T) {
 			return bytes.Replace(b, []byte(`"format": 1`), []byte(`"format": 9`), 1)
 		},
 		"not an archive": func([]byte) []byte { return []byte("SQLite format 3\x00") },
+		"one byte in entry padding": func(b []byte) []byte {
+			i := bytes.Index(b, []byte(" image bytes"))
+			// Advance into the zero padding following the short image entry.
+			b[i+len(" image bytes")+16] ^= 0x01
+			return b
+		},
+		"one byte in trailing EOF zero block": func(b []byte) []byte {
+			b[len(b)-10] ^= 0x01
+			return b
+		},
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {

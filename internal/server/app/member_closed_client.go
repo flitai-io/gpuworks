@@ -175,30 +175,63 @@ func discoveryPeerOrigins(report clusterStatus, selfOrigin string) []string {
 	return origins
 }
 
+func discoveryAttemptBudget(ctx context.Context, remaining int) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return time.Second
+	}
+	left := time.Until(deadline)
+	if left <= 0 {
+		return time.Millisecond
+	}
+	if remaining <= 1 {
+		return left
+	}
+	share := left / time.Duration(remaining)
+	if share < 100*time.Millisecond {
+		return min(left, 100*time.Millisecond)
+	}
+	return share
+}
+
 func fetchClusterPeerMembers(ctx context.Context, cfg Config, report clusterStatus, ownKey, selfOrigin string, timeout time.Duration) ([]enrollment.ClusterMember, bool) {
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if enrollment.CanonicalEnrollmentOrigin(selfOrigin) && ownKey != "" {
+		// Bound the local probe so a stopped local listener (ECONNREFUSED,
+		// retried by enrollment's connection retry loop) cannot consume the
+		// entire discovery timeout before peers are tried.
+		selfBudget := min(timeout/4, 300*time.Millisecond)
+		if selfBudget < 50*time.Millisecond {
+			selfBudget = min(timeout, 50*time.Millisecond)
+		}
+		selfCtx, selfCancel := context.WithTimeout(callCtx, selfBudget)
 		if client, err := enrollment.NewClient(selfOrigin+enrollmentCertificatePath, report.clusterID, report.pin, report.protocol); err == nil {
-			discovery, _, discErr := client.FetchClusterQuorumDiscovery(callCtx, report.cert, report.key, []string{ownKey})
+			discovery, _, discErr := client.FetchClusterQuorumDiscovery(selfCtx, report.cert, report.key, []string{ownKey})
 			client.Close()
 			if discErr == nil && len(discovery.Members) > 0 {
+				selfCancel()
 				return discovery.Members, true
 			}
 		}
+		selfCancel()
 	}
 	if path, _, err := ClusterTransportPolicyPath(cfg); err == nil {
 		if policy, err := identity.LoadTransportPolicy(path); err == nil && len(policy.AllowedKeys) > 0 {
-			for _, origin := range discoveryPeerOrigins(report, selfOrigin) {
+			origins := discoveryPeerOrigins(report, selfOrigin)
+			for i, origin := range origins {
 				if callCtx.Err() != nil {
 					return nil, false
 				}
+				peerCtx, peerCancel := context.WithTimeout(callCtx, discoveryAttemptBudget(callCtx, len(origins)-i))
 				client, err := enrollment.NewClient(origin+enrollmentCertificatePath, report.clusterID, report.pin, report.protocol)
 				if err != nil {
+					peerCancel()
 					continue
 				}
-				discovery, _, discErr := client.FetchClusterQuorumDiscovery(callCtx, report.cert, report.key, policy.AllowedKeys)
+				discovery, _, discErr := client.FetchClusterQuorumDiscovery(peerCtx, report.cert, report.key, policy.AllowedKeys)
 				client.Close()
+				peerCancel()
 				if discErr == nil && len(discovery.Members) > 0 {
 					return discovery.Members, true
 				}
