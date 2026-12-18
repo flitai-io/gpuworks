@@ -49,7 +49,7 @@ type MembershipChange struct {
 	db            membershipDatabase
 	online        func(context.Context, cluster.Member) bool
 	revoke        func(context.Context, string) error
-	revokeForLive func(context.Context, string, []uint64) error
+	revokeForLive func(context.Context, string, []cluster.Member) error
 	commitTerm    func(context.Context) error
 	retire        MemberRetirement
 }
@@ -63,7 +63,7 @@ type termBarrierCommitter interface {
 }
 
 type liveMemberAdmissionRevoker interface {
-	RevokeClusterAdmissionForLiveMembers(ctx context.Context, clusterID, key string, liveIDs []uint64) (store.ClusterAdmission, error)
+	RevokeClusterAdmissionForLiveMembers(ctx context.Context, clusterID, key string, live []cluster.Member) (store.ClusterAdmission, error)
 }
 
 // ensureCurrentTermCommitted ensures the current leader has committed an entry
@@ -106,7 +106,7 @@ func (c MembershipChange) ensureCurrentTermCommitted(ctx context.Context, op fun
 }
 
 // stepDownLeaderIfRemoving transfers leadership away from id to another
-// answering voter before removing id (ADR 0137 decision 24).
+// answering voter (never exclude) before removing id (ADR 0137 decision 24).
 func (c MembershipChange) stepDownLeaderIfRemoving(ctx context.Context, members []cluster.Member, id, exclude uint64) (cluster.Member, bool, error) {
 	leader, err := c.db.Leader(ctx)
 	if err != nil {
@@ -116,25 +116,15 @@ func (c MembershipChange) stepDownLeaderIfRemoving(ctx context.Context, members 
 		return leader, false, nil
 	}
 	var successor cluster.Member
-	var fallback cluster.Member
 	for _, m := range members {
-		if m.ID == id || m.Role != "voter" {
+		if m.ID == id || m.ID == exclude || m.Role != "voter" {
 			continue
 		}
 		if c.online != nil && !c.online(ctx, m) {
 			continue
 		}
-		if m.ID == exclude {
-			if fallback.ID == 0 {
-				fallback = m
-			}
-			continue
-		}
 		successor = m
 		break
-	}
-	if successor.ID == 0 {
-		successor = fallback
 	}
 	if successor.ID == 0 {
 		return cluster.Member{}, false, ErrRemovalBreaksQuorum
@@ -153,7 +143,7 @@ func (c MembershipChange) stepDownLeaderIfRemoving(ctx context.Context, members 
 		select {
 		case <-waitCtx.Done():
 			timer.Stop()
-			return successor, true, nil
+			return cluster.Member{}, false, fmt.Errorf("timed out waiting for leader %d to step down before removal: %w", id, waitCtx.Err())
 		case <-timer.C:
 		}
 	}
@@ -314,13 +304,13 @@ func (c MembershipChange) removeExcluding(ctx context.Context, id, exclude uint6
 	}
 	var revokeErr error
 	if c.revokeForLive != nil {
-		liveIDs := make([]uint64, 0, len(members))
+		live := make([]cluster.Member, 0, len(members))
 		for _, m := range members {
 			if m.ID != id {
-				liveIDs = append(liveIDs, m.ID)
+				live = append(live, m)
 			}
 		}
-		revokeErr = c.revokeForLive(ctx, key, liveIDs)
+		revokeErr = c.revokeForLive(ctx, key, live)
 	} else {
 		revokeErr = c.revoke(ctx, key)
 	}
@@ -514,8 +504,8 @@ func newMembershipChangeOn(node cluster.MembershipNode, admissions admissionRevo
 		},
 	}
 	if revoker, ok := admissions.(liveMemberAdmissionRevoker); ok {
-		change.revokeForLive = func(ctx context.Context, key string, liveIDs []uint64) error {
-			_, err := revoker.RevokeClusterAdmissionForLiveMembers(ctx, clusterID, key, liveIDs)
+		change.revokeForLive = func(ctx context.Context, key string, live []cluster.Member) error {
+			_, err := revoker.RevokeClusterAdmissionForLiveMembers(ctx, clusterID, key, live)
 			return err
 		}
 	}

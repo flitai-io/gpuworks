@@ -59,6 +59,7 @@ func reconcileJoinRotationCrashState(path string) error {
 			_ = os.RemoveAll(filepath.Join(root, entry.Name()))
 		}
 	}
+	_ = os.Remove(path + ".maintenance.rotate-tmp")
 
 	joinDir := path + ".join"
 	oldDir := path + joinRotationSuffixOld
@@ -110,6 +111,7 @@ func syncMaintenanceMarkerToJoinDir(path, joinDir string) error {
 	tmp := marker + ".rotate-tmp"
 	_ = os.Remove(tmp)
 	if err := writeEnrollmentFile(tmp, expected); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, marker); err != nil {
@@ -235,13 +237,18 @@ func rotateOrResumeJoinIdentity(ctx context.Context, path string, target Cluster
 	var stagingInfo ClusterJoinInfo
 	var stagingKey []byte
 	var err error
+	var alreadyPublished bool
 
 	if dirOrFileExists(stagingDir) {
-		stagingInfo, err = loadClusterJoin(stagingDir, target)
+		stagingInfo, err = loadClusterJoinForRotation(stagingDir, target)
 		if err != nil {
 			return ClusterJoinInfo{}, err
 		}
 		stagingKey, err = identity.LoadMemberKey(filepath.Join(stagingDir, "member.key"))
+		if err != nil {
+			return ClusterJoinInfo{}, err
+		}
+		alreadyPublished, err = recoverJoinMaterials(stagingDir, stagingInfo, stagingKey)
 		if err != nil {
 			return ClusterJoinInfo{}, err
 		}
@@ -255,51 +262,53 @@ func rotateOrResumeJoinIdentity(ctx context.Context, path string, target Cluster
 		}
 	}
 
-	client, err := enrollment.NewClient(stagingInfo.EnrollmentURL, stagingInfo.ClusterID, stagingInfo.CAFingerprint, stagingInfo.Protocol)
-	if err != nil {
-		return ClusterJoinInfo{}, err
-	}
-	defer client.Close()
-
-	// Step 3: Always try RecoverForOrigin first with the staging key so a
-	// crash after claim commit completes without generating a third key.
-	certificate, err := client.RecoverForOrigin(ctx, stagingKey, stagingInfo.Address, stagingInfo.EnrollmentOrigin)
-	if err != nil {
-		if ctx.Err() != nil || isRetryableRotationStatus(err) {
-			// Keep staging dir on network or 503 failure.
-			return ClusterJoinInfo{}, err
-		}
-		if token == "" {
-			// Keep staging dir so the admin can re-run with the original token.
-			return ClusterJoinInfo{}, joinRotationRefused("token_required", err)
-		}
-		certificate, err = claimWithClockSkewBackoff(ctx, client, token, stagingKey, stagingInfo)
+	if !alreadyPublished {
+		client, err := enrollment.NewClient(stagingInfo.EnrollmentURL, stagingInfo.ClusterID, stagingInfo.CAFingerprint, stagingInfo.Protocol)
 		if err != nil {
-			if ctx.Err() == nil && !isRetryableRotationStatus(err) {
-				// Explicit refusal: clean up staging dir and leave old .join intact.
-				_ = os.RemoveAll(stagingDir)
-				_ = syncEnrollmentDirectory(root)
-			}
 			return ClusterJoinInfo{}, err
 		}
-	}
+		defer client.Close()
 
-	tier, err := storagetier.Parse(certificate.StorageTier)
-	if err != nil || tier.Recorded() != certificate.StorageTier {
-		return ClusterJoinInfo{}, errors.New("cluster runs an unknown storage tier")
-	}
-	secrets, err := client.FetchSecrets(ctx, []byte(certificate.CertificatePEM), stagingKey)
-	if err != nil {
-		return ClusterJoinInfo{}, err
-	}
-	snapshot := joinMaterialSnapshot{
-		CertificatePEM:         certificate.CertificatePEM,
-		Secrets:                secrets,
-		StorageTier:            tier.Recorded(),
-		ReplacesKeyFingerprint: certificate.ReplacesKeyFingerprint,
-	}
-	if err := publishJoinMaterials(ctx, stagingDir, snapshot, stagingInfo, stagingKey); err != nil {
-		return ClusterJoinInfo{}, err
+		// Step 3: Always try RecoverForOrigin first with the staging key so a
+		// crash after claim commit completes without generating a third key.
+		certificate, err := client.RecoverForOrigin(ctx, stagingKey, stagingInfo.Address, stagingInfo.EnrollmentOrigin)
+		if err != nil {
+			if ctx.Err() != nil || isRetryableRotationStatus(err) {
+				// Keep staging dir on network or 503 failure.
+				return ClusterJoinInfo{}, err
+			}
+			if token == "" {
+				// Keep staging dir so the admin can re-run with the original token.
+				return ClusterJoinInfo{}, joinRotationRefused("token_required", err)
+			}
+			certificate, err = claimWithClockSkewBackoff(ctx, client, token, stagingKey, stagingInfo)
+			if err != nil {
+				if ctx.Err() == nil && !isRetryableRotationStatus(err) {
+					// Explicit refusal: clean up staging dir and leave old .join intact.
+					_ = os.RemoveAll(stagingDir)
+					_ = syncEnrollmentDirectory(root)
+				}
+				return ClusterJoinInfo{}, err
+			}
+		}
+
+		tier, err := storagetier.Parse(certificate.StorageTier)
+		if err != nil || tier.Recorded() != certificate.StorageTier {
+			return ClusterJoinInfo{}, errors.New("cluster runs an unknown storage tier")
+		}
+		secrets, err := client.FetchSecrets(ctx, []byte(certificate.CertificatePEM), stagingKey)
+		if err != nil {
+			return ClusterJoinInfo{}, err
+		}
+		snapshot := joinMaterialSnapshot{
+			CertificatePEM:         certificate.CertificatePEM,
+			Secrets:                secrets,
+			StorageTier:            tier.Recorded(),
+			ReplacesKeyFingerprint: certificate.ReplacesKeyFingerprint,
+		}
+		if err := publishJoinMaterials(ctx, stagingDir, snapshot, stagingInfo, stagingKey); err != nil {
+			return ClusterJoinInfo{}, err
+		}
 	}
 
 	// Step 2: Three-step atomic swap with parent fsync after each rename.
@@ -326,7 +335,40 @@ func rotateOrResumeJoinIdentity(ctx context.Context, path string, target Cluster
 	if err := syncEnrollmentDirectory(root); err != nil {
 		return ClusterJoinInfo{}, err
 	}
-	return finishClusterJoin(path, target)
+	return finishClusterJoin(path, stagingInfo.ClusterJoinTarget)
+}
+
+// loadClusterJoinForRotation loads a persisted join identity directory during
+// identity rotation, allowing EnrollmentURL to differ (for example when the
+// original enrollment member is offline) while requiring ClusterID,
+// CAFingerprint, Protocol, Address, EnrollmentOrigin, and EnrollmentListen to
+// match.
+func loadClusterJoinForRotation(dir string, target ClusterJoinTarget) (ClusterJoinInfo, error) {
+	info, err := readJoinConfigOnly(dir)
+	if err != nil {
+		return ClusterJoinInfo{}, err
+	}
+	normAddr, err := identity.NormalizeMemberAddress(target.Address)
+	if err != nil {
+		return ClusterJoinInfo{}, err
+	}
+	if info.ClusterID != target.ClusterID || info.CAFingerprint != target.CAFingerprint || info.Protocol != target.Protocol ||
+		info.EnrollmentOrigin != target.EnrollmentOrigin || info.EnrollmentListen != target.EnrollmentListen {
+		return ClusterJoinInfo{}, errors.New("join destination differs from the persisted target")
+	}
+	if info.Address != normAddr {
+		return ClusterJoinInfo{}, joinRotationRefused("address_changed", nil)
+	}
+	// Validate directory permissions, member.key integrity, and fingerprint.
+	expected := target
+	expected.Address = normAddr
+	expected.EnrollmentURL = info.EnrollmentURL
+	loaded, err := loadClusterJoin(dir, expected)
+	if err != nil {
+		return ClusterJoinInfo{}, err
+	}
+	loaded.EnrollmentURL = target.EnrollmentURL
+	return loaded, nil
 }
 
 func createStagingJoinIdentity(ctx context.Context, root, stagingDir string, target ClusterJoinTarget) (ClusterJoinInfo, []byte, error) {

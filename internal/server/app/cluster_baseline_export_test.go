@@ -3,6 +3,9 @@
 package app
 
 import (
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,12 +13,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
+	"gpuworks.ai/gpuworks/internal/server/enrollment"
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 func TestClusterBaselineAndReplacementDTOWireJSON(t *testing.T) {
@@ -108,6 +116,29 @@ func TestBaselineSessionStorePaginationLimitsEvictionAndExpiry(t *testing.T) {
 		t.Fatalf("page2=%+v next=%q err=%v", page2, next2, err)
 	}
 
+	// Stale cursor (not present in session file) must return errBaselineCursorNotFound,
+	// not an empty page.
+	if _, _, err := s.readPage(sess, "nonexistent/cursor"); !errors.Is(err, errBaselineCursorNotFound) {
+		t.Fatalf("stale cursor: got err=%v, want errBaselineCursorNotFound", err)
+	}
+
+	// Concurrent read protection: pinning sess prevents LRU eviction and idle
+	// sweep from unlinking its backing file while a reader is in flight.
+	unpinA := s.pin(sess)
+	s.maxFileBytes = 4096
+	s.maxTotalBytes = sess.fileBytes + 10
+	now = now.Add(time.Minute)
+	if _, err := s.create(strings.Repeat("d", 64), items); err != nil {
+		t.Fatalf("create keyD while keyA pinned: %v", err)
+	}
+	if _, err := os.Stat(sess.filePath); err != nil {
+		t.Fatalf("pinned session file must not be unlinked by LRU eviction: %v", err)
+	}
+	unpinA()
+	s.mu.Lock()
+	s.deleteLocked(strings.Repeat("d", 64), s.sessions[strings.Repeat("d", 64)])
+	s.mu.Unlock()
+
 	// Same key re-requesting page 1 gets the same read_point while alive.
 	if got := s.get(keyA); got == nil || got.readPoint != sess.readPoint {
 		t.Fatalf("expected same session read_point %q, got %+v", sess.readPoint, got)
@@ -195,5 +226,166 @@ func TestHandleClusterBaselineClosureAndMissingTLS(t *testing.T) {
 	}
 	if !strings.Contains(rec2.Body.String(), messages.ErrorMaterialReadForbidden) {
 		t.Fatalf("no-TLS body=%s, want %s", rec2.Body.String(), messages.ErrorMaterialReadForbidden)
+	}
+}
+
+func TestFetchBaselineZeroWindowSetsDeadlineAndENOSPCSurfacesDirectly(t *testing.T) {
+	clusterID := strings.Repeat("6", 32)
+	now := time.Now().UTC()
+	caCert, caKey, err := identity.NewAuthority(clusterID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caFP, err := identity.CertificateFingerprint(caCert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth, err := identity.LoadAuthority(caCert, caKey, clusterID, caFP, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	_ = os.Chmod(dir, 0o700)
+	srvKey, err := identity.CreateMemberKey(filepath.Join(dir, "srv.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvCSR, err := identity.NewMemberCSR(srvKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvFP, err := identity.CSRKeyFingerprint(srvCSR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvCert, err := auth.IssueMemberCertificate(srvCSR, srvFP, "127.0.0.1:9001", "127.0.0.1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvChain := append(append([]byte(nil), srvCert...), caCert...)
+	srvPair, err := tls.X509KeyPair(srvChain, srvKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientKey, err := identity.CreateMemberKey(filepath.Join(dir, "client.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientCSR, err := identity.NewMemberCSR(clientKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientFP, err := identity.CSRKeyFingerprint(clientCSR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientCert, err := auth.IssueMemberCertificate(clientCSR, clientFP, "127.0.0.1:9002", "", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	payload := []byte("baseline-payload-bytes")
+	sum := sha256.Sum256(payload)
+	digest := hex.EncodeToString(sum[:])
+
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case enrollment.BaselinePath:
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(dto.ClusterBaselineResponse{
+				ReadPoint:              "rp-zero",
+				Items:                  nil,
+				WindowRemainingSeconds: 0,
+			})
+		case materialReplicaPath + "/" + digest:
+			w.Header().Set("X-Gpuworks-Material-Member", "1")
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write(payload)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	srv.TLS = &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{srvPair},
+	}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	// 1. WindowRemainingSeconds == 0 MUST set a non-zero windowDeadline so the
+	// <60s pre-Raft guard triggers instead of being bypassed.
+	client, err := enrollment.NewClient(srv.URL+"/api/v1/cluster/enrollment/certificate", clusterID, caFP, proto.ClusterProtocolVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Close)
+	_, _, deadline, err := fetchBaselineFromEndpoint(t.Context(), client, clientCert, clientKey)
+	if err != nil {
+		t.Fatalf("fetchBaselineFromEndpoint: %v", err)
+	}
+	if deadline.IsZero() {
+		t.Fatal("expected non-zero windowDeadline when WindowRemainingSeconds == 0")
+	}
+	if time.Until(deadline) >= joinBaselineMinWindowBeforeRaft {
+		t.Fatalf("expected deadline < 60s when WindowRemainingSeconds == 0, got %v", time.Until(deadline))
+	}
+
+	// 2. ENOSPC during receiver.receive must propagate directly as syscall.ENOSPC
+	// (never swallowed into *materialNotHeldError).
+	replicasRoot := filepath.Join(dir, "material-replicas")
+	if err := os.MkdirAll(replicasRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	receiver, err := newPreJoinMaterialReceiver(replicasRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiver.syncFile = func(*os.File) error { return syscall.ENOSPC }
+
+	trust, err := identity.NewTrust(caCert, clusterID, caFP, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberCert, err := identity.NewMemberCertificate(trust, clientCert, clientKey, now, identity.MemberCertificateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := &enrollmentBundle{
+		dataDir: dir,
+		info: EnrollmentInfo{
+			ClusterID:     clusterID,
+			CAFingerprint: caFP,
+			Protocol:      proto.ClusterProtocolVersion,
+		},
+		trust:  trust,
+		member: memberCert,
+	}
+	members := []store.ClusterTransportMember{{
+		ID:               1,
+		Address:          "127.0.0.1:9001",
+		Role:             "voter",
+		KeyFingerprint:   srvFP,
+		EnrollmentOrigin: srv.URL,
+	}}
+	item := dto.ClusterBaselineItem{
+		Class:        string(memberdata.ClassBatchFile),
+		Key:          digest,
+		ConsumerPath: "batch-files/file-enospc",
+		Size:         int64(len(payload)),
+	}
+	_, fetchErr := fetchOneBaselineItem(t.Context(), dir, bundle, receiver, 0, members, item)
+	if !errors.Is(fetchErr, syscall.ENOSPC) {
+		t.Fatalf("fetchOneBaselineItem ENOSPC: got %v, want syscall.ENOSPC", fetchErr)
+	}
+
+	// 3. Path traversal in ConsumerPath must never be accepted by alreadyPresentBaselineItem.
+	badItem := dto.ClusterBaselineItem{
+		Class:        string(memberdata.ClassBatchFile),
+		Key:          digest,
+		ConsumerPath: "../escape",
+		Size:         int64(len(payload)),
+	}
+	if alreadyPresentBaselineItem(t.Context(), dir, replicasRoot, badItem) {
+		t.Fatal("alreadyPresentBaselineItem must reject .. traversal")
 	}
 }

@@ -31,9 +31,28 @@ func JoinCluster(ctx context.Context, cfg Config, target ClusterJoinTarget) (_ *
 		return nil, ClusterCatchUp{}, err
 	}
 	lRemoved := false
+	step2Initiated := false
 	defer func() {
 		if resultErr != nil {
-			if !lRemoved {
+			shouldRollback := !lRemoved
+			if shouldRollback && session.snapshot.ReplacesKeyFingerprint != "" {
+				// ADR 0137 decision 22: never roll back J after L has been
+				// removed from live Raft membership (or if live membership
+				// cannot be verified after Step 2 was initiated).
+				checkCtx, cancel := context.WithTimeout(context.Background(), joinLeaveVotingBound)
+				stillInRaft, verified := replacementTargetStillInRaft(checkCtx, session)
+				cancel()
+				shouldRollback = shouldRollbackFailedReplacementJoin(lRemoved, step2Initiated, stillInRaft, verified)
+				if !shouldRollback {
+					slog.Warn("suppressing join rollback because replacement target is absent or unverified",
+						"replaces_key_fingerprint", session.snapshot.ReplacesKeyFingerprint,
+						"step2_initiated", step2Initiated,
+						"target_verified", verified,
+						"target_still_in_raft", stillInRaft,
+						"own_id", session.db.ID)
+				}
+			}
+			if shouldRollback {
 				// A join that did not finish (and has not removed its
 				// replacement target) gives up its voting role and asks the
 				// leader to remove it from membership and revoke its admission
@@ -77,6 +96,20 @@ func JoinCluster(ctx context.Context, cfg Config, target ClusterJoinTarget) (_ *
 		return nil, ClusterCatchUp{}, err
 	}
 	if session.snapshot.ReplacesKeyFingerprint != "" {
+		// If the joining process itself holds leadership, transfer leadership
+		// to another answering voter first so an established member serving
+		// /_cluster/replacement leads (ADR 0137 decision 22).
+		if leader, err := session.db.Leader(ctx); err == nil && leader.ID == session.db.ID {
+			online := func(checkCtx context.Context, m cluster.Member) bool {
+				probeCtx, cancel := context.WithTimeout(checkCtx, 2*time.Second)
+				defer cancel()
+				return session.db.Answers(probeCtx, m.Address) == nil
+			}
+			if _, _, err := NewMembershipChange(session.db, online, nil, nil).TransferLeadershipAway(ctx, session.db.ID, 0); err != nil {
+				return nil, ClusterCatchUp{}, err
+			}
+		}
+		step2Initiated = true
 		resp, err := advanceJoinReplacement(ctx, session.info, []byte(session.snapshot.CertificatePEM), session.key, session.db.ID)
 		if err != nil {
 			return nil, ClusterCatchUp{}, err
@@ -95,6 +128,44 @@ func JoinCluster(ctx context.Context, cfg Config, target ClusterJoinTarget) (_ *
 	}
 	observed.MaterialsReady = materialsReady
 	return session, observed, nil
+}
+
+// replacementTargetStillInRaft checks live membership to determine whether the
+// replacement target (L) is still present in Raft. It returns (present,
+// verified). Callers MUST NOT roll back the joiner unless L is confirmed still
+// present (ADR 0137 decision 22).
+func replacementTargetStillInRaft(ctx context.Context, session *ClusterRaftSession) (present bool, verified bool) {
+	if session == nil || session.info.EnrollmentURL == "" || session.snapshot.ReplacesKeyFingerprint == "" {
+		return false, false
+	}
+	client, err := enrollment.NewClient(session.info.EnrollmentURL, session.info.ClusterID, session.info.CAFingerprint, session.info.Protocol)
+	if err != nil {
+		return false, false
+	}
+	defer client.Close()
+	snap, err := client.FetchClusterMembership(ctx, []byte(session.snapshot.CertificatePEM), session.key)
+	if err != nil {
+		return false, false
+	}
+	for _, m := range snap.Members {
+		if m.KeyFingerprint == session.snapshot.ReplacesKeyFingerprint {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+func shouldRollbackFailedReplacementJoin(lRemoved, step2Initiated, targetStillInRaft, targetVerified bool) bool {
+	if lRemoved {
+		return false
+	}
+	if !targetVerified && step2Initiated {
+		return false
+	}
+	if targetVerified && !targetStillInRaft {
+		return false
+	}
+	return true
 }
 
 func leaveFailedJoinMembership(ctx context.Context, session *ClusterRaftSession) error {

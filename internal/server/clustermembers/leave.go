@@ -8,6 +8,10 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
+// ErrAdmissionRejected reports that the calling member's admission is missing
+// or revoked.
+var ErrAdmissionRejected = errors.New("cluster admission rejected")
+
 // Leave implements POST /_cluster/members/leave (ADR 0137 decision 20): a
 // non-voting member authenticated by its own certificate asks the database
 // leader to remove it from Raft and revoke its admission.
@@ -24,12 +28,7 @@ func (s *Service) Leave(ctx context.Context, callerKey string, ownID uint64) err
 	}
 	caller, ok := st.admissionByKey(callerKey)
 	if !ok || caller.RevokedAt != nil {
-		return messages.NewProductError(messages.ErrorClusterMemberOwnIDMismatch,
-			"caller admission is missing or revoked",
-			map[string]any{
-				"own_id":          strconv.FormatUint(ownID, 10),
-				"bound_member_id": "0",
-			})
+		return ErrAdmissionRejected
 	}
 	member, inConfig := st.memberByID(ownID)
 	if ownID == 0 || caller.MemberID != ownID || !inConfig {

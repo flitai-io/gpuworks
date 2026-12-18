@@ -64,11 +64,14 @@ func TestReconcileJoinRotationCrashStatesAndHasRaftRecords(t *testing.T) {
 		if err := os.WriteFile(dbPath+".maintenance", []byte("cluster-join "+strings.Repeat("a", 64)+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(dbPath+".maintenance.rotate-tmp", []byte("stale-tmp"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 
 		if err := reconcileJoinRotationCrashState(dbPath); err != nil {
 			t.Fatalf("reconcileJoinRotationCrashState: %v", err)
 		}
-		if !dirOrFileExists(dbPath+".join") || dirOrFileExists(oldDir) || dirOrFileExists(stagingDir) || dirOrFileExists(tempDir) {
+		if !dirOrFileExists(dbPath+".join") || dirOrFileExists(oldDir) || dirOrFileExists(stagingDir) || dirOrFileExists(tempDir) || dirOrFileExists(dbPath+".maintenance.rotate-tmp") {
 			t.Fatalf("unexpected directory state after state-2 recovery")
 		}
 		marker, err := os.ReadFile(dbPath + ".maintenance")
@@ -241,6 +244,28 @@ func TestReceiveClusterMaterialsIdentityRotationFlowAndRefusals(t *testing.T) {
 			MasterSecret:     []byte("0123456789abcdef0123456789abcdef"),
 		})
 	})
+	mux.HandleFunc(enrollment.ClusterMembershipPath, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(enrollment.ClusterMembershipSnapshot{
+			ClusterID:      clusterID,
+			CAFingerprint:  caFP,
+			Protocol:       proto.ClusterProtocolVersion,
+			SourceRevision: 1,
+			Members: []enrollment.ClusterMember{{
+				ID:             1,
+				Address:        "127.0.0.1:9001",
+				Role:           "voter",
+				KeyFingerprint: serverFP,
+			}},
+		})
+	})
+	mux.HandleFunc(enrollment.BaselinePath, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code":   messages.ErrorMaterialReadForbidden,
+			"params": map[string]any{"reason": "expired"},
+		})
+	})
 
 	srv := httptest.NewUnstartedServer(mux)
 	srv.TLS = &tls.Config{
@@ -353,5 +378,90 @@ func TestReceiveClusterMaterialsIdentityRotationFlowAndRefusals(t *testing.T) {
 	}
 	if resumed.KeyFingerprint != stagedInfo.KeyFingerprint {
 		t.Fatalf("expected resumed fingerprint %q (no 3rd key!), got %q", stagedInfo.KeyFingerprint, resumed.KeyFingerprint)
+	}
+
+	// 8. Crash right after publishJoinMaterials(stagingDir) and BEFORE
+	// Renameat2(joinDir -> oldDir) must resume straight to Step 2 without EEXIST.
+	stagedInfo2, stagedKey2, err := createStagingJoinIdentity(t.Context(), dataDir, stagingDir, target)
+	if err != nil {
+		t.Fatalf("createStagingJoinIdentity(2): %v", err)
+	}
+	stagedCSR2, err := identity.NewMemberCSR(stagedKey2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stagedCert2, err := auth.IssueMemberCertificate(stagedCSR2, stagedInfo2.KeyFingerprint, target.Address, "", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap2 := joinMaterialSnapshot{
+		CertificatePEM: string(stagedCert2),
+		Secrets: enrollment.BootstrapSecrets{
+			ClusterID:        clusterID,
+			Protocol:         proto.ClusterProtocolVersion,
+			CACertificatePEM: string(caCert),
+			CAKeyPEM:         string(caKey),
+			MasterSecret:     []byte("0123456789abcdef0123456789abcdef"),
+		},
+	}
+	if err := publishJoinMaterials(t.Context(), stagingDir, snap2, stagedInfo2, stagedKey2); err != nil {
+		t.Fatalf("publishJoinMaterials(stagingDir): %v", err)
+	}
+	swapped, err := ReceiveClusterMaterials(t.Context(), cfg, target, "")
+	if err != nil {
+		t.Fatalf("resuming after publishJoinMaterials(stagingDir) failed (must not EEXIST): %v", err)
+	}
+	if swapped.KeyFingerprint != stagedInfo2.KeyFingerprint {
+		t.Fatalf("expected swapped fingerprint %q, got %q", stagedInfo2.KeyFingerprint, swapped.KeyFingerprint)
+	}
+	if dirOrFileExists(stagingDir) {
+		t.Fatal("expected stagingDir to be swapped into .join")
+	}
+
+	// 9. Rotation succeeds when EnrollmentURL changes (e.g. another cluster member)
+	// while ClusterID, CAFingerprint, Protocol, and Address remain the same.
+	srv2 := httptest.NewUnstartedServer(srv.Config.Handler)
+	srv2.TLS = srv.TLS
+	srv2.StartTLS()
+	t.Cleanup(srv2.Close)
+
+	mu.Lock()
+	revoked[swapped.KeyFingerprint] = true
+	validToken = "token-3"
+	mu.Unlock()
+	target2 := target
+	target2.EnrollmentURL = srv2.URL + "/api/v1/cluster/enrollment/certificate"
+	rotated2, err := ReceiveClusterMaterials(t.Context(), cfg, target2, "token-3")
+	if err != nil {
+		t.Fatalf("rotation with changed EnrollmentURL failed: %v", err)
+	}
+	if rotated2.KeyFingerprint == swapped.KeyFingerprint || rotated2.EnrollmentURL != target2.EnrollmentURL {
+		t.Fatalf("unexpected rotated2=%+v", rotated2)
+	}
+
+	// 10. Baseline expiry during StartClusterRaft MUST fail BEFORE writing
+	// gpuworks.db.dqlite/info.yaml so identity rotation is NOT wedged with
+	// database_started (ADR 0137 decision 19).
+	if _, startErr := StartClusterRaft(t.Context(), cfg, target2); startErr == nil {
+		t.Fatal("expected StartClusterRaft to fail when baseline returns 403 expired")
+	} else {
+		var pe *messages.ProductError
+		if !errors.As(startErr, &pe) || pe.Code() != messages.ErrorClusterJoinAdmissionExpired {
+			t.Fatalf("expected %s, got %v", messages.ErrorClusterJoinAdmissionExpired, startErr)
+		}
+	}
+	if has, err := hasRaftRecords(raftDir); err != nil || has {
+		t.Fatalf("baseline failure must leave zero Raft records (no info.yaml), got has=%v err=%v", has, err)
+	}
+	mu.Lock()
+	revoked[rotated2.KeyFingerprint] = true
+	validToken = "token-4"
+	mu.Unlock()
+	rotated3, err := ReceiveClusterMaterials(t.Context(), cfg, target2, "token-4")
+	if err != nil {
+		t.Fatalf("identity rotation after baseline expiry must succeed, got %v", err)
+	}
+	if rotated3.KeyFingerprint == rotated2.KeyFingerprint {
+		t.Fatal("expected rotation after baseline expiry to produce a new key")
 	}
 }

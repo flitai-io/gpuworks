@@ -49,46 +49,54 @@ type joinMaterialSnapshot struct {
 // A failed exchange recovers with the same persisted key; identity rotation
 // happens only along the restricted expired/revoked path of ADR 0137 decision 19.
 func ReceiveClusterMaterials(ctx context.Context, cfg Config, target ClusterJoinTarget, token string) (result ClusterJoinInfo, resultErr error) {
-	if cfg.DataDir != "" && token != "" {
-		if root, err := filepath.EvalSymlinks(cfg.DataDir); err == nil {
-			dbPath := filepath.Join(root, "gpuworks.db")
-			_ = reconcileJoinRotationCrashState(dbPath)
-			if dirOrFileExists(dbPath + ".join") {
-				if existing, err := readJoinConfigOnly(dbPath + ".join"); err == nil &&
-					existing.ClusterID == target.ClusterID && existing.CAFingerprint == target.CAFingerprint {
-					if preErr := checkRotationPreconditions(dbPath, target); preErr != nil {
-						return result, preErr
-					}
-				}
-			}
-		}
-	}
-	prepared, err := PrepareClusterJoin(ctx, cfg, target)
+	root, dbPath, target, err := prepareClusterJoinTarget(ctx, cfg, target)
 	if err != nil {
 		return result, err
 	}
-	root, err := filepath.EvalSymlinks(cfg.DataDir)
-	if err != nil {
-		return result, err
-	}
-	path, release, err := store.LockRuntimeDatabase(filepath.Join(root, "gpuworks.db"))
+	path, release, err := store.LockRuntimeDatabase(dbPath)
 	if err != nil {
 		return result, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, release()) }()
+	if filepath.Dir(path) != root {
+		return result, errors.New("joining database must be inside its data directory")
+	}
 	if err := store.CheckRestoreCompleted(root); err != nil {
 		return result, err
 	}
-	current, err := finishClusterJoin(path, prepared.ClusterJoinTarget)
-	if err != nil {
+	if err := reconcileJoinRotationCrashState(path); err != nil {
 		return result, err
-	}
-	if current != prepared {
-		return result, errors.New("join identity changed before material transfer")
 	}
 	dir := path + ".join"
 	if dirOrFileExists(path + joinRotationSuffixStaging) {
-		return rotateOrResumeJoinIdentity(ctx, path, prepared.ClusterJoinTarget, token)
+		return rotateOrResumeJoinIdentity(ctx, path, target, token)
+	}
+	var prepared ClusterJoinInfo
+	if dirOrFileExists(dir) {
+		if token != "" {
+			prepared, err = loadClusterJoinForRotation(dir, target)
+			if err != nil {
+				return result, err
+			}
+			// Re-verify maintenance marker matches persisted identity.
+			expectedTarget := prepared.ClusterJoinTarget
+			if orig, cfgErr := readJoinConfigOnly(dir); cfgErr == nil {
+				expectedTarget.EnrollmentURL = orig.EnrollmentURL
+			}
+			if _, err := finishClusterJoin(path, expectedTarget); err != nil {
+				return result, err
+			}
+		} else {
+			prepared, err = finishClusterJoin(path, target)
+			if err != nil {
+				return result, err
+			}
+		}
+	} else {
+		prepared, err = prepareClusterJoinLocked(ctx, root, path, target)
+		if err != nil {
+			return result, err
+		}
 	}
 	key, err := identity.LoadMemberKey(filepath.Join(dir, "member.key"))
 	if err != nil {
@@ -100,10 +108,10 @@ func ReceiveClusterMaterials(ctx context.Context, cfg Config, target ClusterJoin
 		if token == "" {
 			return prepared, nil
 		}
-		if err := checkRotationPreconditions(path, prepared.ClusterJoinTarget); err != nil {
+		if err := checkRotationPreconditions(path, target); err != nil {
 			return result, err
 		}
-		client, err := enrollment.NewClient(prepared.EnrollmentURL, prepared.ClusterID, prepared.CAFingerprint, prepared.Protocol)
+		client, err := enrollment.NewClient(target.EnrollmentURL, prepared.ClusterID, prepared.CAFingerprint, prepared.Protocol)
 		if err != nil {
 			return result, err
 		}
@@ -113,9 +121,24 @@ func ReceiveClusterMaterials(ctx context.Context, cfg Config, target ClusterJoin
 			return result, joinRotationRefused("previous_admission_in_use", nil)
 		}
 		if isAdmissionRejectedStatus(recErr) {
-			return rotateOrResumeJoinIdentity(ctx, path, prepared.ClusterJoinTarget, token)
+			return rotateOrResumeJoinIdentity(ctx, path, target, token)
 		}
 		return result, recErr
+	}
+	if prepared.ClusterJoinTarget != target {
+		// On an uncommitted .join with a different EnrollmentURL, check if the
+		// previous key was already admitted & rejected, and rotate if so.
+		if token != "" {
+			client, err := enrollment.NewClient(target.EnrollmentURL, prepared.ClusterID, prepared.CAFingerprint, prepared.Protocol)
+			if err != nil {
+				return result, err
+			}
+			defer client.Close()
+			if _, recErr := client.RecoverForOrigin(ctx, key, prepared.Address, prepared.EnrollmentOrigin); isAdmissionRejectedStatus(recErr) {
+				return rotateOrResumeJoinIdentity(ctx, path, target, token)
+			}
+		}
+		return result, errors.New("join destination differs from the persisted target")
 	}
 	client, err := enrollment.NewClient(prepared.EnrollmentURL, prepared.ClusterID, prepared.CAFingerprint, prepared.Protocol)
 	if err != nil {

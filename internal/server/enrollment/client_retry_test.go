@@ -16,27 +16,32 @@ import (
 
 func TestRetryableJoinConnErrorRules(t *testing.T) {
 	cases := []struct {
-		name         string
-		err          error
-		wroteRequest bool
-		want         bool
+		name          string
+		err           error
+		handshakeDone bool
+		wroteRequest  bool
+		want          bool
 	}{
-		{"conn refused", syscall.ECONNREFUSED, false, true},
-		{"conn reset before write", syscall.ECONNRESET, false, true},
-		{"eof before write", io.EOF, false, true},
-		{"unexpected eof before write", io.ErrUnexpectedEOF, false, true},
-		{"conn reset after write", syscall.ECONNRESET, true, false},
-		{"eof after write", io.EOF, true, false},
-		{"tls alert certificate_revoked", tls.AlertError(44), false, false},
-		{"tls alert bad_certificate", tls.AlertError(42), false, false},
-		{"tls alert unknown_ca", tls.AlertError(48), false, false},
-		{"tls record header error", tls.RecordHeaderError{Msg: "bad record"}, false, false},
-		{"server cert verify error", errors.New("enrollment endpoint must present its leaf and pinned authority"), false, false},
-		{"context canceled", context.Canceled, false, false},
-		{"context deadline", context.DeadlineExceeded, false, false},
+		{"conn refused", syscall.ECONNREFUSED, false, false, true},
+		{"conn refused after handshake", syscall.ECONNREFUSED, true, false, true},
+		{"conn reset before handshake", syscall.ECONNRESET, false, false, true},
+		{"eof before handshake", io.EOF, false, false, true},
+		{"unexpected eof before handshake", io.ErrUnexpectedEOF, false, false, true},
+		{"conn reset after handshake", syscall.ECONNRESET, true, false, false},
+		{"eof after handshake", io.EOF, true, false, false},
+		{"unexpected eof after handshake", io.ErrUnexpectedEOF, true, false, false},
+		{"conn reset after write", syscall.ECONNRESET, true, true, false},
+		{"eof after write", io.EOF, true, true, false},
+		{"tls alert certificate_revoked", tls.AlertError(44), false, false, false},
+		{"tls alert bad_certificate", tls.AlertError(42), false, false, false},
+		{"tls alert unknown_ca", tls.AlertError(48), false, false, false},
+		{"tls record header error", tls.RecordHeaderError{Msg: "bad record"}, false, false, false},
+		{"server cert verify error", errors.New("enrollment endpoint must present its leaf and pinned authority"), false, false, false},
+		{"context canceled", context.Canceled, false, false, false},
+		{"context deadline", context.DeadlineExceeded, false, false, false},
 	}
 	for _, tc := range cases {
-		if got := retryableJoinConnError(tc.err, tc.wroteRequest); got != tc.want {
+		if got := retryableJoinConnError(tc.err, tc.handshakeDone, tc.wroteRequest); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}

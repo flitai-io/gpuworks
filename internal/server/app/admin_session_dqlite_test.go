@@ -30,8 +30,23 @@ func TestLocalAdminSessionLongPathAndRefusals(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(longDir, "cluster-enrollment"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(longDir, "cluster-enrollment", "settings.json"), []byte(`{}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(longDir, "cluster-enrollment", "config.json"), []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	// Verify both seed (cluster-enrollment/config.json) and joined
+	// (gpuworks.db.join/config.json) layouts are recognized as cluster members.
+	if !isClusterMemberDataDir(longDir) {
+		t.Fatal("expected seed cluster-enrollment/config.json directory to be recognized as cluster member")
+	}
+	joinedDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(joinedDir, "gpuworks.db.join"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(joinedDir, "gpuworks.db.join", "config.json"), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !isClusterMemberDataDir(joinedDir) {
+		t.Fatal("expected joined gpuworks.db.join/config.json directory to be recognized as cluster member")
 	}
 
 	origRoot := adminSessionRootCheck

@@ -89,16 +89,21 @@ func TestClusterReplacementBindingValidationAndRollback(t *testing.T) {
 	_, _, err = st.IssueClusterInvitationWithReplacement(ctx, clusterID, admin.ID, 10*time.Minute, "", member3Key, live)
 	assertBindingReason(t, err, replacementReasonTargetBound)
 
+	// 4a. liveErr != nil: returns ErrClusterLiveMembersUnavailable without consuming tok.
+	if _, err = st.ClaimClusterInvitationWithReplacement(ctx, clusterID, tok, joinerKey, "10.0.0.4:9001", "", nil, errors.New("raft unavailable")); !errors.Is(err, ErrClusterLiveMembersUnavailable) {
+		t.Fatalf("liveErr != nil: got %v, want ErrClusterLiveMembersUnavailable", err)
+	}
+
 	// 4. same_address on claim: claiming at member3's address is refused AND rolls back so tok stays unconsumed!
-	_, err = st.ClaimClusterInvitationWithReplacement(ctx, clusterID, tok, joinerKey, "10.0.0.3:9001", "", live)
+	_, err = st.ClaimClusterInvitationWithReplacement(ctx, clusterID, tok, joinerKey, "10.0.0.3:9001", "", live, nil)
 	assertBindingReason(t, err, replacementReasonSameAddress)
 
 	// 5. same_member on claim: claiming with target's own key is refused AND rolls back.
-	_, err = st.ClaimClusterInvitationWithReplacement(ctx, clusterID, tok, member3Key, "10.0.0.4:9001", "", live)
+	_, err = st.ClaimClusterInvitationWithReplacement(ctx, clusterID, tok, member3Key, "10.0.0.4:9001", "", live, nil)
 	assertBindingReason(t, err, replacementReasonSameMember)
 
 	// 6. Claiming with a new address and new key succeeds (proving rollback kept tok unconsumed!).
-	adm, err := st.ClaimClusterInvitationWithReplacement(ctx, clusterID, tok, joinerKey, "10.0.0.4:9001", "", live)
+	adm, err := st.ClaimClusterInvitationWithReplacement(ctx, clusterID, tok, joinerKey, "10.0.0.4:9001", "", live, nil)
 	if err != nil {
 		t.Fatalf("ClaimClusterInvitationWithReplacement after rollback: %v", err)
 	}

@@ -213,8 +213,8 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 		registerClusterDiagnostics(router, bundle, requests, a.cfg, log)
 	}
 	registerEnrollmentMaterialReceiver(router, bundle, st, receiver, requests)
-	registerEnrollmentOriginWithChange(router, bundle, st, func() {
-		if a.currentClosedBusiness() == nil {
+	registerEnrollmentOriginWithChange(router, bundle, st, func(reqCtx context.Context, key string) {
+		if isKeyLiveClusterMember(reqCtx, st, bundle.info.ClusterID, key) {
 			a.invalidateCandidateMaterialEligibility(closeOriginRegistered)
 		}
 	})

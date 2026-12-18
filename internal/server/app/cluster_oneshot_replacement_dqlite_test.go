@@ -8,6 +8,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -109,6 +111,56 @@ func TestOneShotReplacementOfDeadVoterWithBaselineAndOpenBusiness(t *testing.T) 
 	first.seed(t)
 	formServedCluster(t, first, second, third)
 
+	// Plant a real data-tier batch file through the live HTTP API before third
+	// dies so fourth must import it via /_cluster/baseline BEFORE entering Raft.
+	// Use a small reserve_free_bytes so the test does not fail with 507 on a
+	// nearly-full CI host filesystem.
+	first.must(t, http.MethodPatch, "/api/v1/storages/settings", map[string]any{"reserve_free_bytes": 1024}, nil)
+	var createdKey struct {
+		Key string `json:"key"`
+	}
+	first.must(t, http.MethodPost, "/api/v1/apikeys", map[string]any{"name": "baseline-test"}, &createdKey)
+	if createdKey.Key == "" {
+		t.Fatal("expected non-empty API key")
+	}
+	batchContent := `{"custom_id":"baseline-1","method":"POST","url":"/v1/chat/completions","body":{"model":"m","messages":[{"role":"user","content":"hi"}]}}` + "\n"
+	var uploadBuf bytes.Buffer
+	form := multipart.NewWriter(&uploadBuf)
+	if err := form.WriteField("purpose", "batch"); err != nil {
+		t.Fatal(err)
+	}
+	part, err := form.CreateFormFile("file", "baseline.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(part, strings.NewReader(batchContent)); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	uploadReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, first.base()+"/v1/files", &uploadBuf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploadReq.Header.Set("Authorization", "Bearer "+createdKey.Key)
+	uploadReq.Header.Set("Content-Type", form.FormDataContentType())
+	uploadResp, err := http.DefaultClient.Do(uploadReq)
+	if err != nil {
+		t.Fatalf("upload batch file: %v", err)
+	}
+	uploadRaw, _ := io.ReadAll(uploadResp.Body)
+	uploadResp.Body.Close()
+	if uploadResp.StatusCode != http.StatusOK && uploadResp.StatusCode != http.StatusCreated {
+		t.Fatalf("upload batch file status=%d body=%s", uploadResp.StatusCode, uploadRaw)
+	}
+	var uploadedFile struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(uploadRaw, &uploadedFile); err != nil || uploadedFile.ID == "" {
+		t.Fatalf("decode uploaded batch file=%s err=%v", uploadRaw, err)
+	}
+
 	list := first.clusterMembers(t)
 	thirdKey := keyOf(t, list, third)
 
@@ -126,6 +178,14 @@ func TestOneShotReplacementOfDeadVoterWithBaselineAndOpenBusiness(t *testing.T) 
 	watch.end()
 	changes, unready := watch.history()
 	t.Logf("one-shot dead-voter replacement observed %+v; readyz changes:\n%s", observed, readinessLines(changes))
+
+	// Verify the planted data-tier batch file was imported on fourth during
+	// pre-Raft baseline BEFORE fourth.run(t) even starts!
+	fourthBatchPath := filepath.Join(fourth.cfg.DataDir, "batch-files", uploadedFile.ID)
+	gotBatchBytes, err := os.ReadFile(fourthBatchPath)
+	if err != nil || string(gotBatchBytes) != batchContent {
+		t.Fatalf("expected planted baseline batch file at %s before fourth.run: got=%q err=%v", fourthBatchPath, string(gotBatchBytes), err)
+	}
 
 	if observed.Role != "voter" || observed.Voters != 3 || !observed.FaultTolerant || !observed.MaterialsReady {
 		t.Fatalf("dead-voter replacement observed %+v, want voter in 3-voter fault-tolerant set with materials", observed)

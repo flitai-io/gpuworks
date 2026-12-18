@@ -248,19 +248,32 @@ func (a *clusterEnrollment) enroll(w http.ResponseWriter, r *http.Request) {
 					"previous expired admission was revoked; waiting for cluster members to confirm revocation"))
 				return
 			}
-			writeProductError(w, http.StatusForbidden, ErrorClusterAdmissionRejected, "cluster invitation or member admission rejected", nil)
+			var pe *messages.ProductError
+			if errors.As(relErr, &pe) && pe.Code() != messages.ErrorClusterMembershipUnavailable && pe.Code() != ErrorClusterUnavailable {
+				writeProductError(w, http.StatusForbidden, ErrorClusterAdmissionRejected, "cluster invitation or member admission rejected", nil)
+				return
+			}
+			if errors.Is(relErr, store.ErrClusterAdmissionRejected) || errors.Is(relErr, store.ErrClusterInvitationRejected) {
+				writeProductError(w, http.StatusForbidden, ErrorClusterAdmissionRejected, "cluster invitation or member admission rejected", nil)
+				return
+			}
+			messages.WriteRefusal(w, messages.Retryable(ErrorClusterUnavailable, clusterMembershipRetry, nil,
+				"cluster membership is temporarily unavailable while releasing expired admissions"))
 			return
 		}
 	}
 	var live []store.ClusterLiveMember
+	var liveErr error
 	if a.liveMembers != nil {
-		// Best-effort read for replacement binding validation; if the invitation
-		// has a replacement binding and live is empty/unavailable, the store
-		// transaction rejects conservatively without consuming the token.
-		live, _ = a.liveMembers(r.Context())
+		live, liveErr = a.liveMembers(r.Context())
 	}
-	admission, err := a.store.ClaimClusterInvitationWithReplacement(r.Context(), req.ClusterID, strings.TrimPrefix(values[0], "Bearer "), key, address, req.EnrollmentOrigin, live)
+	admission, err := a.store.ClaimClusterInvitationWithReplacement(r.Context(), req.ClusterID, strings.TrimPrefix(values[0], "Bearer "), key, address, req.EnrollmentOrigin, live, liveErr)
 	if err != nil {
+		if errors.Is(err, store.ErrClusterLiveMembersUnavailable) {
+			messages.WriteRefusal(w, messages.Retryable(ErrorClusterUnavailable, clusterMembershipRetry, nil,
+				"live cluster membership is temporarily unavailable to validate replacement binding"))
+			return
+		}
 		clusterOperationError(w, err)
 		return
 	}

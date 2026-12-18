@@ -130,7 +130,7 @@ func prepareEnrollmentServerWithClosure(bundle *enrollmentBundle, st *store.Stor
 	if (receiver != nil || observation != nil) && requests == nil {
 		requests = newMaterialRequestTracker()
 	}
-	handler = enrollmentMaterialHandlerWithTrackedReceiver(bundle, st, handler, catalog, receiver, requests, log)
+	handler = enrollmentMaterialHandlerWithMemberRoutes(bundle, st, handler, catalog, receiver, requests, memberSvc, closure, log)
 	if observation != nil {
 		handler = observation(handler, requests)
 	}

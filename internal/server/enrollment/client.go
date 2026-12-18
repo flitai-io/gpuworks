@@ -103,8 +103,8 @@ func parseEnrollmentStatusError(response *http.Response) *StatusError {
 // command retries with backoff within its context deadline (ADR 0109 decision
 // 19): connection refused, and connection reset or EOF before or during the
 // handshake with no TLS alert. Any TLS alert, certificate check failure, or
-// post-write error fails immediately.
-func retryableJoinConnError(err error, wroteRequest bool) bool {
+// post-handshake/post-write error fails immediately.
+func retryableJoinConnError(err error, handshakeDone, wroteRequest bool) bool {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
@@ -119,7 +119,7 @@ func retryableJoinConnError(err error, wroteRequest bool) bool {
 	if errors.Is(err, syscall.ECONNREFUSED) {
 		return true
 	}
-	if wroteRequest {
+	if handshakeDone || wroteRequest {
 		return false
 	}
 	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
@@ -132,8 +132,13 @@ func doWithConnRetry(ctx context.Context, client *http.Client, makeRequest func(
 	delay := 50 * time.Millisecond
 	const maxDelay = time.Second
 	for {
-		var wroteRequest bool
+		var handshakeDone, wroteRequest bool
 		trace := &httptrace.ClientTrace{
+			TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+				if err == nil {
+					handshakeDone = true
+				}
+			},
 			WroteRequest: func(httptrace.WroteRequestInfo) { wroteRequest = true },
 		}
 		reqCtx := httptrace.WithClientTrace(ctx, trace)
@@ -142,7 +147,7 @@ func doWithConnRetry(ctx context.Context, client *http.Client, makeRequest func(
 			return nil, err
 		}
 		resp, err := client.Do(req)
-		if err == nil || ctx.Err() != nil || !retryableJoinConnError(err, wroteRequest) {
+		if err == nil || ctx.Err() != nil || !retryableJoinConnError(err, handshakeDone, wroteRequest) {
 			return resp, err
 		}
 		timer := time.NewTimer(delay)

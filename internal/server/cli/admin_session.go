@@ -23,6 +23,9 @@ func (o Options) adminSession(ctx context.Context, args []string, stdout io.Writ
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("admin-session takes no positional arguments: %s", strings.Join(fs.Args(), " "))
+	}
 	dir, _ := expose.ResolveDataDir(dataDir)
 	actor := strings.TrimSpace(os.Getenv("SUDO_USER"))
 	if actor == "" {

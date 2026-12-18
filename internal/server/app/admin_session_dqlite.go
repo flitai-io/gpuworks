@@ -314,7 +314,7 @@ func writeLocalAdminSessionError(w http.ResponseWriter, status int, code, fallba
 // isClusterMemberDataDir reports whether dataDir holds a control-plane cluster
 // member's enrollment identity (initialized seed or joined member).
 func isClusterMemberDataDir(dataDir string) bool {
-	if _, err := os.Stat(filepath.Join(dataDir, "cluster-enrollment", "settings.json")); err == nil {
+	if _, err := os.Stat(filepath.Join(dataDir, "cluster-enrollment", "config.json")); err == nil {
 		return true
 	}
 	if _, err := os.Stat(filepath.Join(dataDir, "gpuworks.db.join", "config.json")); err == nil {

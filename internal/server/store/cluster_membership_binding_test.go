@@ -298,18 +298,23 @@ func TestSetClusterAdmissionMemberIDAndRevokeClearsForLiveMember(t *testing.T) {
 		}
 	}
 
-	// RevokeClusterAdmissionForLiveMembers: when 200 IS in liveIDs (id_at_other_address),
-	// member_id is cleared to 0 so the live member can backfill; when NOT in liveIDs,
-	// member_id is preserved.
+	// RevokeClusterAdmissionForLiveMembers: when 200 IS in live at a DIFFERENT
+	// address (id_at_other_address), member_id is cleared to 0 so the live
+	// member can backfill; when a live member has the SAME address (racing
+	// joiner bound to this row) or is absent, member_id is preserved.
 	if err := st.SetClusterAdmissionMemberID(context.Background(), id.ClusterID, k1, 300, nil); err != nil {
 		t.Fatal(err)
 	}
-	rev0, err := st.RevokeClusterAdmissionForLiveMembers(context.Background(), id.ClusterID, k0, []uint64{200})
+	rev0, err := st.RevokeClusterAdmissionForLiveMembers(context.Background(), id.ClusterID, k0, []cluster.Member{
+		{ID: 200, Address: "10.0.0.99:9001", Role: "voter"},
+	})
 	if err != nil || rev0.MemberID != 0 {
-		t.Fatalf("revoke with live ID should clear member_id: %+v %v", rev0, err)
+		t.Fatalf("revoke with live ID at other address should clear member_id: %+v %v", rev0, err)
 	}
-	rev1, err := st.RevokeClusterAdmissionForLiveMembers(context.Background(), id.ClusterID, k1, []uint64{200})
+	rev1, err := st.RevokeClusterAdmissionForLiveMembers(context.Background(), id.ClusterID, k1, []cluster.Member{
+		{ID: 300, Address: "10.0.0.2:9001", Role: "spare"},
+	})
 	if err != nil || uint64(rev1.MemberID) != 300 {
-		t.Fatalf("revoke without live ID should preserve member_id=300: %+v %v", rev1, err)
+		t.Fatalf("revoke with live ID at same address should preserve member_id=300: %+v %v", rev1, err)
 	}
 }

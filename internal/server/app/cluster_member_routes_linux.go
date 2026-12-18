@@ -215,7 +215,7 @@ func handleMemberReplacement(w http.ResponseWriter, r *http.Request, bundle *enr
 }
 
 func writeInterMemberError(w http.ResponseWriter, err error) {
-	if errors.Is(err, store.ErrClusterAdmissionRejected) {
+	if errors.Is(err, store.ErrClusterAdmissionRejected) || errors.Is(err, clustermembers.ErrAdmissionRejected) {
 		writeMemberRouteProductError(w, http.StatusForbidden, api.ErrorClusterAdmissionRejected, "cluster admission rejected", nil)
 		return
 	}

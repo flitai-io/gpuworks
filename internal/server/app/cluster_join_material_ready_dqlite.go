@@ -242,11 +242,11 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		return cmp.Compare(a.ID-memberID, b.ID-memberID)
 	})
 	peers = orderMaterialProofPeers(peers, time.Now().UTC())
-	// When other configured members are unbound (len(peers) < required), the
-	// proof cannot pass, yet no peer gave a byte verdict: keep it unanswered
-	// so the bound member does not close on the first round before proof expiry
-	// (ADR 0137 decision 21).
-	if len(peers) < required && len(peers) == 0 {
+	// When fewer bound peers exist than the required voter majority
+	// (len(peers) < required), the proof cannot pass, yet no peer gave a byte
+	// verdict: keep it unanswered so the bound member does not close on the
+	// first round before proof expiry (ADR 0137 decision 21).
+	if len(peers) < required {
 		return materialProofInterrupted(ctx, proofStageRemoteQuorum)
 	}
 	// Each peer's answer when it was no verdict (ADR 0137 decision 7), and
@@ -293,11 +293,6 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 				noAnswer := &materialProofUnanswered{peer: peer}
 				recordCandidateProofStage(ctx, proofStageRemoteQuorum, noAnswer)
 				return false, noAnswer
-			}
-			// Fewer bound peers than required and every asked peer voted
-			// (unbound peers caused the shortfall, not a byte verdict).
-			if len(peers) < required && allPeersVotedOrUnanswered(unanswered, voted) {
-				return materialProofInterrupted(ctx, proofStageRemoteQuorum)
 			}
 		}
 		return fail(proofStageRemoteQuorum, err)
@@ -454,15 +449,6 @@ func everyNonVoterUnanswered(unanswered []*materialPeerUnanswered, voted []bool)
 		}
 	}
 	return first
-}
-
-func allPeersVotedOrUnanswered(unanswered []*materialPeerUnanswered, voted []bool) bool {
-	for i, peer := range unanswered {
-		if !voted[i] && peer == nil {
-			return false
-		}
-	}
-	return true
 }
 
 // materialMembershipInterrupted reports a lost leader, a role-only change

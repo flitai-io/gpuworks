@@ -3,6 +3,8 @@
 package cluster
 
 import (
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -27,11 +29,19 @@ func membershipChangeRefusal(err error) error {
 }
 
 // helperJoinRefusal classifies the database helper's duplicate-address Add
-// refusal into ErrMemberAddressInUse once at the helper adapter boundary
+// refusal into ErrMemberAddressInUse and TLS/authorization rejection into
+// ErrMemberTransportRejected once at the helper adapter boundary
 // (docs/adr/0137, decision 19).
 func helperJoinRefusal(err error) error {
 	if err == nil {
 		return nil
+	}
+	var alert tls.AlertError
+	if errors.As(err, &alert) {
+		switch alert {
+		case 42, 44, 45, 46, 48, 49: // bad_certificate, certificate_revoked, certificate_expired, certificate_unknown, unknown_ca, access_denied
+			return fmt.Errorf("%w: %w", ErrMemberTransportRejected, err)
+		}
 	}
 	text := strings.ToLower(err.Error())
 	if strings.Contains(text, "duplicate address") ||
@@ -39,6 +49,15 @@ func helperJoinRefusal(err error) error {
 		strings.Contains(text, "already in cluster") ||
 		strings.Contains(text, "server already exists") {
 		return fmt.Errorf("%w: %w", ErrMemberAddressInUse, err)
+	}
+	if strings.Contains(text, "certificate revoked") ||
+		strings.Contains(text, "bad certificate") ||
+		strings.Contains(text, "unknown certificate") ||
+		strings.Contains(text, "certificate expired") ||
+		strings.Contains(text, "access denied") ||
+		strings.Contains(text, "admission rejected") ||
+		strings.Contains(text, "member transport authorization") {
+		return fmt.Errorf("%w: %w", ErrMemberTransportRejected, err)
 	}
 	return err
 }

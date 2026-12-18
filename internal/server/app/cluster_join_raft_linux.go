@@ -186,6 +186,25 @@ func startClusterRaft(ctx context.Context, cfg Config, target ClusterJoinTarget,
 	if err := hold.reconcileExactMembership(ctx, raftDir); err != nil {
 		return nil, err
 	}
+	// ADR 0137 decision 19: import baseline BEFORE PrepareJoinIdentity writes
+	// gpuworks.db.dqlite/info.yaml and BEFORE recording member_id on the
+	// admission row, so a failed or expired baseline leaves zero Raft records
+	// and never wedges identity rotation (database_started / member_id in use).
+	if joining {
+		var existingID uint64
+		if id, _, err := cluster.PublishedJoinSeeds(ctx, raftDir); err == nil {
+			existingID = id
+		}
+		alreadyMember, err := hold.isMemberIDLive(ctx, existingID)
+		if err != nil {
+			return nil, err
+		}
+		if !alreadyMember {
+			if err := importClusterJoinBaseline(ctx, cfg.DataDir, hold, 0, slog.Default()); err != nil {
+				return nil, err
+			}
+		}
+	}
 	localID, err := cluster.PrepareJoinIdentity(ctx, raftDir, hold.info.Address, seeds)
 	if err != nil {
 		return nil, err
@@ -194,11 +213,11 @@ func startClusterRaft(ctx context.Context, cfg Config, target ClusterJoinTarget,
 		if err := hold.recordAdmissionMemberID(ctx, localID); err != nil {
 			return nil, err
 		}
-		alreadyMember, _ := hold.isMemberIDLive(ctx, localID)
+		alreadyMember, err := hold.isMemberIDLive(ctx, localID)
+		if err != nil {
+			return nil, err
+		}
 		if !alreadyMember {
-			if err := importClusterJoinBaseline(ctx, cfg.DataDir, hold, localID, slog.Default()); err != nil {
-				return nil, err
-			}
 			if err := hold.clearOccupiedAddress(ctx, localID); err != nil {
 				return nil, err
 			}
@@ -225,6 +244,14 @@ func startClusterRaft(ctx context.Context, cfg Config, target ClusterJoinTarget,
 		db, err = cluster.StartAuthorizedDatabase(ctx, dbCfg, policyPath, trust, []byte(hold.snapshot.CertificatePEM), hold.key)
 	}
 	if err != nil {
+		if joining && errors.Is(err, cluster.ErrMemberTransportRejected) {
+			return nil, messages.WrapProductError(
+				messages.ErrorClusterJoinAdmissionExpired,
+				"join admission was revoked or expired before the member completed joining the database",
+				nil,
+				err,
+			)
+		}
 		return nil, err
 	}
 	return &ClusterRaftSession{db: db, info: hold.info, key: hold.key, snapshot: hold.snapshot, release: hold.release}, nil
@@ -254,9 +281,9 @@ func (h *clusterJoinHold) recordAdmissionMemberID(ctx context.Context, localID u
 }
 
 func (h *clusterJoinHold) clearOccupiedAddress(ctx context.Context, localID uint64) error {
-	snapshot, ok := h.liveSnapshotIfReachable(ctx)
-	if !ok {
-		return nil
+	snapshot, err := h.liveSnapshot(ctx)
+	if err != nil {
+		return err
 	}
 	var occupantID uint64
 	for _, m := range snapshot.Members {
@@ -271,7 +298,7 @@ func (h *clusterJoinHold) clearOccupiedAddress(ctx context.Context, localID uint
 	if occupantID == 0 {
 		return nil
 	}
-	err := callMemberRouteOnLeader(ctx, h.info.EnrollmentURL, h.info.ClusterID, h.info.CAFingerprint, h.info.Protocol, []byte(h.snapshot.CertificatePEM), h.key, snapshot.Members, func(c *enrollment.Client) error {
+	err = callMemberRouteOnLeader(ctx, h.info.EnrollmentURL, h.info.ClusterID, h.info.CAFingerprint, h.info.Protocol, []byte(h.snapshot.CertificatePEM), h.key, snapshot.Members, func(c *enrollment.Client) error {
 		_, callErr := c.ClearClusterAddress(ctx, []byte(h.snapshot.CertificatePEM), h.key, occupantID)
 		return callErr
 	})
@@ -309,14 +336,6 @@ func (h *clusterJoinHold) isMemberIDLive(ctx context.Context, localID uint64) (b
 		}
 	}
 	return false, nil
-}
-
-func (h *clusterJoinHold) liveSnapshotIfReachable(ctx context.Context) (enrollment.ClusterMembershipSnapshot, bool) {
-	snapshot, err := h.liveSnapshot(ctx)
-	if err != nil {
-		return enrollment.ClusterMembershipSnapshot{}, false
-	}
-	return snapshot, true
 }
 
 func (h *clusterJoinHold) liveSnapshot(ctx context.Context) (enrollment.ClusterMembershipSnapshot, error) {

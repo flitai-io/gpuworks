@@ -78,6 +78,7 @@ func (s *Service) ReleaseExpiredAdmission(ctx context.Context, key string, now t
 		bounded, cancel := context.WithTimeout(ctx, DeliveryBound)
 		undelivered, deliverErr := s.deliver(bounded)
 		cancel()
+		undelivered = s.filterRequiredDelivery(ctx, st.members, undelivered)
 		if deliverErr != nil || len(undelivered) > 0 {
 			res.Undelivered = undelivered
 			return res, ErrRevocationUndelivered
@@ -265,6 +266,7 @@ func (w *ReleaseWorker) RunOnce(ctx context.Context) {
 		bounded, cancel := context.WithTimeout(ctx, DeliveryBound)
 		undelivered, deliverErr := w.service.deliver(bounded)
 		cancel()
+		undelivered = w.service.filterRequiredDelivery(ctx, st.members, undelivered)
 		if deliverErr == nil && len(undelivered) == 0 {
 			w.mu.Lock()
 			for _, k := range keys {
@@ -273,6 +275,32 @@ func (w *ReleaseWorker) RunOnce(ctx context.Context) {
 			w.mu.Unlock()
 		}
 	}
+}
+
+// filterRequiredDelivery restricts undelivered member IDs to the ADR 0137
+// decision 19 required set: the current leader (if known) plus every live
+// voting member that answers database probes. Permanently dead voters and
+// non-voting spares do not block expired-admission release.
+func (s *Service) filterRequiredDelivery(ctx context.Context, members []cluster.Member, undelivered []uint64) []uint64 {
+	if len(undelivered) == 0 {
+		return nil
+	}
+	required := make(map[uint64]bool, len(members))
+	if leader, err := s.node.Leader(ctx); err == nil && leader.ID != 0 {
+		required[leader.ID] = true
+	}
+	for _, m := range members {
+		if m.Role == "voter" && Answers(ctx, s.node, m) {
+			required[m.ID] = true
+		}
+	}
+	out := make([]uint64, 0, len(undelivered))
+	for _, id := range undelivered {
+		if required[id] {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // ReleaseExpiredAtAddress checks whether an expired non-member unrevoked

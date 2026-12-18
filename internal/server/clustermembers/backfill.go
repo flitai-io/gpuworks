@@ -114,6 +114,9 @@ func (b *Backfiller) RunOnce(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	// Backfill this member's own member_id independently of whether other
+	// rows fail BindMembers, so self-backfill still repairs binding state.
+	b.backfillSelf(ctx, live, admissions)
 	binding, bindErr := cluster.BindMembers(live, admissions)
 	var rowInvalid *cluster.AdmissionRowInvalidError
 	if errors.As(bindErr, &rowInvalid) {
@@ -150,7 +153,6 @@ func (b *Backfiller) RunOnce(ctx context.Context) {
 				"key_fingerprint", d.KeyFingerprint)
 		}
 	}
-	b.backfillSelf(ctx, live, admissions)
 }
 
 func (b *Backfiller) backfillSelf(ctx context.Context, live []cluster.Member, admissions []cluster.AdmissionBindingInput) {
@@ -190,6 +192,7 @@ func (b *Backfiller) backfillSelf(ctx context.Context, live []cluster.Member, ad
 				"code", messages.ErrorClusterMemberIDStoredMismatch,
 				"stored_member_id", strconv.FormatUint(own.MemberID, 10),
 				"local_member_id", strconv.FormatUint(b.localID, 10),
+				"address", b.localAddr,
 				"key_fingerprint", b.localKey)
 		}
 		return

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/clustermembers"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -43,16 +44,48 @@ func clusterMembershipService(st *store.Store, bundle *enrollmentBundle) *cluste
 	return clustermembers.New(clusterID, node, admissions, newMembershipChangeOn(node, st, clusterID), revocationDelivery(st, bundle))
 }
 
-// clusterMembershipRoutes serves the member list, removal and replacement on
-// the enrollment listener (docs/adr/0137 decision 6), through this member's
-// database node and its one membership change. A store without a database
-// node of its own serves none of them.
-func clusterMembershipRoutes(st *store.Store, bundle *enrollmentBundle) api.ClusterMembership {
-	svc := clusterMembershipService(st, bundle)
-	if svc == nil {
-		return nil
+// isKeyLiveClusterMember reports whether the verified key fingerprint belongs
+// to a live cluster member in Raft membership (or cannot be ruled out).
+// First-time origin registration by a joining non-member returns false so it
+// does not spuriously close an already-open member's business.
+func isKeyLiveClusterMember(ctx context.Context, st *store.Store, clusterID, key string) bool {
+	if st == nil || key == "" {
+		return false
 	}
-	return svc
+	node, ok := st.ClusterMembershipNode()
+	if !ok {
+		return false
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	members, err := node.Members(checkCtx)
+	if err != nil {
+		return true
+	}
+	rows, err := st.ClusterAdmissionsWithWindows(checkCtx, clusterID)
+	if err != nil {
+		return true
+	}
+	inputs := make([]cluster.AdmissionBindingInput, 0, len(rows))
+	for _, row := range rows {
+		inputs = append(inputs, cluster.AdmissionBindingInput{
+			KeyFingerprint:   row.KeyFingerprint,
+			Address:          row.Address,
+			EnrollmentOrigin: row.EnrollmentOrigin,
+			MemberID:         uint64(row.MemberID),
+			RevokedAt:        row.RevokedAt,
+		})
+	}
+	binding, err := cluster.BindMembers(members, inputs)
+	if err != nil {
+		return true
+	}
+	for _, bound := range binding.Bound {
+		if bound.KeyFingerprint == key {
+			return true
+		}
+	}
+	return false
 }
 
 // clusterExpiredAddressReleaser adapts Service.ReleaseExpiredAtAddress to

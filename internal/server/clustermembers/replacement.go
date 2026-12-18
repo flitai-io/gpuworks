@@ -80,6 +80,9 @@ func (s *Service) AdvanceReplacement(ctx context.Context, callerKey string, ownI
 	if err != nil {
 		return dto.ClusterReplacementResponse{}, err
 	}
+	if st.bindingErr != nil {
+		return dto.ClusterReplacementResponse{}, unavailable(st.bindingErr)
+	}
 	caller, ok := st.admissionByKey(callerKey)
 	if !ok || caller.RevokedAt != nil {
 		return dto.ClusterReplacementResponse{}, messages.NewProductError(
@@ -204,10 +207,11 @@ func (s *Service) AdvanceReplacement(ctx context.Context, callerKey string, ownI
 	case target.in && target.member.Role != "voter":
 		// L was already demoted in Step 1 while J is still spare: promote J to
 		// voter first (ADR 0137 decision 22), then remove and revoke L.
-		if ops != nil {
-			if err := ops.PromoteSpareToVoter(ctx, ownID); err != nil {
-				return dto.ClusterReplacementResponse{}, s.mapRemovalError(ctx, err, without(st.members, target.member.ID))
-			}
+		if ops == nil {
+			return dto.ClusterReplacementResponse{}, unavailable(errors.New("membership change does not support promoting a spare to voter"))
+		}
+		if err := ops.PromoteSpareToVoter(ctx, ownID); err != nil {
+			return dto.ClusterReplacementResponse{}, s.mapRemovalError(ctx, err, without(st.members, target.member.ID))
 		}
 		changed = s.remove(ctx, target.member.ID, targetKey, false)
 	default:

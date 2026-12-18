@@ -62,7 +62,16 @@ func (c *Client) LeaveClusterMembership(ctx context.Context, certificatePEM, key
 	return out, err
 }
 
+const defaultMemberJSONLimit int64 = 256 << 10
+
 func (c *Client) postMemberJSON(ctx context.Context, certificatePEM, keyPEM []byte, path string, reqBody, respOut any) error {
+	return c.postMemberJSONWithLimit(ctx, certificatePEM, keyPEM, path, reqBody, respOut, defaultMemberJSONLimit)
+}
+
+func (c *Client) postMemberJSONWithLimit(ctx context.Context, certificatePEM, keyPEM []byte, path string, reqBody, respOut any, maxResponse int64) error {
+	if maxResponse <= 0 {
+		maxResponse = defaultMemberJSONLimit
+	}
 	pair, err := tls.X509KeyPair(certificatePEM, keyPEM)
 	if err != nil || len(pair.Certificate) != 1 {
 		return errors.New("inter-member request requires one member certificate and its private key")
@@ -93,9 +102,8 @@ func (c *Client) postMemberJSON(ctx context.Context, certificatePEM, keyPEM []by
 	if response.StatusCode != http.StatusOK {
 		return parseEnrollmentStatusError(response)
 	}
-	const maxResponse = 256 << 10
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
-	if err != nil || len(data) > maxResponse {
+	if err != nil || int64(len(data)) > maxResponse {
 		return errors.New("inter-member response is incomplete or too large")
 	}
 	if respOut == nil {

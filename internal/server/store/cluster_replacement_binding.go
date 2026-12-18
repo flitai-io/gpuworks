@@ -96,11 +96,16 @@ func (s *Store) IssueClusterInvitationWithReplacement(ctx context.Context, clust
 	return invitation, token, nil
 }
 
+// ErrClusterLiveMembersUnavailable is returned when claiming a replacement-bound
+// invitation could not read live Raft membership; the invitation token is not
+// consumed and callers should retry.
+var ErrClusterLiveMembersUnavailable = errors.New("live cluster membership is temporarily unavailable")
+
 // ClaimClusterInvitationWithReplacement atomically claims an invitation and,
 // when the invitation carries a ReplacesKeyFingerprint binding, re-validates
 // all Decision 22 binding rules (including same_address and same_member) inside
 // the same transaction so any refusal rolls back without consuming the token.
-func (s *Store) ClaimClusterInvitationWithReplacement(ctx context.Context, clusterID, token, keyFingerprint, address, origin string, liveMembers []ClusterLiveMember) (ClusterAdmission, error) {
+func (s *Store) ClaimClusterInvitationWithReplacement(ctx context.Context, clusterID, token, keyFingerprint, address, origin string, liveMembers []ClusterLiveMember, liveErr error) (ClusterAdmission, error) {
 	if !validClusterDigest(token, 32) || !validClusterDigest(keyFingerprint, 32) {
 		return ClusterAdmission{}, ErrClusterInvitationRejected
 	}
@@ -133,6 +138,9 @@ func (s *Store) ClaimClusterInvitationWithReplacement(ctx context.Context, clust
 			return ErrClusterInvitationRejected
 		}
 		if invitation.ReplacesKeyFingerprint != "" {
+			if liveErr != nil {
+				return ErrClusterLiveMembersUnavailable
+			}
 			if err := validateReplacementBindingTx(tx, clusterID, invitation.ReplacesKeyFingerprint, invitation.TokenHash, keyFingerprint, address, toClusterMembers(liveMembers), now); err != nil {
 				return err
 			}
@@ -195,15 +203,21 @@ func validateReplacementBindingTx(tx *gorm.DB, clusterID, replacesKey, excludeTo
 	if err != nil {
 		return replacementBindingRefused(replacementReasonTargetNotMember, replacesKey)
 	}
+	boundByKey := make(map[string]ClusterTransportMember, len(binding.Bound))
 	boundKeys := make(map[string]bool, len(binding.Bound))
 	for _, b := range binding.Bound {
+		boundByKey[b.KeyFingerprint] = b
 		boundKeys[b.KeyFingerprint] = true
 	}
-	if !boundKeys[replacesKey] {
+	boundTarget, targetBound := boundByKey[replacesKey]
+	if !targetBound {
 		return replacementBindingRefused(replacementReasonTargetNotMember, replacesKey)
 	}
 	if joinerAddress != "" {
 		if comparable, equal := CompareClusterAddresses(joinerAddress, targetAdm.Address); comparable && equal {
+			return replacementBindingRefused(replacementReasonSameAddress, replacesKey)
+		}
+		if comparable, equal := CompareClusterAddresses(joinerAddress, boundTarget.Address); comparable && equal {
 			return replacementBindingRefused(replacementReasonSameAddress, replacesKey)
 		}
 	}

@@ -34,6 +34,11 @@ var ErrMembershipChangeInProgress = errors.New("the database leader is still car
 // (docs/adr/0137, decision 19).
 var ErrMemberAddressInUse = errors.New("the database member address is already occupied by another member")
 
+// ErrMemberTransportRejected means cluster peers rejected this member's TLS
+// certificate or transport authorization during Raft join (for example after
+// admission revocation or expiry).
+var ErrMemberTransportRejected = errors.New("cluster peers rejected member transport authorization")
+
 // DatabaseConfig contains transport settings, not admission credentials. The
 // caller must authorize a joining member before giving it cluster TLS material.
 type DatabaseConfig struct {

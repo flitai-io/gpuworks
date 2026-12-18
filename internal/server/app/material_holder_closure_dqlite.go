@@ -62,6 +62,11 @@ func (r *memberRuntime) closedClock() *memberClock {
 	if r.forward != nil {
 		return r.forward.closedClock()
 	}
+	if r.route != nil {
+		if f := r.route.current.Load(); f != nil {
+			return f.closedClock()
+		}
+	}
 	if clock := r.clock.current(); clock.closed() {
 		return clock
 	}

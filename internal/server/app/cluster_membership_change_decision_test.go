@@ -4,8 +4,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -165,5 +167,118 @@ func TestMembershipChangeDecision23TermCommitRetriesAndDecision24StepDown(t *tes
 	wantOps := []string{"commit_term", "assign:spare", "commit_term", "assign:voter", "commit_term", "remove"}
 	if !slices.Equal(db3.ops, wantOps) {
 		t.Fatalf("replace dead voter ops=%v, want %v", db3.ops, wantOps)
+	}
+}
+
+func TestStepDownLeaderNeverFallsBackToExcludeAndFailsOnTimeout(t *testing.T) {
+	// Only other answering voter is exclude (J=4): must refuse ErrRemovalBreaksQuorum
+	// rather than transferring leadership to J.
+	db := &decisionFakeMembershipDB{
+		members: []cluster.Member{
+			{ID: 1, Address: "10.0.0.1:9001", Role: "voter"},
+			{ID: 2, Address: "10.0.0.2:9001", Role: "voter"}, // offline
+			{ID: 4, Address: "10.0.0.4:9001", Role: "voter"}, // exclude (J)
+		},
+		leader: cluster.Member{ID: 1, Address: "10.0.0.1:9001", Role: "voter"},
+	}
+	mc := MembershipChange{
+		db:     db,
+		retire: RetiredByVoteRule,
+		online: func(_ context.Context, m cluster.Member) bool { return m.ID != 2 },
+	}
+	if _, _, err := mc.TransferLeadershipAway(t.Context(), 1, 4); !errors.Is(err, ErrRemovalBreaksQuorum) {
+		t.Fatalf("TransferLeadershipAway with only exclude online: got %v, want ErrRemovalBreaksQuorum", err)
+	}
+	if len(db.ops) != 0 {
+		t.Fatalf("expected no transfer ops when only exclude is online, got %v", db.ops)
+	}
+
+	// If leadership does not leave id before ctx deadline, stepDownLeaderIfRemoving
+	// must return a timeout error instead of returning (successor, true, nil).
+	stickyDB := &stickyLeaderDB{
+		members: []cluster.Member{
+			{ID: 1, Address: "10.0.0.1:9001", Role: "voter"},
+			{ID: 2, Address: "10.0.0.2:9001", Role: "voter"},
+			{ID: 3, Address: "10.0.0.3:9001", Role: "voter"},
+		},
+		leader: cluster.Member{ID: 1, Address: "10.0.0.1:9001", Role: "voter"},
+	}
+	mcSticky := MembershipChange{
+		db:     stickyDB,
+		retire: RetiredByVoteRule,
+		online: func(context.Context, cluster.Member) bool { return true },
+	}
+	shortCtx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	defer cancel()
+	if _, transferred, err := mcSticky.TransferLeadershipAway(shortCtx, 1, 0); err == nil || transferred {
+		t.Fatalf("expected timeout error when leader never steps down, got transferred=%v err=%v", transferred, err)
+	}
+}
+
+type stickyLeaderDB struct {
+	members []cluster.Member
+	leader  cluster.Member
+}
+
+func (s *stickyLeaderDB) Members(context.Context) ([]cluster.Member, error) {
+	return slices.Clone(s.members), nil
+}
+func (s *stickyLeaderDB) Leader(context.Context) (cluster.Member, error) { return s.leader, nil }
+func (s *stickyLeaderDB) Transfer(context.Context, uint64) error         { return nil }
+func (s *stickyLeaderDB) Assign(context.Context, uint64, string) error   { return nil }
+func (s *stickyLeaderDB) Remove(context.Context, uint64) error           { return nil }
+
+func TestShouldRollbackFailedReplacementJoinRules(t *testing.T) {
+	cases := []struct {
+		name           string
+		lRemoved       bool
+		step2Initiated bool
+		stillInRaft    bool
+		verified       bool
+		wantRollback   bool
+	}{
+		{"before step 2 and L confirmed present", false, false, true, true, true},
+		{"before step 2 and membership unverified", false, false, false, false, true},
+		{"before step 2 on restart after L already left", false, false, false, true, false},
+		{"after step 2 initiated and L confirmed present", false, true, true, true, true},
+		{"after step 2 initiated and L absent (removed before revoke failed)", false, true, false, true, false},
+		{"after step 2 initiated and membership unverified", false, true, false, false, false},
+		{"lRemoved already true", true, true, false, true, false},
+	}
+	for _, tc := range cases {
+		if got := shouldRollbackFailedReplacementJoin(tc.lRemoved, tc.step2Initiated, tc.stillInRaft, tc.verified); got != tc.wantRollback {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.wantRollback)
+		}
+	}
+}
+
+func TestPartialBoundPeersBelowVoterMajorityInterruptsProof(t *testing.T) {
+	// 5 configured voters -> majority is 3, so required peers = 2 (excluding
+	// self). With only 2 bound voters (self + 1 bound peer), 0 < len(peers)=1 <
+	// required=2 must return materialProofInterrupted instead of passing an
+	// impossible quorum to runCandidatePeerQuorum.
+	grant := store.NewClusterMembershipGrant(
+		[]store.ClusterTransportMember{
+			{ID: 1, Address: "10.0.0.1:9001", Role: "voter", KeyFingerprint: "k1"},
+			{ID: 2, Address: "10.0.0.2:9001", Role: "voter", KeyFingerprint: "k2"},
+		},
+		[]cluster.Member{
+			{ID: 1, Address: "10.0.0.1:9001", Role: "voter"},
+			{ID: 2, Address: "10.0.0.2:9001", Role: "voter"},
+			{ID: 3, Address: "10.0.0.3:9001", Role: "voter"},
+			{ID: 4, Address: "10.0.0.4:9001", Role: "voter"},
+			{ID: 5, Address: "10.0.0.5:9001", Role: "voter"},
+		},
+	)
+	peers, required := store.MaterialMajority(grant, 1)
+	if len(peers) != 1 || required != 2 {
+		t.Fatalf("MaterialMajority: len(peers)=%d required=%d, want 1 and 2", len(peers), required)
+	}
+	if !(len(peers) < required && len(peers) > 0) {
+		t.Fatal("precondition violated: expected 0 < len(peers) < required")
+	}
+	ready, err := materialProofInterrupted(t.Context(), proofStageRemoteQuorum)
+	if ready || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected interruption (ready=false, DeadlineExceeded), got ready=%v err=%v", ready, err)
 	}
 }

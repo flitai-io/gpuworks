@@ -3,10 +3,10 @@ package store
 import (
 	"context"
 	"errors"
-	"math"
-	"slices"
-
 	"gorm.io/gorm"
+	"math"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 )
 
 func advanceClusterAuthorization(tx *gorm.DB) error {
@@ -29,11 +29,12 @@ func (s *Store) RevokeClusterAdmission(ctx context.Context, clusterID, key strin
 }
 
 // RevokeClusterAdmissionForLiveMembers revokes key and, in the same
-// transaction, clears member_id to 0 if the admission's recorded MemberID
-// belongs to a member still present in liveIDs (an id_at_other_address row),
-// while preserving member_id when no live member holds it (so a late Raft Add
-// still binds to the revoked admission — ADR 0137 decision 19).
-func (s *Store) RevokeClusterAdmissionForLiveMembers(ctx context.Context, clusterID, key string, liveIDs []uint64) (ClusterAdmission, error) {
+// transaction, clears member_id to 0 only when the admission's recorded
+// MemberID belongs to a live member at a demonstrably different address (an
+// id_at_other_address row), while preserving member_id when no live member
+// holds it or when a live member at the same address holds it (so a late Raft
+// Add still binds to the revoked admission — ADR 0137 decision 19).
+func (s *Store) RevokeClusterAdmissionForLiveMembers(ctx context.Context, clusterID, key string, live []cluster.Member) (ClusterAdmission, error) {
 	if !validClusterDigest(key, 32) {
 		return ClusterAdmission{}, ErrClusterAdmissionRejected
 	}
@@ -49,7 +50,17 @@ func (s *Store) RevokeClusterAdmissionForLiveMembers(ctx context.Context, cluste
 		if err != nil {
 			return err
 		}
-		clearMemberID := admission.MemberID != 0 && slices.Contains(liveIDs, uint64(admission.MemberID))
+		clearMemberID := false
+		if admission.MemberID != 0 {
+			for _, m := range live {
+				if m.ID == uint64(admission.MemberID) {
+					if comparable, equal := cluster.CompareAddresses(admission.Address, m.Address); comparable && !equal {
+						clearMemberID = true
+					}
+					break
+				}
+			}
+		}
 		if admission.RevokedAt != nil {
 			if clearMemberID {
 				if err := tx.Model(&ClusterAdmission{}).Where("key_fingerprint = ?", key).UpdateColumn("member_id", int64(0)).Error; err != nil {
