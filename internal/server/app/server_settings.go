@@ -430,15 +430,20 @@ func (s *serverSettings) SetAuthPolicy(ctx context.Context, localPassword, exter
 			ExternalProvision: p.ExternalProvision,
 		})
 	}
+	if s.cfg.ConfigPath == "" {
+		return &api.ServerSettingsError{
+			Code:     api.ErrorServerSettingReadOnly,
+			Fallback: "the server was started without server.yaml, so auth_policy cannot be changed here",
+			Params:   map[string]any{"setting": store.SettingAuthPolicy.String()},
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cfg.ConfigPath != "" {
-		if err := serverconfig.SetAuth(s.cfg.ConfigPath, serverconfig.Auth{
-			LocalPassword: p.LocalPassword,
-			External:      serverconfig.AuthExternal{Provision: p.ExternalProvision},
-		}); err != nil {
-			return err
-		}
+	if err := serverconfig.SetAuth(s.cfg.ConfigPath, serverconfig.Auth{
+		LocalPassword: p.LocalPassword,
+		External:      serverconfig.AuthExternal{Provision: p.ExternalProvision},
+	}); err != nil {
+		return err
 	}
 	s.authLocalPassword = p.LocalPassword
 	s.authExternalProvision = p.ExternalProvision
@@ -457,12 +462,17 @@ func (s *serverSettings) SetSessionPolicy(ctx context.Context, idleTimeout, maxL
 			MaxLifetime: maxLifetime,
 		})
 	}
+	if s.cfg.ConfigPath == "" {
+		return &api.ServerSettingsError{
+			Code:     api.ErrorServerSettingReadOnly,
+			Fallback: "the server was started without server.yaml, so session_policy cannot be changed here",
+			Params:   map[string]any{"setting": store.SettingSessionPolicy.String()},
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cfg.ConfigPath != "" {
-		if err := serverconfig.SetSessionPolicy(s.cfg.ConfigPath, idleTimeout, maxLifetime); err != nil {
-			return err
-		}
+	if err := serverconfig.SetSessionPolicy(s.cfg.ConfigPath, idleTimeout, maxLifetime); err != nil {
+		return err
 	}
 	s.sessionIdleTimeout = idleTimeout
 	s.sessionMaxLifetime = maxLifetime

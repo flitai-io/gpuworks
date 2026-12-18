@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
@@ -14,6 +15,7 @@ import (
 // continue using the SessionPolicy passed to Router.
 type AuthSessionSettings interface {
 	AuthLocalPassword() string
+	AuthExternalProvision() string
 	SessionDurations() (idleTimeout, maxLifetime time.Duration)
 }
 
@@ -40,6 +42,30 @@ func (a *apiHandlers) currentSessionPolicy() auth.SessionPolicy {
 		}
 	}
 	return policy.Normalized()
+}
+
+// overlayAuthSessionSettings puts the live auth_policy and session_policy into
+// GET /api/v1/settings so a single server always reports its effective
+// server.yaml values instead of omitting them or returning stale rows from a
+// restored database.
+func (a *apiHandlers) overlayAuthSessionSettings(out map[string]json.RawMessage) {
+	settings, ok := a.d.Server.(AuthSessionSettings)
+	if !ok {
+		return
+	}
+	if raw, err := auth.EncodePolicySetting(auth.PolicySetting{
+		LocalPassword:     settings.AuthLocalPassword(),
+		ExternalProvision: settings.AuthExternalProvision(),
+	}); err == nil {
+		out[store.SettingAuthPolicy.String()] = json.RawMessage(raw)
+	}
+	idle, maxLife := settings.SessionDurations()
+	if raw, err := auth.EncodeSessionPolicySetting(auth.SessionPolicySetting{
+		IdleTimeout: idle,
+		MaxLifetime: maxLife,
+	}); err == nil {
+		out[store.SettingSessionPolicy.String()] = json.RawMessage(raw)
+	}
 }
 
 // saveAuthOrSessionSetting routes auth_policy and session_policy saves through

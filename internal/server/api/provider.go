@@ -396,6 +396,7 @@ func (a *apiHandlers) getSettings(w http.ResponseWriter, r *http.Request) {
 		delete(out, k.String())
 	}
 	out[store.SettingDeploymentPolicy.String()] = deploymentPolicyJSON(m[store.SettingDeploymentPolicy.String()])
+	a.overlayAuthSessionSettings(out)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -534,6 +535,11 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 		}
 		return a.d.Store.SetBusinessSetting(ctx, store.SettingKey(key), string(body))
 	}, settingsWriteRetryBudget); err != nil {
+		var settingsErr *ServerSettingsError
+		if errors.As(err, &settingsErr) {
+			writeServerSettingsError(w, err)
+			return
+		}
 		a.logSettingWriteError(r, err)
 		writeErr(w, http.StatusInternalServerError, err)
 		return

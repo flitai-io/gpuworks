@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -213,11 +215,61 @@ func TestASingleServerKeepsTheServerYAMLSettingsInServerYAML(t *testing.T) {
 	if stored, err := serverFileRows(t, a.store); err != nil || len(stored) != 0 {
 		t.Fatalf("a single server wrote rows: %v, %v", stored, err)
 	}
+	// GET /api/v1/settings reflects the live single-server values even without
+	// DB rows, and overrides stale DB rows (e.g. restored from a cluster backup).
+	readLive := func() map[string]json.RawMessage {
+		t.Helper()
+		c, b := status(t, http.MethodGet, base+"/api/v1/settings", token, nil)
+		var out map[string]json.RawMessage
+		if err := json.Unmarshal(b, &out); c != http.StatusOK || err != nil {
+			t.Fatalf("GET /api/v1/settings = %d %s", c, b)
+		}
+		return out
+	}
+	listed := readLive()
+	if string(listed["auth_policy"]) != `{"local_password":"local_admin","external_provision":"existing"}` ||
+		string(listed["session_policy"]) != `{"idle_timeout":"45m0s","max_lifetime":"48h0m0s"}` {
+		t.Fatalf("single-server GET settings = auth:%s session:%s", listed["auth_policy"], listed["session_policy"])
+	}
+	if err := a.store.SetBusinessSetting(t.Context(), store.SettingAuthPolicy, `{"local_password":"all","external_provision":"auto"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.SetBusinessSetting(t.Context(), store.SettingSessionPolicy, `{"idle_timeout":"24h0m0s","max_lifetime":"168h0m0s"}`); err != nil {
+		t.Fatal(err)
+	}
+	listed = readLive()
+	if string(listed["auth_policy"]) != `{"local_password":"local_admin","external_provision":"existing"}` ||
+		string(listed["session_policy"]) != `{"idle_timeout":"45m0s","max_lifetime":"48h0m0s"}` {
+		t.Fatalf("stale DB rows leaked into single-server GET settings = auth:%s session:%s", listed["auth_policy"], listed["session_policy"])
+	}
 	if a.replicated.Seeds() {
 		t.Fatal("a single server seeds replicated settings")
 	}
 	if blocker := a.settings.SelfUpgradeBlocker(); blocker == "cluster_member" {
 		t.Fatal("a single server is blocked as a cluster member")
+	}
+}
+
+// A single server started without server.yaml refuses writes to auth_policy
+// and session_policy with SERVER_SETTING_READ_ONLY and leaves live values
+// unchanged (changes cannot persist across restarts).
+func TestSingleServerWithoutConfigPathRefusesAuthAndSessionPolicyWrites(t *testing.T) {
+	s := newServerSettings(Config{}, nil, nil)
+	var settingsErr *api.ServerSettingsError
+	if err := s.SetAuthPolicy(t.Context(), serverconfig.LocalPasswordLocalAdmin, serverconfig.ProvisionExisting); !errors.As(err, &settingsErr) ||
+		settingsErr.Code != api.ErrorServerSettingReadOnly || settingsErr.Params["setting"] != store.SettingAuthPolicy.String() {
+		t.Fatalf("SetAuthPolicy without ConfigPath = %v, want %s", err, api.ErrorServerSettingReadOnly)
+	}
+	if s.AuthLocalPassword() != serverconfig.LocalPasswordAll || s.AuthExternalProvision() != serverconfig.ProvisionAuto {
+		t.Fatalf("rejected SetAuthPolicy mutated state: %q / %q", s.AuthLocalPassword(), s.AuthExternalProvision())
+	}
+	settingsErr = nil
+	if err := s.SetSessionPolicy(t.Context(), 15*time.Minute, 2*time.Hour); !errors.As(err, &settingsErr) ||
+		settingsErr.Code != api.ErrorServerSettingReadOnly || settingsErr.Params["setting"] != store.SettingSessionPolicy.String() {
+		t.Fatalf("SetSessionPolicy without ConfigPath = %v, want %s", err, api.ErrorServerSettingReadOnly)
+	}
+	if idle, maxLife := s.SessionDurations(); idle != 24*time.Hour || maxLife != 7*24*time.Hour {
+		t.Fatalf("rejected SetSessionPolicy mutated state: %v / %v", idle, maxLife)
 	}
 }
 
