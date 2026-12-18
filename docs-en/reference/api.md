@@ -1887,7 +1887,7 @@ Independent request-level checks report their errors together. Request-level fie
 
 - Quick parameters use the dictionary key directly (the form field name), such as `max_model_len` and `gpu_memory_utilization`.
 - Request-level fields use their names in the request JSON: `replicas`, `nnodes`, `engine`, `target_vendor`, `extra_args`,
-  `quick_params_unset`, `master_port`, `placement`, `placement.gpus`, `placement.tp`, `placement.pp`, `node_requirements`,
+  `quick_params_unset`, `quick_params_no_inherit`, `master_port`, `placement`, `placement.gpus`, `placement.tp`, `placement.pp`, `node_requirements`,
   `placement_strategy`, `partition_backend`, `start_timeout_sec`, `health_check_threshold_sec`, and `container_resources`.
 - `node_uuids` (the multi-node list) maps to the `distributed_nodes` control in the form; when an automatic multi-node request cannot pick nodes or lacks `placement.tp`, the error is attributed to `placement_mode`.
 - All additional mount rows map to `container_mount_rows` (the request carries only user-added mounts, without row numbers).
@@ -3490,7 +3490,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 1b8a1d11bf3a8befff73eb9bf32b7fc1f55acd1831414e05383716569f1f4bac ### Adjust Replicas for Regular Deployments -->
 
-<!-- translation-source-sha256: bf3993dc5613b776dc7742d35853c0ad0ed216e57c67f8f82d9881f5a1c1f6aa ### Configuration Fields for Evaluation and Creation -->
+<!-- translation-source-sha256: 57059b1af1dfb33d193d1f30970bd7cf29d779bd0dc2aa130f13ca532b0da958 ### Configuration Fields for Evaluation and Creation -->
 
 <!-- translation-source-sha256: 6d27cf4bcd03785610e54e99e53f8e07c044372464c4e4d2573916e195b9d0f4 ### Health Checks -->
 
@@ -3498,7 +3498,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 
-<!-- translation-source-sha256: a3fb217f91f4a0e8a2432c86e3d69f98820d012de4b0015d9466ef57684ded2d ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
+<!-- translation-source-sha256: 0b597135958103a251fbccfd14e37bf3ae08bb5838c9487eba4a3a1bd5851858 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 
 <!-- translation-source-sha256: 6bcf12f225305d725f14798764df6de5aaf4e45f3b6d0e61917818240baa19d4 ### PD Disaggregation Deployments (`placement.pd`) -->
 

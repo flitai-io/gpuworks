@@ -141,7 +141,7 @@ export function projectDraft(
     if (key === memoryTierKey && !memoryOn) continue;
     if ((key === diskTierKey || companions.has(key)) && !diskOn) continue;
     const value = v[key];
-    if (value === "") {
+    if (value === "" || (value == null && draftOmitted.has(key))) {
       (draftOmitted.has(key) ? noInherit : unset).add(key);
       continue;
     }

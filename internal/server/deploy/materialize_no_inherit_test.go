@@ -85,17 +85,28 @@ func TestMaterializeNoInheritSuppressesDefaultsAndTemplateWhileYieldingToExtraAr
 }
 
 func TestMaterializeNoInheritRejectsUnknownKeysAndPreservesStrictUnsetConflicts(t *testing.T) {
-	_, err := Materialize(MaterializeInput{
-		Engine:    EngineVLLM,
-		NoInherit: []string{"not_a_parameter"},
-	})
-	var paramErr *ParamError
-	if !errors.As(err, &paramErr) || paramErr.Key != ParamFieldQuickParamsNoInherit {
-		t.Fatalf("unknown NoInherit key = %v, want ParamError(%s)", err, ParamFieldQuickParamsNoInherit)
+	for name, input := range map[string]MaterializeInput{
+		"unknown key": {
+			Engine:    EngineVLLM,
+			NoInherit: []string{"not_a_parameter"},
+		},
+		"field-owned key rejected even on edit": {
+			Engine:    EngineVLLM,
+			Base:      &LaunchConfig{MaxModelLen: 8192},
+			NoInherit: []string{"served_model_name"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Materialize(input)
+			var paramErr *ParamError
+			if !errors.As(err, &paramErr) || paramErr.Key != ParamFieldQuickParamsNoInherit {
+				t.Fatalf("NoInherit error = %v, want ParamError(%s)", err, ParamFieldQuickParamsNoInherit)
+			}
+		})
 	}
 
 	// Explicit Unset alongside NoInherit still rejects contradictory extra_args.
-	_, err = Materialize(MaterializeInput{
+	_, err := Materialize(MaterializeInput{
 		Engine:    EngineVLLM,
 		Unset:     []string{"max_num_seqs"},
 		NoInherit: []string{"max_num_seqs"},

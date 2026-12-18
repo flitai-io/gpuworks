@@ -190,9 +190,6 @@ func materialize(in MaterializeInput, legacy bool) (Materialized, error) {
 	for _, rawKey := range in.NoInherit {
 		key := strings.TrimSpace(rawKey)
 		if _, known := params[key]; !known {
-			if _, owned := fieldOwnedParams[key]; owned && in.Base != nil {
-				continue
-			}
 			return Materialized{}, paramErrorf(ParamFieldQuickParamsNoInherit, "invalid quick_params_no_inherit: unknown key %q", rawKey)
 		}
 		noInherit[key] = struct{}{}

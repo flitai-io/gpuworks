@@ -146,6 +146,23 @@ test("editing or cloning a deployment to add speculative-config or single-key ex
     assert.ok((clone.quick_params_no_inherit as string[]).includes(key), key);
 });
 
+test("clearing an initially-omitted numeric or select control to null/undefined keeps it in quick_params_no_inherit", () => {
+  const baselineValues = draftToFormValues(manualDraft, vllm);
+  const baseEdit = editPayload(baselineValues, [], vllm, [], { request: manualDraft, locked: identity })!;
+  const clearedValues = { ...baselineValues, max_num_seqs: null, quantization: undefined };
+
+  const nextEdit = editPayload(clearedValues, [], vllm, [], { request: manualDraft, locked: identity })!;
+  assert.equal(nextEdit.quick_params_unset, undefined);
+  assert.ok((nextEdit.quick_params_no_inherit as string[]).includes("max_num_seqs"));
+  assert.ok((nextEdit.quick_params_no_inherit as string[]).includes("quantization"));
+  assert.deepEqual(payloadChanges(baseEdit, nextEdit), []);
+
+  const clone = buildPayload(cloneIdentity(clearedValues), vllm).payload;
+  assert.equal(clone.quick_params_unset, undefined);
+  assert.ok((clone.quick_params_no_inherit as string[]).includes("max_num_seqs"));
+  assert.ok((clone.quick_params_no_inherit as string[]).includes("quantization"));
+});
+
 // A deployment on the disk tier whose request does not store the thread counts.
 const diskDraft = {
   ...manualDraft,
