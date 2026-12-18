@@ -30,6 +30,12 @@ var tablesNoDeletionOwns = map[string]string{
 	"mfa_totp_factors":       "what a TOTP factor keeps, keyed by the factor: deleted with its factor (deleteTOTPMaterial through deleteFactorsTx), never on its own",
 	"mfa_challenges":         "a sign-in waiting for its second factor: deleted when used, at its attempt limit, or swept once expired (BeginMFAChallenge); it names an account, and accounts are never deleted",
 	"pstate_tenant_capacity": "an owner's tenant capacity, one row per owner: only pushed state writes and deletes it (a push replaces or clears it, clearPushedTable; the owner's uninstall deletes it, deleteOwnerRows); it names no resource",
+	"gpu_model_hourly":       "fleet-wide GPU utilization rolled up per card model: names no node, deployment or instance; retention removes it (RetainStats)",
+	"gpu_model_daily":        "fleet-wide GPU utilization rolled up per card model: names no node, deployment or instance; retention removes it (RetainStats)",
+	"sched_reason_hourly":    "fleet-wide scheduling event counts per reason: names no node, deployment or instance; retention removes it (RetainStats)",
+	"sched_reason_daily":     "fleet-wide scheduling event counts per reason: names no node, deployment or instance; retention removes it (RetainStats)",
+	"stats_rolled_days":      "ledger of days rolled up for replicated statistics: names no resource; retention removes old days (RetainStats)",
+	"stats_rollup_state":     "single bookkeeping row for quality backfill and scheduling recomputation state: names no resource, never deleted",
 }
 
 // deleteRegistryPending are the tables whose resource is not in the

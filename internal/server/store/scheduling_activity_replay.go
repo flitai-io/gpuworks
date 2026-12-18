@@ -37,6 +37,29 @@ func (s *Store) LastEventID() (uint, error) {
 	return id, err
 }
 
+// LastEventIDBefore is the highest event id whose created_at is strictly
+// before before, 0 when none exists.
+func (s *Store) LastEventIDBefore(before time.Time) (uint, error) {
+	var id uint
+	err := acrossTenants(s.reader()).db.Model(&InstanceEvent{}).
+		Where("created_at < ?", before.UTC()).Select("COALESCE(MAX(id), 0)").Scan(&id).Error
+	return id, err
+}
+
+// OldestEventTime returns the earliest created_at in instance_events, or
+// false when the table is empty.
+func (s *Store) OldestEventTime() (time.Time, bool, error) {
+	var row struct {
+		CreatedAt time.Time
+	}
+	err := acrossTenants(s.reader()).db.Model(&InstanceEvent{}).
+		Select("created_at").Order("created_at ASC").Limit(1).Scan(&row).Error
+	if err != nil || row.CreatedAt.IsZero() {
+		return time.Time{}, false, err
+	}
+	return row.CreatedAt.UTC(), true, nil
+}
+
 // ReplaySchedulingActivity reads back what the scheduling activity counts
 // over [r.Since, r.ThroughID], by index ranges only: the scheduling events by
 // (kind, id) from the window's first id, in pages; the cards they concern
