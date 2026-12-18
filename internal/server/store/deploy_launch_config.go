@@ -59,7 +59,7 @@ func (s *Store) UpdateDeploymentLaunchConfigsOnLeader(ctx context.Context, updat
 		}
 		for _, u := range updates {
 			result := acrossTenants(tx).db.Model(&Deployment{}).
-				Where("id = ? AND quick_params = ? AND extra_args = ? AND template_snapshot = ?",
+				Where("id = ? AND COALESCE(quick_params, '') = ? AND COALESCE(extra_args, '') = ? AND COALESCE(template_snapshot, '') = ?",
 					u.ID, u.ExpectedQuickParamsJSON, u.ExpectedExtraArgs, u.ExpectedSnapshotJSON).
 				Updates(map[string]any{
 					"quick_params": u.QuickParamsJSON,

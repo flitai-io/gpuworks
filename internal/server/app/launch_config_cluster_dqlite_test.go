@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -88,6 +89,38 @@ func TestCheckClosedClusterBuildsRequiresUniformBuildsAndClosedBusiness(t *testi
 	})
 	if !got.Ready || got.Total != 4 || got.Matching != 4 {
 		t.Fatalf("all ready = %+v", got)
+	}
+}
+
+func TestEnrollmentHandlerGateRoutesClusterBuildToBaseWithActivePreparedHandler(t *testing.T) {
+	if !listenerObservationPath(enrollment.ClusterBuildPath) {
+		t.Fatalf("listenerObservationPath(%q) = false, want true", enrollment.ClusterBuildPath)
+	}
+	base := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != enrollment.ClusterBuildPath {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"build":"v26.13.0 serving","business_open":true}` + "\n"))
+	})
+	gate := newEnrollmentHandlerGate(base)
+	// Simulate an active business generation installing prepared routes that do
+	// not mount /_cluster/build.
+	gate.install(http.NotFoundHandler())
+
+	req := httptest.NewRequest(http.MethodPost, enrollment.ClusterBuildPath, strings.NewReader("{}"))
+	rec := httptest.NewRecorder()
+	gate.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %q", rec.Code, rec.Body.String())
+	}
+	var got enrollment.ClusterBuildResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode response: %v (body=%q)", err, rec.Body.String())
+	}
+	if got.Build != "v26.13.0 serving" || !got.BusinessOpen {
+		t.Fatalf("got = %+v, want build v26.13.0 serving with business_open=true", got)
 	}
 }
 

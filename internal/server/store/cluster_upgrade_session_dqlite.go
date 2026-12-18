@@ -213,6 +213,10 @@ func (s *LegacyJoinedRaftSession) clusterUpgradeStore(ctx context.Context) (*Sto
 	if err != nil {
 		return nil, "", false, err
 	}
+	st.SetLocalSchedulingLeader(func(ctx context.Context) (bool, error) {
+		leader, err := db.Leader(ctx)
+		return err == nil && db.ID != 0 && leader.ID == db.ID, err
+	})
 	current, err := db.Leader(ctx)
 	if err != nil {
 		return nil, "", false, err

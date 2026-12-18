@@ -165,6 +165,73 @@ func TestUpdateDeploymentLaunchConfigsOnLeaderUpdatesAtomicallyAndChecksPhaseAnd
 	}
 }
 
+func TestUpdateDeploymentLaunchConfigsOnLeaderHandlesNullColumns(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "null-launch.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	first, err := st.CreateDeployment(&Deployment{
+		TenantID: DefaultTenantID, Name: "nulls", ServedName: "nulls", Engine: "vllm", State: DeployActive,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := st.CreateDeployment(&Deployment{
+		TenantID: DefaultTenantID, Name: "nulls-concurrent", ServedName: "nulls-concurrent", Engine: "vllm", State: DeployActive,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Historical ALTER TABLE upgrades can leave nullable TEXT columns as SQL NULL,
+	// which GORM scans as empty strings "".
+	if err := st.db.Exec(`UPDATE deployments SET quick_params = NULL, extra_args = NULL, template_snapshot = NULL WHERE id IN (?, ?)`, first.ID, second.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	readFirst, err := st.GetDeployment(first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if readFirst.QuickParams != "" || readFirst.ExtraArgs != "" || readFirst.CatalogSelectionSnapshot != "" {
+		t.Fatalf("expected NULL columns scanned as empty strings, got %+v", readFirst)
+	}
+
+	// Normalization succeeds when expected values are "" against SQL NULL columns.
+	if err := st.UpdateDeploymentLaunchConfigsOnLeader(t.Context(), []DeploymentLaunchConfigUpdate{{
+		ID:                      first.ID,
+		QuickParamsJSON:         `{}`,
+		ExtraArgs:               "",
+		SnapshotJSON:            "",
+		ExpectedQuickParamsJSON: readFirst.QuickParams,
+		ExpectedExtraArgs:       readFirst.ExtraArgs,
+		ExpectedSnapshotJSON:    readFirst.CatalogSelectionSnapshot,
+	}}, MaintenanceServing); err != nil {
+		t.Fatalf("update over SQL NULL columns failed: %v", err)
+	}
+	gotFirst, err := st.GetDeployment(first.ID)
+	if err != nil || gotFirst.QuickParams != `{}` {
+		t.Fatalf("after NULL update = %+v (%v)", gotFirst, err)
+	}
+
+	// A concurrent non-empty write on a previously-NULL row is still rejected.
+	if err := st.UpdateDeploymentLaunchConfig(second.ID, `{"max_model_len":4096}`, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateDeploymentLaunchConfigsOnLeader(t.Context(), []DeploymentLaunchConfigUpdate{{
+		ID:                      second.ID,
+		QuickParamsJSON:         `{}`,
+		ExtraArgs:               "",
+		SnapshotJSON:            "",
+		ExpectedQuickParamsJSON: "",
+		ExpectedExtraArgs:       "",
+		ExpectedSnapshotJSON:    "",
+	}}, MaintenanceServing); !errors.Is(err, ErrDeploymentLaunchConfigChanged) {
+		t.Fatalf("concurrent write over NULL row error = %v, want ErrDeploymentLaunchConfigChanged", err)
+	}
+}
+
 func TestClusterUpgradePostMigrateRunsInUpgradingWindowAndFinishChecksIt(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "upgrade.db"), bus.New())
 	if err != nil {
