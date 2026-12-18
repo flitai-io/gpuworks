@@ -212,3 +212,18 @@ func (p *installedParentRoots) close() error {
 	p.order = nil
 	return err
 }
+
+func checkMaterialExistingParent(root *os.Root, name string) error {
+	current := "."
+	for _, part := range strings.Split(path.Dir(name), "/") {
+		current = path.Join(current, part)
+		info, err := root.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return errors.New("installed material parent is not a plain directory")
+		}
+	}
+	return nil
+}
