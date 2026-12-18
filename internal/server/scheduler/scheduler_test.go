@@ -725,4 +725,45 @@ func TestScheduleContractUsesFullCardForCallableNotUtilizationSizedEngines(t *te
 	if got := blocked.Message.Params["startup_bytes"]; got != int64(contract4090MiB*mib) {
 		t.Fatalf("startup_bytes = %#v, want contracted %d", got, int64(contract4090MiB*mib))
 	}
+
+	// dGPU slice (PerGPULimitBytes > 0) still enforces the slice limit even when the physical card exceeds the contract.
+	dgpuCard := GPU{Index: 0, MemoryTotal: rtx4090MiB * mib, Schedulable: true, PartitionBackends: []string{accelerator.BackendNVIDIALogical}}
+	dgpuNode := NodeSnapshot{UUID: "dgpu-callable", DtypeSupported: true, DiskAvailBytes: 1 << 50, GPUs: []GPU{dgpuCard}}
+	dgpuReq := Request{
+		WeightBytes: 4 * giB, AllowedTPs: []int{1}, PerGPULimitBytes: 16 * giB,
+		PartitionBackend: accelerator.BackendNVIDIALogical, GPUMemUtil: 0.9, ContractUsesFullCard: true,
+		EvaluateCandidate: func([]GPU) CandidateEvaluation {
+			return CandidateEvaluation{GPUMemoryBytesPerDevice: 20 * giB}
+		},
+	}
+	if res := Schedule(dgpuReq, dgpuNode); res.OK {
+		t.Fatalf("dGPU slice admitted 20 GiB contract over 16 GiB limit: %+v", res)
+	}
+	dgpuReq.EvaluateCandidate = func([]GPU) CandidateEvaluation {
+		return CandidateEvaluation{GPUMemoryBytesPerDevice: 15 * giB}
+	}
+	if res := Schedule(dgpuReq, dgpuNode); !res.OK {
+		t.Fatalf("dGPU slice rejected 15 GiB contract under 16 GiB limit: %+v", res)
+	}
+
+	// SharedByMemory card with partial allocation admits against Available(), never MemoryTotal.
+	sharedNode := NodeSnapshot{
+		UUID: "shared-callable", Vendor: accelerator.VendorApple, DtypeSupported: true, DiskAvailBytes: 1 << 50,
+		GPUs: []GPU{{Index: 0, MemoryTotal: 96 * giB, AllocatedBytes: 60 * giB, Schedulable: true, SharedByMemory: true}},
+	}
+	sharedReq := Request{
+		WeightBytes: 60 * giB, AllowedTPs: []int{1}, GPUMemUtil: 0.9, ContractUsesFullCard: true,
+		EvaluateCandidate: func([]GPU) CandidateEvaluation {
+			return CandidateEvaluation{GPUMemoryBytesPerDevice: 40 * giB}
+		},
+	}
+	if res := Schedule(sharedReq, sharedNode); res.OK || res.Message.Code != ReasonNoFit {
+		t.Fatalf("SharedByMemory card admitted 40 GiB contract with 36 GiB available: %+v", res)
+	}
+	sharedReq.EvaluateCandidate = func([]GPU) CandidateEvaluation {
+		return CandidateEvaluation{GPUMemoryBytesPerDevice: 35 * giB}
+	}
+	if res := Schedule(sharedReq, sharedNode); !res.OK || res.Plan == nil || res.Plan.ClaimBytes != 35*giB {
+		t.Fatalf("SharedByMemory card rejected 35 GiB contract with 36 GiB available: %+v", res)
+	}
 }

@@ -174,6 +174,7 @@ func TestPredicateConstrainsSuppliedFacts(t *testing.T) {
 	}{
 		{"vendor-only apple", GPU{Name: "NoSuchChipXYZ"}, Predicate{Vendor: "apple"}, false},
 		{"vendor-only nvidia", GPU{Name: "NoSuchChipXYZ"}, Predicate{Vendor: "nvidia"}, false},
+		{"name predicate without supplied name", GPU{}, Predicate{Vendor: "ascend", Name: "910B"}, false},
 		{"name predicate constrains name", GPU{Name: "NoSuchChipXYZ"}, Predicate{Vendor: "ascend", Name: "910B"}, true},
 		{"arch_id without supplied arch", GPU{Name: "NoSuchChipXYZ"}, Predicate{Vendor: "amd", ArchID: "gfx1151"}, false},
 		{"arch_id with supplied arch", GPU{Name: "NoSuchChipXYZ", ArchID: "gfx1151"}, Predicate{Vendor: "amd", ArchID: "gfx1151"}, true},

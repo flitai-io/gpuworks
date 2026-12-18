@@ -42,7 +42,7 @@ type Predicate struct {
 // vendorless GPU query use this to ensure vendor-only or unconstrained
 // predicates never match an unknown GPU name via a synthesized vendor.
 func (predicate Predicate) ConstrainsSuppliedFacts(gpu GPU) bool {
-	if strings.TrimSpace(predicate.Name) != "" {
+	if strings.TrimSpace(predicate.Name) != "" && strings.TrimSpace(gpu.Name) != "" {
 		return true
 	}
 	if strings.TrimSpace(predicate.ArchID) != "" && strings.TrimSpace(gpu.ArchID) != "" {
