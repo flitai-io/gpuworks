@@ -306,7 +306,7 @@ func TestSetClusterAdmissionMemberIDAndRevokeClearsForLiveMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	rev0, err := st.RevokeClusterAdmissionForLiveMembers(context.Background(), id.ClusterID, k0, []cluster.Member{
-		{ID: 200, Address: "10.0.0.99:9001", Role: "voter"},
+		{ID: 200, Address: "other.example:9001", Role: "voter"},
 	})
 	if err != nil || rev0.MemberID != 0 {
 		t.Fatalf("revoke with live ID at other address should clear member_id: %+v %v", rev0, err)
