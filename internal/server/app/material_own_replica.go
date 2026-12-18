@@ -95,7 +95,7 @@ func verifyOwnPublishedCanonicalReplicas(ctx context.Context, st *store.Store, r
 		if ownCanonicalErrorUnanswered(ctx, err) {
 			return pointer, true, nil, err
 		}
-		issue := ownCanonicalIndexIssue(pointer, copied)
+		issue := ownCanonicalIndexIssue(ctx, st, receiver, pointer, copied)
 		return pointer, true, &issue, fmt.Errorf("own published material is not indexed locally: %w", err)
 	}
 	if issue, err := verifyOwnCanonicalReplicaFiles(ctx, receiver.root, manifest); err != nil {
@@ -106,7 +106,7 @@ func verifyOwnPublishedCanonicalReplicas(ctx context.Context, st *store.Store, r
 		if ownCanonicalErrorUnanswered(ctx, err) {
 			return pointer, true, nil, err
 		}
-		issue := ownCanonicalIndexIssue(pointer, copied)
+		issue := ownCanonicalIndexIssue(ctx, st, receiver, pointer, copied)
 		return pointer, true, &issue, fmt.Errorf("own published material index changed during verification: %w", err)
 	}
 	return pointer, true, nil, nil
@@ -138,7 +138,22 @@ func ownCanonicalErrorUnanswered(ctx context.Context, err error) bool {
 	return ctx.Err() != nil || proofClusterLost(err) || store.ProofReadUnanswered.Unanswered(err) || materialDigestNoVerdict(err)
 }
 
-func ownCanonicalIndexIssue(pointer store.MaterialManifestRecord, copied []materialManifestFile) ownCanonicalReplicaIssue {
+func ownCanonicalIndexIssue(ctx context.Context, st *store.Store, receiver *materialReceiver, pointer store.MaterialManifestRecord, copied []materialManifestFile) ownCanonicalReplicaIssue {
+	for _, file := range copied {
+		path := filepath.Join(receiver.root, file.SHA256[:2], file.SHA256)
+		if err := checkReceivedMaterialRow(ctx, st, receiver, file.SHA256, path); err != nil {
+			if ownCanonicalErrorUnanswered(ctx, err) {
+				break
+			}
+			return ownCanonicalReplicaIssue{
+				Digest:        file.SHA256,
+				Class:         string(file.Class),
+				Path:          file.Path,
+				Reason:        materialReplicaReasonIndexMismatch,
+				ExpectedBytes: file.Bytes,
+			}
+		}
+	}
 	if len(copied) > 0 {
 		first := copied[0]
 		return ownCanonicalReplicaIssue{

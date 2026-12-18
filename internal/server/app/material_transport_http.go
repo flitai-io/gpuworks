@@ -235,7 +235,15 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 		if r.Header.Get(materialHoldHeader) != materialHoldMajority {
 			if manifest, ok := receiver.holders.takeTransitPush(sender, digest, now); ok {
 				body, transit = r.Body, manifest
-			} else if receiver.holders.admitsPublishedEntry(r.Context(), st, bundle.info.ClusterID, receiver.root, sender, digest, now) {
+			} else if admitted, err := receiver.holders.admitsPublishedEntry(r.Context(), st, bundle.info.ClusterID, receiver.root, sender, digest, now); err != nil {
+				if requests.withdrawn(r) {
+					refuseMaterialTransferInterrupted(w, digest)
+					return
+				}
+				w.Header().Set(materialRefusalHeader, materialRefusalAuthorization)
+				http.Error(w, "material transfer authorization unavailable", http.StatusServiceUnavailable)
+				return
+			} else if admitted {
 				body = r.Body
 			}
 		}

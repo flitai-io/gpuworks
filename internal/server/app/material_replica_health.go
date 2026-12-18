@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"sync"
 	"time"
@@ -253,8 +254,7 @@ func (a *App) observeOwnCanonicalReplica(issue *ownCanonicalReplicaIssue) {
 		}
 		return
 	}
-	health.recordOwnCorrupt(*issue, time.Now().UTC())
-	if a.log != nil {
+	if health.recordOwnCorrupt(*issue, time.Now().UTC()) && a.log != nil {
 		a.log.Warn("source member own canonical material replica failed runtime verification",
 			"code", messages.ErrorClusterMaterialOwnReplicaCorrupt,
 			"digest", issue.Digest,
@@ -266,16 +266,13 @@ func (a *App) observeOwnCanonicalReplica(issue *ownCanonicalReplicaIssue) {
 	}
 }
 
-func (receiver *materialReceiver) noteRepair(ctx context.Context, repair materialReplicaRepair) {
-	if receiver == nil {
-		return
-	}
+func recordAndLogMaterialRepair(ctx context.Context, repairs *materialReplicaHealth, log *slog.Logger, repair materialReplicaRepair) {
 	count := uint64(1)
-	if receiver.repairs != nil {
-		count = receiver.repairs.recordRepair(repair)
+	if repairs != nil {
+		count = repairs.recordRepair(repair)
 	}
-	if receiver.log != nil {
-		receiver.log.WarnContext(ctx, "repaired corrupted canonical material replica",
+	if log != nil {
+		log.WarnContext(ctx, "repaired corrupted canonical material replica",
 			"code", messages.ErrorClusterMaterialReplicaRepaired,
 			"digest", repair.Digest,
 			"reason", repair.Reason,

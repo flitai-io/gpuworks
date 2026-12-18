@@ -5,6 +5,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -20,6 +21,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
 	"gpuworks.ai/gpuworks/internal/server/materialdigest"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -651,5 +654,359 @@ func TestSourceMemberRuntimeCheckCatchesCorruptOwnCanonicalReplica(t *testing.T)
 	}
 	if recoveredHealth.MaterialReplicas != nil && recoveredHealth.MaterialReplicas.OwnCorrupt != nil {
 		t.Fatalf("own_corrupt did not clear after restore: %+v", recoveredHealth.MaterialReplicas.OwnCorrupt)
+	}
+}
+
+type stubPublishedManifestSource struct {
+	pointers []store.MaterialManifestRecord
+	err      error
+}
+
+func (s stubPublishedManifestSource) ClusterMaterialReaderForVerifiedKey(context.Context, string, string) (store.ClusterMaterialReader, error) {
+	return store.ClusterMaterialReader{}, errors.New("unused")
+}
+
+func (s stubPublishedManifestSource) AdmittedMaterialManifests(context.Context, string) ([]store.MaterialManifestRecord, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.pointers, nil
+}
+
+// TestAdmitsPublishedEntryChecksAllManifestSecretsAndMapsDBErrorTo503 verifies:
+//   - Authorized source repairing its own published trust-root entry is admitted.
+//   - Non-source peer and revoked source are rejected.
+//   - Secret digests are rejected across all admitted manifests on a cold holder,
+//     even when another member's manifest names the digest as a secret.
+//   - Transient DB errors return an error from admitsPublishedEntry and map to
+//     HTTP 503 with X-Gpuworks-Material-Refusal: authorization-unavailable on
+//     the push route (never a closing 403).
+func TestAdmitsPublishedEntryChecksAllManifestSecretsAndMapsDBErrorTo503(t *testing.T) {
+	ctx := t.Context()
+	now := time.Now().UTC()
+	clusterID := strings.Repeat("a", 32)
+	replicas := t.TempDir()
+
+	sourceA := strings.Repeat("1", 64)
+	sourceB := strings.Repeat("2", 64)
+	revoked := strings.Repeat("3", 64)
+	entryA := materialTestDigest([]byte("agent-override-entry-a"))
+	secretA := materialTestDigest([]byte("master-secret-a"))
+	secretB := materialTestDigest([]byte("member-b-identity-secret"))
+	sharedSecretListedAsEntry := secretB
+
+	writeManifest := func(memberID uint64, key string, files []materialManifestFile) store.MaterialManifestRecord {
+		t.Helper()
+		slices.SortFunc(files, func(a, b materialManifestFile) int {
+			if a.Class != b.Class {
+				return strings.Compare(string(a.Class), string(b.Class))
+			}
+			return strings.Compare(a.Path, b.Path)
+		})
+		m := materialManifest{
+			Version:        materialManifestVersion,
+			ClusterID:      clusterID,
+			SourceMemberID: memberID,
+			SourceKey:      key,
+			Classes:        slices.Clone(requiredMaterialClasses),
+			Files:          files,
+		}
+		raw, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest := materialTestDigest(raw)
+		p := filepath.Join(replicas, digest[:2], digest)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return store.MaterialManifestRecord{
+			SourceMemberID: int64(memberID),
+			ClusterID:      clusterID,
+			SourceKey:      key,
+			Digest:         digest,
+			Bytes:          int64(len(raw)),
+			RecordedAt:     now,
+		}
+	}
+
+	ptrA := writeManifest(11, sourceA, []materialManifestFile{
+		{Class: MaterialAgentOverride, Path: "dl/a-override", SHA256: entryA, Bytes: 22},
+		{Class: MaterialAgentOverride, Path: "dl/colliding-secret", SHA256: sharedSecretListedAsEntry, Bytes: 24},
+		{Class: MaterialMasterSecret, Path: "master.key", SHA256: secretA, Bytes: 15},
+	})
+	ptrB := writeManifest(12, sourceB, []materialManifestFile{
+		{Class: MaterialMemberIdentity, Path: enrollmentDirectory + "/server.pem", SHA256: secretB, Bytes: 24},
+		{Class: MaterialMasterSecret, Path: "master.key", SHA256: secretA, Bytes: 15},
+	})
+	_ = writeManifest(13, revoked, []materialManifestFile{
+		{Class: MaterialAgentOverride, Path: "dl/revoked-override", SHA256: entryA, Bytes: 22},
+		{Class: MaterialMasterSecret, Path: "master.key", SHA256: secretA, Bytes: 15},
+	})
+
+	// Only ptrA and ptrB are admitted; revoked is omitted.
+	src := stubPublishedManifestSource{pointers: []store.MaterialManifestRecord{ptrA, ptrB}}
+
+	// Cold holder: empty recent/manifests maps.
+	cold := new(materialHolders)
+	if ok, err := cold.admitsPublishedEntry(ctx, src, clusterID, replicas, sourceA, entryA, now); err != nil || !ok {
+		t.Fatalf("authorized source repair: ok=%t err=%v, want true nil", ok, err)
+	}
+	if ok, err := cold.admitsPublishedEntry(ctx, src, clusterID, replicas, sourceB, entryA, now); err != nil || ok {
+		t.Fatalf("non-source peer repair: ok=%t err=%v, want false nil", ok, err)
+	}
+	if ok, err := cold.admitsPublishedEntry(ctx, src, clusterID, replicas, revoked, entryA, now); err != nil || ok {
+		t.Fatalf("revoked source repair: ok=%t err=%v, want false nil", ok, err)
+	}
+	if ok, err := cold.admitsPublishedEntry(ctx, src, clusterID, replicas, sourceA, secretA, now); err != nil || ok {
+		t.Fatalf("own secret digest: ok=%t err=%v, want false nil", ok, err)
+	}
+	// Cross-manifest secret check on a brand-new cold holder: ptrA lists secretB
+	// as an override entry, but ptrB lists secretB as a member-identity secret;
+	// cold holder must reject it!
+	coldCross := new(materialHolders)
+	if ok, err := coldCross.admitsPublishedEntry(ctx, src, clusterID, replicas, sourceA, sharedSecretListedAsEntry, now); err != nil || ok {
+		t.Fatalf("another member's secret on cold holder: ok=%t err=%v, want false nil", ok, err)
+	}
+
+	// Transient DB error returns an error from admitsPublishedEntry.
+	dbErr := errors.New("dqlite leader unavailable")
+	if ok, err := cold.admitsPublishedEntry(ctx, stubPublishedManifestSource{err: dbErr}, clusterID, replicas, sourceA, entryA, now); ok || !errors.Is(err, dbErr) {
+		t.Fatalf("transient DB error: ok=%t err=%v, want false %v", ok, err, dbErr)
+	}
+
+	// End-to-end HTTP push route test: when AdmittedMaterialManifests fails due
+	// to a DB error, POST /_cluster/material-replicas/{digest} answers HTTP 503
+	// with X-Gpuworks-Material-Refusal: authorization-unavailable (undecided).
+	ca, caKey, err := identity.NewAuthority(clusterID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, err := identity.CertificateFingerprint(ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authority, err := identity.LoadAuthority(ca, caKey, clusterID, pin, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trust, err := identity.NewTrust(ca, clusterID, pin, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuePair := func(addr string) (tls.Certificate, string) {
+		t.Helper()
+		key, err := identity.NewMemberKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		csr, err := identity.NewMemberCSR(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fp, err := identity.CSRKeyFingerprint(csr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, err := authority.IssueMember(csr, fp, addr, now, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pair, err := tls.X509KeyPair(append(cert, ca...), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pair, fp
+	}
+	serverPair, serverKey := issuePair("127.0.0.1:19910")
+	senderPair, senderKey := issuePair("127.0.0.1:19911")
+	tlsCfg, err := enrollmentClientTLS(&tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{serverPair}}, ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(t.TempDir(), "push503.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := st.InitializeClusterIdentity(ctx, store.ClusterIdentity{ClusterID: clusterID, CAFingerprint: pin, Protocol: store.ClusterProtocolVersion}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.InitializeClusterSeedAdmission(ctx, clusterID, serverKey, "127.0.0.1:19910"); err != nil {
+		t.Fatal(err)
+	}
+	admin := store.User{TenantID: store.DefaultTenantID, Username: "admin", Role: "admin"}
+	if err := st.DB().Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, tok, err := st.IssueClusterInvitation(ctx, clusterID, admin.ID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ClaimClusterInvitation(ctx, clusterID, tok, senderKey, "127.0.0.1:19911"); err != nil {
+		t.Fatal(err)
+	}
+	// Drop material_manifests so AdmittedMaterialManifests fails after
+	// authorizeEnrollmentMember succeeds on cluster_admissions.
+	if err := st.DB().Migrator().DropTable(&store.MaterialManifestRecord{}); err != nil {
+		t.Fatal(err)
+	}
+	bundle := &enrollmentBundle{info: EnrollmentInfo{ClusterID: clusterID, CAFingerprint: pin, Protocol: store.ClusterProtocolVersion}, tls: tlsCfg, trust: trust}
+	receiver, err := newMaterialReceiver(t.TempDir(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := enrollmentMaterialHandlerWithReceiver(bundle, st, http.NotFoundHandler(), nil, receiver)
+	srv := httptest.NewUnstartedServer(handler)
+	srv.TLS = tlsCfg
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	senderBundle := *bundle
+	senderBundle.tls = &tls.Config{Certificates: []tls.Certificate{senderPair}}
+	client, err := memberMaterialClient(&senderBundle, srv.URL, serverKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte("repair-payload-under-db-fault")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+materialReplicaPath+"/"+materialTestDigest(body), bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get(materialRefusalHeader) != materialRefusalAuthorization {
+		t.Fatalf("push under DB error = HTTP %d (%q), want 503 %q", resp.StatusCode, resp.Header.Get(materialRefusalHeader), materialRefusalAuthorization)
+	}
+	status := newMaterialReceiverStatus(resp, "push unavailable")
+	if !peerUnreachable(status) {
+		t.Fatalf("expected 503 authorization-unavailable to classify as peerUnreachable, got %+v", status)
+	}
+}
+
+// TestOwnCanonicalIndexIssuePinpointsBrokenFile verifies that when a source
+// member's manifest lists multiple copied files and a non-first file's replica
+// index row is missing, verifyOwnPublishedCanonicalReplicas reports that exact
+// broken file instead of blaming copied[0].
+func TestOwnCanonicalIndexIssuePinpointsBrokenFile(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(filepath.Join(t.TempDir(), "index.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	dataDir := t.TempDir()
+	replicas := filepath.Join(dataDir, "material-replicas")
+	if err := os.MkdirAll(replicas, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	receiver, err := newMaterialReceiver(replicas, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clusterID := strings.Repeat("c", 32)
+	localKey := strings.Repeat("d", 64)
+	expected := store.ClusterIdentity{ClusterID: clusterID}
+
+	fileA := []byte("first-override-bytes")
+	fileB := []byte("second-override-bytes-missing-index")
+	master := []byte("master-key-bytes")
+	digestA := materialTestDigest(fileA)
+	digestB := materialTestDigest(fileB)
+	manifest := materialManifest{
+		Version:        materialManifestVersion,
+		ClusterID:      clusterID,
+		SourceMemberID: 7,
+		SourceKey:      localKey,
+		Classes:        slices.Clone(requiredMaterialClasses),
+		Files: []materialManifestFile{
+			{Class: MaterialAgentOverride, Path: "dl/a-first", SHA256: digestA, Bytes: int64(len(fileA))},
+			{Class: MaterialAgentOverride, Path: "dl/b-second", SHA256: digestB, Bytes: int64(len(fileB))},
+			{Class: MaterialMasterSecret, Path: "master.key", SHA256: materialTestDigest(master), Bytes: int64(len(master))},
+		},
+	}
+	slices.SortFunc(manifest.Files, func(a, b materialManifestFile) int {
+		if a.Class != b.Class {
+			return strings.Compare(string(a.Class), string(b.Class))
+		}
+		return strings.Compare(a.Path, b.Path)
+	})
+	rawManifest, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifestDigest := materialTestDigest(rawManifest)
+	for _, entry := range []struct {
+		digest string
+		body   []byte
+	}{
+		{manifestDigest, rawManifest},
+		{digestA, fileA},
+		{digestB, fileB},
+	} {
+		if _, err := receiver.receive(ctx, entry.digest, bytes.NewReader(entry.body)); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.RecordLocalMaterialReplicaReference(ctx, entry.digest, 7, filepath.Join(replicas, entry.digest[:2], entry.digest)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pointer := store.MaterialManifestRecord{
+		SourceMemberID: 7,
+		ClusterID:      clusterID,
+		SourceKey:      localKey,
+		Digest:         manifestDigest,
+		Bytes:          int64(len(rawManifest)),
+		RecordedAt:     time.Now().UTC(),
+	}
+	if err := st.DB().Create(&pointer).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Remove ONLY the second file's replica index row.
+	if err := st.DB().Where("digest = ? AND member_id = ?", digestB, int64(7)).Delete(&store.MaterialReplica{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, hasOwn, issue, err := verifyOwnPublishedCanonicalReplicas(ctx, st, receiver, expected, 7, localKey)
+	if !hasOwn || err == nil || issue == nil {
+		t.Fatalf("expected index issue for second file: hasOwn=%t issue=%+v err=%v", hasOwn, issue, err)
+	}
+	if issue.Digest != digestB || issue.Path != "dl/b-second" || issue.Reason != materialReplicaReasonIndexMismatch {
+		t.Fatalf("pinpointed wrong file: got %+v, want digest=%s path=dl/b-second reason=%s", issue, digestB, materialReplicaReasonIndexMismatch)
+	}
+}
+
+// TestObserveOwnCanonicalReplicaDeduplicatesRepeatedWarnings verifies that
+// repeated sightings of the same active own-replica corruption emit only one
+// coded Warn log until the issue changes or clears and recurs.
+func TestObserveOwnCanonicalReplicaDeduplicatesRepeatedWarnings(t *testing.T) {
+	var buf bytes.Buffer
+	a := &App{log: newCapturedJSONLogger(&buf)}
+	issue := &ownCanonicalReplicaIssue{
+		Digest:        strings.Repeat("e", 64),
+		Class:         string(MaterialAgentOverride),
+		Path:          "dl/override",
+		Reason:        materialReplicaReasonDigestMismatch,
+		ExpectedBytes: 1024,
+	}
+	a.observeOwnCanonicalReplica(issue)
+	a.observeOwnCanonicalReplica(issue)
+	a.observeOwnCanonicalReplica(issue)
+	if got := strings.Count(buf.String(), messages.ErrorClusterMaterialOwnReplicaCorrupt); got != 1 {
+		t.Fatalf("repeated identical observations logged %d warnings, want 1: %s", got, buf.String())
+	}
+	// Clear and recur -> emits a second warning.
+	a.observeOwnCanonicalReplica(nil)
+	a.observeOwnCanonicalReplica(issue)
+	if got := strings.Count(buf.String(), messages.ErrorClusterMaterialOwnReplicaCorrupt); got != 2 {
+		t.Fatalf("after clear + recurrence logged %d warnings, want 2: %s", got, buf.String())
 	}
 }

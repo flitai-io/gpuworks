@@ -185,7 +185,14 @@ func (receiver *materialReceiver) receive(ctx context.Context, digest string, so
 		return receipt, err
 	}
 	receiver.mu.Lock()
-	defer receiver.mu.Unlock()
+	locked := true
+	unlock := func() {
+		if locked {
+			locked = false
+			receiver.mu.Unlock()
+		}
+	}
+	defer unlock()
 	stage = "prefix_prepare"
 	root, err := os.OpenRoot(receiver.root)
 	if err != nil {
@@ -273,10 +280,12 @@ func (receiver *materialReceiver) receive(ctx context.Context, digest string, so
 	if err := ctx.Err(); err != nil {
 		return receipt, err
 	}
+	repairs, log, memberID := receiver.repairs, receiver.log, receiver.memberID
+	unlock()
 	if repaired != nil {
-		receiver.noteRepair(ctx, *repaired)
+		recordAndLogMaterialRepair(ctx, repairs, log, *repaired)
 	}
-	return materialReceipt{Digest: digest, MemberID: receiver.memberID, Bytes: count}, nil
+	return materialReceipt{Digest: digest, MemberID: memberID, Bytes: count}, nil
 }
 
 func verifyMaterialFile(path, digest string, size int64) error {
