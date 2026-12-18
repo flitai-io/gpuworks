@@ -51,10 +51,9 @@ func deploymentScopePlan(t *testing.T, db *gorm.DB) string {
 	return queryPlan(t, db, sql, nil)
 }
 
-// Migration 274 adds the tenant index to deleted_deployments and keeps the
-// rows: the database then has a new database's tables and indexes, the
-// tenant's read of its deleted deployments searches only the index, and a
-// re-open, or a rerun without the marker, changes nothing.
+// Migration 274 adds only the tenant index and keeps the rows. The tenant's
+// read searches that index. Reopening applies later migrations, and rerunning
+// 274 leaves the resulting schema intact.
 func TestDeletedDeploymentTenantIndexMigration(t *testing.T) {
 	fresh, err := Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
@@ -62,17 +61,20 @@ func TestDeletedDeploymentTenantIndexMigration(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = fresh.Close() })
 	want := resourceSchema(t, fresh.DB())
-	if got := want["idx_deleted_deployments_tenant"]; got != "CREATE INDEX `idx_deleted_deployments_tenant` ON `deleted_deployments`(`tenant_id`)" {
+	const tenantIndex = "idx_deleted_deployments_tenant"
+	if got := want[tenantIndex]; got != "CREATE INDEX `idx_deleted_deployments_tenant` ON `deleted_deployments`(`tenant_id`)" {
 		t.Fatalf("a new database's index = %q, want deleted_deployments(tenant_id)", got)
 	}
 
 	path, db := deletedDeploymentsBefore274(t)
 	rows := deletedDeploymentRows(t, db)
+	wantAt274 := resourceSchema(t, db)
+	wantAt274[tenantIndex] = want[tenantIndex]
 	m := migrationByVersion(t, 274)
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatal(err)
 	}
-	assertSchemaMatches(t, resourceSchema(t, db), want)
+	assertSchemaMatches(t, resourceSchema(t, db), wantAt274)
 	if got := deletedDeploymentRows(t, db); !reflect.DeepEqual(got, rows) {
 		t.Fatalf("rows = %v, want %v", got, rows)
 	}

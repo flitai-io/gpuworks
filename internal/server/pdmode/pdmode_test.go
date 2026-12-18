@@ -79,7 +79,7 @@ func TestSideChannelPortsAndValues(t *testing.T) {
 	if got := strings.Join(ForEngine("vllm"), " "); got != "vllm-ascend-mooncake vllm-mooncake vllm-nixl vllm-ppu-mooncake" {
 		t.Fatalf("ForEngine = %v", got)
 	}
-	if got := strings.Join(ForEngine("sglang"), " "); got != "sglang-mooncake sglang-nixl sglang-ppu-ipc sglang-ppu-mooncake" {
+	if got := strings.Join(ForEngine("sglang"), " "); got != "sglang-mooncake sglang-nixl sglang-nvidia-mooncake-nvlink sglang-ppu-ipc sglang-ppu-mooncake" {
 		t.Fatalf("sglang modes = %v", got)
 	}
 }
@@ -145,9 +145,9 @@ func TestPPUIPCDeclaration(t *testing.T) {
 	if len(mode.EngineArgs) != 1 || mode.EngineArgs[0] != "--disable-overlap-schedule" {
 		t.Fatalf("engine args = %v", mode.EngineArgs)
 	}
-	// No other mode is held to one node.
+	// A card-to-card IPC transport cannot cross hosts.
 	for _, name := range Names() {
-		if other, _ := Lookup(name); name != "sglang-ppu-ipc" && other.SameNode {
+		if other, _ := Lookup(name); other.SameNode != (other.Transport == TransportIPC) {
 			t.Fatalf("%s requires one node", name)
 		}
 	}
@@ -256,6 +256,18 @@ func TestEnginePairedModesLeaveTPToTheEngine(t *testing.T) {
 	for name, rule := range map[string]TPRule{"vllm-nixl": TPDecodeAtLeastPrefill, "vllm-ascend-mooncake": TPPrefillAtLeastDecode} {
 		if mode, _ := Lookup(name); mode.TP != rule {
 			t.Fatalf("%s TP rule = %q, want %s", name, mode.TP, rule)
+		}
+	}
+}
+
+func TestNVIDIAMooncakeDeclaration(t *testing.T) {
+	for _, name := range []string{"sglang-nvidia-mooncake-nvlink"} {
+		m, ok := Lookup(name)
+		if !ok || !m.SupportsVendor("nvidia") || m.SupportsVendor("hygon") || m.Wire != WireConcurrent || m.DecodeServesAlone || m.KVUsageRole != RolePrefill {
+			t.Fatal(m)
+		}
+		if m.MasterPorts(RoleDecode, 4, false) != 11 || m.MasterPorts(RolePrefill, 4, false) != 0 || m.MasterPorts(RoleDecode, 4, true) != 1 {
+			t.Fatal("unexpected SGLang rendezvous reservation", m)
 		}
 	}
 }

@@ -445,7 +445,7 @@ func (e *Engine) startOrAdoptEpoch(ctx context.Context, spec proto.InstanceDesir
 		return
 	}
 
-	if err := e.applyDeviceInjectionForLaunch(ctx, &ws, spec.GPUIndexes, runtime.TargetOf(driver), spec.NNodes); err != nil {
+	if err := e.injectInstanceDevices(ctx, &ws, spec, runtime.TargetOf(driver)); err != nil {
 		e.reportInjectionFailure(spec, err)
 		return
 	}

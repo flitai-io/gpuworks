@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -100,6 +101,10 @@ func (a *apiHandlers) setPlacementMode(w http.ResponseWriter, r *http.Request) {
 	}
 	placement := ""
 	if pd, _ := planning.PDOf(dep.Placement); pd != nil && req.Mode == "auto" {
+		if err := deployment.ValidateAutoPDPlacement(pd); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
 		encoded, err := planning.WithPD(dep.Placement, withoutPinnedGPUs(pd))
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)

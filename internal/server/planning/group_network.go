@@ -2,6 +2,7 @@ package planning
 
 import (
 	"fmt"
+	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -72,6 +73,20 @@ func CheckPDNetwork(mode pdmode.Mode, nodes []store.Node, group netplan.Group, s
 	case sleepable && mode.Transport.OnHostNetwork() && group.Network.Type == netplan.TypeHostRDMA:
 		return messages.NewProductError(messages.ErrorPDSleepRDMAUnsupported,
 			fmt.Sprintf("a sleepable PD deployment cannot move KV over RDMA network %s: the KV cache registered with the NIC cannot be allocated again after sleep; turn sleep off or use an Ethernet compute network", group.Network.Name), params)
+	}
+	if mode.RuntimeFeature != "" {
+		for _, node := range nodes {
+			if mode.NVLink && (sleepable || node.SlurmNode != "" || node.SlurmClusterID != 0) {
+				return messages.NewProductError(messages.ErrorPDNVLinkExclusive, "NVLink IPC requires exclusive whole GPUs independent of an external allocator", nil)
+			}
+			vendor := pdNodeVendor(&node, mode)
+			if !accelerator.SupportsRuntimeFeature(vendor, node.RuntimeDriver, mode.RuntimeFeature) {
+				targets := strings.Join(accelerator.FeatureRuntimes(vendor, mode.RuntimeFeature), ", ")
+				return messages.NewProductError(messages.ErrorPDMooncakeRuntime,
+					fmt.Sprintf("PD mode %s requires one of [%s] on %s", mode.Name, targets, node.DisplayName()),
+					map[string]any{"mode": mode.Name, "node": node.DisplayName(), "runtimes": targets})
+			}
+		}
 	}
 	if len(nodes) > 1 {
 		for _, node := range nodes {
