@@ -49,7 +49,7 @@ func (b *bridgeSessions) CloseTerminalSession(_ uint, _, _ int64, reason string)
 // closes the stream and the socket the way the handler does, and returns the
 // bridge's close reason and every message the browser received. agent plays
 // the node's side; access answers the revocation check.
-func bridge(t *testing.T, mgr *webterm.Manager, access func() streamAccess, agent func(stream net.Conn)) (string, []websocket.MessageType, [][]byte) {
+func bridge(t *testing.T, mgr *webterm.Manager, access func(context.Context) streamAccess, agent func(stream net.Conn)) (string, []websocket.MessageType, [][]byte) {
 	t.Helper()
 	sess, err := mgr.Begin(webterm.Request{UserID: 1, NodeUUID: "node-1", Target: "host"})
 	if err != nil {
@@ -92,8 +92,8 @@ func bridge(t *testing.T, mgr *webterm.Manager, access func() streamAccess, agen
 	return <-reason, types, payloads
 }
 
-func always() streamAccess  { return streamAllowed }
-func refused() streamAccess { return streamRefused }
+func always(context.Context) streamAccess  { return streamAllowed }
+func refused(context.Context) streamAccess { return streamRefused }
 
 // holdOpen plays an agent whose shell stays up: the stream ends only when the
 // server closes it.
@@ -198,7 +198,7 @@ func TestTerminalRevocationSendsTheAccessCause(t *testing.T) {
 // A re-check the store could not answer is not a refusal: the session ends as
 // before, but says so, with Reconnect as the fix once the service answers.
 func TestTerminalUncheckedAccessSaysSoNotRevoked(t *testing.T) {
-	reason, _, payloads := bridge(t, webterm.New(&bridgeSessions{}), func() streamAccess { return streamUnchecked }, holdOpen)
+	reason, _, payloads := bridge(t, webterm.New(&bridgeSessions{}), func(context.Context) streamAccess { return streamUnchecked }, holdOpen)
 	if reason != webterm.ReasonClientClosed {
 		t.Fatalf("close reason = %q, want %q", reason, webterm.ReasonClientClosed)
 	}
@@ -229,7 +229,7 @@ func TestTerminalRevocationEndsTheSessionWhileTheBrowserStalls(t *testing.T) {
 	}
 	// Allowed until the flood has stalled (the browser's socket is full and
 	// the agent pump blocked on it), then revoked.
-	access := func() streamAccess {
+	access := func(context.Context) streamAccess {
 		if written.Load() > 0 && time.Since(time.Unix(0, lastWrite.Load())) > 300*time.Millisecond {
 			return streamRefused
 		}
@@ -370,13 +370,13 @@ func TestTerminalAgentCutIsNotDelayedByStalledAccessCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	accessStarted := make(chan struct{})
-	releaseAccess := make(chan struct{})
-	t.Cleanup(func() { close(releaseAccess) })
-	var startedOnce sync.Once
-	stalledAccess := func() streamAccess {
+	accessCanceled := make(chan struct{})
+	var startedOnce, canceledOnce sync.Once
+	stalledAccess := func(checkCtx context.Context) streamAccess {
 		startedOnce.Do(func() { close(accessStarted) })
-		<-releaseAccess
-		return streamAllowed
+		<-checkCtx.Done()
+		canceledOnce.Do(func() { close(accessCanceled) })
+		return streamUnchecked
 	}
 
 	cutAgent := make(chan struct{})
@@ -428,6 +428,11 @@ func TestTerminalAgentCutIsNotDelayedByStalledAccessCheck(t *testing.T) {
 	}
 	if got := <-reason; got != webterm.ReasonNodeGone {
 		t.Fatalf("close reason = %q, want %q", got, webterm.ReasonNodeGone)
+	}
+	select {
+	case <-accessCanceled:
+	case <-time.After(time.Second):
+		t.Fatal("expected bridge return to cancel in-flight checkAccess context")
 	}
 }
 

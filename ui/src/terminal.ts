@@ -54,15 +54,18 @@ const WS_CLOSING = 2;
  * The terminal WebSocket's keepalive. Once connected, the client sends
  * `{"type":"ping"}` immediately and every TERMINAL_KEEPALIVE_INTERVAL_MS; a
  * server that supports it answers `{"type":"pong"}`. Once a pong has arrived
- * (proving the server supports keepalive), a connection that delivers no frame
- * of any kind for TERMINAL_KEEPALIVE_IDLE_MS is treated as dead and ended at
- * once: a connection that hangs without a reset (as after a leader kill, VIP
- * failover or proxy stall) otherwise stays silent until TCP gives up. An older
- * server that never answers `pong` is not watched for silence, though a socket
- * that enters CLOSING/CLOSED is still caught on the next ping tick or input.
+ * (proving the server supports keepalive), each transmitted ping arms a
+ * TERMINAL_KEEPALIVE_PONG_MS reply deadline (cleared on any incoming frame),
+ * so a connection that hangs without a reset (leader kill, VIP failover, proxy
+ * stall) is ended within TERMINAL_KEEPALIVE_IDLE_MS (interval + pong wait,
+ * <= 3 s) without false disconnects during background-tab throttling or
+ * foreground main-thread stalls. An older server that never answers `pong` is
+ * not watched for silence, though a socket entering CLOSING/CLOSED is still
+ * caught on the next ping tick or input.
  */
 export const TERMINAL_KEEPALIVE_INTERVAL_MS = 1_000;
-export const TERMINAL_KEEPALIVE_IDLE_MS = 2_500;
+export const TERMINAL_KEEPALIVE_PONG_MS = 1_500;
+export const TERMINAL_KEEPALIVE_IDLE_MS = TERMINAL_KEEPALIVE_INTERVAL_MS + TERMINAL_KEEPALIVE_PONG_MS;
 
 export interface TerminalSocketOptions {
   nodeUUID: string;
@@ -77,7 +80,7 @@ export interface TerminalSocketOptions {
   onExit?: (code: number, reason: string, cause?: ProductMessage) => void;
   onError?: (message: string) => void;
   onClose?: (wasClean: boolean) => void;
-  keepalive?: { intervalMs: number; idleMs: number };
+  keepalive?: { intervalMs: number; pongMs?: number; idleMs?: number };
 }
 
 export interface TerminalSocket {
@@ -107,27 +110,68 @@ export function openTerminalSocket(o: TerminalSocketOptions): TerminalSocket {
 
   const encoder = new TextEncoder();
   const intervalMs = o.keepalive?.intervalMs ?? TERMINAL_KEEPALIVE_INTERVAL_MS;
-  const idleMs = o.keepalive?.idleMs ?? TERMINAL_KEEPALIVE_IDLE_MS;
+  const pongMs = o.keepalive?.pongMs
+    ?? (o.keepalive?.idleMs !== undefined ? Math.max(1, o.keepalive.idleMs - intervalMs) : TERMINAL_KEEPALIVE_PONG_MS);
   let open = false;
   let closeNotified = false;
+  let keepaliveStopped = false;
   let watched = false;
-  let pingTimer: ReturnType<typeof setInterval> | undefined;
+  let messageSeq = 0;
+  let pingTimer: ReturnType<typeof setTimeout> | undefined;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let visibilityBound = false;
 
-  const clearTimers = () => {
-    if (pingTimer !== undefined) {
-      clearInterval(pingTimer);
-      pingTimer = undefined;
-    }
+  const isHidden = () => typeof document !== "undefined" && document.hidden === true;
+
+  const stopIdle = () => {
     if (idleTimer !== undefined) {
       clearTimeout(idleTimer);
       idleTimer = undefined;
     }
   };
 
+  const stopPing = () => {
+    if (pingTimer !== undefined) {
+      clearTimeout(pingTimer);
+      pingTimer = undefined;
+    }
+  };
+
+  const schedulePing = () => {
+    if (keepaliveStopped || closeNotified || intervalMs <= 0) return;
+    stopPing();
+    pingTimer = setTimeout(() => {
+      pingTimer = undefined;
+      sendPing();
+      schedulePing();
+    }, intervalMs);
+  };
+
+  const onVisibilityChange = () => {
+    if (keepaliveStopped || closeNotified) return;
+    if (isHidden()) {
+      stopIdle();
+      return;
+    }
+    if (open) {
+      sendPing();
+      schedulePing();
+    }
+  };
+
+  const clearTimers = () => {
+    stopPing();
+    stopIdle();
+    if (visibilityBound && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      visibilityBound = false;
+    }
+  };
+
   const notifyClosed = (wasClean: boolean) => {
     if (closeNotified) return;
     closeNotified = true;
+    keepaliveStopped = true;
     open = false;
     clearTimers();
     void fetch("/api/v1/auth/me", { credentials: "include" })
@@ -149,38 +193,55 @@ export function openTerminalSocket(o: TerminalSocketOptions): TerminalSocket {
   };
 
   const armIdle = () => {
-    if (!watched || closeNotified) return;
-    if (idleTimer !== undefined) clearTimeout(idleTimer);
-    idleTimer = setTimeout(dropDead, idleMs);
+    if (!watched || keepaliveStopped || closeNotified || isHidden() || idleTimer !== undefined) return;
+    idleTimer = setTimeout(() => {
+      idleTimer = undefined;
+      if (keepaliveStopped || closeNotified || isHidden()) return;
+      dropDead();
+    }, pongMs);
   };
 
   const sendPing = () => {
-    if (closeNotified) return;
+    if (keepaliveStopped || closeNotified) return;
     if (ws.readyState >= WS_CLOSING) {
       dropDead();
       return;
     }
     if (ws.readyState === WS_OPEN) {
+      if (isHidden()) {
+        stopIdle();
+        return;
+      }
+      const seqBefore = messageSeq;
       try {
         ws.send(JSON.stringify({ type: "ping" }));
       } catch {
         dropDead();
+        return;
+      }
+      if (messageSeq === seqBefore) {
+        armIdle();
       }
     }
   };
 
   ws.onopen = () => {
-    if (closeNotified) return;
+    if (keepaliveStopped || closeNotified) return;
     open = true;
     o.onOpen?.();
-    sendPing();
-    if (!closeNotified && pingTimer === undefined && intervalMs > 0) {
-      pingTimer = setInterval(sendPing, intervalMs);
+    if (keepaliveStopped || closeNotified) return;
+    if (!visibilityBound && typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      visibilityBound = true;
     }
+    sendPing();
+    schedulePing();
   };
 
   ws.onmessage = (ev: MessageEvent) => {
     if (closeNotified) return;
+    messageSeq++;
+    stopIdle();
     if (typeof ev.data === "string") {
       let msg: Record<string, unknown>;
       try {
@@ -190,10 +251,8 @@ export function openTerminalSocket(o: TerminalSocketOptions): TerminalSocket {
       }
       if (msg.type === "pong") {
         watched = true;
-        armIdle();
         return;
       }
-      armIdle();
       if (msg.type === "info") {
         o.onInfo?.({
           user: String(msg.user ?? ""),
@@ -203,16 +262,17 @@ export function openTerminalSocket(o: TerminalSocketOptions): TerminalSocket {
           host: msg.host ? String(msg.host) : undefined,
         });
       } else if (msg.type === "exit") {
+        keepaliveStopped = true;
         clearTimers();
         const cause = msg.cause as ProductMessage | undefined;
         o.onExit?.(Number(msg.code ?? 0), String(msg.reason ?? ""), cause && typeof cause.code === "string" ? cause : undefined);
       } else if (msg.type === "error") {
+        keepaliveStopped = true;
         clearTimers();
         o.onError?.(String(msg.message ?? "Terminal error"));
       }
       return;
     }
-    armIdle();
     o.onData(new Uint8Array(ev.data as ArrayBuffer));
   };
 
@@ -255,13 +315,14 @@ export function openTerminalSocket(o: TerminalSocketOptions): TerminalSocket {
       }
     },
     close() {
+      keepaliveStopped = true;
       clearTimers();
       if (ws.readyState === WS_OPEN || ws.readyState === WS_CONNECTING) {
         ws.close();
       }
     },
     get connected() {
-      return open && !closeNotified && ws.readyState === WS_OPEN;
+      return open && !closeNotified && !keepaliveStopped && ws.readyState === WS_OPEN;
     },
   };
 }

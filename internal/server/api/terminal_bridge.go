@@ -32,7 +32,7 @@ func (tw *termWriter) write(ctx context.Context, typ websocket.MessageType, b []
 
 // bridgeTerminal pumps bytes both ways until one side ends, and reports the
 // close reason for the audit record.
-func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, sess *webterm.Session, checkAccess func() streamAccess, changes <-chan bus.Event) string {
+func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, sess *webterm.Session, checkAccess func(context.Context) streamAccess, changes <-chan bus.Event) string {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -59,13 +59,26 @@ func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, ses
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		for {
+			if ctx.Err() != nil {
+				return
+			}
 			select {
 			case <-ctx.Done():
 				return
-			case <-changes:
+			case _, ok := <-changes:
+				if !ok {
+					changes = nil
+					continue
+				}
 			case <-ticker.C:
 			}
-			if access := checkAccess(); access != streamAllowed {
+			if ctx.Err() != nil {
+				return
+			}
+			if access := checkAccess(ctx); access != streamAllowed {
+				if ctx.Err() != nil {
+					return
+				}
 				accessFailed <- access
 				return
 			}

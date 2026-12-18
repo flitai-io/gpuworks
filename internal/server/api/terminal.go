@@ -229,7 +229,9 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 		defer sub.Close()
 		changes = sub.C()
 	}
-	reason := bridgeTerminal(r.Context(), c, stream, sess, func() streamAccess { return a.managementStreamAccess(r, auth.ActionNodesTerminal) }, changes)
+	reason := bridgeTerminal(r.Context(), c, stream, sess, func(checkCtx context.Context) streamAccess {
+		return a.managementStreamAccess(r.WithContext(checkCtx), auth.ActionNodesTerminal)
+	}, changes)
 	_ = stream.Close()
 	// Close the browser WebSocket before finalizing the audit record: a slow or
 	// stalled store write during leader failover must not keep the browser's
