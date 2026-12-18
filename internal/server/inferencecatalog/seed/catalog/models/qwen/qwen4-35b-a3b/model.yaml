@@ -2936,6 +2936,474 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Single-card Ascend 910B4 32 GiB profile on vLLM-Ascend 0.34.0rc1 + CANN 9.3.0
+# (TP=1, zero collective communication, DFlash2 K=3, 32K context, 186 KV blocks
+# / 72,557 tokens / 2.21x 32K concurrency). Loads 24.33 GiB (target + draft) on
+# one 32 GiB card with CPU-offloaded Engram, FULL_AND_PIECEWISE graph capture,
+# --enable-prefix-caching, and ShortRequestFirst scheduling. Measured on 1 x
+# 910B4 32 GiB: 100.5 tok/s C1 off-thinking (TTFT 153-156 ms, TPOT 9.95 ms),
+# 151.8 tok/s C1 thinking, 273.1 tok/s C4 (72.5 tok/s/user, TTFT 289 ms),
+# 365.0 tok/s C8 (61.5 tok/s/user), 3,088 tok/s 12K prefill -> 205 ms prefix
+# HIT (19.23x speedup), tool calling PASS, 5/5 math.
+- name: w4a8-vllm-ascend-910b-tp1-dflash2-32g-v034
+  display_name_zh_cn: 910B4 (A2) · 32 GiB × 1 · W4A8 · v0.34 单卡 DFlash2 · 32K
+  display_name_en: 910B4 (A2) · 32 GiB × 1 · W4A8 · v0.34 1-Card DFlash2 · 32K
+  scenario: balanced
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+        revision: f754bbe11ea036bd9f7860334b657d924e908c58
+  weight_bytes: 48891416680
+  runtime_weight_bytes: 25333665527
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B4?([^A-Za-z0-9]|$)
+  shm_bytes: 34359738368
+  memlock_unlimited: true
+  start_timeout_sec: 10800
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --dtype
+  - bfloat16
+  - --mamba-ssm-cache-dtype
+  - bfloat16
+  - --tensor-parallel-size
+  - '1'
+  - --max-model-len
+  - '32768'
+  - --max-num-seqs
+  - '8'
+  - --max-num-batched-tokens
+  - '2048'
+  - --gpu-memory-utilization
+  - '0.92'
+  - --enable-prefix-caching
+  - --async-scheduling
+  - --language-model-only
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_AND_PIECEWISE","prefill_cudagraph_capture_token_sizes":[2,4,8,16,32,64,128,256,512,1024],"max_prefill_cudagraph_capture_tokens":1024,"decode_cudagraph_capture_request_sizes":[1,2,4,8],"max_decode_cudagraph_capture_requests":8}'
+  - --speculative-config
+  - '{"method":"dflash","model":"/draft","num_speculative_tokens":3}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":false,"enable_shared_expert_dp":false,"scheduler_config":{"short_request_first_config":{"enabled":true,"threshold":512,"long_max_wait_ms":2000.0}}}'
+  entrypoint: *qwen4_910b_chat_entrypoint
+  pre_start_argv:
+  - /bin/bash
+  - /opt/gpuworks/qwen4-35b-a3b/install.sh
+  assets:
+  - file: assets/qwen4-35b-a3b-910b4-v034-dflash2.tar.gz
+    sha256: 5f0728b368ffc1868340a32de71959c6bf980f87d4bfc4043c3bc6ee092bd650
+    size_bytes: 11967
+    unpack_to: /opt/gpuworks/qwen4-35b-a3b
+  components:
+  - name: primary
+    role: primary
+    weights:
+      quantization: w4a8
+      sources:
+      - modelscope:
+          repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+          revision: f754bbe11ea036bd9f7860334b657d924e908c58
+    weight_bytes: 48891416680
+    mount_path: /model
+  - name: draft
+    role: speculative_draft
+    model_id: radixark/qwen4-35b-a3b-dflash2
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: RadixArk/Qwen4-35B-A3B-Dflash2
+          revision: 16015839bf4aeba5744c1e8124d600c957d67210
+    weight_bytes: 790334473
+    mount_path: /draft
+  env:
+    HCCL_BUFFSIZE: '512'
+    HCCL_OP_EXPANSION_MODE: AIV
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '3000'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 1:
+              return reject("this recipe runs on 1 NPU")
+          if gpu.min_memory_gib < 32.0:
+              return reject("each NPU requires at least 32 GiB")
+          return accept(gpu_memory_mib_per_device=29400, variables={"GPU_COUNT": gpu.count, "TP_SIZE": 1, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Production Ascend 910B4 32 GiB balanced profile on vLLM-Ascend 0.34.0rc1 +
+# CANN 9.3.0 (DFlash2 K=3, 128K context, full 64-way concurrency without
+# queueing). Combines official vLLM-Ascend A2 tuning (--mamba-ssm-cache-dtype
+# bfloat16, --enable-prefix-caching, --language-model-only) with 11 lossless
+# DFlash2/kernel overlays, FULL_AND_PIECEWISE graph capture, --async-scheduling,
+# TP2 shared expert overlap, and ShortRequestFirst mixed-workload scheduling
+# (threshold=512, long_max_wait_ms=2000). Measured on 2 x 910B4 32 GiB:
+# 107.0 tok/s C1 off-thinking (TTFT 127-154 ms, TPOT 9.35 ms), 159.7 tok/s C1
+# thinking, 491.5 tok/s C8, 804.9 tok/s C16, 1,783.9 tok/s C64 (1,948.5 tok/s
+# steady decode, P99 TTFT 1.08 s, 66.2% KV used), 8,309-8,522 tok/s prefill,
+# 197 ms 12K prefix-cache HIT (7.44x speedup), 1.26 s short TTFT under heavy
+# 12x8K + 16xshort mixed load (4.2x vs long), tool calling PASS, 8/8 math.
+- name: w4a8-vllm-ascend-910b-tp2-dflash2-32g-v034-balanced
+  display_name_zh_cn: 910B4 (A2) · 32 GiB × 2 · W4A8 · v0.34 DFlash2 全能 · 128K
+  display_name_en: 910B4 (A2) · 32 GiB × 2 · W4A8 · v0.34 DFlash2 Balanced · 128K
+  scenario: balanced
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+        revision: f754bbe11ea036bd9f7860334b657d924e908c58
+  weight_bytes: 48891416680
+  runtime_weight_bytes: 27663823863
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B4?([^A-Za-z0-9]|$)
+  shm_bytes: 34359738368
+  memlock_unlimited: true
+  start_timeout_sec: 10800
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --dtype
+  - bfloat16
+  - --mamba-ssm-cache-dtype
+  - bfloat16
+  - --tensor-parallel-size
+  - '2'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '64'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  - --async-scheduling
+  - --language-model-only
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_AND_PIECEWISE","prefill_cudagraph_capture_token_sizes":[2,4,8,16,32,64,128,256,512,1024],"max_prefill_cudagraph_capture_tokens":1024,"decode_cudagraph_capture_request_sizes":[1,2,4,8,16,24,32,48,64],"max_decode_cudagraph_capture_requests":64}'
+  - --speculative-config
+  - '{"method":"dflash","model":"/draft","num_speculative_tokens":3}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":false,"scheduler_config":{"short_request_first_config":{"enabled":true,"threshold":512,"long_max_wait_ms":2000.0}}}'
+  entrypoint: *qwen4_910b_chat_entrypoint
+  pre_start_argv:
+  - /bin/bash
+  - /opt/gpuworks/qwen4-35b-a3b/install.sh
+  assets:
+  - file: assets/qwen4-35b-a3b-910b4-v034-dflash2.tar.gz
+    sha256: 5f0728b368ffc1868340a32de71959c6bf980f87d4bfc4043c3bc6ee092bd650
+    size_bytes: 11967
+    unpack_to: /opt/gpuworks/qwen4-35b-a3b
+  components:
+  - name: primary
+    role: primary
+    weights:
+      quantization: w4a8
+      sources:
+      - modelscope:
+          repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+          revision: f754bbe11ea036bd9f7860334b657d924e908c58
+    weight_bytes: 48891416680
+    mount_path: /model
+  - name: draft
+    role: speculative_draft
+    model_id: radixark/qwen4-35b-a3b-dflash2
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: RadixArk/Qwen4-35B-A3B-Dflash2
+          revision: 16015839bf4aeba5744c1e8124d600c957d67210
+    weight_bytes: 790334473
+    mount_path: /draft
+  env:
+    HCCL_BUFFSIZE: '1024'
+    HCCL_OP_EXPANSION_MODE: AIV
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '3000'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("this recipe runs on exactly 2 NPUs of one node")
+          if gpu.memories_gib != [32.0, 32.0]:
+              return reject("both NPUs must have 32 GiB")
+          # Keep the reservation below 90% of a 32 GiB device.
+          return accept(gpu_memory_mib_per_device=29400, variables={"GPU_COUNT": gpu.count, "TP_SIZE": 2, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Production Ascend 910B4 32 GiB low-latency profile on vLLM-Ascend 0.34.0rc1 +
+# CANN 9.3.0 (DFlash2 K=7, native float32 GDN block_size=1152, 128K context,
+# 1,028 KV blocks / 6.39x 128K concurrency). Shares the same 11-patch overlay,
+# FULL_AND_PIECEWISE graphs, --enable-prefix-caching, and ShortRequestFirst
+# mixed-workload scheduling. Measured on 2 x 910B4 32 GiB: 119.9 tok/s C1
+# off-thinking (TTFT 138-170 ms, TPOT 8.34 ms), 236.8 tok/s C1 thinking,
+# 457.9 tok/s C8 (TTFT 179 ms), 703.1 tok/s C16, 8,171-8,485 tok/s prefill,
+# 244 ms 12K prefix-cache HIT (6.12x speedup), tool calling PASS, 8/8 math.
+- name: w4a8-vllm-ascend-910b-tp2-dflash2-32g-v034-latency
+  display_name_zh_cn: 910B4 (A2) · 32 GiB × 2 · W4A8 · v0.34 DFlash2 极速 · 128K
+  display_name_en: 910B4 (A2) · 32 GiB × 2 · W4A8 · v0.34 DFlash2 Fast · 128K
+  scenario: latency
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+        revision: f754bbe11ea036bd9f7860334b657d924e908c58
+  weight_bytes: 48891416680
+  runtime_weight_bytes: 27663823863
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B4?([^A-Za-z0-9]|$)
+  shm_bytes: 34359738368
+  memlock_unlimited: true
+  start_timeout_sec: 10800
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --dtype
+  - bfloat16
+  - --tensor-parallel-size
+  - '2'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '32'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  - --async-scheduling
+  - --language-model-only
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_AND_PIECEWISE","prefill_cudagraph_capture_token_sizes":[2,4,8,16,32,64,128,256,512,1024],"max_prefill_cudagraph_capture_tokens":1024,"decode_cudagraph_capture_request_sizes":[1,2,4,8,16,24,32],"max_decode_cudagraph_capture_requests":32}'
+  - --speculative-config
+  - '{"method":"dflash","model":"/draft","num_speculative_tokens":7}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":false,"scheduler_config":{"short_request_first_config":{"enabled":true,"threshold":512,"long_max_wait_ms":2000.0}}}'
+  entrypoint: *qwen4_910b_chat_entrypoint
+  pre_start_argv:
+  - /bin/bash
+  - /opt/gpuworks/qwen4-35b-a3b/install.sh
+  assets:
+  - file: assets/qwen4-35b-a3b-910b4-v034-dflash2.tar.gz
+    sha256: 5f0728b368ffc1868340a32de71959c6bf980f87d4bfc4043c3bc6ee092bd650
+    size_bytes: 11967
+    unpack_to: /opt/gpuworks/qwen4-35b-a3b
+  components:
+  - name: primary
+    role: primary
+    weights:
+      quantization: w4a8
+      sources:
+      - modelscope:
+          repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+          revision: f754bbe11ea036bd9f7860334b657d924e908c58
+    weight_bytes: 48891416680
+    mount_path: /model
+  - name: draft
+    role: speculative_draft
+    model_id: radixark/qwen4-35b-a3b-dflash2
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: RadixArk/Qwen4-35B-A3B-Dflash2
+          revision: 16015839bf4aeba5744c1e8124d600c957d67210
+    weight_bytes: 790334473
+    mount_path: /draft
+  env:
+    HCCL_BUFFSIZE: '1024'
+    HCCL_OP_EXPANSION_MODE: AIV
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '3000'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("this recipe runs on exactly 2 NPUs of one node")
+          if gpu.memories_gib != [32.0, 32.0]:
+              return reject("both NPUs must have 32 GiB")
+          # Keep the reservation below 90% of a 32 GiB device.
+          return accept(gpu_memory_mib_per_device=29400, variables={"GPU_COUNT": gpu.count, "TP_SIZE": 2, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Zero-overlay Ascend 910B4 32 GiB MTP3 profile on vLLM-Ascend 0.34.0rc1 +
+# CANN 9.3.0 (no external draft download, official vLLM-Ascend Section 5.1 A2
+# recipe adapted for 32 GiB cards with --mamba-ssm-cache-dtype bfloat16,
+# --enable-prefix-caching, --language-model-only, and FULL_DECODE_ONLY ACL
+# graphs). Measured on 2 x 910B4 32 GiB: 1,700 KV blocks (12.47 GiB, 985,939
+# tokens, 7.52x 128K concurrency), 79.3 tok/s C1, 291.3 tok/s C8, 482.0 tok/s
+# C16, 912.6 tok/s C64, 7,545 tok/s 12K prefill -> 357 ms prefix HIT (4.39x),
+# tool calling PASS.
+- name: w4a8-vllm-ascend-910b-tp2-mtp3-32g-v034
+  display_name_zh_cn: 910B4 (A2) · 32 GiB × 2 · W4A8 · v0.34 MTP3 免草稿 · 128K
+  display_name_en: 910B4 (A2) · 32 GiB × 2 · W4A8 · v0.34 MTP3 No-Draft · 128K
+  scenario: throughput
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+        revision: f754bbe11ea036bd9f7860334b657d924e908c58
+  weight_bytes: 48891416680
+  runtime_weight_bytes: 28800000000
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B4?([^A-Za-z0-9]|$)
+  shm_bytes: 34359738368
+  memlock_unlimited: true
+  start_timeout_sec: 10800
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --dtype
+  - bfloat16
+  - --mamba-ssm-cache-dtype
+  - bfloat16
+  - --tensor-parallel-size
+  - '2'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '64'
+  - --max-num-batched-tokens
+  - '8192'
+  - --gpu-memory-utilization
+  - '0.92'
+  - --enable-prefix-caching
+  - --async-scheduling
+  - --language-model-only
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY","decode_cudagraph_capture_request_sizes":[1,2,4,8,16,24,32,48,64]}'
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":3}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":false,"enable_shared_expert_dp":true}'
+  entrypoint: *qwen4_910b_chat_entrypoint
+  assets:
+  - file: assets/qwen4-35b-a3b-chat-template.tar.gz
+    sha256: c6bfd00dfe01b8456401a0fe7c7615504059b1660c8bb104d3673875e8f0706d
+    size_bytes: 3099
+    unpack_to: /opt/gpuworks/qwen4-35b-a3b
+  env:
+    HCCL_BUFFSIZE: '1024'
+    HCCL_OP_EXPANSION_MODE: AIV
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '3000'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("this recipe runs on exactly 2 NPUs of one node")
+          if gpu.memories_gib != [32.0, 32.0]:
+              return reject("both NPUs must have 32 GiB")
+          # Keep the reservation below 92% of a 32 GiB device.
+          return accept(gpu_memory_mib_per_device=29400, variables={"GPU_COUNT": gpu.count, "TP_SIZE": 2, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 # Ascend 910C (Atlas A3): the vendor A3 recipe for Qwen4-35B-A3B on its A3
 # image - the W4A8 checkpoint with the n-gram (PLE / Engram) table in host
 # memory, tensor parallel 2 plus expert parallel over the two dies of one 910C
