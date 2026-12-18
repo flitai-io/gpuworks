@@ -39,6 +39,9 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `w4a8-vllm-ascend-910b-tp2` | 昇腾 910B（A2）64 GB × 2，单机 | 官方 0-day 配方与 0-day 镜像（vLLM-Ascend）：W4A8 权重、N-gram（PLE / Engram）表卸载到主机内存、张量并行 2、MTP 3 个草稿 token、`qwen4` 推理与工具调用解析器、上下文 1M。启动入口读取实际挂载的主模型配置。旧架构使用归档内的官方聊天模板，新架构用 Qwen4 原生聊天编码。0-day 镜像冷启动约 12 分钟；档位的 `start_timeout_sec` 是 3 小时下限，env 里引擎自己的 `VLLM_ENGINE_READY_TIMEOUT_S=36000` 会把实际等待抬到 36030 s；32 GiB 的 910B4 显存不够，本档不覆盖 |
 | `w4a8-vllm-ascend-910b-tp2-dflash2` | 昇腾 910B（A2）64 GB × 2，单机 | 沿用 910B 镜像和相同的聊天编码选择逻辑，使用社区 DFlash2 草稿（`RadixArk/Qwen4-35B-A3B-Dflash2`，BF16，790 MB），每步 7 个草稿 token。0-day 镜像认 `dflash` 方法但对这个模型拒绝、也不给草稿自己的 KV bank，所以模板用一个归档 asset 下发 4 个覆盖文件（上游补丁移植到该镜像）与安装脚本，启动前把 4 个文件覆盖到镜像源码里：逐个核对目标文件仍是该镜像原始摘要（或已是覆盖后的摘要），对不上就让启动失败，不会带着半打补丁的引擎跑起来。草稿作为 `speculative_draft` 组件挂在 `/draft` |
 | `w4a8-vllm-ascend-910b-tp2-dflash2-32g` | 昇腾 910B4（A2）32 GiB × 2，单机 | 聊天编码与双 64 GiB DFlash2 档位相同。上下文上限 128K，并发上限 16，DFlash2 每步 7 个草稿 token。自动选卡可能跨互联组，多互联组节点请手动选同组两张卡。 |
+| `w4a8-vllm-ascend-910b-tp2-dflash2-32g-fast` | 昇腾 910B4（A2）32 GiB × 2，单机 | **融合低延迟 DFlash2 极速档（K=7，启动约 3.6 分钟）**：施加 14 项无损启动补丁（`block_input_post` 隐状态抽取、`flash_attn_npu_3` 草稿注意力免主机同步、Ascend Triton 融合分组因果卷积、`r0` 共享槽 `block_size=1152` 零开销 KV 复用、草稿双卡复制、单层 PLE 合并进 GDN 组、跳过闲置 668 MB `_textgr_nz_` 副本、线性 EP 范围掩码、1D 查表及 Ascend Triton QSA 元数据核），叠加 `FULL_AND_PIECEWISE` 分段图编译与 `--async-scheduling`。实测单路 **121.3 tok/s**（TTFT 147–196 ms）、C8 **502.3 tok/s**、Prefill **8,022–8,674 tok/s**、全量 GSM8K 91.74%（**406.5 tok/s**，386 s） |
+| `w4a8-vllm-ascend-910b-tp2-dflash2-32g-balanced` | 昇腾 910B4（A2）32 GiB × 2，单机 | **融合全能均衡 DFlash2 档（K=3，启动约 3.6 分钟）**：复用同套 14 项融合补丁并将草稿宽度设为 `K=3`（`block_size=4` 对齐 AI Core），单请求仅占 15 块，1,028 个 KV 块可**满载 64 路并发零排队**。实测 C1 **104.5–106.7 tok/s**、C8 **508.9 tok/s**、C16 **794.2 tok/s**、C64 **1,707.4 tok/s**（基线 3.54 倍，P99 TTFT 1.26 s）、Prefill **7,837–8,857 tok/s**、全量 GSM8K 91.81%（379.5 tok/s） |
+| `w4a8-vllm-ascend-910b-tp2-mtp2-32g` | 昇腾 910B4（A2）32 GiB × 2，单机 | **融合高并发 MTP2 档（免草稿下载，启动约 3.8 分钟）**：融合 Ascend Triton QSA 元数据、自适应 `TextGR`、图内 QSA 草稿元数据、线性 EP 掩码、1D 查表与 PLE 合并进 GDN 组（单请求由 14 降至 **11 块**，安全 0.94 显存利用率下 847 块满载 64 并发且留 142 个空闲块），叠加 `FULL_AND_PIECEWISE` 与 `--async-scheduling`。实测 C1 **90.2 tok/s**（TTFT 154 ms）、Prefill **7,055–8,240 tok/s**、C64 **1,601.0 tok/s**（P99 TTFT 1.26 s）、全量 GSM8K **92.57%**（320.3 tok/s） |
 | `w4a8-vllm-ascend-910c-tp2` | 昇腾 910C（A3）1 颗（2 个 64 GB die） | 官方 A3 配方与 A3 镜像（vLLM-Ascend，`qwen4-35b-a3b-a3`）：W4A8 权重、N-gram 表卸载到主机内存、两个 die 张量并行 2 + 专家并行、MTP 3 个草稿 token、最多 8 路并发、上下文 1M；去掉了多机网卡与 IP 绑定。A3 镜像对这份权重无需额外 chat template |
 | `w4a8-vllm-ascend-910c-tp2-nospec` | 同上 | 同上，不开投机解码、最多 32 路并发，偏吞吐 |
 | `bf16-sglang-hygon-bw-tp2` | 海光 BW 64 GB × 2（单机） | 海光自家的 SGLang 0.5.23（DTK 26.04.1）镜像：BF16、张量并行 2、32K 上下文、FA3、关掉自定义 all-reduce（两卡只有 PCIe，自定义实现比 RCCL 慢 4 倍）。**N-gram 表必须留在卡上**：这张卡上放主机内存会让单流慢 10 倍，与 NVIDIA / PPU 的结论相反，代价是每卡约 20 GB。该镜像认的是 Qwen4 预发布的名字，还漏了几处 HCU 适配，所以模板的 `pre_start_script` 在引擎启动前打 5 处精确匹配、幂等的补丁；镜像修好后自动失效。该镜像没有 `qwen4` 推理与工具解析器，思考文本留在正文里 |
@@ -242,6 +245,23 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 32 GiB DFlash2 连通性验证来自早期提交 `d0393d31d`，使用默认的 `vllm serve` 入口（ARM64、双 910B4、CANN 9.3.0、Docker）。新版主权重使用 Qwen4 原生聊天编码，普通和流式聊天各成功一次。两条请求共接受 55/560 个草稿 token（9.8%），引擎报告 KV cache 容量为 176,526 token。随后使用启动脚本复验，日志确认旧权重传入 Jinja、新权重选择原生编码，聊天端到端验证卡在 HCCL 初始化。
 - 双 64 GiB DFlash2 客户启动验证：客户反馈从启动参数中移除 `--chat-template` 后可以启动。当前模板入口在双 64 GiB DFlash2 和 MTP 上的启动与聊天仍待真机验证。
 - MTP 档的卡上权重按 0-day 镜像实测是每卡 14.13 GiB（含 MTP 头），DFlash2 是每卡 13.97 GiB（目标 + 草稿，草稿没有自己的 lm_head）。
+
+### 实测（昇腾 910B4 32 GiB × 2，融合优化三档串行对照）
+
+2026-12-16，同一对 PHB 互联的 Ascend 910B4 32 GiB 卡（aarch64、驱动 26.1.1 / 固件 9.0.0.9.220、nerdctl 真容器、固定 24 核 NUMA 亲和 CPU），严格串行独占实测（真实中英/代码/数学提示词，512 输出，temperature 0；Prefill 采用唯一加盐冷前缀 3 次中位数；全量 GSM8K 1,319 题 5-shot 关思考并发 8）：
+
+| 维度 | 起始基线（MTP3） | `dflash2-32g-fast`（K=7 极速） | `dflash2-32g-balanced`（K=3 全能） | `mtp2-32g`（免草稿高并发） |
+| --- | ---: | ---: | ---: | ---: |
+| 启动耗时（含预热编译缓存） | 241 s | **215 s** | **215 s** | 225 s |
+| 真实文本 C1 关思考（单用户 / TPOT） | 75.92 tok/s / 13.17 ms | **121.31 tok/s** / **8.24 ms** | 104.45–106.69 tok/s / 9.37 ms | 90.21 tok/s / 11.09 ms |
+| 真实文本 C1 开思考（单用户 / TPOT） | 63.61 tok/s / 15.72 ms | **84.78 tok/s** / **11.80 ms** | 83.40 tok/s / 11.99 ms | 76.69 tok/s / 13.04 ms |
+| 真实文本 C1 TTFT P50（关 / 开思考） | 342.0 / 346.3 ms | 147.1–196.0 / 149.0 ms | 190.5–205.0 / 147.1 ms | **154.0 / 146.0 ms** |
+| 真实文本 C8 输出吞吐 / 单用户 | 340.91 / 46.59 tok/s | 502.3 / **70.5 tok/s** | **508.9** / 69.1 tok/s | 438.4 / 58.0 tok/s |
+| 真实文本 C16 输出吞吐 / 单用户 | 518.00 / 35.64 tok/s | 741.8 / 53.6 tok/s | **794.2 / 54.5 tok/s** | 702.3 / 47.4 tok/s |
+| 真实文本 C64 输出吞吐 / P99 TTFT | 482.47 tok/s / 56.9 s | 1,098.4 tok/s / 17.8 s | **1,707.4 tok/s / 1.26 s** | 1,601.0 tok/s / **1.26 s** |
+| 冷前缀 Prefill（~5.1K / ~20.7K / ~41.6K） | 3,738 / 6,875 / 7,330 tok/s | **8,022** / 8,674 / 8,494 tok/s | 7,837 / **8,788 / 8,857 tok/s** | 7,055 / 8,148 / 8,135 tok/s |
+| 全量 GSM8K（1,319 题）准确率 / 吞吐 | 91.81% / 183.7 tok/s | 91.74% / **406.5 tok/s**（386 s） | 91.81% / 379.5 tok/s（407 s） | **92.57%** / 320.3 tok/s（485 s） |
+| 选型建议 | — | 极致单路交互与低延迟 | 综合首选（单路+高并发+Prefill） | 无需下载外部草稿权重 |
 
 ## 实测（昇腾 910C 1 颗，W4A8，vLLM-Ascend TP2）
 
