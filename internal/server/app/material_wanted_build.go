@@ -1,0 +1,304 @@
+//go:build linux && dqlite
+
+package app
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"path"
+	"slices"
+
+	"gpuworks.ai/gpuworks/internal/benchrun"
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
+	"gpuworks.ai/gpuworks/internal/server/materialsync"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+// buildMaterialWantedFromSnapshot turns snap's cached rows into the canonical
+// sorted materialWanted, resolving any uncached tokenizer prefixes through tx
+// and recording snap.knownKeys/knownPaths for O(1) sweep lookup.
+func buildMaterialWantedFromSnapshot(ctx context.Context, tx materialWantedSource, snap *materialWantedSnapshot, inputPaths []memberdata.Path) (materialWanted, error) {
+	var result materialWanted
+	add := func(class MaterialClass, key, name string, bytes int64) {
+		dir, _ := memberdata.ClassDir(class)
+		result.Items = append(result.Items, materialsync.Item{Class: class, Key: key, Path: path.Join(dir, name), Bytes: bytes})
+	}
+
+	imageDir, _ := memberdata.ClassDir(MaterialOfflineImage)
+	for _, id := range slices.Sorted(maps.Keys(snap.images)) {
+		row := snap.images[id]
+		kept, fault, named := classifyOfflineImageRow(row.ID, row.OfflineBlobPath, row.OfflineBlobSHA256, row.OfflineBlobBytes)
+		if fault != nil {
+			result.Faults = append(result.Faults, *fault)
+		}
+		if named != "" {
+			result.Named = append(result.Named, path.Join(imageDir, named))
+		}
+		if kept {
+			add(MaterialOfflineImage, row.OfflineBlobSHA256, row.OfflineBlobPath, row.OfflineBlobBytes)
+		}
+	}
+
+	pkgDigests := map[string]struct{}{}
+	for src := store.CatalogSourceInferenceModel; src < store.CatalogSourceCount; src++ {
+		for _, id := range slices.Sorted(maps.Keys(snap.packages[src])) {
+			digests, fault := classifyCatalogPackageRow(snap.packages[src][id])
+			if fault != nil {
+				result.Faults = append(result.Faults, *fault)
+				continue
+			}
+			for _, d := range digests {
+				pkgDigests[d] = struct{}{}
+			}
+		}
+	}
+	for _, digest := range slices.Sorted(maps.Keys(pkgDigests)) {
+		add(MaterialCatalogPackage, digest, digest, 0)
+	}
+
+	for _, id := range slices.Sorted(maps.Keys(snap.details)) {
+		row := snap.details[id]
+		name, digest, fault := classifyBenchmarkDetailRow(row.ID, row.RunID, row.Seq, row.DetailPath)
+		if fault != nil {
+			result.Faults = append(result.Faults, *fault)
+			continue
+		}
+		add(MaterialBenchmarkDetail, digest, name, 0)
+	}
+
+	for _, id := range slices.Sorted(maps.Keys(snap.logos)) {
+		row := snap.logos[id]
+		name, digest, fault := classifyModelLogoRow(row.ID, row.LogoPath)
+		if fault != nil {
+			result.Faults = append(result.Faults, *fault)
+			continue
+		}
+		add(MaterialModelLogo, digest, name, 0)
+	}
+
+	if err := wantTokenizersFromSnapshot(ctx, tx, snap, inputPaths, &result); err != nil {
+		return materialWanted{}, err
+	}
+
+	for _, id := range slices.Sorted(maps.Keys(snap.batchFiles)) {
+		row := snap.batchFiles[id]
+		if fault := classifyBatchFileRow(row.ID); fault != nil {
+			result.Faults = append(result.Faults, *fault)
+			continue
+		}
+		add(MaterialBatchFile, row.SHA256, row.ID, row.Bytes)
+	}
+
+	items, conflicts := materialsync.Settle(result.Items)
+	result.Items = items
+	for _, conflict := range conflicts {
+		result.Faults = append(result.Faults, MaterialRowFault{Class: conflict.Class, Row: conflict.Path, Reason: "rows give the file different contents"})
+	}
+
+	knownKeys := make(map[string]bool, len(result.Items))
+	knownPaths := make(map[string]bool, len(result.Items)+len(result.Named))
+	for _, item := range result.Items {
+		knownKeys[item.Key] = true
+		knownPaths[item.Path] = true
+	}
+	for _, name := range result.Named {
+		knownPaths[name] = true
+	}
+	snap.knownKeys = knownKeys
+	snap.knownPaths = knownPaths
+	return result, nil
+}
+
+func wantTokenizersFromSnapshot(ctx context.Context, tx materialWantedSource, snap *materialWantedSnapshot, inputPaths []memberdata.Path, result *materialWanted) error {
+	tokenizerDir, placed := "", len(inputPaths) == 1
+	if placed {
+		tokenizerDir = path.Dir(inputPaths[0].Name)
+	}
+	seenName := map[string]struct{}{}
+	activePrefixes := map[string]struct{}{}
+	unresolved := map[string]struct{}{}
+	for _, id := range slices.Sorted(maps.Keys(snap.tokenizers)) {
+		run := snap.tokenizers[id]
+		file, named := benchrun.TokenizerFileRef(run.TokenizerRef)
+		if !named {
+			continue
+		}
+		if !benchrun.ManagedTokenizerRef(file, run.LoadOrigin) {
+			if benchrun.ServerReadsTokenizer(run.LoadOrigin) {
+				result.UnmanagedTokenizerRuns = append(result.UnmanagedTokenizerRuns, run.ID)
+			}
+			continue
+		}
+		name, ok := benchrun.ManagedTokenizerName(file)
+		if !ok {
+			continue
+		}
+		if _, done := seenName[name]; done {
+			continue
+		}
+		seenName[name] = struct{}{}
+		prefix, ok := benchexec.TokenizerDigestPrefix(name)
+		if !ok {
+			result.Faults = append(result.Faults, MaterialRowFault{
+				Class:  MaterialBenchmarkInput,
+				Row:    fmt.Sprintf("benchmark run %d", run.ID),
+				Reason: "the tokenizer is not named by its content",
+			})
+			continue
+		}
+		if !placed {
+			result.Gaps = append(result.Gaps, materialWantedGap{
+				Class:  MaterialBenchmarkInput,
+				Path:   name,
+				Reason: "benchmark tokenizers have no one place in the data directory",
+			})
+			continue
+		}
+		activePrefixes[prefix] = struct{}{}
+		digest, ok := snap.resolvedPrefixes[prefix]
+		if !ok {
+			var reason string
+			var err error
+			digest, reason, err = resolveMaterialDigestPrefix(ctx, tx, prefix)
+			if err != nil {
+				return err
+			}
+			if reason != "" {
+				unresolved[prefix] = struct{}{}
+				result.Gaps = append(result.Gaps, materialWantedGap{
+					Class:  MaterialBenchmarkInput,
+					Path:   path.Join(tokenizerDir, name),
+					Reason: reason,
+				})
+				continue
+			}
+			snap.resolvedPrefixes[prefix] = digest
+		}
+		result.Items = append(result.Items, materialsync.Item{
+			Class: MaterialBenchmarkInput,
+			Key:   digest,
+			Path:  path.Join(tokenizerDir, name),
+		})
+	}
+	for prefix := range snap.resolvedPrefixes {
+		if _, live := activePrefixes[prefix]; !live {
+			delete(snap.resolvedPrefixes, prefix)
+		}
+	}
+	snap.unresolvedPrefixes = unresolved
+	return nil
+}
+
+// readMaterialDeltaNamed reads only rows inserted or updated since snap's
+// watermarks (plus any previously unresolved tokenizer prefixes) and returns
+// every consumer path and digest those newly observed rows name.
+func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSource, snap materialWantedSnapshot) (map[string]bool, error) {
+	named := map[string]bool{}
+	imageDir, _ := memberdata.ClassDir(MaterialOfflineImage)
+	detailDir, _ := memberdata.ClassDir(MaterialBenchmarkDetail)
+	logoDir, _ := memberdata.ClassDir(MaterialModelLogo)
+	batchDir, _ := memberdata.ClassDir(MaterialBatchFile)
+
+	images, _, err := offlineImageMaterialRowsSince(ctx, tx, snap.imageWM)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range images {
+		kept, _, faultyNamed := classifyOfflineImageRow(row.ID, row.OfflineBlobPath, row.OfflineBlobSHA256, row.OfflineBlobBytes)
+		if faultyNamed != "" {
+			named[path.Join(imageDir, faultyNamed)] = true
+		}
+		if kept {
+			named[path.Join(imageDir, row.OfflineBlobPath)] = true
+			named[row.OfflineBlobSHA256] = true
+		}
+	}
+
+	for src := store.CatalogSourceInferenceModel; src < store.CatalogSourceCount; src++ {
+		rows, _, err := catalogPackageMaterialRowsSince(ctx, tx, src, snap.packageWM[src])
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			digests, fault := classifyCatalogPackageRow(row)
+			if fault != nil {
+				continue
+			}
+			for _, d := range digests {
+				named[d] = true
+			}
+		}
+	}
+
+	details, _, err := benchmarkDetailMaterialRowsSince(ctx, tx, snap.detailWM)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range details {
+		name, digest, fault := classifyBenchmarkDetailRow(row.ID, row.RunID, row.Seq, row.DetailPath)
+		if fault != nil {
+			continue
+		}
+		named[path.Join(detailDir, name)] = true
+		named[digest] = true
+	}
+
+	logos, _, err := modelLogoMaterialRowsSince(ctx, tx, snap.logoWM)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range logos {
+		name, digest, fault := classifyModelLogoRow(row.ID, row.LogoPath)
+		if fault != nil {
+			continue
+		}
+		named[path.Join(logoDir, name)] = true
+		named[digest] = true
+	}
+
+	prefixes := maps.Clone(snap.unresolvedPrefixes)
+	if prefixes == nil {
+		prefixes = map[string]struct{}{}
+	}
+	runs, _, err := benchmarkTokenizerMaterialRowsSince(ctx, tx, snap.tokenizerWM)
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range runs {
+		file, ok := benchrun.TokenizerFileRef(run.TokenizerRef)
+		if !ok || !benchrun.ManagedTokenizerRef(file, run.LoadOrigin) {
+			continue
+		}
+		name, ok := benchrun.ManagedTokenizerName(file)
+		if !ok {
+			continue
+		}
+		if prefix, ok := benchexec.TokenizerDigestPrefix(name); ok {
+			prefixes[prefix] = struct{}{}
+		}
+	}
+	for prefix := range prefixes {
+		digest, reason, err := resolveMaterialDigestPrefix(ctx, tx, prefix)
+		if err != nil {
+			return nil, err
+		}
+		if reason == "" && digest != "" {
+			named[digest] = true
+		}
+	}
+
+	files, _, err := batchFileMaterialRowsSince(ctx, tx, snap.batchWM)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range files {
+		if classifyBatchFileRow(row.ID) != nil {
+			continue
+		}
+		named[path.Join(batchDir, row.ID)] = true
+		named[row.SHA256] = true
+	}
+	return named, nil
+}
