@@ -72,7 +72,7 @@ func (s *Store) CreateManagementSessionContext(ctx context.Context, user *User, 
 // UserByUsernameContext reads one account in t by username on ctx.
 func (t *TenantStore) UserByUsernameContext(ctx context.Context, username string) (*User, error) {
 	var u User
-	if err := t.users(t.s.reader().WithContext(ctx)).Where("username = ?", username).First(&u).Error; err != nil {
+	if err := t.users(t.reader().WithContext(ctx)).Where("username = ?", username).First(&u).Error; err != nil {
 		return nil, sessionLookupError(err)
 	}
 	return &u, nil
