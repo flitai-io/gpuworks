@@ -43,3 +43,6 @@ internal/server/selfinstall/shared_root_migrate.go Installer.legacyRootOwner
 # member's manifest of the earlier version until it publishes again (ADR 0148
 # decision 2).
 internal/server/app/material_manifest.go earlierMaterialManifest
+
+# Older PD mode IDs on placements and catalog imports.
+internal/server/pdmode/pdmode.go legacyNames
