@@ -8,7 +8,7 @@ The 96 GB and 141 GB H20 variants share the 4-GPU profile; admission uses the ca
 
 ## Hygon BW1000 · four GPUs · SGLang W4A8 / W8A8
 
-Use the Hygon image `harbor.sourcefind.cn:5443/hcu/admin/base/sglang:0.5.18-ubuntu22.04-dtk26041-py3.10`.
+Use the Hygon image `harbor.sourcefind.cn:5443/hcu/admin/base/sglang:0.5.18-ubuntu22.04-dtk26041-py3.10@sha256:a19a5f25ef700c8fc8f830402eb23dd698a21fc3de49b3652c78391ad177bdd7`.
 
 | Profile | ModelScope weights | Parallelism | Context | KV cache | Prefill chunk | Static memory fraction | Scheduling interval |
 |---|---|---|---:|---|---:|---:|---:|

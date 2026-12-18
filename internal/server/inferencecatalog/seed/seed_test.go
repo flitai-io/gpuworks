@@ -162,11 +162,6 @@ func TestEmbeddedCatalogMatchesReportedHygonNames(t *testing.T) {
 		unsupported := []string{"K500", "BWX"}
 		bwNames := []string{"BW", "BW100", "BW150", "BW1000", "BW1100", "BW3000"}
 		switch model.ModelID {
-		case "qwen/qwen3.8-flash-next":
-			// This recipe targets BW1000. Some nodes report just the BW series.
-			unsupported = append(unsupported, supported...)
-			unsupported = append(unsupported, "BW100", "BW150", "BW1100", "BW3000")
-			supported = []string{"BW", "BW1000"}
 		case "deepseek-ai/deepseek-v4-flash":
 			// Its Hygon recipe is K100-only.
 			unsupported = append(unsupported, bwNames...)

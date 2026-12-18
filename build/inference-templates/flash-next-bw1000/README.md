@@ -23,11 +23,11 @@ python3 -B -m unittest discover -s build/inference-templates/flash-next-bw1000 -
 ## 补丁作用
 
 - `hc_mix.py` 针对固定形状的小批量 BF16 HC Mix，分开执行低秩下投影和门控上投影。
-- `qsa_scatter.py` 在 HIP 非图捕获路径上稳定排序目标槽位。多个源行写到同一槽位时保留最后一行，避免逐行同步。
+- `qsa_scatter.py` 仅在 HIP 非图捕获、行数和行形状匹配、数据类型相同、索引为一维整数时走快速路径。源行和目标槽位使用 64 位字节偏移。多个源行写到同一槽位时保留最后一行，避免逐行同步。
 - `moe_align.py` 在 AITER EP4 小批量路径上按专家计算补齐位置，保留同一专家内的 token 顺序。其他尺寸继续使用原路径。
 
 ## 验证环境
 
 2026-12-16，单机 4 张海光 BW1000（gfx936，每卡 64 GiB），驱动 `6.3.31-V1.5.3.beta`。
-镜像为 `harbor.sourcefind.cn:5443/hcu/admin/base/sglang:0.5.18-ubuntu22.04-dtk26041-py3.10`。
+镜像为 `harbor.sourcefind.cn:5443/hcu/admin/base/sglang:0.5.18-ubuntu22.04-dtk26041-py3.10@sha256:a19a5f25ef700c8fc8f830402eb23dd698a21fc3de49b3652c78391ad177bdd7`。
 更新镜像必须重新核对构建版本、源码锚点和真机推理表现。

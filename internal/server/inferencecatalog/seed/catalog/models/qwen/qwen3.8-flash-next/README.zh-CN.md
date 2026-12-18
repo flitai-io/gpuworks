@@ -8,7 +8,7 @@ H20 的 96 GB 和 141 GB 版本共用 4 卡配方，资源准入使用节点上�
 
 ## 海光 BW1000 四卡 · SGLang W4A8 / W8A8
 
-镜像为海光发布的 `harbor.sourcefind.cn:5443/hcu/admin/base/sglang:0.5.18-ubuntu22.04-dtk26041-py3.10`。
+镜像为海光发布的 `harbor.sourcefind.cn:5443/hcu/admin/base/sglang:0.5.18-ubuntu22.04-dtk26041-py3.10@sha256:a19a5f25ef700c8fc8f830402eb23dd698a21fc3de49b3652c78391ad177bdd7`。
 
 | 模板 | ModelScope 权重 | 并行 | 上下文 | KV 缓存 | 预填充分块 | 静态显存比例 | 调度间隔 |
 |---|---|---|---:|---|---:|---:|---:|

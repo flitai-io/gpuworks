@@ -762,11 +762,11 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 - name: w4a8-sglang-hygon-bw1000-tp4-ep4
-  display_name_zh_cn: 海光 BW1000 · W4A8 · 4 卡（TP4、EP4）
-  display_name_en: Hygon BW1000 · W4A8 · 4 GPUs (TP4, EP4)
+  display_name_zh_cn: BW1000 · W4A8 · 4 卡（TP4、EP4） · 已测 100K，1M 未验证
+  display_name_en: BW1000 · W4A8 · 4 GPUs (TP4, EP4) · 100K tested, 1M unverified
   scenario: balanced
   engine: sglang
-  image: harbor.sourcefind.cn:5443/hcu/admin/base/sglang:0.5.18-ubuntu22.04-dtk26041-py3.10
+  image: harbor.sourcefind.cn:5443/hcu/admin/base/sglang:0.5.18-ubuntu22.04-dtk26041-py3.10@sha256:a19a5f25ef700c8fc8f830402eb23dd698a21fc3de49b3652c78391ad177bdd7
   weights:
     quantization: w4a8
     sources:
@@ -776,7 +776,7 @@ specs:
   weight_bytes: 123306544640
   gpus:
     vendor: hygon
-    name: (?i)^(?:Hygon[ _-]+)?BW(?:[ _-]?1000)?$
+    name: (^|[^A-Za-z0-9_-])BW[ _-]?1000([^A-Za-z0-9_-]|$)
   args:
   - --trust-remote-code
   - --quantization
@@ -825,7 +825,6 @@ specs:
   - --json-model-override-args
   - '{"text_config":{"rope_parameters":{"mrope_interleaved":true,"mrope_section":[11,11,10],"rope_type":"yarn","rope_theta":10000000,"partial_rotary_factor":0.25,"factor":4.0,"original_max_position_embeddings":262144}}}'
   env:
-    SGLANG_USE_MODELSCOPE: '1'
     SGLANG_USE_LIGHTOP: '1'
     SGLANG_USE_FUSED_TOPK_SOFTMAX: '1'
     SGLANG_USE_CAUSAL_CONV1D: '1'
@@ -854,15 +853,15 @@ specs:
   pre_start_script: python3 /opt/gpuworks/qwen38-bw1000-patch/apply_patch.py --w4a8-moe
   assets:
   - file: assets/qwen38-bw1000-patch.tar.gz
-    sha256: 3c8d93fb4c53b307dcc05c00ede55fcc4bc94b76284a6e08f77ce9d660f39750
-    size_bytes: 3366
+    sha256: c54990a6dbf6517f8fbe49fcdc830701d21a4a2e0d229b32b86d74dea372f21e
+    size_bytes: 3359
     unpack_to: /opt/gpuworks/qwen38-bw1000-patch
 - name: int8-sglang-hygon-bw1000-tp4
-  display_name_zh_cn: 海光 BW1000 · W8A8 · 4 卡（TP4）
-  display_name_en: Hygon BW1000 · W8A8 · 4 GPUs (TP4)
+  display_name_zh_cn: BW1000 · W8A8 · 4 卡（TP4） · 已测 100K，1M 未验证
+  display_name_en: BW1000 · W8A8 · 4 GPUs (TP4) · 100K tested, 1M unverified
   scenario: balanced
   engine: sglang
-  image: harbor.sourcefind.cn:5443/hcu/admin/base/sglang:0.5.18-ubuntu22.04-dtk26041-py3.10
+  image: harbor.sourcefind.cn:5443/hcu/admin/base/sglang:0.5.18-ubuntu22.04-dtk26041-py3.10@sha256:a19a5f25ef700c8fc8f830402eb23dd698a21fc3de49b3652c78391ad177bdd7
   weights:
     quantization: int8
     sources:
@@ -872,7 +871,7 @@ specs:
   weight_bytes: 183334988216
   gpus:
     vendor: hygon
-    name: (?i)^(?:Hygon[ _-]+)?BW(?:[ _-]?1000)?$
+    name: (^|[^A-Za-z0-9_-])BW[ _-]?1000([^A-Za-z0-9_-]|$)
   args:
   - --trust-remote-code
   - --moe-runner-backend
@@ -915,7 +914,6 @@ specs:
   - --json-model-override-args
   - '{"text_config":{"rope_parameters":{"mrope_interleaved":true,"mrope_section":[11,11,10],"rope_type":"yarn","rope_theta":10000000,"partial_rotary_factor":0.25,"factor":4.0,"original_max_position_embeddings":262144}}}'
   env:
-    SGLANG_USE_MODELSCOPE: '1'
     SGLANG_USE_LIGHTOP: '1'
     SGLANG_USE_FUSED_TOPK_SOFTMAX: '1'
     SGLANG_USE_CAUSAL_CONV1D: '1'
@@ -940,12 +938,10 @@ specs:
       mode: stream
   assets:
   - file: assets/qwen38-bw1000-patch.tar.gz
-    sha256: 3c8d93fb4c53b307dcc05c00ede55fcc4bc94b76284a6e08f77ce9d660f39750
-    size_bytes: 3366
+    sha256: c54990a6dbf6517f8fbe49fcdc830701d21a4a2e0d229b32b86d74dea372f21e
+    size_bytes: 3359
     unpack_to: /opt/gpuworks/qwen38-bw1000-patch
   pre_start_script: python3 /opt/gpuworks/qwen38-bw1000-patch/apply_patch.py
-readme_zh_cn: README.zh-CN.md
-readme_en: README.en.md
 - name: bf16-vllm-hygon-k100ai-tp8
   display_name_zh_cn: K100_AI · BF16 · 8 卡（待真机验证）
   display_name_en: K100_AI · BF16 · 8 GPUs (Unverified)

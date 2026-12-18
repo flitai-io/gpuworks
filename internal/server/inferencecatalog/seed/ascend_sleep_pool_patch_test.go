@@ -280,13 +280,18 @@ func TestFlashNextSpecShipsSleepPoolPatch(t *testing.T) {
 	assetDigest := fmt.Sprintf("%x", sha256.Sum256(raw))
 	scriptRef := sleepPoolUnpackPath + "/" + sleepPoolMember
 	found := false
+	bwProfiles := map[string]bool{
+		"w4a8-sglang-hygon-bw1000-tp4-ep4": false,
+		"int8-sglang-hygon-bw1000-tp4":     false,
+	}
 	for _, model := range catalog.Models {
 		if model.ModelID != sleepPoolModelID {
 			continue
 		}
 		for _, spec := range model.Specs {
 			// The Hygon image carries a separate, explicitly scoped runtime asset.
-			if spec.Name == "w4a8-sglang-hygon-bw1000-tp4-ep4" || spec.Name == "int8-sglang-hygon-bw1000-tp4" {
+			if _, ok := bwProfiles[spec.Name]; ok {
+				bwProfiles[spec.Name] = true
 				const asset = "assets/qwen38-bw1000-patch.tar.gz"
 				const target = "/opt/gpuworks/qwen38-bw1000-patch"
 				command := "python3 " + target + "/apply_patch.py"
@@ -325,6 +330,11 @@ func TestFlashNextSpecShipsSleepPoolPatch(t *testing.T) {
 			if !strings.Contains(spec.PreStartScript, "python3 "+scriptRef) {
 				t.Errorf("spec %s pre_start_script %q does not run %s", spec.Name, spec.PreStartScript, scriptRef)
 			}
+		}
+	}
+	for name, seen := range bwProfiles {
+		if !seen {
+			t.Errorf("missing BW1000 patch profile %s", name)
 		}
 	}
 	if !found {

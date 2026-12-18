@@ -4,7 +4,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import apply_patch
 import build
@@ -49,6 +49,34 @@ class BW1000PatchTest(unittest.TestCase):
 
     def snapshot(self):
         return {path: (self.srt / path).read_text(encoding="utf-8") for path in SOURCES}
+
+    def test_scatter_dispatch_falls_back_outside_the_byte_copy_contract(self):
+        torch = MagicMock()
+        torch.version.hip = "6.3"
+        torch.cuda.is_current_stream_capturing.return_value = False
+        torch.cuda.get_device_properties.return_value.gcnArchName = "gfx936"
+        scatter = MagicMock()
+        scope = {"torch": torch, "_bw_scatter": scatter}
+        exec("def dispatch(buffer, loc, values):\n" + apply_patch.QSA_DISPATCH, scope)
+        buffer = MagicMock(device="cuda", dtype="bf16", ndim=2, shape=(1000, 8))
+        loc = MagicMock(device="cuda", dtype=torch.int32, ndim=1, shape=(16,))
+        loc.numel.return_value = 16
+        values = MagicMock(device="cuda", dtype="bf16", ndim=2, shape=(16, 8))
+        values[0].numel.return_value = 8
+        values.element_size.return_value = 2
+        scope["dispatch"](buffer, loc, values)
+        scatter.assert_called_once_with(buffer, loc, values)
+        for target, attr, value in [
+            (values, "dtype", "fp32"), (loc, "ndim", 2), (values, "shape", (17, 8)),
+            (loc, "dtype", torch.float32), (torch.version, "hip", None),
+            (torch.cuda.is_current_stream_capturing, "return_value", True),
+        ]:
+            with self.subTest(attr=attr, value=value), patch.object(target, attr, value):
+                buffer.reset_mock()
+                scatter.reset_mock()
+                scope["dispatch"](buffer, loc, values)
+                scatter.assert_not_called()
+                self.assertTrue(buffer.__setitem__.called)
 
     def test_repeat_start(self):
         apply_patch.apply(self.srt, w4a8_moe=True)

@@ -26,7 +26,11 @@ HC_DISPATCH = """    rows, k = hyper_input_normed.shape
 """
 
 QSA_DISPATCH = """    if (
-        16 <= loc.numel() and buffer.is_cuda and buffer.is_contiguous()
+        torch.version.hip is not None and buffer.is_cuda and buffer.is_contiguous()
+        and loc.ndim == 1 and loc.dtype in (torch.int32, torch.int64)
+        and 16 <= loc.numel() and values.ndim > 1 and buffer.ndim == values.ndim
+        and values.dtype == buffer.dtype and loc.shape[0] == values.shape[0]
+        and not torch.cuda.is_current_stream_capturing()
         and values.device == buffer.device == loc.device
         and values.shape[1:] == buffer.shape[1:] and buffer.shape[0] > 0
         and 0 < values[0].numel() * values.element_size() <= 4096
@@ -126,7 +130,6 @@ def main(argv=None):
     installed = version("sglang")
     if installed != EXPECTED_BUILD:
         raise SystemExit(f"Unsupported Hygon SGLang build {installed}, expected {EXPECTED_BUILD}")
-    # @@ Resolve the Python package inside this deployment's image.
     apply(Path(find_spec("sglang").origin).parent / "srt", w4a8_moe=args.w4a8_moe)
 
 

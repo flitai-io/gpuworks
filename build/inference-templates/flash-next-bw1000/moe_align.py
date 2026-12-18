@@ -5,7 +5,6 @@ import triton.language as tl
 @triton.jit
 def _bw_align_small(ids, sorted_ids, experts, post_pad,
                     N: tl.constexpr, B: tl.constexpr, BM: tl.constexpr):
-    # @@ The engine installs this dispatcher on the AITER module at runtime.
     # One CTA builds a stable per-expert permutation and the padded offsets.
     i = tl.arange(0, B)
     valid = i < N
