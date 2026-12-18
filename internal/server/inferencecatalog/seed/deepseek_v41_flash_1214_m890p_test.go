@@ -44,13 +44,24 @@ func TestDeepSeekV41Flash1214M890P(t *testing.T) {
 		cards, nodes int
 		memory       float64
 	}{
-		{4, 1, 126.7}, {8, 2, 126.7}, {8, 1, 96},
+		{4, 1, 126.7}, {8, 2, 126.7},
 	} {
 		if resolve(tc.cards, tc.nodes, tc.memory).Reason == "" {
 			t.Errorf("accepted unsupported placement %+v", tc)
 		}
 	}
-	res := resolve(8, 1, 126.7)
+	if !slices.Equal(spec.ImageSources, []string{"docker.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5"}) {
+		t.Fatalf("unexpected r5 mirrors: %v", spec.ImageSources)
+	}
+	if spec.WeightBytes != 510296712944 || len(spec.Weights.Sources) != 2 ||
+		spec.Weights.Sources[0].Revision != "71adb740d3f5f40f41592fe20bbcd31683f811da" ||
+		spec.Weights.Sources[1].Revision != "8108c1f477ea07125394e8be834696f6f9b13cfe" {
+		t.Fatal("the TP8 profile must retain the original 1214 checkpoint and its size")
+	}
+	res := resolve(8, 1, 96)
+	if res.GPUMemoryMiBPerDevice != 0 {
+		t.Fatal("unmeasured per-card memory must not override the weight estimate")
+	}
 	if res.Reason != "" || res.Variables["TP_SIZE"] != int64(8) {
 		t.Fatalf("unexpected TP8 placement: %+v", res)
 	}
@@ -91,7 +102,7 @@ func TestDeepSeekV41Flash1214M890P(t *testing.T) {
 			t.Errorf("want exactly one %s %s in %v", flag, value, command)
 		}
 	}
-	for _, flag := range []string{"--enable-metrics", "--enable-cache-report"} {
+	for _, flag := range []string{"--trust-remote-code", "--enable-metrics", "--enable-cache-report"} {
 		if commandFlagCount(command, flag) != 1 {
 			t.Errorf("want exactly one %s in %v", flag, command)
 		}

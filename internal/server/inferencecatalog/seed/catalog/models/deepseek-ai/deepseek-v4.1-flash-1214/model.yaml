@@ -1459,13 +1459,12 @@ specs:
       mode: stream
 # Keep the official mixed-precision checkpoint on eight M890P cards.
 - name: mxfp4-sglang-ppu-m890p-tp8-1m
-  display_name_zh_cn: PPU M890P · MXFP4/FP8 · 8 卡 · 1M 上下文
-  display_name_en: PPU M890P · MXFP4/FP8 · 8 cards · 1M context
+  display_name_zh_cn: M890P · MXFP4/FP8 · 8 卡 · 1M 上下文（待真机验证）
+  display_name_en: M890P · MXFP4/FP8 · 8 cards · 1M context (untested)
   scenario: balanced
   engine: sglang
   image: quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5
   image_sources:
-  - quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5
   - docker.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5
   weights:
     quantization: fp4
@@ -1483,6 +1482,7 @@ specs:
   # The readiness budget includes weight loading and graph capture.
   start_timeout_sec: 7200
   args:
+  - --trust-remote-code
   - --tp-size
   - '${TP_SIZE}'
   - --context-length
@@ -1506,16 +1506,10 @@ specs:
   placement:
     language: starlark
     resolver: |
-      # One TP8 run reported 67.6 GiB total use per card out of 126.7 GiB visible.
-      # Estimate 80 GiB per card for startup. The 120 GiB capacity floor allows
-      # for driver reservations on 128 GiB cards. Neither limit was measured.
       def resolve(gpu):
           if gpu.count != 8 or gpu.nnodes != 1:
               return reject("this recipe requires exactly 8 M890P cards on one node")
-          if gpu.min_memory_gib < 120:
-              return reject("each M890P card requires at least 120 GiB of visible HBM")
-          return accept(gpu_memory_mib_per_device=81920,
-                        variables={"TP_SIZE": 8, "SP_DEGREE": 1})
+          return {"TP_SIZE": 8, "SP_DEGREE": 1}
   api:
     health_endpoint: /health
     operations:
