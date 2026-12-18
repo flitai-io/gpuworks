@@ -415,6 +415,7 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 		control.Go(func() { bf.Run(ctx) })
 	}
 	if a.store.TransportAuthorizationEnabled() {
+		a.store.SetTransportAdmissionsObserver(newPeerOriginsPersister(a.cfg.DataDir, a.log))
 		refresh := a.store.RefreshTransportAuthorization
 		if a.singleMemberTrust != nil {
 			refresh = a.closedTransportAuthorizationRefresh(refresh)
