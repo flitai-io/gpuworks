@@ -105,4 +105,4 @@ vLLM 原生 KV 卸载有内存层（`kv_offloading_size`）和磁盘层（`kv_di
 ## 2026-12-15 修订：PPU 同机 PD 的 IPC 注册能力
 
 1. 普通 SGLang 部署只用到镜像的部分能力。同机 PPU 分离部署还要求镜像能按分配区注册 Mooncake IPC 内存。由镜像版本声明 `capabilities.ppu_pd_ipc`。仅在使用 IPC 传输且镜像明确声明 `false` 时拒绝，返回 `PD_IMAGE_UNSUPPORTED` 和 `{image, mode}`。不根据引擎版本推断自定义镜像的补丁，也不影响 RDMA 模式。
-2. 迁移 324 新增可空列 `image_versions.ppu_pd_ipc`，NULL 表示未知。签名索引通过 `image_catalog_v9` 发布 schema 9。schema 8 投影只去掉 `ppu_pd_ipc`，schema 7 投影还去掉 `mooncake`，均保留 `dgpu` 并重算摘要。
+2. 迁移 325 新增可空列 `image_versions.ppu_pd_ipc`，NULL 表示未知。签名索引通过 `image_catalog_v9` 发布 schema 9。schema 8 投影只去掉 `ppu_pd_ipc`，schema 7 投影还去掉 `mooncake`，均保留 `dgpu` 并重算摘要。

@@ -23,7 +23,8 @@ func ValidateImageDGPUMemoryQuota(image string, capabilities ImageCapabilities, 
 		map[string]any{"image": image, "vendor": capabilities.Vendor})
 }
 
-// ValidateImageMooncake leaves unverified and custom images usable.
+// ValidateImageMooncake checks Mooncake and PPU IPC support independently.
+// Unknown capabilities and custom images remain usable.
 func ValidateImageMooncake(image string, capabilities ImageCapabilities, pd *PDLaunch) error {
 	if pd == nil {
 		return nil
