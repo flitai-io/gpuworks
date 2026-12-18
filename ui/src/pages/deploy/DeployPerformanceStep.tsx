@@ -172,7 +172,10 @@ export default function DeployPerformanceStep({
                   checked={diskValue}
                   disabled={!memoryEnabled}
                   onChange={(checked) =>
-                    form.setFieldValue("kv_disk_offload", checked)
+                    form.setFieldValue(
+                      "kv_disk_offload",
+                      checked ? true : diskComposite ? undefined : false,
+                    )
                   }
                 />
               </Space>

@@ -61,6 +61,7 @@ const { api } = await import("../src/api.ts");
 const { default: DeployPage } = await import("../src/pages/DeployPage.tsx");
 const { default: DeployKvOffloadSection } = await import("../src/pages/deploy/DeployKvOffloadSection.tsx");
 const { default: DeployPerformanceStep } = await import("../src/pages/deploy/DeployPerformanceStep.tsx");
+const { projectDraft } = await import("../src/pages/deploy/deployHelpers.ts");
 const { CompositeFlagParamsContext, effectiveCompositeFlagParams } = await import("../src/pages/deploy/deployParamApplicability.ts");
 
 const vllm = engineProfiles.find((profile) => profile.name === "vllm")!;
@@ -428,4 +429,59 @@ test("DeployKvOffloadSection and DeployPerformanceStep render template composite
   assert.equal(disabledCard.classList.contains("is-active"), false, "Disabled card must not be active when composite --kv-transfer-config is active");
   assert.equal(diskCard.classList.contains("is-active"), true, "Disk card must be active when composite --kv-transfer-config is active");
   assert.equal(diskCard.classList.contains("is-disabled"), false, "Disk card must not combine is-active and is-disabled");
+});
+
+test("toggling kv_disk_offload on then off under composite --kv-transfer-config clears to undefined with no quick_params_unset", async () => {
+  const kvMemorySpec = vllm.param_specs!.find((spec) => spec.key === "kv_offloading_size")!;
+  const kvDiskSpec = vllm.param_specs!.find((spec) => spec.key === "kv_disk_offload")!;
+  const kvDiskCompanions = vllm.param_specs!.filter((spec) => spec.depends_on === "kv_disk_offload");
+  const kvComposite: CompositeFlagParam[] = [
+    {
+      key: "kv_disk_offload",
+      flag: "--kv-transfer-config",
+      value: `{"kv_connector":"LMCacheConnectorV1","kv_role":"kv_both"}`,
+      source: "extra_args",
+    },
+  ];
+  let formRef: ReturnType<typeof Form.useForm>[0] | undefined;
+
+  function KvToggleHarness() {
+    const [form] = Form.useForm();
+    formRef = form;
+    return (
+      <ConfigProvider theme={{ hashed: false, token: { motion: false } }}>
+        <I18nextProvider i18n={i18n}>
+          <CompositeFlagParamsContext.Provider value={kvComposite}>
+            <Form form={form} initialValues={{ engine: "vllm", kv_offloading_size: 8 }}>
+              <DeployKvOffloadSection
+                kvMemorySpec={kvMemorySpec}
+                kvDiskSpec={kvDiskSpec}
+                kvDiskCompanionSpecs={kvDiskCompanions}
+                manualCommand={false}
+              />
+              <DeployPerformanceStep profile={vllm} engine="vllm" />
+            </Form>
+          </CompositeFlagParamsContext.Provider>
+        </I18nextProvider>
+      </ConfigProvider>
+    );
+  }
+
+  render(<KvToggleHarness />);
+  const user = userEvent.setup();
+  const diskCard = screen.getByRole("button", { name: new RegExp(deployLocale.workbench.kv.disk) });
+  // Quick card: toggle on then off -> returns to undefined, no quick_params_unset.
+  await user.click(diskCard);
+  assert.equal(formRef!.getFieldValue("kv_disk_offload"), true);
+  await user.click(diskCard);
+  assert.equal(formRef!.getFieldValue("kv_disk_offload"), undefined);
+  assert.deepEqual(projectDraft(formRef!.getFieldsValue(true), vllm).unset, []);
+
+  // Expert switch: toggle on then off -> returns to undefined, no quick_params_unset.
+  const diskSwitch = screen.getByRole("switch", { name: deployLocale.performance.diskTier });
+  await user.click(diskSwitch);
+  assert.equal(formRef!.getFieldValue("kv_disk_offload"), true);
+  await user.click(diskSwitch);
+  assert.equal(formRef!.getFieldValue("kv_disk_offload"), undefined);
+  assert.deepEqual(projectDraft(formRef!.getFieldsValue(true), vllm).unset, []);
 });

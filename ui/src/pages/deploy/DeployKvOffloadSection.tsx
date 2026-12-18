@@ -126,8 +126,12 @@ export default function DeployKvOffloadSection({
               if (!kvDiskSpec || !kvMemoryEnabled) return;
               clearBackend();
               // The disk tier's switch is the parameter itself: on states it true,
-              // off states false, and the value-editable companions ride along.
-              form.setFieldValue(kvDiskSpec.key, backend ? true : !kvDiskEnabled);
+              // off states false (or undefined while a composite flag governs it,
+              // so turning off a conflicting toggle does not emit quick_params_unset).
+              form.setFieldValue(
+                kvDiskSpec.key,
+                backend ? true : kvDiskEnabled ? (kvDiskComposite ? undefined : false) : true,
+              );
             }}
           />
           {backends.map((entry) => (
