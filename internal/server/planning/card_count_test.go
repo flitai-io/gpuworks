@@ -13,7 +13,7 @@ import (
 // node's, and calls a refusal a count refusal only when the rule takes some
 // count but not the one the request states.
 func TestCardCountOfAsksTheRuleWhichCountsItTakes(t *testing.T) {
-	node := &store.Node{GPUs: []store.GPU{
+	node := &store.Node{Arch: " AMD64 ", GPUs: []store.GPU{
 		{Index: 0, Name: "NVIDIA L40S", Vendor: "NVIDIA", MemoryTotal: 48 << 30},
 		{Index: 1, Name: "NVIDIA L40S", Vendor: "NVIDIA", MemoryTotal: 48 << 30},
 		{Index: 2, Name: "NVIDIA L40S", Vendor: "NVIDIA", MemoryTotal: 48 << 30},
@@ -37,6 +37,8 @@ func TestCardCountOfAsksTheRuleWhichCountsItTakes(t *testing.T) {
 			in: Input{Node: node, PlacementResolver: rule("    if gpu.count != 4: return reject(\"four\")\n"), Parallel: parallelism.Spec{TP: 1, PP: 2}}, refusal: rejected, want: "placement.tp 2 [4] on node 4 [4]"},
 		{name: "pinned cards state the count when no degree is stated",
 			in: Input{Node: node, PlacementResolver: rule("    if gpu.count < 2: return reject(\"two or more\")\n"), GPUIndexes: []int{3}}, refusal: rejected, want: "placement.gpus 1 [2 3 4 5 6 7 8 9 10 11 12 13 14 15 16] on node 4 [2 3 4]"},
+		{name: "read the node architecture when recommending a different count",
+			in: Input{Node: node, PlacementResolver: rule("    if NODE_ARCH != \"amd64\" or gpu.count != 2: return reject(\"two on amd64\")\n"), GPUIndexes: []int{3}}, refusal: rejected, want: "placement.gpus 1 [2] on node 4 [2]"},
 		// The rule is asked about cards like the one the request pins, not
 		// the node's first: on the 80 GiB card it takes two.
 		{name: "a mixed node is asked about the pinned card",
@@ -116,7 +118,7 @@ func TestCardCountOfAsksTheRuleWhichCountsItTakes(t *testing.T) {
 // further indexes, all like the card asked about.
 func TestCardsLikeExtendsTheNodesOwnCards(t *testing.T) {
 	cards := []store.GPU{{Index: 2, Name: "A", Vendor: " NVIDIA ", MemoryTotal: 24 << 30}, {Index: 5, Name: "B", MemoryTotal: 80 << 30}}
-	got := cardsLike(cards, cards[0], 4, true, 0)
+	got := cardsLike(cards, cards[0], 4, true, 0, "amd64")
 	if fmt.Sprintf("%v %v %v %v %v %v %v %v", got.Count, got.Indexes, got.Names, got.MemoriesGiB, got.MinMemoryGiB, got.Vendor, got.Automatic, got.NNodes) != "4 [2 5 6 7] [A A A A] [24 24 24 24] 24 nvidia true 1" {
 		t.Fatalf("cardsLike = %+v", got)
 	}
@@ -124,7 +126,7 @@ func TestCardsLikeExtendsTheNodesOwnCards(t *testing.T) {
 
 func TestCardsLikeCopiesTheCardAskedAbout(t *testing.T) {
 	cards := []store.GPU{{Index: 0, Name: "A", MemoryTotal: 24 << 30}, {Index: 1, Name: "B", MemoryTotal: 80 << 30}}
-	got := cardsLike(cards, cards[1], 3, false, 2)
+	got := cardsLike(cards, cards[1], 3, false, 2, "arm64")
 	if fmt.Sprintf("%v %v %v %v %v %v", got.Count, got.Indexes, got.Names, got.MemoriesGiB, got.Automatic, got.NNodes) != "3 [0 1 2] [B B B] [80 80 80] false 2" {
 		t.Fatalf("cardsLike = %+v", got)
 	}

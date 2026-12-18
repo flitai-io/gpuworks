@@ -98,7 +98,7 @@ func CardCountOf(in Input, refusal *scheduler.Reason) *CardCountRefusal {
 	}
 	accepted := []int{}
 	for count := 1; count <= max(cardCountProbeLimit, len(same)); count++ {
-		resolved, err := placement.Resolve(context.Background(), resolver, cardsLike(same, like, count, len(in.GPUIndexes) == 0, in.Parallel.NNodes))
+		resolved, err := placement.Resolve(context.Background(), resolver, cardsLike(same, like, count, len(in.GPUIndexes) == 0, in.Parallel.NNodes, in.Node.Arch))
 		if err != nil {
 			return nil
 		}
@@ -115,9 +115,9 @@ func CardCountOf(in Input, refusal *scheduler.Reason) *CardCountRefusal {
 // cardsLike is what a rule is shown for count cards like card, one of
 // cards (the node's cards like it): the same name and memory on each, the
 // indexes of cards as far as they go and the next ones after.
-func cardsLike(cards []store.GPU, card store.GPU, count int, automatic bool, nnodes int) placement.GPU {
+func cardsLike(cards []store.GPU, card store.GPU, count int, automatic bool, nnodes int, nodeArch string) placement.GPU {
 	memory := float64(card.MemoryTotal) / (1 << 30)
-	input := placement.GPU{Count: count, Vendor: strings.ToLower(strings.TrimSpace(card.Vendor)), MinMemoryGiB: memory, Automatic: automatic, NNodes: max(nnodes, 1)}
+	input := placement.GPU{NodeArch: nodeArch, Count: count, Vendor: strings.ToLower(strings.TrimSpace(card.Vendor)), MinMemoryGiB: memory, Automatic: automatic, NNodes: max(nnodes, 1)}
 	next := 0
 	for i := range count {
 		index := next

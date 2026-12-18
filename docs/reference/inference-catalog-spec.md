@@ -487,6 +487,8 @@ placement:
 
 - 必须定义 `resolve(gpu)`。`gpu` 是结构体：`count`、`vendor`、`names`、
   `memories_gib`、`min_memory_gib`、`indexes`、`automatic`、`nnodes`。
+- 预声明常量 `NODE_ARCH` 为节点上报的 CPU 架构，例如 `amd64`。没有上报时为空字符串。
+  旧服务读取官方目录时会跳过引用了它的规格。
 - `gpu` 描述的是**一个节点**分给本实例的卡。多机实例按 rank 逐节点调用 resolver，每次只看到
   该节点的卡：两个节点各出一张卡时，每个 rank 的 `gpu.count` 都是 1。`gpu.nnodes` 是整个实例
   跨的节点数（单机为 1）。约束针对整个实例的档位要一并判断它，例如只能单卡运行的档位写
