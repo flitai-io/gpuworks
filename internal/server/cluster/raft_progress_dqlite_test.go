@@ -21,6 +21,7 @@ import (
 //	GPUWORKS_DQLITE_BIN=/path/to/gpuworks-dqlite go test -tags dqlite -run TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp ./internal/server/cluster/
 func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) {
 	requireDatabaseHelper(t)
+	requireHelperCapability(t, HelperCapabilityRaftProgress)
 	ctx, cancel := context.WithTimeout(t.Context(), 120*time.Second)
 	defer cancel()
 	trust, policy, fixtures := authorizedDatabaseFixtures(t, 3)
@@ -179,5 +180,48 @@ func TestEachMemberAnswersItsOwnRaftProgressAndAFollowerCatchesUp(t *testing.T) 
 		// The first answer already had it all: the catching up was not seen,
 		// only its end. That still proves the answer is the follower's own.
 		t.Logf("the restarted follower had caught up by its first answer")
+	}
+}
+
+// TestHelperRaftProgressMatchesAdvertisedCapability checks the real database
+// helper against what its "version" reply declares: when raft-progress is
+// advertised, ReadRaftProgress answers for the member; when it is omitted
+// (older protocol-1 helpers), ReadRaftProgress returns a *NodeFailure with
+// code 1005 (DQLITE_PARSE) so callers such as cluster-status degrade to
+// "unknown (refused: code 1005 ...)". This test runs against both helper
+// builds without skipping.
+func TestHelperRaftProgressMatchesAdvertisedCapability(t *testing.T) {
+	requireDatabaseHelper(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	_, version, err := probeConfiguredHelperVersion(ctx)
+	if err != nil {
+		t.Fatalf("probeConfiguredHelperVersion: %v", err)
+	}
+	trust, policy, fixtures := authorizedDatabaseFixtures(t, 1)
+	if err := identity.PublishTransportPolicy(fixtures[0].policyPath, 0, policy); err != nil {
+		t.Fatal(err)
+	}
+	db, err := OpenAuthorizedDatabase(ctx, fixtures[0].config, fixtures[0].policyPath, trust, fixtures[0].certificate, fixtures[0].key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	proof := settledQuorumProof(t, ctx, "single-member leader", db)
+	dial := materialQuorumTLS(t, trust, policy, fixtures[0])
+
+	progress, err := ReadRaftProgress(ctx, db.Address, db.ID, dial)
+	if version.HasCapability(HelperCapabilityRaftProgress) {
+		if err != nil {
+			t.Fatalf("helper advertised %q but ReadRaftProgress failed: %v", HelperCapabilityRaftProgress, err)
+		}
+		if progress.ID != db.ID || progress.State != RaftStateLeader || progress.Term < proof.Term || progress.Applied > progress.Commit {
+			t.Fatalf("progress = %+v, want leader %d term >= %d", progress, db.ID, proof.Term)
+		}
+		return
+	}
+	var failure *NodeFailure
+	if progress != (RaftProgress{}) || !errors.As(err, &failure) || failure.Code != 1005 || failure.Question != "raft progress" {
+		t.Fatalf("helper without %q returned progress=%+v err=%v (%#v), want empty progress and *NodeFailure code 1005", HelperCapabilityRaftProgress, progress, err, failure)
 	}
 }
