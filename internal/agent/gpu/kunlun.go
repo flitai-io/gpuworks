@@ -41,6 +41,8 @@ type kunlunCard struct {
 	UUID      string              `xml:"uuid"`
 	Minor     string              `xml:"minor_number"`
 	BDF       string              `xml:"pci>pci_bus_id"`
+	LinkGen   string              `xml:"pci>pci_xpu_link_info>pcie_gen>current_link_gen"`
+	LinkWidth string              `xml:"pci>pci_xpu_link_info>link_widths>current_link_width"`
 	Total     string              `xml:"fb_memory_usage>total"`
 	Used      string              `xml:"fb_memory_usage>used"`
 	Util      string              `xml:"utilization>xpu_util"`
@@ -274,6 +276,24 @@ func (p *KunlunProber) Topology(ctx context.Context) string {
 	}
 	return o
 }
+
+// xpu-smi can report peak utilization and the power limit as draw on an
+// idle P800 while temperature and PCIe queries fail. Withhold the suspect
+// readings, preserving memory and genuine samples at full load.
+func (c kunlunCard) suspectIdleLoad() bool {
+	const unknown = "Unknown Error"
+	if len(c.Processes) != 0 || strings.TrimSpace(c.Temp) != unknown ||
+		strings.TrimSpace(c.LinkGen) != unknown || strings.TrimSpace(c.LinkWidth) != unknown {
+		return false
+	}
+	used, usedOK := kunlunValue(c.Used, "MiB")
+	busy, busyOK := kunlunValue(c.Util, "%")
+	power, powerOK := kunlunValue(c.Power, "W")
+	limit, limitOK := kunlunValue(c.Limit, "W")
+	return usedOK && used == 0 && busyOK && busy == 100 &&
+		powerOK && limitOK && limit > 0 && power == limit
+}
+
 func (p *KunlunProber) Metrics(ctx context.Context) ([]Metric, error) {
 	i, e := p.inventory(ctx)
 	if e != nil {
@@ -309,6 +329,10 @@ func (p *KunlunProber) Metrics(ctx context.Context) ([]Metric, error) {
 				continue
 			}
 			m.Values[reading.key] = value * reading.scale
+		}
+		if c.suspectIdleLoad() {
+			delete(m.Values, "gpuworks_gpu_utilization")
+			delete(m.Values, "gpuworks_gpu_power_watts")
 		}
 		out = append(out, m)
 	}
