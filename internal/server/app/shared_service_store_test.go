@@ -42,8 +42,8 @@ func readOnlyStore(why string) sharedServiceEntry {
 
 // sharedMemberStore marks a shared service writing leader business state on the
 // member store rather than App.termStore. Kept unused in production entries;
-// any entry using memberStore(...) in sharedServiceStores is counted by the
-// leader_workers_on_member_store architecture budget.
+// any entry using sharedMemberStore(...) in sharedServiceStores is counted by
+// the leader_workers_on_member_store architecture budget.
 func sharedMemberStore(why string) sharedServiceEntry {
 	return sharedServiceEntry{kind: sharedUnfencedLeader, reason: why}
 }
@@ -104,7 +104,7 @@ var sharedServiceStores = map[string]sharedServiceEntry{
 	"wireAccessAddressConverger": sharedTermView(),
 
 	// Remaining member/API/read-only services wired in assembleBusiness.
-	"network.New.api":                    readOnlyStore("network catalog used by API, hub and gateway only reads network definitions"),
+	"network.New.api":                    apiMemberStore("API network/attachment CRUD writes and hub/gateway read-only catalog lookups use the member store without a leadership term"),
 	"clusterServerSettings":              apiMemberStore("every member follows replicated server.yaml settings and API writes them on the member store"),
 	"obs.SetDeploymentResolver":          readOnlyStore("every member's metrics ingest resolves instance UUID to deployment ID read-only"),
 	"newAgentBenchmarkDetailSink":        memberFact("persists benchmark detail files reported over agent sessions held by this member"),
@@ -125,7 +125,7 @@ var sharedServiceStores = map[string]sharedServiceEntry{
 func sharedServiceProblem(name string, entry sharedServiceEntry, ok bool) string {
 	switch {
 	case !ok:
-		return fmt.Sprintf("shared service %s has no entry in sharedServiceStores: declare it as sharedTermView(), memberFact(why), apiMemberStore(why), readOnlyStore(why), or memberStore(why)", name)
+		return fmt.Sprintf("shared service %s has no entry in sharedServiceStores: declare it as sharedTermView(), memberFact(why), apiMemberStore(why), readOnlyStore(why), or sharedMemberStore(why)", name)
 	case entry.kind == sharedUnclassified:
 		return fmt.Sprintf("shared service %s has an unclassified entry", name)
 	case entry.kind != sharedTerm && strings.TrimSpace(entry.reason) == "":
@@ -344,11 +344,11 @@ func inspectAssembleBusiness(t *testing.T, fn *ast.FuncDecl, record func(name st
 				return false
 			case "provider.NewService":
 				_, isTerm, text := storeHandleKind(node.Args[0])
-				if isTerm {
-					record("provider.NewService.worker", true, text)
-				} else {
-					record("provider.NewService.api", false, text)
-				}
+				record("provider.NewService.api", isTerm, text)
+				return false
+			case "provSvc.WithStore":
+				_, isTerm, text := storeHandleKind(node.Args[0])
+				record("provider.NewService.worker", isTerm, text)
 				return false
 			case "newDiagnostics":
 				recordPair(record, node.Args, 1, "newDiagnostics.scope", 2, "newDiagnostics.term")

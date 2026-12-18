@@ -294,7 +294,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		}
 	}
 	provSvc := provider.NewService(st, box)
-	termProvSvc := provider.NewService(a.termStore, box)
+	termProvSvc := provSvc.WithStore(a.termStore)
 	if err := provider.UseDataDir(cfg.DataDir); err != nil {
 		log.Warn("cloud provider state stays in memory", "err", err)
 	}

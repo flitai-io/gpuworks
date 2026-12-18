@@ -404,18 +404,43 @@ func TestAPIRecoveryTriggerSucceedsAfterTermEnds(t *testing.T) {
 // drains, while their worker halves fail on a.termStore.
 func TestAPIBatchesAndAgentUpgradesSucceedAfterTermEnds(t *testing.T) {
 	a, handler, token := newWiredTermSplitApp(t, false)
+	model, err := a.store.FindOrCreateModel(&store.Model{Name: "m1", Source: "huggingface", SourceID: "org/m1", Operations: chatModelOps})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.DB().Create(&store.Deployment{
+		TenantID: store.DefaultTenantID, Name: "dep-m1", ServedName: "m1",
+		ModelID: model.ID, Engine: "vllm", State: store.DeployActive,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	startDrainingEndedTerm(t, a)
 
-	// Batch API: Upload (CreateFile) + CreateBatch + Cancel succeed during ended term.
+	// Batch API: Upload (CreateFile), CreateBatch, Cancel, and DeleteFile all succeed during ended term.
 	owner := batch.Owner{TenantID: uint(store.DefaultTenantID), UserID: 1}
 	line := `{"custom_id":"req-1","method":"POST","url":"/v1/chat/completions","body":{"model":"m1","messages":[{"role":"user","content":"hi"}]}}` + "\n"
 	file, err := a.batches.Upload(context.Background(), owner, "in.jsonl", strings.NewReader(line))
 	if err != nil {
 		t.Fatalf("batches.Upload during ended term: %v", err)
 	}
-	// Seed a deployment so CreateBatch model check passes or create a batch via repo check;
-	// DeleteFile exercises another API write directly without needing a deployment.
-	if err := a.batches.DeleteFile(owner, file.ID); err != nil {
+	created, err := a.batches.CreateBatch(owner, batch.CreateRequest{
+		InputFileID: file.ID, Endpoint: "/v1/chat/completions", CompletionWindow: "24h",
+	})
+	if err != nil {
+		t.Fatalf("batches.CreateBatch during ended term: %v", err)
+	}
+	canceled, err := a.batches.Cancel(owner, created.ID)
+	if err != nil {
+		t.Fatalf("batches.Cancel during ended term: %v", err)
+	}
+	if canceled.Status != batch.StatusCancelling {
+		t.Fatalf("batches.Cancel status = %q, want %q", canceled.Status, batch.StatusCancelling)
+	}
+	unusedFile, err := a.batches.Upload(context.Background(), owner, "unused.jsonl", strings.NewReader(line))
+	if err != nil {
+		t.Fatalf("second batches.Upload during ended term: %v", err)
+	}
+	if err := a.batches.DeleteFile(owner, unusedFile.ID); err != nil {
 		t.Fatalf("batches.DeleteFile during ended term: %v", err)
 	}
 	// Batch worker Start reads Unfinished via a.termStore and fails with context.Canceled.
