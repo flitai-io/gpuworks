@@ -4,14 +4,18 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -441,6 +445,19 @@ func TestInstalledAndMaterializedSSHHostKeysTOFU(t *testing.T) {
 	if err := checkCandidateInstalledMaterialSets(ctx, receiver, map[uint64]materialManifest{1: m1, 3: m2}); err != nil {
 		t.Fatalf("checkCandidateInstalledMaterialSets(v1, v2): %v, want nil", err)
 	}
+	// 3-member cluster (v1, v2, v2): upgrading v1 -> v2 must update seen so
+	// the third member's v2 does not produce a duplicate consumer.Files entry.
+	m3 := mkManifest(4, v2)
+	merged, err := mergeCandidateInstalledMaterialSets(ctx, receiver, map[uint64]materialManifest{1: m1, 3: m2, 4: m3})
+	if err != nil {
+		t.Fatalf("mergeCandidateInstalledMaterialSets(v1, v2, v2): %v", err)
+	}
+	if len(merged.Files) != 1 || merged.Files[0].Path != sshHostKeysMaterialPath || merged.Files[0].SHA256 != materialTestDigest(v2) {
+		t.Fatalf("merged 3-member consumer.Files = %+v, want single deduplicated v2 ssh-hostkeys.json entry", merged.Files)
+	}
+	if err := checkCandidateInstalledMaterialSets(ctx, receiver, map[uint64]materialManifest{1: m1, 3: m2, 4: m3}); err != nil {
+		t.Fatalf("checkCandidateInstalledMaterialSets(v1, v2, v2): %v, want nil", err)
+	}
 	// Conflicting mutation is rejected by both multi-source check and materialization.
 	if err := checkCandidateInstalledMaterialSets(ctx, receiver, map[uint64]materialManifest{1: m1, 3: mMutated}); err == nil {
 		t.Fatal("checkCandidateInstalledMaterialSets accepted conflicting ssh-hostkeys mutation")
@@ -457,4 +474,75 @@ func TestInstalledAndMaterializedSSHHostKeysTOFU(t *testing.T) {
 	if err := checkInstalledMaterialManifest(ctx, receiver, m1); err == nil {
 		t.Fatal("checkInstalledMaterialManifest accepted mutated local ssh-hostkeys.json")
 	}
+}
+
+// GWKS-1163. When ssh-hostkeys.json is malformed, replicateMaterialCycle must
+// never proceed to publish it — neither when discovered by the periodic
+// restart check (selfChecked == true) nor when carried from the startup check.
+func TestReplicateMaterialCycleDoesNotRepublishMalformedSSHHostKeys(t *testing.T) {
+	ctx := t.Context()
+	dataDir := t.TempDir()
+	st, err := store.Open(filepath.Join(dataDir, "gpuworks.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	expected := store.ClusterIdentity{ClusterID: strings.Repeat("a", 32), CAFingerprint: strings.Repeat("b", 64), Protocol: store.ClusterProtocolVersion}
+	sourceKey := strings.Repeat("c", 64)
+	installedDigest := strings.Repeat("d", 64)
+
+	t.Run("periodic self-check finds malformed ssh-hostkeys.json", func(t *testing.T) {
+		var invalidated atomic.Int32
+		var lastCause admissionCloseCause
+		eligibility := newMaterialEligibility(time.Now, func(context.Context) (bool, error) { return true, nil }, materialReproofInterval)
+		eligibility.setOnInvalidated(func(cause admissionCloseCause) {
+			invalidated.Add(1)
+			lastCause = cause
+		})
+		if ready, err := eligibility.Reprove(ctx); !ready || err != nil {
+			t.Fatal(ready, err)
+		}
+		a := &App{cfg: Config{DataDir: dataDir}, store: st, memberState: memberState{materialEligibility: eligibility}}
+		replicateCalls := 0
+		err := a.replicateMaterialCycleWith(ctx, nil, 1, sourceKey, expected, store.ClusterMembershipGrant{}, installedDigest, true, false, materialVeto{},
+			func(context.Context, string, *store.Store, *enrollmentBundle, uint64, string, store.ClusterIdentity, store.ClusterMembershipGrant, *materialScanStability) (store.MaterialManifestRecord, error) {
+				return store.MaterialManifestRecord{}, errMaterialSSHHostKeysMalformed
+			},
+			func(context.Context, string, *store.Store, *enrollmentBundle, string, bool, *slog.Logger, func(context.Context) error, func(MaterialInventory) error, func(store.MaterialManifestRecord)) error {
+				replicateCalls++
+				return nil
+			},
+		)
+		if !errors.Is(err, errMaterialSSHHostKeysMalformed) {
+			t.Fatalf("err = %v, want %v", err, errMaterialSSHHostKeysMalformed)
+		}
+		if replicateCalls != 0 {
+			t.Fatalf("replicate/publish was called %d times on malformed ssh-hostkeys.json, want 0", replicateCalls)
+		}
+		if invalidated.Load() != 1 || lastCause != closeMaterialCheck {
+			t.Fatalf("invalidated = %d (cause %q), want 1 (%q)", invalidated.Load(), lastCause, closeMaterialCheck)
+		}
+	})
+
+	t.Run("startup check carries malformed ssh-hostkeys.json veto", func(t *testing.T) {
+		a := &App{cfg: Config{DataDir: dataDir}, store: st}
+		replicateCalls := 0
+		carried := materialVeto{err: errMaterialSSHHostKeysMalformed, cause: closeMaterialStartup}
+		err := a.replicateMaterialCycleWith(ctx, nil, 1, sourceKey, expected, store.ClusterMembershipGrant{}, "", false, false, carried,
+			func(context.Context, string, *store.Store, *enrollmentBundle, uint64, string, store.ClusterIdentity, store.ClusterMembershipGrant, *materialScanStability) (store.MaterialManifestRecord, error) {
+				t.Fatal("checkRestart should not run when selfChecked is false")
+				return store.MaterialManifestRecord{}, nil
+			},
+			func(context.Context, string, *store.Store, *enrollmentBundle, string, bool, *slog.Logger, func(context.Context) error, func(MaterialInventory) error, func(store.MaterialManifestRecord)) error {
+				replicateCalls++
+				return nil
+			},
+		)
+		if !errors.Is(err, errMaterialSSHHostKeysMalformed) {
+			t.Fatalf("err = %v, want %v", err, errMaterialSSHHostKeysMalformed)
+		}
+		if replicateCalls != 0 {
+			t.Fatalf("replicate/publish was called %d times on carried malformed veto, want 0", replicateCalls)
+		}
+	})
 }
