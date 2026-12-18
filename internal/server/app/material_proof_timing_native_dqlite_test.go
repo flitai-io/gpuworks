@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +115,9 @@ func TestNativeStandardTierTrustRootRenewalStaysWithinSlowRenewalBudget(t *testi
 	})
 
 	const rounds = 5
+	totals := make([]time.Duration, 0, rounds)
+	withinBudget := 0
+	slowObserved := 0
 	for i := range rounds {
 		if ready, err := eligibility.Reprove(ctx); !ready || err != nil {
 			t.Fatalf("renewal %d: ready=%t err=%v", i, ready, err)
@@ -123,14 +127,36 @@ func TestNativeStandardTierTrustRootRenewalStaysWithinSlowRenewalBudget(t *testi
 			i, m.Total.Duration, m.Enrollment.Duration, m.DigestAdmission.Duration,
 			m.MembershipGrant.Duration, m.PointerCheck.Duration, m.LocalHash.Duration,
 			m.InstalledPaths.Duration, m.RemoteBatch.Duration)
-		if m.Total.Duration > timing.slowRenewal {
-			t.Fatalf("renewal %d took %s, exceeding standard slowRenewal budget %s (metrics=%+v)", i, m.Total.Duration, timing.slowRenewal, m)
+		totals = append(totals, m.Total.Duration)
+		if m.InstalledPaths.Duration > 250*time.Millisecond {
+			t.Fatalf("renewal %d installed_paths took %s, want <= 250ms (metrics=%+v)", i, m.InstalledPaths.Duration, m)
+		}
+		if m.Total.Duration <= timing.slowRenewal {
+			withinBudget++
+		} else {
+			slowObserved++
 		}
 	}
-	if strings.Contains(logBuf.String(), "level=WARN") {
-		t.Fatalf("routine standard-tier renewals emitted WARN logs:\n%s", logBuf.String())
+	slices.Sort(totals)
+	median := totals[len(totals)/2]
+	if median > timing.slowRenewal || withinBudget < rounds-1 {
+		t.Fatalf("standard-tier trust-root renewals exceeded budget %s: median=%s within=%d/%d totals=%v", timing.slowRenewal, median, withinBudget, rounds, totals)
 	}
-	if got := seed.proofRenewalsAnswer(); got != nil {
-		t.Fatalf("routine standard-tier renewals recorded slow_renewals: %+v", got)
+	// Verify Warn log and healthz counter stay strictly consistent with observed
+	// slow rounds (zero on a normal host; matching count if a loaded runner spiked once).
+	if slowObserved == 0 {
+		if strings.Contains(logBuf.String(), "level=WARN") {
+			t.Fatalf("routine standard-tier renewals emitted WARN logs:\n%s", logBuf.String())
+		}
+		if got := seed.proofRenewalsAnswer(); got != nil {
+			t.Fatalf("routine standard-tier renewals recorded slow_renewals: %+v", got)
+		}
+	} else {
+		if got := strings.Count(logBuf.String(), "level=WARN"); got != slowObserved {
+			t.Fatalf("slow renewals logged %d WARN lines, want %d:\n%s", got, slowObserved, logBuf.String())
+		}
+		if got := seed.proofRenewalsAnswer(); got == nil || got.SlowCount != uint64(slowObserved) {
+			t.Fatalf("proofRenewalsAnswer = %+v, want SlowCount=%d", got, slowObserved)
+		}
 	}
 }

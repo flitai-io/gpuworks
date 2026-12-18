@@ -142,19 +142,23 @@ func (f *materialProofFetch) lookupRowStates(digests []string) (map[string]fetch
 		if err != nil {
 			return nil, false
 		}
-		for _, row := range rows {
-			if !validMaterialDigest(row.Digest) {
-				continue
-			}
-			expectedPath := filepath.Join(f.receiver.root, row.Digest[:2], row.Digest)
-			if _, exists := states[row.Digest]; exists || row.Path != expectedPath {
-				states[row.Digest] = fetchRowNonCanonical
-				continue
-			}
-			states[row.Digest] = fetchRowCanonical
-		}
+		classifyFetchReplicaRows(f.receiver.root, rows, states)
 	}
 	return states, true
+}
+
+func classifyFetchReplicaRows(root string, rows []store.MaterialReplica, states map[string]fetchRowState) {
+	for _, row := range rows {
+		if !validMaterialDigest(row.Digest) {
+			continue
+		}
+		expectedPath := filepath.Join(root, row.Digest[:2], row.Digest)
+		if _, exists := states[row.Digest]; exists || row.Path != expectedPath {
+			states[row.Digest] = fetchRowNonCanonical
+			continue
+		}
+		states[row.Digest] = fetchRowCanonical
+	}
 }
 
 // ensure makes sure this member's canonical copy of digest is there,

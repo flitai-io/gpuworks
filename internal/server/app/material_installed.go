@@ -100,7 +100,7 @@ func checkInstalledMaterialManifestWithProgress(ctx context.Context, receiver *m
 			return fmt.Errorf("unknown installed material class %q", file.Class)
 		}
 		if progress != nil {
-			if err := errors.Join(parents.verifyUnchanged(target), checkMaterialDataRoot(dataDir, target)); err != nil {
+			if err := errors.Join(parents.verifyUnchanged(), checkMaterialDataRoot(dataDir, target)); err != nil {
 				return err
 			}
 			if err := completedMaterialInstallationStage(ctx, progress); err != nil {
@@ -108,23 +108,30 @@ func checkInstalledMaterialManifestWithProgress(ctx context.Context, receiver *m
 			}
 		}
 	}
-	return errors.Join(ctx.Err(), parents.verifyUnchanged(target), checkMaterialDataRoot(dataDir, target))
+	return errors.Join(ctx.Err(), parents.verifyUnchanged(), checkMaterialDataRoot(dataDir, target))
+}
+
+type installedParentEntry struct {
+	parent *os.Root
+	name   string
+	root   *os.Root
+	opened os.FileInfo
 }
 
 // installedParentRoots caches verified plain parent directories across files
 // in a single checkInstalledMaterialManifestWithProgress pass so repeated
 // files under "." or the same subdirectory do not re-walk and Lstat every
-// ancestor per file. Each opened parent is pinned by directory fd during reads
-// and re-verified against target before the pass completes or reports progress.
+// ancestor per file. Each path component is opened step-by-step from its
+// already-pinned parent *os.Root and re-verified against that parent before
+// the pass completes or reports progress.
 type installedParentRoots struct {
-	ancestors map[string]os.FileInfo
-	roots     map[string]*os.Root
+	order   []string
+	entries map[string]installedParentEntry
 }
 
 func newInstalledParentRoots() *installedParentRoots {
 	return &installedParentRoots{
-		ancestors: make(map[string]os.FileInfo),
-		roots:     make(map[string]*os.Root),
+		entries: make(map[string]installedParentEntry),
 	}
 }
 
@@ -135,36 +142,58 @@ func (p *installedParentRoots) resolve(target *os.Root, name string) (*os.Root, 
 		return target, name, nil
 	}
 	base := path.Base(name)
-	if root, ok := p.roots[parent]; ok {
-		return root, base, nil
+	if entry, ok := p.entries[parent]; ok {
+		return entry.root, base, nil
 	}
+	prev := target
 	current := "."
 	for _, part := range strings.Split(parent, "/") {
 		current = path.Join(current, part)
-		if _, ok := p.ancestors[current]; ok {
+		if entry, ok := p.entries[current]; ok {
+			prev = entry.root
 			continue
 		}
-		info, err := target.Lstat(current)
-		if errors.Is(err, os.ErrNotExist) {
+		root, opened, err := openPinnedPlainMaterialDirectory(prev, part)
+		if err != nil {
 			return nil, "", err
 		}
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return nil, "", errors.New("installed material parent is not a plain directory")
+		p.entries[current] = installedParentEntry{
+			parent: prev,
+			name:   part,
+			root:   root,
+			opened: opened,
 		}
-		p.ancestors[current] = info
+		p.order = append(p.order, current)
+		prev = root
 	}
-	root, err := openPlainMaterialDirectory(target, parent)
-	if err != nil {
-		return nil, "", err
-	}
-	p.roots[parent] = root
-	return root, base, nil
+	return prev, base, nil
 }
 
-func (p *installedParentRoots) verifyUnchanged(target *os.Root) error {
-	for dir, initial := range p.ancestors {
-		after, err := target.Lstat(dir)
-		if err != nil || !after.IsDir() || after.Mode()&os.ModeSymlink != 0 || !os.SameFile(initial, after) {
+func openPinnedPlainMaterialDirectory(parent *os.Root, name string) (*os.Root, os.FileInfo, error) {
+	before, err := parent.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, err
+	}
+	if err != nil || !before.IsDir() || before.Mode()&os.ModeSymlink != 0 {
+		return nil, nil, errors.New("installed material parent is not a plain directory")
+	}
+	root, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	opened, err := root.Stat(".")
+	after, afterErr := parent.Lstat(name)
+	if err != nil || afterErr != nil || !opened.IsDir() || !os.SameFile(before, opened) || !os.SameFile(before, after) || after.Mode()&os.ModeSymlink != 0 {
+		return nil, nil, errors.Join(errors.New("installed material parent identity changed"), err, afterErr, root.Close())
+	}
+	return root, opened, nil
+}
+
+func (p *installedParentRoots) verifyUnchanged() error {
+	for _, dir := range p.order {
+		entry := p.entries[dir]
+		after, err := entry.parent.Lstat(entry.name)
+		if err != nil || !after.IsDir() || after.Mode()&os.ModeSymlink != 0 || !os.SameFile(entry.opened, after) {
 			return errors.New("installed material parent identity changed")
 		}
 	}
@@ -173,28 +202,13 @@ func (p *installedParentRoots) verifyUnchanged(target *os.Root) error {
 
 func (p *installedParentRoots) close() error {
 	var err error
-	for dir, root := range p.roots {
-		err = errors.Join(err, root.Close())
-		delete(p.roots, dir)
+	for i := len(p.order) - 1; i >= 0; i-- {
+		dir := p.order[i]
+		if entry, ok := p.entries[dir]; ok {
+			err = errors.Join(err, entry.root.Close())
+			delete(p.entries, dir)
+		}
 	}
+	p.order = nil
 	return err
-}
-
-func checkMaterialExistingParent(root *os.Root, name string) error {
-	parent := path.Dir(name)
-	if parent == "." {
-		return nil
-	}
-	current := "."
-	for _, part := range strings.Split(parent, "/") {
-		current = path.Join(current, part)
-		info, err := root.Lstat(current)
-		if errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return errors.New("installed material parent is not a plain directory")
-		}
-	}
-	return nil
 }

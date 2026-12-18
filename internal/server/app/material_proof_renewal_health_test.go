@@ -5,20 +5,25 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
 	"gpuworks.ai/gpuworks/internal/server/materialdigest"
+	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestSlowProofRenewalEmitsWarnLogAndHealthCounter(t *testing.T) {
@@ -339,6 +344,302 @@ func TestInstalledPathsParentRootCachingAndIdentityCheck(t *testing.T) {
 		}
 		if err == nil || !strings.Contains(err.Error(), "installed material parent identity changed") {
 			t.Fatalf("mid-loop parent swap err = %v, want parent identity changed", err)
+		}
+	})
+
+	t.Run("mid-loop intermediate ancestor replacement fails closed", func(t *testing.T) {
+		dir, receiver, manifest := setup(t)
+		recorder := &candidateProofRecorder{}
+		var swapped bool
+		ctx := &observedMaterialContext{
+			Context: context.WithValue(t.Context(), candidateProofMetricsKey{}, recorder),
+			trigger: 1,
+			ready:   func() bool { return recorder.snapshot().LocalHash.Calls >= 5 },
+			cancel: func() {
+				moved := filepath.Join(dir, "nested-moved")
+				if err := os.Rename(filepath.Join(dir, "dl/nested"), moved); err != nil {
+					t.Error(err)
+					return
+				}
+				if err := os.Symlink(moved, filepath.Join(dir, "dl/nested")); err != nil {
+					t.Error(err)
+					return
+				}
+				swapped = true
+			},
+		}
+		err := checkInstalledMaterialManifest(ctx, receiver, manifest)
+		if !swapped {
+			t.Fatal("mid-loop intermediate swap never triggered")
+		}
+		if err == nil || !strings.Contains(err.Error(), "installed material parent identity changed") {
+			t.Fatalf("mid-loop intermediate swap err = %v, want parent identity changed", err)
+		}
+	})
+}
+
+func TestMaterialProofFetchBatchLookupAndCrossSourceDedup(t *testing.T) {
+	dir := t.TempDir()
+	replicas := filepath.Join(dir, "material-replicas")
+	if err := os.MkdirAll(replicas, 0700); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(memdb.DSN(t, "fetch_batch_dedup"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	receiver, err := newMaterialReceiver(replicas, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeCopy := func(body []byte) (string, string) {
+		t.Helper()
+		digest := materialTestDigest(body)
+		p := filepath.Join(replicas, digest[:2], digest)
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, body, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return digest, p
+	}
+
+	// 1. Batched lookupRowStates across >64 digests (75 total: 70 canonical,
+	// 3 non-canonical path rows, 2 unindexed).
+	const total = 75
+	digests := make([]string, 0, total)
+	canonicalRows := make(map[string]string, 70)
+	nonCanonical := make(map[string]bool, 3)
+	unindexed := make(map[string]bool, 2)
+	for i := range total {
+		digest, canonicalPath := writeCopy(fmt.Appendf(nil, "batch-item-%03d", i))
+		digests = append(digests, digest)
+		switch {
+		case i < 70:
+			canonicalRows[digest] = canonicalPath
+		case i < 73:
+			nonCanonical[digest] = true
+			row := store.MaterialReplica{
+				Digest:     digest,
+				MemberID:   int64(receiver.memberID),
+				Path:       filepath.Join(replicas, "wrong", digest),
+				RecordedAt: time.Now().UTC(),
+			}
+			if err := st.DB().WithContext(t.Context()).Create(&row).Error; err != nil {
+				t.Fatal(err)
+			}
+		default:
+			unindexed[digest] = true
+		}
+	}
+	if err := st.RecordLocalMaterialReplicaReferences(t.Context(), receiver.memberID, canonicalRows); err != nil {
+		t.Fatal(err)
+	}
+	expected := store.ClusterIdentity{ClusterID: "cluster-1", CAFingerprint: "ca-1", Protocol: 1}
+	fetch, done := newMaterialProofFetch(t.Context(), st, nil, receiver, expected, nil)
+	defer done()
+
+	states, ok := fetch.lookupRowStates(digests)
+	if !ok {
+		t.Fatal("lookupRowStates returned ok=false on healthy store")
+	}
+	for _, digest := range digests {
+		got := states[digest]
+		switch {
+		case canonicalRows[digest] != "":
+			if got != fetchRowCanonical {
+				t.Fatalf("digest %s state = %d, want fetchRowCanonical", digest, got)
+			}
+		case nonCanonical[digest]:
+			if got != fetchRowNonCanonical {
+				t.Fatalf("digest %s state = %d, want fetchRowNonCanonical", digest, got)
+			}
+		case unindexed[digest]:
+			if got != fetchRowUnindexed {
+				t.Fatalf("digest %s state = %d, want fetchRowUnindexed", digest, got)
+			}
+		}
+	}
+
+	// 2. Duplicate rows for the same digest are classified as non-canonical.
+	dupDigest := digests[0]
+	dupPath := canonicalRows[dupDigest]
+	dupStates := make(map[string]fetchRowState)
+	classifyFetchReplicaRows(replicas, []store.MaterialReplica{
+		{Digest: dupDigest, MemberID: int64(receiver.memberID), Path: dupPath},
+		{Digest: dupDigest, MemberID: int64(receiver.memberID), Path: dupPath},
+	}, dupStates)
+	if dupStates[dupDigest] != fetchRowNonCanonical {
+		t.Fatalf("duplicate rows state = %d, want fetchRowNonCanonical", dupStates[dupDigest])
+	}
+
+	// 3. Cross-source verified dedup: two source manifests sharing one override
+	// digest only query/verify that digest on the first source.
+	master := []byte("shared master")
+	sharedBody := []byte("shared agent override across sources")
+	sharedDigest, sharedPath := writeCopy(sharedBody)
+	buildManifest := func(sourceID uint64, sourceKey string) store.MaterialManifestRecord {
+		t.Helper()
+		m := materialManifest{
+			Version:        materialManifestVersion,
+			ClusterID:      expected.ClusterID,
+			SourceMemberID: sourceID,
+			SourceKey:      sourceKey,
+			Classes:        slices.Clone(requiredMaterialClasses),
+			Files: []materialManifestFile{
+				manifestFile(MaterialAgentOverride, "dl/shared-agent", sharedBody),
+				manifestFile(MaterialMasterSecret, "master.key", master),
+			},
+		}
+		slices.SortFunc(m.Files, func(a, b materialManifestFile) int { return strings.Compare(string(a.Class), string(b.Class)) })
+		raw, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		md, mp := writeCopy(raw)
+		if err := st.RecordLocalMaterialReplicaReferences(t.Context(), receiver.memberID, map[string]string{md: mp}); err != nil {
+			t.Fatal(err)
+		}
+		return store.MaterialManifestRecord{
+			SourceMemberID: int64(sourceID),
+			ClusterID:      expected.ClusterID,
+			SourceKey:      sourceKey,
+			Digest:         md,
+			Bytes:          int64(len(raw)),
+		}
+	}
+	if err := st.RecordLocalMaterialReplicaReferences(t.Context(), receiver.memberID, map[string]string{sharedDigest: sharedPath}); err != nil {
+		t.Fatal(err)
+	}
+	p1 := buildManifest(1, strings.Repeat("1", 64))
+	p3 := buildManifest(3, strings.Repeat("3", 64))
+
+	fetched, err := fetch.manifest(p1)
+	if fetched || err != nil {
+		t.Fatalf("source 1 fetch.manifest: fetched=%t err=%v", fetched, err)
+	}
+	if !fetch.verified[sharedDigest] {
+		t.Fatalf("shared digest %s was not recorded in fetch.verified", sharedDigest)
+	}
+	// Remove the DB row for sharedDigest before source 3: if source 3 re-queried
+	// sharedDigest, it would mark it unindexed; because fetch.verified caches it,
+	// source 3 skips the redundant DB lookup and leaves fetch.unindexed empty.
+	if err := st.ForgetLocalMaterialCopies(t.Context(), receiver.memberID, []string{sharedDigest}); err != nil {
+		t.Fatal(err)
+	}
+	fetched, err = fetch.manifest(p3)
+	if fetched || err != nil {
+		t.Fatalf("source 3 fetch.manifest: fetched=%t err=%v", fetched, err)
+	}
+	if len(fetch.unindexed) != 0 {
+		t.Fatalf("source 3 re-queried already-verified shared digest: unindexed=%v", fetch.unindexed)
+	}
+}
+
+func TestVerifyReceivedMaterialManifestBytesDeduplicatesIdenticalCopiesAndRejectsConflictingSizes(t *testing.T) {
+	run := func(t *testing.T, conflictSecondSize bool) (CandidateProofMetrics, error) {
+		t.Helper()
+		dir := t.TempDir()
+		replicas := filepath.Join(dir, "material-replicas")
+		if err := os.MkdirAll(replicas, 0700); err != nil {
+			t.Fatal(err)
+		}
+		st, err := store.Open(memdb.DSN(t, fmt.Sprintf("verify_dedup_%t", conflictSecondSize)), bus.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		receiver, err := newMaterialReceiver(replicas, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		master := []byte("shared master key")
+		if err := os.WriteFile(filepath.Join(dir, "master.key"), master, 0600); err != nil {
+			t.Fatal(err)
+		}
+		body := []byte("identical agent override bytes")
+		digest := materialTestDigest(body)
+		copyPath := filepath.Join(replicas, digest[:2], digest)
+		if err := os.MkdirAll(filepath.Dir(copyPath), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(copyPath, body, 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		second := manifestFile(MaterialAgentOverride, "dl/agent-b", body)
+		if conflictSecondSize {
+			second.Bytes++
+		}
+		expected := store.ClusterIdentity{ClusterID: "cluster-1", CAFingerprint: "ca-1", Protocol: 1}
+		sourceKey := strings.Repeat("a", 64)
+		manifest := materialManifest{
+			Version:        materialManifestVersion,
+			ClusterID:      expected.ClusterID,
+			SourceMemberID: 1,
+			SourceKey:      sourceKey,
+			Classes:        slices.Clone(requiredMaterialClasses),
+			Files: []materialManifestFile{
+				manifestFile(MaterialAgentOverride, "dl/agent-a", body),
+				second,
+				manifestFile(MaterialMasterSecret, "master.key", master),
+			},
+		}
+		slices.SortFunc(manifest.Files, func(a, b materialManifestFile) int {
+			if c := strings.Compare(string(a.Class), string(b.Class)); c != 0 {
+				return c
+			}
+			return strings.Compare(a.Path, b.Path)
+		})
+		raw, err := json.Marshal(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifestDigest := materialTestDigest(raw)
+		manifestPath := filepath.Join(replicas, manifestDigest[:2], manifestDigest)
+		if err := os.MkdirAll(filepath.Dir(manifestPath), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(manifestPath, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.RecordLocalMaterialReplicaReferences(t.Context(), receiver.memberID, map[string]string{
+			manifestDigest: manifestPath,
+			digest:         copyPath,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		pointer := store.MaterialManifestRecord{
+			SourceMemberID: 1,
+			ClusterID:      expected.ClusterID,
+			SourceKey:      sourceKey,
+			Digest:         manifestDigest,
+			Bytes:          int64(len(raw)),
+		}
+		recorder := &candidateProofRecorder{}
+		ctx := context.WithValue(t.Context(), candidateProofMetricsKey{}, recorder)
+		_, verifyErr := verifyReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
+		return recorder.snapshot(), verifyErr
+	}
+
+	t.Run("identical digest and size verified once", func(t *testing.T) {
+		metrics, err := run(t, false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		// 1 manifest read + 1 master.key verify + 1 deduplicated canonical copy verify = 3.
+		if metrics.LocalHash.Calls != 3 {
+			t.Fatalf("LocalHash.Calls = %d, want 3 (deduplicated canonical copy)", metrics.LocalHash.Calls)
+		}
+	})
+
+	t.Run("same digest with conflicting bytes rejected", func(t *testing.T) {
+		_, err := run(t, true)
+		if err == nil || !strings.Contains(err.Error(), "different sizes to one digest") {
+			t.Fatalf("conflicting bytes err = %v, want different sizes to one digest", err)
 		}
 	})
 }
