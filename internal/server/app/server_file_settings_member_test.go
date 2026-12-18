@@ -13,12 +13,12 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// serverFileRows are the four rows as stored, by key; an absent row is
-// missing.
+// serverFileRows are the replicated server.yaml rows as stored, by key; an
+// absent row is missing.
 func serverFileRows(t *testing.T, st *store.Store) (map[store.SettingKey]string, error) {
 	t.Helper()
 	out := map[store.SettingKey]string{}
-	for _, key := range []store.SettingKey{store.SettingUpdateChannel, store.SettingAutoCheckUpdates, store.SettingUsageReport, store.SettingOutboundPolicy} {
+	for _, key := range store.ServerFileSettingKeys() {
 		raw, found, err := st.LookupSettingRow(string(key))
 		if err != nil {
 			return nil, err
@@ -32,7 +32,9 @@ func serverFileRows(t *testing.T, st *store.Store) (map[store.SettingKey]string,
 
 // The business settings of server.yaml this member was started with.
 const memberYAML = "update_channel: release\nauto_check_updates: true\nusage_report: true\n" +
-	"outbound_restrict_private_hosts: true\noutbound_allow_private_hosts: [registry.internal]\n"
+	"outbound_restrict_private_hosts: true\noutbound_allow_private_hosts: [registry.internal]\n" +
+	"session_idle_timeout: 2h\nsession_max_lifetime: 72h\n" +
+	"auth:\n  local_password: all\n  external:\n    provision: auto\n"
 
 // On a member of a control plane cluster the update channel, the automatic
 // checks, the usage report and the outbound policy are the cluster's, in the
@@ -50,7 +52,7 @@ func TestAClusterMemberKeepsTheServerYAMLSettingsInTheReplicatedDatabase(t *test
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		var err error
-		if stored, err = serverFileRows(t, st); err == nil && len(stored) == 4 {
+		if stored, err = serverFileRows(t, st); err == nil && len(stored) == len(store.ServerFileSettingKeys()) {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -61,6 +63,8 @@ func TestAClusterMemberKeepsTheServerYAMLSettingsInTheReplicatedDatabase(t *test
 	if want := map[store.SettingKey]string{
 		store.SettingUpdateChannel: `"release"`, store.SettingAutoCheckUpdates: `true`, store.SettingUsageReport: `true`,
 		store.SettingOutboundPolicy: `{"restrict_private_hosts":true,"allow_private_hosts":["registry.internal"]}`,
+		store.SettingAuthPolicy:     `{"local_password":"all","external_provision":"auto"}`,
+		store.SettingSessionPolicy:  `{"idle_timeout":"2h0m0s","max_lifetime":"72h0m0s"}`,
 	}; !maps.Equal(stored, want) {
 		t.Fatalf("seeded = %v\nwant %v", stored, want)
 	}
@@ -96,8 +100,22 @@ func TestAClusterMemberKeepsTheServerYAMLSettingsInTheReplicatedDatabase(t *test
 	if code != http.StatusConflict || !containsCode(body, "SERVER_OUTBOUND_POLICY_CONFLICT") {
 		t.Fatalf("stale PUT outbound policy = %d %s", code, body)
 	}
+	// Saves through the settings API update auth_policy and session_policy in
+	// the replicated DB and take effect immediately without editing server.yaml.
+	code, body = status(t, http.MethodPut, base+"/api/v1/settings/auth_policy", token,
+		[]byte(`{"local_password":"local_admin","external_provision":"existing"}`))
+	if code != http.StatusOK {
+		t.Fatalf("PUT auth_policy = %d %s", code, body)
+	}
+	code, body = status(t, http.MethodPut, base+"/api/v1/settings/session_policy", token,
+		[]byte(`{"idle_timeout":"30m","max_lifetime":"24h"}`))
+	if code != http.StatusOK {
+		t.Fatalf("PUT session_policy = %d %s", code, body)
+	}
 	if stored, err = serverFileRows(t, st); err != nil || stored[store.SettingAutoCheckUpdates] != `false` ||
-		stored[store.SettingOutboundPolicy] != `{"restrict_private_hosts":true,"allow_private_hosts":["10.20.0.0/16"]}` {
+		stored[store.SettingOutboundPolicy] != `{"restrict_private_hosts":true,"allow_private_hosts":["10.20.0.0/16"]}` ||
+		stored[store.SettingAuthPolicy] != `{"local_password":"local_admin","external_provision":"existing"}` ||
+		stored[store.SettingSessionPolicy] != `{"idle_timeout":"30m0s","max_lifetime":"24h0m0s"}` {
 		t.Fatalf("after the saves = %v, %v", stored, err)
 	}
 	if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
@@ -105,6 +123,23 @@ func TestAClusterMemberKeepsTheServerYAMLSettingsInTheReplicatedDatabase(t *test
 	}
 	if hosts := a.settings.OutboundAllowPrivateHosts(); !slices.Equal(hosts, []string{"10.20.0.0/16"}) {
 		t.Fatalf("enforced private hosts = %v", hosts)
+	}
+	if lp := a.settings.AuthLocalPassword(); lp != serverconfig.LocalPasswordLocalAdmin {
+		t.Fatalf("enforced auth.local_password = %q", lp)
+	}
+	if ep := a.settings.AuthExternalProvision(); ep != serverconfig.ProvisionExisting {
+		t.Fatalf("enforced auth.external.provision = %q", ep)
+	}
+	if idle, maxLife := a.settings.SessionDurations(); idle != 30*time.Minute || maxLife != 24*time.Hour {
+		t.Fatalf("enforced session durations = %v / %v", idle, maxLife)
+	}
+	// Sign-in options reflect the replicated auth.local_password immediately.
+	code, body = status(t, http.MethodGet, base+"/api/v1/auth/sign-in-options", "", nil)
+	var signInOpts struct {
+		LocalPassword string `json:"local_password"`
+	}
+	if err := json.Unmarshal(body, &signInOpts); code != http.StatusOK || err != nil || signInOpts.LocalPassword != serverconfig.LocalPasswordLocalAdmin {
+		t.Fatalf("GET sign-in-options = %d %s", code, body)
 	}
 
 	// Another member saves; this one enforces it after its next read.
@@ -114,11 +149,27 @@ func TestAClusterMemberKeepsTheServerYAMLSettingsInTheReplicatedDatabase(t *test
 	if err := st.SetBusinessSetting(t.Context(), store.SettingUpdateChannel, `"nightly"`); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.SetBusinessSetting(t.Context(), store.SettingAuthPolicy, `{"local_password":"all","external_provision":"auto"}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetBusinessSetting(t.Context(), store.SettingSessionPolicy, `{"idle_timeout":"4h","max_lifetime":"96h"}`); err != nil {
+		t.Fatal(err)
+	}
 	if err := a.replicated.Refresh(); err != nil {
 		t.Fatal(err)
 	}
 	if hosts := a.settings.OutboundAllowPrivateHosts(); !slices.Equal(hosts, serverconfig.EffectiveOutboundPrivateHosts(false, []string{})) {
 		t.Fatalf("private hosts after another member's save = %v", hosts)
+	}
+	if lp, ep := a.settings.AuthLocalPassword(), a.settings.AuthExternalProvision(); lp != serverconfig.LocalPasswordAll || ep != serverconfig.ProvisionAuto {
+		t.Fatalf("auth after another member's save = %q / %q", lp, ep)
+	}
+	if idle, maxLife := a.settings.SessionDurations(); idle != 4*time.Hour || maxLife != 96*time.Hour {
+		t.Fatalf("session durations after another member's save = %v / %v", idle, maxLife)
+	}
+	code, body = status(t, http.MethodGet, base+"/api/v1/auth/sign-in-options", "", nil)
+	if err := json.Unmarshal(body, &signInOpts); code != http.StatusOK || err != nil || signInOpts.LocalPassword != serverconfig.LocalPasswordAll {
+		t.Fatalf("GET sign-in-options after refresh = %d %s", code, body)
 	}
 	// The automatic check only reports on a member: it cannot upgrade it.
 	if auto, editable := a.settings.AutoCheckUpdates(); auto || !editable {
@@ -143,9 +194,21 @@ func TestASingleServerKeepsTheServerYAMLSettingsInServerYAML(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("PUT auto-check = %d %s", code, body)
 	}
+	code, body = status(t, http.MethodPut, base+"/api/v1/settings/auth_policy", token,
+		[]byte(`{"local_password":"local_admin","external_provision":"existing"}`))
+	if code != http.StatusOK {
+		t.Fatalf("PUT auth_policy = %d %s", code, body)
+	}
+	code, body = status(t, http.MethodPut, base+"/api/v1/settings/session_policy", token,
+		[]byte(`{"idle_timeout":"45m","max_lifetime":"48h"}`))
+	if code != http.StatusOK {
+		t.Fatalf("PUT session_policy = %d %s", code, body)
+	}
 	saved, err := serverconfig.Load(path)
-	if err != nil || saved.AutoCheckUpdates == nil || *saved.AutoCheckUpdates {
-		t.Fatalf("server.yaml = %+v, %v", saved.AutoCheckUpdates, err)
+	if err != nil || saved.AutoCheckUpdates == nil || *saved.AutoCheckUpdates ||
+		saved.Auth.LocalPassword != serverconfig.LocalPasswordLocalAdmin || saved.Auth.External.Provision != serverconfig.ProvisionExisting ||
+		saved.SessionIdleTimeout != "45m0s" || saved.SessionMaxLifetime != "48h0m0s" {
+		t.Fatalf("server.yaml = %+v, %v", saved, err)
 	}
 	if stored, err := serverFileRows(t, a.store); err != nil || len(stored) != 0 {
 		t.Fatalf("a single server wrote rows: %v, %v", stored, err)
