@@ -297,6 +297,7 @@ const clusterUpgradeRetryAfter = 5 * time.Second
 // will change without its doing anything.
 func answerClusterUpgrade(w http.ResponseWriter, r *http.Request, refusals *businessRefusals) {
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Connection", "close")
 	// The page is a refusal like any other answer in the window: an entry
 	// or a diagnosis counts it under its code.
 	refusals.mark(w, r, refusalClusterUpgrade)
