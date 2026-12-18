@@ -122,6 +122,7 @@ func (r *evaluateState) materializeLaunch() bool {
 	r.resp.FormValues = formValues
 	r.resp.Defaults = &dto.EvaluateDefaults{ModelMount: deploy.DefaultModelMount, MasterPort: deploy.DefaultMasterPort, Engine: deploy.DefaultEngine}
 	r.resp.EngineDecidesParamKeys = r.launch.EngineDecidesParamKeys
+	r.resp.CompositeFlagParams = r.launch.CompositeFlagParams
 	r.resp.Moved = r.launch.Moved
 	r.resp.TemplateParams = r.launch.TemplateParams
 	r.resp.TemplateResidualArgs = r.launch.TemplateResidual

@@ -7,6 +7,7 @@ import type { EngineParamSpec, KVBackendProfile } from "../../api";
 import DeployParamField from "./DeployParamField";
 import { ChoiceCard } from "./DeployChoiceCards";
 import { kvBackendKey, memoryTierEnabledField } from "./deployHelpers";
+import { useCompositeFlagParam } from "./deployParamApplicability";
 
 type Props = {
   kvMemorySpec?: EngineParamSpec;
@@ -57,6 +58,15 @@ export default function DeployKvOffloadSection({
   // The disk tier depends on the memory tier, so its card and companions go
   // dark with it even though their draft values survive.
   const kvDiskEnabled = kvMemoryEnabled && kvDiskValue;
+  const kvDiskComposite = useCompositeFlagParam(kvDiskSpec?.key || "");
+  const kvDiskCompositeLabel = kvDiskComposite
+    ? t(
+        kvDiskComposite.source === "template_args"
+          ? "workbench.setByTemplate"
+          : "workbench.setByExtraArgs",
+        { flag: kvDiskComposite.flag },
+      )
+    : undefined;
   // A selected backend replaces the engine's own tiers: their cards go dark
   // and picking one of them clears the selection, including one the profile
   // no longer lists (the payload already leaves that one out).
@@ -98,16 +108,18 @@ export default function DeployKvOffloadSection({
             }}
           />
           <ChoiceCard
-            active={!backend && kvDiskEnabled}
+            active={!backend && (kvDiskEnabled || Boolean(kvDiskComposite))}
             disabled={!kvDiskSpec || !kvMemoryEnabled || manualCommand}
             title={t("workbench.kv.disk")}
             description={
               kvDiskSpec
-                ? !kvMemoryEnabled
-                  ? t("workbench.kv.memoryRequired")
-                  : kvDiskEnabled
-                    ? t("workbench.enabled")
-                    : t("workbench.clickToEnable")
+                ? !kvDiskEnabled && kvDiskCompositeLabel
+                  ? kvDiskCompositeLabel
+                  : !kvMemoryEnabled
+                    ? t("workbench.kv.memoryRequired")
+                    : kvDiskEnabled
+                      ? t("workbench.enabled")
+                      : t("workbench.clickToEnable")
                 : t("workbench.engineUnavailable")
             }
             onClick={() => {

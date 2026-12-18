@@ -105,6 +105,11 @@ type Materialized struct {
 	// leaves unstated (EngineDecidesParameterKeys): the form shows them as
 	// automatic until the deployer turns them on or off.
 	EngineDecidesParamKeys []string
+	// CompositeFlagParams lists dictionary keys governed by composite flags
+	// kept verbatim in extra_args or template_args (such as vLLM's
+	// --speculative-config). The form renders this server-derived ownership
+	// instead of parsing argument text itself.
+	CompositeFlagParams []CompositeFlagParam
 }
 
 // Materialize merges the request into one configuration. Precedence is
@@ -268,6 +273,11 @@ func materialize(in MaterializeInput, legacy bool) (Materialized, error) {
 			})
 	}
 	sort.Slice(moved, func(i, j int) bool { return moved[i].Key < moved[j].Key })
+	if !legacy {
+		if err := checkCompositeFlagConflicts(engine.Name(), params, explicit, base, unset, userResidual); err != nil {
+			return Materialized{}, err
+		}
+	}
 
 	var engineDecides []string
 	if in.Command != nil && in.Command.InterpretEngineDialect {
@@ -319,6 +329,7 @@ func materialize(in MaterializeInput, legacy bool) (Materialized, error) {
 		Moved:                  moved,
 		TemplateParams:         wireValues(params, templateParams),
 		EngineDecidesParamKeys: engineDecides,
+		CompositeFlagParams:    compositeFlagParamsFromResiduals(engine.Name(), templateResidual, userResidual),
 	}
 	if err := json.Unmarshal(encoded, &out.Quick); err != nil {
 		return Materialized{}, fmt.Errorf("invalid quick_params: %w", err)
@@ -430,16 +441,17 @@ func firstUnsetKeyForFlag(engine, flag string, unset map[string]struct{}) string
 func firstFlag(args []string, flags map[string]struct{}) (string, string, bool) {
 	for index, token := range args {
 		flag, inline, hasInline := splitInlineFlag(token)
-		if _, ok := flags[flag]; !ok {
+		canonical := normalizeLongFlag(flag)
+		if _, ok := flags[canonical]; !ok {
 			continue
 		}
 		if hasInline {
-			return flag, inline, true
+			return canonical, inline, true
 		}
 		if index+1 < len(args) {
-			return flag, args[index+1], true
+			return canonical, args[index+1], true
 		}
-		return flag, "", true
+		return canonical, "", true
 	}
 	return "", "", false
 }
