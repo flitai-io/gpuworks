@@ -137,7 +137,7 @@ Install the GPUWorks control plane on this host and verify it.
 ✅ verified on real hardware · 🧪 experimental · — not supported or not validated. Sleep/wake beyond NVIDIA is
 verified on Ascend 910C, PPU ZW810E, Hygon K100 and AMD MI300X; the tested versions and limits are in
 [choosing features](docs-en/explanation/choosing-features.md#sleepwake多个模型轮流用一张卡).
-GPUs are detected with the vendor CLIs (`nvidia-smi`, `npu-smi`, `ppu-smi`, `hy-smi`, `xpu-smi`) or, for AMD, amdgpu sysfs and KFD, so there is no NVML or cgo
+GPUs are detected with the vendor CLIs (`nvidia-smi`, `npu-smi`, `ppu-smi`, `hy-smi`, `xpu-smi`, `ixsmi`) or, for AMD, amdgpu sysfs and KFD, so there is no NVML or cgo
 dependency. Per-combination status lives in the [support matrix](docs-en/reference/support-matrix.md) and the
 [Ascend matrix](docs-en/reference/ascend-support-matrix.md).
 

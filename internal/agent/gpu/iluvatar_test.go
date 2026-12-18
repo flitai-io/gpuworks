@@ -190,6 +190,46 @@ func useIxsmiListing(t *testing.T, listing string) {
 	t.Setenv("PATH", bin)
 }
 
+// An agent started without a shell profile does not have the Corex SDK on
+// PATH; it still finds ixsmi in the SDK tree, while a PATH ixsmi keeps the
+// operator's environment.
+func TestIluvatarCLIResolvesPATHThenCorexSDK(t *testing.T) {
+	empty := t.TempDir()
+	sdk := t.TempDir()
+	sdkCLI := filepath.Join(sdk, "ixsmi")
+	if err := os.WriteFile(sdkCLI, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", empty)
+	if got, err := iluvatarCLIFrom(sdkCLI); err != nil || got != sdkCLI {
+		t.Fatalf("iluvatarCLIFrom without PATH ixsmi = %q, %v", got, err)
+	}
+	if _, err := iluvatarCLIFrom(filepath.Join(sdk, "missing")); err == nil {
+		t.Fatal("a missing SDK ixsmi resolved")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "ixsmi"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	if got, err := iluvatarCLIFrom(sdkCLI); err != nil || got != "ixsmi" {
+		t.Fatalf("iluvatarCLIFrom with PATH ixsmi = %q, %v", got, err)
+	}
+}
+
+func TestIluvatarSDKCommandLoadsTheCorexLibraries(t *testing.T) {
+	t.Setenv("LD_LIBRARY_PATH", "/existing/lib")
+	path, args := iluvatarCommand(iluvatarSDKCLI, "--query-gpu=index")
+	wantLibraries := "LD_LIBRARY_PATH=" + accelerator.IluvatarSDKDir + "/lib64:" + accelerator.IluvatarSDKDir + "/lib:/existing/lib"
+	if path != "/usr/bin/env" || len(args) != 3 || args[0] != wantLibraries || args[1] != iluvatarSDKCLI || args[2] != "--query-gpu=index" {
+		t.Fatalf("iluvatarCommand(SDK) = %q %v", path, args)
+	}
+	path, args = iluvatarCommand("ixsmi", "--query-gpu=index")
+	if path != "ixsmi" || len(args) != 1 || args[0] != "--query-gpu=index" {
+		t.Fatalf("iluvatarCommand(PATH) = %q %v", path, args)
+	}
+}
+
 // A grant names the selected cards' nodes, the runtime control node and the
 // host driver libraries, and exposes the selection through CUDA_VISIBLE_DEVICES.
 // Docker sees only the granted nodes, so the selection names their positions.

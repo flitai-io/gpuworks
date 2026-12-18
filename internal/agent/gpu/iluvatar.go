@@ -17,13 +17,17 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
-const iluvatarDriverLibrary = "/usr/local/corex/lib64/libcuda.so.1"
+const iluvatarDriverLibrary = accelerator.IluvatarSDKDir + "/lib64/libcuda.so.1"
 
 // iluvatarPlatformLibrary is the host's libixml, which ixformer's extension
 // modules load. The image ships Corex user space without it, so importing
 // ixformer fails and vLLM's Iluvatar platform plugin never registers: the
 // engine then stops with "Failed to infer device type".
-const iluvatarPlatformLibrary = "/usr/local/corex/lib64/libixml.so"
+const iluvatarPlatformLibrary = accelerator.IluvatarSDKDir + "/lib64/libixml.so"
+
+// iluvatarSDKCLI is ixsmi in the Corex SDK tree, used when an agent started
+// without a shell profile does not see the SDK on PATH.
+const iluvatarSDKCLI = accelerator.IluvatarSDKBinDir + "/ixsmi"
 
 // iluvatarDriverLibraries are the host driver libraries every workload gets.
 var iluvatarDriverLibraries = []string{iluvatarDriverLibrary, iluvatarPlatformLibrary}
@@ -54,9 +58,6 @@ var _ DriverAwareInjector = (*IluvatarProber)(nil)
 func (p *IluvatarProber) Vendor() string { return accelerator.VendorIluvatar }
 
 func (p *IluvatarProber) Available() bool {
-	if _, err := lookCLI("ixsmi"); err != nil {
-		return false
-	}
 	_, err := queryIluvatar(context.Background(), "--query-gpu=index", "--format=csv,noheader,nounits")
 	return err == nil
 }
@@ -64,7 +65,7 @@ func (p *IluvatarProber) Available() bool {
 const iluvatarInfoFields = "index,name,uuid,pci.bus_id,memory.total,gpu.current.power.limit,driver_version,ecc.errors.uncorrected.volatile,ecc.errors.uncorrected.aggregate"
 
 func (p *IluvatarProber) Probe(ctx context.Context) ([]proto.GPUInfo, error) {
-	_, err := lookCLI("ixsmi")
+	_, err := iluvatarCLI()
 	return probeCards(ctx, accelerator.VendorIluvatar, p.hostRoot, err == nil, p.list, &p.seen)
 }
 
@@ -264,8 +265,42 @@ func (p *IluvatarProber) inspect(path string) (os.FileInfo, error) {
 	return statTool(path)
 }
 
+// iluvatarCLI prefers the operator's ixsmi on PATH, keeping the driver
+// environment that comes with it, and falls back to the Corex SDK's binary
+// because an agent started without a shell profile sees neither the SDK bin
+// directory nor its libraries on its path.
+func iluvatarCLI() (string, error) {
+	return iluvatarCLIFrom(iluvatarSDKCLI)
+}
+
+func iluvatarCLIFrom(sdkCLI string) (string, error) {
+	if _, err := lookCLI("ixsmi"); err == nil {
+		return "ixsmi", nil
+	}
+	return lookCLI(sdkCLI)
+}
+
 func queryIluvatar(ctx context.Context, args ...string) (string, error) {
-	return queryLogged(ctx, accelerator.VendorIluvatar, "ixsmi", args...)
+	cli, err := iluvatarCLI()
+	if err != nil {
+		return "", err
+	}
+	path, resolved := iluvatarCommand(cli, args...)
+	return queryLogged(ctx, accelerator.VendorIluvatar, path, resolved...)
+}
+
+func iluvatarCommand(cli string, args ...string) (string, []string) {
+	if cli != iluvatarSDKCLI {
+		return cli, args
+	}
+	// The SDK's ixsmi needs the SDK's own libraries when the agent did not
+	// inherit the Corex profile. Set the loader path for this query alone,
+	// after nsenter on a host CLI.
+	libraries := accelerator.IluvatarSDKDir + "/lib64:" + accelerator.IluvatarSDKDir + "/lib"
+	if existing := os.Getenv("LD_LIBRARY_PATH"); !CLIsOnHost() && existing != "" {
+		libraries += ":" + existing
+	}
+	return "/usr/bin/env", append([]string{"LD_LIBRARY_PATH=" + libraries, cli}, args...)
 }
 
 // parseIluvatarInfo reads the rows of iluvatarInfoFields. A row with the

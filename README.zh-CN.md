@@ -113,7 +113,7 @@ curl http://<server>:8800/v1/chat/completions \
 
 ✅ 真机验证 · 🧪 实验性 · — 不支持或未验证。NVIDIA 以外的 sleep/wake 已在昇腾 910C、PPU ZW810E、海光 K100、AMD MI300X 上真机验证，
 所测版本与限制见[功能选择指南](docs/explanation/choosing-features.md#sleepwake多个模型轮流用一张卡)。
-GPU 通过厂商命令行工具（`nvidia-smi`、`npu-smi`、`ppu-smi`、`hy-smi`、`xpu-smi`）或 AMD 的 amdgpu sysfs 与 KFD 探测，不依赖 NVML，也不需要 cgo。
+GPU 通过厂商命令行工具（`nvidia-smi`、`npu-smi`、`ppu-smi`、`hy-smi`、`xpu-smi`、`ixsmi`）或 AMD 的 amdgpu sysfs 与 KFD 探测，不依赖 NVML，也不需要 cgo。
 各组合的详细状态见[厂商支持矩阵](docs/reference/support-matrix.md)和[昇腾 CANN 矩阵](docs/reference/ascend-support-matrix.md)。
 
 **推理引擎：** vLLM（含 vLLM-Ascend、vLLM-Omni）、SGLang；Mac 上是 vllm-metal、MLX-VLM、MLX-Audio 和 llama.cpp。

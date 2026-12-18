@@ -204,6 +204,61 @@ exit "$CLI_STATUS"`)
 	})
 }
 
+func TestGPUProbeIluvatar(t *testing.T) {
+	const cards = "GPU  0: Iluvatar MR-V100 (UUID: GPU-test-0)\nGPU  1: Iluvatar MR-V100 (UUID: GPU-test-1)"
+	const missing = "no supported GPU CLI found"
+	const script = `[ "$1" = "-L" ] || exit 2
+printf '%s\n' "$CARDS"
+exit "$CLI_STATUS"`
+	head, err := exec.LookPath("head")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := t.TempDir()
+	if err := os.Symlink(head, filepath.Join(tools, "head")); err != nil {
+		t.Fatal(err)
+	}
+	sdk := t.TempDir()
+	probe := strings.ReplaceAll(gpuProbeCommand(), "/usr/local/corex/bin", shellQuote(sdk))
+	run := func(t *testing.T, path, cardsOut string, status, wantExit int, want string) {
+		t.Helper()
+		cmd := exec.Command("/bin/sh", "-c", probe)
+		cmd.Env = []string{"PATH=" + path, "CARDS=" + cardsOut, fmt.Sprintf("CLI_STATUS=%d", status)}
+		out, err := cmd.CombinedOutput()
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != wantExit || strings.TrimSpace(string(out)) != want {
+			t.Fatalf("probe returned %v, %q; want exit %d, %q", err, out, wantExit, want)
+		}
+	}
+	t.Run("ixsmi on PATH", func(t *testing.T) {
+		bin := t.TempDir()
+		if err := os.Symlink(head, filepath.Join(bin, "head")); err != nil {
+			t.Fatal(err)
+		}
+		writeExecutable(t, filepath.Join(bin, "ixsmi"), script)
+		run(t, bin, cards, 0, 0, cards)
+	})
+	t.Run("ixsmi in Corex SDK when PATH has none", func(t *testing.T) {
+		writeExecutable(t, filepath.Join(sdk, "ixsmi"), script)
+		run(t, tools, cards, 0, 0, cards)
+	})
+	t.Run("PATH ixsmi wins over SDK", func(t *testing.T) {
+		bin := t.TempDir()
+		if err := os.Symlink(head, filepath.Join(bin, "head")); err != nil {
+			t.Fatal(err)
+		}
+		writeExecutable(t, filepath.Join(bin, "ixsmi"), `[ "$1" = "-L" ] && echo "GPU 0: from PATH"`)
+		run(t, bin, cards, 0, 0, "GPU 0: from PATH")
+	})
+	t.Run("ixsmi fails", func(t *testing.T) {
+		writeExecutable(t, filepath.Join(sdk, "ixsmi"), script)
+		run(t, tools, cards, 1, 1, missing)
+	})
+	t.Run("ixsmi reports no cards", func(t *testing.T) {
+		writeExecutable(t, filepath.Join(sdk, "ixsmi"), "exit 0")
+		run(t, tools, "", 0, 1, missing)
+	})
+}
+
 func TestParseTargetRequiresUserAndHost(t *testing.T) {
 	if _, _, _, err := ParseTarget("", "", 0); err == nil {
 		t.Fatal("empty target should fail")
@@ -351,6 +406,32 @@ func TestDeviceAccessPrecheckNamesTheDevicesARootlessAgentCannotOpen(t *testing.
 	}
 	if check == nil || check.required || !strings.Contains(check.command, "D='/dev'") {
 		t.Fatalf("device access precheck = %+v, want an advisory check of /dev", check)
+	}
+}
+
+func TestDeviceAccessPrecheckCoversIluvatarNodes(t *testing.T) {
+	root := openTempDir(t)
+	device := func(name string, mode os.FileMode) {
+		t.Helper()
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, nil, mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"iluvatar0", "iluvatar1", "itrctl"} {
+		device(name, 0o666)
+	}
+	out, err := runDeviceAccess(t, root, 1000, false)
+	if err != nil || !strings.Contains(out, "alice can read and write 3 accelerator device nodes") {
+		t.Fatalf("all readable: err=%v out=%q", err, out)
+	}
+	device("itrctl", 0o000)
+	out, err = runDeviceAccess(t, root, 1000, false)
+	if err == nil || !strings.Contains(out, "cannot read and write: itrctl") {
+		t.Fatalf("unreadable itrctl: err=%v out=%q", err, out)
 	}
 }
 

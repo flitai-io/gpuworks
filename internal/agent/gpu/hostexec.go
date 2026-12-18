@@ -35,7 +35,10 @@ var hostCLIDirs = []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/u
 	"/usr/local/Ascend/driver/tools", "/opt/hyhal/bin", "/opt/dtk/bin",
 	// Kunlun's XRE SDK installs under /usr/local/xpu (its version.txt sits
 	// there); xpu-smi is also commonly linked into /usr/bin.
-	accelerator.KunlunSDKBinDir}
+	accelerator.KunlunSDKBinDir,
+	// Iluvatar's Corex SDK installs ixsmi under /usr/local/corex/bin; it is
+	// not always linked into PATH.
+	accelerator.IluvatarSDKBinDir}
 
 // RunCLIsOnHost makes every vendor CLI the probes run execute in the host's
 // mount namespace (the agent must share the host's PID namespace).
