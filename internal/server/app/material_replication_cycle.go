@@ -99,6 +99,10 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 				if err != nil && materialReplicationFailureInvalidates(err) {
 					a.invalidateCandidateMaterialEligibility(closeMaterialCheck)
 					veto = veto.with(err, closeMaterialCheck)
+					if errors.Is(err, errMaterialSSHHostKeysMalformed) {
+						// Never publish a corrupted ssh-hostkeys.json as the new trust root.
+						return err
+					}
 				}
 			}
 			return nil

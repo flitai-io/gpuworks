@@ -36,6 +36,20 @@ func checkCandidateInstalledMaterialSets(ctx context.Context, receiver *material
 				continue
 			}
 			if prior, exists := paths[file.Path]; exists && (prior.SHA256 != file.SHA256 || prior.Bytes != file.Bytes) {
+				if receiver != nil && file.Path == sshHostKeysMaterialPath {
+					if superset, ok := sshHostKeysTOFUOrdered(ctx, receiver.root, prior, file); ok {
+						if superset != prior {
+							paths[file.Path] = superset
+							for i := range consumer.Files {
+								if consumer.Files[i].Path == file.Path {
+									consumer.Files[i] = superset
+									break
+								}
+							}
+						}
+						continue
+					}
+				}
 				return errors.New("source material consumer paths disagree on bytes")
 			}
 			if seen[file] {
