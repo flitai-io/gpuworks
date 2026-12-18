@@ -3,12 +3,15 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -175,7 +178,18 @@ func TestMergeUniqueSeedsDeduplicatesAndExcludesSelf(t *testing.T) {
 	}
 }
 
-func TestSparseJoinedCandidateRefreshesTransportPolicyWhileAwaitingProof(t *testing.T) {
+type sparseCandidateFixture struct {
+	session   *LegacyJoinedRaftSession
+	clusterID string
+	pin       string
+	selfKey   string
+	peerKey1  string
+	peerKey2  string
+	revoked   string
+}
+
+func openSparseCandidateFixture(t *testing.T, withRevoked bool) sparseCandidateFixture {
+	t.Helper()
 	now := time.Now().UTC()
 	clusterID := strings.Repeat("a", 32)
 	caPEM, caKeyPEM, err := identity.NewAuthority(clusterID, now)
@@ -245,15 +259,22 @@ func TestSparseJoinedCandidateRefreshesTransportPolicyWhileAwaitingProof(t *test
 	}
 	peerKey1 := strings.Repeat("1", 64)
 	peerKey2 := strings.Repeat("2", 64)
+	revokedKey := strings.Repeat("9", 64)
 	allowed := []string{fp, peerKey1}
 	slices.Sort(allowed)
+	revoked := []string{}
+	sourceRev := uint64(1)
+	if withRevoked {
+		revoked = []string{revokedKey}
+		sourceRev = 3
+	}
 	initialPolicy := identity.TransportPolicy{
 		ClusterID:      clusterID,
 		CAFingerprint:  pin,
 		Revision:       1,
-		SourceRevision: 1,
+		SourceRevision: sourceRev,
 		AllowedKeys:    allowed,
-		RevokedKeys:    []string{},
+		RevokedKeys:    revoked,
 	}
 	if err := identity.PublishTransportPolicy(filepath.Join(joinDir, "transport-policy.json"), 0, initialPolicy); err != nil {
 		t.Fatal(err)
@@ -280,28 +301,43 @@ func TestSparseJoinedCandidateRefreshesTransportPolicyWhileAwaitingProof(t *test
 	if err != nil {
 		t.Fatalf("OpenSparseJoinedRaftCandidate: %v", err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if err := session.Close(); err != nil {
 			t.Errorf("Close: %v", err)
 		}
-	}()
-	if !session.AwaitingMembershipProof() {
+	})
+	return sparseCandidateFixture{
+		session:   session,
+		clusterID: clusterID,
+		pin:       pin,
+		selfKey:   fp,
+		peerKey1:  peerKey1,
+		peerKey2:  peerKey2,
+		revoked:   revokedKey,
+	}
+}
+
+func TestSparseJoinedCandidateRefreshesTransportPolicyWhileAwaitingProof(t *testing.T) {
+	f := openSparseCandidateFixture(t, false)
+	if !f.session.AwaitingMembershipProof() {
 		t.Fatal("expected AwaitingMembershipProof() == true")
 	}
 
-	snap, err := session.TransportPolicySnapshot()
+	expectedAllowed := []string{f.selfKey, f.peerKey1}
+	slices.Sort(expectedAllowed)
+	snap, err := f.session.TransportPolicySnapshot()
 	if err != nil {
 		t.Fatalf("TransportPolicySnapshot: %v", err)
 	}
-	if snap.SourceRevision != 1 || !slices.Equal(snap.AllowedKeys, allowed) {
+	if snap.SourceRevision != 1 || !slices.Equal(snap.AllowedKeys, expectedAllowed) {
 		t.Fatalf("initial snapshot = %+v", snap)
 	}
 
-	nextAllowed := []string{fp, peerKey1, peerKey2}
+	nextAllowed := []string{f.selfKey, f.peerKey1, f.peerKey2}
 	slices.Sort(nextAllowed)
-	applied, err := session.ApplyTransportPolicySnapshot(identity.TransportPolicy{
-		ClusterID:      clusterID,
-		CAFingerprint:  pin,
+	applied, err := f.session.ApplyTransportPolicySnapshot(identity.TransportPolicy{
+		ClusterID:      f.clusterID,
+		CAFingerprint:  f.pin,
 		SourceRevision: 2,
 		AllowedKeys:    nextAllowed,
 		RevokedKeys:    []string{},
@@ -309,10 +345,119 @@ func TestSparseJoinedCandidateRefreshesTransportPolicyWhileAwaitingProof(t *test
 	if err != nil {
 		t.Fatalf("ApplyTransportPolicySnapshot: %v", err)
 	}
-	if applied.SourceRevision != 2 || applied.Revision != 2 || !slices.Contains(applied.AllowedKeys, peerKey2) {
+	if applied.SourceRevision != 2 || applied.Revision != 2 || !slices.Contains(applied.AllowedKeys, f.peerKey2) {
 		t.Fatalf("applied snapshot = %+v", applied)
 	}
-	if !session.AwaitingMembershipProof() {
+	if !f.session.AwaitingMembershipProof() {
 		t.Fatal("refreshing transport policy must not mark sparse candidate started")
+	}
+}
+
+func TestSparseJoinedApplyTransportPolicyRejectsSelfRevocationLiftAndRegression(t *testing.T) {
+	f := openSparseCandidateFixture(t, true)
+
+	before, err := f.session.TransportPolicySnapshot()
+	if err != nil {
+		t.Fatalf("initial snapshot: %v", err)
+	}
+
+	// Self-revocation must be rejected (ADR 0137 decision 6).
+	revokedWithSelf := []string{f.revoked, f.selfKey}
+	slices.Sort(revokedWithSelf)
+	if _, err := f.session.ApplyTransportPolicySnapshot(identity.TransportPolicy{
+		ClusterID:      f.clusterID,
+		CAFingerprint:  f.pin,
+		SourceRevision: before.SourceRevision + 1,
+		AllowedKeys:    []string{f.peerKey1},
+		RevokedKeys:    revokedWithSelf,
+	}); err == nil || !strings.Contains(err.Error(), "cannot revoke this member's own key") {
+		t.Fatalf("self-revocation err = %v, want self-revocation refusal", err)
+	}
+
+	// Lifting an existing revocation must be rejected.
+	allowedAll := []string{f.selfKey, f.peerKey1, f.revoked}
+	slices.Sort(allowedAll)
+	if _, err := f.session.ApplyTransportPolicySnapshot(identity.TransportPolicy{
+		ClusterID:      f.clusterID,
+		CAFingerprint:  f.pin,
+		SourceRevision: before.SourceRevision + 1,
+		AllowedKeys:    allowedAll,
+		RevokedKeys:    []string{},
+	}); err == nil || !strings.Contains(err.Error(), "cannot lift a revocation") {
+		t.Fatalf("lift revocation err = %v, want lift refusal", err)
+	}
+
+	// Regressing SourceRevision must be rejected.
+	nextAllowed := []string{f.selfKey, f.peerKey1, f.peerKey2}
+	slices.Sort(nextAllowed)
+	if _, err := f.session.ApplyTransportPolicySnapshot(identity.TransportPolicy{
+		ClusterID:      f.clusterID,
+		CAFingerprint:  f.pin,
+		SourceRevision: before.SourceRevision - 1,
+		AllowedKeys:    nextAllowed,
+		RevokedKeys:    []string{f.revoked},
+	}); err == nil || !strings.Contains(err.Error(), "revision regressed") {
+		t.Fatalf("source revision regression err = %v, want revision regression refusal", err)
+	}
+
+	after, err := f.session.TransportPolicySnapshot()
+	if err != nil {
+		t.Fatalf("post-rejection snapshot: %v", err)
+	}
+	if after.Revision != before.Revision || after.SourceRevision != before.SourceRevision ||
+		!slices.Equal(after.AllowedKeys, before.AllowedKeys) || !slices.Equal(after.RevokedKeys, before.RevokedKeys) {
+		t.Fatalf("rejected updates mutated policy: before=%+v after=%+v", before, after)
+	}
+}
+
+func TestSparseJoinedTransportPolicyRefreshDoesNotStarveUnderLeaseLoop(t *testing.T) {
+	f := openSparseCandidateFixture(t, false)
+	loopCtx, stopLoop := context.WithCancel(t.Context())
+	defer stopLoop()
+
+	var leaseEntered atomic.Bool
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for loopCtx.Err() == nil {
+			_ = f.session.WithSparseJoinedLease(loopCtx, func(context.Context, string, uint64, string) error {
+				leaseEntered.Store(true)
+				time.Sleep(15 * time.Millisecond)
+				return context.DeadlineExceeded
+			})
+		}
+	}()
+	defer func() {
+		stopLoop()
+		wg.Wait()
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for !leaseEntered.Load() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if !leaseEntered.Load() {
+		t.Fatal("lease loop never entered")
+	}
+
+	snap, err := f.session.TransportPolicySnapshot()
+	if err != nil {
+		t.Fatalf("TransportPolicySnapshot starved under lease loop: %v", err)
+	}
+	nextAllowed := []string{f.selfKey, f.peerKey1, f.peerKey2}
+	slices.Sort(nextAllowed)
+	applied, err := f.session.ApplyTransportPolicySnapshot(identity.TransportPolicy{
+		ClusterID:      f.clusterID,
+		CAFingerprint:  f.pin,
+		SourceRevision: snap.SourceRevision + 1,
+		AllowedKeys:    nextAllowed,
+		RevokedKeys:    []string{},
+	})
+	if err != nil {
+		t.Fatalf("ApplyTransportPolicySnapshot starved under lease loop: %v", err)
+	}
+	if applied.SourceRevision != snap.SourceRevision+1 || !slices.Contains(applied.AllowedKeys, f.peerKey2) {
+		t.Fatalf("applied = %+v", applied)
 	}
 }
