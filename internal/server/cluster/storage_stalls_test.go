@@ -352,7 +352,8 @@ func TestStorageStallsPeerStatusMarksStartingAndUpgradingUnobserved(t *testing.T
 	if got := s.peerStatus(); !got.Unobserved {
 		t.Fatalf("80 s after first leader: %+v, want unobserved", got)
 	}
-	// Just before stallsCleanAfterStart (2m15s): still unobserved.
+	// Just before stallsCleanAfterStart (2m45s, covering 90s grace + up to 60s
+	// ticker phase + 15s margin): still unobserved.
 	clock.advance(stallsCleanAfterStart - 80*time.Second - time.Second)
 	if got := s.peerStatus(); !got.Unobserved {
 		t.Fatalf("just before stallsCleanAfterStart: %+v, want unobserved", got)

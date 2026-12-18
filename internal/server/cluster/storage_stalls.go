@@ -43,14 +43,17 @@ const (
 // stretch that gap; a gap longer than a minute and 15 s ends the exclusion
 // early, and the upgrade's stalls after that count.
 // stallsCleanAfterStart: a member that just started drops its own records
-// during stallsStartGrace (including its first interval record around 60 s)
-// and has not completed a countable post-grace interval until its second
-// interval record around 120 s. Until 2 m 15 s after it first sees a leader
-// (120 s plus the same 15 s margin as stallsUpgradeGrace), its stall record
-// is unobserved and it must not be chosen as a clean stall-handover target.
+// during stallsStartGrace (90 s from firstLeader). Because the database
+// process's 60 s health ticker starts at process launch rather than
+// firstLeader, the ticker phase relative to firstLeader is arbitrary and the
+// first countable post-grace interval record can arrive up to
+// stallsStartGrace + 60 s (2 m 30 s) after firstLeader. Adding the same 15 s
+// margin as stallsUpgradeGrace (2 m 45 s total) guarantees a full post-grace
+// interval has had a chance to report before the peer is treated as a clean
+// stall-handover target.
 const (
 	stallsStartGrace      = 90 * time.Second
-	stallsCleanAfterStart = 2*time.Minute + 15*time.Second
+	stallsCleanAfterStart = stallsStartGrace + time.Minute + 15*time.Second
 	stallsUpgradeGrace    = time.Minute + 15*time.Second
 )
 
