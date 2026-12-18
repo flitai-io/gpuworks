@@ -71,6 +71,36 @@ func ephemeralPorts() (low, high int) {
 	return l, h
 }
 
+// isLoopbackAddress reports whether address is a host:port whose host is a
+// literal loopback IP address.
+func isLoopbackAddress(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// isEphemeralLoopbackAddress reports whether address is a loopback host:port
+// whose port falls inside the kernel's local ephemeral port range.
+func isEphemeralLoopbackAddress(address string) bool {
+	host, rawPort, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return false
+	}
+	port, err := strconv.Atoi(rawPort)
+	if err != nil || port < 1 || port > 65535 {
+		return false
+	}
+	low, high := ephemeralPorts()
+	return port >= low && port <= high
+}
+
 // databasePortBands are the ports at or above databasePortFloor outside the
 // ephemeral range, in the order they are tried: above it, then below it
 // without the NodePort range. A band holds no span when it has no port.

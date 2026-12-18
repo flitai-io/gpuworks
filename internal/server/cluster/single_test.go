@@ -31,3 +31,80 @@ func TestSingleDatabaseRefusesAmbiguousIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestCanMigrateSingleDatabasePort(t *testing.T) {
+	setup := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		for name, content := range map[string]string{
+			"info.yaml":    "ID: 1\nAddress: 127.0.0.1:45123\nRole: 0\n",
+			"cluster.yaml": "- ID: 1\n  Address: 127.0.0.1:45123\n  Role: 0\n",
+			"metadata1":    strings.Repeat("x", 32),
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+
+	t.Run("plain established single member", func(t *testing.T) {
+		ok, err := canMigrateSingleDatabasePort(setup(t))
+		if err != nil || !ok {
+			t.Fatalf("canMigrateSingleDatabasePort = %v, %v; want true, nil", ok, err)
+		}
+	})
+
+	t.Run("metadata2 only", func(t *testing.T) {
+		dir := setup(t)
+		if err := os.Rename(filepath.Join(dir, "metadata1"), filepath.Join(dir, "metadata2")); err != nil {
+			t.Fatal(err)
+		}
+		ok, err := canMigrateSingleDatabasePort(dir)
+		if err != nil || !ok {
+			t.Fatalf("canMigrateSingleDatabasePort = %v, %v; want true, nil", ok, err)
+		}
+	})
+
+	t.Run("missing Raft metadata", func(t *testing.T) {
+		dir := setup(t)
+		if err := os.Remove(filepath.Join(dir, "metadata1")); err != nil {
+			t.Fatal(err)
+		}
+		ok, err := canMigrateSingleDatabasePort(dir)
+		if err != nil || ok {
+			t.Fatalf("canMigrateSingleDatabasePort = %v, %v; want false, nil", ok, err)
+		}
+	})
+
+	for _, marker := range []string{".transport-required", ".transport", "join"} {
+		t.Run("marker "+marker, func(t *testing.T) {
+			dir := setup(t)
+			if err := os.WriteFile(filepath.Join(dir, marker), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ok, err := canMigrateSingleDatabasePort(dir)
+			if err != nil || ok {
+				t.Fatalf("canMigrateSingleDatabasePort with %s = %v, %v; want false, nil", marker, ok, err)
+			}
+		})
+	}
+
+	t.Run("symlinked info.yaml", func(t *testing.T) {
+		dir := setup(t)
+		target := filepath.Join(t.TempDir(), "info.yaml")
+		if err := os.WriteFile(target, []byte("ID: 1\nAddress: 127.0.0.1:45123\nRole: 0\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(dir, "info.yaml")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(dir, "info.yaml")); err != nil {
+			t.Fatal(err)
+		}
+		ok, err := canMigrateSingleDatabasePort(dir)
+		if err != nil || ok {
+			t.Fatalf("canMigrateSingleDatabasePort with symlink = %v, %v; want false, nil", ok, err)
+		}
+	})
+}

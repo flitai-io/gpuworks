@@ -271,9 +271,42 @@ func startHelperUntilReadyAs(ctx context.Context, args []string, as *HelperAccou
 	}
 }
 
-func helperStartRetryable(err error) bool {
+func helperLockBusy(err error) bool {
+	if err == nil {
+		return false
+	}
 	text := err.Error()
-	return strings.Contains(text, "lock is held by another process") || strings.Contains(text, "address already in use")
+	return strings.Contains(text, "lock is held by another process")
+}
+
+func helperStartRetryable(err error) bool {
+	if helperLockBusy(err) {
+		return true
+	}
+	text := err.Error()
+	return strings.Contains(text, "address already in use")
+}
+
+// retryHelperLockBusy repeats an offline helper invocation while a dying
+// previous database process still holds the directory lock until Pdeathsig
+// terminates it.
+func retryHelperLockBusy(ctx context.Context, fn func() error) error {
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := fn()
+		if err == nil || !helperLockBusy(err) || attempt == helperStartAttempts {
+			return err
+		}
+		timer := time.NewTimer(helperStartPause)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 // startHelper starts the child and waits for its identity line. The child is
@@ -442,7 +475,13 @@ func (c *cappedStderr) String() string {
 
 // runHelper runs one of the child's offline commands to completion.
 func runHelper(ctx context.Context, args ...string) ([]byte, error) {
-	cmd, err := helperCommand(ctx, args...)
+	return runHelperAs(ctx, nil, args...)
+}
+
+// runHelperAs runs one of the child's offline commands as account as (nil for
+// this process's account).
+func runHelperAs(ctx context.Context, as *HelperAccount, args ...string) ([]byte, error) {
+	cmd, err := helperCommandAs(ctx, as, args...)
 	if err != nil {
 		return nil, err
 	}
