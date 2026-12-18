@@ -200,6 +200,8 @@ func parseTarHeaderSize(hdr []byte) (int64, bool) {
 }
 
 func parsePAXSizeRecord(raw []byte) (int64, bool) {
+	var found int64
+	var hasSize bool
 	for len(raw) > 0 {
 		sp := bytes.IndexByte(raw, ' ')
 		if sp <= 0 {
@@ -217,9 +219,10 @@ func parsePAXSizeRecord(raw []byte) (int64, bool) {
 		if after, ok := strings.CutPrefix(string(rec), "size="); ok {
 			n, err := strconv.ParseInt(after, 10, 64)
 			if err == nil && n >= 0 {
-				return n, true
+				found = n
+				hasSize = true
 			}
 		}
 	}
-	return 0, false
+	return found, hasSize
 }

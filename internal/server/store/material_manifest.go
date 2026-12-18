@@ -202,7 +202,7 @@ func (s *Store) requireLeaderVerifiedPublicationForGrant(ctx context.Context, so
 	// (such as a revoked voter still in Raft before removal) cannot serve
 	// business and is excluded from material replication; requiring its receipt
 	// would deadlock the remaining admitted members.
-	if authorized != nil {
+	if len(authorized) > 0 {
 		leaderAuthorized := false
 		for _, member := range authorized {
 			if member.ID == leader {

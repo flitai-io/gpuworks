@@ -460,3 +460,11 @@ func TestClusterBackupRefusesAManifestListedHostPinThatIsNotArchived(t *testing.
 		t.Fatalf("unpack of an archive without its listed host pins = %v", err)
 	}
 }
+
+func TestParsePAXSizeRecordUsesLastOverride(t *testing.T) {
+	raw := []byte("12 size=100\n12 path=a/b\n13 size=4096\n")
+	got, ok := parsePAXSizeRecord(raw)
+	if !ok || got != 4096 {
+		t.Fatalf("parsePAXSizeRecord = (%d, %v), want (4096, true)", got, ok)
+	}
+}

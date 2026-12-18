@@ -197,13 +197,26 @@ func discoveryAttemptBudget(ctx context.Context, remaining int) time.Duration {
 func fetchClusterPeerMembers(ctx context.Context, cfg Config, report clusterStatus, ownKey, selfOrigin string, timeout time.Duration) ([]enrollment.ClusterMember, bool) {
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	var allowedKeys []string
+	var origins []string
+	if path, _, err := ClusterTransportPolicyPath(cfg); err == nil {
+		if policy, err := identity.LoadTransportPolicy(path); err == nil && len(policy.AllowedKeys) > 0 {
+			allowedKeys = policy.AllowedKeys
+			origins = discoveryPeerOrigins(report, selfOrigin)
+		}
+	}
+	fallbackSlots := 0
+	if statusQuorumFetch != nil {
+		fallbackSlots = 1
+	}
 	if enrollment.CanonicalEnrollmentOrigin(selfOrigin) && ownKey != "" {
-		// Bound the local probe so a stopped local listener (ECONNREFUSED,
-		// retried by enrollment's connection retry loop) cannot consume the
-		// entire discovery timeout before peers are tried.
-		selfBudget := min(timeout/4, 300*time.Millisecond)
-		if selfBudget < 50*time.Millisecond {
-			selfBudget = min(timeout, 50*time.Millisecond)
+		// Bound the local probe from callCtx's remaining budget so a stopped
+		// local listener (ECONNREFUSED, retried by enrollment's connection
+		// retry loop) cannot consume the entire timeout before peers or the
+		// fallback are tried.
+		selfBudget := discoveryAttemptBudget(callCtx, 1+len(origins)+fallbackSlots)
+		if len(origins) > 0 {
+			selfBudget = min(selfBudget, time.Second)
 		}
 		selfCtx, selfCancel := context.WithTimeout(callCtx, selfBudget)
 		if client, err := enrollment.NewClient(selfOrigin+enrollmentCertificatePath, report.clusterID, report.pin, report.protocol); err == nil {
@@ -216,30 +229,27 @@ func fetchClusterPeerMembers(ctx context.Context, cfg Config, report clusterStat
 		}
 		selfCancel()
 	}
-	if path, _, err := ClusterTransportPolicyPath(cfg); err == nil {
-		if policy, err := identity.LoadTransportPolicy(path); err == nil && len(policy.AllowedKeys) > 0 {
-			origins := discoveryPeerOrigins(report, selfOrigin)
-			for i, origin := range origins {
-				if callCtx.Err() != nil {
-					return nil, false
-				}
-				peerCtx, peerCancel := context.WithTimeout(callCtx, discoveryAttemptBudget(callCtx, len(origins)-i))
-				client, err := enrollment.NewClient(origin+enrollmentCertificatePath, report.clusterID, report.pin, report.protocol)
-				if err != nil {
-					peerCancel()
-					continue
-				}
-				discovery, _, discErr := client.FetchClusterQuorumDiscovery(peerCtx, report.cert, report.key, policy.AllowedKeys)
-				client.Close()
-				peerCancel()
-				if discErr == nil && len(discovery.Members) > 0 {
-					return discovery.Members, true
-				}
-			}
+	for i, origin := range origins {
+		if callCtx.Err() != nil {
+			return nil, false
+		}
+		peerCtx, peerCancel := context.WithTimeout(callCtx, discoveryAttemptBudget(callCtx, len(origins)-i+fallbackSlots))
+		client, err := enrollment.NewClient(origin+enrollmentCertificatePath, report.clusterID, report.pin, report.protocol)
+		if err != nil {
+			peerCancel()
+			continue
+		}
+		discovery, _, discErr := client.FetchClusterQuorumDiscovery(peerCtx, report.cert, report.key, allowedKeys)
+		client.Close()
+		peerCancel()
+		if discErr == nil && len(discovery.Members) > 0 {
+			return discovery.Members, true
 		}
 	}
-	if facts, ok := statusQuorumFetch(callCtx, report, timeout); ok && len(facts.Members) > 0 {
-		return facts.Members, true
+	if callCtx.Err() == nil && statusQuorumFetch != nil {
+		if facts, ok := statusQuorumFetch(callCtx, report, discoveryAttemptBudget(callCtx, 1)); ok && len(facts.Members) > 0 {
+			return facts.Members, true
+		}
 	}
 	return nil, false
 }
