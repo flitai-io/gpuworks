@@ -158,14 +158,19 @@ func TestClusterBackupManifestMissingMaterialsRoundTripAndValidation(t *testing.
 	if !slices.Equal(inspected.Manifest.MissingMaterials, want) {
 		t.Fatalf("inspected missing_materials = %+v, want %+v", inspected.Manifest.MissingMaterials, want)
 	}
-	for name, bad := range map[string]ClusterBackupMissingMaterial{
-		"empty class": {Class: "", Key: "k", Code: "MATERIAL_NOT_ON_THIS_MEMBER"},
-		"empty key":   {Class: "benchmark-input", Key: "", Code: "MATERIAL_NOT_ON_THIS_MEMBER"},
-		"empty code":  {Class: "benchmark-input", Key: "k", Code: ""},
+	for name, bad := range map[string][]ClusterBackupMissingMaterial{
+		"empty class":      {{Class: "", Key: "k", Code: "MATERIAL_NOT_ON_THIS_MEMBER"}},
+		"empty key":        {{Class: "benchmark-input", Key: "", Code: "MATERIAL_NOT_ON_THIS_MEMBER"}},
+		"empty code":       {{Class: "benchmark-input", Key: "k", Code: ""}},
+		"trust-root class": {{Class: "master-secret", Key: "k", Code: "MATERIAL_NOT_ON_THIS_MEMBER"}},
+		"agent-override":   {{Class: "agent-override", Key: "k", Code: "MATERIAL_NOT_ON_THIS_MEMBER"}},
+		"unknown class":    {{Class: "not-a-class", Key: "k", Code: "MATERIAL_NOT_ON_THIS_MEMBER"}},
+		"unsupported code": {{Class: "benchmark-input", Key: "k", Code: "OTHER_CODE"}},
+		"duplicate entry":  {want[0], want[0]},
 	} {
 		t.Run(name, func(t *testing.T) {
 			invalid := inspected.Manifest
-			invalid.MissingMaterials = []ClusterBackupMissingMaterial{bad}
+			invalid.MissingMaterials = bad
 			if err := validateClusterBackupManifest(invalid); !errors.Is(err, ErrClusterBackupInvalid) {
 				t.Fatalf("validateClusterBackupManifest(%s) = %v, want %v", name, err, ErrClusterBackupInvalid)
 			}

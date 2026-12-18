@@ -67,10 +67,10 @@ func clusterBackupEnrollmentBundle(dataDir string, report clusterStatus, trust *
 
 // clusterBackupPrepareDataMaterials checks every data-tier material named by
 // the backed-up database image, tries to fetch any missing locally from
-// reachable non-revoked peers within timeout into scratch, and records any
+// reachable non-revoked peers until fetchDeadline into scratch, and records any
 // still unavailable as missing with MATERIAL_NOT_ON_THIS_MEMBER (ADR 0148).
 // Only cancellation of the parent ctx fails the backup; peer failures or
-// expiry of the fetch timeout simply omit the remaining unfetched items.
+// expiry of fetchDeadline simply omit the remaining unfetched items.
 func clusterBackupPrepareDataMaterials(
 	ctx context.Context,
 	dataDir, scratch string,
@@ -78,7 +78,7 @@ func clusterBackupPrepareDataMaterials(
 	bundle *enrollmentBundle,
 	clusterID, memberKey string,
 	members []cluster.Member,
-	timeout time.Duration,
+	fetchDeadline time.Time,
 ) (clusterBackupDataPlan, error) {
 	plan := clusterBackupDataPlan{
 		fetched:         map[string]string{},
@@ -109,7 +109,11 @@ func clusterBackupPrepareDataMaterials(
 		return plan, err
 	}
 
-	fetchCtx, cancelFetch := context.WithTimeout(ctx, timeout)
+	fetchCtx := ctx
+	var cancelFetch context.CancelFunc = func() {}
+	if !fetchDeadline.IsZero() {
+		fetchCtx, cancelFetch = context.WithDeadline(ctx, fetchDeadline)
+	}
 	defer cancelFetch()
 
 	fetchedRoot := filepath.Join(scratch, "fetched")
@@ -149,6 +153,9 @@ func clusterBackupPrepareDataMaterials(
 			if clusterBackupHasValidPackage(ctx, dataRoot, item.Key) {
 				continue
 			}
+			if err := ctx.Err(); err != nil {
+				return plan, err
+			}
 			pkgPrefix := "data/catalog-packages/" + item.Key + "/"
 			plan.omittedPrefixes[pkgPrefix] = true
 			if bundle != nil && len(remotePeers) > 0 && fetchCtx.Err() == nil {
@@ -166,17 +173,40 @@ func clusterBackupPrepareDataMaterials(
 					continue
 				}
 			}
+			if err := ctx.Err(); err != nil {
+				return plan, err
+			}
 			recordMissing(item.Class, item.Key)
 			continue
 		}
 
+		if !validMaterialDigest(item.Key) {
+			if err := ctx.Err(); err != nil {
+				return plan, err
+			}
+			plan.omittedNames[archiveName] = true
+			recordMissing(item.Class, item.Key)
+			continue
+		}
 		if clusterBackupHasValidFile(ctx, dataRoot, cleanPath, item.Key, item.Bytes) {
 			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return plan, err
 		}
 		replicaRel := path.Join("material-replicas", item.Key[:2], item.Key)
 		if clusterBackupHasValidFile(ctx, dataRoot, replicaRel, item.Key, item.Bytes) {
 			plan.fetched[archiveName] = filepath.Join(root, filepath.FromSlash(replicaRel))
 			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return plan, err
+		}
+		if fetchedPath, ok := plan.fetched["data/"+replicaRel]; ok {
+			if info, statErr := os.Lstat(fetchedPath); statErr == nil && info.Mode().IsRegular() && (item.Bytes <= 0 || info.Size() == item.Bytes) {
+				plan.fetched[archiveName] = fetchedPath
+				continue
+			}
 		}
 		if bundle != nil && len(remotePeers) > 0 && fetchCtx.Err() == nil {
 			rec, recErr := ensureReceiver()
@@ -193,6 +223,9 @@ func clusterBackupPrepareDataMaterials(
 				plan.fetched["data/"+replicaRel] = fetchedPath
 				continue
 			}
+		}
+		if err := ctx.Err(); err != nil {
+			return plan, err
 		}
 		plan.omittedNames[archiveName] = true
 		recordMissing(item.Class, item.Key)
@@ -213,10 +246,16 @@ func clusterBackupPrepareDataMaterials(
 				key = prefix
 			}
 		}
+		if err := ctx.Err(); err != nil {
+			return plan, err
+		}
 		plan.omittedNames["data/"+gapPath] = true
 		recordMissing(gap.Class, key)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return plan, err
+	}
 	sort.Slice(plan.missing, func(i, j int) bool {
 		if plan.missing[i].Class != plan.missing[j].Class {
 			return plan.missing[i].Class < plan.missing[j].Class
@@ -230,50 +269,38 @@ func clusterBackupPrepareDataMaterials(
 	return plan, nil
 }
 
-// clusterBackupRemotePeers matches the active database members from the quorum
-// proof against the non-revoked cluster admissions recorded in the database
-// image, returning this member's ID and the reachable peer descriptors.
+// clusterBackupRemotePeers binds the active database members from the quorum
+// proof against the cluster admissions recorded in the database image via
+// store.BindClusterMembersDetailed (ADR 0137 decision 19), returning this
+// member's ID and the reachable non-revoked peer descriptors.
 func clusterBackupRemotePeers(
 	ctx context.Context,
 	st *store.Store,
 	clusterID, memberKey string,
 	members []cluster.Member,
 ) (uint64, []store.ClusterTransportMember, error) {
-	if clusterID == "" {
+	if clusterID == "" || len(members) == 0 {
 		return 0, nil, nil
 	}
 	admissions, err := st.ClusterTransportAdmissions(ctx, clusterID)
 	if err != nil {
 		return 0, nil, err
 	}
-	byAddress := make(map[string]store.ClusterAdmission, len(admissions))
-	for _, adm := range admissions {
-		if adm.RevokedAt != nil {
-			continue
-		}
-		byAddress[adm.Address] = adm
+	bound, err := store.BindClusterMembersDetailed(members, admissions)
+	if err != nil {
+		return 0, nil, err
 	}
 	var selfID uint64
 	var peers []store.ClusterTransportMember
-	for _, m := range members {
-		adm, ok := byAddress[m.Address]
-		if !ok {
-			continue
-		}
-		if adm.KeyFingerprint == memberKey {
+	for _, m := range bound.Bound {
+		if m.KeyFingerprint == memberKey {
 			selfID = m.ID
 			continue
 		}
-		if adm.EnrollmentOrigin == "" {
+		if m.EnrollmentOrigin == "" {
 			continue
 		}
-		peers = append(peers, store.ClusterTransportMember{
-			ID:               m.ID,
-			Address:          m.Address,
-			Role:             m.Role,
-			KeyFingerprint:   adm.KeyFingerprint,
-			EnrollmentOrigin: adm.EnrollmentOrigin,
-		})
+		peers = append(peers, m)
 	}
 	return selfID, peers, nil
 }
@@ -299,11 +326,11 @@ func clusterBackupFetchSingleFile(
 			if item.Bytes > 0 && length >= 0 && length != item.Bytes {
 				return errors.New("the member answered with other bytes")
 			}
-			receipt, err := rec.receive(reqCtx, item.Key, body)
+			receipt, err := rec.receive(reqCtx, item.Key, io.LimitReader(body, limit+1))
 			if err != nil {
 				return err
 			}
-			if item.Bytes > 0 && receipt.Bytes != item.Bytes {
+			if receipt.Bytes > limit || (item.Bytes > 0 && receipt.Bytes != item.Bytes) {
 				return errors.New("the member answered with other bytes")
 			}
 			return nil
@@ -396,6 +423,13 @@ func hashRootFile(ctx context.Context, root *os.Root, rel string) (string, int64
 		return "", 0, err
 	}
 	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", 0, err
+	}
+	if !fi.Mode().IsRegular() {
+		return "", 0, errors.New("material file is not a regular file")
+	}
 	h := sha256.New()
 	buf := make([]byte, 32*1024)
 	var total int64

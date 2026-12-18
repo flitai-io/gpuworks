@@ -21,6 +21,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/batch"
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // ClusterBackupFormat is the archive layout this executable writes and reads.
@@ -483,10 +484,16 @@ func validateClusterBackupManifest(manifest ClusterBackupManifest) error {
 			return fail(name + " is missing")
 		}
 	}
+	seenMissing := make(map[ClusterBackupMissingMaterial]bool, len(manifest.MissingMaterials))
 	for _, missing := range manifest.MissingMaterials {
-		if missing.Class == "" || missing.Key == "" || missing.Code == "" {
-			return fail("a missing material entry is incomplete")
+		tier, ok := memberdata.TierOf(memberdata.Class(missing.Class))
+		if !ok || tier != memberdata.TierData || missing.Key == "" || missing.Code != messages.ErrorMaterialNotOnThisMember {
+			return fail("a missing material entry is invalid")
 		}
+		if seenMissing[missing] {
+			return fail("duplicate missing material entry")
+		}
+		seenMissing[missing] = true
 	}
 	return nil
 }

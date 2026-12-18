@@ -100,14 +100,15 @@ func clusterBackupTrustRootInventory(ctx context.Context, dataDir string, st *st
 
 // clusterBackupPrepareMaterials opens the database image once to verify all
 // trust-root materials and prepare data-tier materials (fetching any missing
-// locally from reachable peers within timeout, and listing any still missing).
+// locally from reachable peers until fetchDeadline, and listing any still
+// missing).
 func clusterBackupPrepareMaterials(
 	ctx context.Context,
 	dataDir, scratch, image string,
 	bundle *enrollmentBundle,
 	clusterID, memberKey string,
 	members []cluster.Member,
-	timeout time.Duration,
+	fetchDeadline time.Time,
 ) (required []string, plan clusterBackupDataPlan, resultErr error) {
 	st, err := store.OpenDatabaseImage(ctx, image)
 	if err != nil {
@@ -118,7 +119,7 @@ func clusterBackupPrepareMaterials(
 	if err != nil {
 		return nil, plan, err
 	}
-	plan, err = clusterBackupPrepareDataMaterials(ctx, dataDir, scratch, st, bundle, clusterID, memberKey, members, timeout)
+	plan, err = clusterBackupPrepareDataMaterials(ctx, dataDir, scratch, st, bundle, clusterID, memberKey, members, fetchDeadline)
 	if err != nil {
 		return nil, plan, err
 	}
@@ -275,7 +276,8 @@ func BackupCluster(ctx context.Context, cfg Config, options ClusterBackupOptions
 	if err != nil {
 		return backup, err
 	}
-	required, dataPlan, err := clusterBackupPrepareMaterials(ctx, cfg.DataDir, scratch, imagePath, bundle, report.clusterID, memberKey, after.Members, options.Timeout)
+	fetchDeadline, _ := callCtx.Deadline()
+	required, dataPlan, err := clusterBackupPrepareMaterials(ctx, cfg.DataDir, scratch, imagePath, bundle, report.clusterID, memberKey, after.Members, fetchDeadline)
 	if err != nil {
 		return backup, err
 	}

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -709,5 +710,114 @@ func TestClusterBackupDataTierPackageLocalCopyAndGap(t *testing.T) {
 	}
 	if !slices.Equal(offlineBackup.Manifest.MissingMaterials, wantBoth) {
 		t.Fatalf("offline backup missing_materials = %+v, want %+v", offlineBackup.Manifest.MissingMaterials, wantBoth)
+	}
+}
+
+// Regression tests for review findings on GWKS-1195:
+//   - Two wanted items sharing one digest fetch from the holder only once and
+//     reuse the fetched scratch copy for the second archive path.
+//   - Cancelling the parent ctx aborts clusterBackupPrepareDataMaterials with
+//     context.Canceled instead of silently omitting items.
+//   - clusterBackupRemotePeers uses store.BindClusterMembersDetailed, binding
+//     by member ID first and excluding revoked admissions.
+func TestClusterBackupDataTierDeduplicatesFetchAndHonorsParentCancel(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
+	defer cancel()
+	f := newBackupDataTierClusterFixture(t, ctx)
+
+	sharedBytes := []byte("shared offline image payload for two refs")
+	sharedDigest := tokenizerDigestOf(sharedBytes)
+	for _, img := range []store.Image{
+		{ImageRef: "dup:a", OfflineBlobPath: "dup-a.tar", OfflineBlobSHA256: sharedDigest, OfflineBlobBytes: int64(len(sharedBytes))},
+		{ImageRef: "dup:b", OfflineBlobPath: "dup-b.tar", OfflineBlobSHA256: sharedDigest, OfflineBlobBytes: int64(len(sharedBytes))},
+	} {
+		if err := f.stores[0].DB().Create(&img).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.receivers[0].receive(ctx, sharedDigest, bytes.NewReader(sharedBytes)); err != nil {
+		t.Fatal(err)
+	}
+	f.receivers[0].holders.recordHeld(sharedDigest, time.Now())
+	if err := f.stores[0].RecordLocalMaterialReplicaReference(ctx, sharedDigest, f.databases[0].ID, filepath.Join(f.receivers[0].root, sharedDigest[:2], sharedDigest)); err != nil {
+		t.Fatal(err)
+	}
+
+	var fetchCalls atomic.Int32
+	f.setIntercept(func(member int, w http.ResponseWriter, r *http.Request) bool {
+		if member == 0 && r.URL.Path == materialReplicaPath+"/"+sharedDigest {
+			fetchCalls.Add(1)
+		}
+		return false
+	})
+	backup, err := BackupCluster(ctx, Config{DataDir: f.dataDirs[1]}, ClusterBackupOptions{
+		Dir:     t.TempDir(),
+		Timeout: 60 * time.Second,
+	})
+	f.setIntercept(nil)
+	if err != nil {
+		t.Fatalf("backup with duplicate wanted digest: %v", err)
+	}
+	if len(backup.Manifest.MissingMaterials) != 0 {
+		t.Fatalf("missing_materials = %+v, want empty", backup.Manifest.MissingMaterials)
+	}
+	if got := fetchCalls.Load(); got != 1 {
+		t.Fatalf("holder fetch count for duplicate digest = %d, want 1", got)
+	}
+	var gotA, gotB bool
+	for _, file := range backup.Manifest.Files {
+		if file.Name == "data/images/dup-a.tar" && file.SHA256 == sharedDigest {
+			gotA = true
+		}
+		if file.Name == "data/images/dup-b.tar" && file.SHA256 == sharedDigest {
+			gotB = true
+		}
+	}
+	if !gotA || !gotB {
+		t.Fatalf("archive missing deduplicated entries (dup-a=%v dup-b=%v)", gotA, gotB)
+	}
+
+	// Verify parent context cancellation aborts preparation cleanly (does not
+	// turn cancellation into a silent MissingMaterials omission).
+	cancelCtx, cancelParent := context.WithCancel(ctx)
+	f.setIntercept(func(member int, w http.ResponseWriter, r *http.Request) bool {
+		if member == 0 && r.URL.Path == materialReplicaPath+"/"+sharedDigest {
+			cancelParent()
+			<-r.Context().Done()
+			return true
+		}
+		return false
+	})
+	_, err = BackupCluster(cancelCtx, Config{DataDir: f.dataDirs[1]}, ClusterBackupOptions{
+		Dir:     t.TempDir(),
+		Timeout: 60 * time.Second,
+	})
+	f.setIntercept(nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("backup with canceled parent ctx = %v, want %v", err, context.Canceled)
+	}
+
+	// Verify clusterBackupRemotePeers uses BindClusterMembersDetailed: binds by
+	// MemberID and excludes a revoked admission.
+	members, err := f.databases[1].Members(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.stores[0].DB().Exec("UPDATE cluster_admissions SET member_id = ? WHERE key_fingerprint = ?", int64(f.databases[0].ID), f.keys[0]).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := f.stores[0].DB().Exec("UPDATE cluster_admissions SET revoked_at = ? WHERE key_fingerprint = ?", now, f.keys[2]).Error; err != nil {
+		t.Fatal(err)
+	}
+	selfID, peers, err := clusterBackupRemotePeers(ctx, f.stores[1], f.clusterID, f.keys[1], members)
+	if err != nil {
+		t.Fatalf("clusterBackupRemotePeers: %v", err)
+	}
+	if selfID != f.databases[1].ID {
+		t.Fatalf("selfID = %d, want %d", selfID, f.databases[1].ID)
+	}
+	if len(peers) != 1 || peers[0].ID != f.databases[0].ID || peers[0].KeyFingerprint != f.keys[0] {
+		t.Fatalf("bound remote peers = %+v, want only non-revoked member 0 (%d)", peers, f.databases[0].ID)
 	}
 }
