@@ -260,6 +260,22 @@ test("matching node records share the target links, with counts preserved regard
   assert.equal(within(scheduling).queryByText(locale.detail.node), null);
 });
 
+test("scheduling shows the configured GPU pool even when only one card is running", async () => {
+  const dep = deployment({
+    node_requirements: { "gpuworks.ai/node": ["node-a"] },
+    instances: [instance("inst-a", { node_uuid: "node-a", gpu_indexes: [0] })],
+  });
+  stub("deploymentsPage", async () => listPage([dep]));
+  stub("deployment", async () => dep);
+  stub("deploymentDraft", async () => ({
+    revision: "saved", locked: [], deployment: { placement_mode: "manual", placement: { gpus: [0, 2] } },
+  }));
+  await openDetail();
+  const scheduling = screen.getByRole("heading", { name: locale.detail.schedulingInformation }).closest("section")!;
+  await within(scheduling).findByText("Pinned to GPU 0, 2");
+  assert.equal(within(scheduling).getByRole("link", { name: "Edit GPU selection" }).getAttribute("href"), "/deploy?edit=1&focus=gpu_indexes");
+});
+
 test("a target without an instance stays distinguishable from a node with a recorded instance", async () => {
   const dep = deployment({
     nnodes: 2,
