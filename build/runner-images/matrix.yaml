@@ -270,7 +270,7 @@ items:
     engine: sglang
     catalog: false
     platforms: [linux/amd64]
-    registry_sources: [docker.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5]
+    registry_sources: []
     artifact: quay.io/gpuworks/gpuworks-runner@sha256:68d070075794edce8ca2d78c62b6dd8b3abf8f5cf86d249f29a262b23bc5a5b9
     args:
       SGLANG_VERSION: "0.5.23"
