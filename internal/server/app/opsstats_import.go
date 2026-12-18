@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/rollup"
 	"gpuworks.ai/gpuworks/internal/server/statsdb"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -39,6 +40,17 @@ func (o *opsStats) importLocalStats(ctx context.Context) bool {
 	return qDone && gDone && sDone
 }
 
+// statsHourlyDayKept reports whether hourMS belongs to a day still inside
+// replicated hourly retention (matching rollupReplicatedStatsDay's statsKept
+// check), so local import never invalidates and wipes daily rows of expired
+// days that will not be re-rolled.
+func (o *opsStats) statsHourlyDayKept(hourMS int64, loc *time.Location) bool {
+	day := rollup.DayOf(time.UnixMilli(hourMS), loc)
+	first, _ := day.HoursOf(loc)
+	cutoff := o.now().Add(-time.Duration(o.Retention().StatsHourlyDays) * 24 * time.Hour).UnixMilli()
+	return first >= cutoff
+}
+
 func (o *opsStats) importQualityFromLocal(ctx context.Context, loc *time.Location, nowMS int64) bool {
 	if o.stats == nil || o.store == nil {
 		return true
@@ -58,10 +70,16 @@ func (o *opsStats) importQualityFromLocal(ctx context.Context, loc *time.Locatio
 		o.log.Warn("read local import id failed", "err", err)
 		return false
 	}
-	delta, err := o.stats.ExportQualityHours(ctx)
+	rawDelta, err := o.stats.ExportQualityHours(ctx)
 	if err != nil {
 		o.log.Warn("export local quality hours failed", "err", err)
 		return false
+	}
+	delta := make(map[rollup.QualityKey]rollup.Quality, len(rawDelta))
+	for k, v := range rawDelta {
+		if o.statsHourlyDayKept(k.HourMS, loc) {
+			delta[k] = v
+		}
 	}
 	if len(delta) > 0 {
 		if err := o.store.ImportStatsQuality(ctx, importID, delta, loc); err != nil {
@@ -70,8 +88,18 @@ func (o *opsStats) importQualityFromLocal(ctx context.Context, loc *time.Locatio
 		}
 		o.log.Info("imported local service quality hours into replicated store", "rows", len(delta))
 	}
-	if q, ok, err := o.stats.BackfillState(ctx, statsdb.KindQuality); err == nil && ok && q.Done {
-		if state, err := o.store.StatsRollupState(ctx); err == nil && !state.QualityBackfillDone {
+	q, ok, err := o.stats.BackfillState(ctx, statsdb.KindQuality)
+	if err != nil {
+		o.log.Warn("read local quality backfill state failed", "err", err)
+		return false
+	}
+	if ok && q.Done {
+		state, err := o.store.StatsRollupState(ctx)
+		if err != nil {
+			o.log.Warn("read replicated stats rollup state failed", "err", err)
+			return false
+		}
+		if !state.QualityBackfillDone {
 			if err := o.store.AddQualityBackfill(ctx, nil, q.ThroughMS, true); err != nil {
 				o.log.Warn("propagate local quality backfill state failed", "err", err)
 				return false
@@ -104,10 +132,16 @@ func (o *opsStats) importGPUFromLocal(ctx context.Context, loc *time.Location, n
 		o.log.Warn("read local import id failed", "err", err)
 		return false
 	}
-	delta, models, err := o.stats.ExportGPUHours(ctx)
+	rawDelta, models, err := o.stats.ExportGPUHours(ctx)
 	if err != nil {
 		o.log.Warn("export local GPU hours failed", "err", err)
 		return false
+	}
+	delta := make(map[rollup.GPUKey]rollup.GPU, len(rawDelta))
+	for k, v := range rawDelta {
+		if o.statsHourlyDayKept(k.HourMS, loc) {
+			delta[k] = v
+		}
 	}
 	if len(delta) > 0 {
 		if err := o.store.ImportStatsGPUs(ctx, importID, delta, models, loc); err != nil {
@@ -153,22 +187,25 @@ func (o *opsStats) importSchedulingFromLocal(ctx context.Context, loc *time.Loca
 			o.log.Warn("export pre-cutoff local scheduling hours failed", "err", err)
 			return false
 		}
-		if len(localHours) > 0 {
-			converted := make([]store.SchedulingHour, len(localHours))
-			for i, h := range localHours {
-				cards := make([]store.SchedulingCard, len(h.Cards))
-				for j, c := range h.Cards {
-					cards[j] = store.SchedulingCard{NodeUUID: c.NodeUUID, GPU: c.GPU, Switches: c.Switches}
-				}
-				deps := make([]store.SchedulingDeployment, len(h.Deployments))
-				for j, d := range h.Deployments {
-					deps[j] = store.SchedulingDeployment{
-						DeploymentID: d.DeploymentID, AwakeSeconds: d.AwakeSeconds, PresentSeconds: d.PresentSeconds,
-						Yielded: d.Yielded, YieldedTo: d.YieldedTo, Wakes: d.Wakes,
-					}
-				}
-				converted[i] = store.SchedulingHour{HourMS: h.HourMS, Reasons: h.Reasons, Cards: cards, Deployments: deps}
+		converted := make([]store.SchedulingHour, 0, len(localHours))
+		for _, h := range localHours {
+			if !o.statsHourlyDayKept(h.HourMS, loc) {
+				continue
 			}
+			cards := make([]store.SchedulingCard, len(h.Cards))
+			for j, c := range h.Cards {
+				cards[j] = store.SchedulingCard{NodeUUID: c.NodeUUID, GPU: c.GPU, Switches: c.Switches}
+			}
+			deps := make([]store.SchedulingDeployment, len(h.Deployments))
+			for j, d := range h.Deployments {
+				deps[j] = store.SchedulingDeployment{
+					DeploymentID: d.DeploymentID, AwakeSeconds: d.AwakeSeconds, PresentSeconds: d.PresentSeconds,
+					Yielded: d.Yielded, YieldedTo: d.YieldedTo, Wakes: d.Wakes,
+				}
+			}
+			converted = append(converted, store.SchedulingHour{HourMS: h.HourMS, Reasons: h.Reasons, Cards: cards, Deployments: deps})
+		}
+		if len(converted) > 0 {
 			if err := o.store.ImportSchedulingHoursMax(ctx, importID, converted, cutoff.UnixMilli(), loc); err != nil {
 				o.log.Warn("import pre-cutoff scheduling hours into replicated store failed", "hours", len(converted), "err", err)
 				return false

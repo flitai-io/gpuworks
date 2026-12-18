@@ -265,3 +265,112 @@ func TestBackfillDoesNotDoubleCountAlreadyBackfilledLocalQuality(t *testing.T) {
 		t.Fatalf("QualityBackfillDone = %+v, %v", state, err)
 	}
 }
+
+// Round-2 Fix 1:
+//  1. Cross-kind invalidation: Leader A rolls up BOTH quality and GPU for day D,
+//     then Follower B imports ONLY quality for D. Because stats_rolled_days is
+//     shared across kinds, invalidation must clear gpu_daily as well so neither
+//     svc.Quality nor svc.GPUs double-counts before Leader A re-rolls day D.
+//  2. Expired local hours (< hourly retention cutoff) must be skipped on import
+//     so they never invalidate or wipe older daily history.
+func TestCrossKindDailyInvalidationAndExpiredLocalHoursSkipped(t *testing.T) {
+	ctx := context.Background()
+	st := telemetryTestStore(t)
+	node, err := st.RegisterNode("n1", store.HashToken("tok"), "gpu-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := createDeployment(st, &store.Deployment{ModelID: 1, Name: "glm", ServedName: "glm", State: store.DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 22, 10, 0, 0, 0, time.UTC)
+	dayStart := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
+	hourMS := dayStart.Add(9 * time.Hour).UnixMilli()
+	// Expired day: 40 days before now (outside default 31-day hourly retention).
+	expiredDay := rollup.DayOf(now.AddDate(0, 0, -40), time.UTC)
+	expiredStart, _ := expiredDay.HoursOf(time.UTC)
+	expiredHourMS := expiredStart + 9*3_600_000
+
+	leaderA := newMemberOpsStats(t, st, t.TempDir(), &now)
+	r := leaderA.Retention()
+	r.TimeZone = "UTC"
+	if err := leaderA.SetRetention(r); err != nil {
+		t.Fatal(err)
+	}
+
+	// Leader A seeds and rolls up BOTH quality and GPU for day D (Oct 21),
+	// plus an already-rolled expired day (40 days ago) whose hourly rows aged out.
+	var qA rollup.Quality
+	qA.Requests, qA.Completed = 3, 3
+	if err := st.AddQuality(ctx, map[rollup.QualityKey]rollup.Quality{
+		{HourMS: hourMS, TenantID: uint(dep.TenantID), DeploymentID: dep.ID}:        qA,
+		{HourMS: expiredHourMS, TenantID: uint(dep.TenantID), DeploymentID: dep.ID}: qA,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddGPUs(ctx, map[rollup.GPUKey]rollup.GPU{
+		{HourMS: hourMS, NodeUUID: node.UUID, GPUIndex: 0, GPUUUID: "g0"}: {UtilSum: 100, UtilN: 2, UtilMax: 60},
+	}, map[rollup.GPUKey]string{{NodeUUID: node.UUID, GPUIndex: 0, GPUUUID: "g0"}: "H100"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RollupStatsDay(ctx, 20261021, time.UTC); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RollupStatsDay(ctx, expiredDay, time.UTC); err != nil {
+		t.Fatal(err)
+	}
+	// Prune the expired day's hourly rows (leaving only its daily rows).
+	if _, err := st.RetainStats(ctx, now.Add(-time.Duration(r.StatsHourlyDays)*24*time.Hour).UnixMilli(), 20250101); err != nil {
+		t.Fatal(err)
+	}
+
+	// Follower B has ONLY quality hours in its legacy local stats.db: one on
+	// Oct 21 (kept) and one on expiredDay (40 days old -> must be skipped!).
+	dirB := t.TempDir()
+	localB, err := statsdb.Open(filepath.Join(dirB, "stats.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var qB rollup.Quality
+	qB.Requests, qB.Completed = 5, 5
+	if err := localB.AddQuality(ctx, map[rollup.QualityKey]rollup.Quality{
+		{HourMS: hourMS, DeploymentID: dep.ID}:        qB,
+		{HourMS: expiredHourMS, DeploymentID: dep.ID}: qB,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = localB.Close()
+
+	followerB := newMemberOpsStats(t, st, dirB, &now)
+	if !followerB.importLocalStats(ctx) {
+		t.Fatal("followerB importLocalStats did not complete")
+	}
+
+	svc := &analytics.Service{
+		Store: st, Stats: leaderA.stats, Retention: leaderA.Retention,
+		LiveSinceMS: expiredStart,
+		Now:         func() time.Time { return now },
+	}
+	qRange := analytics.Query{FromMS: dayStart.UnixMilli(), ToMS: dayStart.Add(48 * time.Hour).UnixMilli(), Granularity: analytics.Day}
+
+	// Immediately before re-rollup: BOTH Quality (3+5=8) AND GPUs (util_n=2, NOT 4!)
+	// must return exact non-doubled numbers.
+	qRes, err := svc.Quality(ctx, qRange, dep.ID)
+	if err != nil || qRes.Totals.Requests != 8 {
+		t.Fatalf("quality before re-rollup = %+v, %v (want 8)", qRes.Totals, err)
+	}
+	gRes, err := svc.GPUs(ctx, analytics.GPUQuery{Query: qRange, GroupBy: "gpu"})
+	if err != nil || len(gRes.Cards) != 1 || gRes.Cards[0].UtilSamples != 2 || *gRes.Cards[0].UtilAvg != 50 {
+		t.Fatalf("GPUs before re-rollup = %+v, %v (want util_samples=2, avg=50; not doubled)", gRes.Cards, err)
+	}
+
+	// Expired day (40 days old) MUST stay rolled and keep its daily row (3 requests)!
+	if rolled, _ := st.StatsDayRolled(ctx, expiredDay); !rolled {
+		t.Fatalf("expired day %d was invalidated by expired local hours", expiredDay)
+	}
+	expDaily, err := st.QualityAcrossTenants(ctx, store.StatsRange{Daily: true, From: int64(expiredDay), To: int64(expiredDay.Next())}, dep.ID)
+	if err != nil || len(expDaily) != 1 || expDaily[0].Requests != 3 {
+		t.Fatalf("expired day daily quality = %+v, %v (want preserved 3)", expDaily, err)
+	}
+}

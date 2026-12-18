@@ -58,17 +58,13 @@ func (s *Store) ImportStatsQuality(ctx context.Context, importID string, delta m
 		if err := s.addQualityTx(tx, delta, tenantOf); err != nil {
 			return err
 		}
-		days := qualityDays(delta, loc)
-		if err := deleteQualityDailyDays(tx, days); err != nil {
-			return err
-		}
-		return invalidateRolledDays(tx, days)
+		return invalidateRolledDays(tx, qualityDays(delta, loc))
 	})
 }
 
 // ImportStatsGPUs adds historical GPU hours imported from a member's local
-// stats.db (commutative across members), deletes stale GPU daily rows and
-// clears stats_rolled_days for touched days so the leader re-rolls them. When
+// stats.db (commutative across members), deletes stale daily rows and clears
+// stats_rolled_days for touched days so the leader re-rolls them. When
 // importID was already imported for StatsKindGPU, it is a no-op.
 func (s *Store) ImportStatsGPUs(ctx context.Context, importID string, delta map[rollup.GPUKey]rollup.GPU, models map[rollup.GPUKey]string, loc *time.Location) error {
 	if len(delta) == 0 {
@@ -83,24 +79,16 @@ func (s *Store) ImportStatsGPUs(ctx context.Context, importID string, delta map[
 		if err := addGPUsTx(tx, delta, models); err != nil {
 			return err
 		}
-		days := gpuDays(delta, loc)
-		if len(days) > 0 {
-			for _, model := range []any{&GPUDaily{}, &GPUNodeDaily{}, &GPUModelDaily{}} {
-				if err := tx.Where("day IN ?", days).Delete(model).Error; err != nil {
-					return err
-				}
-			}
-		}
-		return invalidateRolledDays(tx, days)
+		return invalidateRolledDays(tx, gpuDays(delta, loc))
 	})
 }
 
 // ImportSchedulingHoursMax merges pre-cutoff scheduling hours imported from a
 // member's local stats.db using MAX per metric (order-independent across
-// members), records mergedBeforeMS in stats_rollup_state, deletes stale
-// scheduling daily rows and clears stats_rolled_days for touched days so the
-// leader re-rolls them. When importID was already imported for
-// StatsKindScheduling, it is a no-op.
+// members), records mergedBeforeMS in stats_rollup_state, deletes stale daily
+// rows and clears stats_rolled_days for touched days so the leader re-rolls
+// them. When importID was already imported for StatsKindScheduling, it is a
+// no-op.
 func (s *Store) ImportSchedulingHoursMax(ctx context.Context, importID string, hours []SchedulingHour, mergedBeforeMS int64, loc *time.Location) error {
 	if len(hours) == 0 {
 		return nil
@@ -131,19 +119,7 @@ func (s *Store) ImportSchedulingHoursMax(ctx context.Context, importID string, h
 		for _, h := range hours {
 			seen[int32(rollup.DayOf(time.UnixMilli(h.HourMS), loc))] = true
 		}
-		days := slices.Sorted(maps.Keys(seen))
-		if len(days) > 0 {
-			if err := tx.Where("day IN ?", days).Delete(&SchedReasonDaily{}).Error; err != nil {
-				return err
-			}
-			if err := tx.Where("day IN ?", days).Delete(&SchedCardDaily{}).Error; err != nil {
-				return err
-			}
-			if err := deleteSchedDeploymentDailyDays(tx, days); err != nil {
-				return err
-			}
-		}
-		return invalidateRolledDays(tx, days)
+		return invalidateRolledDays(tx, slices.Sorted(maps.Keys(seen)))
 	})
 }
 
@@ -183,9 +159,28 @@ func gpuDays(delta map[rollup.GPUKey]rollup.GPU, loc *time.Location) []int32 {
 	return slices.Sorted(maps.Keys(seen))
 }
 
+// invalidateRolledDays clears stats_rolled_days AND every daily table
+// governed by stats_rolled_days for days, so cross-kind analytics queries
+// never double-count stale daily rows alongside hourly rows before the leader
+// re-rolls those days.
 func invalidateRolledDays(tx *gorm.DB, days []int32) error {
 	if len(days) == 0 {
 		return nil
 	}
-	return tx.Where("day IN ?", days).Delete(&StatsRolledDay{}).Error
+	if err := deleteQualityDailyDays(tx, days); err != nil {
+		return err
+	}
+	if err := deleteSchedDeploymentDailyDays(tx, days); err != nil {
+		return err
+	}
+	for _, model := range []any{
+		&GPUDaily{}, &GPUNodeDaily{}, &GPUModelDaily{},
+		&SchedReasonDaily{}, &SchedCardDaily{},
+		&StatsRolledDay{},
+	} {
+		if err := tx.Where("day IN ?", days).Delete(model).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
