@@ -232,19 +232,26 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 	registerEnrollmentTransportPolicy(router, bundle, st)
 	registerEnrollmentTransportAuthorization(router, bundle, st)
 	registerEnrollmentMembership(router, bundle, st)
+	memberSvc := clusterMembershipService(st, bundle)
+	registerClusterMemberRoutes(router, bundle, st, memberSvc, a.managementClosure)
 	if bundle.issuer != nil && bundle.master != "" {
 		signer, err := auth.NewTokenSigner(bundle.master, 24*time.Hour)
 		if err != nil {
 			return err
 		}
+		var membership api.ClusterMembership
+		if memberSvc != nil {
+			membership = memberSvc
+		}
 		management, err := api.ClusterEnrollmentRouter(ctx, api.ClusterEnrollmentDeps{
-			Store:       st,
-			Signer:      signer,
-			Issuer:      bundle.issuer,
-			PublicURL:   bundle.info.PublicURL,
-			StorageTier: bundle.info.StorageTier,
-			Membership:  clusterMembershipRoutes(st, bundle),
-			Closure:     a.managementClosure,
+			Store:                   st,
+			Signer:                  signer,
+			Issuer:                  bundle.issuer,
+			PublicURL:               bundle.info.PublicURL,
+			StorageTier:             bundle.info.StorageTier,
+			Membership:              membership,
+			ReleaseExpiredAtAddress: clusterExpiredAddressReleaser(memberSvc),
+			Closure:                 a.managementClosure,
 		})
 		if err != nil {
 			return err

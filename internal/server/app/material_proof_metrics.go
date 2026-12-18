@@ -153,21 +153,21 @@ func candidateProofObserve(ctx context.Context, stage candidateProofStage, start
 	target.Duration += time.Since(started)
 }
 
-func grantMaterialProofMembership(ctx context.Context, st *store.Store, expected store.ClusterIdentity, key string) (uint64, []store.ClusterTransportMember, error) {
+func grantMaterialProofMembership(ctx context.Context, st *store.Store, expected store.ClusterIdentity, key string) (uint64, store.ClusterMembershipGrant, error) {
 	started := candidateProofStart(ctx)
-	revision, members, err := st.GrantClusterMembership(ctx, expected, key)
+	revision, grant, err := st.GrantClusterMembership(ctx, expected, key)
 	candidateProofObserve(ctx, proofMembershipGrant, started, 0)
-	return revision, members, err
+	return revision, grant, err
 }
 
 // grantMaterialProofMembershipKeys observes one multi-key grant as a single
 // membership grant stage: the proof's bracket cost no longer scales with the
 // number of published sources.
-func grantMaterialProofMembershipKeys(ctx context.Context, st *store.Store, expected store.ClusterIdentity, keys []string) (uint64, []store.ClusterTransportMember, error) {
+func grantMaterialProofMembershipKeys(ctx context.Context, st *store.Store, expected store.ClusterIdentity, keys []string) (uint64, store.ClusterMembershipGrant, error) {
 	started := candidateProofStart(ctx)
-	revision, members, err := st.GrantClusterMembershipKeys(ctx, expected, keys)
+	revision, grant, err := st.GrantClusterMembershipKeys(ctx, expected, keys)
 	candidateProofObserve(ctx, proofMembershipGrant, started, 0)
-	return revision, members, err
+	return revision, grant, err
 }
 
 // verifyCandidateRemoteReplica has the holder of a file too large for a

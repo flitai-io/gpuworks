@@ -20,6 +20,12 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
+// ErrClusterRevocationUndelivered is returned by ReleaseExpiredAtAddress when
+// Step 3 did not confirm revocation delivery within DeliveryBound so the claim
+// handler answers with a retryable 503 CLUSTER_UNAVAILABLE without consuming
+// the invitation (ADR 0137 decision 19).
+var ErrClusterRevocationUndelivered = errors.New("cluster revocation delivery unconfirmed")
+
 // ClusterEnrollmentDeps are specific to the authenticated cluster bootstrap
 // listener. They do not enable multi-member business startup in the main App.
 type ClusterEnrollmentDeps struct {
@@ -33,6 +39,10 @@ type ClusterEnrollmentDeps struct {
 	// Membership serves the member list, removal and replacement; nil on a
 	// member without a database node of its own, which serves none of them.
 	Membership ClusterMembership
+	// ReleaseExpiredAtAddress, when non-nil, is called before claiming an
+	// invitation at address to release any expired non-member admission
+	// occupying that address (ADR 0137 decision 19).
+	ReleaseExpiredAtAddress func(ctx context.Context, address string, now time.Time) error
 	// Closure, when non-nil and returning a non-nil refusal, rejects every
 	// management-plane request on this router (data superseded, clock skew
 	// beyond limit, member not admitted / revoked, or own trust-root negative
@@ -51,13 +61,14 @@ type ClusterCertificateIssuer interface {
 }
 
 type clusterEnrollment struct {
-	store          *store.Store
-	signer         *auth.TokenSigner
-	authority      ClusterCertificateIssuer
-	identity       store.ClusterIdentity
-	caPEM          string
-	storageTier    string
-	certificateURL string
+	store                   *store.Store
+	signer                  *auth.TokenSigner
+	authority               ClusterCertificateIssuer
+	identity                store.ClusterIdentity
+	caPEM                   string
+	storageTier             string
+	certificateURL          string
+	releaseExpiredAtAddress func(ctx context.Context, address string, now time.Time) error
 }
 
 // ClusterEnrollmentRouter exposes enrollment's public-certificate operations.
@@ -82,7 +93,7 @@ func ClusterEnrollmentRouter(ctx context.Context, d ClusterEnrollmentDeps) (http
 	if err != nil {
 		return nil, err
 	}
-	a := &clusterEnrollment{store: d.Store, signer: d.Signer, authority: d.Issuer, identity: cluster, caPEM: string(caPEM), storageTier: d.StorageTier, certificateURL: strings.TrimSuffix(d.PublicURL, "/") + "/api/v1/cluster/enrollment/certificate"}
+	a := &clusterEnrollment{store: d.Store, signer: d.Signer, authority: d.Issuer, identity: cluster, caPEM: string(caPEM), storageTier: d.StorageTier, certificateURL: strings.TrimSuffix(d.PublicURL, "/") + "/api/v1/cluster/enrollment/certificate", releaseExpiredAtAddress: d.ReleaseExpiredAtAddress}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.Recoverer)
 	// As on the core router: what writeErr knows of the request, and the
@@ -189,6 +200,18 @@ func (a *clusterEnrollment) enroll(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		invalidClusterCertificate(w)
 		return
+	}
+	if a.releaseExpiredAtAddress != nil {
+		if relErr := a.releaseExpiredAtAddress(r.Context(), address, time.Now().UTC()); relErr != nil {
+			if errors.Is(relErr, ErrClusterRevocationUndelivered) {
+				messages.WriteRefusal(w, messages.Retryable(ErrorClusterUnavailable, clusterMembershipRetry,
+					map[string]any{"reason": messages.ClusterUnavailableRevocationUndelivered},
+					"previous expired admission was revoked; waiting for cluster members to confirm revocation"))
+				return
+			}
+			writeProductError(w, http.StatusForbidden, ErrorClusterAdmissionRejected, "cluster invitation or member admission rejected", nil)
+			return
+		}
 	}
 	admission, err := a.store.ClaimClusterInvitationWithOrigin(r.Context(), req.ClusterID, strings.TrimPrefix(values[0], "Bearer "), key, address, req.EnrollmentOrigin)
 	if err != nil {

@@ -58,8 +58,13 @@ func prepareEnrollmentServerWithClosure(bundle *enrollmentBundle, st *store.Stor
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	memberSvc := clusterMembershipService(st, bundle)
+	var membership api.ClusterMembership
+	if memberSvc != nil {
+		membership = memberSvc
+	}
 	handler, err := api.ClusterEnrollmentRouter(ctx, api.ClusterEnrollmentDeps{Store: st, Signer: signer, Issuer: bundle.issuer, PublicURL: bundle.info.PublicURL, StorageTier: bundle.info.StorageTier,
-		Membership: clusterMembershipRoutes(st, bundle), Closure: closure})
+		Membership: membership, ReleaseExpiredAtAddress: clusterExpiredAddressReleaser(memberSvc), Closure: closure})
 	if err != nil {
 		return nil, err
 	}

@@ -219,13 +219,24 @@ func (a *App) runJoinedMaterialLifecycle(run context.Context, materialInterval t
 		}
 		defer func() { resultErr = errors.Join(resultErr, adminSock.Close()) }()
 	}
+	var backfiller interface{ Run(context.Context) }
 	if !a.legacyClosed {
+		// Run the first synchronous MemberID backfill round before material
+		// eligibility starts so the first proof and GrantClusterMembership see
+		// this member's written ID (ADR 0137 decision 19).
+		if bf := a.buildMemberIDBackfiller(); bf != nil {
+			bf.RunFirstRound(ctx)
+			backfiller = bf
+		}
 		if err := a.startClosedMaterialEligibility(ctx); err != nil {
 			return err
 		}
 		defer func() { resultErr = errors.Join(resultErr, a.stopJoinedMaterialEligibility()) }()
 	}
 	var control sync.WaitGroup
+	if backfiller != nil {
+		control.Go(func() { backfiller.Run(ctx) })
+	}
 	if !a.legacyClosed && a.store.TransportAuthorizationEnabled() {
 		control.Go(func() {
 			runTransportAuthorization(ctx, a.closedTransportAuthorizationRefresh(a.store.RefreshTransportAuthorization), a.log, time.Second, 5*time.Second)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/enrollment"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -31,11 +32,15 @@ func JoinCluster(ctx context.Context, cfg Config, target ClusterJoinTarget) (_ *
 	}
 	defer func() {
 		if resultErr != nil {
-			// A join that did not finish leaves no voting role behind: an
-			// offline voter would count against the majority it was meant to
-			// strengthen (docs/adr/0137, decision 10).
+			// A join that did not finish gives up its voting role and asks the
+			// leader to remove it from membership and revoke its admission so
+			// it does not linger as a spare (docs/adr/0137, decision 20).
 			leaveCtx, cancel := context.WithTimeout(context.Background(), joinLeaveVotingBound)
-			resultErr = errors.Join(resultErr, NewMembershipChange(session.db, nil, nil, nil).GiveUpVotingRole(leaveCtx, session.db.ID, slog.Default()))
+			if err := NewMembershipChange(session.db, nil, nil, nil).GiveUpVotingRole(leaveCtx, session.db.ID, slog.Default()); err != nil {
+				resultErr = errors.Join(resultErr, err)
+			} else if err := leaveFailedJoinMembership(leaveCtx, session); err != nil {
+				resultErr = errors.Join(resultErr, fmt.Errorf("failed join gave up voting role and remains a spare; remove it with members/remove: %w", err))
+			}
 			cancel()
 			resultErr = errors.Join(resultErr, session.Close())
 		}
@@ -72,6 +77,23 @@ func JoinCluster(ctx context.Context, cfg Config, target ClusterJoinTarget) (_ *
 		return nil, ClusterCatchUp{}, err
 	}
 	return session, observed, nil
+}
+
+func leaveFailedJoinMembership(ctx context.Context, session *ClusterRaftSession) error {
+	if session == nil || session.db == nil || session.db.ID == 0 || session.info.EnrollmentURL == "" {
+		return nil
+	}
+	var known []enrollment.ClusterMember
+	if c, err := enrollment.NewClient(session.info.EnrollmentURL, session.info.ClusterID, session.info.CAFingerprint, session.info.Protocol); err == nil {
+		if snap, snapErr := c.FetchClusterMembership(ctx, []byte(session.snapshot.CertificatePEM), session.key); snapErr == nil {
+			known = snap.Members
+		}
+		c.Close()
+	}
+	return callMemberRouteOnLeader(ctx, session.info.EnrollmentURL, session.info.ClusterID, session.info.CAFingerprint, session.info.Protocol, []byte(session.snapshot.CertificatePEM), session.key, known, func(c *enrollment.Client) error {
+		_, err := c.LeaveClusterMembership(ctx, []byte(session.snapshot.CertificatePEM), session.key, session.db.ID)
+		return err
+	})
 }
 
 // joinSpareSettle is how long a joined member must be seen as a spare

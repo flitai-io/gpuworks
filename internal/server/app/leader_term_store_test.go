@@ -48,8 +48,9 @@ var leaderWorkerStores = map[string]leaderStore{
 	"usage_report":       termView(),
 	"notices":            termView(),
 	"debug_session":      termView(),
-	"batches":            termView(),
-	"benchmarks":         termView(),
+	"batches":                   termView(),
+	"benchmarks":                termView(),
+	"cluster_admission_release": termView(),
 	// The day roll-ups, retention and fill write through the term's view;
 	// the roll-up first flushes this member's own request counts, which
 	// ops_statistics writes on every member.

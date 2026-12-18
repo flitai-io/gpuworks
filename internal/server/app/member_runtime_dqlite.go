@@ -382,6 +382,12 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 		}
 	}
 	var control sync.WaitGroup
+	if bf := a.buildMemberIDBackfiller(); bf != nil {
+		// Synchronous first round before control loops and material replication
+		// start so initial grants see our MemberID (ADR 0137 decision 19).
+		bf.RunFirstRound(ctx)
+		control.Go(func() { bf.Run(ctx) })
+	}
 	if a.store.TransportAuthorizationEnabled() {
 		control.Go(func() {
 			runTransportAuthorization(ctx, a.store.RefreshTransportAuthorization, a.log, time.Second, 5*time.Second)
