@@ -216,9 +216,12 @@ func KeepPublishedDetail(ctx context.Context, materials *memberdata.Materials, p
 	if !ok {
 		return fmt.Errorf("published benchmark detail name %q carries no digest", name)
 	}
-	info, err := os.Stat(publishedPath)
+	info, err := os.Lstat(publishedPath)
 	if err != nil {
 		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("published benchmark detail %q is not a regular file", name)
 	}
 	_, err = materials.Keep(ctx, memberdata.ClassBenchmarkDetail, memberdata.Content{
 		Path:   publishedPath,

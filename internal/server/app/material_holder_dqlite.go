@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
@@ -121,7 +122,7 @@ func (h clusterMaterialHolder) Keep(ctx context.Context, digest, path string, si
 			return err
 		}
 	}
-	file, err := os.Open(path)
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return err
 	}

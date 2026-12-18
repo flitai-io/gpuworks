@@ -97,6 +97,31 @@ func TestDetailWriterCloseKeptCallsMaterialsKeep(t *testing.T) {
 			t.Fatalf("Keep calls = %d, want 1", len(holder.calls))
 		}
 	})
+
+	t.Run("symlink is refused before calling Keep", func(t *testing.T) {
+		root := t.TempDir()
+		target := filepath.Join(t.TempDir(), "real.jsonl.gz")
+		body := []byte("real detail bytes")
+		if err := os.WriteFile(target, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		digest, err := fileSHA256(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(root, "run-13-point-1-"+digest+".jsonl.gz")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		holder := &recordingDetailHolder{}
+		materials := memberdata.NewMaterials(holder)
+		if err := KeepPublishedDetail(t.Context(), materials, link); err == nil {
+			t.Fatal("KeepPublishedDetail accepted a symlink")
+		}
+		if len(holder.calls) != 0 {
+			t.Fatalf("Keep called %d times for symlink, want 0", len(holder.calls))
+		}
+	})
 }
 
 // GWKS-1173, ADR 0148 decision 4: server-driven benchmark execution keeps each

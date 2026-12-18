@@ -261,4 +261,33 @@ func TestNativeDataTierWritersKeepFilesForImmediateFetchByAnotherMember(t *testi
 			t.Fatalf("member 2 fetched mismatch: len=%d err=%v", len(got), err)
 		}
 	})
+
+	t.Run("symlink is refused without copying or indexing", func(t *testing.T) {
+		body := []byte("\x89PNG\r\n\x1a\nsymlink-target-logo")
+		digest := tokenizerDigestOf(body)
+		name := digest + ".png"
+		outside := filepath.Join(t.TempDir(), "outside.png")
+		if err := os.WriteFile(outside, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		logoDir0 := filepath.Join(b.bundles[0].dataDir, "model-logos")
+		if err := os.MkdirAll(logoDir0, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		linkPath := filepath.Join(logoDir0, name)
+		if err := os.Symlink(outside, linkPath); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m0.Keep(ctx, memberdata.ClassModelLogo, memberdata.Content{
+			Path: linkPath, SHA256: digest, Size: int64(len(body)), Name: name,
+		}); err == nil {
+			t.Fatal("Materials.Keep accepted a symlink to a regular file")
+		}
+		if _, err := os.Lstat(b.canonical(0, digest)); !os.IsNotExist(err) {
+			t.Fatalf("refused symlink wrote canonical copy: %v", err)
+		}
+		if holders, err := b.stores[2].MaterialHoldersWithPrefix(ctx, digest); err != nil || len(holders) != 0 {
+			t.Fatalf("refused symlink indexed holder: holders=%+v err=%v", holders, err)
+		}
+	})
 }
