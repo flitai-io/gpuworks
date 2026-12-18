@@ -258,8 +258,8 @@ func (s *Store) HasInstanceEvent(uuid string, codes []string) (bool, error) {
 	if uuid == "" || len(codes) == 0 {
 		return false, nil
 	}
-	var count int64
-	err := acrossTenants(s.reader()).db.Model(&InstanceEvent{}).
-		Where("instance_uuid = ? AND code IN ?", uuid, codes).Count(&count).Error
-	return count > 0, err
+	var id uint
+	res := acrossTenants(s.reader()).db.Model(&InstanceEvent{}).Select("id").
+		Where("instance_uuid = ? AND code IN ?", uuid, codes).Limit(1).Find(&id)
+	return res.RowsAffected > 0, res.Error
 }

@@ -29,6 +29,19 @@ func rejectFailoverEvent(t *testing.T, st *store.Store, code string) func() {
 	return drop
 }
 
+func pendingInQueue(c *Controller, key string) bool {
+	c.q.mu.Lock()
+	defer c.q.mu.Unlock()
+	_, ok := c.q.pending[key]
+	return ok
+}
+
+func clearQueue(c *Controller) {
+	c.q.mu.Lock()
+	defer c.q.mu.Unlock()
+	clear(c.q.pending)
+}
+
 // Named-unit failover writes the placement change and NODE_REPLACED in one
 // transaction, and revert writes the placement return and
 // NODE_REPLACE_REVERTED in one transaction. When inserting the event fails,
@@ -41,10 +54,14 @@ func TestNodeFailoverMoveAndRevertRollBackWhenEventInsertFails(t *testing.T) {
 	f.reconcile(t, dep.ID)
 	f.lose(t, f.nodes[1], 11*time.Minute)
 
-	// Block NODE_REPLACED: write fails, error is propagated, and placement must NOT move off nodes[1].
+	// Block NODE_REPLACED: write fails, error is propagated, deployment is requeued, and placement must NOT move off nodes[1].
 	dropReplaced := rejectFailoverEvent(t, f.st, EventNodeReplaced)
+	clearQueue(f.c)
 	if err := f.c.reconcileDeployment(t.Context(), dep.ID); err == nil {
 		t.Fatal("reconcileDeployment succeeded when NODE_REPLACED insert failed")
+	}
+	if !pendingInQueue(f.c, depKey(dep.ID)) {
+		t.Fatal("deployment not requeued after transient NODE_REPLACED write failure")
 	}
 	if got := failoverUnits(t, f.st, dep.ID); got[0][1] != f.nodes[1].UUID {
 		t.Fatalf("placement moved to %v when NODE_REPLACED insert failed, want still on %s", got, f.nodes[1].UUID)
@@ -68,12 +85,16 @@ func TestNodeFailoverMoveAndRevertRollBackWhenEventInsertFails(t *testing.T) {
 	}
 
 	// New controller term, original node returns, block NODE_REPLACE_REVERTED:
-	// write fails, error is propagated, placement stays on nodes[2] and the move stays kept for retry.
+	// write fails, error is propagated, deployment is requeued, placement stays on nodes[2] and the move stays kept for retry.
 	f.restartController()
 	f.restore(t, f.nodes[1])
 	dropReverted := rejectFailoverEvent(t, f.st, EventNodeReplaceReverted)
+	clearQueue(f.c)
 	if err := f.c.reconcileDeployment(t.Context(), dep.ID); err == nil {
 		t.Fatal("reconcileDeployment succeeded when NODE_REPLACE_REVERTED insert failed")
+	}
+	if !pendingInQueue(f.c, depKey(dep.ID)) {
+		t.Fatal("deployment not requeued after transient NODE_REPLACE_REVERTED write failure")
 	}
 	if got := failoverUnits(t, f.st, dep.ID); got[0][1] != f.nodes[2].UUID {
 		t.Fatalf("placement reverted to %v when NODE_REPLACE_REVERTED insert failed, want still on %s", got, f.nodes[2].UUID)
@@ -122,8 +143,12 @@ func TestPoolFailoverRollsBackWhenNodeReplacedInsertFails(t *testing.T) {
 	f.lose(t, f.nodes[0], 11*time.Minute)
 
 	drop := rejectFailoverEvent(t, f.st, EventNodeReplaced)
+	clearQueue(f.c)
 	if err := f.c.reconcileDeployment(t.Context(), dep.ID); err == nil {
 		t.Fatal("reconcileDeployment succeeded when pool NODE_REPLACED insert failed")
+	}
+	if !pendingInQueue(f.c, depKey(dep.ID)) {
+		t.Fatal("deployment not requeued after transient pool NODE_REPLACED write failure")
 	}
 	if in, _ := f.st.InstanceByUUID("pool-lost"); in.State != proto.InstRunning {
 		t.Fatalf("pool-lost state = %q after rollback, want running", in.State)
@@ -154,8 +179,12 @@ func TestRestoreFailoversReturnsErrorWhenEventsCannotBeRead(t *testing.T) {
 	if err := f.st.DB().Migrator().DropTable(&store.InstanceEvent{}); err != nil {
 		t.Fatal(err)
 	}
+	clearQueue(f.c)
 	if err := f.c.restoreFailovers(dep, &unitDeployment{}, nil); err == nil {
 		t.Fatal("restoreFailovers succeeded with missing instance_events table; want error")
+	}
+	if !pendingInQueue(f.c, depKey(dep.ID)) {
+		t.Fatal("deployment not requeued after transient restoreFailovers read failure")
 	}
 	if f.c.failover.restored[dep.ID] {
 		t.Fatal("deployment marked restored after failed read")

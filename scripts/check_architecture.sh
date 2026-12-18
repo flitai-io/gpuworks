@@ -995,7 +995,7 @@ measure() {
           }
         }
         END { print count + 0 }
-      ' || true
+      ' | awk '{ s += $1 } END { print s + 0 }' || true
     ;;
   template_recipes_without_readme)
     # Directories under build/inference-templates with no README.md. Every

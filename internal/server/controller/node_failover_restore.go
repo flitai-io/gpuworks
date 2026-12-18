@@ -76,6 +76,7 @@ func (c *Controller) restoreFailovers(dep *store.Deployment, deployment *unitDep
 	evs, err := c.store.DeploymentEventsByCode(dep.ID, store.NodeFailoverEventCodes(), failoverRestoreEvents)
 	if err != nil {
 		c.log.Warn("node replacement moves could not be read back", "dep", dep.ID, "err", err)
+		c.q.addAfter(depKey(dep.ID), c.retryBackoff)
 		return err
 	}
 	c.failover.mu.Lock()

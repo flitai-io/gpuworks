@@ -222,6 +222,9 @@ func (c *Controller) failoverPoolReplicas(deployment *unitDeployment, insts []st
 		})
 	}
 	if err := c.store.RetireInstancesWithEvents(dep, uuids, nodeReplacedMessage, events); err != nil {
+		if !staleTerm(err) {
+			c.q.addAfter(depKey(dep.ID), c.retryBackoff)
+		}
 		return insts, err
 	}
 	for _, inst := range lost {
@@ -316,6 +319,7 @@ func (c *Controller) failoverNamedUnits(ctx context.Context, deployment *unitDep
 	if err := c.writeUnits(ctx, dep, deployment, plan.units, events...); err != nil {
 		if !staleTerm(err) {
 			c.log.Warn("node replacement could not be written", "dep", dep.ID, "err", err)
+			c.q.addAfter(depKey(dep.ID), c.retryBackoff)
 		}
 		return false, err
 	}
@@ -384,6 +388,7 @@ func (c *Controller) revertFailovers(ctx context.Context, dep *store.Deployment,
 		if !staleTerm(err) {
 			c.log.Warn("node replacement could not be undone", "dep", dep.ID, "err", err)
 			c.failover.set(dep.ID, append(keep, reverted...))
+			c.q.addAfter(depKey(dep.ID), c.retryBackoff)
 		}
 		return false, err
 	}
