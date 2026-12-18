@@ -138,6 +138,15 @@ func discoverGroupEscaped(pgid int) []procMember {
 // that only signals -rootPGID cannot leave them running on the GPU after the
 // leader exits.
 func escapedGroupMembers(procDir string, rootPGID, selfPID int) []procMember {
+	if rootPGID <= 1 {
+		return nil
+	}
+	selfStat, selfErr := readProcStat(procDir, strconv.Itoa(selfPID))
+	if selfErr != nil {
+		// Fail closed without self identity: we cannot safely distinguish the
+		// agent's own process group/session from escaped workload sessions.
+		return nil
+	}
 	entries, err := os.ReadDir(procDir)
 	if err != nil {
 		return nil
@@ -158,12 +167,20 @@ func escapedGroupMembers(procDir string, rootPGID, selfPID int) []procMember {
 			tracers[pid] = tracer
 		}
 	}
-	selfStat, selfErr := readProcStat(procDir, strconv.Itoa(selfPID))
-	selfOK := selfErr == nil
 
 	inTree := make(map[int]bool)
+	// Workloads launched with Setpgid (rather than Setsid) inherit an ancestor
+	// session shared with unrelated sibling workloads. Record those inherited
+	// sessions so session expansion only follows sessions created by the
+	// workload or its escaped descendants.
+	inheritedSessions := make(map[int]bool)
 	for pid, st := range stats {
-		if pid == rootPGID || st.pgid == rootPGID || (rootPGID > 1 && st.sid == rootPGID) {
+		if pid == rootPGID || st.pgid == rootPGID {
+			inTree[pid] = true
+			if st.sid != rootPGID {
+				inheritedSessions[st.sid] = true
+			}
+		} else if st.sid == rootPGID {
 			inTree[pid] = true
 		}
 	}
@@ -176,10 +193,10 @@ func escapedGroupMembers(procDir string, rootPGID, selfPID int) []procMember {
 		changed = false
 		for pid := range inTree {
 			st := stats[pid]
-			if st.pgid > 1 && st.pgid != rootPGID && (!selfOK || st.pgid != selfStat.pgid) {
+			if st.pgid > 1 && st.pgid != rootPGID && st.pgid != selfStat.pgid {
 				escapedGroups[st.pgid] = true
 			}
-			if st.sid > 1 && st.sid != rootPGID && (!selfOK || st.sid != selfStat.sid) {
+			if st.sid > 1 && st.sid != rootPGID && st.sid != selfStat.sid && !inheritedSessions[st.sid] {
 				escapedSessions[st.sid] = true
 			}
 		}

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agentconf"
-	"gpuworks.ai/gpuworks/internal/uninstallcheck"
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 const agentUnitPath = "/etc/systemd/system/gpuworks-agent.service"
@@ -145,7 +145,7 @@ func (u linuxUninstaller) processes(state string) ([]int, error) {
 	entries, err := os.ReadDir(u.procDir)
 	if err != nil {
 		return nil, &processInventoryError{
-			code:   uninstallcheck.ErrorUninstallAgentProcDirUnreadable,
+			code:   proto.ErrorUninstallAgentProcDirUnreadable,
 			detail: safeOSError(err),
 			err:    err,
 		}
@@ -172,7 +172,7 @@ func (u linuxUninstaller) processes(state string) ([]int, error) {
 				continue
 			}
 			return nil, &processInventoryError{
-				code:   uninstallcheck.ErrorUninstallAgentProcessCmdlineUnreadable,
+				code:   proto.ErrorUninstallAgentProcessCmdlineUnreadable,
 				pid:    pid,
 				detail: "cmdline: " + safeOSError(err),
 				err:    err,
@@ -237,7 +237,7 @@ func (u linuxUninstaller) verifyProcessBinary(dir string, pid int, state, wantCo
 		}
 	}
 	return false, &processInventoryError{
-		code:   uninstallcheck.ErrorUninstallAgentProcessExeUnreadable,
+		code:   proto.ErrorUninstallAgentProcessExeUnreadable,
 		pid:    pid,
 		detail: "exe: " + safeOSError(err),
 		err:    err,
@@ -273,8 +273,10 @@ func (u linuxUninstaller) isProcessGone(procEntryDir string, err error) bool {
 
 func (u linuxUninstaller) isExitedProcess(procEntryDir string) bool {
 	if stat, err := u.readProcFile(filepath.Join(procEntryDir, "stat")); err == nil {
-		if _, rest, found := strings.Cut(string(stat), ") "); found {
-			if strings.HasPrefix(rest, "Z ") || strings.HasPrefix(rest, "X ") {
+		s := string(stat)
+		if end := strings.LastIndexByte(s, ')'); end >= 0 && end+1 < len(s) {
+			fields := strings.Fields(s[end+1:])
+			if len(fields) > 0 && (fields[0] == "Z" || fields[0] == "X") {
 				return true
 			}
 		}

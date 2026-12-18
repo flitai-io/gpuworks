@@ -180,3 +180,52 @@ func TestEscapedGroupMembersDiscoversPPIDSessionAndTracerPid(t *testing.T) {
 		t.Fatalf("escapedGroupMembers = %v, want %v", pids, want)
 	}
 }
+
+// A Setpgid-only workload (such as a pre-upgrade udocker workload or hostproc)
+// inherits an ancestor session that may also be shared by unrelated sibling
+// workloads. Stopping one workload must never expand into that inherited
+// session and kill a sibling workload, and invalid rootPGID or unreadable
+// self stat must fail closed.
+func TestEscapedGroupMembersDoesNotPoisonInheritedSessionSiblings(t *testing.T) {
+	proc := t.TempDir()
+	const (
+		selfPID  = 50
+		rootPGID = 100
+	)
+	writeProc := func(pid, ppid, pgid, sid int) {
+		t.Helper()
+		dir := filepath.Join(proc, strconv.Itoa(pid))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		stat := fmt.Sprintf("%d (proc) S %d %d %d 0 -1 4194304 0 0 0 0 0 0 0 0 20 0 1 0 %d 1000 10\n", pid, ppid, pgid, sid, pid*10)
+		if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(stat), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Self (restarted agent) in its own session 50.
+	writeProc(selfPID, 1, selfPID, selfPID)
+	// Setpgid-only workload 100 inherited ancestor session 40.
+	writeProc(rootPGID, 40, rootPGID, 40)
+	// Unrelated sibling workload 300 also inherited ancestor session 40.
+	writeProc(300, 40, 300, 40)
+	// Escaped child of 100 that created its own session 103 must still be found.
+	writeProc(103, rootPGID, 103, 103)
+
+	got := escapedGroupMembers(proc, rootPGID, selfPID)
+	var pids []int
+	for _, m := range got {
+		pids = append(pids, m.pid)
+	}
+	if want := []int{103}; !slices.Equal(pids, want) {
+		t.Fatalf("escapedGroupMembers = %v, want %v (must not include sibling 300 from inherited session 40)", pids, want)
+	}
+
+	if got := escapedGroupMembers(proc, 1, selfPID); len(got) != 0 {
+		t.Fatalf("escapedGroupMembers(rootPGID=1) = %v, want empty", got)
+	}
+	if got := escapedGroupMembers(proc, rootPGID, 9999); len(got) != 0 {
+		t.Fatalf("escapedGroupMembers(missing self) = %v, want empty (fail closed)", got)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/launchd"
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/uninstallcheck"
 )
 
@@ -25,7 +26,7 @@ func agentInstallationChecklist(ctx context.Context, state string) []uninstallch
 		return []uninstallcheck.Item{{
 			ID:      "agent.safety.processes",
 			Status:  uninstallcheck.Unknown,
-			Code:    uninstallcheck.ErrorUninstallAgentExecutableUnavailable,
+			Code:    proto.ErrorUninstallAgentExecutableUnavailable,
 			Summary: "Current agent executable identity is unavailable",
 			Details: []string{safeOSError(err)},
 			Action:  manualAgentUninstallAction(state),

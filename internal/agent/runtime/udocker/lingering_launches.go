@@ -114,7 +114,7 @@ func lingeringLaunchPIDs(procDir string, roots []string, self int) []int {
 	var pids []int
 	for _, entry := range entries {
 		pid, err := strconv.Atoi(entry.Name())
-		if err != nil || pid == self {
+		if err != nil || pid <= 1 || pid == self {
 			continue
 		}
 		dir := filepath.Join(procDir, entry.Name())

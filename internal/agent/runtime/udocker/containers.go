@@ -96,7 +96,7 @@ func (d *Driver) Stop(ctx context.Context, id string) error {
 	}
 	stopErr := d.procs().Stop(ctx, id, 3*time.Second)
 	if ctx.Err() != nil {
-		return teardownFailure(id, stopErr)
+		return teardownFailure(id, errors.Join(stopErr, ctx.Err()))
 	}
 	lingerErr := d.stopLingeringLaunches(ctx, id)
 	if err := errors.Join(stopErr, lingerErr); err != nil {

@@ -1,4 +1,4 @@
-package uninstallcheck
+package proto
 
 // Uninstall checklist reason codes for agent.safety.processes when Linux
 // process inventory cannot be established (ADR 0067). Scripts and clients read
@@ -19,10 +19,10 @@ const (
 	ErrorUninstallAgentExecutableUnavailable = "UNINSTALL_AGENT_EXECUTABLE_UNAVAILABLE"
 )
 
-// AgentProcessCodes lists the agent.safety.processes reason codes with the
-// param names each item carries, for the check that clients carry en/zh text
-// matching those params.
-func AgentProcessCodes() map[string][]string {
+// UninstallAgentProcessCodes lists the agent.safety.processes reason codes
+// with the param names each item carries, for the check that clients carry
+// en/zh text matching those params.
+func UninstallAgentProcessCodes() map[string][]string {
 	return map[string][]string{
 		ErrorUninstallAgentProcDirUnreadable:        nil,
 		ErrorUninstallAgentProcessCmdlineUnreadable: {"pid"},

@@ -1,4 +1,4 @@
-package uninstallcheck
+package proto
 
 import (
 	"encoding/json"
@@ -10,10 +10,10 @@ import (
 	"testing"
 )
 
-func TestAgentProcessCodesHaveClientText(t *testing.T) {
-	codes := AgentProcessCodes()
+func TestUninstallAgentProcessCodesHaveClientText(t *testing.T) {
+	codes := UninstallAgentProcessCodes()
 	if len(codes) != 4 {
-		t.Fatalf("AgentProcessCodes lists %v", codes)
+		t.Fatalf("UninstallAgentProcessCodes lists %v", codes)
 	}
 	placeholder := regexp.MustCompile(`{{\s*([a-z_]+)\s*}}`)
 	for _, locale := range []string{"en", "zh"} {

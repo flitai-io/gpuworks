@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/uninstallcheck"
 )
 
@@ -201,8 +202,8 @@ func TestAgentUninstallReportsCodedReasonWhenRestrictedExeCannotBeVerified(t *te
 			item = it
 		}
 	}
-	if item.Status != uninstallcheck.Unknown || item.Code != uninstallcheck.ErrorUninstallAgentProcessExeUnreadable {
-		t.Fatalf("agent.safety.processes = %+v, want unknown with code %s", item, uninstallcheck.ErrorUninstallAgentProcessExeUnreadable)
+	if item.Status != uninstallcheck.Unknown || item.Code != proto.ErrorUninstallAgentProcessExeUnreadable {
+		t.Fatalf("agent.safety.processes = %+v, want unknown with code %s", item, proto.ErrorUninstallAgentProcessExeUnreadable)
 	}
 	if got, ok := item.Params["pid"].(float64); !ok || int(got) != agentPID {
 		t.Fatalf("params = %#v, want pid=%d", item.Params, agentPID)
@@ -232,8 +233,8 @@ func TestAgentUninstallReportsCodedReasonsForCmdlineAndProcDirErrors(t *testing.
 				item = it
 			}
 		}
-		if item.Status != uninstallcheck.Unknown || item.Code != uninstallcheck.ErrorUninstallAgentProcessCmdlineUnreadable {
-			t.Fatalf("item = %+v, want %s", item, uninstallcheck.ErrorUninstallAgentProcessCmdlineUnreadable)
+		if item.Status != uninstallcheck.Unknown || item.Code != proto.ErrorUninstallAgentProcessCmdlineUnreadable {
+			t.Fatalf("item = %+v, want %s", item, proto.ErrorUninstallAgentProcessCmdlineUnreadable)
 		}
 		if item.Params["pid"] != 303 {
 			t.Fatalf("params = %#v, want pid=303", item.Params)
@@ -250,8 +251,8 @@ func TestAgentUninstallReportsCodedReasonsForCmdlineAndProcDirErrors(t *testing.
 				item = it
 			}
 		}
-		if item.Status != uninstallcheck.Unknown || item.Code != uninstallcheck.ErrorUninstallAgentProcDirUnreadable {
-			t.Fatalf("item = %+v, want %s", item, uninstallcheck.ErrorUninstallAgentProcDirUnreadable)
+		if item.Status != uninstallcheck.Unknown || item.Code != proto.ErrorUninstallAgentProcDirUnreadable {
+			t.Fatalf("item = %+v, want %s", item, proto.ErrorUninstallAgentProcDirUnreadable)
 		}
 	})
 }
