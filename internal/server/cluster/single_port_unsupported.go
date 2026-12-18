@@ -4,6 +4,6 @@ package cluster
 
 import "context"
 
-func migrateSingleDatabaseAddress(context.Context, string, uint64, string, *HelperAccount) (string, func(), error) {
+func migrateSingleDatabaseAddress(context.Context, string, uint64, string) (string, func(), error) {
 	return "", nil, ErrUnavailable
 }

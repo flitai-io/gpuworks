@@ -24,12 +24,26 @@ type singleNodeInfo struct {
 // own identity, transport and admission configuration, not a single-node
 // fallback that silently bootstraps a replacement database.
 func OpenSingleDatabase(ctx context.Context, dir, name string) (*Database, error) {
-	return OpenSingleDatabaseAs(ctx, dir, name, nil)
+	return openSingleDatabase(ctx, dir, name, nil, true)
 }
 
 // OpenSingleDatabaseAs is OpenSingleDatabase with the database process run as
-// as (DatabaseConfig.RunAs); nil is OpenSingleDatabase.
+// as (DatabaseConfig.RunAs); nil is OpenSingleDatabase. When as is non-nil
+// (root running a maintenance command for the directory owner, ADR 0107),
+// ephemeral port migration is skipped so this process never writes files into
+// the directory or dials an isolated helper owned by another account.
 func OpenSingleDatabaseAs(ctx context.Context, dir, name string, as *HelperAccount) (*Database, error) {
+	return openSingleDatabase(ctx, dir, name, as, as == nil)
+}
+
+// OpenSingleDatabaseForRead opens an existing single-member database without
+// migrating a saved ephemeral loopback port, so read-only maintenance
+// inspection never rewrites Raft membership or info.yaml.
+func OpenSingleDatabaseForRead(ctx context.Context, dir, name string, as *HelperAccount) (*Database, error) {
+	return openSingleDatabase(ctx, dir, name, as, false)
+}
+
+func openSingleDatabase(ctx context.Context, dir, name string, as *HelperAccount, migrateEphemeral bool) (*Database, error) {
 	var info singleNodeInfo
 	raw, err := os.ReadFile(filepath.Join(dir, "info.yaml"))
 	switch {
@@ -45,21 +59,32 @@ func OpenSingleDatabaseAs(ctx context.Context, dir, name string, as *HelperAccou
 		if err := yaml.Unmarshal(membersRaw, &members); err != nil {
 			return nil, err
 		}
-		if info.ID == 0 || len(members) != 1 || (members[0].ID != 0 && members[0].ID != info.ID) || members[0].Address != info.Address {
+		sameMember := info.ID != 0 && len(members) == 1 && (members[0].ID == 0 || members[0].ID == info.ID)
+		// writeSingleMemberIdentityFiles renames cluster.yaml before info.yaml,
+		// so a crash between the two renames leaves info.yaml on the old
+		// ephemeral loopback port and cluster.yaml on the new loopback port
+		// with the same ID. Allowing migration recovery for that split state
+		// keeps both files crash-recoverable while verifyIsolatedSingleVoter
+		// verifies persisted Raft membership before rewriting anything.
+		splitMigration := migrateEphemeral && as == nil && sameMember && info.Role == 0 &&
+			isEphemeralLoopbackAddress(info.Address) && isLoopbackAddress(members[0].Address)
+		if !sameMember || (members[0].Address != info.Address && !splitMigration) {
 			return nil, errors.New("database directory is not an established single-member cluster; use explicit cluster startup or recovery")
 		}
-		if info.Role == 0 && isEphemeralLoopbackAddress(info.Address) {
+		if migrateEphemeral && as == nil && info.Role == 0 && isEphemeralLoopbackAddress(info.Address) {
 			canMigrate, err := canMigrateSingleDatabasePort(dir)
 			if err != nil {
 				return nil, err
 			}
 			if canMigrate {
-				address, release, err := migrateSingleDatabaseAddress(ctx, dir, info.ID, info.Address, as)
+				address, release, err := migrateSingleDatabaseAddress(ctx, dir, info.ID, info.Address)
 				if err != nil {
 					return nil, err
 				}
 				defer release()
 				info.Address = address
+			} else if members[0].Address != info.Address {
+				return nil, errors.New("database directory is not an established single-member cluster; use explicit cluster startup or recovery")
 			}
 		}
 	case errors.Is(err, os.ErrNotExist):
@@ -99,9 +124,17 @@ func OpenSingleDatabaseAs(ctx context.Context, dir, name string, as *HelperAccou
 }
 
 // canMigrateSingleDatabasePort checks that dir is an initialized plain
-// single-member directory (regular identity files, existing Raft metadata, and
-// no cluster transport or join markers) before rewriting its loopback port.
+// single-member directory (non-symlink directory, regular identity and Raft
+// metadata files, and no cluster transport or join markers) before rewriting
+// its loopback port.
 func canMigrateSingleDatabasePort(dir string) (bool, error) {
+	dirStat, err := os.Lstat(dir)
+	if err != nil {
+		return false, err
+	}
+	if !dirStat.IsDir() || dirStat.Mode()&os.ModeSymlink != 0 {
+		return false, nil
+	}
 	for _, name := range []string{"info.yaml", "cluster.yaml"} {
 		stat, err := os.Lstat(filepath.Join(dir, name))
 		if err != nil {
@@ -129,7 +162,10 @@ func canMigrateSingleDatabasePort(dir string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if stat.Mode().IsRegular() && stat.Size() > 0 {
+		if !stat.Mode().IsRegular() {
+			return false, nil
+		}
+		if stat.Size() > 0 {
 			hasMetadata = true
 		}
 	}

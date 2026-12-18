@@ -56,7 +56,7 @@ func TestANewSingleDatabaseListensOutsideTheEphemeralRange(t *testing.T) {
 	if err := unlock(); err != nil {
 		t.Fatal(err)
 	}
-	if address, release, err := tryDatabasePort(port); err == nil {
+	if address, release, err := tryDatabasePort("127.0.0.1", port); err == nil {
 		release()
 		t.Fatalf("reserved %s again, on which the database should listen", address)
 	} else if !errors.Is(err, syscall.EADDRINUSE) {
@@ -233,7 +233,7 @@ func TestExistingSingleDatabaseOnEphemeralPortMigratesOnRestart(t *testing.T) {
 		_ = db.Close()
 		t.Fatal(err)
 	}
-	if addr, release, err := tryDatabasePort(port); err == nil {
+	if addr, release, err := tryDatabasePort("127.0.0.1", port); err == nil {
 		release()
 		_ = db.Close()
 		t.Fatalf("port %s was not bound by helper", addr)
@@ -478,5 +478,132 @@ func TestExistingSingleDatabaseMigrationSkipsTransportConfiguredDirectory(t *tes
 	infoAfter, _ := os.ReadFile(filepath.Join(dir, "info.yaml"))
 	if !bytes.Equal(infoBefore, infoAfter) {
 		t.Fatal("transport-marked directory modified info.yaml")
+	}
+}
+
+// If a previous restart crashed after Raft reconfigure AND after cluster.yaml
+// was renamed to the new loopback address, but before info.yaml was renamed
+// away from the old ephemeral address, the next restart must still recover,
+// finish migrating both YAML files consistently, and preserve all rows.
+func TestExistingSingleDatabaseMigrationRecoversAfterSplitRenameCrash(t *testing.T) {
+	requireDatabaseHelper(t)
+	locks := t.TempDir()
+	oldDir := databasePortLockDir
+	databasePortLockDir = func() string { return locks }
+	t.Cleanup(func() { databasePortLockDir = oldDir })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+
+	dir, id, oldAddr := createLegacyEphemeralSingleDatabase(t, ctx)
+	intermediate, release, err := reserveDatabaseAddress()
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if err := reconfigureSingleVoter(ctx, dir, client.NodeInfo{ID: id, Address: intermediate, Role: client.Voter}); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate crash right after renaming cluster.yaml and before renaming info.yaml.
+	clusterBytes, err := yaml.Marshal([]singleNodeInfo{{ID: id, Address: intermediate, Role: 0}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cluster.yaml"), clusterBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := OpenSingleDatabase(ctx, dir, "gpuworks.db")
+	if err != nil {
+		t.Fatalf("split-rename recovery restart failed: %v", err)
+	}
+	defer db.Close()
+	if db.ID != id || db.Address == oldAddr || isEphemeralLoopbackAddress(db.Address) {
+		t.Fatalf("recovered identity = (%d, %s), old = %s", db.ID, db.Address, oldAddr)
+	}
+	info, members := readPersistedIdentityFiles(t, dir)
+	if info.ID != id || info.Address != db.Address || len(members) != 1 || members[0].ID != id || members[0].Address != db.Address {
+		t.Fatalf("persisted YAML mismatch after split-rename recovery: info=%+v members=%+v", info, members)
+	}
+	checkLegacySingleDatabaseRows(t, ctx, db)
+}
+
+// OpenSingleDatabaseAs with a non-nil HelperAccount (root running a
+// maintenance command for the directory owner, ADR 0107) must skip ephemeral
+// port migration entirely without touching disk or invoking isolated/reconfigure.
+func TestOpenSingleDatabaseAsSkipsMigrationWhenRunAsSet(t *testing.T) {
+	requireDatabaseHelper(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+
+	dir, _, _ := createLegacyEphemeralSingleDatabase(t, ctx)
+	infoBefore, err := os.ReadFile(filepath.Join(dir, "info.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clusterBefore, err := os.ReadFile(filepath.Join(dir, "cluster.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// If migration were attempted, reserveDatabaseAddressForHost would fail
+	// naming net.ipv4.ip_local_port_range before spawning the helper.
+	withEphemeralRange(t, "10000 65535\n")
+	argsLog := filepath.Join(t.TempDir(), "helper.args")
+	fakeHelper(t, `echo "$@" >> "`+argsLog+`"; exit 1`)
+
+	db, err := OpenSingleDatabaseAs(ctx, dir, "gpuworks.db", &HelperAccount{
+		UID: uint32(os.Geteuid()) + 1,
+		GID: uint32(os.Getegid()) + 1,
+	})
+	if err == nil {
+		_ = db.Close()
+		t.Fatal("expected fakeHelper/RunAs open to fail")
+	}
+	if strings.Contains(err.Error(), "net.ipv4.ip_local_port_range") {
+		t.Fatalf("OpenSingleDatabaseAs with RunAs attempted port migration: %v", err)
+	}
+	if logged, readErr := os.ReadFile(argsLog); readErr == nil {
+		if strings.Contains(string(logged), "isolated") || strings.Contains(string(logged), "reconfigure") {
+			t.Fatalf("OpenSingleDatabaseAs with RunAs invoked migration helper commands:\n%s", logged)
+		}
+	}
+	infoAfter, _ := os.ReadFile(filepath.Join(dir, "info.yaml"))
+	clusterAfter, _ := os.ReadFile(filepath.Join(dir, "cluster.yaml"))
+	if !bytes.Equal(infoBefore, infoAfter) || !bytes.Equal(clusterBefore, clusterAfter) {
+		t.Fatal("OpenSingleDatabaseAs with RunAs modified info.yaml or cluster.yaml")
+	}
+}
+
+// OpenSingleDatabaseForRead opens an existing single-member database on its
+// saved ephemeral loopback port without migrating or rewriting identity files.
+func TestOpenSingleDatabaseForReadSkipsMigration(t *testing.T) {
+	requireDatabaseHelper(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+
+	dir, id, oldAddr := createLegacyEphemeralSingleDatabase(t, ctx)
+	infoBefore, err := os.ReadFile(filepath.Join(dir, "info.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clusterBefore, err := os.ReadFile(filepath.Join(dir, "cluster.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := OpenSingleDatabaseForRead(ctx, dir, "gpuworks.db", nil)
+	if err != nil {
+		t.Fatalf("OpenSingleDatabaseForRead failed: %v", err)
+	}
+	defer db.Close()
+	if db.ID != id || db.Address != oldAddr {
+		t.Fatalf("OpenSingleDatabaseForRead = (%d, %s), want (%d, %s)", db.ID, db.Address, id, oldAddr)
+	}
+	checkLegacySingleDatabaseRows(t, ctx, db)
+	infoAfter, _ := os.ReadFile(filepath.Join(dir, "info.yaml"))
+	clusterAfter, _ := os.ReadFile(filepath.Join(dir, "cluster.yaml"))
+	if !bytes.Equal(infoBefore, infoAfter) || !bytes.Equal(clusterBefore, clusterAfter) {
+		t.Fatal("OpenSingleDatabaseForRead modified info.yaml or cluster.yaml")
 	}
 }

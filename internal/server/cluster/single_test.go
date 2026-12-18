@@ -14,6 +14,7 @@ func TestSingleDatabaseRefusesAmbiguousIdentity(t *testing.T) {
 		{"missing-identity", "", "- ID: 1\n  Address: 127.0.0.1:19000\n", "identity is missing"},
 		{"multiple-members", "ID: 1\nAddress: 127.0.0.1:19000\n", "- ID: 1\n  Address: 127.0.0.1:19000\n- ID: 2\n  Address: 127.0.0.1:19001\n", "not an established single-member"},
 		{"different-member", "ID: 1\nAddress: 127.0.0.1:19000\n", "- ID: 2\n  Address: 127.0.0.1:19000\n", "not an established single-member"},
+		{"mismatched-non-ephemeral-address", "ID: 1\nAddress: 127.0.0.1:19000\n", "- ID: 1\n  Address: 127.0.0.1:19001\n", "not an established single-member"},
 		{"missing-membership", "ID: 1\nAddress: 127.0.0.1:19000\n", "", "read database membership"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -105,6 +106,36 @@ func TestCanMigrateSingleDatabasePort(t *testing.T) {
 		ok, err := canMigrateSingleDatabasePort(dir)
 		if err != nil || ok {
 			t.Fatalf("canMigrateSingleDatabasePort with symlink = %v, %v; want false, nil", ok, err)
+		}
+	})
+
+	t.Run("symlinked dir", func(t *testing.T) {
+		realDir := setup(t)
+		linkDir := filepath.Join(t.TempDir(), "linked.dqlite")
+		if err := os.Symlink(realDir, linkDir); err != nil {
+			t.Fatal(err)
+		}
+		ok, err := canMigrateSingleDatabasePort(linkDir)
+		if err != nil || ok {
+			t.Fatalf("canMigrateSingleDatabasePort with symlinked dir = %v, %v; want false, nil", ok, err)
+		}
+	})
+
+	t.Run("symlinked metadata1 with regular metadata2", func(t *testing.T) {
+		dir := setup(t)
+		if err := os.Rename(filepath.Join(dir, "metadata1"), filepath.Join(dir, "metadata2")); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(t.TempDir(), "outside-metadata")
+		if err := os.WriteFile(target, []byte(strings.Repeat("y", 32)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(dir, "metadata1")); err != nil {
+			t.Fatal(err)
+		}
+		ok, err := canMigrateSingleDatabasePort(dir)
+		if err != nil || ok {
+			t.Fatalf("canMigrateSingleDatabasePort with symlinked metadata1 = %v, %v; want false, nil", ok, err)
 		}
 	})
 }

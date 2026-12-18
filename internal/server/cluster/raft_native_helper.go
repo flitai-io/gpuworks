@@ -28,11 +28,7 @@ func generateMemberID(ctx context.Context, address string) (uint64, error) {
 }
 
 func reconfigureSingleVoter(ctx context.Context, dir string, info client.NodeInfo) error {
-	return reconfigureSingleVoterAs(ctx, dir, info, nil)
-}
-
-func reconfigureSingleVoterAs(ctx context.Context, dir string, info client.NodeInfo, as *HelperAccount) error {
-	_, err := runHelperAs(ctx, as, "reconfigure", "--dir", dir, "--id", strconv.FormatUint(info.ID, 10), "--address", info.Address, "--role", info.Role.String())
+	_, err := runHelper(ctx, "reconfigure", "--dir", dir, "--id", strconv.FormatUint(info.ID, 10), "--address", info.Address, "--role", info.Role.String())
 	return err
 }
 
@@ -71,14 +67,10 @@ func inspectIsolatedConversionSource(ctx context.Context, dir, name string, info
 // openIsolatedNode starts a node that binds only a private socket and refuses
 // every outbound Raft connection. The returned function stops it and waits.
 func openIsolatedNode(ctx context.Context, id uint64, address, dir, bind, reject string) (string, func() error, error) {
-	return openIsolatedNodeAs(ctx, id, address, dir, bind, reject, nil)
-}
-
-func openIsolatedNodeAs(ctx context.Context, id uint64, address, dir, bind, reject string, as *HelperAccount) (string, func() error, error) {
 	if err := ctx.Err(); err != nil {
 		return "", nil, err
 	}
-	cmd, err := helperCommandAs(nil, as, "isolated", "--dir", dir, "--id", strconv.FormatUint(id, 10), "--address", address, "--bind", bind, "--reject", reject)
+	cmd, err := helperCommand(nil, "isolated", "--dir", dir, "--id", strconv.FormatUint(id, 10), "--address", address, "--bind", bind, "--reject", reject)
 	if err != nil {
 		return "", nil, err
 	}

@@ -125,11 +125,17 @@ func spanPorts(spans [][2]int) int {
 	return n
 }
 
-// reserveDatabaseAddress chooses a free loopback address outside the
+// reserveDatabaseAddress chooses a free IPv4 loopback address outside the
 // ephemeral range for a new database node and holds it until release, which
 // the caller calls once the database process has reported its address (it
 // listens by then) or has failed to start.
 func reserveDatabaseAddress() (address string, release func(), err error) {
+	return reserveDatabaseAddressForHost("127.0.0.1")
+}
+
+// reserveDatabaseAddressForHost chooses a free address on host outside the
+// ephemeral range and holds its port lock until release.
+func reserveDatabaseAddressForHost(host string) (address string, release func(), err error) {
 	above, below := databasePortBands()
 	if spanPorts(above)+spanPorts(below) == 0 {
 		low, high := ephemeralPorts()
@@ -142,7 +148,7 @@ func reserveDatabaseAddress() (address string, release func(), err error) {
 			continue
 		}
 		for range databasePortTries {
-			address, release, err := tryDatabasePort(portAt(band, databasePortPick(total)))
+			address, release, err := tryDatabasePort(host, portAt(band, databasePortPick(total)))
 			if err == nil {
 				return address, release, nil
 			}
@@ -169,14 +175,14 @@ func databasePortLock(port int) string {
 	return filepath.Join(databasePortLockDir(), fmt.Sprintf("gpuworks-database-port-%d.lock", port))
 }
 
-// tryDatabasePort reserves port if no other server holds it and nothing uses
-// it.
-func tryDatabasePort(port int) (address string, release func(), err error) {
+// tryDatabasePort reserves port on host if no other server holds it and
+// nothing uses it.
+func tryDatabasePort(host string, port int) (address string, release func(), err error) {
 	unlock, err := filelock.Acquire(databasePortLock(port))
 	if err != nil {
 		return "", nil, err // another server holds it, or another account's file
 	}
-	address = net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	address = net.JoinHostPort(host, strconv.Itoa(port))
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		_ = unlock()

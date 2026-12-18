@@ -475,13 +475,7 @@ func (c *cappedStderr) String() string {
 
 // runHelper runs one of the child's offline commands to completion.
 func runHelper(ctx context.Context, args ...string) ([]byte, error) {
-	return runHelperAs(ctx, nil, args...)
-}
-
-// runHelperAs runs one of the child's offline commands as account as (nil for
-// this process's account).
-func runHelperAs(ctx context.Context, as *HelperAccount, args ...string) ([]byte, error) {
-	cmd, err := helperCommandAs(ctx, as, args...)
+	cmd, err := helperCommand(ctx, args...)
 	if err != nil {
 		return nil, err
 	}

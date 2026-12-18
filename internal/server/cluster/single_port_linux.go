@@ -19,15 +19,19 @@ import (
 // migrateSingleDatabaseAddress moves an existing loopback single-member
 // database off an ephemeral port before the database process starts. It
 // verifies persisted Raft membership on a private Unix socket (never binding
-// the old TCP port), reserves a port outside the ephemeral range, updates both
-// Raft's persisted membership and the directory's YAML identity files, and
-// keeps the new port reserved until the caller releases it once the database
-// process listens.
-func migrateSingleDatabaseAddress(ctx context.Context, dir string, id uint64, oldAddress string, as *HelperAccount) (string, func(), error) {
+// the old TCP port), reserves a port outside the ephemeral range on the same
+// loopback host, updates both Raft's persisted membership and the directory's
+// YAML identity files, and keeps the new port reserved until the caller
+// releases it once the database process listens.
+func migrateSingleDatabaseAddress(ctx context.Context, dir string, id uint64, oldAddress string) (string, func(), error) {
 	if err := ctx.Err(); err != nil {
 		return "", nil, err
 	}
-	newAddress, release, err := reserveDatabaseAddress()
+	host, _, err := net.SplitHostPort(oldAddress)
+	if err != nil {
+		return "", nil, fmt.Errorf("parse database address %q: %w", oldAddress, err)
+	}
+	newAddress, release, err := reserveDatabaseAddressForHost(host)
 	if err != nil {
 		return "", nil, err
 	}
@@ -35,16 +39,16 @@ func migrateSingleDatabaseAddress(ctx context.Context, dir string, id uint64, ol
 		release()
 		return "", nil, err
 	}
-	if err := verifyIsolatedSingleVoter(ctx, dir, id, oldAddress, as); err != nil {
+	if err := verifyIsolatedSingleVoter(ctx, dir, id, oldAddress); err != nil {
 		return abort(err)
 	}
 	updated := client.NodeInfo{ID: id, Address: newAddress, Role: client.Voter}
 	if err := retryHelperLockBusy(ctx, func() error {
-		return reconfigureSingleVoterAs(ctx, dir, updated, as)
+		return reconfigureSingleVoter(ctx, dir, updated)
 	}); err != nil {
 		return abort(fmt.Errorf("reconfigure single-member database port: %w", err))
 	}
-	if err := writeSingleMemberIdentityFiles(dir, id, newAddress, as); err != nil {
+	if err := writeSingleMemberIdentityFiles(dir, id, newAddress); err != nil {
 		return abort(fmt.Errorf("persist migrated database address: %w", err))
 	}
 	slog.Info("migrated single-member database out of ephemeral port range",
@@ -59,12 +63,12 @@ func migrateSingleDatabaseAddress(ctx context.Context, dir string, id uint64, ol
 // Unix socket (without binding its TCP port or dialing peers) and confirms
 // that persisted Raft membership really is this single loopback voter before
 // reconfigure overwrites the Raft configuration.
-func verifyIsolatedSingleVoter(ctx context.Context, dir string, id uint64, address string, as *HelperAccount) (resultErr error) {
+func verifyIsolatedSingleVoter(ctx context.Context, dir string, id uint64, address string) (resultErr error) {
 	var socket string
 	var closeNode func() error
 	err := retryHelperLockBusy(ctx, func() error {
 		var openErr error
-		socket, closeNode, openErr = openIsolatedNodeAs(ctx, id, address, dir, "@", "single-member port migration rejects outbound Raft", as)
+		socket, closeNode, openErr = openIsolatedNode(ctx, id, address, dir, "@", "single-member port migration rejects outbound Raft")
 		return openErr
 	})
 	if err != nil {
@@ -95,6 +99,9 @@ func verifyIsolatedSingleVoter(ctx context.Context, dir string, id uint64, addre
 	if closeClientErr != nil {
 		return fmt.Errorf("close isolated single-member client: %w", closeClientErr)
 	}
+	if len(members) == 0 {
+		return errors.New("database Raft configuration has no members")
+	}
 	if len(members) != 1 {
 		return errors.New("database has multiple members; use explicit cluster startup")
 	}
@@ -105,9 +112,10 @@ func verifyIsolatedSingleVoter(ctx context.Context, dir string, id uint64, addre
 }
 
 // writeSingleMemberIdentityFiles stages and syncs both YAML files before
-// renaming either into place, preserving 0600 mode and (when as is set) the
-// directory owner's account so the service can still read them on restart.
-func writeSingleMemberIdentityFiles(dir string, id uint64, address string, as *HelperAccount) error {
+// renaming either into place. cluster.yaml is renamed first and info.yaml
+// second so that a crash between the two renames leaves info.yaml on the old
+// ephemeral loopback address and triggers recovery on the next restart.
+func writeSingleMemberIdentityFiles(dir string, id uint64, address string) error {
 	info := singleNodeInfo{ID: id, Address: address, Role: 0}
 	infoBytes, err := yaml.Marshal(info)
 	if err != nil {
@@ -117,16 +125,7 @@ func writeSingleMemberIdentityFiles(dir string, id uint64, address string, as *H
 	if err != nil {
 		return err
 	}
-	infoTmp, err := stageSingleMemberFile(dir, ".info.yaml.tmp-*", infoBytes, as)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if infoTmp != "" {
-			_ = os.Remove(infoTmp)
-		}
-	}()
-	clusterTmp, err := stageSingleMemberFile(dir, ".cluster.yaml.tmp-*", clusterBytes, as)
+	clusterTmp, err := stageSingleMemberFile(dir, ".cluster.yaml.tmp-*", clusterBytes)
 	if err != nil {
 		return err
 	}
@@ -135,18 +134,27 @@ func writeSingleMemberIdentityFiles(dir string, id uint64, address string, as *H
 			_ = os.Remove(clusterTmp)
 		}
 	}()
-	if err := os.Rename(infoTmp, filepath.Join(dir, "info.yaml")); err != nil {
+	infoTmp, err := stageSingleMemberFile(dir, ".info.yaml.tmp-*", infoBytes)
+	if err != nil {
 		return err
 	}
-	infoTmp = ""
+	defer func() {
+		if infoTmp != "" {
+			_ = os.Remove(infoTmp)
+		}
+	}()
 	if err := os.Rename(clusterTmp, filepath.Join(dir, "cluster.yaml")); err != nil {
 		return err
 	}
 	clusterTmp = ""
+	if err := os.Rename(infoTmp, filepath.Join(dir, "info.yaml")); err != nil {
+		return err
+	}
+	infoTmp = ""
 	return syncConversionDirectory(dir)
 }
 
-func stageSingleMemberFile(dir, pattern string, content []byte, as *HelperAccount) (string, error) {
+func stageSingleMemberFile(dir, pattern string, content []byte) (string, error) {
 	file, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return "", err
@@ -159,11 +167,6 @@ func stageSingleMemberFile(dir, pattern string, content []byte, as *HelperAccoun
 	}
 	if err := file.Chmod(0o600); err != nil {
 		return cleanup(err)
-	}
-	if as != nil {
-		if err := file.Chown(int(as.UID), int(as.GID)); err != nil {
-			return cleanup(err)
-		}
 	}
 	if _, err := file.Write(content); err != nil {
 		return cleanup(err)
