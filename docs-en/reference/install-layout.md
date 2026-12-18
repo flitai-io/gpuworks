@@ -28,7 +28,7 @@ The listen address uses the IP of the local default route's outbound interface a
 ├── server.yaml -> server-config/server.yaml   # Controlled relative compatibility alias (regular file for nohup/macOS/root service)
 ├── server-config/                             # Owned by service account (2775; holds server.yaml for atomic Web UI saves)
 │   └── server.yaml                            # Configuration: listen addresses, data directory, logs, trusted proxies, etc.
-├── .upgrade.lock                              # Upgrade mutex lock (owned by service account)
+├── .upgrade.lock                              # Upgrade mutex lock (root:root 0600; single-link regular file)
 ├── .upgrade-staging/                          # Upgrade staging dir (0700 private to upgrade runner; removed after upgrade)
 ├── gpuworks.pid                               # nohup mode only
 ├── tmp/                                       # Owned by service account (nohup/console staging and temp files)
@@ -114,14 +114,14 @@ On default Linux systemd installations (non-root service account `gpuworks`), **
 | Object | Permissions |
 |---|---|
 | Linux systemd installation directory `<dir>` | `root:root` `0755` (setgid cleared; not writable by service account, preventing binary replacement or top-level file creation) |
-| Installed binaries (`<dir>/gpuworks`, `<dir>/gpuworks-dqlite`) | `root:root` `0755` (single-link regular files; replaced atomically by root via `.upgrade-staging/`) |
-| Service runtime subdirectories (`server-config/`, `data/`, `logs/`, `backups/`, `tmp/`, `.upgrade.lock`) | `gpuworks:gpuworks` `2775` (group-writable + setgid on directories; new files inherit the platform group `gpuworks`) |
+| Installed binaries (`<dir>/gpuworks`, `<dir>/gpuworks-dqlite`) and `.upgrade.lock` | Binaries `root:root` `0755` (single-link regular files; replaced atomically by root via `.upgrade-staging/`); `.upgrade.lock` is `root:root` `0600` (`O_NOFOLLOW`, rejecting symlinks and hard links) |
+| Service runtime subdirectories (`server-config/`, `data/`, `logs/`, `backups/`, `tmp/`) | `gpuworks:gpuworks` `2775` (group-writable + setgid on directories; new files inherit the platform group `gpuworks`) |
 | Ordinary configuration files (`server-config/server.yaml`) | `0664` for shared Linux installations (`<dir>/server.yaml` is a root-owned relative symlink); macOS removes group write permission |
 | Database, `master.key`, `initial-credentials`, and backup archives | `0600` by default; `0660` for an explicitly authorized Linux platform group |
 | `data/install-history.jsonl` | `0600` standalone, or `0660` with a trusted Linux service group |
 | systemd unit / launchd plist | `0644` (the plist is owned by `root:wheel`, as required by launchd) |
 
-- **Automatic migration of legacy installations**: Older default installs granted `gpuworks:gpuworks` `2775` on `<dir>` and `0775` on `<dir>/gpuworks`. Running `upgrade` or a repair `install` migrates them **without ever executing a service-account-writable binary as root**: it changes `<dir>` to `root:root` `00755`, isolates `server.yaml` under `server-config/server.yaml` with a controlled relative symlink, replaces any service-writable binary via a **new root-owned `0755` inode** (refusing files with more than one hard link so an already-open write file descriptor cannot mutate the binary after an in-place `chown`/`chmod`), and appends an `action: layout` audit entry with coded, parameterized check results (`INSTALL_DIR_OWNERSHIP_MIGRATED`, `INSTALL_CONFIG_ISOLATED`, `INSTALL_BINARY_OWNERSHIP_MIGRATED`, etc.). A failed upgrade rollback restores the previous binary (`root:root` `0755`), database, and configuration while keeping the migrated root-owned directory boundary.
+- **Automatic migration of legacy installations**: Older default installs granted `gpuworks:gpuworks` `2775` on `<dir>` and `0775` on `<dir>/gpuworks`. Running `upgrade` or a repair `install` migrates them **without ever executing a service-account-writable binary as root**: it changes `<dir>` to `root:root` `00755`, isolates `server.yaml` under `server-config/server.yaml` with a controlled relative symlink, replaces any service-writable binary via a **new root-owned `0755` inode** (refusing files with more than one hard link so an already-open write file descriptor cannot mutate the binary after an in-place `chown`/`chmod`), and appends an `action: layout` audit entry with coded, parameterized check results (`INSTALL_DIR_OWNERSHIP_MIGRATED`, `INSTALL_CONFIG_ISOLATED`, `INSTALL_BINARY_OWNERSHIP_MIGRATED`, etc.). A failed upgrade rollback keeps the migrated root-owned directory boundary; if the pre-upgrade binary came from an untrusted legacy layout, rollback does not silently bless it as root-owned and warns the operator to replace it via `sudo <new-pkg>/gpuworks install --dir <dir>`.
 - **Privilege boundary for install and upgrade**: When `install` runs as an operator, it uses `sudo` to create directories, create the service account, write the binary and systemd unit, run `systemctl`, hand only the service runtime subdirectories to the service group, and lock `<dir>` and binaries to `root:root` `0755`. Because `<dir>` is root-owned, the console update card on default Linux systemd installs reports `not_writable` and provides the command `sudo <dir>/gpuworks upgrade` (`nohup`, container `serve --supervise`, `--service-user root`, and macOS `launchd` have no separate unprivileged service-account boundary and continue supporting console upgrades).
 - In systemd mode, the operator is added to the reserved platform group `gpuworks`, allowing routine maintenance on service data subdirectories (such as reading logs or running `reset-password`) after `newgrp gpuworks` or a re-login; `upgrade` requires `sudo` for binary replacement, directory permissions, and `systemctl`.
 - nohup mode has no privileged steps: the process runs as the caller and the caller owns the directory, with the sole exception of initially creating the `/opt` directory. The nohup process belongs to the installer: if root installs it, only root can restart it with `gpuworks restart --dir <install-dir>`.
@@ -289,11 +289,11 @@ UDOCKER_BUNDLE=
 
 <!-- translation-source-sha256: 81aa1d8e680d1990ee0b0ac22653cff0d49bf6d712aa6ed313dd2025b4e5755b ## Defaults -->
 
-<!-- translation-source-sha256: 27eb94bff4476a0694b3c5a5517a485b5a489fa1dc60d2f46845352f1c0b8f32 ## Directory Layout -->
+<!-- translation-source-sha256: 0ce050e2daef99a99f8143809954bcce6e314412c06aa816c423b20e254b7611 ## Directory Layout -->
 
 <!-- translation-source-sha256: 2d00378446cf130b98461a38afc4b4cd28c325eae5df5e4a1a1cd29239452eae ### Control Plane Installed in the Agent's Shared Root -->
 
-<!-- translation-source-sha256: b05ec3335a2015cf3d0830ff4d150135e86ea43d8d696d9392b4b47c0dd1903f ## Permission Model -->
+<!-- translation-source-sha256: fa61c7cef132c966b6d789beeca1399345d4ce029504539cc2717e42eb012e7b ## Permission Model -->
 
 <!-- translation-source-sha256: 74a7e7c11b70e8fcba73c531df06bb8602a4144acc9015724ae304fe6e7ec8f2 ## Credential Files -->
 
@@ -309,7 +309,7 @@ UDOCKER_BUNDLE=
 
 <!-- translation-source-sha256: d8bd9f7b2259ad221d5a309b17db9227de9804409a8f53e4acbe5f514aa5c258 ## Agent Configuration File -->
 
-<!-- translation-localized-code-block: b224e4c3a4c7bddff5f552919f5852a97702928352da0550ecb585bf374fc720 78a5459aafac1e18f0093872f2cc7d7da9280bcefd5f76ab1fe374fb0048dafd -->
+<!-- translation-localized-code-block: c6b6ce89dbc52d72f93dd4fc6838fc3757140f088cac9a38a6807f68ea1c7460 dc38de6062766a1c0e2009c9e24ea258bc9dafc621568b0d8eb93dd6f5f596ff -->
 
 <!-- translation-localized-code-block: 28bb28622a3ca50d75d36e6145158e5c40e155c65a2ce82dd2fa77da2c84fe2a 48e96f4465511b8f73b218b89aa8acb76be2376a57a62eb1d3ad7abf8de3fc9b -->
 

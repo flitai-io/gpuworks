@@ -28,7 +28,7 @@
 ├── server.yaml -> server-config/server.yaml   # 受控相对兼容链接（nohup/macOS/root 服务为普通文件）
 ├── server-config/                             # 归服务账户（2775，存放 server.yaml，支持网页原子保存）
 │   └── server.yaml                            # 配置文件：监听地址、数据目录、日志、受信代理等
-├── .upgrade.lock                              # 升级互斥锁（归服务账户）
+├── .upgrade.lock                              # 升级互斥锁（root:root 0600，仅单硬链接常规文件）
 ├── .upgrade-staging/                          # 升级暂存目录（0700 仅升级执行者私有，升级后删除）
 ├── gpuworks.pid                               # 仅 nohup 模式
 ├── tmp/                                       # 归服务账户（nohup/控制台升级暂存与临时文件）
@@ -114,14 +114,14 @@ macOS 若将控制面自定义安装到这个共享根目录，清理配置前�
 | 对象 | 权限 |
 |---|---|
 | Linux systemd 安装目录 `<dir>` | `root:root` `0755`（无 setgid，服务账户不可写，禁止替换或新建顶层文件） |
-| 已安装的二进制（`<dir>/gpuworks`、`<dir>/gpuworks-dqlite`） | `root:root` `0755`（单硬链接常规文件，仅由 root 经 `.upgrade-staging/` 原子替换） |
-| 服务账户运行目录（`server-config/`、`data/`、`logs/`、`backups/`、`tmp/`、`.upgrade.lock`） | `gpuworks:gpuworks` `2775`（目录组可写 + setgid，新文件继承平台组 `gpuworks`） |
+| 已安装的二进制（`<dir>/gpuworks`、`<dir>/gpuworks-dqlite`）与 `.upgrade.lock` | 二进制 `root:root` `0755`（单硬链接常规文件，仅由 root 经 `.upgrade-staging/` 原子替换）；`.upgrade.lock` 为 `root:root` `0600`（`O_NOFOLLOW`，拒绝符号链接与硬链接） |
+| 服务账户运行目录（`server-config/`、`data/`、`logs/`、`backups/`、`tmp/`） | `gpuworks:gpuworks` `2775`（目录组可写 + setgid，新文件继承平台组 `gpuworks`） |
 | 普通配置文件（`server-config/server.yaml`） | Linux 共享安装为 `0664`（`<dir>/server.yaml` 为 root 所有的相对符号链接）；macOS 移除组写权限 |
 | 数据库、`master.key`、`initial-credentials`、备份包 | 默认 `0600`；明确授权的 Linux 平台组使用 `0660` |
 | `data/install-history.jsonl` | `0600`（独立运行）或 `0660`（可信 Linux 服务组） |
 | systemd 单元 / launchd plist | `0644`（plist 归 `root:wheel`，launchd 要求） |
 
-- **既有旧版安装自动迁移**：旧版默认安装曾把整个 `<dir>` 设为 `gpuworks:gpuworks` `2775`、二进制为 `0775`。执行 `upgrade` 或修复 `install` 时，安装器在**不以 root 执行任何服务账户可写二进制**的前提下完成迁移：将 `<dir>` 改为 `root:root` `00755`，把 `server.yaml` 隔离到 `server-config/server.yaml` 并建立受控相对链接，将任何服务账户可写的旧二进制经**新建 root 所有 `0755` inode**（拒绝硬链接数大于 1 的文件，避免既有打开写句柄在原地 `chown`/`chmod` 后继续篡改）原子替换，并在安装历史中写入 `action: layout` 记录与带错误码及参数的检查结果（`INSTALL_DIR_OWNERSHIP_MIGRATED`、`INSTALL_CONFIG_ISOLATED`、`INSTALL_BINARY_OWNERSHIP_MIGRATED` 等）。升级失败回滚会恢复旧二进制（`root:root` `0755`）、数据库与配置，并保持迁移后的 root 所有目录边界。
+- **既有旧版安装自动迁移**：旧版默认安装曾把整个 `<dir>` 设为 `gpuworks:gpuworks` `2775`、二进制为 `0775`。执行 `upgrade` 或修复 `install` 时，安装器在**不以 root 执行任何服务账户可写二进制**的前提下完成迁移：将 `<dir>` 改为 `root:root` `00755`，把 `server.yaml` 隔离到 `server-config/server.yaml` 并建立受控相对链接，将任何服务账户可写的旧二进制经**新建 root 所有 `0755` inode**（拒绝硬链接数大于 1 的文件，避免既有打开写句柄在原地 `chown`/`chmod` 后继续篡改）原子替换，并在安装历史中写入 `action: layout` 记录与带错误码及参数的检查结果（`INSTALL_DIR_OWNERSHIP_MIGRATED`、`INSTALL_CONFIG_ISOLATED`、`INSTALL_BINARY_OWNERSHIP_MIGRATED` 等）。升级失败回滚会保持迁移后的 root 所有目录边界；若旧二进制本身来自未受信任的旧版布局，回滚不会将其静默标记为 root 所有，并告警提示通过已校验发布包执行 `sudo <新包>/gpuworks install --dir <dir>` 替换。
 - **安装与升级提权边界**：`install` 以操作员身份运行时，通过 `sudo` 创建目录、建服务账户、写二进制与 systemd 单元、执行 `systemctl`，并把服务运行子目录交给服务组、把 `<dir>` 与二进制固定为 `root:root` `0755`。由于 `<dir>` 归 root 所有，Linux systemd 默认安装的控制台版本更新卡片显示为 `not_writable`，请按页面给出的命令行在主机上执行 `sudo <dir>/gpuworks upgrade`（`nohup`、容器 `serve --supervise`、`--service-user root` 与 macOS `launchd` 无独立非 root 服务账户边界，仍可直接在控制台升级）。
 - systemd 模式下操作员会被加入平台保留组 `gpuworks`，因此日常运维操作（如访问日志、执行 `reset-password`）在 `newgrp gpuworks` 或重新登录后可读写服务数据子目录；涉及二进制替换、目录权限与 `systemctl` 的 `upgrade` 需 `sudo`。
 - nohup 模式没有特权步骤：进程以调用者身份运行、目录归调用者，唯一例外是首次创建 `/opt` 目录。nohup 进程归安装者——root 装的只有 root 能用 `gpuworks restart --dir <安装目录>` 重启。

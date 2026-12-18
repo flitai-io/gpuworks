@@ -80,10 +80,11 @@ func (i *Installer) permissionRootsFor(rootOwned bool) ([]string, error) {
 	dirs := []string{i.layout.Dir, i.layout.DataDir, i.layout.LogsDir}
 	ownedEntries := map[string]bool{}
 	if rootOwned {
-		// The install directory and its binaries stay root's.
+		// The install directory, its binaries, and the root-owned upgrade lock
+		// stay root's.
 		var entries []string
 		for _, entry := range i.layout.serverEntries() {
-			if entry != i.layout.Binary() && entry != i.layout.helperPath() {
+			if entry != i.layout.Binary() && entry != i.layout.helperPath() && entry != i.layout.LockPath() {
 				entries = append(entries, entry)
 				ownedEntries[entry] = true
 			}

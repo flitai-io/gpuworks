@@ -331,12 +331,14 @@ type existingInstall struct {
 	Addr      string
 }
 
-// stagedBinaryPaths returns both the console/nohup staging path (tmp/) and
-// the root-owned CLI private staging path (.upgrade-staging/).
+// stagedBinaryPaths returns the console/nohup staging path (tmp/), the
+// root-owned CLI private staging path (.upgrade-staging/), and the private
+// archive probe placeholder (<archive-probe>/gpuworks.new).
 func (h *harness) stagedBinaryPaths() []string {
 	return []string{
 		filepath.Join(h.layout.TmpDir(), binaryName+".new"),
 		filepath.Join(h.layout.upgradeStagingDir(), binaryName+".new"),
+		"<archive-probe>/" + binaryName + ".new",
 	}
 }
 

@@ -313,7 +313,7 @@ func sameInode(a, b os.FileInfo) bool {
 // operator is the real uid: under sudo that is root, and a service account
 // that runs this with sudo already has root.
 //
-// compat: until v26.11 installations whose shared root an older installer handed to the service account
+// compat: until v26.12 installations whose install root an older installer handed to the service account
 func (i *Installer) legacyRootOwner(uid uint32, serviceUsers []string) bool {
 	if uid == 0 || int(uid) == os.Getuid() {
 		return true

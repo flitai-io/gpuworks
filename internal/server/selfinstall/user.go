@@ -71,6 +71,16 @@ func nologinShell() string {
 // chownTree shares Linux installations only through the explicit platform
 // operator group; a service account's unrelated primary group is not trusted.
 func (i *Installer) chownTree(ctx context.Context, name string) error {
+	return i.chownTreeWithOptions(ctx, name, true)
+}
+
+// chownTreeWithOptions shares service-writable roots and enforces the root-owned
+// install directory boundary. When blessBinaries is false (for example during
+// an upgrade whose pre-upgrade installed binary failed the root-executable
+// trust check, before the verified new binary replaces it, or on rollback of
+// such an upgrade), installed binaries are NOT copied or chowned into trusted
+// root-owned 0755 files.
+func (i *Installer) chownTreeWithOptions(ctx context.Context, name string, blessBinaries bool) error {
 	name = strings.TrimSpace(name)
 	if runtime.GOOS == "darwin" || i.deps.launchdRunning() {
 		return i.chownOwnerOnly(ctx, name)
@@ -117,8 +127,10 @@ func (i *Installer) chownTree(ctx context.Context, name string) error {
 		if err := i.ensureRootOwnedInstallDir(ctx); err != nil {
 			return err
 		}
-		if err := i.ensureRootOwnedBinaries(ctx); err != nil {
-			return err
+		if blessBinaries {
+			if err := i.ensureRootOwnedBinaries(ctx); err != nil {
+				return err
+			}
 		}
 	}
 	return i.hardenHandedOverFiles(ctx, policy)

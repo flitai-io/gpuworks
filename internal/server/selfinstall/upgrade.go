@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/version"
 )
@@ -298,7 +300,7 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 	if err := i.rewriteUnitForHooks(ctx, svc); err != nil {
 		return fmt.Errorf("%w; the installed binary was not replaced", err)
 	}
-	if err := i.chownTree(ctx, inst.ServiceUser); err != nil {
+	if err := i.chownTreeWithOptions(ctx, inst.ServiceUser, !inst.BinaryUntrusted); err != nil {
 		return err
 	}
 	i.recordLayoutChanges(ctx, inst.Mode)
@@ -343,7 +345,7 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 	// once the snapshot holds what they replace, and a failure rolls back.
 	if err := i.reapplyInstallHooks(ctx, svc); err != nil {
 		cause := fmt.Errorf("install hooks: %w", err)
-		i.rollback(ctx, svc, inst.ServiceUser, backup, req.Addr, report, cause)
+		i.rollback(ctx, svc, inst, backup, req.Addr, report, cause)
 		return fmt.Errorf("upgrade to %s failed before the binary was replaced and was rolled back to %s (backup: %s): %w",
 			report.To, report.From, backup, cause)
 	}
@@ -353,9 +355,13 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 
 	cause := i.applyAndCheck(ctx, svc, staged, req.Addr, report.To)
 	if cause != nil {
-		i.rollback(ctx, svc, inst.ServiceUser, backup, req.Addr, report, cause)
+		i.rollback(ctx, svc, inst, backup, req.Addr, report, cause)
 		return fmt.Errorf("upgrade to %s failed and was rolled back to %s (backup: %s): %w",
 			report.To, report.From, backup, cause)
+	}
+	if inst.BinaryUntrusted && rootOwned {
+		i.recordUntrustedBinaryReplaced(i.layout.Binary())
+		i.recordLayoutChanges(ctx, inst.Mode)
 	}
 	i.finishUpgrade(ctx, req, report)
 	return nil
@@ -385,8 +391,10 @@ func (i *Installer) applyAndCheck(ctx context.Context, svc Service, staged, addr
 }
 
 // rollback restores the snapshot and restarts the previous version, recording
-// the failure in the audit log.
-func (i *Installer) rollback(ctx context.Context, svc Service, serviceUser, backup, addr string, report *UpgradeReport, cause error) {
+// the failure in the audit log. When the pre-upgrade binary failed the
+// root-executable trust check, rollback restores it without blessing it as
+// root-owned 0755 and warns the operator to replace it from a verified package.
+func (i *Installer) rollback(ctx context.Context, svc Service, inst installation, backup, addr string, report *UpgradeReport, cause error) {
 	i.io.Warn("upgrade failed: %v", cause)
 	// A new version that started but never became healthy still holds the
 	// database; a replicated one cannot be put back under it (docs/adr/0108).
@@ -402,7 +410,7 @@ func (i *Installer) rollback(ctx context.Context, svc Service, serviceUser, back
 	}
 	i.io.Warn("restoring %s", backup)
 	report.RolledBack = true
-	restoreErr := i.restoreBackup(backup)
+	restoreErr := i.restoreBackupWithOptions(backup, inst.BinaryUntrusted)
 	// As the console's rollback records it: the snapshot is back, whether or
 	// not the previous version then came up.
 	restored := restoreErr == nil
@@ -412,7 +420,19 @@ func (i *Installer) rollback(ctx context.Context, svc Service, serviceUser, back
 		// them; the tree is handed back before the service is started again,
 		// with the history the failure is about to be recorded in.
 		_ = i.createHistory(ctx, i.layout.HistoryPath(), 0o600)
-		restoreErr = i.chownTree(ctx, serviceUser)
+		restoreErr = i.chownTreeWithOptions(ctx, inst.ServiceUser, !inst.BinaryUntrusted)
+		if restoreErr == nil && inst.BinaryUntrusted {
+			i.recordLayoutCheck(LayoutCheckResult{
+				ID:     CheckIDInstallBinaryOwnership,
+				Status: proto.CheckWarn,
+				Code:   messages.CheckInstallBinaryUntrusted,
+				Params: map[string]any{"path": i.layout.Binary(), "reason": "rollback_untrusted_legacy"},
+				Message: fmt.Sprintf("rolled back to legacy untrusted binary %s without marking it root-owned; replace it with `sudo <new-pkg>/gpuworks install --dir %s`",
+					i.layout.Binary(), i.layout.Dir),
+			})
+			i.io.Warn("warning: rolled back to a binary from an untrusted legacy layout; %s was NOT marked root-owned — replace it with a verified package via `sudo <new-pkg>/gpuworks install --dir %s`",
+				i.layout.Binary(), i.layout.Dir)
+		}
 	}
 	if restoreErr == nil {
 		restoreErr = svc.Start(ctx)

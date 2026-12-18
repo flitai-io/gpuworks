@@ -205,7 +205,7 @@ func (i *Installer) isolateSharedConfig(ctx context.Context, initial []byte, iso
 		if err != nil {
 			return false, err
 		}
-		mode = info.Mode().Perm()
+		mode = info.Mode().Perm() &^ 0o002
 	}
 	if content == nil {
 		return false, fmt.Errorf("cannot migrate missing configuration %s", old)

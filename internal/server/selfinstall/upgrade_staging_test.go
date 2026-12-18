@@ -46,8 +46,7 @@ func TestSharedRootUpgradeInstallsTheNewBinaryAsRoots(t *testing.T) {
 			} else {
 				req.Archive = filepath.Join(t.TempDir(), "gpuworks.tar.gz")
 				writeFile(t, req.Archive, string(tarGz(t, map[string]string{"gpuworks": "new binary"})), 0o644)
-				staged := filepath.Join(root, upgradeStagingName, binaryName+".new")
-				h.run.output[staged+" version"] = "gpuworks v2.0.0 (cafe1234, 2026-10-08T00:00:00Z)\n"
+				h.stagedReports("gpuworks v2.0.0 (cafe1234, 2026-10-08T00:00:00Z)\n")
 			}
 			staging := filepath.Join(root, upgradeStagingName)
 			staged := filepath.Join(staging, binaryName+".new")

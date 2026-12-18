@@ -168,6 +168,9 @@ type binaryBuild struct {
 // binaryBuild runs `<path> version`. A binary that runs but answers in another
 // shape yields an empty build rather than an error.
 func (i *Installer) binaryBuild(ctx context.Context, path string) (binaryBuild, error) {
+	if err := i.verifyStagedBeforeExec(path); err != nil {
+		return binaryBuild{}, err
+	}
 	out, err := i.deps.Run.Output(ctx, Command{Path: path, Args: []string{"version"}})
 	if err != nil {
 		return binaryBuild{}, err

@@ -61,6 +61,9 @@ func (i *Installer) upgradeStagingDirectory() (string, error) {
 		i.staging = &upgradeStaging{dir: i.layout.TmpDir()}
 		return i.staging.dir, nil
 	}
+	if _, err := trustedWriteParent(i.layout.Dir, -1); err != nil {
+		return "", fmt.Errorf("refusing to stage upgrade under untrusted install directory %s: %w", i.layout.Dir, err)
+	}
 	dir := i.layout.upgradeStagingDir()
 	// A run that died before its cleanup leaves the directory behind; one
 	// that is not this run's own kind (a private directory of root or this
@@ -218,6 +221,19 @@ func (i *Installer) installStagedBinary(ctx context.Context, staged string) erro
 		return err
 	}
 	return i.ensureRootOwnedBinary(ctx, target)
+}
+
+// verifyStagedBeforeExec checks that a staged binary in the private staging
+// directory still matches its verified directory inode and SHA-256 before root
+// executes it.
+func (i *Installer) verifyStagedBeforeExec(path string) error {
+	if i.staging == nil || i.staging.private == nil {
+		return nil
+	}
+	if filepath.Clean(path) != i.staging.staged {
+		return nil
+	}
+	return i.staging.verify(path)
 }
 
 // verify checks the private staging directory and the staged binary in it.

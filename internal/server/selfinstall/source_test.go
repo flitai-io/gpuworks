@@ -110,7 +110,7 @@ func TestUpgradeFromAnArchiveReplacesTheBinaryAndKeepsABackup(t *testing.T) {
 	if report.Commit != "cafe1234" || report.BuiltAt != "2026-10-08T00:00:00Z" || report.Source != "" {
 		t.Fatalf("report = %+v", report)
 	}
-	if !h.run.ranInOrder(filepath.Join(h.layout.upgradeStagingDir(), binaryName+".new")+" version", "sudo systemctl stop gpuworks", "sudo systemctl restart gpuworks") {
+	if !h.run.ranInOrder("<archive-probe>/"+binaryName+".new version", "sudo systemctl stop gpuworks", "sudo systemctl restart gpuworks") {
 		t.Fatalf("the archive's binary was not checked before the service was stopped: %v", h.run.executed())
 	}
 	if got := readArchive(t, report.Backup)["bin/gpuworks"]; got != "old binary" {

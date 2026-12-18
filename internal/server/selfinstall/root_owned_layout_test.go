@@ -246,11 +246,21 @@ func TestLegacyDedicatedInstallMigratesToRootOwnedOnUpgradeAndRepair(t *testing.
 				if h.run.ran(h.layout.Binary()+" version") || h.run.ran(h.layout.Binary()+" edition") {
 					t.Fatalf("untrusted legacy binary was executed as root: %v", h.run.executed())
 				}
-				assertHasLayoutCheck(t, report.LayoutChecks, CheckIDInstallBinaryOwnership, proto.CheckPass, messages.CheckInstallBinaryOwnershipMigrated)
+				if !strings.Contains(h.errOut.String(), "skipping edition check") {
+					t.Fatalf("expected warning when skipping edition check on untrusted binary:\n%s", h.errOut.String())
+				}
+				if tc.failHealth {
+					assertHasLayoutCheck(t, report.LayoutChecks, CheckIDInstallBinaryOwnership, proto.CheckWarn, messages.CheckInstallBinaryUntrusted)
+					if !strings.Contains(h.errOut.String(), "was NOT marked root-owned") {
+						t.Fatalf("rollback of untrusted legacy binary did not warn operator:\n%s", h.errOut.String())
+					}
+				} else {
+					assertHasLayoutCheck(t, report.LayoutChecks, CheckIDInstallBinaryOwnership, proto.CheckPass, messages.CheckInstallBinaryOwnershipMigrated)
+				}
 				assertHasLayoutCheck(t, report.LayoutChecks, CheckIDInstallDirOwnership, proto.CheckPass, messages.CheckInstallDirOwnershipMigrated)
 				assertHasLayoutCheck(t, report.LayoutChecks, CheckIDInstallConfigIsolation, proto.CheckPass, messages.CheckInstallConfigIsolated)
 
-				// Both success and rollback keep the migrated root-owned layout.
+				// Both success and rollback keep the migrated root-owned directory.
 				dirInfo, err := os.Lstat(h.layout.Dir)
 				if err != nil {
 					t.Fatal(err)
@@ -262,14 +272,18 @@ func TestLegacyDedicatedInstallMigratesToRootOwnedOnUpgradeAndRepair(t *testing.
 				if err != nil {
 					t.Fatal(err)
 				}
-				if binInfo.Mode().Perm() != 0o755 {
-					t.Fatalf("binary mode after upgrade = %04o, want 0755", binInfo.Mode().Perm())
-				}
 				if tc.failHealth {
+					// Untrusted legacy binary restored on rollback must NOT be blessed as 0755.
+					if binInfo.Mode().Perm()&0o020 == 0 {
+						t.Fatalf("rollback silently blessed untrusted legacy binary to mode %04o", binInfo.Mode().Perm())
+					}
 					if got := readFile(t, h.layout.Binary()); got != "old-legacy-binary" {
 						t.Fatalf("rollback binary = %q", got)
 					}
 				} else {
+					if binInfo.Mode().Perm() != 0o755 {
+						t.Fatalf("binary mode after upgrade = %04o, want 0755", binInfo.Mode().Perm())
+					}
 					if got := readFile(t, h.layout.Binary()); got != "new-trusted-binary" {
 						t.Fatalf("upgraded binary = %q", got)
 					}
@@ -278,8 +292,8 @@ func TestLegacyDedicatedInstallMigratesToRootOwnedOnUpgradeAndRepair(t *testing.
 					t.Fatalf("unit file was not updated to isolated config:\n%s", h.unitFile())
 				}
 
-				// History must contain ActionLayout audit entries covering dir,
-				// config isolation, and binary inode migration with coded LayoutChecks.
+				// History must contain ActionLayout audit entries covering dir and
+				// config isolation (plus binary_owner on successful replacement).
 				entries, err := ReadHistory(h.layout.HistoryPath())
 				if err != nil {
 					t.Fatal(err)
@@ -298,7 +312,10 @@ func TestLegacyDedicatedInstallMigratesToRootOwnedOnUpgradeAndRepair(t *testing.
 				if len(kinds) == 0 {
 					t.Fatalf("no ActionLayout history entry found: %+v", entries)
 				}
-				wantKinds := []string{LayoutChangeInstallRootOwner, LayoutChangeSharedConfigMoved, LayoutChangeBinaryOwner}
+				wantKinds := []string{LayoutChangeInstallRootOwner, LayoutChangeSharedConfigMoved}
+				if !tc.failHealth {
+					wantKinds = append(wantKinds, LayoutChangeBinaryOwner)
+				}
 				for _, want := range wantKinds {
 					found := false
 					for _, got := range kinds {
@@ -613,4 +630,171 @@ func assertHasLayoutCheck(t *testing.T, checks []LayoutCheckResult, id, status, 
 		}
 	}
 	t.Fatalf("layout checks %+v missing {ID:%s Status:%s Code:%s}", checks, id, status, code)
+}
+
+// Blocker 2 regression: --archive on a legacy service-owned <dir> probes the
+// archive inside a private 0700 temp dir outside <dir> and never creates
+// <dir>/.upgrade-staging until migrateLegacyInstallRoot locks <dir> to 0755.
+func TestArchiveUpgradeOnLegacyDirProbesOutsideAndStagesAfterMigration(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd root-owned layout is Linux-only")
+	}
+	t.Run("check-never-touches-legacy-dir", func(t *testing.T) {
+		root := mustEvalSymlinks(t, t.TempDir())
+		if err := os.Chmod(root, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(root, "server")
+		h := newHarness(t, dir)
+		h.layout.UnitDir = filepath.Join(root, "units")
+		h.layout.LaunchdDir = filepath.Join(root, "launchd")
+		h.installer = New(h.layout, h.deps, h.io)
+		setupLegacyDedicatedInstall(t, h, "v1.0.0")
+		archive := h.writeArchive("v2.0.0", []byte("archive-binary"))
+
+		req := archiveReq(archive)
+		req.Check = true
+		report, err := h.installer.Upgrade(context.Background(), req)
+		if err != nil {
+			t.Fatalf("archive --check on legacy dir: %v", err)
+		}
+		if !report.Checked || report.To != "v2.0.0" {
+			t.Fatalf("report = %+v", report)
+		}
+		if _, err := os.Lstat(h.layout.upgradeStagingDir()); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("archive --check created .upgrade-staging under legacy dir: %v", err)
+		}
+		if !h.run.ran("<archive-probe>/" + binaryName + ".new version") {
+			t.Fatalf("archive probe did not run in private probe dir: %v", h.run.executed())
+		}
+		if h.run.ran(h.layout.Binary() + " version") {
+			t.Fatalf("untrusted legacy binary was executed: %v", h.run.executed())
+		}
+	})
+
+	t.Run("upgrade-migrates-before-staging", func(t *testing.T) {
+		root := mustEvalSymlinks(t, t.TempDir())
+		if err := os.Chmod(root, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(root, "server")
+		h := newHarness(t, dir)
+		h.layout.UnitDir = filepath.Join(root, "units")
+		h.layout.LaunchdDir = filepath.Join(root, "launchd")
+		h.installer = New(h.layout, h.deps, h.io)
+		setupLegacyDedicatedInstall(t, h, "v1.0.0")
+		archive := h.writeArchive("v2.0.0", []byte("archive-binary"))
+		realPerm := permissionRunner{root}
+		h.run.on = func(cmd Command) {
+			switch cmd.Path {
+			case "chown", "chmod", "find":
+				if err := realPerm.Run(context.Background(), cmd); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+
+		// Calling upgradeStagingDirectory directly while <dir> is still 2775 must refuse.
+		h.installer.stagePrivate = true
+		if _, err := h.installer.upgradeStagingDirectory(); err == nil || !strings.Contains(err.Error(), "untrusted install directory") {
+			t.Fatalf("upgradeStagingDirectory on legacy 2775 dir = %v, want refusal", err)
+		}
+		h.installer.stagePrivate = false
+
+		report, err := h.installer.Upgrade(context.Background(), archiveReq(archive))
+		if err != nil {
+			t.Fatalf("archive upgrade on legacy dir: %v (stderr: %s)", err, h.errOut.String())
+		}
+		if report.To != "v2.0.0" || readFile(t, h.layout.Binary()) != "archive-binary" {
+			t.Fatalf("report = %+v, binary = %q", report, readFile(t, h.layout.Binary()))
+		}
+		if !h.run.ranInOrder("<archive-probe>/"+binaryName+".new version",
+			"sudo chown -h 0:0 "+h.layout.Dir,
+			"sudo chmod 00755 "+h.layout.Dir,
+			"sudo systemctl stop gpuworks",
+			"sudo chown -h 0:0 "+filepath.Join(h.layout.upgradeStagingDir(), binaryName+".new"),
+			"sudo chown -h 0:0 "+h.layout.Binary()) {
+			t.Fatalf("archive upgrade order violated migration-before-staging: %v", h.run.executed())
+		}
+	})
+
+	t.Run("tampered-staged-binary-refused-before-exec", func(t *testing.T) {
+		root := mustEvalSymlinks(t, t.TempDir())
+		if err := os.Chmod(root, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(root, "server")
+		h := newHarness(t, dir)
+		h.writeExistingInstall("v1.0.0")
+		archive := h.writeArchive("v2.0.0", []byte("good-binary"))
+		h.installer.stagePrivate = true
+		staged, err := h.installer.stageUpgradeBinary(archive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.installer.removeUpgradeStaging()
+		// Tamper with staged binary after unpacking.
+		writeFile(t, staged, "tampered-binary", 0o755)
+		if err := h.installer.checkEdition(context.Background(), staged, "v2.0.0", false, false, false); err == nil {
+			t.Fatal("checkEdition executed a tampered staged binary")
+		}
+		if _, err := h.installer.binaryBuild(context.Background(), staged); err == nil {
+			t.Fatal("binaryBuild executed a tampered staged binary")
+		}
+		if h.run.ran(staged+" edition") || h.run.ran(staged+" version") {
+			t.Fatalf("tampered staged binary was executed: %v", h.run.executed())
+		}
+	})
+}
+
+// Major 3 regression: when an upgrade of an installation with an untrusted
+// legacy binary aborts before replacement (e.g. backup or stop fails), the
+// untrusted old binary must NOT be blessed as root:root 0755.
+func TestUpgradeAbortWithUntrustedBinaryDoesNotBlessOldBinary(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd root-owned layout is Linux-only")
+	}
+	root := mustEvalSymlinks(t, t.TempDir())
+	if err := os.Chmod(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "server")
+	h := newHarness(t, dir)
+	h.layout.UnitDir = filepath.Join(root, "units")
+	h.layout.LaunchdDir = filepath.Join(root, "launchd")
+	h.installer = New(h.layout, h.deps, h.io)
+	setupLegacyDedicatedInstall(t, h, "v1.0.0")
+	h.useSite("v2.0.0", []byte("new-trusted-binary"))
+	realPerm := permissionRunner{root}
+	h.run.on = func(cmd Command) {
+		switch cmd.Path {
+		case "chown", "chmod", "find":
+			if err := realPerm.Run(context.Background(), cmd); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// Abort upgrade at systemctl stop, right after chownTree ran and before
+	// backup/replacement.
+	h.run.fail["sudo systemctl stop gpuworks"] = errors.New("stop failed")
+
+	_, err := h.installer.Upgrade(context.Background(), h.upgradeReq())
+	if err == nil || !strings.Contains(err.Error(), "stop failed") {
+		t.Fatalf("err = %v, want stop failure", err)
+	}
+	if h.run.ran("sudo chown -h 0:0 "+h.layout.Binary()) || h.run.ran("sudo chmod 0755 "+h.layout.Binary()) {
+		t.Fatalf("aborted upgrade blessed untrusted legacy binary as root-owned 0755: %v", h.run.executed())
+	}
+	binInfo, err := os.Lstat(h.layout.Binary())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if binInfo.Mode().Perm() != 0o775 {
+		t.Fatalf("aborted upgrade changed untrusted legacy binary mode to %04o, want 0775", binInfo.Mode().Perm())
+	}
+	// A subsequent trust check must still classify the old binary as untrusted.
+	trusted, check := h.installer.checkInstalledBinaryTrust(ModeSystemd, DefaultServiceUser)
+	if trusted || check.Code != messages.CheckInstallBinaryUntrusted {
+		t.Fatalf("subsequent trust check = (%v, %+v), want untrusted", trusted, check)
+	}
 }

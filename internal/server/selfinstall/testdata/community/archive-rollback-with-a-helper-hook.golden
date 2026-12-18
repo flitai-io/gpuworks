@@ -2,7 +2,7 @@ report: {From:v1.0.0 To:v2.0.0 Commit:cafe1234 BuiltAt:2026-10-08T00:00:00Z Sour
 error: upgrade to v2.0.0 failed and was rolled back to v1.0.0 (backup: <dir>/backups/v1.0.0-20260304T050607Z.tar.gz): http://<addr>/healthz did not become ready: connection refused
 commands:
   <dir>/gpuworks version
-  <dir>/.upgrade-staging/gpuworks.new version
+  <archive-probe>/gpuworks.new version
   <dir>/gpuworks edition
   <dir>/.upgrade-staging/gpuworks.new edition
   sudo tee <units>/gpuworks.service
@@ -12,9 +12,6 @@ commands:
   sudo chown -R gpuworks:gpuworks <dir>/server-config
   sudo chmod -R g+rwX <dir>/server-config
   sudo find <dir>/server-config -type d -exec chmod g+s {} +
-  sudo chown -R gpuworks:gpuworks <dir>/.upgrade.lock
-  sudo chmod -R g+rwX <dir>/.upgrade.lock
-  sudo find <dir>/.upgrade.lock -type d -exec chmod g+s {} +
   sudo chown -R gpuworks:gpuworks <dir>/tmp
   sudo chmod -R g+rwX <dir>/tmp
   sudo find <dir>/tmp -type d -exec chmod g+s {} +
@@ -40,9 +37,6 @@ commands:
   sudo chown -R gpuworks:gpuworks <dir>/server-config
   sudo chmod -R g+rwX <dir>/server-config
   sudo find <dir>/server-config -type d -exec chmod g+s {} +
-  sudo chown -R gpuworks:gpuworks <dir>/.upgrade.lock
-  sudo chmod -R g+rwX <dir>/.upgrade.lock
-  sudo find <dir>/.upgrade.lock -type d -exec chmod g+s {} +
   sudo chown -R gpuworks:gpuworks <dir>/tmp
   sudo chmod -R g+rwX <dir>/tmp
   sudo find <dir>/tmp -type d -exec chmod g+s {} +
@@ -70,9 +64,6 @@ commands:
   sudo chown -R gpuworks:gpuworks <dir>/server-config
   sudo chmod -R g+rwX <dir>/server-config
   sudo find <dir>/server-config -type d -exec chmod g+s {} +
-  sudo chown -R gpuworks:gpuworks <dir>/.upgrade.lock
-  sudo chmod -R g+rwX <dir>/.upgrade.lock
-  sudo find <dir>/.upgrade.lock -type d -exec chmod g+s {} +
   sudo chown -R gpuworks:gpuworks <dir>/tmp
   sudo chmod -R g+rwX <dir>/tmp
   sudo find <dir>/tmp -type d -exec chmod g+s {} +
