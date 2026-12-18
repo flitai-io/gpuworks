@@ -5,15 +5,20 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"gpuworks.ai/gpuworks/pkg/catalogasset"
 )
 
 func packageFixture(t *testing.T) fstest.MapFS {
@@ -249,6 +254,185 @@ func TestReadPackageArchiveRoundTripsAndRejectsLinks(t *testing.T) {
 	if _, err := ReadPackageArchive(bytes.NewReader(malicious.Bytes())); err == nil || !strings.Contains(err.Error(), "not a regular file") {
 		t.Fatalf("symlink archive error=%v", err)
 	}
+}
+
+// TestReadPackageArchiveRejectsOversizedPackage is the GWKS-278 regression: a
+// package whose compressed size passes the 16 MiB cap must fail with the
+// size-limit error rather than the gzip/tar truncation errors. The two cases
+// cover the cut-off point inside an entry and after both tar end blocks.
+func TestReadPackageArchiveRejectsOversizedPackage(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		build func(t *testing.T) []byte
+	}{
+		{name: "mid-entry", build: oversizedPackageArchive},
+		{name: "after tar end blocks", build: oversizedPackageEndingAfterTar},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			archive := test.build(t)
+			_, err := ReadPackageArchive(bytes.NewReader(archive))
+			assertOversizedPackageError(t, err)
+			_, _, err = ReadPackageArchiveTolerant(bytes.NewReader(archive))
+			assertOversizedPackageError(t, err)
+		})
+	}
+}
+
+func TestReadPackageArchiveKeepsCorruptionErrorWhenTruncatedBelowLimit(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		build func(t *testing.T) []byte
+	}{
+		{name: "mid-stream", build: truncatedPackageArchive},
+		{name: "after tar end blocks", build: truncatedPackageEndingAfterTar},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			truncated := test.build(t)
+			if int64(len(truncated)) > catalogasset.MaxPackageBytes {
+				t.Fatalf("truncated fixture is %d bytes, want <= %d", len(truncated), catalogasset.MaxPackageBytes)
+			}
+			_, err := ReadPackageArchive(bytes.NewReader(truncated))
+			if err == nil {
+				t.Fatal("truncated package was accepted")
+			}
+			if strings.Contains(err.Error(), "exceeds") {
+				t.Fatalf("truncated package error=%v, want corruption error", err)
+			}
+			if !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Fatalf("truncated package error=%v, want io.ErrUnexpectedEOF", err)
+			}
+		})
+	}
+}
+
+func truncatedPackageArchive(t *testing.T) []byte {
+	t.Helper()
+	var archive bytes.Buffer
+	if err := PackPackage(&archive, packageFixture(t)); err != nil {
+		t.Fatal(err)
+	}
+	return archive.Bytes()[:archive.Len()/2]
+}
+
+func truncatedPackageEndingAfterTar(t *testing.T) []byte {
+	t.Helper()
+	archive := packageEndingAfterTar(t, 0)
+	// Drop the final empty DEFLATE block and gzip footer while keeping both
+	// tar end blocks complete.
+	return archive[:len(archive)-13]
+}
+
+func assertOversizedPackageError(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("oversized package was accepted")
+	}
+	want := fmt.Sprintf("compressed inference catalog package exceeds %d bytes", catalogasset.MaxPackageBytes)
+	if err.Error() != want {
+		t.Fatalf("oversized package error=%v, want %q", err, want)
+	}
+}
+
+func oversizedPackageArchive(t *testing.T) []byte {
+	t.Helper()
+	files := packageFixture(t)
+	blob := make([]byte, catalogasset.MaxPackageBytes+2<<20)
+	if _, err := rand.New(rand.NewSource(1)).Read(blob); err != nil {
+		t.Fatal(err)
+	}
+	archive := packRawPackage(t, files, "models/org/model/assets/blob.bin", blob)
+	if int64(archive.Len()) <= catalogasset.MaxPackageBytes {
+		t.Fatalf("fixture archive is %d bytes, want > %d", archive.Len(), catalogasset.MaxPackageBytes)
+	}
+	return archive.Bytes()
+}
+
+// oversizedPackageEndingAfterTar places the 16 MiB cutoff after both tar end
+// blocks and just before gzip's final empty DEFLATE block. The count depends on
+// the pinned Go 1.26.11 gzip and flate encoders using stored blocks for
+// gzip.NoCompression: 257 header bytes, 16,775,680 tar bytes, and 256
+// stored-block headers (1,280 bytes) put the final block at 16,777,217 bytes.
+func oversizedPackageEndingAfterTar(t *testing.T) []byte {
+	t.Helper()
+	return packageEndingAfterTar(t, 246)
+}
+
+func packageEndingAfterTar(t *testing.T, gzipNameLength int) []byte {
+	t.Helper()
+	const blobSize = 16_774_144
+	var archive bytes.Buffer
+	gz, err := gzip.NewWriterLevel(&archive, gzip.NoCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz.Header.Name = strings.Repeat("n", gzipNameLength)
+	gz.Header.ModTime = time.Unix(0, 0).UTC()
+	gz.Header.OS = 255
+	tw := tar.NewWriter(gz)
+	header := &tar.Header{
+		Name:     "blob.bin",
+		Mode:     0o644,
+		Size:     blobSize,
+		ModTime:  time.Unix(0, 0).UTC(),
+		Typeflag: tar.TypeReg,
+		Format:   tar.FormatUSTAR,
+	}
+	if err := tw.WriteHeader(header); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(make([]byte, blobSize)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := 16_776_983
+	if gzipNameLength > 0 {
+		want += gzipNameLength + 1
+	}
+	if archive.Len() != want {
+		t.Fatalf("fixture archive is %d bytes, want %d", archive.Len(), want)
+	}
+	return archive.Bytes()
+}
+
+// packRawPackage writes a deterministic gzip+tar archive of files plus one
+// extra entry, bypassing PackPackage's size validation so the reader's own cap
+// is what the test exercises.
+func packRawPackage(t *testing.T, files fstest.MapFS, extraName string, extra []byte) bytes.Buffer {
+	t.Helper()
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var archive bytes.Buffer
+	gz := gzip.NewWriter(&archive)
+	gz.Header.ModTime = time.Unix(0, 0).UTC()
+	tw := tar.NewWriter(gz)
+	write := func(name string, data []byte) {
+		header := &tar.Header{Name: name, Mode: 0o644, Size: int64(len(data)), ModTime: time.Unix(0, 0).UTC(), Typeflag: tar.TypeReg, Format: tar.FormatPAX}
+		if err := tw.WriteHeader(header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range names {
+		write(name, files[name].Data)
+	}
+	write(extraName, extra)
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return archive
 }
 
 // Packages written before display names (schema 1) still load; one newer
