@@ -47,7 +47,7 @@ func listenerObservationPath(path string) bool {
 
 func (g *enrollmentHandlerGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if listenerObservationPath(r.URL.Path) {
-		g.base.ServeHTTP(w, r)
+		g.baseHandler().ServeHTTP(w, r)
 		return
 	}
 	g.mu.Lock()
@@ -55,13 +55,29 @@ func (g *enrollmentHandlerGate) ServeHTTP(w http.ResponseWriter, r *http.Request
 	if active != nil {
 		active.inFlight++
 	}
+	base := g.base
 	g.mu.Unlock()
 	if active != nil {
 		defer g.leave(active)
 		active.ServeHTTP(w, r)
 		return
 	}
-	g.base.ServeHTTP(w, r)
+	base.ServeHTTP(w, r)
+}
+
+func (g *enrollmentHandlerGate) baseHandler() http.Handler {
+	g.mu.Lock()
+	base := g.base
+	g.mu.Unlock()
+	return base
+}
+
+// replaceBase atomically installs a new base handler on the same running
+// listener without closing or reopening it (ADR 0109 decision 19).
+func (g *enrollmentHandlerGate) replaceBase(handler http.Handler) {
+	g.mu.Lock()
+	g.base = handler
+	g.mu.Unlock()
 }
 
 func (g *enrollmentHandlerGate) install(handler http.Handler) {

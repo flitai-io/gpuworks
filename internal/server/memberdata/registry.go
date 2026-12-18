@@ -312,6 +312,8 @@ var registry = []Path{
 		Reason: "a restored member keeps scheduling closed until the old member is isolated"},
 	{Name: "server.lock", Kind: KindMemberLocalByDesign,
 		Reason: "the lock of the server process serving this data directory"},
+	{Name: "admin-session.sock", Kind: KindMemberLocalByDesign,
+		Reason: "local root Unix socket for issuing short-lived admin sessions while business is closed (ADR 0109 decision 19)"},
 	{Name: ".gpuworks-pending-install.json", Kind: KindMemberLocalByDesign,
 		Reason: "the installer's state for this host's installation"},
 	{Name: "logs/", Kind: KindMemberLocalByDesign,

@@ -33,6 +33,11 @@ type ClusterEnrollmentDeps struct {
 	// Membership serves the member list, removal and replacement; nil on a
 	// member without a database node of its own, which serves none of them.
 	Membership ClusterMembership
+	// Closure, when non-nil and returning a non-nil refusal, rejects every
+	// management-plane request on this router (data superseded, clock skew
+	// beyond limit, member not admitted / revoked, or own trust-root negative
+	// verdict — ADR 0109 decision 19).
+	Closure func() *messages.Refusal
 }
 
 // ClusterCertificateIssuer owns signing policy and private material. The
@@ -98,6 +103,12 @@ func ClusterEnrollmentRouter(ctx context.Context, d ClusterEnrollmentDeps) (http
 				writeProductError(w, http.StatusBadRequest, ErrorClusterRequestInvalid, "cluster credentials and parameters must not appear in the URL", nil)
 				return
 			}
+			if d.Closure != nil {
+				if refusal := d.Closure(); refusal != nil {
+					messages.WriteRefusal(w, refusal)
+					return
+				}
+			}
 			next.ServeHTTP(w, r)
 		})
 	})
@@ -142,7 +153,11 @@ func (a *clusterEnrollment) invite(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 400, ErrorClusterRequestInvalid, "invitation lifetime must be between 1 and 3600 seconds", nil)
 		return
 	}
-	claims, ok := claimsFromRequest(a.store, a.signer, r)
+	claims, unavailable, ok := claimsFromRequest(a.store, a.signer, r)
+	if unavailable {
+		messages.WriteRefusal(w, messages.Retryable(ErrorClusterUnavailable, clusterMembershipRetry, nil, "cluster database is unavailable"))
+		return
+	}
 	if !ok {
 		writeProductError(w, 401, ErrorAuthenticationRequired, "authentication required", nil)
 		return

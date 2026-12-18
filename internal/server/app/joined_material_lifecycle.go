@@ -208,6 +208,17 @@ func (a *App) runJoinedMaterialLifecycle(run context.Context, materialInterval t
 		}
 		defer func() { resultErr = errors.Join(resultErr, closeJoinedEnrollment(prepared, "prepared")) }()
 	}
+	if !a.legacyClosed && a.store != nil {
+		memberLabel := a.cfg.DataDir
+		if route, ok := a.store.ClusterSessionRoute(); ok && route.ID != 0 {
+			memberLabel = fmt.Sprintf("%d", route.ID)
+		}
+		adminSock, sockErr := startAdminSessionServer(a.cfg.DataDir, a.store, memberLabel, a.managementClosure, a.log)
+		if sockErr != nil {
+			return sockErr
+		}
+		defer func() { resultErr = errors.Join(resultErr, adminSock.Close()) }()
+	}
 	if !a.legacyClosed {
 		if err := a.startClosedMaterialEligibility(ctx); err != nil {
 			return err

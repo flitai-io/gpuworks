@@ -14,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -48,13 +49,17 @@ type enrollmentObservation func(prepared http.Handler, requests *materialRequest
 // prepareEnrollmentServerWithOwner borrows the running closed listener's
 // material owner when preparing routes for a later live handler transfer.
 func prepareEnrollmentServerWithOwner(bundle *enrollmentBundle, st *store.Store, signer *auth.TokenSigner, log *slog.Logger, catalog *packages.Store, owner *enrollmentServer, observation enrollmentObservation) (*enrollmentServer, error) {
+	return prepareEnrollmentServerWithClosure(bundle, st, signer, log, catalog, owner, observation, nil)
+}
+
+func prepareEnrollmentServerWithClosure(bundle *enrollmentBundle, st *store.Store, signer *auth.TokenSigner, log *slog.Logger, catalog *packages.Store, owner *enrollmentServer, observation enrollmentObservation, closure func() *messages.Refusal) (*enrollmentServer, error) {
 	if bundle == nil {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	handler, err := api.ClusterEnrollmentRouter(ctx, api.ClusterEnrollmentDeps{Store: st, Signer: signer, Issuer: bundle.issuer, PublicURL: bundle.info.PublicURL, StorageTier: bundle.info.StorageTier,
-		Membership: clusterMembershipRoutes(st, bundle)})
+		Membership: clusterMembershipRoutes(st, bundle), Closure: closure})
 	if err != nil {
 		return nil, err
 	}
