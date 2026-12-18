@@ -112,6 +112,9 @@ func TestClusterBackupArchiveRoundTrip(t *testing.T) {
 	if !bytes.Contains(raw, []byte(`"id": "3"`)) || !bytes.Contains(raw, []byte(`"index_from": 100`)) {
 		t.Fatal("manifest wire form changed: member ids are strings and barriers are numbers")
 	}
+	if got := backup.Manifest.MissingMaterials; len(got) != 0 {
+		t.Fatalf("complete archive missing_materials = %+v, want empty", got)
+	}
 	unpacked := filepath.Join(t.TempDir(), "unpacked")
 	if err := os.Mkdir(unpacked, 0700); err != nil {
 		t.Fatal(err)
@@ -135,6 +138,39 @@ func TestClusterBackupArchiveRoundTrip(t *testing.T) {
 		t.Fatalf("an existing archive was replaced: %v", err)
 	}
 	_ = dataDir
+}
+
+func TestClusterBackupManifestMissingMaterialsRoundTripAndValidation(t *testing.T) {
+	_, manifest, entries := backupFixture(t)
+	want := []ClusterBackupMissingMaterial{
+		{Class: "benchmark-input", Key: strings.Repeat("a", 64), Code: "MATERIAL_NOT_ON_THIS_MEMBER"},
+		{Class: "offline-image", Key: strings.Repeat("b", 64), Code: "MATERIAL_NOT_ON_THIS_MEMBER"},
+	}
+	manifest.MissingMaterials = want
+	dest := filepath.Join(t.TempDir(), clusterBackupArchiveName(manifest.CreatedAt))
+	if _, err := writeClusterBackupArchive(dest, manifest, entries); err != nil {
+		t.Fatal(err)
+	}
+	inspected, err := InspectClusterBackup(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(inspected.Manifest.MissingMaterials, want) {
+		t.Fatalf("inspected missing_materials = %+v, want %+v", inspected.Manifest.MissingMaterials, want)
+	}
+	for name, bad := range map[string]ClusterBackupMissingMaterial{
+		"empty class": {Class: "", Key: "k", Code: "MATERIAL_NOT_ON_THIS_MEMBER"},
+		"empty key":   {Class: "benchmark-input", Key: "", Code: "MATERIAL_NOT_ON_THIS_MEMBER"},
+		"empty code":  {Class: "benchmark-input", Key: "k", Code: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			invalid := inspected.Manifest
+			invalid.MissingMaterials = []ClusterBackupMissingMaterial{bad}
+			if err := validateClusterBackupManifest(invalid); !errors.Is(err, ErrClusterBackupInvalid) {
+				t.Fatalf("validateClusterBackupManifest(%s) = %v, want %v", name, err, ErrClusterBackupInvalid)
+			}
+		})
+	}
 }
 
 func TestClusterBackupArchiveFailureLeavesNothing(t *testing.T) {
