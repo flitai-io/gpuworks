@@ -149,7 +149,9 @@ func (r *run) appendSegmentBytes(ctx context.Context, dst *os.File, index int, s
 	// A segment already materialized in batch-files/ by background completion
 	// avoids an extra copy when its size and digest match.
 	localSeg := filepath.Join(s.cfg.Dir, SegmentFileName(seg.SHA256))
-	if ok, err := copyVerifiedFile(dst, localSeg, seg); err == nil && ok {
+	if ok, err := copyVerifiedFile(dst, localSeg, seg); err != nil {
+		return err
+	} else if ok {
 		return nil
 	}
 	retry := segmentFetchRetryBase

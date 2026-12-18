@@ -118,7 +118,7 @@ func (s *Store) AppendBatchResultSegment(ctx context.Context, id string, seg Bat
 			return ErrBatchTerminal
 		}
 		var cur []BatchResultSegment
-		if err := segmentsOf(markTenant(tx, b.TenantID), []string{id}).Order("seq").Find(&cur).Error; err != nil {
+		if err := segmentsOf(markTenant(tx, b.TenantID), []string{id}).Order("batch_id, seq").Find(&cur).Error; err != nil {
 			return err
 		}
 		if len(cur) > expectedCount {

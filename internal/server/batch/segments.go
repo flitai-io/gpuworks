@@ -40,6 +40,9 @@ type segmenter struct {
 
 	sealMu sync.Mutex
 
+	holdMu  sync.Mutex
+	heldLag bool
+
 	mu           sync.Mutex
 	sealedOffset int64
 	nextIndex    int
@@ -175,10 +178,18 @@ func (s *segmenter) timeElapsed() bool {
 // immutable segment file and enqueues it for majority replication. It reports
 // whether a new segment was sealed.
 func (s *segmenter) seal(force bool) bool {
+	sealed, enteredLag := s.sealLocked(force)
+	if enteredLag {
+		s.syncLagHold()
+	}
+	return sealed
+}
+
+func (s *segmenter) sealLocked(force bool) (sealed, enteredLag bool) {
 	s.sealMu.Lock()
 	defer s.sealMu.Unlock()
 	if s.segCtx.Err() != nil {
-		return false
+		return false, false
 	}
 	s.mu.Lock()
 	start := s.sealedOffset
@@ -186,25 +197,22 @@ func (s *segmenter) seal(force bool) bool {
 
 	cur := s.run.p.offsetNow()
 	if cur <= start || (!force && cur-start < s.run.svc.cfg.SegmentBytes) {
-		return false
+		return false, false
 	}
 	end, err := s.run.p.flushToOffset()
 	if err != nil {
 		s.run.log("flush partial file for segment", "err", err)
-		return false
+		return false, false
 	}
 	if end <= start {
-		return false
+		return false, false
 	}
 	seg, tmpPath, err := s.stageSlice(start, end)
 	if err != nil {
 		s.run.log("stage result segment", "start", start, "end", end, "err", err)
-		return false
+		return false, false
 	}
 	cfg := s.run.svc.cfg
-	var enteredLag bool
-	var lagSegs int
-	var lagBytes int64
 	s.mu.Lock()
 	idx := s.nextIndex
 	s.nextIndex++
@@ -216,8 +224,6 @@ func (s *segmenter) seal(force bool) bool {
 		s.lagging = true
 		s.unpaused = make(chan struct{})
 		enteredLag = true
-		lagSegs = len(s.queue)
-		lagBytes = s.pendingBytes
 	}
 	s.mu.Unlock()
 
@@ -225,14 +231,42 @@ func (s *segmenter) seal(force bool) bool {
 	case s.notify <- struct{}{}:
 	default:
 	}
-	if enteredLag {
+	return true, enteredLag
+}
+
+// syncLagHold serializes repo.Hold transitions for results_replication_lagging
+// so concurrent seal and replicateLoop transitions cannot overwrite each other.
+// Lock order is strictly holdMu -> mu (releasing mu before DB I/O).
+func (s *segmenter) syncLagHold() {
+	s.holdMu.Lock()
+	defer s.holdMu.Unlock()
+	if s.segCtx.Err() != nil {
+		return
+	}
+	s.mu.Lock()
+	lagging := s.lagging
+	lagSegs := len(s.queue)
+	lagBytes := s.pendingBytes
+	s.mu.Unlock()
+	if lagging == s.heldLag {
+		return
+	}
+	if lagging {
 		s.run.log("results replication lagging; pausing dispatch", "lag_segments", lagSegs, "lag_bytes", lagBytes)
 		msg := fmt.Sprintf("results replication is behind (%d segments, %d bytes); pausing dispatch until a majority of control-plane members catches up", lagSegs, lagBytes)
 		if err := s.run.svc.repo.Hold(s.run.b.ID, HeldResultsLagging, msg); err != nil {
 			s.run.log("record lagging hold", "err", err)
+			return
 		}
+		s.heldLag = true
+		return
 	}
-	return true
+	s.run.log("results replication caught up; resuming dispatch")
+	if err := s.run.svc.repo.Hold(s.run.b.ID, "", ""); err != nil {
+		s.run.log("clear lagging hold", "err", err)
+		return
+	}
+	s.heldLag = false
 }
 
 func (s *segmenter) stageSlice(start, end int64) (ResultSegment, string, error) {
@@ -337,10 +371,7 @@ func (s *segmenter) replicateLoop() {
 		s.mu.Unlock()
 
 		if leftLag {
-			s.run.log("results replication caught up; resuming dispatch")
-			if err := svc.repo.Hold(s.run.b.ID, "", ""); err != nil {
-				s.run.log("clear lagging hold", "err", err)
-			}
+			s.syncLagHold()
 		}
 	}
 }
