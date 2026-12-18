@@ -95,12 +95,13 @@ var catalogPackageSourceSpecs = [CatalogSourceCount]catalogPackageSourceSpec{
 // detects deletions, cleared references, and un-timestamped backfills per
 // table so only the affected table is refreshed.
 type MaterialTableCounts struct {
-	Images          int64
-	CatalogPackages [CatalogSourceCount]int64
-	Details         int64
-	Logos           int64
-	Tokenizers      int64
-	BatchFiles      int64
+	Images              int64
+	CatalogPackages     [CatalogSourceCount]int64
+	Details             int64
+	Logos               int64
+	Tokenizers          int64
+	BatchFiles          int64
+	BatchResultSegments int64
 }
 
 // MaterialImageRow is one image row read for material derivation.
@@ -156,6 +157,16 @@ type MaterialBatchFileRow struct {
 	Bytes  int64
 }
 
+// MaterialBatchResultSegmentRow is one replicated partial-result segment row
+// read for material derivation (ADR 0120 decision 1.4).
+type MaterialBatchResultSegmentRow struct {
+	RowID   int64
+	BatchID string
+	Seq     int
+	SHA256  string
+	Bytes   int64
+}
+
 // MaterialTableCounts counts the non-empty material reference rows in each
 // replicated table using the partial material indexes.
 func (s *Store) MaterialTableCounts(ctx context.Context) (MaterialTableCounts, error) {
@@ -194,6 +205,12 @@ func (s *Store) MaterialTableCounts(ctx context.Context) (MaterialTableCounts, e
 		return MaterialTableCounts{}, err
 	}
 	if counts.BatchFiles, err = count("batch_files", "sha256", true); err != nil {
+		return MaterialTableCounts{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return MaterialTableCounts{}, err
+	}
+	if err := acrossTenants(s.reader().WithContext(ctx)).db.Raw("SELECT COUNT(*) FROM batch_result_segments").Scan(&counts.BatchResultSegments).Error; err != nil {
 		return MaterialTableCounts{}, err
 	}
 	return counts, nil
@@ -431,6 +448,70 @@ func (s *Store) BatchFileRowsSince(ctx context.Context, wm MaterialBatchWatermar
 		}
 		var page []MaterialBatchFileRow
 		if err := db.Raw("SELECT rowid AS row_id, id, sha256, bytes FROM batch_files WHERE rowid > ? AND sha256 <> '' ORDER BY rowid LIMIT ?", afterRowID, materialReadPageSize).Scan(&page).Error; err != nil {
+			return nil, MaterialBatchWatermark{}, err
+		}
+		for _, row := range page {
+			if row.RowID > nextWM.MaxRowID {
+				nextWM.MaxRowID = row.RowID
+			}
+			afterRowID = row.RowID
+		}
+		out = append(out, page...)
+		if len(page) < materialReadPageSize {
+			break
+		}
+	}
+	return out, nextWM, nil
+}
+
+// BatchResultSegmentRowsSince returns replicated partial-result segments of
+// running batches across every tenant inserted after wm.MaxRowID, or all of
+// them keyset-paginated by composite primary key (batch_id, seq) when
+// wm.MaxRowID is zero (ADR 0120 decision 1.4, ADR 0148 decision 4).
+func (s *Store) BatchResultSegmentRowsSince(ctx context.Context, wm MaterialBatchWatermark) ([]MaterialBatchResultSegmentRow, MaterialBatchWatermark, error) {
+	db := acrossTenants(s.reader().WithContext(ctx)).db
+	nextWM := wm
+	var out []MaterialBatchResultSegmentRow
+	if wm.MaxRowID == 0 {
+		hasCursor := false
+		var afterBatch string
+		var afterSeq int
+		for {
+			if err := ctx.Err(); err != nil {
+				return nil, MaterialBatchWatermark{}, err
+			}
+			var page []MaterialBatchResultSegmentRow
+			var err error
+			if !hasCursor {
+				err = db.Raw("SELECT rowid AS row_id, batch_id, seq, sha256, bytes FROM batch_result_segments ORDER BY batch_id, seq LIMIT ?", materialReadPageSize).Scan(&page).Error
+			} else {
+				err = db.Raw("SELECT rowid AS row_id, batch_id, seq, sha256, bytes FROM batch_result_segments WHERE (batch_id, seq) > (?, ?) ORDER BY batch_id, seq LIMIT ?", afterBatch, afterSeq, materialReadPageSize).Scan(&page).Error
+			}
+			if err != nil {
+				return nil, MaterialBatchWatermark{}, err
+			}
+			for _, row := range page {
+				if row.RowID > nextWM.MaxRowID {
+					nextWM.MaxRowID = row.RowID
+				}
+				afterBatch, afterSeq = row.BatchID, row.Seq
+				hasCursor = true
+			}
+			out = append(out, page...)
+			if len(page) < materialReadPageSize {
+				break
+			}
+		}
+		return out, nextWM, nil
+	}
+
+	afterRowID := wm.MaxRowID
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, MaterialBatchWatermark{}, err
+		}
+		var page []MaterialBatchResultSegmentRow
+		if err := db.Raw("SELECT rowid AS row_id, batch_id, seq, sha256, bytes FROM batch_result_segments WHERE rowid > ? ORDER BY rowid LIMIT ?", afterRowID, materialReadPageSize).Scan(&page).Error; err != nil {
 			return nil, MaterialBatchWatermark{}, err
 		}
 		for _, row := range page {

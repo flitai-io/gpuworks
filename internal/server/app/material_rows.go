@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/server/batch"
 	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -42,6 +43,7 @@ type materialRowSource interface {
 	ModelLogoRows(context.Context) ([]store.Model, error)
 	BenchmarkTokenizerRows(context.Context) ([]store.BenchmarkRun, error)
 	BatchFileDigestsAcrossTenants(context.Context) ([]store.BatchFileDigest, error)
+	BatchResultSegmentRows(context.Context) ([]store.BatchResultSegment, error)
 }
 
 // materialIncrementalRowSource extends materialRowSource with indexed
@@ -56,6 +58,7 @@ type materialIncrementalRowSource interface {
 	ModelLogoRowsSince(context.Context, store.MaterialTableWatermark) ([]store.MaterialModelLogoRow, store.MaterialTableWatermark, error)
 	BenchmarkTokenizerRowsSince(context.Context, store.MaterialTableWatermark) ([]store.MaterialBenchmarkRunRow, store.MaterialTableWatermark, error)
 	BatchFileRowsSince(context.Context, store.MaterialBatchWatermark) ([]store.MaterialBatchFileRow, store.MaterialBatchWatermark, error)
+	BatchResultSegmentRowsSince(context.Context, store.MaterialBatchWatermark) ([]store.MaterialBatchResultSegmentRow, store.MaterialBatchWatermark, error)
 }
 
 var (
@@ -220,6 +223,28 @@ func batchFileMaterialDigests(ctx context.Context, st materialRowSource) ([]stor
 	return kept, faults, nil
 }
 
+// batchResultSegmentDigests lists the replicated partial-result segments of
+// unfinished batches as batch-file material (ADR 0120 decision 1.4). A row
+// with an invalid digest or non-positive size is a row fault and never closes
+// a member.
+func batchResultSegmentDigests(ctx context.Context, st materialRowSource) ([]store.BatchFileDigest, []MaterialRowFault, error) {
+	rows, err := st.BatchResultSegmentRows(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]store.BatchFileDigest, 0, len(rows))
+	var faults []MaterialRowFault
+	for _, seg := range rows {
+		file, fault := classifyBatchResultSegmentRow(seg.BatchID, seg.Seq, seg.SHA256, seg.Bytes)
+		if fault != nil {
+			faults = append(faults, *fault)
+			continue
+		}
+		out = append(out, file)
+	}
+	return out, faults, nil
+}
+
 // Incremental and paginated row readers below are the single gateway through
 // which materialWantedCache reads replicated rows (budget
 // material_row_reads_outside_rows). Each applies the exact same row-alone
@@ -251,6 +276,10 @@ func benchmarkTokenizerMaterialRowsSince(ctx context.Context, st materialIncreme
 
 func batchFileMaterialRowsSince(ctx context.Context, st materialIncrementalRowSource, wm store.MaterialBatchWatermark) ([]store.MaterialBatchFileRow, store.MaterialBatchWatermark, error) {
 	return st.BatchFileRowsSince(ctx, wm)
+}
+
+func batchResultSegmentMaterialRowsSince(ctx context.Context, st materialIncrementalRowSource, wm store.MaterialBatchWatermark) ([]store.MaterialBatchResultSegmentRow, store.MaterialBatchWatermark, error) {
+	return st.BatchResultSegmentRowsSince(ctx, wm)
 }
 
 // classifyOfflineImageRow splits one image row into either a kept image, a row
@@ -322,4 +351,17 @@ func classifyBatchFileRow(id string) *MaterialRowFault {
 		return &MaterialRowFault{Class: MaterialBatchFile, Row: "batch file " + strconv.Quote(id), Reason: "the id is not a plain file name"}
 	}
 	return nil
+}
+
+// classifyBatchResultSegmentRow validates one replicated partial-result
+// segment row as batch-file material (ADR 0120 decision 1.4).
+func classifyBatchResultSegmentRow(batchID string, seq int, digest string, size int64) (store.BatchFileDigest, *MaterialRowFault) {
+	if !validMaterialDigest(digest) || size <= 0 {
+		return store.BatchFileDigest{}, &MaterialRowFault{
+			Class:  MaterialBatchFile,
+			Row:    fmt.Sprintf("batch result segment %s#%d", batchID, seq),
+			Reason: "the row has no valid segment digest and size",
+		}
+	}
+	return store.BatchFileDigest{ID: batch.SegmentFileName(digest), SHA256: digest, Bytes: size}, nil
 }

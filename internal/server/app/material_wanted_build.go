@@ -3,6 +3,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -89,6 +90,20 @@ func buildMaterialWantedFromSnapshot(ctx context.Context, tx materialWantedSourc
 			continue
 		}
 		add(MaterialBatchFile, row.SHA256, row.ID, row.Bytes)
+	}
+
+	segKeys := slices.Collect(maps.Keys(snap.batchSegments))
+	slices.SortFunc(segKeys, func(a, b batchSegmentKey) int {
+		return cmp.Or(cmp.Compare(a.batchID, b.batchID), cmp.Compare(a.seq, b.seq))
+	})
+	for _, key := range segKeys {
+		seg := snap.batchSegments[key]
+		file, fault := classifyBatchResultSegmentRow(seg.BatchID, seg.Seq, seg.SHA256, seg.Bytes)
+		if fault != nil {
+			result.Faults = append(result.Faults, *fault)
+			continue
+		}
+		add(MaterialBatchFile, file.SHA256, file.ID, file.Bytes)
 	}
 
 	items, conflicts := materialsync.Settle(result.Items)
@@ -299,6 +314,19 @@ func readMaterialDeltaNamed(ctx context.Context, tx materialIncrementalWantedSou
 		}
 		named[path.Join(batchDir, row.ID)] = true
 		named[row.SHA256] = true
+	}
+
+	segments, _, err := batchResultSegmentMaterialRowsSince(ctx, tx, snap.batchSegmentWM)
+	if err != nil {
+		return nil, err
+	}
+	for _, seg := range segments {
+		file, fault := classifyBatchResultSegmentRow(seg.BatchID, seg.Seq, seg.SHA256, seg.Bytes)
+		if fault != nil {
+			continue
+		}
+		named[path.Join(batchDir, file.ID)] = true
+		named[file.SHA256] = true
 	}
 	return named, nil
 }

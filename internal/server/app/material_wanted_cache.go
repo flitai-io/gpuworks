@@ -34,6 +34,11 @@ type materialWantedCacheStats struct {
 	DeltaChecks      uint64
 }
 
+type batchSegmentKey struct {
+	batchID string
+	seq     int
+}
+
 type materialWantedSnapshot struct {
 	images             map[uint]store.MaterialImageRow
 	imageWM            store.MaterialTableWatermark
@@ -47,6 +52,8 @@ type materialWantedSnapshot struct {
 	tokenizerWM        store.MaterialTableWatermark
 	batchFiles         map[string]store.MaterialBatchFileRow
 	batchWM            store.MaterialBatchWatermark
+	batchSegments      map[batchSegmentKey]store.MaterialBatchResultSegmentRow
+	batchSegmentWM     store.MaterialBatchWatermark
 	resolvedPrefixes   map[string]string
 	unresolvedPrefixes map[string]struct{}
 	knownKeys          map[string]bool
@@ -60,6 +67,7 @@ func newMaterialWantedSnapshot() materialWantedSnapshot {
 		logos:              map[uint]store.MaterialModelLogoRow{},
 		tokenizers:         map[uint]store.MaterialBenchmarkRunRow{},
 		batchFiles:         map[string]store.MaterialBatchFileRow{},
+		batchSegments:      map[batchSegmentKey]store.MaterialBatchResultSegmentRow{},
 		resolvedPrefixes:   map[string]string{},
 		unresolvedPrefixes: map[string]struct{}{},
 		knownKeys:          map[string]bool{},
@@ -84,6 +92,8 @@ func (s materialWantedSnapshot) clone() materialWantedSnapshot {
 		tokenizerWM:        s.tokenizerWM,
 		batchFiles:         maps.Clone(s.batchFiles),
 		batchWM:            s.batchWM,
+		batchSegments:      maps.Clone(s.batchSegments),
+		batchSegmentWM:     s.batchSegmentWM,
 		resolvedPrefixes:   maps.Clone(s.resolvedPrefixes),
 		unresolvedPrefixes: maps.Clone(s.unresolvedPrefixes),
 		knownKeys:          maps.Clone(s.knownKeys),
@@ -226,6 +236,7 @@ func (c *materialWantedCache) checkRemovals(ctx context.Context, tx materialIncr
 			logoWM:             c.state.logoWM,
 			tokenizerWM:        c.state.tokenizerWM,
 			batchWM:            c.state.batchWM,
+			batchSegmentWM:     c.state.batchSegmentWM,
 			unresolvedPrefixes: maps.Clone(c.state.unresolvedPrefixes),
 			knownKeys:          c.state.knownKeys,
 			knownPaths:         c.state.knownPaths,
@@ -333,6 +344,15 @@ func deriveFullMaterialSnapshot(ctx context.Context, tx materialIncrementalWante
 		snap.batchFiles[row.ID] = row
 	}
 
+	segments, swm, err := batchResultSegmentMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
+	if err != nil {
+		return materialWantedSnapshot{}, err
+	}
+	snap.batchSegmentWM = swm
+	for _, row := range segments {
+		snap.batchSegments[batchSegmentKey{batchID: row.BatchID, seq: row.Seq}] = row
+	}
+
 	return snap, nil
 }
 
@@ -418,6 +438,33 @@ func deriveIncrementalMaterialSnapshot(ctx context.Context, tx materialIncrement
 				snap.batchFiles[row.ID] = row
 			}
 			snap.batchWM = freshWM
+		}
+	}
+
+	// batch_result_segments: incremental by rowid, refreshing only if the live
+	// count diverges (e.g. FinishBatch deleted segments of completed batches).
+	if counts.BatchResultSegments == 0 {
+		clear(snap.batchSegments)
+		snap.batchSegmentWM = store.MaterialBatchWatermark{}
+	} else {
+		segDelta, nextSegWM, err := batchResultSegmentMaterialRowsSince(ctx, tx, snap.batchSegmentWM)
+		if err != nil {
+			return materialWantedSnapshot{}, err
+		}
+		for _, row := range segDelta {
+			snap.batchSegments[batchSegmentKey{batchID: row.BatchID, seq: row.Seq}] = row
+		}
+		snap.batchSegmentWM = nextSegWM
+		if int64(len(snap.batchSegments)) != counts.BatchResultSegments {
+			allSegs, freshWM, err := batchResultSegmentMaterialRowsSince(ctx, tx, store.MaterialBatchWatermark{})
+			if err != nil {
+				return materialWantedSnapshot{}, err
+			}
+			clear(snap.batchSegments)
+			for _, row := range allSegs {
+				snap.batchSegments[batchSegmentKey{batchID: row.BatchID, seq: row.Seq}] = row
+			}
+			snap.batchSegmentWM = freshWM
 		}
 	}
 

@@ -30,13 +30,14 @@ func explainMaterialPlan(t *testing.T, db *gorm.DB, sql string, vars ...any) str
 	return strings.Join(details, "; ")
 }
 
-// Migration 326 creates all partial material indexes idempotently, rolls back
-// cleanly on failure, leaves missing tables alone, and does not hijack queries
-// that do not state the non-empty material predicate.
+// Migration 327 creates all partial material indexes idempotently (including
+// upgrading a schema-326 database), rolls back cleanly on failure, leaves
+// missing tables alone, and does not hijack queries that do not state the
+// non-empty material predicate.
 func TestMaterialWantedIndexesMigration(t *testing.T) {
 	m := migrationByName(t, "material_wanted_indexes")
-	if m.Version != 326 || LatestMigration() < m.Version {
-		t.Fatalf("material_wanted_indexes is migration %d, want 326 at or before head (%d)", m.Version, LatestMigration())
+	if m.Version != 327 || LatestMigration() < m.Version {
+		t.Fatalf("material_wanted_indexes is migration %d, want 327 at or before head (%d)", m.Version, LatestMigration())
 	}
 
 	open := func(suffix string) *gorm.DB {
@@ -98,6 +99,17 @@ func TestMaterialWantedIndexesMigration(t *testing.T) {
 	for _, spec := range materialWantedIndexes {
 		if hasIndex(rollback, spec) {
 			t.Fatalf("index %s survived failed migration", spec.name)
+		}
+	}
+
+	// Upgrade from a real schema-326 database applies migration 327 cleanly.
+	_, upDB := databaseThrough(t, 326)
+	if err := migrateDB(upDB, []migration{m}); err != nil {
+		t.Fatalf("upgrade 326 -> 327: %v", err)
+	}
+	for _, spec := range materialWantedIndexes {
+		if !hasIndex(upDB, spec) {
+			t.Fatalf("upgrade 326 -> 327: index %s on %s missing", spec.name, spec.table)
 		}
 	}
 
@@ -184,6 +196,27 @@ func TestMaterialIncrementalReadQueryPlans(t *testing.T) {
 		if strings.Contains(plainPlan, tc.idIdx) || (tc.updIdx != "" && strings.Contains(plainPlan, tc.updIdx)) {
 			t.Errorf("%s plain query hijacked by partial index: %q", tc.table, plainPlan)
 		}
+	}
+
+	// batch_result_segments: composite PK (batch_id, seq) covers count and full
+	// keyset pagination, and rowid covers incremental append scans.
+	segCountPlan := explainMaterialPlan(t, db, "SELECT COUNT(*) FROM batch_result_segments")
+	if !strings.Contains(segCountPlan, "COVERING INDEX") || strings.Contains(segCountPlan, "TEMP B-TREE") {
+		t.Errorf("batch_result_segments count plan = %q, want COVERING INDEX without TEMP B-TREE", segCountPlan)
+	}
+	segPKPlan := explainMaterialPlan(t, db,
+		"SELECT rowid AS row_id, batch_id, seq, sha256, bytes FROM batch_result_segments WHERE (batch_id, seq) > (?, ?) ORDER BY batch_id, seq LIMIT ?",
+		"batch_0001", 1, materialReadPageSize,
+	)
+	if !strings.Contains(segPKPlan, "USING INDEX") || strings.Contains(segPKPlan, "TEMP B-TREE") {
+		t.Errorf("batch_result_segments pk-keyset plan = %q, want USING INDEX without TEMP B-TREE", segPKPlan)
+	}
+	segRowidPlan := explainMaterialPlan(t, db,
+		"SELECT rowid AS row_id, batch_id, seq, sha256, bytes FROM batch_result_segments WHERE rowid > ? ORDER BY rowid LIMIT ?",
+		int64(10), materialReadPageSize,
+	)
+	if !strings.Contains(segRowidPlan, "INTEGER PRIMARY KEY") || strings.Contains(segRowidPlan, "TEMP B-TREE") {
+		t.Errorf("batch_result_segments rowid-keyset plan = %q, want INTEGER PRIMARY KEY without TEMP B-TREE", segRowidPlan)
 	}
 }
 
@@ -313,6 +346,52 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 	}
 	if countsAfterDelete.Images != 1 {
 		t.Fatalf("counts after delete = %+v, want Images=1", countsAfterDelete)
+	}
+
+	// batch_result_segments: multi-page PK pagination, idle incremental (0),
+	// new segment append, and deletion count detection.
+	const totalSegs = materialReadPageSize + 25
+	segBatch := &Batch{
+		ID: "batch_000000000000000000000099", Endpoint: "/v1/chat/completions",
+		InputFileID: "file-000000000000000000000000", CompletionWindow: "24h",
+		Status: BatchInProgress, Total: totalSegs + 1,
+		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	}
+	if err := st.InTenant(t2ID).CreateBatch(segBatch, nil); err != nil {
+		t.Fatal(err)
+	}
+	segRows := make([]BatchResultSegment, 0, totalSegs)
+	for i := range totalSegs {
+		segRows = append(segRows, BatchResultSegment{BatchID: segBatch.ID, Seq: i, SHA256: digestA, Bytes: int64(i + 1)})
+	}
+	if err := uncheckedDB(st.db).CreateInBatches(&segRows, 200).Error; err != nil {
+		t.Fatal(err)
+	}
+	gotSegs, segWM, err := st.BatchResultSegmentRowsSince(ctx, MaterialBatchWatermark{})
+	if err != nil || len(gotSegs) != totalSegs || segWM.MaxRowID == 0 {
+		t.Fatalf("full segments = %d (wm=%+v) err=%v, want %d", len(gotSegs), segWM, err, totalSegs)
+	}
+	idleSegs, segWM2, err := st.BatchResultSegmentRowsSince(ctx, segWM)
+	if err != nil || len(idleSegs) != 0 || segWM2 != segWM {
+		t.Fatalf("idle incremental segments = %d (wm=%+v) err=%v, want 0", len(idleSegs), segWM2, err)
+	}
+	if err := st.AppendBatchResultSegment(ctx, segBatch.ID, BatchResultSegment{SHA256: digestB, Bytes: 999}, totalSegs); err != nil {
+		t.Fatal(err)
+	}
+	deltaSegs, segWM3, err := st.BatchResultSegmentRowsSince(ctx, segWM2)
+	if err != nil || len(deltaSegs) != 1 || deltaSegs[0].Seq != totalSegs || segWM3.MaxRowID <= segWM2.MaxRowID {
+		t.Fatalf("delta segments = %+v (wm=%+v) err=%v, want seq %d", deltaSegs, segWM3, err, totalSegs)
+	}
+	segCounts, err := st.MaterialTableCounts(ctx)
+	if err != nil || segCounts.BatchResultSegments != totalSegs+1 {
+		t.Fatalf("segment counts = %+v err=%v, want %d", segCounts, err, totalSegs+1)
+	}
+	if err := uncheckedDB(st.db).Where("batch_id = ?", segBatch.ID).Delete(&BatchResultSegment{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	segCountsAfter, err := st.MaterialTableCounts(ctx)
+	if err != nil || segCountsAfter.BatchResultSegments != 0 {
+		t.Fatalf("segment counts after delete = %+v err=%v, want 0", segCountsAfter, err)
 	}
 
 	// Canceled context fails cleanly.

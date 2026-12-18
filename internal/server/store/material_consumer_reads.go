@@ -68,6 +68,22 @@ func (s *Store) ModelLogoRows(ctx context.Context) ([]Model, error) {
 	return rows, nil
 }
 
+// BatchResultSegmentRows returns all replicated partial-result segments of
+// running batches across every tenant (ADR 0120 decision 1.4), read in bounded
+// keyset pages by primary key (batch_id, seq). FinishBatch deletes a batch's
+// segments when it ends.
+func (s *Store) BatchResultSegmentRows(ctx context.Context) ([]BatchResultSegment, error) {
+	paged, _, err := s.BatchResultSegmentRowsSince(ctx, MaterialBatchWatermark{})
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]BatchResultSegment, len(paged))
+	for i, r := range paged {
+		rows[i] = BatchResultSegment{BatchID: r.BatchID, Seq: r.Seq, SHA256: r.SHA256, Bytes: r.Bytes}
+	}
+	return rows, nil
+}
+
 // CountMaterialReplicas counts the receipts one member holds for a digest.
 func (s *Store) CountMaterialReplicas(ctx context.Context, digest string, memberID int64) (int64, error) {
 	var n int64

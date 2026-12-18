@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/batch"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -93,6 +94,17 @@ func TestMaterialWantedCacheReusesDerivationAcrossCompletionAndSweep(t *testing.
 	racedBody := "committed between completion and sweep"
 	racedDigest := materialTestDigest([]byte(racedBody))
 	racedFile := writeOld("images/"+racedDigest+".tar", racedBody)
+	racedSegDigest := materialTestDigest([]byte("raced batch result segment"))
+	racedSegFile := writeOld("batch-files/"+batch.SegmentFileName(racedSegDigest), "raced batch result segment")
+	racedBatch := &store.Batch{
+		ID: "batch_000000000000000000001164", Endpoint: "/v1/chat/completions",
+		InputFileID: "file-000000000000000000001164", CompletionWindow: "24h",
+		Status: store.BatchInProgress, Total: 2,
+		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	}
+	if err := f.st.InTenant(store.DefaultTenantID).CreateBatch(racedBatch, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	a := &App{cfg: Config{DataDir: f.root}, store: f.st}
 	comp := a.currentMaterialCompletion()
@@ -114,13 +126,16 @@ func TestMaterialWantedCacheReusesDerivationAcrossCompletionAndSweep(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Commit a row for racedFile AFTER completeMaterials and BEFORE sweepMaterials!
+	// Commit a row for racedFile and a batch result segment AFTER completeMaterials and BEFORE sweepMaterials!
 	if err := f.st.DB().Create(&store.Image{
 		ImageRef:          "raced:image",
 		OfflineBlobPath:   racedDigest + ".tar",
 		OfflineBlobSHA256: racedDigest,
 		OfflineBlobBytes:  int64(len(racedBody)),
 	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.AppendBatchResultSegment(ctx, racedBatch.ID, store.BatchResultSegment{SHA256: racedSegDigest, Bytes: 26}, 0); err != nil {
 		t.Fatal(err)
 	}
 	removed, err := comp.sweepMaterials(ctx, f.st, f.root, res2.Wanted, time.Now(), nil)
@@ -135,6 +150,9 @@ func TestMaterialWantedCacheReusesDerivationAcrossCompletionAndSweep(t *testing.
 	}
 	if _, err := os.Lstat(racedFile); err != nil {
 		t.Fatalf("file committed between completion and sweep was removed: %v", err)
+	}
+	if _, err := os.Lstat(racedSegFile); err != nil {
+		t.Fatalf("batch result segment committed between completion and sweep was removed: %v", err)
 	}
 	st2 := comp.wantedCache.snapshotStats()
 	if st2.FullReads != 1 || st2.IncrementalReads != 1 || st2.DeltaChecks != 1 {
@@ -217,6 +235,27 @@ func TestMaterialWantedCacheMatchesFullDerivationAcrossMutations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	segBatch := &store.Batch{
+		ID: "batch_000000000000000000000201", Endpoint: "/v1/chat/completions",
+		InputFileID: bf1.ID, CompletionWindow: "24h", Status: store.BatchInProgress, Total: 3,
+		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	}
+	badSegBatch := &store.Batch{
+		ID: "batch_000000000000000000000202", Endpoint: "/v1/chat/completions",
+		InputFileID: bf1.ID, CompletionWindow: "24h", Status: store.BatchInProgress, Total: 1,
+		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	}
+	for _, b := range []*store.Batch{segBatch, badSegBatch} {
+		if err := st.InTenant(tenant2.ID).CreateBatch(b, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.AppendBatchResultSegment(ctx, segBatch.ID, store.BatchResultSegment{SHA256: digest("d"), Bytes: 64}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&store.BatchResultSegment{BatchID: badSegBatch.ID, Seq: 0, SHA256: "bad-digest", Bytes: 5}).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	got1 := check("initial full")
 	if len(got1.Gaps) != 1 || len(got1.Named) != 1 || len(got1.UnmanagedTokenizerRuns) != 1 {
@@ -232,6 +271,9 @@ func TestMaterialWantedCacheMatchesFullDerivationAcrossMutations(t *testing.T) {
 	}
 	bf2 := store.BatchFile{ID: "file-000000000000000000000003", TenantID: tenant2.ID, Purpose: store.BatchFilePurposeInput, Filename: "b.jsonl", Bytes: 30, SHA256: digest("a")}
 	if err := db.Create(&bf2).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AppendBatchResultSegment(ctx, segBatch.ID, store.BatchResultSegment{SHA256: digest("e"), Bytes: 128}, 1); err != nil {
 		t.Fatal(err)
 	}
 	got2 := check("insert + tokenizer resolved")
@@ -262,6 +304,9 @@ func TestMaterialWantedCacheMatchesFullDerivationAcrossMutations(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.Delete(&store.BatchFile{}, "id = ?", bf1.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Where("batch_id = ?", segBatch.ID).Delete(&store.BatchResultSegment{}).Error; err != nil {
 		t.Fatal(err)
 	}
 	check("clear column + deletes")
