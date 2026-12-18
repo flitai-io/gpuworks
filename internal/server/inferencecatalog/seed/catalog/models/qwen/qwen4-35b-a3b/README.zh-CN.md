@@ -39,6 +39,9 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `w4a8-vllm-ascend-910b-tp2` | 昇腾 910B（A2）64 GB × 2，单机 | 官方 0-day 配方与 0-day 镜像（vLLM-Ascend）：W4A8 权重、N-gram（PLE / Engram）表卸载到主机内存、张量并行 2、MTP 3 个草稿 token、`qwen4` 推理与工具调用解析器、上下文 1M。启动入口读取实际挂载的主模型配置。旧架构使用归档内的官方聊天模板，新架构用 Qwen4 原生聊天编码。0-day 镜像冷启动约 12 分钟；档位的 `start_timeout_sec` 是 3 小时下限，env 里引擎自己的 `VLLM_ENGINE_READY_TIMEOUT_S=36000` 会把实际等待抬到 36030 s；32 GiB 的 910B4 显存不够，本档不覆盖 |
 | `w4a8-vllm-ascend-910b-tp2-dflash2` | 昇腾 910B（A2）64 GB × 2，单机 | 沿用 910B 镜像和相同的聊天编码选择逻辑，使用社区 DFlash2 草稿（`RadixArk/Qwen4-35B-A3B-Dflash2`，BF16，790 MB），每步 7 个草稿 token。0-day 镜像认 `dflash` 方法但对这个模型拒绝、也不给草稿自己的 KV bank，所以模板用一个归档 asset 下发 4 个覆盖文件（上游补丁移植到该镜像）与安装脚本，启动前把 4 个文件覆盖到镜像源码里：逐个核对目标文件仍是该镜像原始摘要（或已是覆盖后的摘要），对不上就让启动失败，不会带着半打补丁的引擎跑起来。草稿作为 `speculative_draft` 组件挂在 `/draft` |
 | `w4a8-vllm-ascend-910b-tp2-dflash2-32g` | 昇腾 910B4（A2）32 GiB × 2，单机 | 聊天编码与双 64 GiB DFlash2 档位相同。上下文上限 128K，并发上限 16，DFlash2 每步 7 个草稿 token。自动选卡可能跨互联组，多互联组节点请手动选同组两张卡。 |
+| `w4a8-vllm-ascend-910b-tp2-dflash2-32g-v034-balanced` | 昇腾 910B4（A2）32 GiB × 2，单机 | **生产全能均衡 vLLM-Ascend 0.34.0rc1 + CANN 9.3.0 档（`DFlash2 K=3`，128K 上下文，64 路满并发零排队）**：基于官方 A2 调优基线（`--mamba-ssm-cache-dtype bfloat16`、`--enable-prefix-caching`、`--language-model-only`），叠加 11 项无损 DFlash2 与算子补丁、`FULL_AND_PIECEWISE` 分段图编译、TP2 共享专家重叠、`--async-scheduling`、`ShortRequestFirst` 混合负载防队头阻塞调度器（`threshold=512`，`long_max_wait_ms=2000`）以及开箱即用的 `qwen3_coder`/`qwen3` 工具与思考解析器。实测单路 **107.0 tok/s**（TTFT **127–154 ms**）、开思考 **159.7 tok/s**、C16 **804.9 tok/s**、C64 **1,783.9 tok/s**（稳态解码 **1,948.5 tok/s**，P99 TTFT **1.08 s**，仅占 66.2% KV 池）、冷预填 **8,309–8,522 tok/s**、12K 多轮前缀缓存命中 **197 ms（7.44× 加速）**、重度混合负载（`12×8K + 16×短对话`）短请求 TTFT 仅 **1.26 s**（较长请求低 **4.2×**） |
+| `w4a8-vllm-ascend-910b-tp2-dflash2-32g-v034-latency` | 昇腾 910B4（A2）32 GiB × 2，单机 | **生产低延迟极速 vLLM-Ascend 0.34.0rc1 + CANN 9.3.0 档（`DFlash2 K=7`，原生 `float32` GDN `block_size=1152`，128K 上下文，1,028 KV 块 / 6.39× 128K 并发）**：复用同套 11 项无损补丁、`FULL_AND_PIECEWISE` 图编译、前缀缓存与 `ShortRequestFirst` 调度器。实测单路关思考 **119.9 tok/s**（TTFT **138–170 ms**，TPOT **8.34 ms**）、开思考 **236.8 tok/s**、C8 **457.9 tok/s**（TTFT 179 ms）、C16 **703.1 tok/s**、冷预填 **8,171–8,485 tok/s**、12K 前缀命中 **244 ms（6.12× 加速）** |
+| `w4a8-vllm-ascend-910b-tp2-mtp3-32g-v034` | 昇腾 910B4（A2）32 GiB × 2，单机 | **零补丁 vLLM-Ascend 0.34.0rc1 + CANN 9.3.0 MTP3 档（无需下载外部草稿）**：沿用官方 A2 调优基线（`--mamba-ssm-cache-dtype bfloat16`、`--enable-prefix-caching`、`--language-model-only`、`FULL_DECODE_ONLY` ACL 图与 `enable_shared_expert_dp=true`）。实测 **1,700 个 KV 块**（12.47 GiB，985,939 token，**7.52×** 128K 并发）、C1 **79.3 tok/s**、C16 **482.0 tok/s**、C64 **912.6 tok/s**、12K 前缀缓存命中 **4.39×** 加速 |
 | `w4a8-vllm-ascend-910c-tp2` | 昇腾 910C（A3）1 颗（2 个 64 GB die） | 官方 A3 配方与 A3 镜像（vLLM-Ascend，`qwen4-35b-a3b-a3`）：W4A8 权重、N-gram 表卸载到主机内存、两个 die 张量并行 2 + 专家并行、MTP 3 个草稿 token、最多 8 路并发、上下文 1M；去掉了多机网卡与 IP 绑定。A3 镜像对这份权重无需额外 chat template |
 | `w4a8-vllm-ascend-910c-tp2-nospec` | 同上 | 同上，不开投机解码、最多 32 路并发，偏吞吐 |
 | `fp8-sglang-ascend-950pr` | 昇腾 950PR 128 GB × 1（单卡） | 基于公网可匿名拉取的 `quay.io/gpuworks/gpuworks-runner:cann9.2-950-sglang0.5.21-r1`（华为 SWR 同摘要加速），加载官方 FP8 权重 `Qwen/Qwen4-35B-A3B-FP8` 并在启动时在线重排为 950PR 原生 MXFP8（`SGLANG_NPU_ARCH35_REQUANT_BLOCK_FP8=1`）。20B N-gram 表与视觉编码器均常驻显存（加载占 56.82 GB，零 PCIe 卸载），原生 1M 上下文（BF16 KV 池约 174–177 万 token），MTP（NEXTN 3 步、4 个草稿 token）、最多 64 路并发、全图 NPU Graph、`qwen4` 推理与工具调用解析器；设 `SGLANG_NPU_ENABLE_FUSED_GDN_PREFILL=0` 避免第 25 层 GDN 预填 FP16 数值溢出。默认关闭 Radix 前缀缓存以换取最高单流与 64 路吞吐（多轮共享长前缀可在部署时去掉 `--disable-radix-cache`） |
@@ -244,6 +247,25 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 32 GiB DFlash2 连通性验证来自早期提交 `d0393d31d`，使用默认的 `vllm serve` 入口（ARM64、双 910B4、CANN 9.3.0、Docker）。新版主权重使用 Qwen4 原生聊天编码，普通和流式聊天各成功一次。两条请求共接受 55/560 个草稿 token（9.8%），引擎报告 KV cache 容量为 176,526 token。随后使用启动脚本复验，日志确认旧权重传入 Jinja、新权重选择原生编码，聊天端到端验证卡在 HCCL 初始化。
 - 双 64 GiB DFlash2 客户启动验证：客户反馈从启动参数中移除 `--chat-template` 后可以启动。当前模板入口在双 64 GiB DFlash2 和 MTP 上的启动与聊天仍待真机验证。
 - MTP 档的卡上权重按 0-day 镜像实测是每卡 14.13 GiB（含 MTP 头），DFlash2 是每卡 13.97 GiB（目标 + 草稿，草稿没有自己的 lm_head）。
+
+### 实测（昇腾 910B4 32 GiB × 2，vLLM-Ascend 0.34.0rc1 + CANN 9.3.0 生产档）
+
+2026-12-18，同一对 PHB 互联的 Ascend 910B4 32 GiB 卡（`gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1`、CANN 9.3.0、`torch_npu 2.10.0.post7`、`Eco-Tech/Qwen4-35B-A3B-w4a8@f754bbe1`、`RadixArk/Qwen4-35B-A3B-Dflash2@16015839`）。真实文本提示词（512 输出、`temperature=0`、`ignore_eos=True`）；冷预填与多轮共享前缀命中采用唯一加盐长文；重度混合负载为 `12×8K` 长预填与延迟 250 ms 到达的 `16×短对话` 并发：
+
+| 维度 | `dflash2-32g-v034-balanced`（K=3，BF16 GDN） | `dflash2-32g-v034-latency`（K=7，FP32 GDN） | `mtp3-32g-v034`（零补丁免草稿） |
+| --- | ---: | ---: | ---: |
+| KV 缓存池 / 128K 并发度 | 约 1,700+ 块（C64 仅占 66.2%） | 1,028 块（83.7 万 token，6.39×） | **1,700 块**（98.6 万 token，**7.52×**） |
+| 单路关思考（峰值 / TPOT） | 107.0 tok/s / 9.35 ms | **119.9 tok/s / 8.34 ms** | 79.3 tok/s / 12.6 ms |
+| 单路预热 TTFT（关思考） | **127–154 ms** | 138–170 ms | 296–312 ms |
+| 单路开思考（数学推理） | 159.7 tok/s（TPOT 6.26 ms） | **236.8 tok/s（TPOT 4.22 ms）** | — |
+| C8 输出（512 tok）/ 单用户 | **491.5 / 66.3 tok/s**（TTFT 277 ms） | 457.9 / 64.4 tok/s（TTFT **179 ms**） | 291.3 tok/s（256 tok） |
+| C16 输出（512 tok）/ 单用户 | **804.9 / 53.9 tok/s**（TTFT 315 ms） | 703.1 / 49.3 tok/s（TTFT 528 ms） | 482.0 tok/s（256 tok） |
+| C64 / C32 输出（512 tok）/ P99 TTFT | **1,783.9 tok/s**（稳态 **1,948.5**）/ **1.08 s**（C64） | 689.5 tok/s（C32） | 912.6 tok/s（C64，256 tok） |
+| 冷前缀预填（12K / 20K / 40K） | **8,309** / 8,225 / **8,522 tok/s** | 8,171 / **8,485** / 8,398 tok/s | 7,545 tok/s（12K） |
+| 12K 多轮前缀缓存命中 | **197 ms（7.44× 加速）** | 244 ms（6.12× 加速） | 357 ms（4.39× 加速） |
+| 重度混合负载（`12×8K + 16×短`）短 TTFT | **1.26 s** vs 长 5.27 s（**4.2×** 防队头阻塞） | 3.51 s vs 长 7.66 s（2.18×） | 3.96 s（FCFS，`4×8K + 12×短`） |
+| 工具调用（`qwen3_coder`）与数学 | **通过** / **8/8** | **通过** / **8/8** | **通过** |
+| 选型建议 | **生产默认首选**（单路+64并发+混合+前缀缓存） | 极致单路低延迟 | 零补丁、免下载外部草稿 |
 
 ## 实测（昇腾 910C 1 颗，W4A8，vLLM-Ascend TP2）
 
