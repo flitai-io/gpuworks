@@ -186,6 +186,8 @@ export default function FeatureChoice({
       </div>
     );
   }
+  const normalizeCompositeClear = (next: unknown) =>
+    compositeOwner && (next === "" || next == null) ? undefined : next;
   const control =
     spec.control === "combobox" ? (
       <AutoComplete
@@ -195,7 +197,7 @@ export default function FeatureChoice({
         value={value}
         placeholder={t("workbench.selectValue")}
         options={options}
-        onChange={(next) => form.setFieldValue(spec.key, next)}
+        onChange={(next) => form.setFieldValue(spec.key, normalizeCompositeClear(next))}
       />
     ) : (
       <Select
@@ -205,7 +207,7 @@ export default function FeatureChoice({
         value={value}
         placeholder={t("workbench.selectValue")}
         options={options}
-        onChange={(next) => form.setFieldValue(spec.key, next)}
+        onChange={(next) => form.setFieldValue(spec.key, normalizeCompositeClear(next))}
       />
     );
   return (
@@ -221,7 +223,7 @@ export default function FeatureChoice({
             if (!checked)
               form.setFieldValue(
                 spec.key,
-                spec.control === "combobox" ? "" : undefined,
+                !compositeOwner && spec.control === "combobox" ? "" : undefined,
               );
             else if (spec.control !== "combobox")
               form.setFieldValue(spec.key, spec.default ?? options[0]?.value);

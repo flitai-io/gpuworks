@@ -296,6 +296,13 @@ export default function DeployParamField({
       // three positions itself and writes the form directly, because "auto" is
       // undefined and a registered field would fall back to a value.
       name={isSwitch || spec.control === "slider" ? undefined : spec.key}
+      // Clearing a control governed by a composite flag returns it to unstated
+      // (undefined) rather than a "" tombstone that would emit quick_params_unset.
+      normalize={
+        compositeOwner
+          ? (next: unknown) => (next === "" || next === null ? undefined : next)
+          : undefined
+      }
       // The server materializes dictionary defaults. This view displays the
       // effective position without writing it into the draft on mount.
       rules={rules.length ? rules : undefined}

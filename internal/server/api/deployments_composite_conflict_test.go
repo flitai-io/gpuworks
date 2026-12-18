@@ -80,6 +80,9 @@ func TestSpeculativeCompositeFlagConflictAcrossCreateEvaluateAndEdit(t *testing.
 	if badPreview.OK || len(badPreview.Errors) != 1 {
 		t.Fatalf("conflict edit evaluate = ok:%v errors:%+v, want 1 field error", badPreview.OK, badPreview.Errors)
 	}
+	if jsonStr(badPreview.CompositeFlagParams) != jsonStr(wantComposite) {
+		t.Fatalf("conflict edit evaluate lost composite_flag_params: %s", jsonStr(badPreview.CompositeFlagParams))
+	}
 	fieldErr := badPreview.Errors[0]
 	if fieldErr.Field != "speculative_algorithm" || fieldErr.Code != ErrorLaunchConfigConflict ||
 		fieldErr.Params["key"] != "speculative_algorithm" || fieldErr.Params["flag"] != "--speculative-config" ||
@@ -132,6 +135,9 @@ func TestSpeculativeCompositeFlagConflictAcrossCreateEvaluateAndEdit(t *testing.
 	if evalCreate.OK || len(evalCreate.Errors) != 1 || evalCreate.Errors[0].Code != ErrorLaunchConfigConflict || evalCreate.Errors[0].Field != "speculative_algorithm" {
 		t.Fatalf("create evaluate = ok:%v errors:%+v", evalCreate.OK, evalCreate.Errors)
 	}
+	if jsonStr(evalCreate.CompositeFlagParams) != jsonStr(wantComposite) {
+		t.Fatalf("create conflict evaluate lost composite_flag_params: %s", jsonStr(evalCreate.CompositeFlagParams))
+	}
 	createRec := httptest.NewRecorder()
 	h.createDeployment(createRec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(jsonStr(createConflict)))))
 	if createRec.Code != http.StatusBadRequest || !strings.Contains(createRec.Body.String(), ErrorLaunchConfigConflict) {
@@ -183,5 +189,105 @@ func TestDraftCompositeFlagParamsFromTemplateAndMalformedArgs(t *testing.T) {
 	}
 	if jsonStr(draft.CompositeFlagParams) != jsonStr(want) {
 		t.Fatalf("draft composite_flag_params = %s, want %s", jsonStr(draft.CompositeFlagParams), jsonStr(want))
+	}
+}
+
+// A deployment configured via form speculative_* fields can migrate to a custom
+// --speculative-config in extra_args in a single edit by unsetting the stored
+// form keys, without tripping LAUNCH_CONFIG_UNSET_CONFLICT.
+func TestSingleEditMigrationFromQuickParamsToCompositeExtraArgs(t *testing.T) {
+	const customSpec = `{"method":"mtp","num_speculative_tokens":5,"enforce_eager":true}`
+	h, modelID := engineArgsFixture(t)
+	dep := createTemplateDeployment(t, h, map[string]any{
+		"name":      "gwks-1126-migrate",
+		"model_id":  modelID,
+		"node_uuid": "engine-args-node",
+		"engine":    "vllm",
+		"image":     "vllm/vllm-openai:latest",
+		"quick_params": map[string]any{
+			"speculative_algorithm": "mtp",
+			"speculative_tokens":    3,
+		},
+	})
+	draft, _ := getDraft(t, h, dep.ID)
+
+	migrate := dto.DeploymentEditRequest{Deployment: draft.Deployment, BaseRevision: draft.Revision}
+	migrate.Deployment.QuickParams = maps.Clone(draft.Deployment.QuickParams)
+	delete(migrate.Deployment.QuickParams, "speculative_algorithm")
+	delete(migrate.Deployment.QuickParams, "speculative_tokens")
+	migrate.Deployment.QuickParamsUnset = []string{"speculative_algorithm", "speculative_tokens"}
+	migrate.Deployment.ExtraArgs = "--speculative-config '" + customSpec + "'"
+
+	preview := previewDraftArgs(t, h, dep.ID, migrate.Deployment)
+	if got, _ := flagValue(preview, "--speculative-config"); got != customSpec || countFlag(preview, "--speculative-config") != 1 {
+		t.Fatalf("migrated preview --speculative-config = %q, argv = %v", got, preview)
+	}
+	if status, body := putEdit(t, h, dep.ID, migrate, true); status != http.StatusOK {
+		t.Fatalf("migration dry run = %d %s", status, body)
+	}
+	if status, body := putEdit(t, h, dep.ID, migrate, false); status != http.StatusOK {
+		t.Fatalf("migration save = %d %s", status, body)
+	}
+	reopened, _ := getDraft(t, h, dep.ID)
+	if _, still := reopened.Deployment.QuickParams["speculative_algorithm"]; still {
+		t.Fatalf("old speculative_algorithm survived migration: %v", reopened.Deployment.QuickParams)
+	}
+	if len(reopened.CompositeFlagParams) != 3 || reopened.CompositeFlagParams[0].Value != customSpec {
+		t.Fatalf("reopened composite_flag_params = %#v", reopened.CompositeFlagParams)
+	}
+}
+
+func TestTemplateCompositeFlagConflictRejectedOnEvaluateAndCreate(t *testing.T) {
+	const templateSpec = `{"method":"dspark","num_speculative_tokens":7,"draft_sample_method":"probabilistic"}`
+	h, modelID := engineArgsFixture(t)
+	argsJSON, err := json.Marshal([]string{"--speculative-config", templateSpec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := store.InferenceModel{
+		ModelID: "acme/template-spec-conflict", DisplayTitle: "Template Spec Conflict", Source: "upstream", Architecture: "llama", ContextLength: 8192,
+		Specs: []store.InferenceSpecRow{{
+			Name: "dspark-spec", Scenario: "balanced", Engine: "vllm", Image: "vllm/vllm-openai:latest", Quantization: "bf16", WeightBytes: 4 << 30,
+			WeightSources: `[{"provider":"huggingface","repo_id":"org/engine-args"}]`,
+			GPUs:          `{"vendor":"nvidia"}`, Args: string(argsJSON),
+		}},
+	}
+	if err := h.d.Store.ReconcileInferenceCatalog([]store.InferenceModel{fixture}); err != nil {
+		t.Fatal(err)
+	}
+	template, err := h.d.Store.InferenceModelByModelID(fixture.ModelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reqBody := jsonStr(map[string]any{
+		"name":                 "gwks-1126-tpl-conflict",
+		"model_id":             modelID,
+		"template_id":          template.ID,
+		"template_spec_source": "upstream",
+		"template_spec_name":   "dspark-spec",
+		"node_uuid":            "engine-args-node",
+		"engine":               "vllm",
+		"quick_params": map[string]any{
+			"speculative_algorithm": "mtp",
+			"speculative_tokens":    5,
+		},
+		"placement": map[string]any{"tp": 1},
+	})
+	evalRec := postJSON(t, h.evaluate, "/api/v1/evaluate", reqBody, nil)
+	var evaluated dto.EvaluateResponse
+	if evalRec.Code != http.StatusOK || json.Unmarshal(evalRec.Body.Bytes(), &evaluated) != nil {
+		t.Fatalf("template conflict evaluate = %d %s", evalRec.Code, evalRec.Body)
+	}
+	if evaluated.OK || len(evaluated.Errors) != 1 || evaluated.Errors[0].Code != ErrorLaunchConfigTemplateConflict || evaluated.Errors[0].Field != "speculative_algorithm" {
+		t.Fatalf("template conflict evaluate = ok:%v errors:%+v", evaluated.OK, evaluated.Errors)
+	}
+	if len(evaluated.CompositeFlagParams) != 3 || evaluated.CompositeFlagParams[0].Source != "template_args" || evaluated.CompositeFlagParams[0].Value != templateSpec {
+		t.Fatalf("template conflict composite_flag_params = %#v", evaluated.CompositeFlagParams)
+	}
+	createRec := httptest.NewRecorder()
+	h.createDeployment(createRec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(reqBody))))
+	if createRec.Code != http.StatusBadRequest || !strings.Contains(createRec.Body.String(), ErrorLaunchConfigTemplateConflict) {
+		t.Fatalf("template conflict create = %d %s, want 400 %s", createRec.Code, createRec.Body, ErrorLaunchConfigTemplateConflict)
 	}
 }

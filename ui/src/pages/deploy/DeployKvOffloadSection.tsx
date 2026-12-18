@@ -81,7 +81,7 @@ export default function DeployKvOffloadSection({
       <div className="deploy-workbench-body">
         <div className="deploy-choice-strip">
           <ChoiceCard
-            active={!backend && !kvMemoryDesired}
+            active={!backend && !kvMemoryDesired && !kvDiskComposite}
             disabled={manualCommand}
             title={t("workbench.kv.disabled")}
             description={t("workbench.kv.gpuResident")}
@@ -91,7 +91,7 @@ export default function DeployKvOffloadSection({
             }}
           />
           <ChoiceCard
-            active={!backend && kvMemoryDesired && !kvDiskEnabled}
+            active={!backend && kvMemoryDesired && !kvDiskEnabled && !kvDiskComposite}
             disabled={!kvMemorySpec || manualCommand}
             title={t("workbench.kv.memory")}
             description={
@@ -109,7 +109,7 @@ export default function DeployKvOffloadSection({
           />
           <ChoiceCard
             active={!backend && (kvDiskEnabled || Boolean(kvDiskComposite))}
-            disabled={!kvDiskSpec || !kvMemoryEnabled || manualCommand}
+            disabled={manualCommand || !kvDiskSpec || (!kvMemoryEnabled && !kvDiskComposite)}
             title={t("workbench.kv.disk")}
             description={
               kvDiskSpec

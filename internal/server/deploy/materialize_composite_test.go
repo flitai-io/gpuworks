@@ -174,6 +174,143 @@ func TestMaterializeCompositeFlagNonConflictsAndLegacySafety(t *testing.T) {
 	}, true); err != nil {
 		t.Fatalf("legacy materialize must not refuse pre-existing rows: %v", err)
 	}
+
+	// Inactive/zero composite values do not emit flags and must not conflict.
+	if _, err := Materialize(MaterializeInput{
+		Engine:    EngineVLLM,
+		Raw:       map[string]any{"kv_disk_offload": false},
+		ExtraArgs: []string{"--kv-transfer-config", kvJSON},
+	}); err != nil {
+		t.Fatalf("kv_disk_offload=false with --kv-transfer-config failed: %v", err)
+	}
+	if _, err := Materialize(MaterializeInput{
+		Engine:    EngineVLLM,
+		Raw:       map[string]any{"speculative_algorithm": "", "speculative_draft_model": ""},
+		ExtraArgs: []string{"--speculative-config", specJSON},
+	}); err != nil {
+		t.Fatalf("empty speculative_algorithm with --speculative-config failed: %v", err)
+	}
+}
+
+func TestMaterializeCompositeFlagBaseMigrationAndUnsetRules(t *testing.T) {
+	const specJSON = `{"method":"mtp","num_speculative_tokens":5}`
+
+	// One-edit migration from stored quick_params to extra_args: unsetting the
+	// previously stored Base keys lets extra_args take over cleanly.
+	out, err := Materialize(MaterializeInput{
+		Engine:    EngineVLLM,
+		Base:      &LaunchConfig{SpeculativeAlgorithm: "mtp", SpeculativeTokens: 3},
+		Unset:     []string{"speculative_algorithm", "speculative_tokens"},
+		ExtraArgs: []string{"--speculative-config", specJSON},
+	})
+	if err != nil {
+		t.Fatalf("one-edit Base->extra_args migration failed: %v", err)
+	}
+	if out.Quick.SpeculativeAlgorithm != "" || out.Quick.SpeculativeTokens != 0 {
+		t.Fatalf("cleared Base speculative keys survived: %+v", out.Quick)
+	}
+	if len(out.CompositeFlagParams) != 3 || out.CompositeFlagParams[0].Source != "extra_args" {
+		t.Fatalf("CompositeFlagParams = %#v", out.CompositeFlagParams)
+	}
+
+	// Unsetting a key that Base never stored still triggers LAUNCH_CONFIG_UNSET_CONFLICT.
+	_, err = Materialize(MaterializeInput{
+		Engine:    EngineVLLM,
+		Base:      &LaunchConfig{SpeculativeAlgorithm: "mtp"},
+		Unset:     []string{"speculative_algorithm", "speculative_draft_model"},
+		ExtraArgs: []string{"--speculative-config", specJSON},
+	})
+	var product *messages.ProductError
+	if !errors.As(err, &product) || product.Code() != ErrorLaunchConfigUnsetConflict || product.Params()["key"] != "speculative_draft_model" {
+		t.Fatalf("unsetting non-Base key with extra_args = %v, want %s on speculative_draft_model", err, ErrorLaunchConfigUnsetConflict)
+	}
+
+	// Unsetting only one of two stored Base keys leaves the other conflicting.
+	_, err = Materialize(MaterializeInput{
+		Engine:    EngineVLLM,
+		Base:      &LaunchConfig{SpeculativeAlgorithm: "mtp", SpeculativeTokens: 3},
+		Unset:     []string{"speculative_algorithm"},
+		ExtraArgs: []string{"--speculative-config", specJSON},
+	})
+	if !errors.As(err, &product) || product.Code() != ErrorLaunchConfigConflict || product.Params()["key"] != "speculative_tokens" {
+		t.Fatalf("partial Base unset = %v, want %s on speculative_tokens", err, ErrorLaunchConfigConflict)
+	}
+}
+
+func TestMaterializeCompositeFlagTemplateConflictAndEdgeCases(t *testing.T) {
+	const templateSpec = `{"method":"dspark","num_speculative_tokens":7}`
+	const firstSpec = `{"method":"mtp","num_speculative_tokens":3}`
+	const secondSpec = `{"method":"eagle3","num_speculative_tokens":5}`
+
+	// Explicit quick_params against a template-owned composite flag returns LAUNCH_CONFIG_TEMPLATE_CONFLICT.
+	_, err := Materialize(MaterializeInput{
+		Engine:       EngineVLLM,
+		Raw:          map[string]any{"speculative_algorithm": "mtp", "speculative_tokens": 5},
+		TemplateArgs: []string{"--speculative-config", templateSpec},
+	})
+	var product *messages.ProductError
+	if !errors.As(err, &product) || product.Code() != ErrorLaunchConfigTemplateConflict {
+		t.Fatalf("template composite conflict = %v, want %s", err, ErrorLaunchConfigTemplateConflict)
+	}
+	if params := product.Params(); params["key"] != "speculative_algorithm" || params["flag"] != "--speculative-config" ||
+		params["field_value"] != "mtp" || params["template_value"] != templateSpec {
+		t.Fatalf("template conflict params = %#v", params)
+	}
+
+	// Underscore template composite flag cannot be partially unset and deduplicates with hyphen user flag.
+	_, err = Materialize(MaterializeInput{
+		Engine:       EngineVLLM,
+		Unset:        []string{"speculative_tokens"},
+		TemplateArgs: []string{"--speculative_config", templateSpec},
+	})
+	if !errors.As(err, &product) || product.Code() != ErrorLaunchConfigUnsetConflict || product.Params()["flag"] != "--speculative-config" {
+		t.Fatalf("underscore template unset = %v, want %s", err, ErrorLaunchConfigUnsetConflict)
+	}
+	built := BuildVLLM(Params{
+		ModelPath: "/model", TensorParallel: 1,
+		TemplateArgs: []string{"--speculative-config", templateSpec},
+		ExtraArgs:    []string{"--speculative_config", firstSpec},
+	})
+	if count := len(allFlagValues(built.Argv, "--speculative-config")) + len(allFlagValues(built.Argv, "--speculative_config")); count != 1 {
+		t.Fatalf("underscore user flag did not deduplicate template flag: %v", built.Argv)
+	}
+
+	// Repeated --speculative-config: last occurrence wins in CompositeFlagParams and conflict extra_value.
+	out, err := Materialize(MaterializeInput{
+		Engine:    EngineVLLM,
+		ExtraArgs: []string{"--speculative-config", firstSpec, "--speculative-config", secondSpec},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.CompositeFlagParams) != 3 || out.CompositeFlagParams[0].Value != secondSpec {
+		t.Fatalf("repeated flag CompositeFlagParams = %#v, want value %s", out.CompositeFlagParams, secondSpec)
+	}
+	_, err = Materialize(MaterializeInput{
+		Engine:    EngineVLLM,
+		Raw:       map[string]any{"speculative_algorithm": "mtp"},
+		ExtraArgs: []string{"--speculative-config", firstSpec, "--speculative-config", secondSpec},
+	})
+	if !errors.As(err, &product) || product.Code() != ErrorLaunchConfigConflict || product.Params()["extra_value"] != secondSpec {
+		t.Fatalf("repeated flag conflict = %v, want extra_value %s", err, secondSpec)
+	}
+
+	// Empty inline, bare trailing, and short flag following --speculative-config do not consume the next flag.
+	for name, args := range map[string][]string{
+		"empty inline":           {"--speculative-config="},
+		"bare trailing":          {"--speculative-config"},
+		"followed by short flag": {"--speculative-config", "-O3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := CompositeFlagParams(EngineVLLM, nil, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 3 || got[0].Flag != "--speculative-config" || got[0].Value != "" {
+				t.Fatalf("%s CompositeFlagParams = %#v, want empty value", name, got)
+			}
+		})
+	}
 }
 
 func TestMaterializeReportsCompositeFlagParams(t *testing.T) {

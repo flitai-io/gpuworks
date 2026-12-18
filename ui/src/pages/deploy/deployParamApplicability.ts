@@ -94,8 +94,13 @@ export function effectiveCompositeFlagParams(
   result: EvaluateResponse | null | undefined,
   draftParams: CompositeFlagParam[] = [],
 ): CompositeFlagParam[] {
-  if (result && result.form_values !== undefined) {
-    return result.composite_flag_params ?? [];
+  if (result) {
+    if (result.composite_flag_params !== undefined) {
+      return result.composite_flag_params;
+    }
+    if (result.form_values !== undefined) {
+      return [];
+    }
   }
   return draftParams;
 }

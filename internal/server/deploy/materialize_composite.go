@@ -90,21 +90,50 @@ func compositeFlagParamsFromResiduals(engine string, templateResidual, userResid
 	return out
 }
 
-// checkCompositeFlagConflicts rejects a request that both states a composite
-// flag in extra_args (kept whole in userResidual) and states one of the
-// dictionary keys that flag owns in quick_params (or keeps it in Base on edit).
-// Without this check the user residual would silently block flag emission in
-// the engine adapter while quick_params stored the form values.
-func checkCompositeFlagConflicts(engine string, params map[string]engineParam, explicit, base map[string]any, unset map[string]struct{}, userResidual []string) error {
+// extraArgsUnsetKeys returns the subset of unset keys that are not clearing a
+// previously stored Base value. Clearing a stored Base key during an edit lets
+// a newly supplied composite flag in extra_args take over in a single edit,
+// while unsetting a key Base never held still conflicts with extra_args.
+func extraArgsUnsetKeys(unset map[string]struct{}, base map[string]any) map[string]struct{} {
+	if len(base) == 0 {
+		return unset
+	}
+	filtered := make(map[string]struct{}, len(unset))
+	for key := range unset {
+		if _, stored := base[key]; !stored {
+			filtered[key] = struct{}{}
+		}
+	}
+	return filtered
+}
+
+// checkCompositeFlagConflicts rejects a request that both carries a composite
+// flag kept verbatim in userResidual or templateResidual and states an active
+// value for one of the dictionary keys that flag owns (in quick_params or kept
+// from Base on edit). Without this check the residual flag would silently block
+// adapter emission while quick_params stored the form values.
+func checkCompositeFlagConflicts(engine string, params map[string]engineParam, explicit, base map[string]any, unset map[string]struct{}, templateResidual, userResidual []string) error {
 	userComposite := residualCompositeFlags(engine, userResidual)
-	if len(userComposite) == 0 {
+	templateComposite := residualCompositeFlags(engine, templateResidual)
+	if len(userComposite) == 0 && len(templateComposite) == 0 {
 		return nil
 	}
 	byFlag := flagIndex(engine)
-	for _, flag := range slices.Sorted(maps.Keys(userComposite)) {
-		extraValue := userComposite[flag]
-		keys := compositeFlagKeys(byFlag[flag])
-		for _, key := range keys {
+	if err := checkCompositeLayerConflict(byFlag, params, explicit, base, unset, userComposite, sourceExtraArgs); err != nil {
+		return err
+	}
+	// A template composite flag shadowed by the same flag in userResidual is
+	// dropped by residualLayers and already checked above.
+	for flag := range userComposite {
+		delete(templateComposite, flag)
+	}
+	return checkCompositeLayerConflict(byFlag, params, explicit, base, unset, templateComposite, sourceTemplateArgs)
+}
+
+func checkCompositeLayerConflict(byFlag map[string][]flagEntry, params map[string]engineParam, explicit, base map[string]any, unset map[string]struct{}, layer map[string]string, source string) error {
+	for _, flag := range slices.Sorted(maps.Keys(layer)) {
+		argValue := layer[flag]
+		for _, key := range compositeFlagKeys(byFlag[flag]) {
 			if _, disabled := unset[key]; disabled {
 				continue
 			}
@@ -112,20 +141,51 @@ func checkCompositeFlagConflicts(engine string, params map[string]engineParam, e
 			if !stated {
 				fieldValue, stated = base[key]
 			}
-			if !stated {
+			if !stated || !isCompositeParamValueActive(params[key], fieldValue) {
 				continue
 			}
+			if source == sourceTemplateArgs {
+				return messages.NewProductError(ErrorLaunchConfigTemplateConflict,
+					fmt.Sprintf("%s is set to %v in the form and %s is set to %v in template_args", key, fieldValue, flag, argValue),
+					map[string]any{
+						"key":            key,
+						"flag":           flag,
+						"field_value":    wireValue(params[key], fieldValue),
+						"template_value": argValue,
+					})
+			}
 			return messages.NewProductError(ErrorLaunchConfigConflict,
-				fmt.Sprintf("%s is set to %v in the form and %s is set to %v in extra_args", key, fieldValue, flag, extraValue),
+				fmt.Sprintf("%s is set to %v in the form and %s is set to %v in extra_args", key, fieldValue, flag, argValue),
 				map[string]any{
 					"key":         key,
 					"flag":        flag,
 					"field_value": wireValue(params[key], fieldValue),
-					"extra_value": extraValue,
+					"extra_value": argValue,
 				})
 		}
 	}
 	return nil
+}
+
+// isCompositeParamValueActive reports whether value would cause the adapter to
+// emit the composite flag (an empty string, false without an off-flag, or a
+// non-positive numeric value emits nothing and does not compete with a residual
+// composite flag).
+func isCompositeParamValueActive(spec engineParam, value any) bool {
+	if value == nil {
+		return false
+	}
+	switch v := value.(type) {
+	case bool:
+		return v || spec.FlagOff != ""
+	case string:
+		return strings.TrimSpace(v) != ""
+	default:
+		if number, ok := toFloat(value); ok {
+			return number > 0
+		}
+		return true
+	}
 }
 
 func compositeFlagKeys(entries []flagEntry) []string {
@@ -143,7 +203,8 @@ func compositeFlagKeys(entries []flagEntry) []string {
 }
 
 // residualCompositeFlags extracts canonical composite flags (shared by more than
-// one dictionary key) and their raw values from a residual argv slice.
+// one dictionary key) and their raw values from a residual argv slice. When a
+// composite flag appears more than once, the last occurrence wins.
 func residualCompositeFlags(engine string, args []string) map[string]string {
 	if len(args) == 0 {
 		return nil
@@ -159,7 +220,7 @@ func residualCompositeFlags(engine string, args []string) map[string]string {
 		value := ""
 		if hasInline {
 			value = unquoteArgument(inline)
-		} else if index+1 < len(args) && !strings.HasPrefix(args[index+1], "--") {
+		} else if index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
 			index++
 			value = unquoteArgument(args[index])
 		}
@@ -176,4 +237,82 @@ func normalizeLongFlag(flag string) string {
 		return normalizeFlagSpelling(flag)
 	}
 	return flag
+}
+
+func compositeFlagsAffectedByUnset(engine string, unset map[string]struct{}) (affected, fullyUnset map[string]struct{}) {
+	affected = map[string]struct{}{}
+	fullyUnset = map[string]struct{}{}
+	for flag, entries := range flagIndex(engine) {
+		if len(entries) < 2 {
+			continue
+		}
+		all, any := true, false
+		for _, entry := range entries {
+			if _, ok := unset[entry.spec.Key]; ok {
+				any = true
+			} else {
+				all = false
+			}
+		}
+		if any {
+			affected[flag] = struct{}{}
+		}
+		if all {
+			fullyUnset[flag] = struct{}{}
+		}
+	}
+	return affected, fullyUnset
+}
+
+func firstUnsetKeyForFlag(engine, flag string, unset map[string]struct{}) string {
+	for _, entry := range flagIndex(engine)[flag] {
+		if _, ok := unset[entry.spec.Key]; ok {
+			return entry.spec.Key
+		}
+	}
+	return flag
+}
+
+func firstFlag(args []string, flags map[string]struct{}) (string, string, bool) {
+	for index, token := range args {
+		flag, inline, hasInline := splitInlineFlag(token)
+		canonical := normalizeLongFlag(flag)
+		if _, ok := flags[canonical]; !ok {
+			continue
+		}
+		if hasInline {
+			return canonical, inline, true
+		}
+		if index+1 < len(args) {
+			return canonical, args[index+1], true
+		}
+		return canonical, "", true
+	}
+	return "", "", false
+}
+
+func removeUnsetTemplateFlags(engine Engine, args []string, affected, fullyUnset, unset map[string]struct{}) ([]string, error) {
+	if len(affected) == 0 {
+		return args, nil
+	}
+	out := make([]string, 0, len(args))
+	unsetter := hooks(engine)
+	for index := 0; index < len(args); index++ {
+		flag, inline, hasInline := splitInlineFlag(args[index])
+		canonical := normalizeLongFlag(flag)
+		if _, ok := affected[canonical]; !ok {
+			out = append(out, args[index])
+			continue
+		}
+		value := inline
+		if !hasInline && index+1 < len(args) {
+			index++
+			value = args[index]
+		}
+		_, all := fullyUnset[canonical]
+		if !all || !unsetter.CanUnsetTemplateFlag(canonical, value) {
+			return nil, unsetConflict(firstUnsetKeyForFlag(engine.Name(), canonical, unset), canonical, "template_args", value)
+		}
+	}
+	return out, nil
 }

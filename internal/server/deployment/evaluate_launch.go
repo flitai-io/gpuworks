@@ -83,6 +83,11 @@ func (r *evaluateState) materializeLaunch() bool {
 	// read the same object.
 	r.launch, err = materializeDeployRequestWithBase(r.eng.Name(), r.req, r.selection, requestTargetCards(r.profileNode, r.req), r.s.requestEngineVersion(r.eng.Name(), r.req, r.selection, r.targetVendor, r.profileNode), r.base)
 	if r.errs.add(fieldExtraArgs, err) {
+		// Best-effort composite ownership for the form even when materialization
+		// rejected a conflict, so create and edit views keep showing which flag
+		// governs the conflicting controls instead of reverting to blank or stale state.
+		submittedExtra, _ := deploy.ParseArgsText(r.req.ExtraArgs)
+		r.resp.CompositeFlagParams, _ = deploy.CompositeFlagParams(r.eng.Name(), r.selection.ExtraArgs, submittedExtra)
 		// ProductErrors that name a key land on that key's control; the
 		// extra-args parse error is the one that starts on the text box.
 		r.writeFieldErrors()
