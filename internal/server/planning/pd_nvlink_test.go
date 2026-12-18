@@ -49,7 +49,11 @@ func TestNVLinkResolvesOnlyFreePeersInTheSameClique(t *testing.T) {
 	node.GPUs[1].SchedulingStopped = true
 	p := &PDPlacement{Mode: "sglang-nvidia-mooncake-nvlink", Roles: map[string]PDRole{
 		"prefill": {TP: 1, Units: []PDUnit{{NodeUUID: "host"}}}, "decode": {TP: 1, Units: []PDUnit{{NodeUUID: "host"}}}}}
-	if !p.PinNVLinkUnits(node, nil) {
+	held := map[int]GPUAllocation{2: {Instances: []store.Instance{{}}}}
+	if err := p.PinNVLinkUnits(node, held); productCode(err) != messages.ErrorPDNVLinkOccupied || len(p.NVLinkIndexes()) != 0 {
+		t.Fatalf("busy clique must be distinguished from missing links without pinning: %v", err)
+	}
+	if err := p.PinNVLinkUnits(node, nil); err != nil {
 		t.Fatal("could not allocate a free clique")
 	}
 	got := p.NVLinkIndexes()
