@@ -67,6 +67,10 @@ func storageFilesUnavailable(code, fallback string, params map[string]any, retry
 // lane to attach again (ADR 0147 decision 3 A).
 const storageFileDataLaneRetry = 2 * time.Second
 
+// storageFileSharedWaitBudget bounds the combined wait across candidate nodes
+// of a shared storage transfer (matching hub.dataLaneReattachWait, ADR 0024).
+const storageFileSharedWaitBudget = 5 * time.Second
+
 // isDataLaneUnavailable reports whether err represents a retryable data-lane
 // or reconnecting-session unavailability (tunnelerr.ErrDataLaneUnavailable)
 // without importing tunnelerr or parsing error text.
@@ -250,14 +254,16 @@ func (a *apiHandlers) storageFilesCapable(node *store.Node) bool {
 // is the answer.
 func (a *apiHandlers) pickStorageFilesNode(ctx context.Context, storage *store.Storage, need storageFilesNeed) (*store.Node, error) {
 	var rejected error
-	var waitCandidate *store.Node
+	var waitCandidates []*store.Node
+	seenCandidates := map[string]bool{}
 	accept := func(node *store.Node) bool {
 		if err := a.storageFilesNodeReady(node, true); err != nil {
 			if rejected == nil {
 				rejected = err
 			}
-			if waitCandidate == nil && a.storageFilesCapable(node) {
-				waitCandidate = node
+			if a.storageFilesCapable(node) && !seenCandidates[node.UUID] {
+				seenCandidates[node.UUID] = true
+				waitCandidates = append(waitCandidates, node)
 			}
 			return false
 		}
@@ -273,15 +279,11 @@ func (a *apiHandlers) pickStorageFilesNode(ctx context.Context, storage *store.S
 		return node, nil
 	}
 	if need.stream {
-		if waitCandidate != nil {
-			if waitErr := a.d.NodeStreams.AwaitDataLane(ctx, waitCandidate.UUID); waitErr == nil {
-				if a.storageFilesCapable(waitCandidate) {
-					return waitCandidate, nil
-				}
-			} else if ctx.Err() != nil {
-				return nil, ctx.Err()
-			} else if isDataLaneUnavailable(waitErr) {
-				return nil, storageFilesDataLaneUnavailable(waitCandidate)
+		if len(waitCandidates) > 0 {
+			if picked, waitErr := a.awaitFirstStorageFilesNode(ctx, waitCandidates); waitErr != nil {
+				return nil, waitErr
+			} else if picked != nil {
+				return picked, nil
 			}
 		} else if rejected == nil {
 			if picked, waitErr := a.awaitSharedStorageFilesNode(ctx, storage, need.write); waitErr != nil {
@@ -306,19 +308,51 @@ func (a *apiHandlers) awaitSharedStorageFilesNode(ctx context.Context, storage *
 	if err != nil {
 		return nil, err
 	}
-	for _, node := range nodes {
-		if err := a.d.NodeStreams.AwaitDataLane(ctx, node.UUID); err == nil {
+	return a.awaitFirstStorageFilesNode(ctx, nodes)
+}
+
+// awaitFirstStorageFilesNode waits up to storageFileSharedWaitBudget (bounded
+// by ctx) across candidates for a capable node with an attached data lane. An
+// immediate unavailability on one candidate (such as a single-lane agent) falls
+// through to later candidates, and if a wait ends without attaching, remaining
+// candidates are re-checked in case another node came up meanwhile.
+func (a *apiHandlers) awaitFirstStorageFilesNode(ctx context.Context, candidates []*store.Node) (*store.Node, error) {
+	waitCtx, cancel := context.WithTimeout(ctx, storageFileSharedWaitBudget)
+	defer cancel()
+	var unavailable *store.Node
+	for i, node := range candidates {
+		if err := a.d.NodeStreams.AwaitDataLane(waitCtx, node.UUID); err == nil {
 			if a.storageFilesCapable(node) {
 				return node, nil
 			}
 			continue
 		} else if ctx.Err() != nil {
 			return nil, ctx.Err()
-		} else if isDataLaneUnavailable(err) {
-			return nil, storageFilesDataLaneUnavailable(node)
+		} else if isDataLaneUnavailable(err) || waitCtx.Err() != nil {
+			if unavailable == nil {
+				unavailable = node
+			}
+			if ready := a.firstReadyStorageFilesNode(candidates[i+1:]); ready != nil {
+				return ready, nil
+			}
+			if waitCtx.Err() != nil {
+				break
+			}
 		}
 	}
+	if unavailable != nil {
+		return nil, storageFilesDataLaneUnavailable(unavailable)
+	}
 	return nil, nil
+}
+
+func (a *apiHandlers) firstReadyStorageFilesNode(nodes []*store.Node) *store.Node {
+	for _, node := range nodes {
+		if (a.d.Online == nil || a.d.Online(node.UUID)) && a.storageFilesCapable(node) && a.d.NodeStreams.DataLaneAttached(node.UUID) {
+			return node
+		}
+	}
+	return nil
 }
 
 // storageFilesAgentErr maps an agent's refusal (an RPC error, or an

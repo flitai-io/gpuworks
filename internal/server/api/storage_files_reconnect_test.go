@@ -179,6 +179,77 @@ func TestSharedStorageDownloadWaitsForReconnectingOrAttachingNode(t *testing.T) 
 	}
 }
 
+// On a shared storage with multiple online capable candidates, an immediate
+// ErrDataLaneUnavailable on the first candidate (e.g. a single-lane agent)
+// falls through to the next candidate whose data lane attaches.
+func TestSharedStorageDownloadFallsThroughFromSingleLaneCandidateToDualLane(t *testing.T) {
+	rig := newStorageFilesRig(t)
+	rig.streams.download = func(context.Context, string, proto.StreamHeader) (proto.StorageDownloadHead, io.ReadCloser, error) {
+		return proto.StorageDownloadHead{Size: 4, Name: "ok.bin"}, io.NopCloser(strings.NewReader("dual")), nil
+	}
+	rig.streams.setAttached(rig.n1.UUID, false)
+	rig.streams.setAttached(rig.n2.UUID, false)
+
+	var seen []string
+	rig.streams.await = func(_ context.Context, uuid string) error {
+		seen = append(seen, uuid)
+		if uuid == rig.n1.UUID {
+			return errFakeDataLaneUnavailable
+		}
+		rig.streams.setAttached(uuid, true)
+		return nil
+	}
+	rec := rig.do(rig.admin, http.MethodGet, rig.url(rig.shared, "/download?path=files/ok.bin"), nil)
+	if rec.Code != http.StatusOK || rec.Body.String() != "dual" {
+		t.Fatalf("shared download fallback = %d %q", rec.Code, rec.Body)
+	}
+	if len(seen) != 2 || seen[0] != rig.n1.UUID || seen[1] != rig.n2.UUID {
+		t.Fatalf("awaited candidates = %v, want [%s %s]", seen, rig.n1.UUID, rig.n2.UUID)
+	}
+	if node, _ := rig.streams.lastHeader(t); node != rig.n2.UUID {
+		t.Fatalf("download landed on %s, want %s", node, rig.n2.UUID)
+	}
+}
+
+// When all shared-storage nodes start disconnected and the first node's wait
+// expires, if a second node reconnected and attached its data lane during that
+// wait, the download picks that ready node immediately instead of returning 503.
+func TestSharedStorageDownloadPicksNodeThatReconnectedDuringFirstWait(t *testing.T) {
+	rig := newStorageFilesRig(t)
+	rig.streams.download = func(context.Context, string, proto.StreamHeader) (proto.StorageDownloadHead, io.ReadCloser, error) {
+		return proto.StorageDownloadHead{Size: 9, Name: "ok.bin"}, io.NopCloser(strings.NewReader("recovered")), nil
+	}
+	rig.setOnline(rig.n1.UUID, false)
+	rig.setOnline(rig.n2.UUID, false)
+	rig.setCaps(rig.n1.UUID)
+	rig.setCaps(rig.n2.UUID)
+	rig.streams.setAttached(rig.n1.UUID, false)
+	rig.streams.setAttached(rig.n2.UUID, false)
+
+	var awaited atomic.Int32
+	rig.streams.await = func(_ context.Context, uuid string) error {
+		awaited.Add(1)
+		if uuid != rig.n1.UUID {
+			return errors.New("unexpected second wait on " + uuid)
+		}
+		// While n1's wait expires, n2 finishes reconnecting and attaches its lane.
+		rig.setOnline(rig.n2.UUID, true)
+		rig.setCaps(rig.n2.UUID, proto.CapStorageFiles)
+		rig.streams.setAttached(rig.n2.UUID, true)
+		return errFakeDataLaneUnavailable
+	}
+	rec := rig.do(rig.admin, http.MethodGet, rig.url(rig.shared, "/download?path=files/ok.bin"), nil)
+	if rec.Code != http.StatusOK || rec.Body.String() != "recovered" {
+		t.Fatalf("shared download after sibling reconnect = %d %q", rec.Code, rec.Body)
+	}
+	if awaited.Load() != 1 {
+		t.Fatalf("AwaitDataLane called %d times, want 1 (re-checked ready sibling)", awaited.Load())
+	}
+	if node, _ := rig.streams.lastHeader(t); node != rig.n2.UUID {
+		t.Fatalf("download landed on %s, want %s", node, rig.n2.UUID)
+	}
+}
+
 func expectRetryableStorageLane503(t *testing.T, rec *httptest.ResponseRecorder) {
 	t.Helper()
 	expectError(t, rec, http.StatusServiceUnavailable, ErrorStorageFileDataLaneUnavailable)
