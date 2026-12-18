@@ -33,16 +33,21 @@ func TestPPUIPCRequiresPatchedImageBeforeCreationAndEdits(t *testing.T) {
 		return fmt.Sprintf(`{"name":"ppu-ipc","model_id":%d,"engine":"sglang","image":%q,"target_vendor":"ppu","placement":{"pd":{"mode":"sglang-ppu-ipc","fallback":"fail","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"au-1","gpus":[0]}]},"decode":{"tp":1,"units":[{"node_uuid":"au-1","gpus":[1]}]}}}}}`, modelID, image)
 	}
 	const unpatched = "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1"
+	const unpatchedR6 = "gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r6"
 	const code = "PD_IMAGE_UNSUPPORTED"
-	for name, ref := range map[string]string{"explicit": unpatched, "automatic": ""} {
-		t.Run(name, func(t *testing.T) {
-			request := body(ref)
+	for _, tt := range []struct{ name, image, resolved string }{
+		{"explicit r1", unpatched, unpatched},
+		{"explicit r6", unpatchedR6, unpatchedR6},
+		{"automatic", "", unpatchedR6},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			request := body(tt.image)
 			status, raw := evaluateForFieldErrors(t, h, request)
 			if status != http.StatusOK || string(raw["ok"]) != "false" {
 				t.Fatalf("evaluate status=%d ok=%s, want a refusal", status, raw["ok"])
 			}
 			errs := fieldErrorsOf(t, raw)
-			if len(errs) != 1 || errs[0].Field != "image" || errs[0].Code != code || errs[0].Params["image"] != unpatched || errs[0].Params["mode"] != "sglang-ppu-ipc" {
+			if len(errs) != 1 || errs[0].Field != "image" || errs[0].Code != code || errs[0].Params["image"] != tt.resolved || errs[0].Params["mode"] != "sglang-ppu-ipc" {
 				t.Fatalf("image error = %+v", errs)
 			}
 			requireCreateRefusalWithoutDeployment(t, h, st, request, code)
