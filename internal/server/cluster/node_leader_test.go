@@ -271,6 +271,36 @@ func TestLocalLeadershipFollowsRoleRecordsAndLocalQueries(t *testing.T) {
 		}
 	})
 
+	t.Run("clearing selfTerm on loss prevents a spurious LossSeq bump when answeredSelf precedes foundSelf", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			lose func(*nodeLeadership)
+		}{
+			{"lost", func(l *nodeLeadership) { l.lost(ms(200), false) }},
+			{"foundOther", func(l *nodeLeadership) { l.foundOther(ms(200)) }},
+			{"answeredSelf false", func(l *nodeLeadership) { l.answeredSelf(ms(200), false) }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				l := newNodeLeadership(start)
+				l.foundSelf(ms(100), "2")
+				tc.lose(l)
+				if got := l.localState(); got.Leading || got.LossSeq != 1 {
+					t.Fatalf("after loss: %+v, want Leading=false LossSeq=1", got)
+				}
+				// Local query observes this member leading in the new term before
+				// the role record for term 4 arrives.
+				l.answeredSelf(ms(300), true)
+				if got := l.localState(); !got.Leading || got.LossSeq != 1 {
+					t.Fatalf("after answeredSelf(true): %+v, want Leading=true LossSeq=1", got)
+				}
+				l.foundSelf(ms(299), "4")
+				if got := l.localState(); !got.Leading || got.LossSeq != 1 {
+					t.Fatalf("after foundSelf(term 4): %+v, want Leading=true LossSeq=1 (no spurious second bump)", got)
+				}
+			})
+		}
+	})
+
 	t.Run("a database without a node reports unknown local leadership", func(t *testing.T) {
 		var l *nodeLeadership
 		l.foundSelf(start, "1")

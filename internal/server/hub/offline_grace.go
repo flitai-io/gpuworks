@@ -121,13 +121,13 @@ type offlineGrace struct {
 	pending map[string]*pendingOffline
 	// write, set only by tests, stands in for the store's offline write
 	// (writeOffline).
-	write func(lastSeen map[string]time.Time) error
+	write func(lastSeen map[string]time.Time) ([]string, error)
 }
 
 // writeOffline writes nodes offline with their sessions' ends as last-seen
 // times, one transaction: the expiry scan's batches and a single server's
 // owner write alike.
-func (h *Hub) writeOffline(lastSeen map[string]time.Time) error {
+func (h *Hub) writeOffline(lastSeen map[string]time.Time) ([]string, error) {
 	if h.offline.write != nil {
 		return h.offline.write(lastSeen)
 	}
@@ -334,10 +334,18 @@ func (h *Hub) writeDueOfflineBatch() int {
 	for uuid, rec := range claimed {
 		at[uuid] = rec.endedAt
 	}
-	err := h.writeOffline(at)
+	written, err := h.writeOffline(at)
+	writtenSet := make(map[string]struct{}, len(written))
+	for _, uuid := range written {
+		writtenSet[uuid] = struct{}{}
+	}
 	for uuid, rec := range claimed {
 		if err == nil {
-			h.log.Info("node written offline after the reconnect grace", "node", uuid, "ended_at", rec.endedAt, "grace", rec.deadline.Sub(rec.endedAt))
+			if _, ok := writtenSet[uuid]; ok {
+				h.log.Info("node written offline after the reconnect grace", "node", uuid, "ended_at", rec.endedAt, "grace", rec.deadline.Sub(rec.endedAt))
+			} else {
+				h.log.Info("offline write skipped: node has newer last_seen_at", "node", uuid, "ended_at", rec.endedAt)
+			}
 		}
 		h.offline.finish(uuid, rec)
 	}
@@ -357,7 +365,7 @@ func (h *Hub) settleOffline(s *Session, rec *pendingOffline) {
 		return
 	}
 	if rec.writing {
-		_ = h.writeOffline(map[string]time.Time{s.NodeUUID: rec.endedAt})
+		_, _ = h.writeOffline(map[string]time.Time{s.NodeUUID: rec.endedAt})
 		h.offline.finish(s.NodeUUID, rec)
 		return
 	}

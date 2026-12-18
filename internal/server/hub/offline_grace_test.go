@@ -390,7 +390,7 @@ func TestDueOfflineWritesAreBatched(t *testing.T) {
 	h.SetReconnectGrace(ReconnectGraceConfig{Grace: time.Second, Observations: obs})
 	// Each write is one SetNodesOfflineAt call, one transaction.
 	var writes []int
-	h.offline.write = func(lastSeen map[string]time.Time) error {
+	h.offline.write = func(lastSeen map[string]time.Time) ([]string, error) {
 		writes = append(writes, len(lastSeen))
 		return h.store.SetNodesOfflineAt(lastSeen)
 	}

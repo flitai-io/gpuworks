@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -39,8 +40,13 @@ func TestSetNodesOfflineAtWritesEachNodesEndTime(t *testing.T) {
 	}
 	events := st.Bus.Subscribe(16, "node")
 	defer events.Close()
-	if err := st.SetNodesOfflineAt(map[string]time.Time{"a": endA, "b": endB, "missing": endB}); err != nil {
+	written, err := st.SetNodesOfflineAt(map[string]time.Time{"a": endA, "b": endB, "missing": endB})
+	if err != nil {
 		t.Fatal(err)
+	}
+	slices.Sort(written)
+	if !slices.Equal(written, []string{"a", "b"}) {
+		t.Fatalf("written = %v, want [a b]", written)
 	}
 	for uuid, want := range map[string]time.Time{"a": endA, "b": endB} {
 		n, err := st.NodeByUUID(uuid)
@@ -68,8 +74,8 @@ func TestSetNodesOfflineAtWritesEachNodesEndTime(t *testing.T) {
 			t.Fatalf("node %s published %q", uuid, seen[uuid])
 		}
 	}
-	if err := st.SetNodesOfflineAt(nil); err != nil {
-		t.Fatalf("an empty batch: %v", err)
+	if written, err := st.SetNodesOfflineAt(nil); err != nil || len(written) != 0 {
+		t.Fatalf("an empty batch: written=%v err=%v", written, err)
 	}
 }
 
@@ -123,15 +129,20 @@ func verifySetNodesOfflineAtConditional(t *testing.T, st *Store) {
 	events := st.Bus.Subscribe(32, "node")
 	defer events.Close()
 
-	if err := st.SetNodesOfflineAt(map[string]time.Time{
+	written, err := st.SetNodesOfflineAt(map[string]time.Time{
 		"newer":           base,
 		"subsecond-newer": base,
 		"equal":           base,
 		"older":           base,
 		"never-seen":      base,
 		"missing":         base,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
+	}
+	slices.Sort(written)
+	if !slices.Equal(written, []string{"equal", "never-seen", "older"}) {
+		t.Fatalf("written = %v, want [equal never-seen older]", written)
 	}
 	const mark = "__offline_at_cond_mark__"
 	st.Bus.Publish(bus.Event{Topic: "node", Key: mark, Reason: "done"})

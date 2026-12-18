@@ -89,6 +89,7 @@ func (l *nodeLeadership) lost(at time.Time, noMajority bool) {
 	defer l.mu.Unlock()
 	l.selfLeads = false
 	l.selfKnown = true
+	l.selfTerm = ""
 	l.lossSeq++
 	if at.After(l.selfLostAt) {
 		l.selfLostAt = at
@@ -156,6 +157,7 @@ func (l *nodeLeadership) foundOther(at time.Time) {
 	}
 	l.selfLeads = false
 	l.selfKnown = true
+	l.selfTerm = ""
 	if at.After(l.selfLostAt) {
 		l.selfLostAt = at
 	}
@@ -212,6 +214,7 @@ func (l *nodeLeadership) answeredSelf(began time.Time, selfLeader bool) {
 		l.lossSeq++
 		l.selfLeads = false
 		l.selfKnown = true
+		l.selfTerm = ""
 	}
 	if !l.selfLeads && began.After(l.selfLostAt) {
 		l.selfLostAt = began

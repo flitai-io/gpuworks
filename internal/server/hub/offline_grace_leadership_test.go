@@ -1,6 +1,9 @@
 package hub
 
 import (
+	"bytes"
+	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -58,7 +61,7 @@ func TestStaleOfflineRecordIsDroppedWhenLocalLeadershipReturnsAfterLoss(t *testi
 		LocalLeadership: local.read,
 	})
 	var writeCalls atomic.Int32
-	m.h.offline.write = func(lastSeen map[string]time.Time) error {
+	m.h.offline.write = func(lastSeen map[string]time.Time) ([]string, error) {
 		writeCalls.Add(1)
 		return m.h.store.SetNodesOfflineAt(lastSeen)
 	}
@@ -133,7 +136,7 @@ func TestLocalLeadershipLossClearsPendingRecordBeforeDeadline(t *testing.T) {
 		LocalLeadership: local.read,
 	})
 	var writeCalls atomic.Int32
-	m.h.offline.write = func(lastSeen map[string]time.Time) error {
+	m.h.offline.write = func(lastSeen map[string]time.Time) ([]string, error) {
 		writeCalls.Add(1)
 		return m.h.store.SetNodesOfflineAt(lastSeen)
 	}
@@ -162,6 +165,24 @@ func TestLocalLeadershipLossClearsPendingRecordBeforeDeadline(t *testing.T) {
 	}
 }
 
+// syncLogBuffer is a goroutine-safe io.Writer for slog assertions under -race.
+type syncLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 // Defense-in-depth: even if a stale offline write reaches the store (for
 // example after claimDue claimed a record right before leadership moved, or
 // without a local-leadership signal), SetNodesOfflineAt refuses to overwrite
@@ -172,6 +193,8 @@ func TestLocalLeadershipLossClearsPendingRecordBeforeDeadline(t *testing.T) {
 func TestStaleOfflineWriteInStoreDoesNotOverwriteReregistration(t *testing.T) {
 	const grace = 20 * time.Second
 	m := newGraceMember(t, grace)
+	var logs syncLogBuffer
+	m.h.log = slog.New(slog.NewTextHandler(&logs, nil))
 	writes := watchNodeOffline(t, m.h.store, m.uuid)
 
 	drop := m.connect(t)
@@ -208,5 +231,12 @@ func TestStaleOfflineWriteInStoreDoesNotOverwriteReregistration(t *testing.T) {
 	n := m.node(t)
 	if n.State != store.NodeStateOnline || n.LastSeenAt == nil || !n.LastSeenAt.Equal(reregisteredAt) {
 		t.Fatalf("node = state %s last_seen_at %v; want online at %v", n.State, n.LastSeenAt, reregisteredAt)
+	}
+	logged := logs.String()
+	if strings.Contains(logged, "node written offline after the reconnect grace") {
+		t.Fatalf("skipped node was logged as written offline:\n%s", logged)
+	}
+	if !strings.Contains(logged, "offline write skipped: node has newer last_seen_at") {
+		t.Fatalf("skipped node did not log skip line:\n%s", logged)
 	}
 }

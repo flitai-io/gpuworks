@@ -45,10 +45,10 @@ const offlineLookupBatch = 500
 // stored last_seen_at is already later than the end time is left untouched
 // (and publishes no offline event), so a stale offline write cannot roll
 // back a newer registration or heartbeat written elsewhere (ADR 0110
-// decision 12.6, GWKS-1012).
-func (s *Store) SetNodesOfflineAt(lastSeen map[string]time.Time) error {
+// decision 12.6, GWKS-1012). Returns the UUIDs actually updated to offline.
+func (s *Store) SetNodesOfflineAt(lastSeen map[string]time.Time) ([]string, error) {
 	if len(lastSeen) == 0 {
-		return nil
+		return nil, nil
 	}
 	uuids := make([]string, 0, len(lastSeen))
 	for uuid := range lastSeen {
@@ -82,10 +82,10 @@ func (s *Store) SetNodesOfflineAt(lastSeen map[string]time.Time) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, uuid := range written {
 		s.publishNode(uuid, "state:"+NodeStateOffline)
 	}
-	return nil
+	return written, nil
 }
