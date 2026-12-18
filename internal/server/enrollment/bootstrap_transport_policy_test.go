@@ -26,6 +26,7 @@ func TestBootstrapTransportPolicySkipsUnreachablePeerAndRejectsDowngrade(t *test
 	keyC := strings.Repeat("3", 64)
 
 	var canceledUnreachable atomic.Bool
+	unreachableStarted := make(chan struct{})
 	got, from, err := BootstrapTransportPolicy(t.Context(), BootstrapTransportPolicyConfig{
 		ClusterID:             clusterID,
 		CAFingerprint:         caPin,
@@ -37,6 +38,7 @@ func TestBootstrapTransportPolicySkipsUnreachablePeerAndRejectsDowngrade(t *test
 			switch origin {
 			case "https://10.0.0.3:9443":
 				// Simulate a dead peer whose retry loop blocks until canceled.
+				close(unreachableStarted)
 				<-ctx.Done()
 				canceledUnreachable.Store(true)
 				return TransportPolicySnapshot{}, ctx.Err()
@@ -51,6 +53,11 @@ func TestBootstrapTransportPolicySkipsUnreachablePeerAndRejectsDowngrade(t *test
 					RevokedKeys:    []string{},
 				}, nil
 			case "https://10.0.0.1:9443":
+				select {
+				case <-unreachableStarted:
+				case <-ctx.Done():
+					return TransportPolicySnapshot{}, ctx.Err()
+				}
 				return TransportPolicySnapshot{
 					ClusterID:      clusterID,
 					CAFingerprint:  caPin,
