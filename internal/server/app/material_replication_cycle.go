@@ -78,7 +78,7 @@ func (a *App) replicateMaterialCycleWith(
 			return veto.result(canceled)
 		}
 		if err == nil && pointer.Digest == installedDigest {
-			a.observeMaterialPeersConfirmed(grant.Authorized(), sourceID, pointer.Digest)
+			a.materialRestartConfirmed(grant.Authorized(), sourceID, pointer.Digest)
 			return veto.result(nil)
 		}
 		if err == nil {
@@ -107,9 +107,21 @@ func (a *App) replicateMaterialCycleWith(
 		// whether found by the startup check (carried) or the periodic restart check.
 		return veto.result(nil)
 	}
-	err := replicate(withMaterialPeerNotReceived(ctx, &a.materialPeerNotReceived), a.cfg.DataDir, a.store, bundle, installedDigest, forceInstall, a.log, a.yieldWarmMaterialBatch,
+	replicateCtx := withMaterialLocalCopyObserver(
+		withMaterialPeerNotReceived(ctx, &a.materialPeerNotReceived),
+		materialLocalCopyObserver{
+			onFileCopied: func(path string) {
+				a.materialStability.clearMismatchPath(materialRelativePath(a.cfg.DataDir, path))
+			},
+			onAllCopied: func() {
+				a.materialStability.clearMismatches()
+				a.materialUnstableObserved(time.Now().UTC(), a.materialStability.unstableCount())
+			},
+		},
+	)
+	err := replicate(replicateCtx, a.cfg.DataDir, a.store, bundle, installedDigest, forceInstall, a.log, a.yieldWarmMaterialBatch,
 		func(inventory MaterialInventory) error {
-			now := time.Now()
+			now := time.Now().UTC()
 			// The periodic check judges this member's own material against
 			// its publication; a pass it skipped judges the scan instead, so
 			// such a difference is a verdict on every pass, enforced when
@@ -142,7 +154,29 @@ func (a *App) replicateMaterialCycleWith(
 			}
 			a.enforceAtPublication(&veto)
 		})
+	a.observeMaterialLocalDigestMismatch(err)
 	return veto.result(err)
+}
+
+// materialRestartConfirmed clears any in-flight local copy-mismatch streaks
+// and per-peer pushed-manifest refusal streaks once a startup or periodic
+// self-check confirms every peer and local file matches digest.
+func (a *App) materialRestartConfirmed(members []store.ClusterTransportMember, sourceID uint64, digest string) {
+	a.materialStability.clearMismatches()
+	a.materialUnstableObserved(time.Now().UTC(), a.materialStability.unstableCount())
+	a.observeMaterialPeersConfirmed(members, sourceID, digest)
+}
+
+func (a *App) observeMaterialLocalDigestMismatch(err error) {
+	var mismatch *materialLocalDigestMismatch
+	switch {
+	case errors.As(err, &mismatch):
+		a.materialStability.recordMismatch(materialRelativePath(a.cfg.DataDir, mismatch.Path))
+		a.materialUnstableObserved(time.Now().UTC(), a.materialStability.unstableCount())
+	case err == nil:
+		a.materialStability.clearMismatches()
+		a.materialUnstableObserved(time.Now().UTC(), a.materialStability.unstableCount())
+	}
 }
 
 // publishLoneMaterialManifest publishes the manifest of a member alone in

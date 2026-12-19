@@ -348,7 +348,9 @@ func persistLocalMaterialInventory(ctx context.Context, dataDir string, st *stor
 			return nil, err
 		}
 		paths[material.SHA256] = path
+		observeLocalMaterialFileCopied(ctx, material.Path)
 	}
+	observeLocalMaterialInventoryCopied(ctx)
 	if err := st.RecordLocalMaterialReplicaReferences(ctx, memberID, paths); err != nil {
 		return nil, fmt.Errorf("index material inventory locally: %w", err)
 	}
@@ -467,7 +469,7 @@ func (a *App) runMaterialReplication(ctx context.Context, interval time.Duration
 						return startupRejected
 					}
 					if restartErr == nil {
-						a.observeMaterialPeersConfirmed(members, sourceID, pointer.Digest)
+						a.materialRestartConfirmed(members, sourceID, pointer.Digest)
 						if prev := lastObservedGrant.Authorized(); len(prev) > 0 && !sameMembers && !observedMembersOnlyShrink(prev, members) && localMaterialMemberAbsent(sourceID, bundle.info.PublicURL, members) {
 							a.invalidateCandidateMaterialEligibility(closeMemberAbsent)
 						}
