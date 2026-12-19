@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -325,10 +324,6 @@ func (v *instanceHostKeyVerifier) VerifyHostKey(endpoint, got string) error {
 func hostKeyFingerprint(key ssh.PublicKey) string {
 	sum := sha256.Sum256(key.Marshal())
 	return "SHA256:" + strings.TrimRight(base64.RawStdEncoding.EncodeToString(sum[:]), "=")
-}
-
-func endpointKey(host string, port int) string {
-	return net.JoinHostPort(host, fmt.Sprintf("%d", port))
 }
 
 func legacyHostKeysPath(dataDir string) string {

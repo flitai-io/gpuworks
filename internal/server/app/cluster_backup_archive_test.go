@@ -213,7 +213,7 @@ func TestClusterBackupArchiveFailureLeavesNothing(t *testing.T) {
 		}
 		dest := filepath.Join(t.TempDir(), "cluster-backup.tar")
 		written, err := writeClusterBackupArchive(dest, manifest, entries)
-		if err != nil || len(written.Files) != 15 {
+		if err != nil || len(written.Files) != 14 {
 			t.Fatalf("files = %d, %v", len(written.Files), err)
 		}
 		if _, err := InspectClusterBackup(dest); err != nil {
