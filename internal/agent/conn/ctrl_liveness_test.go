@@ -100,14 +100,20 @@ func withShortCtrlLiveness(t *testing.T, interval, timeout time.Duration) {
 	})
 }
 
-func TestCtrlLivenessDefaultsBoundSilentBlackholeUnderFiveSeconds(t *testing.T) {
+func TestCtrlLivenessDefaultsBoundSilentBlackholeAndPreserveDirectLaneWindow(t *testing.T) {
 	interval := time.Duration(ctrlLivenessPingInterval.Load())
 	timeout := time.Duration(ctrlLivenessPingTimeout.Load())
-	if interval != time.Second || timeout != 3*time.Second {
-		t.Fatalf("ctrl liveness defaults = (%s, %s), want (1s, 3s)", interval, timeout)
+	if interval != time.Second || timeout != 5*time.Second {
+		t.Fatalf("ctrl liveness defaults = (%s, %s), want (1s, 5s)", interval, timeout)
 	}
-	if interval+timeout > 4*time.Second {
-		t.Fatalf("worst-case ctrl silence detection %s exceeds 4s", interval+timeout)
+	// Strictly above ADR 0110 decision 10.8's 4 s direct data-lane bound so a
+	// transient cut that heals after data.lane_lost preserves the ctrl session,
+	// while still detecting persistent VIP blackholes in <= 6 s (vs 30-45 s).
+	if timeout <= 4*time.Second {
+		t.Fatalf("ctrl liveness timeout %s must exceed decision 10.8's 4s direct data-lane window", timeout)
+	}
+	if interval+timeout > 6*time.Second {
+		t.Fatalf("worst-case ctrl silence detection %s exceeds 6s", interval+timeout)
 	}
 }
 

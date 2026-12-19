@@ -203,9 +203,9 @@ func TestServerHelloAdvertisesCtrlLivenessOnlyOnClusterMember(t *testing.T) {
 // (relaying to leader L). When the VIP drifts to follower G and the co-located
 // agent's existing TCP socket to F is silently blackholed (no FIN/RST, while
 // F->L stays healthy), F drops the dead relay and the agent detects the silent
-// ctrl blackhole and reconnects through G with a new attached session + data
-// lane within the 5 s bound (instead of 30-45 s).
-func TestVIPDriftBlackholeOnColocatedAgentReconnectsThroughNewHolderWithinFiveSeconds(t *testing.T) {
+// ctrl blackhole (1 s interval + 5 s timeout) and reconnects through G with a
+// new attached session + data lane within ~5-6 s (instead of 30-45 s).
+func TestVIPDriftBlackholeOnColocatedAgentReconnectsThroughNewHolderPromptly(t *testing.T) {
 	c := newRouteCut(t)
 	c.h.SetClusterMember()
 	// Let the agent's real dials go through an agent-side blackhole proxy to F
@@ -292,11 +292,12 @@ func TestVIPDriftBlackholeOnColocatedAgentReconnectsThroughNewHolderWithinFiveSe
 	if fresh.sessionID == old.sessionID {
 		t.Fatal("agent kept the old session id after VIP drift")
 	}
-	// Production defaults are 1 s interval + 3 s timeout (<= 4 s detection) +
-	// reconnect; allow small scheduling headroom while staying well below the
-	// 30-45 s yamux keepalive regression.
-	if took > 6*time.Second {
-		t.Fatalf("co-located agent reconnected %s after VIP drift blackhole, want <= 6s", took.Round(time.Millisecond))
+	// Production agent ctrl liveness defaults are 1 s interval + 5 s timeout
+	// (<= 6 s detection, strictly above ADR 0110 decision 10.8's 4 s direct
+	// data-lane window) + reconnect; allow 1 s scheduling headroom while
+	// proving recovery stays far below the 30-45 s yamux keepalive regression.
+	if took > 7*time.Second {
+		t.Fatalf("co-located agent reconnected %s after VIP drift blackhole, want <= 7s", took.Round(time.Millisecond))
 	}
 	waitFor(t, 5*time.Second, func() bool { return c.f.relay.Count() == 0 && c.g.relay.Count() == 1 }, "old VIP holder F to drop dead relay and new holder G to hold the session")
 }

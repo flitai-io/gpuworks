@@ -179,7 +179,7 @@ const (
 	CapInstanceCardRebind = "instance.card_rebind"
 	// CapCtrlLiveness: the server is a cluster member where dual-lane
 	// agent_dial control connections should run fast yamux ping liveness
-	// (1 s interval / 3 s timeout) to recover from silent VIP-drift blackholes
+	// (1 s interval / 5 s timeout) to recover from silent VIP-drift blackholes
 	// within seconds (GWKS-980). Single servers omit it so WAN agents stay on
 	// standard yamux keepalive.
 	CapCtrlLiveness = "ctrl.liveness"

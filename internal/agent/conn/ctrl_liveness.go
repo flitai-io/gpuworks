@@ -16,7 +16,13 @@ import (
 // keepalive would otherwise wait KeepAliveInterval + ConnectionWriteTimeout
 // (up to 40 s). Dedicated ctrl lanes carry only small control lines and
 // terminal frames—never bulk data transfers—so an unanswered ping bounds
-// silent blackhole detection to a few seconds.
+// silent blackhole detection to <= 6 s (1 s interval + 5 s timeout).
+//
+// The 5 s timeout is intentionally strictly greater than the leader's 1 s + 3 s
+// direct data-lane liveness window (ADR 0110 decision 10.8): a ~4 s transient
+// cut that heals right after the data lane closes must preserve the control
+// session so the agent reads data.lane_lost and attaches a new data lane on the
+// same session instead of triggering session_replaced.
 var errCtrlLivenessTimeout = errors.New("control connection stopped answering pings")
 
 var (
@@ -26,7 +32,7 @@ var (
 
 func init() {
 	ctrlLivenessPingInterval.Store(int64(time.Second))
-	ctrlLivenessPingTimeout.Store(int64(3 * time.Second))
+	ctrlLivenessPingTimeout.Store(int64(5 * time.Second))
 }
 
 // watchCtrlLiveness pings a dedicated lane=ctrl yamux session on an interval
