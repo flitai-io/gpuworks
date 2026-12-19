@@ -1,11 +1,13 @@
 package app
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -59,9 +61,88 @@ func TestReadinessRefusalHeaderIsAListedCode(t *testing.T) {
 // `http-check expect` uses `hdr name <header>` (not `header` and not `-i`),
 // and the persistent-refusal regex stays in lockstep with proto.RefusalPersists.
 func TestHAProxyReferenceConfigHealthCheckRules(t *testing.T) {
-	validMatchKeywords := []string{"status", "rstatus", "string", "rstring", "string-lf", "hdr", "fhdr", "min-recv", "comment"}
-	validHdrMethods := []string{"str", "beg", "end", "sub", "reg"}
-	refusalHeaderLower := strings.ToLower(businessRefusalHeader)
+	t.Run("parser", func(t *testing.T) {
+		validCases := []struct {
+			name         string
+			line         string
+			wantMatch    string
+			wantNegated  bool
+			wantNameMeth string
+			wantHdrName  string
+			wantValMeth  string
+			wantValPat   string
+		}{
+			{
+				name:      "status 200",
+				line:      "http-check expect status 200",
+				wantMatch: "status",
+			},
+			{
+				name:      "prefix modifiers before status",
+				line:      "http-check expect min-recv 16 comment ready status 200",
+				wantMatch: "status",
+			},
+			{
+				name:         "hdr presence default str",
+				line:         "http-check expect hdr name x-gpuworks-refusal",
+				wantMatch:    "hdr",
+				wantNameMeth: "str",
+				wantHdrName:  "x-gpuworks-refusal",
+			},
+			{
+				name:         "hdr negated regex",
+				line:         "http-check expect ! hdr name x-gpuworks-refusal value -m reg ^(member_revoked)$",
+				wantMatch:    "hdr",
+				wantNegated:  true,
+				wantNameMeth: "str",
+				wantHdrName:  "x-gpuworks-refusal",
+				wantValMeth:  "reg",
+				wantValPat:   "^(member_revoked)$",
+			},
+			{
+				name:         "hdr name substring method parsed distinctly from str",
+				line:         "http-check expect hdr name -m sub x-gpuworks-refusal",
+				wantMatch:    "hdr",
+				wantNameMeth: "sub",
+				wantHdrName:  "x-gpuworks-refusal",
+			},
+		}
+		for _, tc := range validCases {
+			t.Run(tc.name, func(t *testing.T) {
+				rule, ok, err := parseHAProxyExpectRule(tc.line)
+				if err != nil || !ok {
+					t.Fatalf("parseHAProxyExpectRule(%q) = (%+v, %v, %v), want valid rule", tc.line, rule, ok, err)
+				}
+				if rule.match != tc.wantMatch || rule.negated != tc.wantNegated ||
+					rule.nameMeth != tc.wantNameMeth || rule.hdrName != tc.wantHdrName ||
+					rule.valMeth != tc.wantValMeth || rule.valPat != tc.wantValPat {
+					t.Fatalf("parseHAProxyExpectRule(%q) = %+v, want match=%q negated=%v nameMeth=%q hdrName=%q valMeth=%q valPat=%q",
+						tc.line, rule, tc.wantMatch, tc.wantNegated, tc.wantNameMeth, tc.wantHdrName, tc.wantValMeth, tc.wantValPat)
+				}
+			})
+		}
+
+		invalidCases := []struct {
+			name string
+			line string
+		}{
+			{name: "bare http-check expect", line: "http-check expect"},
+			{name: "legacy invalid header keyword", line: "http-check expect header name -i x-gpuworks-refusal"},
+			{name: "invalid -i option after hdr name", line: "http-check expect hdr name -i x-gpuworks-refusal"},
+			{name: "negated prefix modifier comment", line: "http-check expect ! comment foo status 200"},
+			{name: "negated prefix modifier min-recv", line: "http-check expect ! min-recv 16 status 200"},
+			{name: "prefix modifier with no match", line: "http-check expect comment foo"},
+			{name: "name-lf with -m reg", line: "http-check expect hdr name-lf -m reg x-gpuworks-refusal"},
+			{name: "value-lf with -m reg", line: "http-check expect hdr name x-gpuworks-refusal value-lf -m reg ^(a|b)$"},
+		}
+		for _, tc := range invalidCases {
+			t.Run(tc.name, func(t *testing.T) {
+				if rule, ok, err := parseHAProxyExpectRule(tc.line); err == nil {
+					t.Fatalf("parseHAProxyExpectRule(%q) = (%+v, %v, nil), want error", tc.line, rule, ok)
+				}
+			})
+		}
+	})
 
 	for _, page := range []string{"../../../docs/explanation/control-plane-cluster.md", "../../../docs-en/explanation/control-plane-cluster.md"} {
 		raw, err := os.ReadFile(page)
@@ -77,37 +158,30 @@ func TestHAProxyReferenceConfigHealthCheckRules(t *testing.T) {
 		var persistentPattern string
 		for _, block := range blocks {
 			for _, line := range strings.Split(block, "\n") {
-				fields := strings.Fields(line)
-				if len(fields) < 3 || fields[0] != "http-check" || fields[1] != "expect" {
+				rule, ok, err := parseHAProxyExpectRule(line)
+				if err != nil {
+					t.Fatalf("%s: %v", page, err)
+				}
+				if !ok {
 					continue
 				}
-				args := fields[2:]
-				negated := false
-				if len(args) > 0 && args[0] == "!" {
-					negated = true
-					args = args[1:]
-				}
-				if len(args) == 0 || !slices.Contains(validMatchKeywords, args[0]) {
-					t.Fatalf("%s: invalid http-check expect match keyword in %q", page, strings.TrimSpace(line))
-				}
-				switch args[0] {
+				switch rule.match {
 				case "status":
-					if !negated && len(args) == 2 && args[1] == "200" {
+					if !rule.negated && rule.pattern == "200" {
 						sawStatus200 = true
 					}
-					if !negated && len(args) == 2 && args[1] == "503" {
+					if !rule.negated && rule.pattern == "503" {
 						sawStatus503 = true
 					}
 				case "hdr", "fhdr":
-					nameVal, valMeth, valPat := parseHAProxyExpectHdr(t, page, line, args[1:], validHdrMethods)
-					if nameVal != refusalHeaderLower {
+					if rule.nameMeth != "str" || !strings.EqualFold(rule.hdrName, businessRefusalHeader) {
 						continue
 					}
-					if !negated && valPat == "" {
+					if !rule.negated && rule.valPat == "" {
 						sawHdrPresence = true
 					}
-					if negated && valMeth == "reg" && valPat != "" {
-						persistentPattern = valPat
+					if rule.negated && rule.valMeth == "reg" && rule.valPat != "" {
+						persistentPattern = rule.valPat
 					}
 				}
 			}
@@ -128,6 +202,74 @@ func TestHAProxyReferenceConfigHealthCheckRules(t *testing.T) {
 			}
 		}
 	}
+}
+
+type haproxyExpectRule struct {
+	negated  bool
+	match    string
+	pattern  string
+	nameMeth string
+	hdrName  string
+	valMeth  string
+	valPat   string
+}
+
+func parseHAProxyExpectRule(line string) (haproxyExpectRule, bool, error) {
+	validMatchKeywords := []string{"status", "rstatus", "string", "rstring", "string-lf", "hdr", "fhdr"}
+	validHdrMethods := []string{"str", "beg", "end", "sub", "reg"}
+
+	fields := strings.Fields(line)
+	if len(fields) < 2 || fields[0] != "http-check" || fields[1] != "expect" {
+		return haproxyExpectRule{}, false, nil
+	}
+	args := fields[2:]
+	for len(args) > 0 {
+		switch args[0] {
+		case "min-recv":
+			if len(args) < 2 {
+				return haproxyExpectRule{}, true, fmt.Errorf("missing min-recv argument in %q", strings.TrimSpace(line))
+			}
+			if _, err := strconv.Atoi(args[1]); err != nil {
+				return haproxyExpectRule{}, true, fmt.Errorf("invalid min-recv value %q in %q", args[1], strings.TrimSpace(line))
+			}
+			args = args[2:]
+		case "comment":
+			if len(args) < 2 {
+				return haproxyExpectRule{}, true, fmt.Errorf("missing comment argument in %q", strings.TrimSpace(line))
+			}
+			args = args[2:]
+		default:
+			goto matchKeyword
+		}
+	}
+
+matchKeyword:
+	var rule haproxyExpectRule
+	if len(args) > 0 && args[0] == "!" {
+		rule.negated = true
+		args = args[1:]
+	}
+	if len(args) == 0 || !slices.Contains(validMatchKeywords, args[0]) {
+		return haproxyExpectRule{}, true, fmt.Errorf("invalid http-check expect match keyword in %q", strings.TrimSpace(line))
+	}
+	rule.match = args[0]
+	switch rule.match {
+	case "hdr", "fhdr":
+		nameMeth, hdrName, valMeth, valPat, err := parseHAProxyExpectHdr(line, args[1:], validHdrMethods)
+		if err != nil {
+			return haproxyExpectRule{}, true, err
+		}
+		rule.nameMeth = nameMeth
+		rule.hdrName = hdrName
+		rule.valMeth = valMeth
+		rule.valPat = valPat
+	default:
+		if len(args) < 2 {
+			return haproxyExpectRule{}, true, fmt.Errorf("missing http-check expect pattern in %q", strings.TrimSpace(line))
+		}
+		rule.pattern = args[1]
+	}
+	return rule, true, nil
 }
 
 func extractFencedCodeBlocks(doc, lang string) []string {
@@ -153,40 +295,49 @@ func extractFencedCodeBlocks(doc, lang string) []string {
 	return blocks
 }
 
-func parseHAProxyExpectHdr(t *testing.T, page, line string, args, validMethods []string) (name, valMeth, valPat string) {
-	t.Helper()
+func parseHAProxyExpectHdr(line string, args, validMethods []string) (nameMeth, name, valMeth, valPat string, err error) {
 	if len(args) < 2 || (args[0] != "name" && args[0] != "name-lf") {
-		t.Fatalf("%s: http-check expect hdr must start with name|name-lf in %q", page, strings.TrimSpace(line))
+		return "", "", "", "", fmt.Errorf("http-check expect hdr must start with name|name-lf in %q", strings.TrimSpace(line))
 	}
+	nameKw := args[0]
+	nameMeth = "str"
 	i := 1
 	if i < len(args) && args[i] == "-m" {
 		if i+1 >= len(args) || !slices.Contains(validMethods, args[i+1]) {
-			t.Fatalf("%s: invalid hdr name -m method in %q", page, strings.TrimSpace(line))
+			return "", "", "", "", fmt.Errorf("invalid hdr name -m method in %q", strings.TrimSpace(line))
+		}
+		nameMeth = args[i+1]
+		if nameKw == "name-lf" && nameMeth == "reg" {
+			return "", "", "", "", fmt.Errorf("hdr name-lf does not support -m reg in %q", strings.TrimSpace(line))
 		}
 		i += 2
 	}
 	if i >= len(args) || strings.HasPrefix(args[i], "-") {
-		t.Fatalf("%s: unexpected option or missing header name %q in %q", page, strings.Join(args[i:], " "), strings.TrimSpace(line))
+		return "", "", "", "", fmt.Errorf("unexpected option or missing header name %q in %q", strings.Join(args[i:], " "), strings.TrimSpace(line))
 	}
 	name = args[i]
 	i++
 	if i == len(args) {
-		return name, "", ""
+		return nameMeth, name, "", "", nil
 	}
 	if args[i] != "value" && args[i] != "value-lf" {
-		t.Fatalf("%s: unexpected token %q after hdr name in %q", page, args[i], strings.TrimSpace(line))
+		return "", "", "", "", fmt.Errorf("unexpected token %q after hdr name in %q", args[i], strings.TrimSpace(line))
 	}
+	valKw := args[i]
 	i++
 	valMeth = "str"
 	if i < len(args) && args[i] == "-m" {
 		if i+1 >= len(args) || !slices.Contains(validMethods, args[i+1]) {
-			t.Fatalf("%s: invalid hdr value -m method in %q", page, strings.TrimSpace(line))
+			return "", "", "", "", fmt.Errorf("invalid hdr value -m method in %q", strings.TrimSpace(line))
 		}
 		valMeth = args[i+1]
+		if valKw == "value-lf" && valMeth == "reg" {
+			return "", "", "", "", fmt.Errorf("hdr value-lf does not support -m reg in %q", strings.TrimSpace(line))
+		}
 		i += 2
 	}
 	if i != len(args)-1 || strings.HasPrefix(args[i], "-") {
-		t.Fatalf("%s: invalid hdr value pattern in %q", page, strings.TrimSpace(line))
+		return "", "", "", "", fmt.Errorf("invalid hdr value pattern in %q", strings.TrimSpace(line))
 	}
-	return name, valMeth, args[i]
+	return nameMeth, name, valMeth, args[i], nil
 }
