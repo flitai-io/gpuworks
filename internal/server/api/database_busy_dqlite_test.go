@@ -433,3 +433,113 @@ func TestNativeBenchmarkAndPlatformTokenRoutesRespectReadPoolAndAdmissionWait(t 
 		})
 	}
 }
+
+// GWKS-1026: MCP tools/list authenticated with an unprimed platform token must
+// return 200 immediately without waiting on the replicated writer or a slow
+// last_used_at commit; when the read pool is saturated, POST /api/v1/mcp and
+// GET /api/v1/mcp/status fail fast at AdmissionWait with coded retryable 503
+// CLUSTER_DATABASE_BUSY + Retry-After: 2 rather than hanging past W or
+// returning 403 MCP_DISABLED / 500 CLUSTER_WRITE_OUTCOME_UNKNOWN.
+func TestNativeMCPToolsListDecouplesLastUsedAndBoundsSettingCheck(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+
+	dbPath := filepath.Join(t.TempDir(), "gpuworks.db")
+	st, err := store.OpenRuntimeWith(ctx, dbPath, bus.New(), store.OpenOptions{Backend: store.ReplicatedBackend()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	signer, err := auth.NewTokenSigner("0123456789abcdef0123456789abcdef", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+		t.Fatal(err)
+	}
+	var adminUser store.User
+	if err := st.DB().Where("username = ?", "admin").First(&adminUser).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(store.SettingMCPEnabled, "true"); err != nil {
+		t.Fatal(err)
+	}
+	unprimedToken, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(adminUser.ID, "mcp-read", store.PlatformTokenRead, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := Router(Deps{Store: st, AuthSigner: signer})
+
+	// 1. Hold the replicated writer slot: POST /api/v1/mcp tools/list with an
+	//    unprimed platform token (which triggers last_used_at) must still return
+	//    200 immediately without queueing behind the writer.
+	rawSQL, err := st.DB().DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	heldWriter, err := cluster.BeginWriterTransaction(ctx, rawSQL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listBody := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/mcp", strings.NewReader(listBody)).WithContext(ctx)
+	req.Header.Set("Authorization", "Bearer "+unprimedToken)
+	rec := httptest.NewRecorder()
+	started := time.Now()
+	router.ServeHTTP(rec, req)
+	elapsed := time.Since(started)
+	_ = heldWriter.Rollback()
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"tools"`) {
+		t.Fatalf("POST /api/v1/mcp tools/list while writer held: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if elapsed > 200*time.Millisecond {
+		t.Fatalf("POST /api/v1/mcp tools/list took %s while writer held; want async last_used_at (<200ms)", elapsed)
+	}
+
+	// 2. Saturate the read pool: both POST /api/v1/mcp (with cached token so
+	//    requireMCPEnabled hits the saturated read pool) and GET /api/v1/mcp/status
+	//    must fail fast at AdmissionWait with retryable 503 CLUSTER_DATABASE_BUSY.
+	rawRead, err := st.ReadDB().DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	maxRead := rawRead.Stats().MaxOpenConnections
+	heldReads := make([]*sql.Conn, 0, maxRead)
+	for i := 0; i < maxRead; i++ {
+		c, err := rawRead.Conn(ctx)
+		if err != nil {
+			t.Fatalf("checkout read conn %d: %v", i, err)
+		}
+		heldReads = append(heldReads, c)
+	}
+	defer func() {
+		for _, c := range heldReads {
+			_ = c.Close()
+		}
+	}()
+
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{name: "POST /api/v1/mcp tools/list", method: http.MethodPost, path: "/api/v1/mcp", body: listBody},
+		{name: "GET /api/v1/mcp/status", method: http.MethodGet, path: "/api/v1/mcp/status"},
+	} {
+		t.Run("saturated read pool "+tc.name, func(t *testing.T) {
+			reqCtx := rpccontext.WithAdmissionWait(ctx, 250*time.Millisecond)
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)).WithContext(reqCtx)
+			req.Header.Set("Authorization", "Bearer "+unprimedToken)
+			rec := httptest.NewRecorder()
+			started := time.Now()
+			router.ServeHTTP(rec, req)
+			elapsed := time.Since(started)
+			assertDatabaseBusyResponse(t, rec, 200)
+			if elapsed > 2*time.Second {
+				t.Fatalf("%s took %s, want fast fail near 250ms", tc.name, elapsed)
+			}
+		})
+	}
+}
