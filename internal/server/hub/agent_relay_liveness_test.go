@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -184,6 +185,20 @@ func TestAgentRelayClosesBlackholedAgentControlConnectionPromptly(t *testing.T) 
 	}
 }
 
+// GWKS-980: Hub.serverHello advertises proto.CapCtrlLiveness only on cluster
+// members so single-server fleets remain on standard yamux keepalive.
+func TestServerHelloAdvertisesCtrlLivenessOnlyOnClusterMember(t *testing.T) {
+	single := newTestHub(t)
+	if caps := single.serverHello().Caps; slices.Contains(caps, proto.CapCtrlLiveness) {
+		t.Fatalf("single-server hello caps = %v, must not advertise %q", caps, proto.CapCtrlLiveness)
+	}
+	clustered := newTestHub(t)
+	clustered.SetClusterMember()
+	if caps := clustered.serverHello().Caps; !slices.Contains(caps, proto.CapCtrlLiveness) {
+		t.Fatalf("cluster-member hello caps = %v, want %q", caps, proto.CapCtrlLiveness)
+	}
+}
+
 // GWKS-980 end-to-end: an agent dials a VIP initially held by follower F
 // (relaying to leader L). When the VIP drifts to follower G and the co-located
 // agent's existing TCP socket to F is silently blackholed (no FIN/RST, while
@@ -192,6 +207,7 @@ func TestAgentRelayClosesBlackholedAgentControlConnectionPromptly(t *testing.T) 
 // lane within the 5 s bound (instead of 30-45 s).
 func TestVIPDriftBlackholeOnColocatedAgentReconnectsThroughNewHolderWithinFiveSeconds(t *testing.T) {
 	c := newRouteCut(t)
+	c.h.SetClusterMember()
 	// Let the agent's real dials go through an agent-side blackhole proxy to F
 	// before VIP drift, then switch new dials to G while blackholing F's leg.
 	fProxy := newAgentLegBlackHole(t, c.entry.Listener.Addr().String())
@@ -238,15 +254,20 @@ func TestVIPDriftBlackholeOnColocatedAgentReconnectsThroughNewHolderWithinFiveSe
 	}()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	agentDone := make(chan struct{})
+	t.Cleanup(func() {
+		cancel()
+		<-agentDone
+	})
 	go func() {
+		defer close(agentDone)
 		for ctx.Err() == nil {
 			conn := agentconn.New(agentconn.Credentials{
 				ServerURL: "http://" + vipLn.Addr().String(),
 				NodeUUID:  c.uuid,
 				NodeToken: c.token,
 				DataLane:  true,
-			}, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			}, nil, noopHandlers{}, emptyProber{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 			_ = conn.Run(ctx)
 			select {
 			case <-ctx.Done():

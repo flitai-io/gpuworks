@@ -1,7 +1,9 @@
 package conn
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -12,6 +14,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/libp2p/go-yamux/v5"
+
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // tcpBlackHole proxies TCP traffic between a client and target until cut is
@@ -105,14 +111,18 @@ func TestCtrlLivenessDefaultsBoundSilentBlackholeUnderFiveSeconds(t *testing.T) 
 	}
 }
 
-// GWKS-980: when a co-located agent's dedicated lane=ctrl connection is
-// silently blackholed after VIP drift (no FIN/RST), watchCtrlLiveness detects
-// the unanswered ping and ends Run promptly so the agent reconnects to the
-// new VIP holder within seconds instead of waiting 30-45 s for yamux keepalive.
+// GWKS-980: when a co-located agent's dedicated lane=ctrl connection to a
+// cluster member (advertising proto.CapCtrlLiveness) is silently blackholed
+// after VIP drift (no FIN/RST), watchCtrlLiveness detects the unanswered ping
+// and ends Run promptly so the agent reconnects to the new VIP holder within
+// seconds instead of waiting 30-45 s for yamux keepalive.
 func TestCtrlLivenessDetectsBlackholedControlLanePromptly(t *testing.T) {
 	withShortCtrlLiveness(t, 40*time.Millisecond, 120*time.Millisecond)
 
-	srv := &laneTestServer{sessionID: "sess-vip-drift"}
+	srv := &laneTestServer{
+		sessionID: "sess-vip-drift",
+		caps:      []string{proto.CapCtrlLiveness},
+	}
 	ts := httptest.NewServer(http.HandlerFunc(srv.handle))
 	defer ts.Close()
 
@@ -170,23 +180,154 @@ func TestCtrlLivenessDetectsBlackholedControlLanePromptly(t *testing.T) {
 	}
 }
 
-// Single-lane connections carry bulk transfers on the same socket as control
-// traffic, so they must not run watchCtrlLiveness (they remain governed by
-// yamux keepalive).
-func TestCtrlLivenessSkippedForSingleLaneConnection(t *testing.T) {
+// watchCtrlLiveness must only run on cluster-member dual-lane agent_dial
+// sessions. Single servers (without proto.CapCtrlLiveness), legacy single-lane
+// fallbacks (empty SessionID), and explicit single-lane connections must stay
+// on standard yamux keepalive.
+func TestCtrlLivenessSkippedOutsideClusterDualLaneAgentDial(t *testing.T) {
+	cases := []struct {
+		name      string
+		dataLane  bool
+		sessionID string
+		caps      []string
+	}{
+		{
+			name:      "single server without CapCtrlLiveness",
+			dataLane:  true,
+			sessionID: "sess-single-server",
+			caps:      nil,
+		},
+		{
+			name:      "legacy single-lane fallback with empty sessionID",
+			dataLane:  true,
+			sessionID: "",
+			caps:      []string{proto.CapCtrlLiveness},
+		},
+		{
+			name:      "explicit single-lane connection",
+			dataLane:  false,
+			sessionID: "",
+			caps:      []string{proto.CapCtrlLiveness},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withShortCtrlLiveness(t, 30*time.Millisecond, 90*time.Millisecond)
+
+			srv := &laneTestServer{sessionID: tc.sessionID, caps: tc.caps}
+			ts := httptest.NewServer(http.HandlerFunc(srv.handle))
+			defer ts.Close()
+
+			hole := newTCPBlackHole(t, ts.Listener.Addr().String())
+			registered := make(chan struct{}, 1)
+			c := New(Credentials{
+				ServerURL: "http://" + hole.addr(),
+				NodeUUID:  "node-skipped",
+				NodeToken: "tok",
+				DataLane:  tc.dataLane,
+			}, func(string, string) error {
+				select {
+				case registered <- struct{}{}:
+				default:
+				}
+				return nil
+			}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- c.Run(ctx) }()
+
+			select {
+			case <-registered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("agent never registered")
+			}
+
+			hole.cut.Store(true)
+			select {
+			case err := <-done:
+				t.Fatalf("%s ended early (%v); watchCtrlLiveness must not run", tc.name, err)
+			case <-time.After(300 * time.Millisecond):
+			}
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s Run did not exit on cancel", tc.name)
+			}
+		})
+	}
+}
+
+// server_dial sessions with proof.Lane == proto.LaneCtrl must not start
+// watchCtrlLiveness even when the server advertises proto.CapCtrlLiveness:
+// server_dial has no VIP and the server owns reconnection.
+func TestCtrlLivenessSkippedForServerDialControlLane(t *testing.T) {
 	withShortCtrlLiveness(t, 30*time.Millisecond, 90*time.Millisecond)
 
-	srv := &laneTestServer{sessionID: ""}
-	ts := httptest.NewServer(http.HandlerFunc(srv.handle))
-	defer ts.Close()
+	// Minimal raw TCP server speaking the server_dial ctrl yamux handshake
+	// and advertising proto.CapCtrlLiveness.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
 
-	hole := newTCPBlackHole(t, ts.Listener.Addr().String())
+	serverDone := make(chan struct{})
+	go func() {
+		defer close(serverDone)
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		ysess, err := yamux.Server(conn, laneYamuxConfig(proto.LaneCtrl, io.Discard), nil)
+		if err != nil {
+			return
+		}
+		defer ysess.Close()
+		stream, err := ysess.AcceptStream()
+		if err != nil {
+			return
+		}
+		dec := json.NewDecoder(bufio.NewReader(stream))
+		var hdr proto.StreamHeader
+		if err := dec.Decode(&hdr); err != nil {
+			return
+		}
+		var env proto.Envelope
+		if err := dec.Decode(&env); err != nil {
+			return
+		}
+		writeEnv := func(typ string, d any) {
+			raw, _ := json.Marshal(d)
+			line, _ := json.Marshal(proto.Envelope{T: typ, D: raw})
+			_, _ = stream.Write(append(line, '\n'))
+		}
+		writeEnv(proto.TRegistered, proto.Registered{NodeUUID: "node-sd", SessionID: "sess-sd"})
+		writeEnv(proto.THello, proto.Hello{
+			ProtoMin: proto.ProtoMin,
+			ProtoMax: proto.ProtoMax,
+			Version:  "test",
+			Caps:     []string{proto.CapCtrlLiveness},
+		})
+		<-ysess.CloseChan()
+	}()
+
+	hole := newTCPBlackHole(t, ln.Addr().String())
+	raw, err := net.Dial("tcp", hole.addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	registered := make(chan struct{}, 1)
 	c := New(Credentials{
-		ServerURL: "http://" + hole.addr(),
-		NodeUUID:  "node-single-lane",
-		NodeToken: "tok",
-		DataLane:  false,
+		NodeUUID:    "node-sd",
+		NodeToken:   "tok",
+		ConnectMode: "server_dial",
+		DataLane:    true,
 	}, func(string, string) error {
 		select {
 		case registered <- struct{}{}:
@@ -198,24 +339,27 @@ func TestCtrlLivenessSkippedForSingleLaneConnection(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- c.Run(ctx) }()
+	go func() {
+		done <- c.runAcceptedControl(ctx, raw, proto.ServerDialProof{Lane: proto.LaneCtrl})
+	}()
 
 	select {
 	case <-registered:
 	case <-time.After(5 * time.Second):
-		t.Fatal("single-lane agent never registered")
+		t.Fatal("server_dial agent never registered")
 	}
 
 	hole.cut.Store(true)
 	select {
 	case err := <-done:
-		t.Fatalf("single-lane connection ended early (%v); watchCtrlLiveness must only run on dedicated lane=ctrl", err)
+		t.Fatalf("server_dial ctrl ended early (%v); watchCtrlLiveness must not run for server_dial", err)
 	case <-time.After(300 * time.Millisecond):
 	}
 	cancel()
+	_ = raw.Close()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		t.Fatal("single-lane Run did not exit on cancel")
+		t.Fatal("server_dial runAcceptedControl did not exit on cancel")
 	}
 }

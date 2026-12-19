@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -199,7 +200,7 @@ func (c *Conn) runYamuxClient(ctx context.Context, netConn net.Conn, lane string
 	// (errServerEndedSession, ADR 0110 decision 10.9).
 	sctx, endCtrl := context.WithCancelCause(ctx)
 	defer endCtrl(nil)
-	if lane == proto.LaneCtrl && !c.creds.Smoke {
+	if wantData && lane == proto.LaneCtrl && c.sessionID != "" && !c.creds.Smoke && c.serverCtrlLiveness {
 		go c.watchCtrlLiveness(sctx, c.ysess, endCtrl)
 	}
 	if c.accessAddr != nil {
@@ -352,6 +353,7 @@ func (c *Conn) handshake() error {
 		serverHello = proto.Hello{}
 	}
 	c.tel.setServerCaps(serverHello.Caps)
+	c.serverCtrlLiveness = slices.Contains(serverHello.Caps, proto.CapCtrlLiveness)
 	return nil
 }
 

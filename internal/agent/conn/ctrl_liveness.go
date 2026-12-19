@@ -70,6 +70,9 @@ func (c *Conn) watchCtrlLiveness(ctx context.Context, ysess *yamux.Session, endC
 				return
 			}
 		case <-deadline.C:
+			if ctx.Err() != nil || ysess.IsClosed() {
+				return
+			}
 			c.log.Warn("control connection stopped answering pings; reconnecting", "unanswered_for", timeout)
 			endCtrl(errCtrlLivenessTimeout)
 			_ = ysess.Close()

@@ -62,6 +62,9 @@ func (a *relayedAgent) watchAgentLiveness(ctx context.Context) {
 				return
 			}
 		case <-deadline.C:
+			if ctx.Err() != nil || a.gone() || a.agent.IsClosed() {
+				return
+			}
 			if a.relay.log != nil {
 				a.relay.log.Warn("relayed agent control connection stopped answering; closing relay",
 					"remote", a.remote, "session_id", a.sessionID, "unanswered_for", timeout)
