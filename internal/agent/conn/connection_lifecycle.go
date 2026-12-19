@@ -199,6 +199,9 @@ func (c *Conn) runYamuxClient(ctx context.Context, netConn net.Conn, lane string
 	// (errServerEndedSession, ADR 0110 decision 10.9).
 	sctx, endCtrl := context.WithCancelCause(ctx)
 	defer endCtrl(nil)
+	if lane == proto.LaneCtrl && !c.creds.Smoke {
+		go c.watchCtrlLiveness(sctx, c.ysess, endCtrl)
+	}
 	if c.accessAddr != nil {
 		c.accessAddr.BindSession(sctx, c.send, c.creds, func() { endCtrl(errAccessAddressReconnect) })
 		defer c.accessAddr.UnbindSession()
@@ -221,8 +224,13 @@ func (c *Conn) runYamuxClient(ctx context.Context, netConn net.Conn, lane string
 	c.deferImageInventory()
 	c.requestStatus(ctx)
 	err = c.serve(sctx)
-	if cause := context.Cause(sctx); err == nil && ctx.Err() == nil && errors.Is(cause, errServerEndedSession) {
-		return &connectionFailure{reason: proto.RejectStaleSession, cause: cause, stage: "session"}
+	if cause := context.Cause(sctx); err == nil && ctx.Err() == nil {
+		switch {
+		case errors.Is(cause, errServerEndedSession):
+			return &connectionFailure{reason: proto.RejectStaleSession, cause: cause, stage: "session"}
+		case errors.Is(cause, errCtrlLivenessTimeout):
+			return &connectionFailure{reason: "timeout", cause: cause, stage: "session"}
+		}
 	}
 	return err
 }
