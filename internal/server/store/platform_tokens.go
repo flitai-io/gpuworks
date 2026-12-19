@@ -236,7 +236,7 @@ func (s *Store) VerifyPlatformTokenAt(ctx context.Context, presented string, now
 		now = now.UTC()
 	}
 	hash := auth.HashPlatformToken(presented)
-	cacheNow := time.Now()
+	cacheNow := elapsedClock()
 	v, ok := s.platformTokens.lookup(hash, cacheNow)
 	if !ok {
 		generation := s.platformTokens.snapshot()
