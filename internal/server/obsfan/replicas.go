@@ -16,8 +16,7 @@ import (
 
 // restoredSyntheticBit marks a synthetic member ID allocated when a restored
 // pre-restore replica's archived origin ID happens to equal a live member ID
-// (e.g., backup taken on member 2 whose restored seed ID is 1, or a member
-// that rejoined from an empty data directory and received the same Raft ID).
+// (or when a departed origin also carries a separate .restored archive).
 const restoredSyntheticBit uint64 = 1 << 62
 
 const restoredMemberPrefix = "restored-member-"
@@ -84,6 +83,8 @@ func (p *replicaPlan) activeFallback(memberID uint64) (replicaHolder, bool) {
 // resolveFallback picks the single surviving holder (local or remote peer)
 // with the highest watermark for an offline live memberID (excluding .restored
 // prior-generation archives) and locks it for subsequent pagination rounds.
+// Peer inventory is fetched lazily on failure (excluding the failed memberID),
+// coalesced via singleflight, and bounded by the negative-cache TTL.
 func (p *replicaPlan) resolveFallback(ctx context.Context, memberID uint64) (replicaHolder, bool) {
 	if p == nil || p.reader == nil || p.reader.Replicas == nil || memberID == 0 {
 		return replicaHolder{}, false
@@ -93,21 +94,11 @@ func (p *replicaPlan) resolveFallback(ctx context.Context, memberID uint64) (rep
 		p.mu.RUnlock()
 		return h, true
 	}
-	if h, ok := p.liveHolders[memberID]; ok {
-		p.mu.RUnlock()
-		p.mu.Lock()
-		p.fallbacks[memberID] = h
-		p.mu.Unlock()
-		return h, true
-	}
 	members := slices.Clone(p.members)
 	p.mu.RUnlock()
 
-	// Refresh peer inventory once on live-peer failure in case a buddy caught
-	// up after the last cache window.
-	p.reader.invalidatePeerInventory()
-	peerInv := p.reader.peerInventory(ctx, members, true)
-	best, ok := pickBestLiveHolder(p.reader.Replicas, peerInv, members, p.storeName, memberID)
+	peerInv := p.reader.fetchPeerInventoryLazy(ctx, members, memberID)
+	best, ok := pickBestHolder(p.reader.Replicas, peerInv, members, p.storeName, memberID, false, memberID)
 	if !ok {
 		return replicaHolder{}, false
 	}
@@ -128,88 +119,127 @@ func (r *Reader) inventoryTTL() time.Duration {
 func (r *Reader) invalidatePeerInventory() {
 	r.invMu.Lock()
 	r.invFetchedAt = time.Time{}
+	r.invPeers = nil
 	r.invMu.Unlock()
 }
 
-func membersCacheKey(members []memberdata.Member) string {
-	ids := make([]uint64, 0, len(members))
-	for _, m := range members {
+// observeMembership tracks live member IDs and reports whether a previously
+// observed live member disappeared (permanently departed), without issuing any
+// RPCs during steady-state membership.
+func (r *Reader) observeMembership(base []memberdata.Member) (shrank bool, cached map[uint64][]obsreplica.OriginInventory) {
+	cur := make(map[uint64]bool, len(base))
+	for _, m := range base {
 		if m.ID != 0 {
-			ids = append(ids, m.ID)
+			cur[m.ID] = true
 		}
 	}
-	slices.Sort(ids)
-	var b strings.Builder
-	for i, id := range ids {
-		if i > 0 {
-			b.WriteByte(',')
+	r.invMu.Lock()
+	defer r.invMu.Unlock()
+	if len(r.invSeenMembers) > 0 {
+		for prevID := range r.invSeenMembers {
+			if !cur[prevID] {
+				shrank = true
+				break
+			}
 		}
-		b.WriteString(strconv.FormatUint(id, 10))
 	}
-	return b.String()
+	if len(cur) > 0 {
+		r.invSeenMembers = cur
+	}
+	if r.invPeers != nil && time.Now().UTC().Sub(r.invFetchedAt) < r.inventoryTTL() {
+		return shrank, r.invPeers
+	}
+	return shrank, nil
 }
 
-func (r *Reader) peerInventory(ctx context.Context, members []memberdata.Member, force bool) map[uint64][]obsreplica.OriginInventory {
+// fetchPeerInventoryLazy returns cached peer replica inventory when fresh
+// (including negative cache hits), otherwise refreshes from surviving peers
+// excluding skipPeerID, coalescing concurrent callers via singleflight so
+// fallback storms cannot stall queries.
+func (r *Reader) fetchPeerInventoryLazy(ctx context.Context, members []memberdata.Member, skipPeerID uint64) map[uint64][]obsreplica.OriginInventory {
 	if r == nil || r.Ask == nil || len(members) == 0 {
 		return nil
 	}
-	key := membersCacheKey(members)
 	now := time.Now().UTC()
 
 	r.invMu.Lock()
-	if !force && r.invPeers != nil && r.invMembersKey == key && now.Sub(r.invFetchedAt) < r.inventoryTTL() {
+	if !r.invFetchedAt.IsZero() && now.Sub(r.invFetchedAt) < r.inventoryTTL() {
 		cached := r.invPeers
 		r.invMu.Unlock()
 		return cached
 	}
+	if flight := r.invFlight; flight != nil {
+		r.invMu.Unlock()
+		select {
+		case <-flight.done:
+			return flight.res
+		case <-ctx.Done():
+			return nil
+		}
+	}
+	flight := &peerInvFlight{done: make(chan struct{})}
+	r.invFlight = flight
 	r.invMu.Unlock()
 
 	var peers []memberdata.Member
 	for _, m := range members {
-		if !m.Self && m.ID != 0 {
+		if !m.Self && m.ID != 0 && m.ID != skipPeerID {
 			peers = append(peers, m)
 		}
 	}
-	if len(peers) == 0 {
-		return nil
-	}
-
-	results := make([][]obsreplica.OriginInventory, len(peers))
-	var wg sync.WaitGroup
-	for i, peer := range peers {
-		wg.Add(1)
-		go func(idx int, p memberdata.Member) {
-			defer wg.Done()
-			qCtx, cancel := context.WithTimeout(ctx, peerInventoryAskTimeout)
-			defer cancel()
-			raw, err := r.Ask(qCtx, p, ReplicaInventoryModule, nil)
-			if err != nil || len(raw) == 0 {
-				return
-			}
-			var inv []obsreplica.OriginInventory
-			if err := json.Unmarshal(raw, &inv); err == nil {
-				results[idx] = inv
-			}
-		}(i, peer)
-	}
-	wg.Wait()
-
 	fresh := make(map[uint64][]obsreplica.OriginInventory, len(peers))
-	for i, peer := range peers {
-		if len(results[i]) > 0 {
-			fresh[peer.ID] = results[i]
+	if len(peers) > 0 {
+		results := make([][]obsreplica.OriginInventory, len(peers))
+		var wg sync.WaitGroup
+		for i, peer := range peers {
+			wg.Add(1)
+			go func(idx int, p memberdata.Member) {
+				defer wg.Done()
+				qCtx, cancel := context.WithTimeout(ctx, peerInventoryAskTimeout)
+				defer cancel()
+				raw, err := r.Ask(qCtx, p, ReplicaInventoryModule, nil)
+				if err != nil || len(raw) == 0 {
+					return
+				}
+				var inv []obsreplica.OriginInventory
+				if err := json.Unmarshal(raw, &inv); err == nil {
+					results[idx] = inv
+				}
+			}(i, peer)
+		}
+		wg.Wait()
+		for i, peer := range peers {
+			if len(results[i]) > 0 {
+				fresh[peer.ID] = results[i]
+			}
 		}
 	}
 
 	r.invMu.Lock()
-	r.invPeers = fresh
-	r.invMembersKey = key
-	r.invFetchedAt = now
+	// Record invFetchedAt even when fresh is empty (negative cache) so missing
+	// replicas do not trigger repeated 2s peer broadcasts within TTL.
+	if ctx.Err() == nil {
+		r.invPeers = fresh
+		r.invFetchedAt = time.Now().UTC()
+	}
+	flight.res = fresh
+	r.invFlight = nil
+	close(flight.done)
 	r.invMu.Unlock()
 	return fresh
 }
 
-func pickBestLiveHolder(local *obsreplica.Pool, peerInv map[uint64][]obsreplica.OriginInventory, members []memberdata.Member, storeName string, originID uint64) (replicaHolder, bool) {
+// pickBestHolder picks the single highest-watermark holder (local or surviving
+// peer, excluding skipPeerID) matching (originID, storeName, wantRestored).
+func pickBestHolder(
+	local *obsreplica.Pool,
+	peerInv map[uint64][]obsreplica.OriginInventory,
+	members []memberdata.Member,
+	storeName string,
+	originID uint64,
+	wantRestored bool,
+	skipPeerID uint64,
+) (replicaHolder, bool) {
 	var best replicaHolder
 	found := false
 	consider := func(cand replicaHolder) {
@@ -219,20 +249,24 @@ func pickBestLiveHolder(local *obsreplica.Pool, peerInv map[uint64][]obsreplica.
 		}
 	}
 	if local != nil {
-		for _, item := range local.Inventory() {
-			if item.OriginID == originID && item.Store == storeName && !item.Restored {
-				consider(replicaHolder{OriginID: originID, WatermarkMS: item.WatermarkMS})
+		for _, item := range local.InventoryForStore(storeName) {
+			if item.OriginID == originID && item.Restored == wantRestored {
+				consider(replicaHolder{
+					OriginID:    originID,
+					WatermarkMS: item.WatermarkMS,
+					Restored:    wantRestored,
+				})
 			}
 		}
 	}
 	peerByID := make(map[uint64]memberdata.Member, len(members))
 	for _, m := range members {
-		if !m.Self && m.ID != 0 {
+		if !m.Self && m.ID != 0 && m.ID != skipPeerID {
 			peerByID[m.ID] = m
 		}
 	}
 	for pid, items := range peerInv {
-		if pid == originID {
+		if pid == skipPeerID {
 			continue
 		}
 		peer, ok := peerByID[pid]
@@ -240,37 +274,14 @@ func pickBestLiveHolder(local *obsreplica.Pool, peerInv map[uint64][]obsreplica.
 			continue
 		}
 		for _, item := range items {
-			if item.OriginID == originID && item.Store == storeName && !item.Restored {
+			if item.OriginID == originID && item.Store == storeName && item.Restored == wantRestored {
 				pCopy := peer
-				consider(replicaHolder{OriginID: originID, Peer: &pCopy, WatermarkMS: item.WatermarkMS})
-			}
-		}
-	}
-	return best, found
-}
-
-func pickBestAnyHolder(peerInv map[uint64][]obsreplica.OriginInventory, members []memberdata.Member, storeName string, originID uint64, restored bool) (replicaHolder, bool) {
-	peerByID := make(map[uint64]memberdata.Member, len(members))
-	for _, m := range members {
-		if !m.Self && m.ID != 0 {
-			peerByID[m.ID] = m
-		}
-	}
-	var best replicaHolder
-	found := false
-	for pid, items := range peerInv {
-		peer, ok := peerByID[pid]
-		if !ok {
-			continue
-		}
-		for _, item := range items {
-			if item.OriginID == originID && item.Store == storeName && item.Restored == restored {
-				pCopy := peer
-				cand := replicaHolder{OriginID: originID, Peer: &pCopy, WatermarkMS: item.WatermarkMS, Restored: restored}
-				if !found || betterHolder(cand, best) {
-					best = cand
-					found = true
-				}
+				consider(replicaHolder{
+					OriginID:    originID,
+					Peer:        &pCopy,
+					WatermarkMS: item.WatermarkMS,
+					Restored:    wantRestored,
+				})
 			}
 		}
 	}
@@ -278,12 +289,10 @@ func pickBestAnyHolder(peerInv map[uint64][]obsreplica.OriginInventory, members 
 }
 
 // membersWithReplicas returns a MemberList that includes live cluster members
-// plus any local or peer-held obs-replicas/<originID>/ databases for origins
-// not currently in the live membership (or restored pre-restore archives whose
-// archived ID collides with a live member ID). Live members that have a
-// non-restored replica are NOT duplicated: their live primary is asked first
-// and the highest-watermark shadow replica (local or on a surviving peer) is
-// queried only if the live member fails to answer (ADR 0155 decision 2).
+// plus any local or cached peer-held obs-replicas/<originID>/ databases for
+// origins not currently in the live membership (or restored pre-restore
+// archives). Healthy steady-state queries issue ZERO member_obs_replicas RPCs
+// and scan only the requested store's cached local inventory (ADR 0155).
 func (r *Reader) membersWithReplicas(storeName string) (memberdata.MemberList, *replicaPlan) {
 	if r.Replicas == nil {
 		return r.Members, nil
@@ -304,8 +313,15 @@ func (r *Reader) membersWithReplicas(storeName string) (memberdata.MemberList, *
 				return nil, err
 			}
 		}
-		localInv := r.Replicas.Inventory()
-		peerInv := r.peerInventory(ctx, base, false)
+		localInv := r.Replicas.InventoryForStore(storeName)
+		shrank, peerInv := r.observeMembership(base)
+		if shrank {
+			// A previously observed live member permanently departed: refresh
+			// peer replica inventory (singleflight + TTL) so its buddy's
+			// shadow replica remains queryable until retention expires it.
+			r.invalidatePeerInventory()
+			peerInv = r.fetchPeerInventoryLazy(ctx, base, 0)
+		}
 
 		peerByID := make(map[uint64]memberdata.Member, len(base))
 		liveIDs := make(map[uint64]bool, len(base))
@@ -322,7 +338,6 @@ func (r *Reader) membersWithReplicas(storeName string) (memberdata.MemberList, *
 			}
 		}
 
-		// Collect best holder per (originID, restored).
 		type originKey struct {
 			originID uint64
 			restored bool
@@ -370,7 +385,6 @@ func (r *Reader) membersWithReplicas(storeName string) (memberdata.MemberList, *
 			out = append([]memberdata.Member{{Self: true}}, out...)
 		}
 
-		// Deterministic ordering by originID, then non-restored before restored.
 		keys := make([]originKey, 0, len(bestByKey))
 		for k := range bestByKey {
 			keys = append(keys, k)
@@ -397,16 +411,26 @@ func (r *Reader) membersWithReplicas(storeName string) (memberdata.MemberList, *
 		for _, k := range keys {
 			holder := bestByKey[k]
 			if !liveIDs[k.originID] {
-				// Departed member: query once using the single highest-watermark holder.
-				if addedDeparted[k.originID] {
+				if !addedDeparted[k.originID] {
+					addedDeparted[k.originID] = true
+					out = append(out, memberdata.Member{
+						ID:   k.originID,
+						Name: memberdata.MemberName(k.originID, ""),
+					})
+					plan.direct[k.originID] = holder
 					continue
 				}
-				addedDeparted[k.originID] = true
-				out = append(out, memberdata.Member{
-					ID:   k.originID,
-					Name: memberdata.MemberName(k.originID, ""),
-				})
-				plan.direct[k.originID] = holder
+				// A departed origin that holds BOTH a non-restored live replica
+				// and a prior-generation .restored archive exposes the restored
+				// copy under restored-member-<id> rather than dropping it.
+				if k.restored {
+					synthID := restoredSyntheticBit | k.originID
+					out = append(out, memberdata.Member{
+						ID:   synthID,
+						Name: fmt.Sprintf("%s%d", restoredMemberPrefix, k.originID),
+					})
+					plan.direct[synthID] = holder
+				}
 				continue
 			}
 			if k.restored {
@@ -418,7 +442,6 @@ func (r *Reader) membersWithReplicas(storeName string) (memberdata.MemberList, *
 				plan.direct[synthID] = holder
 				continue
 			}
-			// Live member's non-restored shadow replica: keep as fallback only!
 			plan.liveHolders[k.originID] = holder
 		}
 		plan.mu.Unlock()

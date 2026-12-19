@@ -54,9 +54,15 @@ type Reader struct {
 
 	invMu          sync.Mutex
 	invPeers       map[uint64][]obsreplica.OriginInventory
-	invMembersKey  string
+	invSeenMembers map[uint64]bool
 	invFetchedAt   time.Time
+	invFlight      *peerInvFlight
 	invTTLOverride time.Duration
+}
+
+type peerInvFlight struct {
+	done chan struct{}
+	res  map[uint64][]obsreplica.OriginInventory
 }
 
 // Answer answers another member's question to module (LogsModule,

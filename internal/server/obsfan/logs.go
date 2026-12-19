@@ -451,8 +451,8 @@ func (r *Reader) ContextLogs(ctx context.Context, member string, a LogAnchor) (W
 				return WindowResult{Entries: entriesOf(window.Entries, member), MatchIndex: window.MatchIndex}, nil
 			}
 			if r.Replicas != nil {
-				peerInv := r.peerInventory(ctx, liveMembers, true)
-				if h, ok := pickBestLiveHolder(r.Replicas, peerInv, liveMembers, obsreplica.StoreLogs, m.ID); ok {
+				peerInv := r.fetchPeerInventoryLazy(ctx, liveMembers, m.ID)
+				if h, ok := pickBestHolder(r.Replicas, peerInv, liveMembers, obsreplica.StoreLogs, m.ID, false, m.ID); ok {
 					if res, found, fbErr := holderContext(h); found {
 						return res, fbErr
 					}
@@ -462,12 +462,20 @@ func (r *Reader) ContextLogs(ctx context.Context, member string, a LogAnchor) (W
 		}
 	}
 	if originID, ok := parseReplicaMemberName(member); ok {
-		if res, found, fbErr := replicaContext(originID); found {
-			return res, fbErr
-		}
+		wantRestored := strings.HasPrefix(member, restoredMemberPrefix)
+		var peerInv map[uint64][]obsreplica.OriginInventory
 		if r.Replicas != nil && len(liveMembers) > 0 {
-			peerInv := r.peerInventory(ctx, liveMembers, false)
-			if h, found := pickBestAnyHolder(peerInv, liveMembers, obsreplica.StoreLogs, originID, strings.HasPrefix(member, restoredMemberPrefix)); found {
+			peerInv = r.fetchPeerInventoryLazy(ctx, liveMembers, 0)
+		}
+		if h, found := pickBestHolder(r.Replicas, peerInv, liveMembers, obsreplica.StoreLogs, originID, wantRestored, 0); found {
+			if res, ok, fbErr := holderContext(h); ok {
+				return res, fbErr
+			}
+		}
+		// Fallback for a departed member whose only archive is a .restored copy
+		// exposed under "member-<id>" when no non-restored replica exists.
+		if !wantRestored {
+			if h, found := pickBestHolder(r.Replicas, peerInv, liveMembers, obsreplica.StoreLogs, originID, true, 0); found {
 				if res, ok, fbErr := holderContext(h); ok {
 					return res, fbErr
 				}

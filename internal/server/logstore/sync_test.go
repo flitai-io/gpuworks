@@ -2,6 +2,7 @@ package logstore
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -104,9 +105,9 @@ func TestIncrementalSyncPreservesIDsFTSAndIdempotency(t *testing.T) {
 	}
 
 	// DropOldestDay drops day1 and keeps day2 cleanly.
-	dropped, empty, err := DropOldestDay(ctx, dst)
-	if err != nil || !dropped || empty {
-		t.Fatalf("DropOldestDay = dropped=%v empty=%v err=%v", dropped, empty, err)
+	droppedDay, empty, err := DropOldestDay(ctx, dst)
+	if err != nil || droppedDay != "20261218" || empty {
+		t.Fatalf("DropOldestDay = droppedDay=%q empty=%v err=%v", droppedDay, empty, err)
 	}
 	if err := IncrementalVacuum(ctx, dst, 0); err != nil {
 		t.Fatal(err)
@@ -114,5 +115,71 @@ func TestIncrementalSyncPreservesIDsFTSAndIdempotency(t *testing.T) {
 	afterDrop, err := dst.Search(Filter{Limit: 10})
 	if err != nil || len(afterDrop.Entries) != 1 || afterDrop.Entries[0].TimeMS != day2 {
 		t.Fatalf("entries after DropOldestDay = %+v, %v", afterDrop.Entries, err)
+	}
+}
+
+func TestApplySyncBatchRejectsInvalidDay(t *testing.T) {
+	ctx := context.Background()
+	dst, err := OpenSQLiteReplica(filepath.Join(t.TempDir(), "dst-logs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dst.Close() }()
+
+	for _, badDay := range []string{
+		"",
+		"2026121",
+		"2026-12-19",
+		"20261399",
+		"20261219; DROP TABLE sqlite_master; --",
+		"20261219_evil",
+	} {
+		err := ApplySyncBatch(ctx, dst, SyncBatch{
+			Days: []SyncDayBatch{{
+				Day:     badDay,
+				Entries: []Entry{{ID: 1, TimeMS: 1000, Line: "x"}},
+			}},
+		})
+		if !errors.Is(err, ErrInvalidSyncBatch) {
+			t.Fatalf("ApplySyncBatch(day=%q) = %v, want ErrInvalidSyncBatch", badDay, err)
+		}
+	}
+}
+
+func TestExportAfterNewestFirstSkipThroughDayAndMaxBytes(t *testing.T) {
+	ctx := context.Background()
+	src, err := OpenSQLite(filepath.Join(t.TempDir(), "src-logs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = src.Close() }()
+
+	day1 := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC).UnixMilli()
+	day2 := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC).UnixMilli()
+	bigLine := string(make([]byte, 2048))
+	if err := src.Append([]Entry{
+		{Instance: "i", Node: "n", Level: LevelInfo, Source: SourceInstance, TimeMS: day1, Line: "old-day1"},
+		{Instance: "i", Node: "n", Level: LevelInfo, Source: SourceInstance, TimeMS: day2, Line: bigLine},
+		{Instance: "i", Node: "n", Level: LevelInfo, Source: SourceInstance, TimeMS: day2 + 1000, Line: bigLine},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Newest day (20261219) is exported first, and MaxBytes=1024 still returns 1 row with HasMore=true.
+	b, err := ExportAfterWithOptions(ctx, src, nil, SyncExportOptions{Limit: 100, MaxBytes: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Days) != 1 || b.Days[0].Day != "20261219" || len(b.Days[0].Entries) != 1 || !b.HasMore {
+		t.Fatalf("ExportAfterWithOptions(MaxBytes=1024) = %+v, want 1 entry from 20261219 with HasMore=true", b)
+	}
+
+	// SkipThroughDay skips evicted day1 completely.
+	bSkip, err := ExportAfterWithOptions(ctx, src, nil, SyncExportOptions{Limit: 100, SkipThroughDay: "20261218"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bSkip.Days) != 1 || bSkip.Days[0].Day != "20261219" || len(bSkip.Days[0].Entries) != 2 || bSkip.HasMore {
+		t.Fatalf("ExportAfterWithOptions(SkipThroughDay=20261218) = %+v", bSkip)
 	}
 }

@@ -30,9 +30,12 @@ var ErrReplicaStorageLow = errors.New("observability replica storage headroom is
 
 // HeadroomState carries the subset of cluster.StorageHeadroom needed by the
 // subordinate obs-replicas guard without introducing a package cycle.
+// HasAvailable distinguishes a real 0-byte available measurement from an
+// unsampled/unknown state.
 type HeadroomState struct {
 	Level          string
 	AvailableBytes int64
+	HasAvailable   bool
 	RequiredBytes  int64 // dqlite low headroom threshold
 }
 
@@ -69,6 +72,10 @@ type GuardStatus struct {
 //   - At critical: pauses incoming live replica writes and immediately sheds all
 //     obs-replicas/ files to protect dqlite Raft logs/snapshots.
 //   - When headroom returns to ok: resumes accepting live replica writes cleanly.
+//
+// OnHeadroomLevel updates the paused flag synchronously and dispatches disk
+// eviction/shedding onto a single coalescing worker goroutine so the headroom
+// sampler loop (HeadroomCoordinator.SampleOnce) never stalls on disk I/O.
 type Guard struct {
 	pool             *Pool
 	reserveFreeBytes int64
@@ -84,6 +91,16 @@ type Guard struct {
 	lastEvictAt    time.Time
 	lastShedAt     time.Time
 	totalFreedByte int64
+
+	workerStarted bool
+	workerStopped bool
+	workerCancel  context.CancelFunc
+	workerWake    chan struct{}
+	workerIdle    chan struct{}
+	pending       bool
+	pendingState  HeadroomState
+	pendingPrev   string
+	workerWG      sync.WaitGroup
 }
 
 // NewGuard constructs a subordinate headroom guard for pool.
@@ -104,6 +121,8 @@ func NewGuard(cfg GuardConfig) *Guard {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	idle := make(chan struct{})
+	close(idle)
 	return &Guard{
 		pool:             cfg.Pool,
 		reserveFreeBytes: reserve,
@@ -113,6 +132,48 @@ func NewGuard(cfg GuardConfig) *Guard {
 		now:              nowFn,
 		log:              log,
 		lastLevel:        HeadroomOK,
+		workerWake:       make(chan struct{}, 1),
+		workerIdle:       idle,
+	}
+}
+
+// Stop stops the guard's coalescing async eviction/shed worker and waits for
+// any in-flight disk work to finish cleanly.
+func (g *Guard) Stop() {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	g.workerStopped = true
+	cancel := g.workerCancel
+	g.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	g.workerWG.Wait()
+}
+
+// WaitIdle blocks until any pending asynchronous eviction/shedding queued by
+// OnHeadroomLevel has completed (or ctx ends).
+func (g *Guard) WaitIdle(ctx context.Context) error {
+	if g == nil {
+		return nil
+	}
+	for {
+		g.mu.Lock()
+		idleCh := g.workerIdle
+		g.mu.Unlock()
+		select {
+		case <-idleCh:
+			g.mu.Lock()
+			stillPending := g.pending
+			g.mu.Unlock()
+			if !stillPending {
+				return nil
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 }
 
@@ -124,9 +185,13 @@ func (g *Guard) currentState() HeadroomState {
 	if state.Level == "" {
 		state.Level = HeadroomOK
 	}
+	if state.AvailableBytes > 0 {
+		state.HasAvailable = true
+	}
 	if g.statfs != nil && g.pool != nil && g.pool.DataDir() != "" {
 		if _, avail, err := g.statfs(g.pool.DataDir()); err == nil && avail >= 0 {
 			state.AvailableBytes = avail
+			state.HasAvailable = true
 		}
 	}
 	return state
@@ -136,11 +201,10 @@ func (g *Guard) freeFloor(state HeadroomState) int64 {
 	return max(g.reserveFreeBytes, 2*state.RequiredBytes)
 }
 
-// OnHeadroomLevel proactively reacts to a sampled headroom state (wired to
-// HeadroomCoordinator's sample callback). It logs level transitions once
-// (edge-only), sheds obs-replicas/ immediately at critical, pauses and evicts
-// oldest replicas at low, and resumes cleanly when returning to ok.
-func (g *Guard) OnHeadroomLevel(ctx context.Context, state HeadroomState) {
+// OnHeadroomLevel reacts to a sampled headroom state without blocking the
+// caller: it updates pause state synchronously under g.mu and schedules any
+// low/critical eviction or emergency shed on a single coalescing worker.
+func (g *Guard) OnHeadroomLevel(_ context.Context, state HeadroomState) {
 	if g == nil || g.pool == nil {
 		return
 	}
@@ -158,8 +222,82 @@ func (g *Guard) OnHeadroomLevel(ctx context.Context, state HeadroomState) {
 	default:
 		g.paused = false
 	}
+
+	if state.Level == HeadroomCritical || state.Level == HeadroomLow {
+		if !g.workerStopped {
+			if !g.workerStarted {
+				wCtx, cancel := context.WithCancel(context.Background())
+				g.workerStarted = true
+				g.workerCancel = cancel
+				g.workerWG.Add(1)
+				go g.runWorker(wCtx)
+			}
+			if !g.pending {
+				g.pendingPrev = prev
+			}
+			g.pendingState = state
+			g.pending = true
+			select {
+			case <-g.workerIdle:
+				g.workerIdle = make(chan struct{})
+			default:
+			}
+			select {
+			case g.workerWake <- struct{}{}:
+			default:
+			}
+		}
+		g.mu.Unlock()
+		return
+	}
 	g.mu.Unlock()
 
+	if wasPaused {
+		g.log.Info("resumed incoming observability replica sync after storage headroom recovery",
+			"level", state.Level,
+			"previous_level", prev,
+			"available_bytes", state.AvailableBytes)
+	}
+}
+
+func (g *Guard) runWorker(ctx context.Context) {
+	defer g.workerWG.Done()
+	for {
+		select {
+		case <-ctx.Done():
+			g.mu.Lock()
+			g.pending = false
+			select {
+			case <-g.workerIdle:
+			default:
+				close(g.workerIdle)
+			}
+			g.mu.Unlock()
+			return
+		case <-g.workerWake:
+			for {
+				g.mu.Lock()
+				if !g.pending {
+					select {
+					case <-g.workerIdle:
+					default:
+						close(g.workerIdle)
+					}
+					g.mu.Unlock()
+					break
+				}
+				state := g.pendingState
+				prev := g.pendingPrev
+				g.pending = false
+				g.mu.Unlock()
+
+				g.executeLevelAction(ctx, prev, state)
+			}
+		}
+	}
+}
+
+func (g *Guard) executeLevelAction(ctx context.Context, prev string, state HeadroomState) {
 	switch state.Level {
 	case HeadroomCritical:
 		freed, removed, err := g.pool.EmergencyShed(ctx)
@@ -182,7 +320,10 @@ func (g *Guard) OnHeadroomLevel(ctx context.Context, state HeadroomState) {
 		}
 	case HeadroomLow:
 		floor := g.freeFloor(state)
-		deficit := max(floor-state.AvailableBytes, 0)
+		var deficit int64
+		if state.HasAvailable && state.AvailableBytes < floor {
+			deficit = floor - state.AvailableBytes
+		}
 		var freed int64
 		var err error
 		if deficit > 0 {
@@ -203,13 +344,6 @@ func (g *Guard) OnHeadroomLevel(ctx context.Context, state HeadroomState) {
 				"required_bytes", state.RequiredBytes,
 				"freed_bytes", freed,
 				"err", err)
-		}
-	default:
-		if wasPaused {
-			g.log.Info("resumed incoming observability replica sync after storage headroom recovery",
-				"level", state.Level,
-				"previous_level", prev,
-				"available_bytes", state.AvailableBytes)
 		}
 	}
 }
@@ -251,7 +385,7 @@ func (g *Guard) AdmitWrite(ctx context.Context, estGrowth int64) error {
 	floor := g.freeFloor(state)
 	used := g.pool.DiskUsageBytes()
 	var diskDeficit int64
-	if state.AvailableBytes > 0 && state.AvailableBytes-estGrowth < floor {
+	if state.HasAvailable && state.AvailableBytes-estGrowth < floor {
 		diskDeficit = floor - (state.AvailableBytes - estGrowth)
 	}
 	var capDeficit int64
@@ -277,7 +411,7 @@ func (g *Guard) AdmitWrite(ctx context.Context, estGrowth int64) error {
 	if state.Level == HeadroomCritical || state.Level == HeadroomLow {
 		return ErrReplicaStorageLow
 	}
-	if state.AvailableBytes > 0 && state.AvailableBytes-estGrowth < g.freeFloor(state) {
+	if state.HasAvailable && state.AvailableBytes-estGrowth < g.freeFloor(state) {
 		return ErrReplicaStorageLow
 	}
 	if g.maxReplicaBytes > 0 && used+estGrowth > g.maxReplicaBytes {

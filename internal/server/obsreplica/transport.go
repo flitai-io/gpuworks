@@ -39,11 +39,16 @@ const (
 )
 
 // CursorResponse reports a receiver's committed shadow-store cursor for one
-// (origin, store) pair, derived directly from the shadow SQLite database.
+// (origin, store) pair, derived directly from the shadow SQLite database,
+// together with any evicted-day/timestamp floor so senders skip already-evicted
+// historical data.
 type CursorResponse struct {
-	MetricsRowID int64                            `json:"metrics_rowid,omitempty"`
-	LogsDays     map[string]int64                 `json:"logs_days,omitempty"`
-	UXDays       map[string]uxstore.SyncDayCursor `json:"ux_days,omitempty"`
+	MetricsRowID            int64                            `json:"metrics_rowid,omitempty"`
+	MetricsEvictedThroughMS int64                            `json:"metrics_evicted_through_ms,omitempty"`
+	LogsDays                map[string]int64                 `json:"logs_days,omitempty"`
+	LogsEvictedThroughDay   string                           `json:"logs_evicted_through_day,omitempty"`
+	UXDays                  map[string]uxstore.SyncDayCursor `json:"ux_days,omitempty"`
+	UXEvictedThroughDay     string                           `json:"ux_evicted_through_day,omitempty"`
 }
 
 // SyncErrorResponse is the structured error payload returned on 507 / 409.
@@ -137,7 +142,7 @@ func (rv *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if IsRestoredOrigin(rv.Pool.DataDir(), originID) {
-		writeSyncError(w, http.StatusConflict, "OBSERVABILITY_REPLICA_RESTORED_CONFLICT",
+		writeSyncError(w, http.StatusConflict, messages.ErrorObservabilityReplicaRestoredConflict,
 			"target holds a prior-generation restored archive for this origin")
 		return
 	}
@@ -208,9 +213,11 @@ func (rv *Receiver) servePush(w http.ResponseWriter, r *http.Request, originID u
 	if err := rv.applyPayload(r.Context(), originID, storeName, payload); err != nil {
 		switch {
 		case errors.Is(err, ErrRestoredOriginImmutable):
-			writeSyncError(w, http.StatusConflict, "OBSERVABILITY_REPLICA_RESTORED_CONFLICT",
+			writeSyncError(w, http.StatusConflict, messages.ErrorObservabilityReplicaRestoredConflict,
 				"target holds a prior-generation restored archive for this origin")
-		case errors.Is(err, errInvalidBatchPayload):
+		case errors.Is(err, errInvalidBatchPayload),
+			errors.Is(err, logstore.ErrInvalidSyncBatch),
+			errors.Is(err, uxstore.ErrInvalidSyncBatch):
 			http.Error(w, "invalid sync batch payload", http.StatusBadRequest)
 		default:
 			rv.Log.Warn("failed to apply observability replica batch", "origin", originID, "store", storeName, "err", err)
@@ -256,16 +263,17 @@ func (rv *Receiver) applyPayload(ctx context.Context, originID uint64, storeName
 }
 
 func (rv *Receiver) readCursor(ctx context.Context, originID uint64, storeName string) (CursorResponse, error) {
+	floor := rv.Pool.EvictedFloor(originID)
 	switch storeName {
 	case StoreMetrics:
 		rowID, err := rv.Pool.MetricsCursor(originID)
-		return CursorResponse{MetricsRowID: rowID}, err
+		return CursorResponse{MetricsRowID: rowID, MetricsEvictedThroughMS: floor.MetricsMinTS}, err
 	case StoreLogs:
 		days, err := rv.Pool.LogsCursors(originID)
-		return CursorResponse{LogsDays: days}, err
+		return CursorResponse{LogsDays: days, LogsEvictedThroughDay: floor.LogsDay}, err
 	case StoreUX:
 		days, err := rv.Pool.UXCursors(ctx, originID)
-		return CursorResponse{UXDays: days}, err
+		return CursorResponse{UXDays: days, UXEvictedThroughDay: floor.UXDay}, err
 	default:
 		return CursorResponse{}, fmt.Errorf("unknown store %q", storeName)
 	}

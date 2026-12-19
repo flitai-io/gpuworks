@@ -373,7 +373,7 @@ func TestGuardHeadroomLowCriticalEvictionAndRecovery(t *testing.T) {
 
 	const MiB = int64(1 << 20)
 	var hrMu sync.Mutex
-	curHR := HeadroomState{Level: HeadroomOK, AvailableBytes: 1024 * MiB, RequiredBytes: 144 * MiB}
+	curHR := HeadroomState{Level: HeadroomOK, AvailableBytes: 1024 * MiB, HasAvailable: true, RequiredBytes: 144 * MiB}
 	guard := NewGuard(GuardConfig{
 		Pool:             pool,
 		ReserveFreeBytes: 256 * MiB,
@@ -384,6 +384,7 @@ func TestGuardHeadroomLowCriticalEvictionAndRecovery(t *testing.T) {
 			return curHR
 		},
 	})
+	defer guard.Stop()
 	recv := NewReceiver(func() uint64 { return 3 }, dataDir, pool, guard, nil)
 
 	// 1. At ok: AdmitWrite succeeds.
@@ -392,13 +393,16 @@ func TestGuardHeadroomLowCriticalEvictionAndRecovery(t *testing.T) {
 	}
 
 	// 2. Transition to low: incoming sync paused (507 OBSERVABILITY_REPLICA_STORAGE_LOW)
-	// and oldest logs are evicted first while ux remains intact.
+	// and oldest logs are evicted asynchronously without blocking OnHeadroomLevel.
 	hrMu.Lock()
-	curHR = HeadroomState{Level: HeadroomLow, AvailableBytes: 100 * MiB, RequiredBytes: 144 * MiB}
+	curHR = HeadroomState{Level: HeadroomLow, AvailableBytes: 100 * MiB, HasAvailable: true, RequiredBytes: 144 * MiB}
 	hrMu.Unlock()
 	guard.OnHeadroomLevel(ctx, curHR)
 	if !guard.Snapshot().Paused {
 		t.Fatalf("guard should be paused at low headroom")
+	}
+	if err := guard.WaitIdle(ctx); err != nil {
+		t.Fatal(err)
 	}
 
 	rec := httptest.NewRecorder()
@@ -411,11 +415,14 @@ func TestGuardHeadroomLowCriticalEvictionAndRecovery(t *testing.T) {
 		t.Fatalf("507 body = %s, want code %s", rec.Body.String(), messages.ErrorObservabilityReplicaStorageLow)
 	}
 
-	// 3. Transition to critical: EmergencyShed immediately clears obs-replicas/.
+	// 3. Transition to critical: EmergencyShed clears obs-replicas/ on the async worker.
 	hrMu.Lock()
-	curHR = HeadroomState{Level: HeadroomCritical, AvailableBytes: 40 * MiB, RequiredBytes: 144 * MiB}
+	curHR = HeadroomState{Level: HeadroomCritical, AvailableBytes: 40 * MiB, HasAvailable: true, RequiredBytes: 144 * MiB}
 	hrMu.Unlock()
 	guard.OnHeadroomLevel(ctx, curHR)
+	if err := guard.WaitIdle(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if usage := pool.DiskUsageBytes(); usage != 0 {
 		t.Fatalf("obs-replicas disk usage after critical EmergencyShed = %d, want 0", usage)
 	}
@@ -425,7 +432,7 @@ func TestGuardHeadroomLowCriticalEvictionAndRecovery(t *testing.T) {
 
 	// 4. Recovery back to ok: incoming live sync resumes cleanly and recreates shadow DB!
 	hrMu.Lock()
-	curHR = HeadroomState{Level: HeadroomOK, AvailableBytes: 1024 * MiB, RequiredBytes: 144 * MiB}
+	curHR = HeadroomState{Level: HeadroomOK, AvailableBytes: 1024 * MiB, HasAvailable: true, RequiredBytes: 144 * MiB}
 	hrMu.Unlock()
 	guard.OnHeadroomLevel(ctx, curHR)
 	if guard.Snapshot().Paused {
@@ -472,10 +479,215 @@ func TestReceiverRefusesSelfAndRestoredOrigin(t *testing.T) {
 		t.Fatalf("self origin status = %d, want 400", rec.Code)
 	}
 
-	// Restored origin -> 409 Conflict.
+	// Restored origin -> 409 Conflict with constant product error code.
 	rec = httptest.NewRecorder()
 	recv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://peer/_member/obs-sync/2/metrics", nil))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("restored origin status = %d, want 409", rec.Code)
 	}
+	var conflictErr SyncErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &conflictErr); err != nil || conflictErr.Code != messages.ErrorObservabilityReplicaRestoredConflict {
+		t.Fatalf("409 body = %s, want code %s", rec.Body.String(), messages.ErrorObservabilityReplicaRestoredConflict)
+	}
+
+	// SQL injection day name in logs and ux POST -> HTTP 400 Bad Request.
+	for _, tc := range []struct {
+		store string
+		raw   []byte
+	}{
+		{StoreLogs, []byte(`{"days":[{"day":"20261219; DROP TABLE sqlite_master;--","entries":[{"ID":1,"TimeMS":1000,"Line":"x"}]}]}`)},
+		{StoreUX, []byte(`{"days":[{"day":"20261219; DROP TABLE sqlite_master;--"}]}`)},
+	} {
+		zbody, err := CompressZstd(tc.raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "https://peer/_member/obs-sync/4/"+tc.store, bytes.NewReader(zbody))
+		req.Header.Set("Content-Encoding", ContentEncodingZstd)
+		rec := httptest.NewRecorder()
+		recv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("POST invalid day (%s) = %d %s, want 400", tc.store, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestGuardAdmitWriteRefusesZeroAvailableBytes(t *testing.T) {
+	ctx := context.Background()
+	pool := NewPool(t.TempDir())
+	defer func() { _ = pool.Close() }()
+
+	guard := NewGuard(GuardConfig{
+		Pool:             pool,
+		ReserveFreeBytes: 256 << 20,
+		Headroom: func() HeadroomState {
+			return HeadroomState{
+				Level:          HeadroomOK,
+				AvailableBytes: 0,
+				HasAvailable:   true,
+				RequiredBytes:  144 << 20,
+			}
+		},
+	})
+	defer guard.Stop()
+
+	if err := guard.AdmitWrite(ctx, 1024); !errors.Is(err, ErrReplicaStorageLow) {
+		t.Fatalf("AdmitWrite with 0 available bytes = %v, want ErrReplicaStorageLow", err)
+	}
+}
+
+func TestEvictedDayFloorPreventsResyncThrash(t *testing.T) {
+	ctx := context.Background()
+	day1 := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	day2 := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+
+	srcDir := t.TempDir()
+	srcLogs, err := logstore.OpenSQLite(filepath.Join(srcDir, "logs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srcLogs.Close() }()
+	srcUX, err := uxstore.Open(filepath.Join(srcDir, "ux.db"), uxstore.Options{Now: func() time.Time { return day2 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srcUX.Close() }()
+
+	if err := srcLogs.Append([]logstore.Entry{
+		{Instance: "i", Node: "n", Level: logstore.LevelInfo, Source: logstore.SourceInstance, TimeMS: day1.UnixMilli(), Line: "day1-log"},
+		{Instance: "i", Node: "n", Level: logstore.LevelInfo, Source: logstore.SourceInstance, TimeMS: day2.UnixMilli(), Line: "day2-log-1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srcUX.Observe(uxrecord.Request{ID: "r1", DeploymentID: 1, ReceivedMS: day1.UnixMilli(), Status: 200, EndMS: 50, Weight: 1})
+	srcUX.Observe(uxrecord.Request{ID: "r2", DeploymentID: 1, ReceivedMS: day2.UnixMilli(), Status: 200, EndMS: 50, Weight: 1})
+	if err := srcUX.Sync(); err != nil {
+		t.Fatal(err)
+	}
+
+	dstDir := t.TempDir()
+	dstPool := NewPool(dstDir)
+	defer func() { _ = dstPool.Close() }()
+	recv := NewReceiver(func() uint64 { return 3 }, dstDir, dstPool, nil, nil)
+
+	sendFn := func(callCtx context.Context, peerID uint64, method, path string, body []byte, ce string) (int, []byte, error) {
+		req := httptest.NewRequest(method, "https://peer"+path, bytes.NewReader(body)).WithContext(callCtx)
+		if ce != "" {
+			req.Header.Set("Content-Encoding", ce)
+		}
+		rec := httptest.NewRecorder()
+		recv.ServeHTTP(rec, req)
+		resp := rec.Result()
+		defer func() { _ = resp.Body.Close() }()
+		out, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, out, nil
+	}
+
+	newRep := func() *Replicator {
+		return NewReplicator(ReplicatorConfig{
+			SelfID:  func() uint64 { return 2 },
+			Members: func(context.Context) ([]uint64, error) { return []uint64{2, 3}, nil },
+			DataDir: srcDir,
+			Logs:    srcLogs,
+			UX:      srcUX,
+			Send:    sendFn,
+		})
+	}
+
+	// Initial sync copies day1 + day2.
+	if err := newRep().SyncOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Evict oldest day (day1) from logs and ux on receiver!
+	if progressed, err := dstPool.evictOneStep(ctx, StoreLogs); err != nil || !progressed {
+		t.Fatalf("evictOneStep(logs) = %v, %v", progressed, err)
+	}
+	if progressed, err := dstPool.evictOneStep(ctx, StoreUX); err != nil || !progressed {
+		t.Fatalf("evictOneStep(ux) = %v, %v", progressed, err)
+	}
+
+	// Write new day2 live data on sender and run sync (fresh replicator probes cursor + floor).
+	if err := srcLogs.Append([]logstore.Entry{
+		{Instance: "i", Node: "n", Level: logstore.LevelInfo, Source: logstore.SourceInstance, TimeMS: day2.UnixMilli() + 1000, Line: "day2-log-2"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srcUX.Observe(uxrecord.Request{ID: "r3", DeploymentID: 1, ReceivedMS: day2.UnixMilli() + 1000, Status: 200, EndMS: 50, Weight: 1})
+	if err := srcUX.Sync(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := newRep().SyncOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// day1 must NOT be re-pushed, and day2 live data MUST be present!
+	_, err = dstPool.WithLogs(2, func(st logstore.Store) error {
+		res, qErr := st.Search(logstore.Filter{Limit: 10})
+		if qErr != nil {
+			return qErr
+		}
+		if len(res.Entries) != 2 {
+			t.Fatalf("dst logs after eviction+sync = %+v, want ONLY 2 day2 entries (no day1 re-push)", res.Entries)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = dstPool.WithRequests(2, func(st *uxstore.Store) error {
+		cov, qErr := st.Coverage(ctx, 1, 0, day2.UnixMilli()+60_000)
+		if qErr != nil {
+			return qErr
+		}
+		if cov.Total != 2 {
+			t.Fatalf("dst ux coverage after eviction+sync = %+v, want Total=2 (day2 only, no day1 re-push)", cov)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPoolConcurrentEmergencyShedAndReadsWrites(t *testing.T) {
+	ctx := context.Background()
+	pool := NewPool(t.TempDir())
+	defer func() { _ = pool.Close() }()
+
+	nowMS := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC).UnixMilli()
+	var wg sync.WaitGroup
+	for worker := range 4 {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := range 20 {
+				ts := nowMS + int64(w*100+i)
+				_ = pool.ApplyMetricsBatch(ctx, 2, tsdb.SyncBatch{
+					Series:  []tsdb.SyncSeries{{Metric: "m", LabelsJSON: `{"n":"1"}`}},
+					Samples: []tsdb.SyncSample{{RowID: int64(w*100 + i + 1), SeriesIdx: 0, TimeMS: ts, Value: 1}},
+				})
+				_, _ = pool.WithMetrics(2, func(st tsdb.Store) error {
+					_, err := st.QueryRange("m", nil, 0, ts+1000, 1000)
+					return err
+				})
+				_ = pool.ApplyLogsBatch(ctx, 2, logstore.SyncBatch{
+					Days: []logstore.SyncDayBatch{{Day: "20261219", Entries: []logstore.Entry{{ID: int64(w*100 + i + 1), TimeMS: ts, Line: "x"}}}},
+				})
+				_, _ = pool.WithLogs(2, func(st logstore.Store) error {
+					_, err := st.Search(logstore.Filter{Limit: 1})
+					return err
+				})
+			}
+		}(worker)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for range 10 {
+			_, _, _ = pool.EmergencyShed(ctx)
+		}
+	}()
+	wg.Wait()
 }

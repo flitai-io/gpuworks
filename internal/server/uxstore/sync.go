@@ -3,10 +3,11 @@ package uxstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"slices"
 
 	"gpuworks.ai/gpuworks/internal/server/uxrecord"
+	"gpuworks.ai/gpuworks/internal/sqliteutil"
 	"gpuworks.ai/gpuworks/internal/stallwatch"
 )
 
@@ -14,11 +15,19 @@ import (
 // UX sync batch.
 const DefaultSyncBatchLimit = 2_000
 
+// ErrInvalidSyncBatch is returned when a sync batch carries malformed metadata
+// such as a non-YYYYMMDD partition day.
+var ErrInvalidSyncBatch = errors.New("uxstore: invalid sync batch")
+
 // SyncDayCursor tracks the origin's replication cursor for one UTC day.
+// PrevTotal is the sum of cnt_YYYYMMDD.total strictly before
+// (BucketMS - bucketMS) so late-finishing requests that update an older
+// 5-minute bucket trigger a full-day bucket resync once.
 type SyncDayCursor struct {
 	ReqSeq      int64 `json:"req_seq,omitempty"`
 	BucketMS    int64 `json:"bucket_ms,omitempty"`
 	BucketTotal int64 `json:"bucket_total,omitempty"`
+	PrevTotal   int64 `json:"prev_total,omitempty"`
 }
 
 // SyncReqRow pairs an origin req_YYYYMMDD seq with its typed Request payload.
@@ -73,17 +82,49 @@ type SyncBatch struct {
 	HasMore    bool           `json:"has_more,omitempty"`
 }
 
+// SyncExportOptions configures ExportAfterWithOptions.
+type SyncExportOptions struct {
+	Limit          int
+	SkipThroughDay string
+}
+
+// validSyncDay validates a strict 8-digit calendar YYYYMMDD day name so peer
+// input can never inject SQL into dynamic partition table names.
+func validSyncDay(day string) error {
+	if len(day) != 8 {
+		return fmt.Errorf("%w: invalid partition day %q", ErrInvalidSyncBatch, day)
+	}
+	for i := range 8 {
+		if day[i] < '0' || day[i] > '9' {
+			return fmt.Errorf("%w: invalid partition day %q", ErrInvalidSyncBatch, day)
+		}
+	}
+	if _, err := dayStartMS(day); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidSyncBatch, err)
+	}
+	return nil
+}
+
 // ExportAfter reads up to limit request rows (seq > cursor.ReqSeq) and any
-// updated 5-minute aggregate buckets per UTC day from the read pool.
+// updated 5-minute aggregate buckets per UTC day (newest day first so live
+// traffic is never starved behind historical backfill).
 func (s *Store) ExportAfter(ctx context.Context, cursors map[string]SyncDayCursor, limit int) (SyncBatch, error) {
+	return s.ExportAfterWithOptions(ctx, cursors, SyncExportOptions{Limit: limit})
+}
+
+// ExportAfterWithOptions exports incremental UX rows and aggregate buckets
+// newest-day-first while skipping any day <= opts.SkipThroughDay.
+func (s *Store) ExportAfterWithOptions(ctx context.Context, cursors map[string]SyncDayCursor, opts SyncExportOptions) (SyncBatch, error) {
+	limit := opts.Limit
 	if limit <= 0 {
 		limit = DefaultSyncBatchLimit
 	}
+	// listDays returns newest-first: replicate newest days first so live data
+	// is never starved behind historical backfill.
 	days, err := listDays(s.reader)
 	if err != nil {
 		return SyncBatch{}, err
 	}
-	slices.Reverse(days) // oldest day first
 	tenancy, err := s.Tenancy()
 	if err != nil {
 		return SyncBatch{}, err
@@ -92,6 +133,9 @@ func (s *Store) ExportAfter(ctx context.Context, cursors map[string]SyncDayCurso
 	remaining := limit
 
 	for _, day := range days {
+		if opts.SkipThroughDay != "" && day <= opts.SkipThroughDay {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return SyncBatch{}, err
 		}
@@ -118,10 +162,21 @@ func (s *Store) ExportAfter(ctx context.Context, cursors map[string]SyncDayCurso
 		dayBatch.MaxBucketMS = maxBucket
 		dayBatch.BucketTotal = sumTotal
 
-		if sumTotal > 0 && (maxBucket != cur.BucketMS || sumTotal != cur.BucketTotal) {
-			startBucket := int64(0)
-			if cur.BucketMS > bucketMS {
-				startBucket = cur.BucketMS - bucketMS
+		cutoff := int64(0)
+		if cur.BucketMS > bucketMS {
+			cutoff = cur.BucketMS - bucketMS
+		}
+		prevTotal, err := s.dayBucketSumBefore(ctx, day, cutoff)
+		if err != nil {
+			return SyncBatch{}, err
+		}
+		olderChanged := cutoff > 0 && prevTotal != cur.PrevTotal
+		if sumTotal > 0 && (maxBucket != cur.BucketMS || sumTotal != cur.BucketTotal || olderChanged) {
+			startBucket := cutoff
+			if olderChanged {
+				// A late-finishing request updated a bucket older than
+				// (cur.BucketMS - bucketMS): resync the day's buckets once.
+				startBucket = 0
 			}
 			if dayBatch.Cnt, err = s.exportDayCnt(ctx, day, startBucket); err != nil {
 				return SyncBatch{}, err
@@ -173,6 +228,16 @@ func (s *Store) dayBucketSummary(ctx context.Context, day string) (maxBucket, su
 	err = s.reader.QueryRowContext(ctx, fmt.Sprintf(
 		`SELECT COALESCE(MAX(bucket_ms), 0), COALESCE(SUM(total), 0) FROM %s%s`, cntPrefix, day)).Scan(&maxBucket, &sumTotal)
 	return maxBucket, sumTotal, err
+}
+
+func (s *Store) dayBucketSumBefore(ctx context.Context, day string, beforeBucket int64) (int64, error) {
+	if beforeBucket <= 0 {
+		return 0, nil
+	}
+	var sum int64
+	err := s.reader.QueryRowContext(ctx, fmt.Sprintf(
+		`SELECT COALESCE(SUM(total), 0) FROM %s%s WHERE bucket_ms < ?`, cntPrefix, day), beforeBucket).Scan(&sum)
+	return sum, err
 }
 
 func (s *Store) exportDayCnt(ctx context.Context, day string, startBucket int64) ([]SyncCntRow, error) {
@@ -278,18 +343,30 @@ func (s *Store) runWriter(fn func() error) error {
 }
 
 // ApplySyncBatch applies an incremental UX replication batch to a shadow store
-// on its single writer goroutine: req_ rows preserve exact origin seq via
-// INSERT OR IGNORE, while 5-minute aggregate buckets use authoritative
-// INSERT OR REPLACE for idempotency.
+// on its single writer goroutine: every partition day is strictly validated as
+// YYYYMMDD before opening the transaction, tenancy is raised BEFORE committing
+// rows so a crash never leaves multi-tenant rows under an un-raised
+// user_version, req_ rows preserve exact origin seq via INSERT OR IGNORE, and
+// 5-minute aggregate buckets use authoritative INSERT OR REPLACE.
 func (s *Store) ApplySyncBatch(ctx context.Context, batch SyncBatch) error {
 	if len(batch.Days) == 0 && batch.Tenancy <= 0 {
 		return nil
 	}
+	for _, d := range batch.Days {
+		if err := validSyncDay(d.Day); err != nil {
+			return err
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := s.runWriter(func() error {
+	return s.runWriter(func() error {
 		defer stallwatch.Begin("request replica apply")()
+		if batch.Tenancy > 0 {
+			if err := sqliteutil.RaiseTenancy(s.writer, batch.Tenancy, tenantsSchemaVersion); err != nil {
+				return err
+			}
+		}
 		if len(batch.Days) == 0 {
 			return nil
 		}
@@ -328,15 +405,7 @@ func (s *Store) ApplySyncBatch(ctx context.Context, batch SyncBatch) error {
 		}
 		s.partitions.Add(int64(len(created)))
 		return nil
-	}); err != nil {
-		return err
-	}
-	if batch.Tenancy > 0 {
-		if err := s.RaiseTenancy(batch.Tenancy); err != nil {
-			return err
-		}
-	}
-	return nil
+	})
 }
 
 func applyDayBatch(stmts *stmtCache, d SyncDayBatch) error {
@@ -420,10 +489,19 @@ func (s *Store) SyncCursors(ctx context.Context) (map[string]SyncDayCursor, erro
 		if err != nil {
 			return nil, err
 		}
+		cutoff := int64(0)
+		if maxBucket > bucketMS {
+			cutoff = maxBucket - bucketMS
+		}
+		prevTotal, err := s.dayBucketSumBefore(ctx, day, cutoff)
+		if err != nil {
+			return nil, err
+		}
 		out[day] = SyncDayCursor{
 			ReqSeq:      reqSeq,
 			BucketMS:    maxBucket,
 			BucketTotal: sumTotal,
+			PrevTotal:   prevTotal,
 		}
 	}
 	return out, nil
@@ -460,8 +538,9 @@ func (s *Store) WatermarkMS() (int64, error) {
 
 // DropOldestDay drops the oldest UTC-day partition (including today when only
 // one day remains, since this is used for subordinate replica headroom
-// eviction) and reports whether a day was dropped and whether none remain.
-func (s *Store) DropOldestDay() (dropped bool, empty bool, err error) {
+// eviction) and returns the dropped day name ("YYYYMMDD"), whether none
+// remain, and any error.
+func (s *Store) DropOldestDay() (droppedDay string, empty bool, err error) {
 	err = s.runWriter(func() error {
 		days, listErr := listDays(s.writer)
 		if listErr != nil {
@@ -475,11 +554,11 @@ func (s *Store) DropOldestDay() (dropped bool, empty bool, err error) {
 		if dropErr := s.drop(oldest); dropErr != nil {
 			return dropErr
 		}
-		dropped = true
+		droppedDay = oldest
 		empty = len(days) == 1
 		return nil
 	})
-	return dropped, empty, err
+	return droppedDay, empty, err
 }
 
 // IncrementalVacuum reclaims up to pages freelist pages (0 = all) and runs a

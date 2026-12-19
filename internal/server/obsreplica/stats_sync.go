@@ -32,13 +32,14 @@ func (r *Replicator) SyncStatsOnce(ctx context.Context) error {
 	if len(peers) == 0 {
 		return nil
 	}
+	timeout := max(r.cfg.PerCallTimeout, statsSnapshotTimeout)
 	var errs []error
 	mergedAny := false
 	for _, peerID := range peers {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		callCtx, cancel := context.WithTimeout(ctx, r.cfg.PerCallTimeout)
+		callCtx, cancel := context.WithTimeout(ctx, timeout)
 		status, body, err := r.cfg.Send(callCtx, peerID, http.MethodGet, StatsSyncPath, nil, "")
 		cancel()
 		if err != nil {
@@ -52,7 +53,7 @@ func (r *Replicator) SyncStatsOnce(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("peer %d stats sync returned HTTP %d", peerID, status))
 			continue
 		}
-		if err := mergePeerStatsSnapshot(ctx, r.cfg.Stats, body); err != nil {
+		if err := mergePeerStatsSnapshot(ctx, r.cfg.DataDir, r.cfg.Stats, body); err != nil {
 			errs = append(errs, fmt.Errorf("merge peer %d stats: %w", peerID, err))
 			continue
 		}
@@ -66,7 +67,7 @@ func (r *Replicator) SyncStatsOnce(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func mergePeerStatsSnapshot(ctx context.Context, dst *statsdb.Store, compressed []byte) error {
+func mergePeerStatsSnapshot(ctx context.Context, dataDir string, dst *statsdb.Store, compressed []byte) error {
 	raw, err := DecompressZstd(bytes.NewReader(compressed), MaxStatsSnapshotBytes)
 	if err != nil {
 		return err
@@ -74,7 +75,10 @@ func mergePeerStatsSnapshot(ctx context.Context, dst *statsdb.Store, compressed 
 	if len(raw) < len(sqliteHeaderMagic) || !bytes.Equal(raw[:len(sqliteHeaderMagic)], sqliteHeaderMagic) {
 		return errors.New("peer stats snapshot is not a valid SQLite file")
 	}
-	tmp, err := os.CreateTemp("", "gpuworks-stats-sync-*.db")
+	// Stage the decompressed snapshot under DataDir (falling back to os.TempDir
+	// only when DataDir is unset) so large stats.db files do not fill /tmp.
+	tmpDir := dataDir
+	tmp, err := os.CreateTemp(tmpDir, ".stats-sync-*.db")
 	if err != nil {
 		return err
 	}

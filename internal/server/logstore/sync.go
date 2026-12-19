@@ -6,14 +6,22 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 
 	"gpuworks.ai/gpuworks/internal/sqliteutil"
 	"gpuworks.ai/gpuworks/internal/stallwatch"
 )
 
-// DefaultSyncBatchLimit bounds one incremental log sync export.
+// DefaultSyncBatchLimit bounds the row count of one incremental log sync export.
 const DefaultSyncBatchLimit = 5_000
+
+// DefaultSyncMaxBytes is the soft raw byte budget of one incremental log sync
+// export (always allowing at least 1 row) so large log lines never exceed the
+// receiver's uncompressed batch limit and wedge replication.
+const DefaultSyncMaxBytes = 16 << 20
+
+// ErrInvalidSyncBatch is returned when a sync batch carries malformed metadata
+// such as a non-YYYYMMDD partition day.
+var ErrInvalidSyncBatch = errors.New("logstore: invalid sync batch")
 
 // SyncDayBatch carries entries from one UTC-day partition with their exact
 // origin row IDs preserved for ContextLogs anchors and pagination cursors.
@@ -27,6 +35,31 @@ type SyncBatch struct {
 	Days       []SyncDayBatch `json:"days,omitempty"`
 	ActiveDays []string       `json:"active_days,omitempty"`
 	HasMore    bool           `json:"has_more,omitempty"`
+}
+
+// SyncExportOptions configures ExportAfterWithOptions.
+type SyncExportOptions struct {
+	Limit          int
+	MaxBytes       int
+	SkipThroughDay string
+}
+
+// validSyncDay validates a strict 8-digit calendar YYYYMMDD day name so peer
+// input can never inject SQL into dynamic partition table names.
+func validSyncDay(day string) (int64, error) {
+	if len(day) != 8 {
+		return 0, fmt.Errorf("%w: invalid partition day %q", ErrInvalidSyncBatch, day)
+	}
+	for i := range 8 {
+		if day[i] < '0' || day[i] > '9' {
+			return 0, fmt.Errorf("%w: invalid partition day %q", ErrInvalidSyncBatch, day)
+		}
+	}
+	start, err := partitionStartMS(day)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrInvalidSyncBatch, err)
+	}
+	return start, nil
 }
 
 // OpenSQLiteReplica opens a shadow replica logs.db with
@@ -78,28 +111,56 @@ func OpenSQLiteReplica(path string) (result Store, err error) {
 	return s, nil
 }
 
-// ExportAfter reads up to limit log entries across UTC-day partitions (oldest
-// day first) with id > cursors[day], using the read pool.
+// ExportAfter reads up to limit log entries across UTC-day partitions (newest
+// day first so live data is never starved behind historical backfill) with
+// id > cursors[day], using the read pool.
 func ExportAfter(ctx context.Context, st Store, cursors map[string]int64, limit int) (SyncBatch, error) {
+	return ExportAfterWithOptions(ctx, st, cursors, SyncExportOptions{Limit: limit})
+}
+
+// ExportAfterWithOptions exports incremental log rows newest-day-first while
+// skipping any day <= opts.SkipThroughDay and bounding batch size by both row
+// count (opts.Limit) and soft raw byte budget (opts.MaxBytes, always allowing
+// at least 1 row).
+func ExportAfterWithOptions(ctx context.Context, st Store, cursors map[string]int64, opts SyncExportOptions) (SyncBatch, error) {
 	s, ok := st.(*sqliteStore)
 	if !ok {
 		return SyncBatch{}, errors.New("logstore: incremental sync requires SQLite store")
 	}
+	limit := opts.Limit
 	if limit <= 0 {
 		limit = DefaultSyncBatchLimit
 	}
+	maxBytes := opts.MaxBytes
+	if maxBytes <= 0 {
+		maxBytes = DefaultSyncMaxBytes
+	}
+	// listPartitions returns newest-first: replicate newest days first so live
+	// data is never starved behind historical backfill.
 	days, err := listPartitions(s.reader)
 	if err != nil {
 		return SyncBatch{}, err
 	}
-	// listPartitions returns newest-first; replicate oldest-first.
-	slices.Reverse(days)
 	batch := SyncBatch{ActiveDays: days}
 	remaining := limit
+	usedBytes := 0
+	totalRows := 0
 
 	for _, day := range days {
+		if opts.SkipThroughDay != "" && day <= opts.SkipThroughDay {
+			continue
+		}
 		if remaining <= 0 {
-			break
+			// Check whether an older unskipped day still has unsynced rows.
+			has, checkErr := s.dayHasRowsAfter(ctx, day, cursors[day])
+			if checkErr != nil {
+				return SyncBatch{}, checkErr
+			}
+			if has {
+				batch.HasMore = true
+				break
+			}
+			continue
 		}
 		if err := ctx.Err(); err != nil {
 			return SyncBatch{}, err
@@ -113,6 +174,7 @@ func ExportAfter(ctx context.Context, st Store, cursors map[string]int64, limit 
 			return SyncBatch{}, err
 		}
 		var dayEntries []Entry
+		byteLimitHit := false
 		for rows.Next() {
 			if len(dayEntries) >= remaining {
 				batch.HasMore = true
@@ -123,7 +185,15 @@ func ExportAfter(ctx context.Context, st Store, cursors map[string]int64, limit 
 				_ = rows.Close()
 				return SyncBatch{}, err
 			}
+			rowBytes := len(e.Line) + len(e.Instance) + len(e.Node) + len(e.Level) + len(e.Source) + 128
+			if totalRows > 0 && usedBytes+rowBytes > maxBytes {
+				batch.HasMore = true
+				byteLimitHit = true
+				break
+			}
 			dayEntries = append(dayEntries, e)
+			usedBytes += rowBytes
+			totalRows++
 		}
 		rowErr := rows.Err()
 		_ = rows.Close()
@@ -134,16 +204,23 @@ func ExportAfter(ctx context.Context, st Store, cursors map[string]int64, limit 
 			batch.Days = append(batch.Days, SyncDayBatch{Day: day, Entries: dayEntries})
 			remaining -= len(dayEntries)
 		}
-		if batch.HasMore {
+		if batch.HasMore || byteLimitHit {
 			break
 		}
 	}
 	return batch, nil
 }
 
+func (s *sqliteStore) dayHasRowsAfter(ctx context.Context, day string, afterID int64) (bool, error) {
+	var exists int
+	err := s.reader.QueryRowContext(ctx, fmt.Sprintf(
+		`SELECT EXISTS(SELECT 1 FROM %s%s WHERE id > ? LIMIT 1)`, partitionPrefix, day), afterID).Scan(&exists)
+	return exists == 1, err
+}
+
 // ApplySyncBatch writes a SyncBatch into a shadow SQLite log store in one
-// transaction, preserving exact origin row IDs via INSERT OR IGNORE so retries
-// are idempotent and do not duplicate FTS5 entries.
+// transaction, validating every partition day strictly before starting the
+// transaction and updating partitionsReady only after Commit succeeds.
 func ApplySyncBatch(ctx context.Context, st Store, batch SyncBatch) error {
 	s, ok := st.(*sqliteStore)
 	if !ok {
@@ -152,6 +229,15 @@ func ApplySyncBatch(ctx context.Context, st Store, batch SyncBatch) error {
 	if len(batch.Days) == 0 {
 		return nil
 	}
+	dayStarts := make([]int64, len(batch.Days))
+	for i, dayBatch := range batch.Days {
+		start, err := validSyncDay(dayBatch.Day)
+		if err != nil {
+			return err
+		}
+		dayStarts[i] = start
+	}
+
 	defer stallwatch.Begin("log replica apply")()
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -159,16 +245,18 @@ func ApplySyncBatch(ctx context.Context, st Store, batch SyncBatch) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	for _, dayBatch := range batch.Days {
+	var ensuredDays []string
+	for i, dayBatch := range batch.Days {
 		if len(dayBatch.Entries) == 0 {
 			continue
 		}
-		dayStart, err := partitionStartMS(dayBatch.Day)
-		if err != nil {
-			return err
-		}
-		if err := s.ensurePartition(tx, dayStart); err != nil {
-			return fmt.Errorf("ensure replica partition %s: %w", dayBatch.Day, err)
+		// Use memo-less ensurePartition inside the transaction and update
+		// s.partitionsReady only after tx.Commit() succeeds.
+		if _, cached := s.partitionsReady.Load(dayBatch.Day); !cached {
+			if err := ensurePartition(tx, dayStarts[i]); err != nil {
+				return fmt.Errorf("ensure replica partition %s: %w", dayBatch.Day, err)
+			}
+			ensuredDays = append(ensuredDays, dayBatch.Day)
 		}
 		name := partitionPrefix + dayBatch.Day
 		stmt, err := tx.PrepareContext(ctx, fmt.Sprintf(
@@ -186,7 +274,13 @@ func ApplySyncBatch(ctx context.Context, st Store, batch SyncBatch) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for _, d := range ensuredDays {
+		s.partitionsReady.Store(d, struct{}{})
+	}
+	return nil
 }
 
 // SyncCursors returns the highest row ID stored per UTC-day partition.
@@ -220,7 +314,6 @@ func WatermarkMS(st Store) (int64, error) {
 	if err != nil || len(days) == 0 {
 		return 0, err
 	}
-	// listPartitions is newest-first; scan until the first non-empty day.
 	for _, day := range days {
 		var maxTS sql.NullInt64
 		if err := s.reader.QueryRow(fmt.Sprintf(`SELECT MAX(ts) FROM %s%s`, partitionPrefix, day)).Scan(&maxTS); err != nil {
@@ -233,38 +326,56 @@ func WatermarkMS(st Store) (int64, error) {
 	return 0, nil
 }
 
-// DropOldestDay drops the oldest UTC-day partition (including its FTS5 table)
-// and reports whether a partition was dropped and whether no partitions remain.
-func DropOldestDay(ctx context.Context, st Store) (dropped bool, empty bool, err error) {
+// EarliestDayMS returns the start timestamp (unix ms) of the oldest UTC-day
+// partition present in st, or ok=false when st holds no partitions.
+func EarliestDayMS(st Store) (int64, bool, error) {
 	s, ok := st.(*sqliteStore)
 	if !ok {
-		return false, false, nil
+		return 0, false, nil
+	}
+	days, err := listPartitions(s.reader)
+	if err != nil || len(days) == 0 {
+		return 0, false, err
+	}
+	start, err := partitionStartMS(days[len(days)-1])
+	return start, err == nil, err
+}
+
+// DropOldestDay drops the oldest UTC-day partition (including its FTS5 table)
+// and returns the dropped day name ("YYYYMMDD"), whether no partitions remain,
+// and any error.
+func DropOldestDay(ctx context.Context, st Store) (droppedDay string, empty bool, err error) {
+	s, ok := st.(*sqliteStore)
+	if !ok {
+		return "", false, nil
 	}
 	days, err := listPartitions(s.writer)
 	if err != nil {
-		return false, false, err
+		return "", false, err
 	}
 	if len(days) == 0 {
-		return false, true, nil
+		return "", true, nil
 	}
 	oldest := days[len(days)-1]
 	name := partitionPrefix + oldest
+	// Invalidate memo before committing the drop so concurrent writers never
+	// skip ensurePartition after the tables disappear.
+	s.partitionsReady.Delete(oldest)
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
-		return false, false, err
+		return "", false, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DROP TABLE IF EXISTS %s_fts`, name)); err != nil {
-		return false, false, err
+		return "", false, err
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`DROP TABLE IF EXISTS %s`, name)); err != nil {
-		return false, false, err
+		return "", false, err
 	}
 	if err := tx.Commit(); err != nil {
-		return false, false, err
+		return "", false, err
 	}
-	s.partitionsReady.Delete(oldest)
-	return true, len(days) == 1, nil
+	return oldest, len(days) == 1, nil
 }
 
 // IncrementalVacuum reclaims up to pages freelist pages (0 = all) and runs a

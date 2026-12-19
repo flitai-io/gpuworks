@@ -330,6 +330,7 @@ func fallbackReplica(
 		}
 	}
 	slices.Sort(peerIDs)
+	var lastErrCode string
 	for _, pid := range peerIDs {
 		if remaining <= 0 {
 			return 0, messages.ErrorClusterBackupObservabilityOverCap, true
@@ -339,9 +340,15 @@ func fallbackReplica(
 			unreachablePeers[pid] = true
 			continue
 		}
-		if ok {
-			return sz, c, true
+		if ok && c == "" {
+			return sz, "", true
 		}
+		if ok && c != "" && lastErrCode == "" {
+			lastErrCode = c
+		}
+	}
+	if lastErrCode != "" {
+		return 0, lastErrCode, true
 	}
 	return 0, "", false
 }

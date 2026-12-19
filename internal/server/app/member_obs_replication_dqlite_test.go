@@ -314,7 +314,7 @@ func TestClusterLiveObsReplicationSurvivesMemberLoss(t *testing.T) {
 	}
 
 	// (b) Drop buddy headroom to critical -> buddy proactively emergency-sheds
-	// obs-replicas/ while keeping its own primary stores intact!
+	// obs-replicas/ asynchronously while keeping its own primary stores intact!
 	headrooms[buddy].setForTest(buddy, cluster.StorageHeadroom{
 		AvailableBytes: 40 << 20,
 		TotalBytes:     10 << 30,
@@ -323,6 +323,9 @@ func TestClusterLiveObsReplicationSurvivesMemberLoss(t *testing.T) {
 		Level:          cluster.HeadroomCritical,
 		SampledAt:      time.Now().UTC(),
 	}, true)
+	if err := observed[buddy].guard.WaitIdle(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if usage := observed[buddy].replicas.DiskUsageBytes(); usage != 0 {
 		t.Fatalf("buddy obs-replicas usage after critical headroom = %d, want 0", usage)
 	}
@@ -434,5 +437,54 @@ func TestClusterObsSnapshotRefusedAtCriticalHeadroom(t *testing.T) {
 	level = string(cluster.HeadroomOK)
 	if status := doSnap(); status != http.StatusOK {
 		t.Fatalf("snapshot after recovery to ok = %d, want 200", status)
+	}
+}
+
+// TestFallbackReplicaContinuesPastPeer507ToHealthyPeer verifies that
+// cluster-backup's cross-peer replica fallback does not abort on the first
+// non-404 error (e.g., 507 on peer 1) and succeeds via peer 2.
+func TestFallbackReplicaContinuesPastPeer507ToHealthyPeer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	f := newBackupDataTierClusterFixture(t, ctx)
+
+	// Member 2 holds a live shadow replica for offline member 99.
+	repPool := obsreplica.NewPool(f.dataDirs[2])
+	defer func() { _ = repPool.Close() }()
+	if err := repPool.ApplyMetricsBatch(ctx, 99, tsdb.SyncBatch{
+		Series:  []tsdb.SyncSeries{{Metric: "gpu_util", LabelsJSON: `{"node":"n99"}`}},
+		Samples: []tsdb.SyncSample{{RowID: 1, SeriesIdx: 0, TimeMS: time.Now().UTC().UnixMilli(), Value: 42}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	h2, err := clusterObservabilitySnapshotHandler(f.bundles[2], newMaterialRequestTracker(), Config{DataDir: f.dataDirs[2]}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.setIntercept(func(member int, w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != enrollment.ClusterObservabilitySnapshotPath {
+			return false
+		}
+		if member == 1 {
+			http.Error(w, "low disk on peer 1", http.StatusInsufficientStorage)
+			return true
+		}
+		if member == 2 {
+			h2(w, r)
+			return true
+		}
+		return false
+	})
+
+	peerByID := map[uint64]store.ClusterTransportMember{
+		10: {ID: 10, EnrollmentOrigin: f.servers[1].URL, KeyFingerprint: f.keys[1]},
+		20: {ID: 20, EnrollmentOrigin: f.servers[2].URL, KeyFingerprint: f.keys[2]},
+	}
+	dest := filepath.Join(t.TempDir(), "metrics.db")
+	size, code, present := fallbackReplica(ctx, ctx, f.dataDirs[0], t.TempDir(), f.bundles[0], peerByID, map[uint64]bool{}, 99, obsreplica.StoreMetrics, dest, 64<<20)
+	if !present || code != "" || size <= 0 {
+		t.Fatalf("fallbackReplica past peer 507 = size=%d code=%q present=%v; want >0, \"\", true", size, code, present)
 	}
 }

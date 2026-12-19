@@ -87,8 +87,9 @@ func OpenSQLiteReplica(path string) (result Store, err error) {
 }
 
 // ExportAfter reads up to limit samples with samples.rowid > afterRowID in
-// ascending rowid order using the query-only read pool.
-func ExportAfter(ctx context.Context, st Store, afterRowID int64, limit int) (SyncBatch, error) {
+// ascending rowid order using the query-only read pool. When minTSMS > 0,
+// samples older than minTSMS are skipped so receiver eviction does not thrash.
+func ExportAfter(ctx context.Context, st Store, afterRowID int64, limit int, minTSMS ...int64) (SyncBatch, error) {
 	s, ok := st.(*sqliteStore)
 	if !ok {
 		return SyncBatch{}, errors.New("tsdb: incremental sync requires SQLite store")
@@ -96,7 +97,11 @@ func ExportAfter(ctx context.Context, st Store, afterRowID int64, limit int) (Sy
 	if limit <= 0 {
 		limit = DefaultSyncBatchLimit
 	}
-	batch, err := s.exportAfter(ctx, afterRowID, limit)
+	var floorTS int64
+	if len(minTSMS) > 0 && minTSMS[0] > 0 {
+		floorTS = minTSMS[0]
+	}
+	batch, err := s.exportAfter(ctx, afterRowID, limit, floorTS)
 	if err != nil {
 		return SyncBatch{}, err
 	}
@@ -108,7 +113,7 @@ func ExportAfter(ctx context.Context, st Store, afterRowID int64, limit int) (Sy
 		// If the origin emptied and restarted rowids below the receiver's
 		// cursor, reset from 0 so new rows are not skipped.
 		if maxRowID > 0 && maxRowID < afterRowID {
-			batch, err = s.exportAfter(ctx, 0, limit)
+			batch, err = s.exportAfter(ctx, 0, limit, floorTS)
 			if err != nil {
 				return SyncBatch{}, err
 			}
@@ -118,14 +123,14 @@ func ExportAfter(ctx context.Context, st Store, afterRowID int64, limit int) (Sy
 	return batch, nil
 }
 
-func (s *sqliteStore) exportAfter(ctx context.Context, afterRowID int64, limit int) (SyncBatch, error) {
+func (s *sqliteStore) exportAfter(ctx context.Context, afterRowID int64, limit int, floorTS int64) (SyncBatch, error) {
 	rows, err := s.reader.QueryContext(ctx, `
 		SELECT sp.rowid, sr.metric, sr.labels_json, sp.ts_ms, sp.value
 		FROM samples sp
 		JOIN series sr ON sr.id = sp.series_id
-		WHERE sp.rowid > ?
+		WHERE sp.rowid > ? AND sp.ts_ms >= ?
 		ORDER BY sp.rowid ASC
-		LIMIT ?`, afterRowID, limit+1)
+		LIMIT ?`, afterRowID, floorTS, limit+1)
 	if err != nil {
 		return SyncBatch{}, err
 	}

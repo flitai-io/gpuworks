@@ -41,6 +41,11 @@ const (
 	// headroom is low/critical or obs-replicas/ exceeded its budget (ADR 0155
 	// decision 4).
 	ErrorObservabilityReplicaStorageLow = "OBSERVABILITY_REPLICA_STORAGE_LOW"
+
+	// ErrorObservabilityReplicaRestoredConflict: incoming live observability
+	// replica sync was refused (HTTP 409) because the target member holds a
+	// prior-generation .restored archive for that origin ID (ADR 0155).
+	ErrorObservabilityReplicaRestoredConflict = "OBSERVABILITY_REPLICA_RESTORED_CONFLICT"
 )
 
 // MemberStorageHeadroomParams are the wire parameters of MEMBER_STORAGE_LOW

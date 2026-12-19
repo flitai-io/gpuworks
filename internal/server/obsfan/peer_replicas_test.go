@@ -46,6 +46,7 @@ func TestPeerShadowReplicaFallbackZeroDoubleCountAndDepartedMember(t *testing.T)
 	activeMembers := []uint64{1, 2, 3}
 	down := map[uint64]bool{}
 	nodes := map[uint64]*memberNode{}
+	invRPCs := map[uint64]int{}
 	scope := func(uint) (tenantscope.Deployments, tenantscope.Keys, error) {
 		return tenantscope.NewDeployments([]uint{10}), tenantscope.NewKeys(nil, false), nil
 	}
@@ -91,6 +92,9 @@ func TestPeerShadowReplicaFallbackZeroDoubleCountAndDepartedMember(t *testing.T)
 			},
 			Ask: func(callCtx context.Context, peer memberdata.Member, module string, question []byte) ([]byte, error) {
 				mu.Lock()
+				if module == ReplicaInventoryModule {
+					invRPCs[peer.ID]++
+				}
 				isDown := down[peer.ID]
 				target := nodes[peer.ID]
 				mu.Unlock()
@@ -205,15 +209,32 @@ func TestPeerShadowReplicaFallbackZeroDoubleCountAndDepartedMember(t *testing.T)
 		}
 	}
 
-	// 1. All 3 online: query via member 1 -> exact counts, ZERO double-counting.
+	// 1. All 3 online: query via member 1 -> exact counts, ZERO double-counting,
+	// AND ZERO member_obs_replicas RPCs on the healthy hot path!
 	assertFullHistory("all-online", nodes[1].reader)
+	mu.Lock()
+	totalInvOnline := 0
+	for _, n := range invRPCs {
+		totalInvOnline += n
+	}
+	mu.Unlock()
+	if totalInvOnline != 0 {
+		t.Fatalf("healthy hot path issued %d member_obs_replicas RPCs, want 0", totalInvOnline)
+	}
 
 	// 2. Member 2 offline (still in membership [1, 2, 3]): member 1 has NO local
-	// replica of member 2, so it transparently falls back to member 3!
+	// replica of member 2, so it lazily asks surviving peers (excluding down
+	// member 2!) and transparently falls back to member 3!
 	mu.Lock()
 	down[2] = true
 	mu.Unlock()
 	assertFullHistory("member2-offline", nodes[1].reader)
+	mu.Lock()
+	askedDownMember2 := invRPCs[2]
+	mu.Unlock()
+	if askedDownMember2 != 0 {
+		t.Fatalf("fallback inventory fan-out queried failed member 2 (%d RPCs), want 0", askedDownMember2)
+	}
 
 	// 3. Member 2 permanently departed (membership is now [1, 3]): member 1
 	// discovers departed origin 2 on member 3 and still serves all history!
@@ -235,5 +256,104 @@ func TestPeerShadowReplicaFallbackZeroDoubleCountAndDepartedMember(t *testing.T)
 	mAfterGC, err := nodes[1].reader.QueryRange(ctx, "gpu_util", nil, baseMS-10*60_000, baseMS+60_000, 60_000)
 	if err != nil || mAfterGC.Partial || len(mAfterGC.Series) != 2 {
 		t.Fatalf("after GC QueryRange = %d series partial=%v err=%v; want 2", len(mAfterGC.Series), mAfterGC.Partial, err)
+	}
+}
+
+// TestContextLogsAndDepartedDualArchive verifies:
+//   - A departed origin holding BOTH a non-restored replica on peer 3 and a
+//     .restored archive locally exposes BOTH member-2 and restored-member-2.
+//   - ContextLogs strictly filters by restored vs live flag and picks the
+//     highest-watermark holder across local + peer inventory.
+func TestContextLogsAndDepartedDualArchive(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Minute)
+	oldTS := now.Add(-2 * time.Hour).UnixMilli()
+	liveTS := now.UnixMilli()
+
+	// Member 1 holds a .restored archive for origin 2 (oldTS).
+	m1Dir := t.TempDir()
+	m1Logs, err := logstore.OpenSQLite(filepath.Join(m1Dir, "logs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m1Logs.Close() }()
+	m1Pool := obsreplica.NewPool(m1Dir)
+	defer func() { _ = m1Pool.Close() }()
+	if err := m1Pool.ApplyLogsBatch(ctx, 2, logstore.SyncBatch{
+		Days: []logstore.SyncDayBatch{{
+			Day: time.UnixMilli(oldTS).UTC().Format("20060102"),
+			Entries: []logstore.Entry{
+				{ID: 1, Instance: "inst-old", Node: "n2", Level: logstore.LevelInfo, Source: logstore.SourceInstance, TimeMS: oldTS - 1000, Line: "restored-before"},
+				{ID: 2, Instance: "inst-old", Node: "n2", Level: logstore.LevelError, Source: logstore.SourceInstance, TimeMS: oldTS, Line: "restored-anchor"},
+				{ID: 3, Instance: "inst-old", Node: "n2", Level: logstore.LevelInfo, Source: logstore.SourceInstance, TimeMS: oldTS + 1000, Line: "restored-after"},
+			},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := obsreplica.MarkRestored(obsreplica.OriginDir(m1Dir, 2), 1, 2); err != nil {
+		t.Fatal(err)
+	}
+
+	// Member 3 holds a live non-restored replica for origin 2 (liveTS).
+	m3Dir := t.TempDir()
+	m3Logs, err := logstore.OpenSQLite(filepath.Join(m3Dir, "logs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m3Logs.Close() }()
+	m3Pool := obsreplica.NewPool(m3Dir)
+	defer func() { _ = m3Pool.Close() }()
+	if err := m3Pool.ApplyLogsBatch(ctx, 2, logstore.SyncBatch{
+		Days: []logstore.SyncDayBatch{{
+			Day: time.UnixMilli(liveTS).UTC().Format("20060102"),
+			Entries: []logstore.Entry{
+				{ID: 1, Instance: "inst-live", Node: "n2", Level: logstore.LevelInfo, Source: logstore.SourceInstance, TimeMS: liveTS - 1000, Line: "live-before"},
+				{ID: 2, Instance: "inst-live", Node: "n2", Level: logstore.LevelError, Source: logstore.SourceInstance, TimeMS: liveTS, Line: "live-anchor"},
+				{ID: 3, Instance: "inst-live", Node: "n2", Level: logstore.LevelInfo, Source: logstore.SourceInstance, TimeMS: liveTS + 1000, Line: "live-after"},
+			},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	m3Reader := &Reader{Logs: m3Logs, Replicas: m3Pool}
+	active := []uint64{1, 2, 3}
+	m1Reader := &Reader{
+		Logs:     m1Logs,
+		Replicas: m1Pool,
+		Members: func(context.Context) ([]memberdata.Member, error) {
+			out := make([]memberdata.Member, 0, len(active))
+			for _, id := range active {
+				out = append(out, memberdata.Member{ID: id, Name: memberdata.MemberName(id, ""), Self: id == 1})
+			}
+			return out, nil
+		},
+		Ask: func(callCtx context.Context, peer memberdata.Member, module string, question []byte) ([]byte, error) {
+			if peer.ID == 3 {
+				return m3Reader.Answer(callCtx, module, question, memberdata.AnswerLimit)
+			}
+			return nil, errors.New("unreachable")
+		},
+	}
+
+	// First observe [1, 2, 3], then member 2 departs -> [1, 3].
+	_, _ = m1Reader.SearchLogs(ctx, logstore.Filter{Limit: 10}, "")
+	active = []uint64{1, 3}
+
+	res, err := m1Reader.SearchLogs(ctx, logstore.Filter{Query: "anchor", Limit: 10}, "")
+	if err != nil || res.Partial || len(res.Entries) != 2 {
+		t.Fatalf("SearchLogs(departed dual archive) = %+v, %v; want 2 entries (live + restored)", res, err)
+	}
+
+	// ContextLogs for "member-2" must resolve peer 3's live replica (NOT local .restored!).
+	liveWin, err := m1Reader.ContextLogs(ctx, "member-2", LogAnchor{Instance: "inst-live", Node: "n2", TS: liveTS, ID: 2, Before: 1, After: 1})
+	if err != nil || liveWin.Partial || len(liveWin.Entries) != 3 || liveWin.Entries[1].Line != "live-anchor" {
+		t.Fatalf("ContextLogs(member-2) = %+v, %v; want live-anchor window", liveWin, err)
+	}
+	// ContextLogs for "restored-member-2" must resolve local .restored archive!
+	restoredWin, err := m1Reader.ContextLogs(ctx, "restored-member-2", LogAnchor{Instance: "inst-old", Node: "n2", TS: oldTS, ID: 2, Before: 1, After: 1})
+	if err != nil || restoredWin.Partial || len(restoredWin.Entries) != 3 || restoredWin.Entries[1].Line != "restored-anchor" {
+		t.Fatalf("ContextLogs(restored-member-2) = %+v, %v; want restored-anchor window", restoredWin, err)
 	}
 }

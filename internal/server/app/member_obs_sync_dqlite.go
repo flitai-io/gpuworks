@@ -94,6 +94,7 @@ func headroomStateOf(h cluster.StorageHeadroom) obsreplica.HeadroomState {
 	return obsreplica.HeadroomState{
 		Level:          string(h.Level),
 		AvailableBytes: h.AvailableBytes,
+		HasAvailable:   true,
 		RequiredBytes:  h.RequiredBytes,
 	}
 }
@@ -120,6 +121,10 @@ func (r *memberRuntime) attachObsSync(a *App) {
 		Headroom: hrFn,
 		Log:      log,
 	})
+	if a.obs.guard != nil {
+		a.obs.guard.Stop()
+	}
+	a.obs.guard = guard
 	if r.headroom != nil {
 		r.headroom.setSampleObserver(func(ctx context.Context, h cluster.StorageHeadroom) {
 			guard.OnHeadroomLevel(ctx, headroomStateOf(h))
@@ -139,7 +144,10 @@ func (r *memberRuntime) attachObsSync(a *App) {
 		return 0
 	}
 	dataDir := a.obs.replicas.DataDir()
-	r.forward.obsSync = obsreplica.NewReceiver(selfID, dataDir, a.obs.replicas, guard, log)
+	recv := obsreplica.NewReceiver(selfID, dataDir, a.obs.replicas, guard, log)
+	r.forward.mu.Lock()
+	r.forward.obsSync = recv
+	r.forward.mu.Unlock()
 }
 
 func (a *App) buildObsReplicator() *obsreplica.Replicator {
@@ -196,9 +204,14 @@ func (a *App) buildObsReplicator() *obsreplica.Replicator {
 		}
 		return 0, nil, ErrMemberRouteNotReady
 	}
+	var dataDir string
+	if a.obs.replicas != nil {
+		dataDir = a.obs.replicas.DataDir()
+	}
 	cfg := obsreplica.ReplicatorConfig{
 		SelfID:  selfID,
 		Members: membersFn,
+		DataDir: dataDir,
 		Metrics: a.obs.fan.Metrics,
 		Logs:    a.obs.fan.Logs,
 		UX:      a.obs.fan.Requests,

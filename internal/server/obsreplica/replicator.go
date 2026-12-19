@@ -35,6 +35,7 @@ type SendFunc func(ctx context.Context, peerID uint64, method, path string, body
 type ReplicatorConfig struct {
 	SelfID  func() uint64
 	Members func(context.Context) ([]uint64, error)
+	DataDir string
 	Metrics tsdb.Store
 	Logs    logstore.Store
 	UX      *uxstore.Store
@@ -67,8 +68,11 @@ type ReplicatorStatus struct {
 type targetState struct {
 	cursorsLoaded map[string]bool
 	metricsRowID  int64
+	metricsMinTS  int64
 	logsDays      map[string]int64
+	logsSkipDay   string
 	uxDays        map[string]uxstore.SyncDayCursor
+	uxSkipDay     string
 
 	firstFailAt           time.Time
 	storageLowUntil       time.Time
@@ -492,18 +496,21 @@ func (r *Replicator) applyCursor(peerID uint64, storeName string, cur CursorResp
 	switch storeName {
 	case StoreMetrics:
 		ts.metricsRowID = cur.MetricsRowID
+		ts.metricsMinTS = cur.MetricsEvictedThroughMS
 	case StoreLogs:
 		if cur.LogsDays == nil {
 			ts.logsDays = map[string]int64{}
 		} else {
 			ts.logsDays = cur.LogsDays
 		}
+		ts.logsSkipDay = cur.LogsEvictedThroughDay
 	case StoreUX:
 		if cur.UXDays == nil {
 			ts.uxDays = map[string]uxstore.SyncDayCursor{}
 		} else {
 			ts.uxDays = cur.UXDays
 		}
+		ts.uxSkipDay = cur.UXEvictedThroughDay
 	}
 	ts.cursorsLoaded[storeName] = true
 }
@@ -511,11 +518,15 @@ func (r *Replicator) applyCursor(peerID uint64, storeName string, cur CursorResp
 func (r *Replicator) exportStoreBatch(ctx context.Context, peerID uint64, storeName string) (raw []byte, hasData bool, hasMore bool, err error) {
 	r.mu.Lock()
 	ts := r.targets[peerID]
-	var metricsAfter int64
+	var metricsAfter, metricsMinTS int64
+	var logsSkipDay, uxSkipDay string
 	var logsCursors map[string]int64
 	var uxCursors map[string]uxstore.SyncDayCursor
 	if ts != nil {
 		metricsAfter = ts.metricsRowID
+		metricsMinTS = ts.metricsMinTS
+		logsSkipDay = ts.logsSkipDay
+		uxSkipDay = ts.uxSkipDay
 		logsCursors = make(map[string]int64, len(ts.logsDays))
 		for k, v := range ts.logsDays {
 			logsCursors[k] = v
@@ -529,7 +540,7 @@ func (r *Replicator) exportStoreBatch(ctx context.Context, peerID uint64, storeN
 
 	switch storeName {
 	case StoreMetrics:
-		batch, err := tsdb.ExportAfter(ctx, r.cfg.Metrics, metricsAfter, r.cfg.MetricsBatchLimit)
+		batch, err := tsdb.ExportAfter(ctx, r.cfg.Metrics, metricsAfter, r.cfg.MetricsBatchLimit, metricsMinTS)
 		if err != nil {
 			return nil, false, false, err
 		}
@@ -539,7 +550,10 @@ func (r *Replicator) exportStoreBatch(ctx context.Context, peerID uint64, storeN
 		raw, err := json.Marshal(batch)
 		return raw, true, batch.HasMore, err
 	case StoreLogs:
-		batch, err := logstore.ExportAfter(ctx, r.cfg.Logs, logsCursors, r.cfg.LogsBatchLimit)
+		batch, err := logstore.ExportAfterWithOptions(ctx, r.cfg.Logs, logsCursors, logstore.SyncExportOptions{
+			Limit:          r.cfg.LogsBatchLimit,
+			SkipThroughDay: logsSkipDay,
+		})
 		if err != nil {
 			return nil, false, false, err
 		}
@@ -549,7 +563,10 @@ func (r *Replicator) exportStoreBatch(ctx context.Context, peerID uint64, storeN
 		raw, err := json.Marshal(batch)
 		return raw, true, batch.HasMore, err
 	case StoreUX:
-		batch, err := r.cfg.UX.ExportAfter(ctx, uxCursors, r.cfg.UXBatchLimit)
+		batch, err := r.cfg.UX.ExportAfterWithOptions(ctx, uxCursors, uxstore.SyncExportOptions{
+			Limit:          r.cfg.UXBatchLimit,
+			SkipThroughDay: uxSkipDay,
+		})
 		if err != nil {
 			return nil, false, false, err
 		}

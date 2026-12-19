@@ -96,35 +96,41 @@ func (p *Pool) evictOneStep(ctx context.Context, storeName string) (bool, error)
 }
 
 func (p *Pool) evictOldestLogsStep(ctx context.Context, origins []OriginMeta) (bool, error) {
-	// Pick the origin with the lowest (oldest) watermark / earliest data.
+	// Pick the origin holding the oldest log partition day (EarliestDayMS).
 	var chosen uint64
-	var oldestTS int64
+	var oldestDay int64
 	for _, o := range origins {
-		var wm int64
+		var earliest int64
+		var hasDay bool
 		found, err := p.WithLogs(o.ID, func(st logstore.Store) error {
 			var qErr error
-			wm, qErr = logstore.WatermarkMS(st)
+			earliest, hasDay, qErr = logstore.EarliestDayMS(st)
 			return qErr
 		})
 		if err != nil || !found {
 			continue
 		}
-		if chosen == 0 || wm < oldestTS {
+		if !hasDay {
+			p.removeOriginStoreFile(o.ID, StoreLogs)
+			return true, nil
+		}
+		if chosen == 0 || earliest < oldestDay {
 			chosen = o.ID
-			oldestTS = wm
+			oldestDay = earliest
 		}
 	}
 	if chosen == 0 {
-		chosen = origins[0].ID
+		return false, nil
 	}
-	var dropped, empty bool
+	var droppedDay string
+	var empty bool
 	found, err := p.WithLogs(chosen, func(st logstore.Store) error {
 		var dErr error
-		dropped, empty, dErr = logstore.DropOldestDay(ctx, st)
+		droppedDay, empty, dErr = logstore.DropOldestDay(ctx, st)
 		if dErr != nil {
 			return dErr
 		}
-		if dropped && !empty {
+		if droppedDay != "" && !empty {
 			return logstore.IncrementalVacuum(ctx, st, 0)
 		}
 		return nil
@@ -132,7 +138,15 @@ func (p *Pool) evictOldestLogsStep(ctx context.Context, origins []OriginMeta) (b
 	if err != nil || !found {
 		return false, err
 	}
-	if empty || !dropped {
+	if droppedDay != "" {
+		p.recordEvictedFloor(chosen, func(f *EvictedFloor) {
+			if droppedDay > f.LogsDay {
+				f.LogsDay = droppedDay
+			}
+		})
+	}
+	p.invalidateWatermark(chosen, StoreLogs)
+	if empty || droppedDay == "" {
 		p.removeOriginStoreFile(chosen, StoreLogs)
 		return true, nil
 	}
@@ -170,6 +184,11 @@ func (p *Pool) evictOldestMetricsStep(ctx context.Context, origins []OriginMeta)
 	}
 	span := chosenLatest - chosenEarliest
 	if span <= 0 {
+		p.recordEvictedFloor(chosen, func(f *EvictedFloor) {
+			if chosenLatest+1 > f.MetricsMinTS {
+				f.MetricsMinTS = chosenLatest + 1
+			}
+		})
 		p.removeOriginStoreFile(chosen, StoreMetrics)
 		return true, nil
 	}
@@ -194,6 +213,12 @@ func (p *Pool) evictOldestMetricsStep(ctx context.Context, origins []OriginMeta)
 	if err != nil || !found {
 		return false, err
 	}
+	p.recordEvictedFloor(chosen, func(f *EvictedFloor) {
+		if cutoff > f.MetricsMinTS {
+			f.MetricsMinTS = cutoff
+		}
+	})
+	p.invalidateWatermark(chosen, StoreMetrics)
 	if nowEmpty {
 		p.removeOriginStoreFile(chosen, StoreMetrics)
 	}
@@ -226,14 +251,15 @@ func (p *Pool) evictOldestUXStep(_ context.Context, origins []OriginMeta) (bool,
 	if chosen == 0 {
 		return false, nil
 	}
-	var dropped, empty bool
+	var droppedDay string
+	var empty bool
 	found, err := p.WithRequests(chosen, func(st *uxstore.Store) error {
 		var dErr error
-		dropped, empty, dErr = st.DropOldestDay()
+		droppedDay, empty, dErr = st.DropOldestDay()
 		if dErr != nil {
 			return dErr
 		}
-		if dropped && !empty {
+		if droppedDay != "" && !empty {
 			return st.IncrementalVacuum(0)
 		}
 		return nil
@@ -241,14 +267,31 @@ func (p *Pool) evictOldestUXStep(_ context.Context, origins []OriginMeta) (bool,
 	if err != nil || !found {
 		return false, err
 	}
-	if empty || !dropped {
+	if droppedDay != "" {
+		p.recordEvictedFloor(chosen, func(f *EvictedFloor) {
+			if droppedDay > f.UXDay {
+				f.UXDay = droppedDay
+			}
+		})
+	}
+	p.invalidateWatermark(chosen, StoreUX)
+	if empty || droppedDay == "" {
 		p.removeOriginStoreFile(chosen, StoreUX)
 		return true, nil
 	}
 	return true, nil
 }
 
+func (p *Pool) invalidateWatermark(originID uint64, storeName string) {
+	p.mu.Lock()
+	delete(p.watermarks, originStoreKey{originID: originID, store: storeName})
+	p.mu.Unlock()
+}
+
 func (p *Pool) removeOriginStoreFile(originID uint64, storeName string) {
+	p.shedMu.RLock()
+	defer p.shedMu.RUnlock()
+
 	entry, ok := p.getEntry(originID)
 	if !ok {
 		return
@@ -289,28 +332,33 @@ func (p *Pool) removeOriginStoreFile(originID uint64, storeName string) {
 	}
 	if !anyLeft {
 		_ = os.Remove(filepath.Join(originDir, RestoredMarkerFile))
+		_ = os.Remove(filepath.Join(originDir, evictedFloorFile))
 		_ = os.Remove(originDir)
 	}
 	entry.mu.Unlock()
 
-	if !anyLeft {
-		p.mu.Lock()
-		if p.origins[originID] == entry {
-			delete(p.origins, originID)
-		}
-		p.mu.Unlock()
+	p.mu.Lock()
+	delete(p.watermarks, originStoreKey{originID: originID, store: storeName})
+	if !anyLeft && p.origins[originID] == entry {
+		delete(p.origins, originID)
 	}
+	p.mu.Unlock()
 }
 
 // EmergencyShed immediately closes all cached shadow replica handles and
 // removes all shadow databases under <dataDir>/obs-replicas/ to protect dqlite
 // Raft logs and snapshots at critical storage headroom (ADR 0155 decision 4).
+// It holds shedMu.Lock() across handle closure and directory removal so no
+// concurrent With* or Apply*Batch can open a SQLite handle underneath RemoveAll.
 // The pool remains open so live replication resumes cleanly once headroom
 // recovers to ok.
 func (p *Pool) EmergencyShed(_ context.Context) (freedBytes int64, removedOrigins int, err error) {
 	if p == nil || p.dataDir == "" {
 		return 0, 0, nil
 	}
+	p.shedMu.Lock()
+	defer p.shedMu.Unlock()
+
 	before := p.DiskUsageBytes()
 	ids, listErr := ListOrigins(p.dataDir)
 
@@ -324,6 +372,7 @@ func (p *Pool) EmergencyShed(_ context.Context) (freedBytes int64, removedOrigin
 		entries = append(entries, e)
 	}
 	p.origins = make(map[uint64]*originEntry)
+	p.watermarks = make(map[originStoreKey]int64)
 	p.mu.Unlock()
 
 	var errs []error

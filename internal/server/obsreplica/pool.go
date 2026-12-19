@@ -72,13 +72,20 @@ func (u *UXFile) NamedIDs(ctx context.Context) (sqliteutil.NamedIDs, error) {
 	return ids, err
 }
 
+type originStoreKey struct {
+	originID uint64
+	store    string
+}
+
 // Pool lazily opens, caches, retains, and closes per-origin shadow SQLite
 // stores under <dataDir>/obs-replicas/.
 type Pool struct {
-	dataDir string
-	mu      sync.Mutex
-	closed  bool
-	origins map[uint64]*originEntry
+	dataDir    string
+	shedMu     sync.RWMutex // RLock for With*/Apply*/remove/retain; Lock for EmergencyShed
+	mu         sync.Mutex
+	closed     bool
+	origins    map[uint64]*originEntry
+	watermarks map[originStoreKey]int64
 }
 
 type originEntry struct {
@@ -92,8 +99,9 @@ type originEntry struct {
 // NewPool creates a replica pool rooted at dataDir.
 func NewPool(dataDir string) *Pool {
 	return &Pool{
-		dataDir: dataDir,
-		origins: make(map[uint64]*originEntry),
+		dataDir:    dataDir,
+		origins:    make(map[uint64]*originEntry),
+		watermarks: make(map[originStoreKey]int64),
 	}
 }
 
@@ -153,6 +161,8 @@ func (p *Pool) WithMetrics(originID uint64, fn func(tsdb.Store) error) (bool, er
 	if p == nil || p.dataDir == "" {
 		return false, nil
 	}
+	p.shedMu.RLock()
+	defer p.shedMu.RUnlock()
 	path, err := StorePath(p.dataDir, originID, StoreMetrics)
 	if err != nil || !fileExistsRegular(path) {
 		return false, err
@@ -202,6 +212,8 @@ func (p *Pool) WithLogs(originID uint64, fn func(logstore.Store) error) (bool, e
 	if p == nil || p.dataDir == "" {
 		return false, nil
 	}
+	p.shedMu.RLock()
+	defer p.shedMu.RUnlock()
 	path, err := StorePath(p.dataDir, originID, StoreLogs)
 	if err != nil || !fileExistsRegular(path) {
 		return false, err
@@ -251,6 +263,8 @@ func (p *Pool) WithRequests(originID uint64, fn func(*uxstore.Store) error) (boo
 	if p == nil || p.dataDir == "" {
 		return false, nil
 	}
+	p.shedMu.RLock()
+	defer p.shedMu.RUnlock()
 	path, err := StorePath(p.dataDir, originID, StoreUX)
 	if err != nil || !fileExistsRegular(path) {
 		return false, err
@@ -439,17 +453,19 @@ func (p *Pool) retainOrigin(ctx context.Context, originID uint64, policy Retenti
 	}
 	if !anyLeft {
 		_ = os.Remove(filepath.Join(originDir, RestoredMarkerFile))
+		_ = os.Remove(filepath.Join(originDir, evictedFloorFile))
 		_ = os.Remove(originDir)
 	}
 	entry.mu.Unlock()
 
-	if !anyLeft {
-		p.mu.Lock()
-		if p.origins[originID] == entry {
-			delete(p.origins, originID)
-		}
-		p.mu.Unlock()
+	p.mu.Lock()
+	delete(p.watermarks, originStoreKey{originID: originID, store: StoreMetrics})
+	delete(p.watermarks, originStoreKey{originID: originID, store: StoreLogs})
+	delete(p.watermarks, originStoreKey{originID: originID, store: StoreUX})
+	if !anyLeft && p.origins[originID] == entry {
+		delete(p.origins, originID)
 	}
+	p.mu.Unlock()
 	return errors.Join(errs...)
 }
 
