@@ -309,13 +309,15 @@ func (c *handoverCluster) helperKill(t *testing.T, m *clusterServeMember) {
 // exits too (cluster.helperDied), its log naming the code. Only this
 // process is limited; the one started after it is not.
 //
-// A write past the limit also raises SIGXFSZ, which a full disk does not.
-// When the signal ends the database process (a C thread's write is not
-// one the Go runtime can keep it from), the event did not happen: the
-// member is started again and the event fails as "E8 did not happen",
-// which is not a verdict on any cell. A small filesystem the data
-// directory fills up would avoid the signal; this runner cannot mount one
-// without privileges.
+// A write past RLIMIT_FSIZE raises SIGXFSZ unless ignored, which a full disk
+// does not. newHandoverCluster runs serve children with
+// handoverIgnoreSIGXFSZEnv=1 so they ignore SIGXFSZ (SIG_IGN) before spawning
+// the database helper; Linux preserves SIG_IGN across execve and Go's runtime
+// forwards SIGXFSZ on C threads as a no-op, so the write returns EFBIG and
+// reaches exit 75 (GWKS-1066). If a signal still ends the database process
+// (for example, if a caller forgot the env var), the event did not happen:
+// the member is started again and the event fails as "E8 did not happen",
+// which is not a verdict on any cell.
 func (c *handoverCluster) helperWriteFails(t *testing.T, m *clusterServeMember) {
 	t.Helper()
 	// 128 KiB leaves room for the WAL index, a small memfd a full data disk

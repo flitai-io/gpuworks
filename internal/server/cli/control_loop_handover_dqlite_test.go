@@ -493,6 +493,7 @@ func (c *handoverCluster) recover(t *testing.T, watched uint) {
 // every event, and their checks place one more of each.
 func newHandoverCluster(t *testing.T) *handoverCluster {
 	t.Helper()
+	t.Setenv(handoverIgnoreSIGXFSZEnv, "1")
 	tier := storagetier.Standard
 	members := newThreeMemberServeClusterOnTier(t, tier)
 	c := &handoverCluster{root: t, members: members, extra: map[uint]int{}}
