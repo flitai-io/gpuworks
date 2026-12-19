@@ -71,6 +71,14 @@ func (a *apiHandlers) instanceLogs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
+	// Flush headers and an initial keepalive ping at once (matching events.go)
+	// so the console sees the stream open immediately even for quiet containers
+	// and arms its silence watchdog without a blind window.
+	if _, err := w.Write(pingFrame); err != nil {
+		return
+	}
+	fl.Flush()
+
 	// One helper goroutine watches both client disconnect (closing conn to
 	// unblock sc.Scan) and periodic keepalive pings while the container is quiet.
 	// writeMu serializes writes and flushes; waiting for watcherDone before

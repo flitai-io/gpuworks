@@ -117,9 +117,8 @@ export function openLiveStream(options: LiveStreamOptions): LiveStream {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let state: LiveStreamState | null = null;
   let refusals = 0;
-  // The silence watchdog and connect deadline of the current connection.
+  // The silence watchdog of the current connection.
   let idle: ReturnType<typeof setTimeout> | undefined;
-  let connectTimer: ReturnType<typeof setTimeout> | undefined;
 
   const set = (next: LiveStreamState, refusal?: Response, end?: LiveStreamEnd) => {
     if (next === state && !refusal && !end) return;
@@ -140,28 +139,34 @@ export function openLiveStream(options: LiveStreamOptions): LiveStream {
     if (closed) return;
     clearTimeout(idle);
     idle = undefined;
-    clearTimeout(connectTimer);
-    connectTimer = undefined;
     controller?.abort();
     const current = new AbortController();
     controller = current;
     let response: Response;
+    // Per-attempt timer so a superseded connect() settling late can never
+    // cancel the active attempt's connect deadline.
+    let attemptTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearAttemptTimer = () => {
+      if (attemptTimer !== undefined) {
+        clearTimeout(attemptTimer);
+        attemptTimer = undefined;
+      }
+    };
     if (options.connectTimeoutMs && options.connectTimeoutMs > 0) {
-      connectTimer = setTimeout(() => {
-        connectTimer = undefined;
+      attemptTimer = setTimeout(() => {
+        attemptTimer = undefined;
         if (controller === current && !closed) current.abort();
       }, options.connectTimeoutMs);
+      current.signal.addEventListener("abort", clearAttemptTimer, { once: true });
     }
     try {
       response = await fetch(options.url, { credentials: "include", headers: { Accept: "text/event-stream" }, signal: current.signal });
     } catch {
-      clearTimeout(connectTimer);
-      connectTimer = undefined;
+      clearAttemptTimer();
       if (controller === current) again();
       return;
     }
-    clearTimeout(connectTimer);
-    connectTimer = undefined;
+    clearAttemptTimer();
     if (controller !== current || closed) return;
     if (!response.ok || !response.body) {
       const wait = response.status === 503 || response.status === 429 ? retryAfterMs(response.headers.get("Retry-After")) : null;
@@ -226,7 +231,6 @@ export function openLiveStream(options: LiveStreamOptions): LiveStream {
       closed = true;
       clearTimeout(timer);
       clearTimeout(idle);
-      clearTimeout(connectTimer);
       controller?.abort();
       controller = null;
     },

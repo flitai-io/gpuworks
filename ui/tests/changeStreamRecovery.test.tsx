@@ -7,6 +7,7 @@ import { createI18n, dom } from "./helpers/dom.ts";
 const en = await createI18n(["consoleBanners", "deployments", "common"], "en");
 const { act, cleanup, render, screen } = await import("@testing-library/react");
 const { openLiveStream } = await import("../src/liveStream.ts");
+const { openChangeStream } = await import("../src/events/changeStream.ts");
 const {
   CHANGE_STREAM_CONNECT_TIMEOUT_MS,
   CHANGE_STREAM_IDLE_MS,
@@ -202,4 +203,119 @@ test("live LogStream ignores keepalive pings, reconnects after silence, and auto
   // After 4 s of silence following a ping, LogStream drops and reconnects immediately.
   await act(async () => { t.mock.timers.tick(CHANGE_STREAM_IDLE_MS); await flush(); });
   assert.equal(server.connections.length, 2, "silent log stream reopened at once");
+});
+
+test("openLiveStream retryNow() during a hung fetch preserves the replacement attempt's connectTimeoutMs", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(Math, "random", () => 0.5);
+
+  const server = sseServer("/api/v1/events");
+  let attempts = 0;
+  const aborted = [false, false];
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const idx = attempts++;
+    if (idx < 2) {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          aborted[idx] = true;
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      });
+    }
+    return server.fetch(input, init);
+  }) as typeof fetch;
+
+  const stream = openLiveStream({
+    url: "/api/v1/events",
+    connectTimeoutMs: CHANGE_STREAM_CONNECT_TIMEOUT_MS,
+    onEvent: () => {},
+    onState: () => {},
+  });
+  try {
+    await flush();
+    assert.equal(attempts, 1);
+
+    // Mid-flight retryNow() aborts attempt 1 and starts attempt 2. Attempt 1's
+    // catch handler runs asynchronously and must NOT cancel attempt 2's timer.
+    t.mock.timers.tick(500);
+    stream.retryNow();
+    await flush();
+    assert.equal(attempts, 2);
+    assert.equal(aborted[0], true);
+    assert.equal(aborted[1], false);
+
+    // Attempt 2 must still abort at its full connectTimeoutMs (2000 ms).
+    t.mock.timers.tick(CHANGE_STREAM_CONNECT_TIMEOUT_MS - 1);
+    await flush();
+    assert.equal(aborted[1], false);
+    t.mock.timers.tick(1);
+    await flush();
+    assert.equal(aborted[1], true, "replacement attempt's connect timer survived stale attempt cleanup");
+
+    // Attempt 3 opens after the network retry delay (1800 ms).
+    t.mock.timers.tick(1_800);
+    await flush();
+    assert.equal(attempts, 3);
+    assert.equal(server.connections.length, 1);
+  } finally {
+    stream.close();
+  }
+});
+
+test("native EventSource fallback aborts a stalled CONNECTING reconnect at CHANGE_STREAM_CONNECT_TIMEOUT_MS", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(Math, "random", () => 0.5);
+
+  class NativeEventSourceStub extends dom.window.EventTarget {
+    static sources: NativeEventSourceStub[] = [];
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSED = 2;
+    readyState = NativeEventSourceStub.CONNECTING;
+    onopen: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    closeCount = 0;
+    constructor(readonly url: string) {
+      super();
+      NativeEventSourceStub.sources.push(this);
+    }
+    close() { this.closeCount++; this.readyState = NativeEventSourceStub.CLOSED; }
+    opened() { this.readyState = NativeEventSourceStub.OPEN; this.onopen?.(); }
+    emit(topic: string, data = "{}") { this.dispatchEvent(new dom.window.MessageEvent(topic, { data })); }
+  }
+  Reflect.deleteProperty(globalThis, "SharedWorker");
+  Object.defineProperty(globalThis, "EventSource", { configurable: true, writable: true, value: NativeEventSourceStub });
+
+  const states: string[] = [];
+  let errors = 0;
+  const stream = openChangeStream(() => { errors++; }, (state) => states.push(state));
+  try {
+    stream.addEventListener("node", () => {});
+    const first = NativeEventSourceStub.sources.at(-1)!;
+    first.opened();
+    first.emit("ping");
+
+    // Silence triggers immediate reopen (source #2).
+    t.mock.timers.tick(CHANGE_STREAM_IDLE_MS);
+    assert.equal(NativeEventSourceStub.sources.length, 2);
+    const stalled = NativeEventSourceStub.sources.at(-1)!;
+    assert.equal(stalled.readyState, NativeEventSourceStub.CONNECTING);
+
+    // Source #2 stalls in CONNECTING past CHANGE_STREAM_CONNECT_TIMEOUT_MS -> closed and retried.
+    t.mock.timers.tick(CHANGE_STREAM_CONNECT_TIMEOUT_MS - 1);
+    assert.equal(stalled.closeCount, 0);
+    t.mock.timers.tick(1);
+    assert.equal(stalled.closeCount, 1, "stalled CONNECTING EventSource is closed at connect timeout");
+    assert.equal(errors, 2);
+    assert.deepEqual(states, ["open", "down", "down"]);
+
+    // Retries after network retry delay (1800 ms) and recovers.
+    t.mock.timers.tick(1_800);
+    assert.equal(NativeEventSourceStub.sources.length, 3);
+    const recovered = NativeEventSourceStub.sources.at(-1)!;
+    recovered.opened();
+    assert.deepEqual(states, ["open", "down", "down", "open"]);
+  } finally {
+    stream.close();
+  }
 });

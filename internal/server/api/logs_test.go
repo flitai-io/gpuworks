@@ -167,7 +167,7 @@ func TestInstanceLogsStreamsTheAgentLines(t *testing.T) {
 	}
 	// An agent that writes no end frame (an older one, or a stream cut off)
 	// ends with a reason the console may follow again after.
-	want := "data: first\n\ndata: second\n\n" +
+	want := string(pingFrame) + "data: first\n\ndata: second\n\n" +
 		"event: end\ndata: " + `{"code":"LOG_STREAM_ENDED","error":"the live log ended without a reason; following again","retry":true}` + "\n\n"
 	if got := rec.Body.String(); got != want {
 		t.Fatalf("body = %q, want %q", got, want)
@@ -220,7 +220,7 @@ func TestInstanceLogsEndsWithTheAgentsReason(t *testing.T) {
 		t.Run(tc.end.Code, func(t *testing.T) {
 			h, _ := newLogtailHandlers(t, agentStream(lines.String()+frame(tc.end)))
 			rec := serveInstanceLogs(h, "inst-logs")
-			want := "data: ready\n\ndata: \x1e{\"code\":\"LOG_FOLLOW_BROKEN\"}\n\n" + "event: end\ndata: " + tc.want + "\n\n"
+			want := string(pingFrame) + "data: ready\n\ndata: \x1e{\"code\":\"LOG_FOLLOW_BROKEN\"}\n\n" + "event: end\ndata: " + tc.want + "\n\n"
 			if got := rec.Body.String(); got != want {
 				t.Fatalf("body\n%q\nwant\n%q", got, want)
 			}
@@ -328,7 +328,10 @@ func TestInstanceLogsEmitsKeepalivePingWhileQuiet(t *testing.T) {
 		t.Fatalf("status=%d headers=%v", rec.Code, rec.Header())
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "data: booting\n\n") || !strings.Contains(body, string(pingFrame)) {
-		t.Fatalf("expected both log line and keepalive ping, got %q", body)
+	if !strings.HasPrefix(body, string(pingFrame)) {
+		t.Fatalf("expected immediate initial keepalive ping on open, got %q", body)
+	}
+	if !strings.Contains(body, "data: booting\n\n") || strings.Count(body, string(pingFrame)) < 2 {
+		t.Fatalf("expected initial + periodic keepalive pings alongside log line, got %q", body)
 	}
 }

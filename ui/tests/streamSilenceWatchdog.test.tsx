@@ -195,11 +195,6 @@ test("AI assistant shows localized streamCut error with retry when aiAskStream r
     if (url === "/api/v1/ai/ask") {
       attempts++;
       if (attempts === 1) {
-        const sse = controllableSSE();
-        queueMicrotask(() => sse.push('event: text\ndata: {"delta":"partial diagnosis"}\n\n'));
-        // Immediately throw the silence sentinel by aborting via custom stream error?
-        // Actually simulate silence by using a short real-time stream: wait no, default idleMs is 5s.
-        // Reject directly with AI_STREAM_INTERRUPTED_ERROR to verify AssistantContext + AssistantPanel mapping immediately.
         throw new Error(AI_STREAM_INTERRUPTED_ERROR);
       }
       return new Response(
