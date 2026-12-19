@@ -52,17 +52,20 @@ type Reader struct {
 	// origins not answering as live members (ADR 0155).
 	Replicas *obsreplica.Pool
 
-	invMu          sync.Mutex
-	invPeers       map[uint64][]obsreplica.OriginInventory
-	invSeenMembers map[uint64]bool
-	invFetchedAt   time.Time
-	invFlight      *peerInvFlight
-	invTTLOverride time.Duration
+	invMu              sync.Mutex
+	invPeers           map[uint64][]obsreplica.OriginInventory
+	invSeenMembers     map[uint64]bool
+	invFetchedAt       time.Time
+	invHasPeerDeparted bool
+	invSkippedPeer     uint64
+	invFlight          *peerInvFlight
+	invTTLOverride     time.Duration
 }
 
 type peerInvFlight struct {
-	done chan struct{}
-	res  map[uint64][]obsreplica.OriginInventory
+	done       chan struct{}
+	skipPeerID uint64
+	res        map[uint64][]obsreplica.OriginInventory
 }
 
 // Answer answers another member's question to module (LogsModule,

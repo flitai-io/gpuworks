@@ -31,7 +31,7 @@ import (
 func TestPeerShadowReplicaFallbackZeroDoubleCountAndDepartedMember(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Minute)
-	baseMS := now.UnixMilli()
+	baseMS := now.Add(-48 * time.Hour).UnixMilli()
 
 	type memberNode struct {
 		dir     string
@@ -237,25 +237,147 @@ func TestPeerShadowReplicaFallbackZeroDoubleCountAndDepartedMember(t *testing.T)
 	}
 
 	// 3. Member 2 permanently departed (membership is now [1, 3]): member 1
-	// discovers departed origin 2 on member 3 and still serves all history!
+	// discovers departed origin 2 on member 3 and still serves all history
+	// even AFTER the peer-inventory TTL expires!
+	nodes[1].reader.invTTLOverride = 25 * time.Millisecond
 	mu.Lock()
 	activeMembers = []uint64{1, 3}
 	mu.Unlock()
 	assertFullHistory("member2-departed", nodes[1].reader)
+	time.Sleep(40 * time.Millisecond)
+	assertFullHistory("member2-departed-past-ttl", nodes[1].reader)
 
-	// 4. Retention expires departed origin 2 on member 3 -> GC removes it cleanly.
+	// 4. Retention expires departed origin 2 on member 3 -> GC removes it cleanly,
+	// and once refreshed past TTL, invHasPeerDeparted flips back to false so
+	// subsequent healthy reads return to 0 member_obs_replicas RPCs!
 	if err := nodes[3].pool.Retain(ctx, obsreplica.RetentionPolicy{
 		MetricsCutoffMS: baseMS + 10*60_000,
 		LogsCutoffMS:    baseMS + 10*60_000,
-		RequestMaxAge:   time.Millisecond,
+		RequestMaxAge:   time.Hour,
 		RequestMaxBytes: 1 << 30,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	nodes[1].reader.invalidatePeerInventory()
+	if left := nodes[3].pool.Inventory(); len(left) != 0 {
+		t.Fatalf("member 3 inventory after full retention GC = %+v, want empty", left)
+	}
+	time.Sleep(40 * time.Millisecond)
 	mAfterGC, err := nodes[1].reader.QueryRange(ctx, "gpu_util", nil, baseMS-10*60_000, baseMS+60_000, 60_000)
 	if err != nil || mAfterGC.Partial || len(mAfterGC.Series) != 2 {
 		t.Fatalf("after GC QueryRange = %d series partial=%v err=%v; want 2", len(mAfterGC.Series), mAfterGC.Partial, err)
+	}
+	mu.Lock()
+	rpcAfterGC := invRPCs[3]
+	mu.Unlock()
+	time.Sleep(40 * time.Millisecond)
+	if _, err := nodes[1].reader.QueryRange(ctx, "gpu_util", nil, baseMS-10*60_000, baseMS+60_000, 60_000); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	rpcSteadyAgain := invRPCs[3]
+	mu.Unlock()
+	if rpcSteadyAgain != rpcAfterGC {
+		t.Fatalf("healthy steady-state after GC issued %d extra member_obs_replicas RPCs, want 0", rpcSteadyAgain-rpcAfterGC)
+	}
+}
+
+// TestRapidFailoverToSecondPeerBypassesSkippedPeerCache verifies Minor 3:
+// when peer 2 fails (populating cache with invSkippedPeer=2), and peer 2
+// recovers while peer 3 fails within TTL, member 1 bypasses the stale
+// skipped-peer cache and asks peer 2 for peer 3's replica.
+func TestRapidFailoverToSecondPeerBypassesSkippedPeerCache(t *testing.T) {
+	ctx := context.Background()
+	nowMS := time.Now().UTC().Truncate(time.Minute).UnixMilli()
+
+	type node struct {
+		metrics tsdb.Store
+		pool    *obsreplica.Pool
+		reader  *Reader
+	}
+	var mu sync.Mutex
+	down := map[uint64]bool{}
+	nodes := map[uint64]*node{}
+
+	for _, id := range []uint64{1, 2, 3} {
+		dir := t.TempDir()
+		m, err := tsdb.OpenSQLite(filepath.Join(dir, "metrics.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool := obsreplica.NewPool(dir)
+		t.Cleanup(func() {
+			_ = pool.Close()
+			_ = m.Close()
+		})
+		self := id
+		n := &node{metrics: m, pool: pool}
+		n.reader = &Reader{
+			Metrics:        m,
+			Replicas:       pool,
+			invTTLOverride: 10 * time.Second,
+			Members: func(context.Context) ([]memberdata.Member, error) {
+				return []memberdata.Member{
+					{ID: 1, Name: "member-1", Self: self == 1},
+					{ID: 2, Name: "member-2", Self: self == 2},
+					{ID: 3, Name: "member-3", Self: self == 3},
+				}, nil
+			},
+			Ask: func(callCtx context.Context, peer memberdata.Member, module string, question []byte) ([]byte, error) {
+				mu.Lock()
+				isDown := down[peer.ID]
+				target := nodes[peer.ID]
+				mu.Unlock()
+				if isDown {
+					return nil, errors.New("unreachable")
+				}
+				return target.reader.Answer(callCtx, module, question, memberdata.AnswerLimit)
+			},
+		}
+		if err := m.WriteBatch([]tsdb.Sample{{
+			Metric: "gpu_util",
+			Labels: map[string]string{"node": fmt.Sprintf("n%d", id)},
+			Value:  float64(id * 10),
+			TimeMS: nowMS,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		nodes[id] = n
+	}
+
+	// Peer 3 holds origin 2's replica; Peer 2 holds origin 3's replica.
+	b2, err := tsdb.ExportAfter(ctx, nodes[2].metrics, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := nodes[3].pool.ApplyMetricsBatch(ctx, 2, b2); err != nil {
+		t.Fatal(err)
+	}
+	b3, err := tsdb.ExportAfter(ctx, nodes[3].metrics, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := nodes[2].pool.ApplyMetricsBatch(ctx, 3, b3); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Peer 2 goes down -> member 1 caches inventory with invSkippedPeer=2.
+	mu.Lock()
+	down[2] = true
+	mu.Unlock()
+	res1, err := nodes[1].reader.QueryRange(ctx, "gpu_util", nil, nowMS-60_000, nowMS+60_000, 60_000)
+	if err != nil || res1.Partial || len(res1.Series) != 3 {
+		t.Fatalf("step1 (peer 2 down) = %d series partial=%v err=%v; want 3, false", len(res1.Series), res1.Partial, err)
+	}
+
+	// 2. Immediately within TTL: peer 2 recovers and peer 3 goes down!
+	// Member 1 MUST bypass cache (invSkippedPeer=2 != 3) and query peer 2 for origin 3.
+	mu.Lock()
+	down[2] = false
+	down[3] = true
+	mu.Unlock()
+	res2, err := nodes[1].reader.QueryRange(ctx, "gpu_util", nil, nowMS-60_000, nowMS+60_000, 60_000)
+	if err != nil || res2.Partial || len(res2.Series) != 3 {
+		t.Fatalf("step2 (peer 3 down within TTL) = %d series partial=%v unavail=%v err=%v; want 3, false", len(res2.Series), res2.Partial, res2.Unavailable, err)
 	}
 }
 

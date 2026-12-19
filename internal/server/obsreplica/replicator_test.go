@@ -691,3 +691,63 @@ func TestPoolConcurrentEmergencyShedAndReadsWrites(t *testing.T) {
 	}()
 	wg.Wait()
 }
+
+func TestPoolConcurrentEvictedFloorAndEmergencyShed(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	pool := NewPool(dataDir)
+	defer func() { _ = pool.Close() }()
+
+	if err := os.MkdirAll(OriginDir(dataDir, 2), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Concurrent floor updates across logs, ux, and metrics must not clobber one another.
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		for range 20 {
+			pool.recordEvictedFloor(2, func(f *EvictedFloor) { f.LogsDay = "20261218" })
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 20 {
+			pool.recordEvictedFloor(2, func(f *EvictedFloor) { f.UXDay = "20261217" })
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for range 20 {
+			pool.recordEvictedFloor(2, func(f *EvictedFloor) { f.MetricsMinTS = 123456 })
+		}
+	}()
+	wg.Wait()
+
+	got := pool.EvictedFloor(2)
+	if got.LogsDay != "20261218" || got.UXDay != "20261217" || got.MetricsMinTS != 123456 {
+		t.Fatalf("EvictedFloor after concurrent updates = %+v, want all three fields preserved", got)
+	}
+
+	// 2. Concurrent recordEvictedFloor + EmergencyShed must never race or recreate a shed dir.
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for range 30 {
+			pool.recordEvictedFloor(2, func(f *EvictedFloor) { f.LogsDay = "20261219" })
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		_, _, _ = pool.EmergencyShed(ctx)
+	}()
+	wg.Wait()
+
+	// Final EmergencyShed + subsequent recordEvictedFloor must leave origin dir absent.
+	_, _, _ = pool.EmergencyShed(ctx)
+	pool.recordEvictedFloor(2, func(f *EvictedFloor) { f.LogsDay = "20261220" })
+	if _, err := os.Stat(OriginDir(dataDir, 2)); !os.IsNotExist(err) {
+		t.Fatalf("recordEvictedFloor recreated shed origin dir: stat err=%v", err)
+	}
+}

@@ -67,6 +67,14 @@ func (p *Pool) EvictedFloor(originID uint64) EvictedFloor {
 	if p == nil || p.dataDir == "" || originID == 0 {
 		return EvictedFloor{}
 	}
+	p.shedMu.RLock()
+	defer p.shedMu.RUnlock()
+	p.floorMu.Lock()
+	defer p.floorMu.Unlock()
+	return p.readEvictedFloorLocked(originID)
+}
+
+func (p *Pool) readEvictedFloorLocked(originID uint64) EvictedFloor {
 	raw, err := os.ReadFile(filepath.Join(OriginDir(p.dataDir, originID), evictedFloorFile))
 	if err != nil {
 		return EvictedFloor{}
@@ -82,11 +90,17 @@ func (p *Pool) recordEvictedFloor(originID uint64, update func(*EvictedFloor)) {
 	if p == nil || p.dataDir == "" || originID == 0 {
 		return
 	}
+	p.shedMu.RLock()
+	defer p.shedMu.RUnlock()
+	p.floorMu.Lock()
+	defer p.floorMu.Unlock()
+
 	dir := OriginDir(p.dataDir, originID)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	// Never recreate an origin directory already removed by EmergencyShed or GC.
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return
 	}
-	floor := p.EvictedFloor(originID)
+	floor := p.readEvictedFloorLocked(originID)
 	update(&floor)
 	raw, err := json.Marshal(floor)
 	if err != nil {

@@ -81,7 +81,8 @@ type originStoreKey struct {
 // stores under <dataDir>/obs-replicas/.
 type Pool struct {
 	dataDir    string
-	shedMu     sync.RWMutex // RLock for With*/Apply*/remove/retain; Lock for EmergencyShed
+	shedMu     sync.RWMutex // RLock for With*/Apply*/remove/retain/floor; Lock for EmergencyShed
+	floorMu    sync.Mutex   // serializes .evicted.json read-modify-write under shedMu.RLock
 	mu         sync.Mutex
 	closed     bool
 	origins    map[uint64]*originEntry

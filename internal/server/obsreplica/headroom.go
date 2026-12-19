@@ -250,6 +250,8 @@ func (g *Guard) OnHeadroomLevel(_ context.Context, state HeadroomState) {
 		g.mu.Unlock()
 		return
 	}
+	// Clear any stale queued low/critical action now that headroom recovered to ok.
+	g.pending = false
 	g.mu.Unlock()
 
 	if wasPaused {
@@ -262,20 +264,25 @@ func (g *Guard) OnHeadroomLevel(_ context.Context, state HeadroomState) {
 
 func (g *Guard) runWorker(ctx context.Context) {
 	defer g.workerWG.Done()
+	defer func() {
+		g.mu.Lock()
+		g.pending = false
+		select {
+		case <-g.workerIdle:
+		default:
+			close(g.workerIdle)
+		}
+		g.mu.Unlock()
+	}()
 	for {
 		select {
 		case <-ctx.Done():
-			g.mu.Lock()
-			g.pending = false
-			select {
-			case <-g.workerIdle:
-			default:
-				close(g.workerIdle)
-			}
-			g.mu.Unlock()
 			return
 		case <-g.workerWake:
 			for {
+				if ctx.Err() != nil {
+					return
+				}
 				g.mu.Lock()
 				if !g.pending {
 					select {
@@ -291,6 +298,9 @@ func (g *Guard) runWorker(ctx context.Context) {
 				g.pending = false
 				g.mu.Unlock()
 
+				if ctx.Err() != nil {
+					return
+				}
 				g.executeLevelAction(ctx, prev, state)
 			}
 		}

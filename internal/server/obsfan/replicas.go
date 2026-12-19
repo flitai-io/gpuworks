@@ -116,17 +116,26 @@ func (r *Reader) inventoryTTL() time.Duration {
 	return defaultPeerInventoryTTL
 }
 
-func (r *Reader) invalidatePeerInventory() {
-	r.invMu.Lock()
-	r.invFetchedAt = time.Time{}
-	r.invPeers = nil
-	r.invMu.Unlock()
+func peerInvHasDepartedOrRestored(inv map[uint64][]obsreplica.OriginInventory, liveIDs map[uint64]bool) bool {
+	for _, items := range inv {
+		for _, item := range items {
+			if item.OriginID == 0 {
+				continue
+			}
+			if item.Restored || !liveIDs[item.OriginID] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
-// observeMembership tracks live member IDs and reports whether a previously
-// observed live member disappeared (permanently departed), without issuing any
-// RPCs during steady-state membership.
-func (r *Reader) observeMembership(base []memberdata.Member) (shrank bool, cached map[uint64][]obsreplica.OriginInventory) {
+// observeMembership tracks live member IDs and reports whether a peer
+// inventory refresh is needed: either a previously observed live member
+// permanently departed (shrank) or a previously discovered departed/restored
+// peer archive's cache TTL expired. Healthy steady-state clusters with no
+// departed/restored peer archives issue ZERO member_obs_replicas RPCs.
+func (r *Reader) observeMembership(base []memberdata.Member) (needsRefresh bool, cached map[uint64][]obsreplica.OriginInventory) {
 	cur := make(map[uint64]bool, len(base))
 	for _, m := range base {
 		if m.ID != 0 {
@@ -135,6 +144,7 @@ func (r *Reader) observeMembership(base []memberdata.Member) (shrank bool, cache
 	}
 	r.invMu.Lock()
 	defer r.invMu.Unlock()
+	shrank := false
 	if len(r.invSeenMembers) > 0 {
 		for prevID := range r.invSeenMembers {
 			if !cur[prevID] {
@@ -146,16 +156,32 @@ func (r *Reader) observeMembership(base []memberdata.Member) (shrank bool, cache
 	if len(cur) > 0 {
 		r.invSeenMembers = cur
 	}
-	if r.invPeers != nil && time.Now().UTC().Sub(r.invFetchedAt) < r.inventoryTTL() {
-		return shrank, r.invPeers
+	if shrank {
+		r.invFetchedAt = time.Time{}
+		r.invPeers = nil
+		r.invSkippedPeer = 0
+		return true, nil
 	}
-	return shrank, nil
+	fresh := !r.invFetchedAt.IsZero() && time.Now().UTC().Sub(r.invFetchedAt) < r.inventoryTTL()
+	if fresh {
+		return false, r.invPeers
+	}
+	if r.invHasPeerDeparted {
+		// TTL expired while a departed/restored peer archive was tracked:
+		// refresh so departed history remains visible across TTL windows
+		// until retention GCs it and invHasPeerDeparted flips back to false.
+		return true, nil
+	}
+	return false, nil
 }
 
 // fetchPeerInventoryLazy returns cached peer replica inventory when fresh
 // (including negative cache hits), otherwise refreshes from surviving peers
 // excluding skipPeerID, coalescing concurrent callers via singleflight so
-// fallback storms cannot stall queries.
+// fallback storms cannot stall queries. If the cached snapshot previously
+// skipped a different peer (invSkippedPeer != 0 && invSkippedPeer != skipPeerID),
+// the cache is bypassed so rapid failover to a second failing peer is never
+// starved.
 func (r *Reader) fetchPeerInventoryLazy(ctx context.Context, members []memberdata.Member, skipPeerID uint64) map[uint64][]obsreplica.OriginInventory {
 	if r == nil || r.Ask == nil || len(members) == 0 {
 		return nil
@@ -163,12 +189,14 @@ func (r *Reader) fetchPeerInventoryLazy(ctx context.Context, members []memberdat
 	now := time.Now().UTC()
 
 	r.invMu.Lock()
-	if !r.invFetchedAt.IsZero() && now.Sub(r.invFetchedAt) < r.inventoryTTL() {
+	cacheValid := !r.invFetchedAt.IsZero() && now.Sub(r.invFetchedAt) < r.inventoryTTL() &&
+		(r.invSkippedPeer == 0 || r.invSkippedPeer == skipPeerID)
+	if cacheValid {
 		cached := r.invPeers
 		r.invMu.Unlock()
 		return cached
 	}
-	if flight := r.invFlight; flight != nil {
+	if flight := r.invFlight; flight != nil && (flight.skipPeerID == 0 || flight.skipPeerID == skipPeerID) {
 		r.invMu.Unlock()
 		select {
 		case <-flight.done:
@@ -177,12 +205,16 @@ func (r *Reader) fetchPeerInventoryLazy(ctx context.Context, members []memberdat
 			return nil
 		}
 	}
-	flight := &peerInvFlight{done: make(chan struct{})}
+	flight := &peerInvFlight{done: make(chan struct{}), skipPeerID: skipPeerID}
 	r.invFlight = flight
 	r.invMu.Unlock()
 
+	liveIDs := make(map[uint64]bool, len(members))
 	var peers []memberdata.Member
 	for _, m := range members {
+		if m.ID != 0 {
+			liveIDs[m.ID] = true
+		}
 		if !m.Self && m.ID != 0 && m.ID != skipPeerID {
 			peers = append(peers, m)
 		}
@@ -215,15 +247,20 @@ func (r *Reader) fetchPeerInventoryLazy(ctx context.Context, members []memberdat
 		}
 	}
 
+	hasDeparted := peerInvHasDepartedOrRestored(fresh, liveIDs)
 	r.invMu.Lock()
 	// Record invFetchedAt even when fresh is empty (negative cache) so missing
 	// replicas do not trigger repeated 2s peer broadcasts within TTL.
 	if ctx.Err() == nil {
 		r.invPeers = fresh
 		r.invFetchedAt = time.Now().UTC()
+		r.invSkippedPeer = skipPeerID
+		r.invHasPeerDeparted = hasDeparted
 	}
 	flight.res = fresh
-	r.invFlight = nil
+	if r.invFlight == flight {
+		r.invFlight = nil
+	}
 	close(flight.done)
 	r.invMu.Unlock()
 	return fresh
@@ -314,12 +351,12 @@ func (r *Reader) membersWithReplicas(storeName string) (memberdata.MemberList, *
 			}
 		}
 		localInv := r.Replicas.InventoryForStore(storeName)
-		shrank, peerInv := r.observeMembership(base)
-		if shrank {
-			// A previously observed live member permanently departed: refresh
-			// peer replica inventory (singleflight + TTL) so its buddy's
-			// shadow replica remains queryable until retention expires it.
-			r.invalidatePeerInventory()
+		needsRefresh, peerInv := r.observeMembership(base)
+		if needsRefresh {
+			// Either a previously observed live member permanently departed,
+			// or a tracked departed/restored peer archive's TTL expired:
+			// refresh via singleflight so departed history stays visible
+			// throughout retention and returns to zero RPCs once GC'd.
 			peerInv = r.fetchPeerInventoryLazy(ctx, base, 0)
 		}
 
