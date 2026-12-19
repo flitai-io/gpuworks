@@ -179,7 +179,7 @@ func (p *Pool) WithMetrics(originID uint64, fn func(tsdb.Store) error) (bool, er
 		return false, nil
 	}
 	if entry.metrics == nil {
-		st, openErr := tsdb.OpenSQLite(path)
+		st, openErr := tsdb.OpenSQLiteReplica(path)
 		if openErr != nil {
 			entry.mu.Unlock()
 			return true, openErr
@@ -228,7 +228,7 @@ func (p *Pool) WithLogs(originID uint64, fn func(logstore.Store) error) (bool, e
 		return false, nil
 	}
 	if entry.logs == nil {
-		st, openErr := logstore.OpenSQLite(path)
+		st, openErr := logstore.OpenSQLiteReplica(path)
 		if openErr != nil {
 			entry.mu.Unlock()
 			return true, openErr
@@ -295,7 +295,7 @@ func (p *Pool) WithRequests(originID uint64, fn func(*uxstore.Store) error) (boo
 }
 
 func openReplicaUX(path string) (*uxstore.Store, error) {
-	return uxstore.Open(path, uxstore.Options{
+	return uxstore.OpenReplica(path, uxstore.Options{
 		Queue:      16,
 		FlushEvery: time.Minute,
 	})

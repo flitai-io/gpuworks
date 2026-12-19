@@ -1,0 +1,239 @@
+package obsfan
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/logstore"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
+	"gpuworks.ai/gpuworks/internal/server/obsreplica"
+	"gpuworks.ai/gpuworks/internal/server/tenantscope"
+	"gpuworks.ai/gpuworks/internal/server/tsdb"
+	"gpuworks.ai/gpuworks/internal/server/uxrecord"
+	"gpuworks.ai/gpuworks/internal/server/uxstore"
+)
+
+// TestPeerShadowReplicaFallbackZeroDoubleCountAndDepartedMember verifies ADR
+// 0155 decision 2 across a 3-member ring (1->2, 2->3, 3->1):
+//   - When all 3 members are online, member 1 sees exact totals with ZERO
+//     double-counting (live primaries only).
+//   - When member 2 goes offline, member 1 (which does NOT hold member 2's
+//     replica locally!) transparently falls back to member 3's shadow replica
+//     for metrics, logs, ContextLogs, and UX queries with Partial == false.
+//   - When member 2 permanently departs membership ([1, 3]), member 1 still
+//     serves member 2's full history via member 3's shadow replica until
+//     retention expires and GCs it.
+func TestPeerShadowReplicaFallbackZeroDoubleCountAndDepartedMember(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Minute)
+	baseMS := now.UnixMilli()
+
+	type memberNode struct {
+		dir     string
+		metrics tsdb.Store
+		logs    logstore.Store
+		ux      *uxstore.Store
+		pool    *obsreplica.Pool
+		reader  *Reader
+	}
+
+	var mu sync.Mutex
+	activeMembers := []uint64{1, 2, 3}
+	down := map[uint64]bool{}
+	nodes := map[uint64]*memberNode{}
+	scope := func(uint) (tenantscope.Deployments, tenantscope.Keys, error) {
+		return tenantscope.NewDeployments([]uint{10}), tenantscope.NewKeys(nil, false), nil
+	}
+
+	for _, id := range []uint64{1, 2, 3} {
+		dir := t.TempDir()
+		m, err := tsdb.OpenSQLite(filepath.Join(dir, "metrics.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, err := logstore.OpenSQLite(filepath.Join(dir, "logs.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := uxstore.Open(filepath.Join(dir, "ux.db"), uxstore.Options{Now: func() time.Time { return now }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool := obsreplica.NewPool(dir)
+		t.Cleanup(func() {
+			_ = pool.Close()
+			_ = m.Close()
+			_ = l.Close()
+			_ = u.Close()
+		})
+		selfID := id
+		n := &memberNode{dir: dir, metrics: m, logs: l, ux: u, pool: pool}
+		n.reader = &Reader{
+			Metrics:  m,
+			Logs:     l,
+			Requests: u,
+			Scope:    scope,
+			Replicas: pool,
+			Members: func(context.Context) ([]memberdata.Member, error) {
+				mu.Lock()
+				ids := append([]uint64(nil), activeMembers...)
+				mu.Unlock()
+				out := make([]memberdata.Member, 0, len(ids))
+				for _, mid := range ids {
+					out = append(out, memberdata.Member{ID: mid, Name: memberdata.MemberName(mid, ""), Self: mid == selfID})
+				}
+				return out, nil
+			},
+			Ask: func(callCtx context.Context, peer memberdata.Member, module string, question []byte) ([]byte, error) {
+				mu.Lock()
+				isDown := down[peer.ID]
+				target := nodes[peer.ID]
+				mu.Unlock()
+				if isDown || target == nil {
+					return nil, errors.New("peer unreachable")
+				}
+				return target.reader.Answer(callCtx, module, question, memberdata.AnswerLimit)
+			},
+		}
+		nodes[id] = n
+	}
+
+	// Write distinct data on members 1, 2, and 3.
+	for _, id := range []uint64{1, 2, 3} {
+		n := nodes[id]
+		ts := baseMS - int64(3-id)*60_000
+		if err := n.metrics.WriteBatch([]tsdb.Sample{{
+			Metric: "gpu_util",
+			Labels: map[string]string{"node": fmt.Sprintf("node-%d", id), "gpu": "0"},
+			Value:  float64(id * 30),
+			TimeMS: ts,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := n.logs.Append([]logstore.Entry{
+			{Instance: fmt.Sprintf("inst-%d", id), Node: fmt.Sprintf("node-%d", id), Level: logstore.LevelInfo, Source: logstore.SourceInstance, TimeMS: ts - 1000, Line: fmt.Sprintf("before-m%d", id)},
+			{Instance: fmt.Sprintf("inst-%d", id), Node: fmt.Sprintf("node-%d", id), Level: logstore.LevelError, Source: logstore.SourceInstance, TimeMS: ts, Line: fmt.Sprintf("needle-m%d", id)},
+			{Instance: fmt.Sprintf("inst-%d", id), Node: fmt.Sprintf("node-%d", id), Level: logstore.LevelInfo, Source: logstore.SourceInstance, TimeMS: ts + 1000, Line: fmt.Sprintf("after-m%d", id)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		n.ux.Observe(uxrecord.Request{ID: fmt.Sprintf("req-m%d", id), DeploymentID: 10, ReceivedMS: ts, Status: 200, EndMS: 100, Usage: true, PromptTokens: 10, CompletionTokens: 10, Weight: 1})
+		if err := n.ux.Sync(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Replicate ring: 1->2, 2->3, 3->1 (so member 3 holds member 2's replica, NOT member 1!).
+	ring := [][2]uint64{{1, 2}, {2, 3}, {3, 1}}
+	for _, pair := range ring {
+		src, dst := nodes[pair[0]], nodes[pair[1]]
+		mb, err := tsdb.ExportAfter(ctx, src.metrics, 0, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := dst.pool.ApplyMetricsBatch(ctx, pair[0], mb); err != nil {
+			t.Fatal(err)
+		}
+		lb, err := logstore.ExportAfter(ctx, src.logs, nil, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := dst.pool.ApplyLogsBatch(ctx, pair[0], lb); err != nil {
+			t.Fatal(err)
+		}
+		ub, err := src.ux.ExportAfter(ctx, nil, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := dst.pool.ApplyUXBatch(ctx, pair[0], ub); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assertFullHistory := func(phase string, r *Reader) {
+		t.Helper()
+		mRes, err := r.QueryRange(ctx, "gpu_util", nil, baseMS-10*60_000, baseMS+60_000, 60_000)
+		if err != nil || mRes.Partial || len(mRes.Series) != 3 {
+			t.Fatalf("%s: QueryRange = %d series partial=%v unavail=%v err=%v; want 3, false", phase, len(mRes.Series), mRes.Partial, mRes.Unavailable, err)
+		}
+		lRes, err := r.SearchLogs(ctx, logstore.Filter{Query: "needle", WithTotal: true, Limit: 20}, "")
+		if err != nil || lRes.Partial || len(lRes.Entries) != 3 || lRes.Total != 3 {
+			t.Fatalf("%s: SearchLogs = %d entries total=%d partial=%v unavail=%v err=%v; want 3, 3, false", phase, len(lRes.Entries), lRes.Total, lRes.Partial, lRes.Unavailable, err)
+		}
+		hRes, err := r.HistogramLogs(ctx, logstore.Filter{}, 60_000)
+		if err != nil || hRes.Partial {
+			t.Fatalf("%s: HistogramLogs partial=%v err=%v", phase, hRes.Partial, err)
+		}
+		var histTotal int64
+		for _, b := range hRes.Buckets {
+			for _, c := range b.Counts {
+				histTotal += c
+			}
+		}
+		if histTotal != 9 {
+			t.Fatalf("%s: HistogramLogs total = %d, want 9 (zero double-counting)", phase, histTotal)
+		}
+		// Find member-2's needle log and verify ContextLogs resolves its 3-line window!
+		var m2Anchor *Entry
+		for i := range lRes.Entries {
+			if lRes.Entries[i].Line == "needle-m2" {
+				m2Anchor = &lRes.Entries[i]
+				break
+			}
+		}
+		if m2Anchor == nil {
+			t.Fatalf("%s: missing needle-m2 entry", phase)
+		}
+		wRes, err := r.ContextLogs(ctx, m2Anchor.Member, LogAnchor{
+			Instance: m2Anchor.Instance, Node: m2Anchor.Node, TS: m2Anchor.TimeMS, ID: m2Anchor.ID, Before: 1, After: 1,
+		})
+		if err != nil || wRes.Partial || len(wRes.Entries) != 3 || wRes.MatchIndex != 1 {
+			t.Fatalf("%s: ContextLogs(m2) = len=%d match=%d partial=%v err=%v; want 3, 1, false", phase, len(wRes.Entries), wRes.MatchIndex, wRes.Partial, err)
+		}
+		covRes, err := r.RequestCoverage(ctx, 10, 0, baseMS+60_000)
+		if err != nil || covRes.Partial || covRes.Stats.Total != 3 {
+			t.Fatalf("%s: RequestCoverage = %+v, %v; want Total=3, Partial=false", phase, covRes, err)
+		}
+		pageRes, err := r.RequestPage(ctx, uxstore.RequestQuery{DeploymentID: 10, Limit: 10}, "")
+		if err != nil || pageRes.Partial || len(pageRes.Requests) != 3 {
+			t.Fatalf("%s: RequestPage = %d partial=%v err=%v; want 3, false", phase, len(pageRes.Requests), pageRes.Partial, err)
+		}
+	}
+
+	// 1. All 3 online: query via member 1 -> exact counts, ZERO double-counting.
+	assertFullHistory("all-online", nodes[1].reader)
+
+	// 2. Member 2 offline (still in membership [1, 2, 3]): member 1 has NO local
+	// replica of member 2, so it transparently falls back to member 3!
+	mu.Lock()
+	down[2] = true
+	mu.Unlock()
+	assertFullHistory("member2-offline", nodes[1].reader)
+
+	// 3. Member 2 permanently departed (membership is now [1, 3]): member 1
+	// discovers departed origin 2 on member 3 and still serves all history!
+	mu.Lock()
+	activeMembers = []uint64{1, 3}
+	mu.Unlock()
+	assertFullHistory("member2-departed", nodes[1].reader)
+
+	// 4. Retention expires departed origin 2 on member 3 -> GC removes it cleanly.
+	if err := nodes[3].pool.Retain(ctx, obsreplica.RetentionPolicy{
+		MetricsCutoffMS: baseMS + 10*60_000,
+		LogsCutoffMS:    baseMS + 10*60_000,
+		RequestMaxAge:   time.Millisecond,
+		RequestMaxBytes: 1 << 30,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	nodes[1].reader.invalidatePeerInventory()
+	mAfterGC, err := nodes[1].reader.QueryRange(ctx, "gpu_util", nil, baseMS-10*60_000, baseMS+60_000, 60_000)
+	if err != nil || mAfterGC.Partial || len(mAfterGC.Series) != 2 {
+		t.Fatalf("after GC QueryRange = %d series partial=%v err=%v; want 2", len(mAfterGC.Series), mAfterGC.Partial, err)
+	}
+}
