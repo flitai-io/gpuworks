@@ -262,14 +262,6 @@ func (t *roleTracker) record(record string) {
 	}
 }
 
-// leads reports whether this member leads as far as its records say: it is
-// the leader it last found and has not lost it since.
-func (t *roleTracker) leads() bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.self != "" && t.leader == t.self && t.lostAt.IsZero()
-}
-
 // stallState returns the startup-grace origin and leadership state for
 // storageStalls.observeAs without nesting the tracker and stalls locks.
 // Before a started process has seen its first leader, the grace origin is
