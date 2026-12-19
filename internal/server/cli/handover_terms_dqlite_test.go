@@ -105,39 +105,64 @@ func (m *clusterServeMember) firstSince(re *regexp.Regexp, since time.Time) (fir
 	return first, ok
 }
 
+// settledLeader returns the one leader the members in among (every member when
+// nil) agree on, with its term running and no other member running a term, or
+// nil when leadership is not settled on one member yet.
+func (c *handoverCluster) settledLeader(among []*clusterServeMember) *clusterServeMember {
+	if among == nil {
+		among = c.members
+	}
+	var leader *clusterServeMember
+	var named uint64
+	terms := 0
+	for _, m := range among {
+		if !m.running() || m.frozen.Load() {
+			return nil
+		}
+		id, leads := m.leadsNow()
+		if id == 0 || named != 0 && id != named {
+			return nil
+		}
+		named = id
+		if leads {
+			if leader != nil {
+				return nil
+			}
+			leader = m
+		}
+		if m.termNow() {
+			terms++
+		}
+	}
+	if leader != nil && terms == 1 && leader.termNow() {
+		return leader
+	}
+	return nil
+}
+
 // leadership waits until the members in among (every member when nil) are
 // running, name one leader, that one leads with its term running and no
 // other runs a term; it returns the leader.
 func (c *handoverCluster) leadership(t *testing.T, among []*clusterServeMember, bound time.Duration) *clusterServeMember {
 	t.Helper()
-	if among == nil {
-		among = c.members
-	}
 	var leader *clusterServeMember
 	c.eventually(t, "one leader with its term running", bound, func() bool {
-		leader = nil
-		var named uint64
-		terms := 0
-		for _, m := range among {
-			if !m.running() || m.frozen.Load() {
-				return false
-			}
-			id, leads := m.leadsNow()
-			if id == 0 || named != 0 && id != named {
-				return false
-			}
-			named = id
-			if leads {
-				if leader != nil {
-					return false
-				}
-				leader = m
-			}
-			if m.termNow() {
-				terms++
-			}
-		}
-		return leader != nil && terms == 1 && leader.termNow()
+		leader = c.settledLeader(among)
+		return leader != nil
+	})
+	return leader
+}
+
+// leadershipOtherThan waits until leadership settles on a member other than
+// previous: every member in among (all members when nil) names that leader,
+// its term is running, and no other member (including previous) runs a term
+// (GWKS-1065).
+func (c *handoverCluster) leadershipOtherThan(t *testing.T, among []*clusterServeMember, previous *clusterServeMember, bound time.Duration) *clusterServeMember {
+	t.Helper()
+	var leader *clusterServeMember
+	c.eventually(t, "leadership settled off "+previous.name, bound, func() bool {
+		leader = c.settledLeader(among)
+		return leader != nil && leader != previous
 	})
 	return leader
 }
