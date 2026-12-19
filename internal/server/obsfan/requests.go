@@ -118,7 +118,7 @@ func (r *Reader) RequestPage(ctx context.Context, q uxstore.RequestQuery, cursor
 			}
 			var page memberdata.MemberPage[uxstore.PositionedRequest]
 			err := r.ask(ctx, m, RequestsModule, requestsQuestion{Op: opPage, Query: &mq}, &page)
-			if err != nil && r.Replicas != nil {
+			if err != nil && r.Replicas != nil && plan.allowFallback(m.ID) {
 				if fallback, found, fbErr := readReplica(m.ID, mq); found {
 					return fallback, fbErr
 				}
@@ -425,7 +425,7 @@ func fanOutRequests[T any](ctx context.Context, r *Reader, fromStore func(*uxsto
 			}
 			var out T
 			err := r.ask(ctx, m, RequestsModule, question, &out)
-			if err != nil && r.Replicas != nil {
+			if err != nil && r.Replicas != nil && plan.allowFallback(m.ID) {
 				if fallback, found, fbErr := readReplica(m.ID); found {
 					return fallback, fbErr
 				}
@@ -462,7 +462,7 @@ func collectSorted[T any](ctx context.Context, r *Reader, fromStore func(*uxstor
 			}
 			var chunk memberdata.Chunk[[]T]
 			err := r.ask(ctx, m, RequestsModule, question(after), &chunk)
-			if err != nil && len(after) == 0 && r.Replicas != nil {
+			if err != nil && len(after) == 0 && r.Replicas != nil && plan.allowFallback(m.ID) {
 				if fallback, found, fbErr := readReplica(m.ID); found {
 					return fallback, fbErr
 				}

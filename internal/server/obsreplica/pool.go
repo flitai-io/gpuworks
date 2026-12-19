@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/logstore"
 	"gpuworks.ai/gpuworks/internal/server/tsdb"
 	"gpuworks.ai/gpuworks/internal/server/uxstore"
+	"gpuworks.ai/gpuworks/internal/sqliteutil"
 )
 
 // OriginMeta describes one local shadow origin available for a specific store.
@@ -29,11 +30,46 @@ type RetentionPolicy struct {
 	RequestMaxBytes int64
 }
 
-// UXFile pairs a data-directory-relative replica ux.db name with its open
-// store handle so readyDataFiles can check tenancy and raise ID sequences.
+// UXFile is a pool-backed handle to one obs-replicas/<originID>/ux.db file so
+// readyDataFiles and later tenancy raises delegate through Pool.WithRequests
+// without holding raw *uxstore.Store pointers across retention GC or Close.
 type UXFile struct {
-	Name  string
-	Store *uxstore.Store
+	Name     string
+	pool     *Pool
+	originID uint64
+}
+
+// Tenancy reads the shadow ux.db's tenancy version under the pool's lock.
+// Returns 0, nil if the replica was already removed by retention or closed.
+func (u *UXFile) Tenancy() (int, error) {
+	var version int
+	_, err := u.pool.WithRequests(u.originID, func(st *uxstore.Store) error {
+		var readErr error
+		version, readErr = st.Tenancy()
+		return readErr
+	})
+	return version, err
+}
+
+// RaiseTenancy raises the shadow ux.db's tenancy version under the pool's lock.
+// If the replica was already removed by retention or closed, it is a no-op.
+func (u *UXFile) RaiseTenancy(version int) error {
+	_, err := u.pool.WithRequests(u.originID, func(st *uxstore.Store) error {
+		return st.RaiseTenancy(version)
+	})
+	return err
+}
+
+// NamedIDs reads the highest deployment, API-key, and user IDs in the shadow
+// ux.db under the pool's lock. Returns zero values if removed or closed.
+func (u *UXFile) NamedIDs(ctx context.Context) (sqliteutil.NamedIDs, error) {
+	var ids sqliteutil.NamedIDs
+	_, err := u.pool.WithRequests(u.originID, func(st *uxstore.Store) error {
+		var readErr error
+		ids, readErr = st.NamedIDs(ctx)
+		return readErr
+	})
+	return ids, err
 }
 
 // Pool lazily opens, caches, retains, and closes per-origin shadow SQLite
@@ -47,6 +83,7 @@ type Pool struct {
 
 type originEntry struct {
 	mu      sync.RWMutex
+	closed  bool
 	metrics tsdb.Store
 	logs    logstore.Store
 	ux      *uxstore.Store
@@ -125,6 +162,10 @@ func (p *Pool) WithMetrics(originID uint64, fn func(tsdb.Store) error) (bool, er
 		return false, nil
 	}
 	entry.mu.RLock()
+	if entry.closed {
+		entry.mu.RUnlock()
+		return false, nil
+	}
 	if entry.metrics != nil {
 		err := fn(entry.metrics)
 		entry.mu.RUnlock()
@@ -133,7 +174,7 @@ func (p *Pool) WithMetrics(originID uint64, fn func(tsdb.Store) error) (bool, er
 	entry.mu.RUnlock()
 
 	entry.mu.Lock()
-	if !fileExistsRegular(path) {
+	if entry.closed || !fileExistsRegular(path) {
 		entry.mu.Unlock()
 		return false, nil
 	}
@@ -149,7 +190,7 @@ func (p *Pool) WithMetrics(originID uint64, fn func(tsdb.Store) error) (bool, er
 
 	entry.mu.RLock()
 	defer entry.mu.RUnlock()
-	if entry.metrics == nil {
+	if entry.closed || entry.metrics == nil {
 		return false, nil
 	}
 	return true, fn(entry.metrics)
@@ -170,6 +211,10 @@ func (p *Pool) WithLogs(originID uint64, fn func(logstore.Store) error) (bool, e
 		return false, nil
 	}
 	entry.mu.RLock()
+	if entry.closed {
+		entry.mu.RUnlock()
+		return false, nil
+	}
 	if entry.logs != nil {
 		err := fn(entry.logs)
 		entry.mu.RUnlock()
@@ -178,7 +223,7 @@ func (p *Pool) WithLogs(originID uint64, fn func(logstore.Store) error) (bool, e
 	entry.mu.RUnlock()
 
 	entry.mu.Lock()
-	if !fileExistsRegular(path) {
+	if entry.closed || !fileExistsRegular(path) {
 		entry.mu.Unlock()
 		return false, nil
 	}
@@ -194,7 +239,7 @@ func (p *Pool) WithLogs(originID uint64, fn func(logstore.Store) error) (bool, e
 
 	entry.mu.RLock()
 	defer entry.mu.RUnlock()
-	if entry.logs == nil {
+	if entry.closed || entry.logs == nil {
 		return false, nil
 	}
 	return true, fn(entry.logs)
@@ -215,6 +260,10 @@ func (p *Pool) WithRequests(originID uint64, fn func(*uxstore.Store) error) (boo
 		return false, nil
 	}
 	entry.mu.RLock()
+	if entry.closed {
+		entry.mu.RUnlock()
+		return false, nil
+	}
 	if entry.ux != nil {
 		err := fn(entry.ux)
 		entry.mu.RUnlock()
@@ -223,7 +272,7 @@ func (p *Pool) WithRequests(originID uint64, fn func(*uxstore.Store) error) (boo
 	entry.mu.RUnlock()
 
 	entry.mu.Lock()
-	if !fileExistsRegular(path) {
+	if entry.closed || !fileExistsRegular(path) {
 		entry.mu.Unlock()
 		return false, nil
 	}
@@ -239,7 +288,7 @@ func (p *Pool) WithRequests(originID uint64, fn func(*uxstore.Store) error) (boo
 
 	entry.mu.RLock()
 	defer entry.mu.RUnlock()
-	if entry.ux == nil {
+	if entry.closed || entry.ux == nil {
 		return false, nil
 	}
 	return true, fn(entry.ux)
@@ -252,10 +301,10 @@ func openReplicaUX(path string) (*uxstore.Store, error) {
 	})
 }
 
-// UXFiles opens and returns every existing obs-replicas/<originID>/ux.db handle
-// so startup checks can verify tenancy and raise ID sequences across restored
-// peer request histories.
-func (p *Pool) UXFiles() ([]UXFile, error) {
+// UXFiles returns pool-backed handles for every existing
+// obs-replicas/<originID>/ux.db so startup checks can verify tenancy and raise
+// ID sequences safely even if retention later removes the file or Close runs.
+func (p *Pool) UXFiles() ([]*UXFile, error) {
 	if p == nil || p.dataDir == "" {
 		return nil, nil
 	}
@@ -263,32 +312,13 @@ func (p *Pool) UXFiles() ([]UXFile, error) {
 	if len(origins) == 0 {
 		return nil, nil
 	}
-	out := make([]UXFile, 0, len(origins))
+	out := make([]*UXFile, 0, len(origins))
 	for _, o := range origins {
-		path, err := StorePath(p.dataDir, o.ID, StoreUX)
-		if err != nil {
-			return nil, err
-		}
-		entry, ok := p.getEntry(o.ID)
-		if !ok {
-			continue
-		}
-		entry.mu.Lock()
-		if fileExistsRegular(path) {
-			if entry.ux == nil {
-				st, openErr := openReplicaUX(path)
-				if openErr != nil {
-					entry.mu.Unlock()
-					return nil, fmt.Errorf("open replica ux.db for member %d: %w", o.ID, openErr)
-				}
-				entry.ux = st
-			}
-			out = append(out, UXFile{
-				Name:  fmt.Sprintf("%s/%d/ux.db", DirName, o.ID),
-				Store: entry.ux,
-			})
-		}
-		entry.mu.Unlock()
+		out = append(out, &UXFile{
+			Name:     fmt.Sprintf("%s/%d/ux.db", DirName, o.ID),
+			pool:     p,
+			originID: o.ID,
+		})
 	}
 	return out, nil
 }
@@ -446,6 +476,7 @@ func (p *Pool) Close() error {
 	var errs []error
 	for _, e := range entries {
 		e.mu.Lock()
+		e.closed = true
 		if e.metrics != nil {
 			errs = append(errs, e.metrics.Close())
 			e.metrics = nil

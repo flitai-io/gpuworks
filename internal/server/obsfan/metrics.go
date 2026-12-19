@@ -91,7 +91,7 @@ func (r *Reader) QueryRange(ctx context.Context, metric string, matchers map[str
 			}
 			var chunk memberdata.Chunk[[]seriesWire]
 			err := r.ask(ctx, m, MetricsModule, q, &chunk)
-			if err != nil && len(after) == 0 && r.Replicas != nil {
+			if err != nil && len(after) == 0 && r.Replicas != nil && plan.allowFallback(m.ID) {
 				if fallback, found, fbErr := readReplica(m.ID); found {
 					return fallback, fbErr
 				}

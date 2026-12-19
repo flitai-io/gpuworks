@@ -46,7 +46,7 @@ func replicaUXDataFiles(pool *obsreplica.Pool) (dataFile, error) {
 	}
 	group := make(dataFileGroup, 0, len(uxFiles))
 	for _, f := range uxFiles {
-		group = append(group, dataFile{name: f.Name, file: f.Store})
+		group = append(group, dataFile{name: f.Name, file: f})
 	}
 	return dataFile{file: group}, nil
 }

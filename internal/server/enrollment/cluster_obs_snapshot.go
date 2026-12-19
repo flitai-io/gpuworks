@@ -36,6 +36,20 @@ func (b obsSnapshotBody) Close() error {
 	return err
 }
 
+func (c *Client) obsSnapshotClient(pair tls.Certificate) (http.Client, *http.Transport) {
+	transport := c.http.Transport.(*http.Transport).Clone()
+	transport.TLSClientConfig = transport.TLSClientConfig.Clone()
+	transport.TLSClientConfig.Certificates = []tls.Certificate{pair}
+	transport.DisableCompression = true
+	// Online VACUUM INTO on multi-GB SQLite databases can take longer than the
+	// default enrollment header timeout; bound the whole call by ctx instead.
+	transport.ResponseHeaderTimeout = 0
+	client := *c.http
+	client.Transport = transport
+	client.Timeout = 0
+	return client, transport
+}
+
 // OpenClusterObservabilitySnapshot asks the member behind this client for a
 // compacted SQLite snapshot of store (metrics, logs, ux, or stats),
 // authenticated with the caller's member certificate. Non-200 responses return
@@ -49,13 +63,7 @@ func (c *Client) OpenClusterObservabilitySnapshot(ctx context.Context, certifica
 	if err != nil {
 		return nil, 0, err
 	}
-	transport := c.http.Transport.(*http.Transport).Clone()
-	transport.TLSClientConfig = transport.TLSClientConfig.Clone()
-	transport.TLSClientConfig.Certificates = []tls.Certificate{pair}
-	transport.DisableCompression = true
-	client := *c.http
-	client.Transport = transport
-	client.Timeout = 0
+	client, transport := c.obsSnapshotClient(pair)
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(c.endpoint, certificatePath)+ClusterObservabilitySnapshotPath, bytes.NewReader(body))
 	if err != nil {
 		transport.CloseIdleConnections()

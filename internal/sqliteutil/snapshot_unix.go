@@ -2,7 +2,12 @@
 
 package sqliteutil
 
-import "golang.org/x/sys/unix"
+import (
+	"math"
+	"math/bits"
+
+	"golang.org/x/sys/unix"
+)
 
 func availableDiskBytes(dir string) (uint64, error) {
 	var stat unix.Statfs_t
@@ -12,5 +17,9 @@ func availableDiskBytes(dir string) (uint64, error) {
 	if stat.Bsize <= 0 {
 		return 0, nil
 	}
-	return stat.Bavail * uint64(stat.Bsize), nil
+	hi, lo := bits.Mul64(stat.Bavail, uint64(stat.Bsize))
+	if hi != 0 {
+		return math.MaxUint64, nil
+	}
+	return lo, nil
 }

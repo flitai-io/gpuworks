@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 
 	"gpuworks.ai/gpuworks/internal/server/rollup"
@@ -33,6 +34,13 @@ func MergeInto(ctx context.Context, dstPath string, srcPaths []string) (resultEr
 	for _, srcPath := range ordered {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		info, err := os.Stat(srcPath)
+		if err != nil {
+			return fmt.Errorf("stat source stats.db %s: %w", srcPath, err)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("source stats.db %s is not a regular file", srcPath)
 		}
 		src, err := Open(srcPath)
 		if err != nil {

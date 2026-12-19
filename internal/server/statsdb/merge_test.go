@@ -2,6 +2,8 @@ package statsdb
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -160,4 +162,17 @@ func TestMergeIntoDeterministicMaxAndMetadata(t *testing.T) {
 	}
 	check(dst1)
 	check(dst2)
+}
+
+func TestMergeIntoRefusesMissingSourceWithoutCreatingFile(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "absent-stats.db")
+	dst := filepath.Join(dir, "merged.db")
+	err := MergeInto(context.Background(), dst, []string{missing})
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("MergeInto(missing) err = %v, want os.ErrNotExist", err)
+	}
+	if _, statErr := os.Stat(missing); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("MergeInto created missing source file %s: %v", missing, statErr)
+	}
 }

@@ -19,8 +19,9 @@ const restoredSyntheticBit uint64 = 1 << 62
 const restoredMemberPrefix = "restored-member-"
 
 type replicaPlan struct {
-	mu     sync.RWMutex
-	direct map[uint64]uint64 // synthetic or origin memberdata.Member.ID -> obsreplica originID
+	mu       sync.RWMutex
+	direct   map[uint64]uint64 // synthetic or origin memberdata.Member.ID -> obsreplica originID
+	restored map[uint64]bool   // originIDs holding .restored pre-restore archives (must not serve as live-peer fallback)
 }
 
 func (p *replicaPlan) directOrigin(memberID uint64) (uint64, bool) {
@@ -33,6 +34,21 @@ func (p *replicaPlan) directOrigin(memberID uint64) (uint64, bool) {
 	return id, ok
 }
 
+// allowFallback reports whether memberID's local obs-replicas/<memberID>/ may
+// be used as a fallback when live peer memberID fails to answer. It returns
+// false for .restored prior-generation archives, which are already queried
+// under their own synthetic restored-member-<id> identity and must never
+// double-count or mask an offline live peer.
+func (p *replicaPlan) allowFallback(memberID uint64) bool {
+	if p == nil {
+		return false
+	}
+	p.mu.RLock()
+	isRestored := p.restored[memberID]
+	p.mu.RUnlock()
+	return !isRestored
+}
+
 // membersWithReplicas returns a MemberList that includes live cluster members
 // plus any local obs-replicas/<originID>/ databases for origins not currently
 // in the live membership (or restored pre-restore archives whose archived ID
@@ -43,7 +59,7 @@ func (r *Reader) membersWithReplicas(storeName string) (memberdata.MemberList, *
 	if r.Replicas == nil {
 		return r.Members, nil
 	}
-	plan := &replicaPlan{direct: map[uint64]uint64{}}
+	plan := &replicaPlan{direct: map[uint64]uint64{}, restored: map[uint64]bool{}}
 	list := func(ctx context.Context) ([]memberdata.Member, error) {
 		var base []memberdata.Member
 		if r.Members != nil {
@@ -74,6 +90,9 @@ func (r *Reader) membersWithReplicas(storeName string) (memberdata.MemberList, *
 		}
 		plan.mu.Lock()
 		for _, o := range origins {
+			if o.Restored {
+				plan.restored[o.ID] = true
+			}
 			if !liveIDs[o.ID] {
 				out = append(out, memberdata.Member{
 					ID:   o.ID,

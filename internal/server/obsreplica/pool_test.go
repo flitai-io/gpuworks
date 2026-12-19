@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -87,7 +88,7 @@ func TestPoolReadRetainAndGarbageCollect(t *testing.T) {
 	if err != nil || len(uxFiles) != 1 || uxFiles[0].Name != "obs-replicas/2/ux.db" {
 		t.Fatalf("UXFiles() = %+v, %v", uxFiles, err)
 	}
-	ids, err := uxFiles[0].Store.NamedIDs(ctx)
+	ids, err := uxFiles[0].NamedIDs(ctx)
 	if err != nil || ids.Deployment != 19 {
 		t.Fatalf("replica NamedIDs = %+v, %v", ids, err)
 	}
@@ -122,5 +123,83 @@ func TestPoolReadRetainAndGarbageCollect(t *testing.T) {
 	}
 	if origins := pool.OriginsFor(StoreMetrics); len(origins) != 0 {
 		t.Fatalf("OriginsFor after retain = %+v, want empty", origins)
+	}
+}
+
+func TestPoolConcurrentAccessAndCloseDoesNotLeakOrRace(t *testing.T) {
+	dataDir := t.TempDir()
+	originDir := OriginDir(dataDir, 7)
+	if err := os.MkdirAll(originDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+
+	m, err := tsdb.OpenSQLite(filepath.Join(originDir, "metrics.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = m.Close()
+	l, err := logstore.OpenSQLite(filepath.Join(originDir, "logs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = l.Close()
+	u, err := uxstore.Open(filepath.Join(originDir, "ux.db"), uxstore.Options{Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = u.Close()
+
+	// Exercise repeated races between lazy open/reads and Close().
+	for range 10 {
+		pool := NewPool(dataDir)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for range 4 {
+			wg.Add(3)
+			go func() {
+				defer wg.Done()
+				<-start
+				_, _ = pool.WithMetrics(7, func(st tsdb.Store) error {
+					_, err := st.QueryRange("m", nil, 0, 1000, 1000)
+					return err
+				})
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				_, _ = pool.WithLogs(7, func(st logstore.Store) error {
+					_, err := st.Search(logstore.Filter{Limit: 1})
+					return err
+				})
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				_, _ = pool.WithRequests(7, func(st *uxstore.Store) error {
+					_, _, err := st.EarliestDayMS()
+					return err
+				})
+			}()
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_ = pool.Close()
+		}()
+		close(start)
+		wg.Wait()
+
+		// After Close, every With* returns found=false, err=nil without reopening.
+		if found, err := pool.WithMetrics(7, func(tsdb.Store) error { return nil }); found || err != nil {
+			t.Fatalf("WithMetrics after Close = found=%v err=%v", found, err)
+		}
+		if found, err := pool.WithLogs(7, func(logstore.Store) error { return nil }); found || err != nil {
+			t.Fatalf("WithLogs after Close = found=%v err=%v", found, err)
+		}
+		if found, err := pool.WithRequests(7, func(*uxstore.Store) error { return nil }); found || err != nil {
+			t.Fatalf("WithRequests after Close = found=%v err=%v", found, err)
+		}
 	}
 }

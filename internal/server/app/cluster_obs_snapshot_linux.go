@@ -70,6 +70,15 @@ func clusterObservabilitySnapshotHandler(bundle *enrollmentBundle, requests *mat
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), clusterObsSnapshotTimeout)
 		defer cancel()
+		controller := http.NewResponseController(w)
+		// Clear the enrollment listener's short default write deadline before
+		// running VACUUM INTO so slow snapshots and error responses are bounded
+		// by clusterObsSnapshotTimeout instead of 15s.
+		_ = controller.SetWriteDeadline(time.Now().Add(clusterObsSnapshotTimeout))
+		stop := context.AfterFunc(ctx, func() {
+			_ = controller.SetWriteDeadline(time.Now())
+		})
+		defer stop()
 
 		srcPath := filepath.Join(bundle.dataDir, filename)
 		var opts sqliteutil.SnapshotOptions
@@ -103,17 +112,10 @@ func clusterObservabilitySnapshotHandler(bundle *enrollmentBundle, requests *mat
 		}
 		defer func() { _ = file.Close() }()
 
-		controller := http.NewResponseController(w)
-		_ = controller.SetWriteDeadline(time.Now().Add(clusterObsSnapshotTimeout))
 		w.Header().Set("Content-Type", "application/vnd.sqlite3")
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
-
-		stop := context.AfterFunc(ctx, func() {
-			_ = controller.SetWriteDeadline(time.Now())
-		})
-		defer stop()
 
 		written, err := io.Copy(w, io.LimitReader(file, size))
 		if err != nil || written != size {

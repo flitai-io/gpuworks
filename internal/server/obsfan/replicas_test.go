@@ -314,3 +314,123 @@ func TestReaderReadsCollidingRestoredOriginWithoutDoubleCounting(t *testing.T) {
 		t.Fatalf("ContextLogs(restored-member-1) = len=%d err=%v", len(win.Entries), err)
 	}
 }
+
+func TestReaderOfflineLivePeerWithCollidingRestoredReplicaDoesNotDoubleCountOrMaskOutage(t *testing.T) {
+	// Simulates a restored cluster where member 2 rejoined from empty with ID=2
+	// while pre-restore archive obs-replicas/2/ (.restored) is still present.
+	// When live member 2 goes offline:
+	//   - pre-restore obs-replicas/2/ is read ONCE under "restored-member-2" (no double-count)
+	//   - live member 2's outage sets Coverage.Partial=true and lists "member-2" in Unavailable
+	//   - ContextLogs for live "member-2" does NOT leak lines from pre-restore obs-replicas/2/
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	base := time.Now().UTC().Truncate(time.Minute)
+	ms := base.UnixMilli()
+
+	selfMetrics, err := tsdb.OpenSQLite(filepath.Join(dataDir, "metrics.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = selfMetrics.Close() }()
+	if err := selfMetrics.WriteBatch([]tsdb.Sample{{
+		Metric: "gpuworks_gpu_utilization", Labels: map[string]string{"node": "node-self", "gpu": "0"}, Value: 15, TimeMS: ms,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	selfLogs, err := logstore.OpenSQLite(filepath.Join(dataDir, "logs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = selfLogs.Close() }()
+	if err := selfLogs.Append([]logstore.Entry{{
+		Instance: "inst-self", Node: "node-self", Level: logstore.LevelInfo, Source: logstore.SourceInstance, TimeMS: ms, Line: "self-line",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	selfUX, err := uxstore.Open(filepath.Join(dataDir, "ux.db"), uxstore.Options{Now: func() time.Time { return base }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = selfUX.Close() }()
+	selfUX.Observe(uxrecord.Request{
+		ID: "req-self", Trace: tracecontext.Span{Trace: tracecontext.TraceID{1}}, DeploymentID: 1, ReceivedMS: ms,
+		Status: 200, EndMS: 50, Usage: true, PromptTokens: 10, CompletionTokens: 5, Weight: 1,
+	})
+	if err := selfUX.Sync(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Colliding .restored pre-restore archive for origin ID 2 (3 log lines, 1 request, 1 metric series).
+	seedReplicaOrigin(t, dataDir, 2, true, base.Add(-2*time.Minute), "pre-restore-m2", 1)
+	pool := obsreplica.NewPool(dataDir)
+	defer func() { _ = pool.Close() }()
+
+	r := &Reader{
+		Logs:     selfLogs,
+		Metrics:  selfMetrics,
+		Requests: selfUX,
+		Scope: func(uint) (tenantscope.Deployments, tenantscope.Keys, error) {
+			return tenantscope.NewDeployments([]uint{1}), tenantscope.NewKeys(nil, true), nil
+		},
+		Replicas: pool,
+		Members: func(context.Context) ([]memberdata.Member, error) {
+			return []memberdata.Member{
+				{ID: 1, Name: "member-1", Self: true},
+				{ID: 2, Name: "member-2"},
+			}, nil
+		},
+		Ask: func(context.Context, memberdata.Member, string, []byte) ([]byte, error) {
+			return nil, errors.New("live member 2 offline")
+		},
+	}
+
+	// RequestCoverage: 1 (self) + 1 (restored-member-2) = 2 (NOT 3!), Partial=true, Unavailable=["member-2"].
+	cov, err := r.RequestCoverage(ctx, 1, ms-10*60*1000, ms+60*1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cov.Stats.Total != 2 || !cov.Partial || len(cov.Unavailable) != 1 || cov.Unavailable[0] != "member-2" {
+		t.Fatalf("RequestCoverage = total=%d partial=%v unavailable=%v, want 2/true/[member-2]", cov.Stats.Total, cov.Partial, cov.Unavailable)
+	}
+
+	// SearchLogs: 1 (self) + 3 (restored-member-2) = 4 (NOT 7!), Partial=true, Unavailable=["member-2"].
+	logsRes, err := r.SearchLogs(ctx, logstore.Filter{WithTotal: true, Limit: 20}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(logsRes.Entries) != 4 || logsRes.Total != 4 || !logsRes.Partial || len(logsRes.Unavailable) != 1 || logsRes.Unavailable[0] != "member-2" {
+		t.Fatalf("SearchLogs = len=%d total=%d partial=%v unavailable=%v, want 4/4/true/[member-2]", len(logsRes.Entries), logsRes.Total, logsRes.Partial, logsRes.Unavailable)
+	}
+
+	// QueryRange & LatestMetrics: Partial=true, Unavailable=["member-2"], 2 series (self + pre-restore-m2).
+	mRes, err := r.QueryRange(ctx, "gpuworks_gpu_utilization", nil, ms-5*60*1000, ms+60*1000, 60_000)
+	if err != nil || !mRes.Partial || len(mRes.Unavailable) != 1 || mRes.Unavailable[0] != "member-2" || len(mRes.Series) != 2 {
+		t.Fatalf("QueryRange = series=%d partial=%v unavailable=%v err=%v", len(mRes.Series), mRes.Partial, mRes.Unavailable, err)
+	}
+
+	// ContextLogs asking for offline live "member-2" must NOT leak rows from pre-restore obs-replicas/2/.
+	winLive, err := r.ContextLogs(ctx, "member-2", LogAnchor{Instance: "inst-pre-restore-m2", Node: "node-pre-restore-m2", TS: base.Add(-2 * time.Minute).UnixMilli(), ID: 2, Before: 1, After: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !winLive.Partial || len(winLive.Entries) != 0 || len(winLive.Unavailable) != 1 || winLive.Unavailable[0] != "member-2" {
+		t.Fatalf("ContextLogs(live offline member-2) = len=%d partial=%v unavailable=%v, want 0/true/[member-2]", len(winLive.Entries), winLive.Partial, winLive.Unavailable)
+	}
+
+	// ContextLogs asking explicitly for "restored-member-2" still works!
+	var restoredAnchor Entry
+	for _, e := range logsRes.Entries {
+		if e.Line == "match pre-restore-m2" {
+			restoredAnchor = e
+		}
+	}
+	if restoredAnchor.Member != "restored-member-2" {
+		t.Fatalf("restored anchor member = %q, want restored-member-2", restoredAnchor.Member)
+	}
+	winRestored, err := r.ContextLogs(ctx, restoredAnchor.Member, LogAnchor{Instance: restoredAnchor.Instance, Node: restoredAnchor.Node, TS: restoredAnchor.TimeMS, ID: restoredAnchor.ID, Before: 1, After: 1})
+	if err != nil || winRestored.Partial || len(winRestored.Entries) != 3 {
+		t.Fatalf("ContextLogs(restored-member-2) = len=%d partial=%v err=%v, want 3/false", len(winRestored.Entries), winRestored.Partial, err)
+	}
+}

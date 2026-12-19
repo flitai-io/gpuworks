@@ -118,7 +118,7 @@ func (r *Reader) SearchLogs(ctx context.Context, f logstore.Filter, cursor strin
 			}
 			var page memberdata.MemberPage[logstore.Entry]
 			err := r.ask(ctx, m, LogsModule, logsQuestion{Op: opSearch, Filter: f, Limit: limit, After: position}, &page)
-			if err != nil && r.Replicas != nil {
+			if err != nil && r.Replicas != nil && plan.allowFallback(m.ID) {
 				if fallback, found, fbErr := readReplica(m.ID, position, limit); found {
 					return fallback, fbErr
 				}
@@ -258,7 +258,7 @@ func (r *Reader) HistogramLogs(ctx context.Context, f logstore.Filter, bucketMS 
 			}
 			var chunk memberdata.Chunk[[]bucketWire]
 			err := r.ask(ctx, m, LogsModule, logsQuestion{Op: opHistogram, Filter: f, BucketMS: bucketMS, Before: before}, &chunk)
-			if err != nil && len(before) == 0 && r.Replicas != nil {
+			if err != nil && len(before) == 0 && r.Replicas != nil && plan.allowFallback(m.ID) {
 				if fallback, found, fbErr := readReplica(m.ID); found {
 					return fallback, fbErr
 				}
@@ -411,8 +411,10 @@ func (r *Reader) ContextLogs(ctx context.Context, member string, a LogAnchor) (W
 			if err := r.ask(askCtx, m, LogsModule, logsQuestion{Op: opContext, Anchor: &a}, &window); err == nil {
 				return WindowResult{Entries: entriesOf(window.Entries, member), MatchIndex: window.MatchIndex}, nil
 			}
-			if res, found, fbErr := replicaContext(m.ID); found {
-				return res, fbErr
+			if r.Replicas != nil && !obsreplica.IsRestoredOrigin(r.Replicas.DataDir(), m.ID) {
+				if res, found, fbErr := replicaContext(m.ID); found {
+					return res, fbErr
+				}
 			}
 			return WindowResult{Coverage: memberdata.Coverage{Partial: true, Unavailable: []string{member}}, MatchIndex: -1, Entries: []Entry{}}, nil
 		}

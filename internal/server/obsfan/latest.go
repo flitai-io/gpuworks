@@ -56,7 +56,7 @@ func (r *Reader) LatestMetrics(ctx context.Context, metric string, matchers map[
 			}
 			var chunk memberdata.Chunk[[]latestWire]
 			err := r.ask(ctx, m, MetricsModule, metricsQuestion{Op: opLatest, Metric: metric, Matchers: matchers, StartMS: sinceMS, AsOfMS: asOf, AfterKey: after}, &chunk)
-			if err != nil && len(after) == 0 && r.Replicas != nil {
+			if err != nil && len(after) == 0 && r.Replicas != nil && plan.allowFallback(m.ID) {
 				if fallback, found, fbErr := readReplica(m.ID); found {
 					return fallback, fbErr
 				}

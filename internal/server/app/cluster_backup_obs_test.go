@@ -187,7 +187,7 @@ func TestReadyDataFilesChecksReplicaUXTenancyAndIDSequences(t *testing.T) {
 	if err != nil || len(uxFiles) != 1 {
 		t.Fatalf("pool.UXFiles() = %+v, %v", uxFiles, err)
 	}
-	if got, err := uxFiles[0].Store.Tenancy(); err != nil || got != sqliteutil.SecondTenantTenancy {
+	if got, err := uxFiles[0].Tenancy(); err != nil || got != sqliteutil.SecondTenantTenancy {
 		t.Fatalf("replica ux.db tenancy = %d, %v; want %d", got, err, sqliteutil.SecondTenantTenancy)
 	}
 
@@ -201,5 +201,42 @@ func TestReadyDataFilesChecksReplicaUXTenancyAndIDSequences(t *testing.T) {
 	}
 	if prodErr.Params()["file"] != "obs-replicas/2/ux.db" {
 		t.Fatalf("refusal file param = %v, want obs-replicas/2/ux.db", prodErr.Params()["file"])
+	}
+
+	// Regression: if retention GC removes an expired replica ux.db later,
+	// invoking the saved raise(version) closure remains race-free and succeeds.
+	expiredDir := t.TempDir()
+	expiredOriginDir := obsreplica.OriginDir(expiredDir, 3)
+	if err := os.MkdirAll(expiredOriginDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldTime := now.Add(-10 * 24 * time.Hour)
+	expUX, err := uxstore.Open(filepath.Join(expiredOriginDir, "ux.db"), uxstore.Options{Now: func() time.Time { return oldTime }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expUX.Observe(uxrecord.Request{ID: "old-req", DeploymentID: 5, ReceivedMS: oldTime.UnixMilli(), Status: 200, EndMS: 10, Weight: 1})
+	if err := expUX.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	_ = expUX.Close()
+	expPool := obsreplica.NewPool(expiredDir)
+	t.Cleanup(func() { _ = expPool.Close() })
+	expReplicaUX, err := replicaUXDataFiles(expPool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expRaise, err := readyDataFiles(ctx, mainDB, log, dataFile{"ux.db", ux}, dataFile{"stats.db", st}, expReplicaUX)
+	if err != nil {
+		t.Fatalf("readyDataFiles(expired) failed: %v", err)
+	}
+	if err := expPool.Retain(ctx, obsreplica.RetentionPolicy{RequestMaxAge: 24 * time.Hour, RequestMaxBytes: 1 << 30}); err != nil {
+		t.Fatalf("expPool.Retain failed: %v", err)
+	}
+	if _, err := os.Stat(expiredOriginDir); !os.IsNotExist(err) {
+		t.Fatalf("expected expired origin dir to be removed, stat err = %v", err)
+	}
+	if err := expRaise(store.TenancyMarkerVersion); err != nil {
+		t.Fatalf("raise after replica retention GC failed: %v", err)
 	}
 }

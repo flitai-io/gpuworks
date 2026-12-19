@@ -5,11 +5,14 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +21,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
 	"gpuworks.ai/gpuworks/internal/server/enrollment"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/obsreplica"
@@ -174,19 +178,13 @@ func clusterBackupPrepareObservability(
 
 			peer, hasPeer := peerByID[memberID]
 			if !hasPeer || bundle == nil || unreachablePeers[memberID] || fetchCtx.Err() != nil {
-				// Fall back to local obs-replicas/<memberID>/ if present for replica stores.
-				if _, isRep := obsreplica.ValidReplicaStore(storeName); isRep {
-					if repPath, pathErr := obsreplica.StorePath(dataDir, memberID, storeName); pathErr == nil {
-						size, code, present := snapshotLocalObsDB(fetchCtx, repPath, obsScratch, destPath, remaining)
-						if present {
-							if code != "" {
-								recordMissing(memberID, storeName, code)
-							} else {
-								addArchived(memberID, filename, destPath, size)
-							}
-							continue
-						}
+				if fbSize, fbCode, fbPresent := fallbackLocalReplica(ctx, dataDir, obsScratch, memberID, storeName, destPath, remaining); fbPresent {
+					if fbCode != "" {
+						recordMissing(memberID, storeName, fbCode)
+					} else {
+						addArchived(memberID, filename, destPath, fbSize)
 					}
+					continue
 				}
 				recordMissing(memberID, storeName, messages.ErrorClusterBackupObservabilityPeerUnavailable)
 				continue
@@ -203,18 +201,13 @@ func clusterBackupPrepareObservability(
 			}
 			if unreachable {
 				unreachablePeers[memberID] = true
-				if _, isRep := obsreplica.ValidReplicaStore(storeName); isRep {
-					if repPath, pathErr := obsreplica.StorePath(dataDir, memberID, storeName); pathErr == nil {
-						fbSize, fbCode, fbPresent := snapshotLocalObsDB(fetchCtx, repPath, obsScratch, destPath, remaining)
-						if fbPresent {
-							if fbCode != "" {
-								recordMissing(memberID, storeName, fbCode)
-							} else {
-								addArchived(memberID, filename, destPath, fbSize)
-							}
-							continue
-						}
+				if fbSize, fbCode, fbPresent := fallbackLocalReplica(ctx, dataDir, obsScratch, memberID, storeName, destPath, remaining); fbPresent {
+					if fbCode != "" {
+						recordMissing(memberID, storeName, fbCode)
+					} else {
+						addArchived(memberID, filename, destPath, fbSize)
 					}
+					continue
 				}
 				recordMissing(memberID, storeName, messages.ErrorClusterBackupObservabilityPeerUnavailable)
 				continue
@@ -308,6 +301,79 @@ func snapshotLocalObsDB(ctx context.Context, srcPath, scratchDir, destPath strin
 	return snapSize, "", true
 }
 
+// fallbackLocalReplica snapshots this member's local live replica of an
+// offline active peer (metrics, logs, ux only). It refuses .restored
+// prior-generation snapshots so an offline live peer is never silently
+// replaced by history from before a previous cluster restore, and uses a fresh
+// local snapshot context derived from parentCtx rather than an expired remote
+// fetch context.
+func fallbackLocalReplica(parentCtx context.Context, dataDir, obsScratch string, memberID uint64, storeName, destPath string, remaining int64) (size int64, code string, present bool) {
+	if parentCtx.Err() != nil {
+		return 0, "", false
+	}
+	if _, isRep := obsreplica.ValidReplicaStore(storeName); !isRep {
+		return 0, "", false
+	}
+	if obsreplica.IsRestoredOrigin(dataDir, memberID) {
+		return 0, "", false
+	}
+	repPath, err := obsreplica.StorePath(dataDir, memberID, storeName)
+	if err != nil {
+		return 0, "", false
+	}
+	localCtx, cancel := context.WithTimeout(parentCtx, clusterObsSnapshotTimeout)
+	defer cancel()
+	return snapshotLocalObsDB(localCtx, repPath, obsScratch, destPath, remaining)
+}
+
+// memberObsSnapshotClient builds a pinned mTLS HTTP client for peer
+// POST /_cluster/observability/snapshot calls. Unlike memberMaterialClient,
+// it sets ResponseHeaderTimeout to 0 and imposes no 15s idle socket read
+// deadline so online VACUUM INTO on large SQLite databases is bounded solely
+// by the caller's request context.
+func memberObsSnapshotClient(bundle *enrollmentBundle, origin, expectedKey string) (*http.Client, error) {
+	if bundle == nil || !bundle.hasCertificate() || bundle.trust == nil || expectedKey == "" {
+		return nil, errors.New("observability snapshot peer requires local member identity and target key")
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" || (u.Path != "" && u.Path != "/") {
+		return nil, errors.New("observability snapshot peer requires an exact HTTPS origin")
+	}
+	config, err := identity.EnrollmentTLSConfig(bundle.info.ClusterID, bundle.info.CAFingerprint, u.Hostname())
+	if err != nil {
+		return nil, err
+	}
+	config.GetClientCertificate = bundle.getClientCertificate
+	verifyOrigin := config.VerifyConnection
+	config.VerifyConnection = func(state tls.ConnectionState) error {
+		if err := verifyOrigin(state); err != nil {
+			return err
+		}
+		if len(state.PeerCertificates) == 0 {
+			return errors.New("observability snapshot peer did not present a member certificate")
+		}
+		key, err := bundle.trust.VerifyMember(state.PeerCertificates[0], time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		if key != expectedKey {
+			return errors.New("observability snapshot peer certificate differs from current membership")
+		}
+		return nil
+	}
+	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
+	return &http.Client{
+		Timeout: 0,
+		Transport: &http.Transport{
+			TLSClientConfig:       config,
+			DialContext:           dialer.DialContext,
+			TLSHandshakeTimeout:   5 * time.Second,
+			ResponseHeaderTimeout: 0,
+			DisableCompression:    true,
+		},
+	}, nil
+}
+
 func fetchPeerObsSnapshot(
 	ctx context.Context,
 	bundle *enrollmentBundle,
@@ -315,7 +381,7 @@ func fetchPeerObsSnapshot(
 	storeName, destPath string,
 	remaining int64,
 ) (size int64, code string, present bool, unreachable bool) {
-	client, err := memberMaterialClient(bundle, peer.EnrollmentOrigin, peer.KeyFingerprint)
+	client, err := memberObsSnapshotClient(bundle, peer.EnrollmentOrigin, peer.KeyFingerprint)
 	if err != nil {
 		return 0, messages.ErrorClusterBackupObservabilityPeerUnavailable, true, true
 	}

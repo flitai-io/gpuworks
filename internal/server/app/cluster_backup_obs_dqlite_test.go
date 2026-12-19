@@ -398,3 +398,80 @@ func TestClusterBackupRestoreObservabilityEndToEnd(t *testing.T) {
 		t.Fatalf("restored Capacity = %+v, %v; want two hours of 7200", caps, err)
 	}
 }
+
+// TestClusterObsSnapshotClientAndFallbackGuards verifies:
+//  1. memberObsSnapshotClient clears ResponseHeaderTimeout and Client.Timeout
+//     so slow VACUUM INTO snapshots are never cut off at 15s.
+//  2. fallbackLocalReplica refuses .restored prior-generation archives when an
+//     active live peer is offline, while live (non-restored) replicas succeed
+//     under a fresh local context even when the remote fetch deadline expired.
+func TestClusterObsSnapshotClientAndFallbackGuards(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// 1. Verify fallbackLocalReplica guards without needing a full cluster.
+	dataDir := t.TempDir()
+	scratch := t.TempDir()
+	liveOriginDir := obsreplica.OriginDir(dataDir, 2)
+	restoredOriginDir := obsreplica.OriginDir(dataDir, 3)
+	for _, dir := range []string{liveOriginDir, restoredOriginDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		m, err := tsdb.OpenSQLite(filepath.Join(dir, "metrics.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.WriteBatch([]tsdb.Sample{{
+			Metric: "gpuworks_gpu_utilization", Labels: map[string]string{"node": "n", "gpu": "0"}, Value: 50, TimeMS: time.Now().UnixMilli(),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		_ = m.Close()
+	}
+	if err := obsreplica.MarkRestored(restoredOriginDir, 42, 3); err != nil {
+		t.Fatal(err)
+	}
+
+	// Live (non-restored) replica succeeds with fresh local context even if
+	// remote fetchCtx would have expired; parent ctx is still live.
+	destLive := filepath.Join(scratch, "member-2", "metrics.db")
+	size, code, present := fallbackLocalReplica(ctx, dataDir, scratch, 2, obsreplica.StoreMetrics, destLive, 64<<20)
+	if !present || code != "" || size <= 0 {
+		t.Fatalf("live replica fallback = size=%d code=%q present=%v, want >0/\"\"/true", size, code, present)
+	}
+
+	// .restored prior-generation archive MUST NOT be substituted for an offline active peer.
+	destRestored := filepath.Join(scratch, "member-3", "metrics.db")
+	if _, _, present := fallbackLocalReplica(ctx, dataDir, scratch, 3, obsreplica.StoreMetrics, destRestored, 64<<20); present {
+		t.Fatal("fallbackLocalReplica substituted a .restored prior-generation archive for an active peer")
+	}
+
+	// Cancelled parent ctx skips fallback cleanly.
+	canceledCtx, cancelNow := context.WithCancel(ctx)
+	cancelNow()
+	if _, _, present := fallbackLocalReplica(canceledCtx, dataDir, scratch, 2, obsreplica.StoreMetrics, destLive, 64<<20); present {
+		t.Fatal("fallbackLocalReplica ran after parent ctx cancellation")
+	}
+
+	// 2. Verify memberObsSnapshotClient transport settings have no 15s header timeout.
+	f := newBackupDataTierClusterFixture(t, ctx)
+	client, err := memberObsSnapshotClient(f.bundles[0], f.servers[1].URL, f.keys[1])
+	if err != nil {
+		t.Fatalf("memberObsSnapshotClient failed: %v", err)
+	}
+	defer client.CloseIdleConnections()
+	if client.Timeout != 0 {
+		t.Fatalf("client.Timeout = %v, want 0", client.Timeout)
+	}
+	tr, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("client.Transport = %T, want *http.Transport", client.Transport)
+	}
+	if tr.ResponseHeaderTimeout != 0 {
+		t.Fatalf("transport.ResponseHeaderTimeout = %v, want 0", tr.ResponseHeaderTimeout)
+	}
+	if !tr.DisableCompression {
+		t.Fatal("transport.DisableCompression = false, want true")
+	}
+}
