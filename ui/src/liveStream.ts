@@ -30,10 +30,17 @@ export interface LiveStreamOptions {
   onOpen?: () => void;
   /**
    * How long to wait after a refusal that carries no Retry-After, by the
-   * number of such refusals in a row (1 for the first); null gives up. By
-   * default such a refusal ends the stream.
+   * number of such refusals in a row (1 for the first) and the refusal
+   * response; null gives up. By default such a refusal ends the stream.
    */
-  refusedDelay?: (refusals: number) => number | null;
+  refusedDelay?: (refusals: number, response?: Response) => number | null;
+  /**
+   * Maximum time to wait for fetch() to return response headers before
+   * aborting the attempt and retrying. Prevents a half-open or blackholed TCP
+   * connection (e.g. killed member or moved VIP) from hanging until the OS
+   * TCP timeout.
+   */
+  connectTimeoutMs?: number;
   /**
    * A connection that has delivered an `event` frame (the server's keepalive)
    * and then delivers no frame for idleMs is dropped and asked again at once,
@@ -110,8 +117,9 @@ export function openLiveStream(options: LiveStreamOptions): LiveStream {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let state: LiveStreamState | null = null;
   let refusals = 0;
-  // The silence watchdog of the current connection.
+  // The silence watchdog and connect deadline of the current connection.
   let idle: ReturnType<typeof setTimeout> | undefined;
+  let connectTimer: ReturnType<typeof setTimeout> | undefined;
 
   const set = (next: LiveStreamState, refusal?: Response, end?: LiveStreamEnd) => {
     if (next === state && !refusal && !end) return;
@@ -132,16 +140,28 @@ export function openLiveStream(options: LiveStreamOptions): LiveStream {
     if (closed) return;
     clearTimeout(idle);
     idle = undefined;
+    clearTimeout(connectTimer);
+    connectTimer = undefined;
     controller?.abort();
     const current = new AbortController();
     controller = current;
     let response: Response;
+    if (options.connectTimeoutMs && options.connectTimeoutMs > 0) {
+      connectTimer = setTimeout(() => {
+        connectTimer = undefined;
+        if (controller === current && !closed) current.abort();
+      }, options.connectTimeoutMs);
+    }
     try {
       response = await fetch(options.url, { credentials: "include", headers: { Accept: "text/event-stream" }, signal: current.signal });
     } catch {
+      clearTimeout(connectTimer);
+      connectTimer = undefined;
       if (controller === current) again();
       return;
     }
+    clearTimeout(connectTimer);
+    connectTimer = undefined;
     if (controller !== current || closed) return;
     if (!response.ok || !response.body) {
       const wait = response.status === 503 || response.status === 429 ? retryAfterMs(response.headers.get("Retry-After")) : null;
@@ -151,7 +171,7 @@ export function openLiveStream(options: LiveStreamOptions): LiveStream {
         return;
       }
       refusals++;
-      const delay = options.refusedDelay?.(refusals) ?? null;
+      const delay = options.refusedDelay?.(refusals, response) ?? null;
       if (delay === null) {
         set("failed", response);
         return;
@@ -188,7 +208,7 @@ export function openLiveStream(options: LiveStreamOptions): LiveStream {
           return;
         }
         options.onEvent(event, data);
-      });
+      }, { signal: current.signal });
     } catch {
       // A reset or an abort ends the read like the end of the body.
     }
@@ -206,6 +226,7 @@ export function openLiveStream(options: LiveStreamOptions): LiveStream {
       closed = true;
       clearTimeout(timer);
       clearTimeout(idle);
+      clearTimeout(connectTimer);
       controller?.abort();
       controller = null;
     },

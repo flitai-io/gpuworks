@@ -305,3 +305,30 @@ func TestInstanceLogsNodeBackDuringTheOpenGetsRetryAfter(t *testing.T) {
 		t.Fatalf("status = %d, Retry-After = %q, body %s; want 503 with Retry-After 2", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
 	}
 }
+
+func TestInstanceLogsEmitsKeepalivePingWhileQuiet(t *testing.T) {
+	if logStreamKeepalive != 2*time.Second {
+		t.Fatalf("logStreamKeepalive = %v, want 2s", logStreamKeepalive)
+	}
+	old := logStreamKeepalive
+	logStreamKeepalive = 20 * time.Millisecond
+	defer func() { logStreamKeepalive = old }()
+
+	h, _ := newLogtailHandlers(t, func(string, string) (net.Conn, error) {
+		server, client := net.Pipe()
+		go func() {
+			_, _ = server.Write([]byte("booting\n"))
+			time.Sleep(65 * time.Millisecond)
+			_ = server.Close()
+		}()
+		return client, nil
+	})
+	rec := serveInstanceLogs(h, "inst-logs")
+	if rec.Code != http.StatusOK || rec.Header().Get("X-Accel-Buffering") != "no" {
+		t.Fatalf("status=%d headers=%v", rec.Code, rec.Header())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "data: booting\n\n") || !strings.Contains(body, string(pingFrame)) {
+		t.Fatalf("expected both log line and keepalive ping, got %q", body)
+	}
+}
