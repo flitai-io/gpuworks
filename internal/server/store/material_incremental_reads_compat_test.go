@@ -78,7 +78,7 @@ func buildPreMigrationSnapshot(t *testing.T, opts struct {
 	}).Error; err != nil {
 		t.Fatalf("insert model logo: %v", err)
 	}
-	if err := acrossTenants(st.db).db.Create(&BatchFile{
+	if err := st.db.Create(&BatchFile{
 		ID:        "file-000000000000000000000001",
 		TenantID:  DefaultTenantID,
 		Purpose:   BatchFilePurposeInput,
@@ -321,14 +321,14 @@ func TestMaterialReadsDetectSchemaAddedInPlace(t *testing.T) {
 		t.Fatalf("before migration 326: %+v, %v", rows, err)
 	}
 
-	if err := addBatchFileSHA256(st.db); err != nil {
+	if err := addBatchFileSHA256(uncheckedDB(st.db)); err != nil {
 		t.Fatalf("addBatchFileSHA256: %v", err)
 	}
-	if err := createBatchResultSegments(st.db); err != nil {
+	if err := createBatchResultSegments(uncheckedDB(st.db)); err != nil {
 		t.Fatalf("createBatchResultSegments: %v", err)
 	}
 	now := time.Now().UTC()
-	if err := acrossTenants(st.db).db.Create(&BatchFile{
+	if err := st.db.Create(&BatchFile{
 		ID:        "file-000000000000000000000099",
 		TenantID:  DefaultTenantID,
 		Purpose:   BatchFilePurposeInput,
@@ -340,7 +340,7 @@ func TestMaterialReadsDetectSchemaAddedInPlace(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatalf("insert batch file after migration: %v", err)
 	}
-	if err := acrossTenants(st.db).db.Create(&BatchResultSegment{
+	if err := st.db.Create(&BatchResultSegment{
 		BatchID: "batch_1",
 		Seq:     1,
 		SHA256:  strings.Repeat("9", 64),
