@@ -4,8 +4,10 @@ package app_test
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,19 +45,7 @@ func TestQA1090RealJoinAcrossSourceRestart(t *testing.T) {
 	freshJoiner := newServedMember(t, "fresh-joiner", ports)
 
 	seed.seed(t)
-	seed.start(t)
-	sb := b.join(t, seed)
-	sc := c.join(t, seed)
-	if err := sb.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := sc.Close(); err != nil {
-		t.Fatal(err)
-	}
-	b.run(t)
-	c.run(t)
-	b.awaitReady(t)
-	c.awaitReady(t)
+	formServedCluster(t, seed, b, c)
 
 	// Prepare valid invitations on source member b for both joiners.
 	enrolledInv := b.invite(t, enrolledJoiner)
@@ -99,17 +89,21 @@ func TestQA1090RealJoinAcrossSourceRestart(t *testing.T) {
 	b.stop(t)
 
 	joinCtx, joinCancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer joinCancel()
+	var joinWG sync.WaitGroup
+	t.Cleanup(func() {
+		joinCancel()
+		joinWG.Wait()
+	})
 
 	freshErr := make(chan error, 1)
 	enrolledErr := make(chan error, 1)
-	go func() {
+	joinWG.Go(func() {
 		_, err := app.ReceiveClusterMaterials(joinCtx, freshJoiner.cfg, freshTarget, freshInv.Token)
 		freshErr <- err
-	}()
-	go func() {
+	})
+	joinWG.Go(func() {
 		enrolledErr <- app.ReceiveClusterTransportPolicy(joinCtx, enrolledJoiner.cfg, enrolledTarget)
-	}()
+	})
 
 	// Let both joiners observe ECONNREFUSED while b is down.
 	time.Sleep(250 * time.Millisecond)
@@ -129,7 +123,10 @@ func TestQA1090RealJoinAcrossSourceRestart(t *testing.T) {
 	// Verify with a direct un-certed TLS 1.3 probe that b's closed-facts
 	// listener is up and STILL strictly enforces RequireAndVerifyClientCert
 	// (returning tls: certificate required).
-	probeHost := strings.Split(b.enroll, ":")[0]
+	probeHost, _, err := net.SplitHostPort(b.enroll)
+	if err != nil {
+		t.Fatalf("split enrollment host/port %q: %v", b.enroll, err)
+	}
 	probeTLS, err := identity.EnrollmentTLSConfig(freshInv.ClusterID, freshInv.CAFingerprint, probeHost)
 	if err != nil {
 		t.Fatalf("probe TLS config: %v", err)

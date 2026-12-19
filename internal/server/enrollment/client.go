@@ -111,13 +111,16 @@ const tlsAlertCertificateRequired tls.AlertError = 116
 // *net.OpError{Op: "remote error"} wrapping the unexported crypto/tls.alert
 // uint8 value.
 func remoteTLSAlert(err error) (tls.AlertError, bool) {
+	if opErr, ok := err.(*net.OpError); ok && opErr == nil {
+		return 0, false
+	}
 	var alert tls.AlertError
 	if errors.As(err, &alert) {
 		return alert, true
 	}
 	for cur := err; cur != nil; {
 		var opErr *net.OpError
-		if !errors.As(cur, &opErr) {
+		if !errors.As(cur, &opErr) || opErr == nil {
 			break
 		}
 		if opErr.Op == "remote error" && opErr.Err != nil {
@@ -168,15 +171,21 @@ func retryableJoinConnError(err error, handshakeDone, wroteRequest, allowCertReq
 	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
-func clientPresentsCertificate(client *http.Client) bool {
+// clientOmitsCertificate reports whether client is positively verified to use
+// a standard *http.Transport with no custom TLS dialer and an explicit
+// TLSClientConfig that configures no client certificate. It fails closed
+// (returns false) for nil clients, custom RoundTrippers, custom DialTLS hooks,
+// nil TLSClientConfig, or any configured client certificate callback/chain.
+func clientOmitsCertificate(client *http.Client) bool {
 	if client == nil {
 		return false
 	}
 	tr, ok := client.Transport.(*http.Transport)
-	if !ok || tr == nil || tr.TLSClientConfig == nil {
+	//nolint:staticcheck // Deliberately fail closed on deprecated DialTLS too.
+	if !ok || tr == nil || tr.DialTLSContext != nil || tr.DialTLS != nil || tr.TLSClientConfig == nil {
 		return false
 	}
-	return len(tr.TLSClientConfig.Certificates) > 0 || tr.TLSClientConfig.GetClientCertificate != nil
+	return len(tr.TLSClientConfig.Certificates) == 0 && tr.TLSClientConfig.GetClientCertificate == nil
 }
 
 // doWithConnRetry sends an mTLS or general join request through client,
@@ -188,9 +197,9 @@ func doWithConnRetry(ctx context.Context, client *http.Client, makeRequest func(
 
 // doWithConnRetryPolicy sends a request through client with bounded backoff
 // until ctx ends (or client.Timeout, default 15s, when ctx has no deadline).
-// allowCertRequired is honored only when client presents no client certificate.
+// allowCertRequired is honored only when clientOmitsCertificate(client) is true.
 func doWithConnRetryPolicy(ctx context.Context, client *http.Client, allowCertRequired bool, makeRequest func(context.Context) (*http.Request, error)) (*http.Response, error) {
-	retryCertRequired := allowCertRequired && !clientPresentsCertificate(client)
+	retryCertRequired := allowCertRequired && clientOmitsCertificate(client)
 	delay := 50 * time.Millisecond
 	const maxDelay = time.Second
 	var retryDeadline time.Time

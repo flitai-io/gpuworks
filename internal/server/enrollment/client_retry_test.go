@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -63,6 +64,41 @@ func TestRetryableJoinConnErrorRules(t *testing.T) {
 	}
 	for _, tc := range cases {
 		if got := retryableJoinConnError(tc.err, tc.handshakeDone, tc.wroteRequest, tc.allowCertRequired); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	if alert, ok := remoteTLSAlert((*net.OpError)(nil)); ok || alert != 0 {
+		t.Errorf("typed nil *net.OpError: got (%v, %v), want (0, false)", alert, ok)
+	}
+}
+
+type stubRoundTripper struct{}
+
+func (stubRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("unused")
+}
+
+func TestClientOmitsCertificateFailsClosed(t *testing.T) {
+	dummyDial := func(network, addr string) (net.Conn, error) { return nil, errors.New("unused") }
+	dummyDialCtx := func(ctx context.Context, network, addr string) (net.Conn, error) { return nil, errors.New("unused") }
+	cases := []struct {
+		name   string
+		client *http.Client
+		want   bool
+	}{
+		{"nil client", nil, false},
+		{"nil transport", &http.Client{}, false},
+		{"custom round tripper", &http.Client{Transport: stubRoundTripper{}}, false},
+		{"typed nil *http.Transport", &http.Client{Transport: (*http.Transport)(nil)}, false},
+		{"nil TLSClientConfig", &http.Client{Transport: &http.Transport{}}, false},
+		{"custom DialTLSContext", &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}, DialTLSContext: dummyDialCtx}}, false},
+		{"custom DialTLS", &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}, DialTLS: dummyDial}}, false},
+		{"configured Certificates", &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{}}}}}, false},
+		{"configured GetClientCertificate", &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return nil, nil }}}}, false},
+		{"standard transport without client cert", &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}}}, true},
+	}
+	for _, tc := range cases {
+		if got := clientOmitsCertificate(tc.client); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
@@ -234,8 +270,9 @@ func newSwitchingEnrollmentTLSServer(t *testing.T, handler http.Handler) (*fixtu
 	f.server.TLS = &tls.Config{
 		MinVersion: tls.VersionTLS13,
 		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+			cfg := active.Load()
 			handshakes.Add(1)
-			return active.Load(), nil
+			return cfg, nil
 		},
 	}
 	f.server.StartTLS()
@@ -292,21 +329,29 @@ func TestEnrollmentClientRetriesCertificateRequiredUntilListenerRelaxes(t *testi
 			})
 			f, active, handshakes = newSwitchingEnrollmentTLSServer(t, handler)
 
+			client := f.client(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
 			// Flip from RequireAndVerifyClientCert to VerifyClientCertIfGiven
 			// after the client hits at least 3 real TLS 1.3 certificate_required alerts.
-			go func() {
-				deadline := time.Now().Add(5 * time.Second)
-				for handshakes.Load() < 3 && time.Now().Before(deadline) {
+			var flipperWG sync.WaitGroup
+			flipperWG.Go(func() {
+				for handshakes.Load() < 3 && ctx.Err() == nil {
 					time.Sleep(10 * time.Millisecond)
+				}
+				if ctx.Err() != nil {
+					return
 				}
 				relaxed := active.Load().Clone()
 				relaxed.ClientAuth = tls.VerifyClientCertIfGiven
 				active.Store(relaxed)
+			})
+			defer func() {
+				cancel()
+				flipperWG.Wait()
 			}()
 
-			client := f.client(t)
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
 			var res dto.ClusterCertificateResponse
 			if recoverMode {
 				res, err = client.Recover(ctx, joinKey, "127.0.0.1:9010")
