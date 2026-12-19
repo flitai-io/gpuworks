@@ -78,6 +78,7 @@ func (a *App) replicateMaterialCycleWith(
 			return veto.result(canceled)
 		}
 		if err == nil && pointer.Digest == installedDigest {
+			a.observeMaterialPeersConfirmed(grant.Authorized(), sourceID, pointer.Digest)
 			return veto.result(nil)
 		}
 		if err == nil {
@@ -106,7 +107,7 @@ func (a *App) replicateMaterialCycleWith(
 		// whether found by the startup check (carried) or the periodic restart check.
 		return veto.result(nil)
 	}
-	err := replicate(ctx, a.cfg.DataDir, a.store, bundle, installedDigest, forceInstall, a.log, a.yieldWarmMaterialBatch,
+	err := replicate(withMaterialPeerNotReceived(ctx, &a.materialPeerNotReceived), a.cfg.DataDir, a.store, bundle, installedDigest, forceInstall, a.log, a.yieldWarmMaterialBatch,
 		func(inventory MaterialInventory) error {
 			now := time.Now()
 			// The periodic check judges this member's own material against
@@ -181,4 +182,25 @@ func materialCycleHasLiveCause(err error) bool {
 		return materialCycleHasLiveCause(wrapped.Unwrap())
 	}
 	return err != context.Canceled && err != context.DeadlineExceeded
+}
+
+func shouldMaterializeManifest(force bool, installedDigest, currentDigest string, transferred bool) bool {
+	return force || installedDigest != currentDigest || transferred
+}
+
+func materialInstallationDue(now, lastInstall time.Time, interval time.Duration, sameMembers bool) bool {
+	return !sameMembers || lastInstall.IsZero() || now.Before(lastInstall) || now.Sub(lastInstall) >= 15*interval
+}
+
+// A successful full pass gives new local references a five-tick upper bound.
+// A shorter remote verification pass finds lost copies without rescanning the
+// source or reinstalling unchanged consumer paths on every tick.
+func materialReplicationDue(now time.Time, interval time.Duration, lastFull, lastProbe time.Time, sameMembers bool) (full, probe bool) {
+	if !sameMembers || lastFull.IsZero() || now.Before(lastFull) || now.Sub(lastFull) >= materialFullSyncTicks*interval {
+		return true, false
+	}
+	if lastProbe.IsZero() || now.Before(lastProbe) || now.Sub(lastProbe) >= 2*interval {
+		return false, true
+	}
+	return false, false
 }
