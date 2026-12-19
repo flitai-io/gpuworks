@@ -141,7 +141,7 @@ func (c *platformTokenCache) dueLastUsed(id uint, now time.Time) bool {
 	if last, ok := c.lastUsed[id]; ok && now.Sub(last) < platformTokenLastUsedInterval {
 		return false
 	}
-	if c.lastUsed == nil {
+	if c.lastUsed == nil || len(c.lastUsed) >= platformTokenCacheMaxEntries {
 		c.lastUsed = map[uint]time.Time{}
 	}
 	c.lastUsed[id] = now

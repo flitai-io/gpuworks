@@ -8,6 +8,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/aihelper"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/mcp"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/version"
@@ -54,12 +55,14 @@ func (a *apiHandlers) mcpEnabledContext(ctx context.Context) (bool, error) {
 
 type mcpEnabledCheckedKey struct{}
 
-// requireMCPEnabled checks SettingMCPEnabled on the request context before the
-// route's write ledger opens so a cluster refusal (such as CLUSTER_DATABASE_BUSY
-// at AdmissionWait) answers retryable 503 with Retry-After instead of 403
-// MCP_DISABLED or 500 CLUSTER_WRITE_OUTCOME_UNKNOWN (GWKS-1026).
+// requireMCPEnabled checks ActionMCPCall before touching the store, then reads
+// SettingMCPEnabled on the request context before the route's write ledger
+// opens so a restricted caller gets 403 ACTION_NOT_ALLOWED without leaking
+// MCP_DISABLED/503 and a cluster refusal answers retryable 503 with
+// Retry-After instead of 403 MCP_DISABLED or 500 CLUSTER_WRITE_OUTCOME_UNKNOWN
+// (GWKS-1026).
 func (a *apiHandlers) requireMCPEnabled(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return actionGuard(auth.ActionMCPCall, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		enabled, err := a.mcpEnabledContext(r.Context())
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
@@ -70,7 +73,7 @@ func (a *apiHandlers) requireMCPEnabled(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), mcpEnabledCheckedKey{}, true)))
-	})
+	}))
 }
 
 func (a *apiHandlers) mcp(w http.ResponseWriter, r *http.Request) {

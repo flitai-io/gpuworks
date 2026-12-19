@@ -165,8 +165,8 @@ func StartStallHandover(ctx context.Context, node HandoverNode, ask func(context
 	}
 	h := newStallHandover(ctx, node, ask, processHandovers, time.Now, log)
 	unwatch := processStorageStalls.watchLeaderStalls(h.stalled)
-	mon := newCPUStallMonitor(func(stall, timeout time.Duration, notifyLeader bool) {
-		processStorageStalls.observeProcessStall(stall, timeout, h.leadsNow(), notifyLeader)
+	mon := newCPUStallMonitor(func(stall, timeout time.Duration, notifyLeader bool) bool {
+		return processStorageStalls.observeProcessStall(stall, timeout, h.leadsNow(), notifyLeader)
 	})
 	h.runs.Go(func() { mon.run(h.ctx) })
 	return func() {

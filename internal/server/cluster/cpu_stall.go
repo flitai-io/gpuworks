@@ -52,7 +52,7 @@ type cpuStallMonitor struct {
 	now             func() time.Time
 	electionTimeout func() time.Duration
 	sample          func() cpuStallSample
-	onStall         func(stall, electionTimeout time.Duration, notifyLeader bool)
+	onStall         func(stall, electionTimeout time.Duration, notifyLeader bool) bool
 
 	initialized bool
 	prevAt      time.Time
@@ -61,7 +61,7 @@ type cpuStallMonitor struct {
 	lastTrigger time.Time
 }
 
-func newCPUStallMonitor(onStall func(stall, electionTimeout time.Duration, notifyLeader bool)) *cpuStallMonitor {
+func newCPUStallMonitor(onStall func(stall, electionTimeout time.Duration, notifyLeader bool) bool) *cpuStallMonitor {
 	return &cpuStallMonitor{
 		interval:        cpuStallTickInterval,
 		pauseFloor:      cpuPauseFloor,
@@ -95,10 +95,9 @@ func (m *cpuStallMonitor) tick() {
 	}
 	now := m.prevAt
 	notify := m.lastTrigger.IsZero() || now.Sub(m.lastTrigger) >= m.triggerCooldown
-	if notify {
+	if dispatched := m.onStall(stall, timeout, notify); notify && dispatched {
 		m.lastTrigger = now
 	}
-	m.onStall(stall, timeout, notify)
 }
 
 // step advances the monitor by one observation and reports whether a CPU stall

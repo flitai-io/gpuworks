@@ -270,15 +270,16 @@ func (s *storageStalls) observeAs(fields []roleField, started time.Time, leads b
 // the storage-tier warning slots (changing the storage tier does not fix CPU
 // starvation), but it updates pastElection so peers pass over this member as a
 // handover target and hands the stall to leaderStalls while this member leads.
-func (s *storageStalls) observeProcessStall(stall, electionTimeout time.Duration, leads, notifyLeader bool) {
+// It returns true when leaderStalls was invoked.
+func (s *storageStalls) observeProcessStall(stall, electionTimeout time.Duration, leads, notifyLeader bool) bool {
 	if stall <= 0 || electionTimeout <= 0 || stall <= electionTimeout {
-		return
+		return false
 	}
 	s.mu.Lock()
 	now := s.now()
 	if s.withinStartupGraceLocked(now) || within(now, s.awaitedUpgrade, s.upgradeGrace) {
 		s.mu.Unlock()
-		return
+		return false
 	}
 	s.pastElection = now
 	var stalled func(StallPastElection)
@@ -288,7 +289,9 @@ func (s *storageStalls) observeProcessStall(stall, electionTimeout time.Duration
 	s.mu.Unlock()
 	if stalled != nil {
 		stalled(StallPastElection{ProcessStall: stall, ElectionTimeout: electionTimeout})
+		return true
 	}
+	return false
 }
 
 func (s *storageStalls) withinStartupGraceLocked(now time.Time) bool {

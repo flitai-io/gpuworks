@@ -58,8 +58,8 @@ func TestCPUStallMonitorSustainedThrottlingHandsOverToCleanPeer(t *testing.T) {
 		now:             clock.now,
 		electionTimeout: func() time.Duration { return electionTimeout },
 		sample:          func() cpuStallSample { return cpuStallSample{throttled: throttled1, hasThrottled: throttled1 > 0} },
-		onStall: func(stall, timeout time.Duration, notify bool) {
-			stalls1.observeProcessStall(stall, timeout, true, notify)
+		onStall: func(stall, timeout time.Duration, notify bool) bool {
+			return stalls1.observeProcessStall(stall, timeout, true, notify)
 		},
 	}
 	mon2 := &cpuStallMonitor{
@@ -70,8 +70,8 @@ func TestCPUStallMonitorSustainedThrottlingHandsOverToCleanPeer(t *testing.T) {
 		now:             clock.now,
 		electionTimeout: func() time.Duration { return electionTimeout },
 		sample:          func() cpuStallSample { return cpuStallSample{throttled: throttled2, hasThrottled: throttled2 > 0} },
-		onStall: func(stall, timeout time.Duration, notify bool) {
-			stalls2.observeProcessStall(stall, timeout, false, notify)
+		onStall: func(stall, timeout time.Duration, notify bool) bool {
+			return stalls2.observeProcessStall(stall, timeout, false, notify)
 		},
 	}
 
@@ -147,8 +147,8 @@ func TestCPUStallMonitorAllMembersStarvedKeepsLeadershipWithCooldown(t *testing.
 		now:             clock.now,
 		electionTimeout: func() time.Duration { return electionTimeout },
 		sample:          func() cpuStallSample { return cpuStallSample{fullPSI: psi, hasFullPSI: true} },
-		onStall: func(stall, timeout time.Duration, notify bool) {
-			stalls.observeProcessStall(stall, timeout, true, notify)
+		onStall: func(stall, timeout time.Duration, notify bool) bool {
+			return stalls.observeProcessStall(stall, timeout, true, notify)
 		},
 	}
 	mon.tick()
@@ -185,8 +185,9 @@ func TestCPUStallMonitorUnbrokenSchedulingPauseTriggersImmediately(t *testing.T)
 		now:             clock.now,
 		electionTimeout: func() time.Duration { return electionTimeout },
 		sample:          func() cpuStallSample { return cpuStallSample{} },
-		onStall: func(stall, _ time.Duration, _ bool) {
+		onStall: func(stall, _ time.Duration, _ bool) bool {
 			got = append(got, stall)
+			return true
 		},
 	}
 	mon.tick()
@@ -218,7 +219,7 @@ func TestCPUStallMonitorIgnoresHealthyBusyAndTransientSpikes(t *testing.T) {
 		now:             clock.now,
 		electionTimeout: func() time.Duration { return 150 * time.Millisecond },
 		sample:          func() cpuStallSample { return sample },
-		onStall:         func(time.Duration, time.Duration, bool) { fired++ },
+		onStall:         func(time.Duration, time.Duration, bool) bool { fired++; return true },
 	}
 	mon.tick()
 
@@ -283,9 +284,78 @@ func TestObserveProcessStallRespectsStartupAndUpgradeGrace(t *testing.T) {
 
 	// Past both graces: counted and handed over.
 	clock.advance(2 * time.Second)
-	s.observeProcessStall(3*time.Second, 2400*time.Millisecond, true, true)
+	if dispatched := s.observeProcessStall(3*time.Second, 2400*time.Millisecond, true, true); !dispatched {
+		t.Fatal("post-grace stall returned dispatched=false, want true")
+	}
 	if _, ok := s.sincePastElection(); !ok || handed != 1 {
 		t.Fatalf("post-grace stall not counted: ok=%v handed=%d", ok, handed)
+	}
+}
+
+func TestCPUStallMonitorFollowerPromotionDoesNotArmLeaderCooldown(t *testing.T) {
+	const electionTimeout = 2400 * time.Millisecond
+
+	clock := &handoverClock{at: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)}
+	logs := &handoverLogs{}
+	logger := func() *slog.Logger { return slog.New(slog.NewTextHandler(logs, nil)) }
+
+	stalls := newStorageStalls(clock.now, logger)
+	stalls.startGrace = 0
+	fake := &handoverNode{leader: 2}
+	leads := false
+	node := fake.node(1)
+	node.Leads = func() bool { return leads }
+	h := newStallHandover(t.Context(), node, func(context.Context, uint64) (PeerStalls, error) {
+		return PeerStalls{}, nil
+	}, &leadershipHandovers{}, clock.now, logger)
+	t.Cleanup(h.stop)
+	unwatch := stalls.watchLeaderStalls(h.stalled)
+	t.Cleanup(unwatch)
+
+	var throttled time.Duration
+	mon := &cpuStallMonitor{
+		interval:        cpuStallTickInterval,
+		pauseFloor:      cpuPauseFloor,
+		starveFloor:     cpuStarveFloor,
+		triggerCooldown: 15 * time.Second,
+		now:             clock.now,
+		electionTimeout: func() time.Duration { return electionTimeout },
+		sample:          func() cpuStallSample { return cpuStallSample{throttled: throttled, hasThrottled: throttled > 0} },
+		onStall: func(stall, timeout time.Duration, notify bool) bool {
+			return stalls.observeProcessStall(stall, timeout, leads, notify)
+		},
+	}
+	mon.tick()
+
+	// Detect CPU starvation while still a follower (3 s): marks pastElection
+	// but must NOT arm the 15 s leader trigger cooldown.
+	for i := 0; i < 6; i++ {
+		clock.advance(500 * time.Millisecond)
+		throttled += 475 * time.Millisecond
+		mon.tick()
+	}
+	h.runs.Wait()
+	if got := fake.handedTo(); len(got) != 0 {
+		t.Fatalf("follower handed over: %v", got)
+	}
+	if !mon.lastTrigger.IsZero() {
+		t.Fatalf("follower detection armed leader cooldown: lastTrigger=%v", mon.lastTrigger)
+	}
+
+	// Promote to leader right after and keep starving for 3 s (< 15 s cooldown):
+	// must hand over immediately without waiting out an extra 15 s cooldown.
+	fake.mu.Lock()
+	fake.leader = 1
+	fake.mu.Unlock()
+	leads = true
+	for i := 0; i < 6; i++ {
+		clock.advance(500 * time.Millisecond)
+		throttled += 475 * time.Millisecond
+		mon.tick()
+	}
+	h.runs.Wait()
+	if got := fake.handedTo(); !equalIDs(got, []uint64{2}) {
+		t.Fatalf("promoted leader did not hand over immediately: %v\n%s", got, logs)
 	}
 }
 
