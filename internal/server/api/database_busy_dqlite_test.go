@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -252,5 +254,182 @@ func assertDatabaseBusyResponse(t *testing.T, rec *httptest.ResponseRecorder, mi
 	waitedMS, _ := body.Params["waited_ms"].(float64)
 	if waitedMS < minWaitedMS {
 		t.Fatalf("waited_ms=%v, want >= %.0f", body.Params["waited_ms"], minWaitedMS)
+	}
+}
+
+// GWKS-904: benchmark reads (GET /api/v1/benchmarks/{id}) and platform-token
+// lists run on the dedicated read pool without queueing behind a held writer;
+// POST /api/v1/benchmarks (managed target), POST /api/v1/platform-tokens, and
+// DELETE /api/v1/platform-tokens/{id} fail fast at AdmissionWait with coded
+// retryable 503 CLUSTER_DATABASE_BUSY rather than hanging or returning false
+// 400/500 responses when the writer or read pool is saturated.
+func TestNativeBenchmarkAndPlatformTokenRoutesRespectReadPoolAndAdmissionWait(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+
+	dbPath := filepath.Join(t.TempDir(), "gpuworks.db")
+	st, err := store.OpenRuntimeWith(ctx, dbPath, bus.New(), store.OpenOptions{Backend: store.ReplicatedBackend()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	signer, err := auth.NewTokenSigner("0123456789abcdef0123456789abcdef", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bearer, err := managementSessionTestToken(t, st, signer, auth.Claims{Username: "admin", Role: auth.RoleAdmin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var adminUser store.User
+	if err := st.DB().Where("username = ?", "admin").First(&adminUser).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, tokRow, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(adminUser.ID, "gwks-904-del", store.PlatformTokenRead, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := st.RegisterNode("gwks-904-node", store.HashToken("gwks-904-node-tok"), "gwks-904-host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := st.UpsertModel(&store.Model{
+		Source: "huggingface", SourceID: "org/gwks-904", Revision: "main",
+		Name: "gwks-904", WeightBytes: 1 << 30, Operations: `[{"type":"openai.chat"}]`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := &store.Deployment{
+		TenantID: store.DefaultTenantID, Name: "gwks-904-dep", ServedName: "gwks-904-dep",
+		ModelID: model.ID, NodeID: node.ID, Engine: "vllm", State: store.DeployActive,
+	}
+	if err := st.DB().Create(dep).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateInstance(&store.Instance{
+		TenantID: store.DefaultTenantID, UUID: "gwks-904-inst", DeploymentID: dep.ID,
+		NodeID: node.ID, State: proto.InstRunning, APIPort: 31001,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+		CreatedBy: adminUser.ID, Name: "existing-run", TargetKind: "instance",
+		DeploymentID: dep.ID, InstanceUUID: "gwks-904-inst", Model: dep.ServedName,
+		LoadOrigin: "server", Mode: "grid", State: "done",
+	}, store.BenchmarkConflictRefuse)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	secretbox, err := auth.NewSecretbox("0123456789abcdef0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := Router(Deps{
+		Store:       st,
+		AuthSigner:  signer,
+		AISecretbox: secretbox,
+		Server:      StaticServerSettings{Loopback: "http://127.0.0.1:8800"},
+	})
+
+	// 1. Hold the replicated writer admission slot.
+	rawSQL, err := st.DB().DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	heldWriter, err := cluster.BeginWriterTransaction(ctx, rawSQL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("GET benchmark bypasses held writer", func(t *testing.T) {
+		reqCtx, stop := context.WithTimeout(ctx, 2*time.Second)
+		defer stop()
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/benchmarks/%d", run.ID), nil).WithContext(reqCtx)
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		rec := httptest.NewRecorder()
+		started := time.Now()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET benchmark status=%d body=%s, want 200", rec.Code, rec.Body.String())
+		}
+		if elapsed := time.Since(started); elapsed > time.Second {
+			t.Fatalf("GET benchmark took %s while writer held; expected fast read", elapsed)
+		}
+	})
+
+	createBenchBody := fmt.Sprintf(`{"name":"busy-create","target_kind":"instance","deployment_id":%d,"load_origin":"server","tokenizer_source":"estimate","mode":"grid","search":{"concurrency":2},"dataset":{"kind":"random","input_tokens":8,"output_tokens":4}}`, dep.ID)
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{name: "POST benchmark managed target", method: http.MethodPost, path: "/api/v1/benchmarks", body: createBenchBody},
+		{name: "POST platform token", method: http.MethodPost, path: "/api/v1/platform-tokens", body: `{"name":"busy-tok","scope":"read"}`},
+		{name: "DELETE platform token", method: http.MethodDelete, path: fmt.Sprintf("/api/v1/platform-tokens/%d", tokRow.ID)},
+	} {
+		t.Run("held writer "+tc.name, func(t *testing.T) {
+			reqCtx := rpccontext.WithAdmissionWait(ctx, 250*time.Millisecond)
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)).WithContext(reqCtx)
+			req.Header.Set("Authorization", "Bearer "+bearer)
+			rec := httptest.NewRecorder()
+			started := time.Now()
+			router.ServeHTTP(rec, req)
+			elapsed := time.Since(started)
+			assertDatabaseBusyResponse(t, rec, 200)
+			if elapsed > 2*time.Second {
+				t.Fatalf("%s took %s, want fast fail near 250ms", tc.name, elapsed)
+			}
+		})
+	}
+	_ = heldWriter.Rollback()
+
+	// 2. Saturate the read pool and verify benchmark reads & pre-work target
+	//    resolution fail fast with 503 CLUSTER_DATABASE_BUSY instead of
+	//    hanging or translating into 400 BENCHMARK_TARGET_INACTIVE.
+	rawRead, err := st.ReadDB().DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	maxRead := rawRead.Stats().MaxOpenConnections
+	heldReads := make([]*sql.Conn, 0, maxRead)
+	for i := 0; i < maxRead; i++ {
+		c, err := rawRead.Conn(ctx)
+		if err != nil {
+			t.Fatalf("checkout read conn %d: %v", i, err)
+		}
+		heldReads = append(heldReads, c)
+	}
+	defer func() {
+		for _, c := range heldReads {
+			_ = c.Close()
+		}
+	}()
+
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{name: "GET benchmark on saturated read pool", method: http.MethodGet, path: fmt.Sprintf("/api/v1/benchmarks/%d", run.ID)},
+		{name: "POST benchmark target resolution on saturated read pool", method: http.MethodPost, path: "/api/v1/benchmarks", body: createBenchBody},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reqCtx := rpccontext.WithAdmissionWait(ctx, 250*time.Millisecond)
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)).WithContext(reqCtx)
+			req.Header.Set("Authorization", "Bearer "+bearer)
+			rec := httptest.NewRecorder()
+			started := time.Now()
+			router.ServeHTTP(rec, req)
+			elapsed := time.Since(started)
+			assertDatabaseBusyResponse(t, rec, 200)
+			if elapsed > 2*time.Second {
+				t.Fatalf("%s took %s, want fast fail near 250ms", tc.name, elapsed)
+			}
+		})
 	}
 }

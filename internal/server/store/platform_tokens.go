@@ -133,12 +133,18 @@ func (c *platformTokenCache) dueLastUsed(id uint, now time.Time) bool {
 // never accepted (VerifyPlatformToken), and the dynamic check refuses
 // writing one (tenant_guard_writes.go).
 func (t *TenantStore) CreatePlatformToken(userID uint, name, scope string, expiresAt *time.Time) (string, *PlatformToken, error) {
+	return t.CreatePlatformTokenContext(context.Background(), userID, name, scope, expiresAt)
+}
+
+// CreatePlatformTokenContext is CreatePlatformToken on ctx: a request's write
+// reaches its write ledger and AdmissionWait budget (ADR 0147).
+func (t *TenantStore) CreatePlatformTokenContext(ctx context.Context, userID uint, name, scope string, expiresAt *time.Time) (string, *PlatformToken, error) {
 	if !ValidPlatformTokenScope(scope) {
 		return "", nil, errors.New("scope must be read, recoverable or write")
 	}
 	full, prefix := auth.NewPlatformToken()
 	row := &PlatformToken{TenantID: t.id, UserID: userID, Name: name, Prefix: prefix, Hash: auth.HashPlatformToken(full), Scope: scope, ExpiresAt: expiresAt}
-	if err := t.db().Create(row).Error; err != nil {
+	if err := t.db().WithContext(ctx).Create(row).Error; err != nil {
 		return "", nil, err
 	}
 	return full, row, nil
@@ -147,8 +153,13 @@ func (t *TenantStore) CreatePlatformToken(userID uint, name, scope string, expir
 // ListPlatformTokens returns the tokens of userID, an account of the tenant,
 // newest first (idx_platform_tokens_tenant_user, no sort).
 func (t *TenantStore) ListPlatformTokens(userID uint) ([]PlatformToken, error) {
+	return t.ListPlatformTokensContext(context.Background(), userID)
+}
+
+// ListPlatformTokensContext is ListPlatformTokens bounded by ctx on the read pool.
+func (t *TenantStore) ListPlatformTokensContext(ctx context.Context, userID uint) ([]PlatformToken, error) {
 	var rows []PlatformToken
-	err := t.platformTokens(t.reader()).Where("user_id = ?", userID).Order("id desc").Find(&rows).Error
+	err := t.platformTokens(t.reader().WithContext(ctx)).Where("user_id = ?", userID).Order("id desc").Find(&rows).Error
 	return rows, err
 }
 
@@ -162,15 +173,18 @@ func (t *TenantStore) DeletePlatformToken(userID, id uint) (*PlatformToken, erro
 // write reaches its write ledger (ADR 0147 decision 3 B).
 func (t *TenantStore) DeletePlatformTokenContext(ctx context.Context, userID, id uint) (*PlatformToken, error) {
 	s := t.s
-	db := t.db().WithContext(ctx)
+	// Share one pre-work admission window across the lookup and delete, and
+	// run the lookup on the read pool so a missing token never queues on the
+	// replicated writer (GWKS-904).
+	ctx, _, _, _ = rpccontext.BeginAdmissionWait(ctx)
 	var row PlatformToken
-	if err := t.platformTokens(db).Where("id = ? AND user_id = ?", id, userID).First(&row).Error; err != nil {
+	if err := t.platformTokens(t.reader().WithContext(ctx)).Where("id = ? AND user_id = ?", id, userID).First(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
-	err := t.platformTokens(db).Where("id = ?", row.ID).Delete(&PlatformToken{}).Error
+	err := t.platformTokens(t.db().WithContext(ctx)).Where("id = ?", row.ID).Delete(&PlatformToken{}).Error
 	// Forget the token even when the delete errored: re-reading is always
 	// safe, trusting a possibly revoked token is not.
 	s.platformTokens.forget(row.Hash)
