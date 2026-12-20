@@ -56,16 +56,16 @@ type materialEligibility struct {
 	membershipClose admissionCloseCause
 	// superseded is the refusal behind refusalDataSuperseded, for its
 	// coded answer (docs/adr/0137); nil otherwise.
-	superseded    *clustergeneration.SupersededError
-	expiry        *time.Timer
-	epoch         uint64
-	cancel        context.CancelFunc
-	proofCtx      context.Context
-	proofParent   context.Context
-	proofEpoch    uint64
-	runCtx        context.Context
-	running       bool
-	stopped       bool
+	superseded           *clustergeneration.SupersededError
+	expiry               *time.Timer
+	epoch                uint64
+	cancel               context.CancelFunc
+	proofCtx             context.Context
+	proofParent          context.Context
+	proofEpoch           uint64
+	runCtx               context.Context
+	running              bool
+	stopped              bool
 	onInvalidated        func(admissionCloseCause)
 	onInvalidatedVerdict func(admissionCloseCause, bool)
 	// onOutcome is told, after a proof was decided and any invalidation it

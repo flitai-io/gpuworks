@@ -70,6 +70,8 @@ func (o materialPassOutcome) verdict() bool {
 // check. nil is no failure and has no outcome. A joined failure is pending
 // only when every branch on its own is: a second cause may describe changed
 // bytes or an uncertain commit, and an unavailable peer must not hide it.
+// Among closing branches, a positive verdict takes precedence over an
+// unclassified or canceled branch so it cannot be masked (GWKS-763).
 func materialPassOutcomeOf(err error) materialPassOutcome {
 	if err == nil {
 		return ""
@@ -81,6 +83,9 @@ func materialPassOutcomeOf(err error) materialPassOutcome {
 		outcomes := make([]materialPassOutcome, len(branches))
 		for i, branch := range branches {
 			outcomes[i] = materialPassOutcomeOf(branch)
+		}
+		if i := slices.IndexFunc(outcomes, materialPassOutcome.verdict); i >= 0 {
+			return outcomes[i]
 		}
 		if i := slices.IndexFunc(outcomes, materialPassOutcome.closes); i >= 0 {
 			return outcomes[i]
