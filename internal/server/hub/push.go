@@ -306,7 +306,7 @@ func (s *Session) Call(ctx context.Context, method string, params any) (json.Raw
 					2*time.Second,
 					map[string]any{"node": s.NodeUUID},
 					fmt.Sprintf("node %s did not answer within %s; retry shortly", s.NodeUUID, budget),
-				).Wrapping(context.DeadlineExceeded)
+				).Because("node_reconnecting").Wrapping(context.DeadlineExceeded)
 			}
 			return raw, err
 		}

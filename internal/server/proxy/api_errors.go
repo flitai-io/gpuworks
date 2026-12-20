@@ -301,3 +301,14 @@ func upstreamErrorCode(err error) string {
 	}
 	return ErrorUpstreamUnavailable
 }
+
+func upstreamRefusalReason(code string) string {
+	switch code {
+	case ErrorDataLaneUnavailable:
+		return "data_lane_unavailable"
+	case ErrorInstanceUnavailable:
+		return "instance_unavailable"
+	default:
+		return ""
+	}
+}

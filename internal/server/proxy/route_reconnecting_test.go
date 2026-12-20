@@ -192,6 +192,9 @@ func TestRequestToAReconnectingNodeThatDoesNotComeBackGetsTheRetryable503(t *tes
 	if rec.Header().Get("Retry-After") == "" {
 		t.Fatal("the 503 carries no Retry-After")
 	}
+	if got := rec.Header().Get(proto.RefusalHeader); got != "data_lane_unavailable" {
+		t.Fatalf("%s = %q, want data_lane_unavailable", proto.RefusalHeader, got)
+	}
 	if opens, _ := hub.seen(); len(opens) != 1 {
 		t.Fatalf("tunnel opens = %v, want one wait, not a resend after the budget was spent", opens)
 	}
