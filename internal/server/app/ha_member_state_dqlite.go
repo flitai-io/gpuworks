@@ -122,6 +122,9 @@ type memberState struct {
 	// this generation's forwarder for pre-open leadership checks.
 	eventStreams eventStreamLeadership
 	eventForward atomic.Pointer[memberForward]
+	// leaderWake wakes runLeaderController immediately when memberForward
+	// observes leadership loss instead of waiting out the 1s poll interval.
+	leaderWake leaderSupervisorWake
 
 	// disaster is set when startup finds a restored data directory that
 	// still requires the old member to be isolated.
