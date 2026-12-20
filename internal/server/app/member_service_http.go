@@ -56,7 +56,7 @@ func memberServiceHandler(next http.Handler, member *App, refusals *businessRefu
 			refusals.refuse(w, r, reason)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, withAdmittedRefusalEpoch(r, refusals))
 	})
 }
 
