@@ -157,9 +157,11 @@ func (a *App) memberHealthAnswers() func(context.Context) dto.MemberAnswers {
 			answers.CertificateExpiresAt = &expires
 		}
 		answers.ClockOffset = runtime.forward.clockAnswer()
-		if stalls := memberStorageStalls(a.cfg.DataDir); stalls != nil {
-			converted := dto.MemberStorageStalls(*stalls)
-			answers.StorageStalls = &converted
+		if runtime.clusterMember() {
+			if stalls := memberStorageStalls(a.cfg.DataDir); stalls != nil {
+				converted := dto.MemberStorageStalls(*stalls)
+				answers.StorageStalls = &converted
+			}
 		}
 		answers.StorageHeadroom = runtime.storageHeadroomAnswer(a)
 		answers.MaterialDigests = a.materialDigestsAnswer()
