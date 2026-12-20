@@ -210,7 +210,7 @@ func (h *Hub) nodeNotConnectedErr(uuid string) error {
 	if h.SessionReconnecting(uuid) {
 		return messages.NodeSessionReconnectingRefusal(uuid)
 	}
-	return errors.New("node not connected: " + uuid)
+	return nodeNotConnected(uuid)
 }
 
 // tunnelWaitBudget is how long an OpenTunnel call waits in all: the detached
