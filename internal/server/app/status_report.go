@@ -34,10 +34,15 @@ func ObserveClusterStatus(ctx context.Context, cfg Config, httpAddr string, time
 	if timeout <= 0 {
 		return "", errors.New("status requires a positive timeout")
 	}
+	httpAddrNote := ""
+	if httpAddr == "" {
+		httpAddr, httpAddrNote = resolveStatusHTTPAddr(cfg)
+	}
 	report, err := observeClusterStatus(ctx, cfg, httpAddr, timeout)
 	if err != nil {
 		return "", err
 	}
+	report.httpAddrNote = httpAddrNote
 	// Only the written report shows certificates (here and in a diagnostics
 	// collection): the cluster observation served to the console does not
 	// carry them, so it does not wait for the handshakes.
@@ -102,6 +107,7 @@ type clusterStatus struct {
 	peers               []statusPeer
 	enrollmentListen    string
 	httpAddr            string
+	httpAddrNote        string
 	pin                 string
 	publicURL           string
 	protocol            uint
@@ -408,7 +414,11 @@ func (s clusterStatus) format() string {
 	case s.business == "open":
 		fmt.Fprintln(&b, "Overall: ready (business reads verified)")
 	case s.httpAddr == "":
-		fmt.Fprintln(&b, "Overall: unverified (supply --http-addr to check business readiness)")
+		if s.httpAddrNote != "" {
+			fmt.Fprintf(&b, "Overall: unverified (%s; supply --http-addr to check business readiness)\n", s.httpAddrNote)
+		} else {
+			fmt.Fprintln(&b, "Overall: unverified (supply --http-addr to check business readiness)")
+		}
 	case handover != "":
 		// Transient leadership handover while a voting majority is reachable:
 		// report degraded with the handover cause and any missing members
