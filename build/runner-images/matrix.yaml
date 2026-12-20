@@ -284,6 +284,10 @@ items:
       DIFFUSION_LABEL: "none"
     requires: [engine, overlays, hggc_sglang_fixes]
     note: >-
+      同机 PPU IPC 不受支持。ADR 0098 决策 9 的例外依据来自基础镜像，r6 未单独实测。
+      FROM hggc13.0-sglang0.5.23-r1，r6 配方同样跳过 ppu_pd 补丁。
+      2026-12-14 在 ZW810E（Linux 4.19.90-89.20.v2401.ky10.x86_64）上，
+      r1 同机两卡运行 Qwen3-0.6B 时 Mooncake 注册内存失败（GWKS-1171）。
       T-Head PPU（ZW810E / ZW-M890P）SGLang 0.5.23 稳定性与性能优化配方。r6 已于 2026-12-18 按
       Dockerfile.sglang 正式构建并通过 assert_requires 门禁与 8× PPU-ZW810E（宿主内核
       4.19.90-89.20.v2401.ky10.x86_64，PPU SDK 2.2.1）真机部署与服务验收：以默认 ENTRYPOINT

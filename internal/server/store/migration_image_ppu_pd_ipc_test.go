@@ -19,7 +19,7 @@ func TestImagePPUPDIPCMigration(t *testing.T) {
 	if err := db.Exec("INSERT INTO image_versions VALUES (1, 'test:runner', false, true)").Error; err != nil {
 		t.Fatal(err)
 	}
-	step := migrationByVersion(t, 325)
+	step := migrationByVersion(t, 331)
 	want := errors.New("abort after adding PPU IPC column")
 	failure := step
 	failure.Apply = func(tx *gorm.DB) error {

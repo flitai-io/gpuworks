@@ -146,7 +146,7 @@ The agent probes for this:
 
 ### Same-host PPU IPC
 
-`sglang-ppu-ipc` requires the Mooncake IPC patch in the image. When the catalog explicitly marks the image as unsupported, both evaluation and creation return `PD_IMAGE_UNSUPPORTED`. For Qwen3-0.6B on PPU, select the patched `hggc13.0-sglang0.5.13-r3`. The `hggc13.0-sglang0.5.23-r1` image lacks this patch. For a custom image with no declaration, check its IPC support before deployment.
+`sglang-ppu-ipc` requires the Mooncake IPC patch in the image. When the catalog explicitly marks the image as unsupported, both evaluation and creation return `PD_IMAGE_UNSUPPORTED`. For Qwen3-0.6B on PPU, select the patched `hggc13.0-sglang0.5.13-r3`. Both `hggc13.0-sglang0.5.23-r1` and the automatically selected `hggc13.0-sglang0.5.23-r6` lack this patch. For a custom image with no declaration, check its IPC support before deployment.
 
 ### PPU KV over RDMA
 
@@ -363,7 +363,7 @@ By default, evaluations measure end-to-end performance through the gateway. If y
 
 <!-- translation-source-sha256: 798ccc979da3cc5e1f1b7a33c3ddce7c5ab86819a1df2b1388d9d05ae9e66f3a ### Kernels that hang UCX -->
 
-<!-- translation-source-sha256: 278758ed6d1d58820d13712f4fc44576d84a0d90f8bda955d1d14cbf5190b6b2 ### Same-host PPU IPC -->
+<!-- translation-source-sha256: b175c50a6d51f08769bd65f8ffdeb22033f406d4ce5fe796b45a3925f0df32a6 ### Same-host PPU IPC -->
 
 <!-- translation-source-sha256: 26eac612232c2bf586fb666ad41efacc1137a6cf91c15aae20487dc934601c71 ### PPU KV over RDMA -->
 

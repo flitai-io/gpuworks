@@ -114,7 +114,7 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 			t.Errorf("%s: want capabilities.dgpu absent", name)
 		}
 	}
-	for name, want := range map[string]bool{"hggc13.0-sglang0.5.13-r3": true, "hggc13.0-sglang0.5.23-r1": false} {
+	for name, want := range map[string]bool{"hggc13.0-sglang0.5.13-r3": true, "hggc13.0-sglang0.5.23-r1": false, "hggc13.0-sglang0.5.23-r6": false} {
 		if got := versions[name].Capabilities.PPUPDIPC; got == nil || *got != want {
 			t.Errorf("%s: want explicit capabilities.ppu_pd_ipc=%t", name, want)
 		}
