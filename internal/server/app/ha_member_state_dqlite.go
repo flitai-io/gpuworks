@@ -131,3 +131,49 @@ type memberState struct {
 	// new inference request can see a role change without another lookup.
 	inferenceRole inferenceRoleObservation
 }
+
+// memberMaterialPointers are a closed member's pointers to the state of its
+// material service: the holder-route state (ADR 0148 decision 1) and the
+// digest cache (ADR 0109 decision 10, amendment of 2026-12-12). A business
+// generation borrows them and never writes them (ADR 0066): its majority
+// writes hold their copies, and its healthz reads the cache, of the service
+// the closed member runs now, which may be replaced while the generation
+// serves.
+type memberMaterialPointers struct {
+	holders       *atomic.Pointer[materialHolders]
+	digests       *atomic.Pointer[materialdigest.Cache]
+	completion    *materialCompletion
+	stability     *materialScanStability
+	replicas      *materialReplicaHealth
+	proofRenewals *proofRenewalHealth
+}
+
+// materialPointers are a's own pointers, to lend to its generations.
+func (a *App) materialPointers() memberMaterialPointers {
+	return memberMaterialPointers{
+		holders:       &a.materialHolders,
+		digests:       &a.materialDigests,
+		completion:    &a.materialCompletion,
+		stability:     &a.materialStability,
+		replicas:      &a.materialReplicas,
+		proofRenewals: &a.proofRenewals,
+	}
+}
+
+// currentMaterialCompletion is the completion state this App shares with the
+// closed member that lent its material service (memberMaterialPointers).
+func (a *App) currentMaterialCompletion() *materialCompletion {
+	if a.lentMaterial.completion != nil {
+		return a.lentMaterial.completion
+	}
+	return &a.materialCompletion
+}
+
+// currentMaterialStability is the trust-root scan stability tracker this App
+// shares with the closed member that lent its material service.
+func (a *App) currentMaterialStability() *materialScanStability {
+	if a.lentMaterial.stability != nil {
+		return a.lentMaterial.stability
+	}
+	return &a.materialStability
+}

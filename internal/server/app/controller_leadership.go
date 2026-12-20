@@ -49,29 +49,42 @@ func (a *App) runLeaderController(ctx context.Context, grace *proofGrace, run fu
 	}, a.restoredSchedulingOpen, grace.Wake())
 }
 
-func (a *App) noteInferenceRole(leader bool) {
-	a.inferenceRole.mu.Lock()
-	defer a.inferenceRole.mu.Unlock()
-	if a.inferenceRole.seen && a.inferenceRole.leader != leader {
-		a.inferenceRole.changed = true
+// currentInferenceRole returns the process-wide leadership observation shared
+// with the closed member runtime when this App is a cluster member or business
+// generation, falling back to the App's own field for standalone instances.
+func (a *App) currentInferenceRole() *inferenceRoleObservation {
+	if rt, ok := a.ha.(*memberRuntime); ok && rt != nil && rt.inferenceRole != nil {
+		return rt.inferenceRole
 	}
-	a.inferenceRole.seen = true
-	a.inferenceRole.leader = leader
+	return &a.inferenceRole
+}
+
+func (a *App) noteInferenceRole(leader bool) {
+	role := a.currentInferenceRole()
+	role.mu.Lock()
+	defer role.mu.Unlock()
+	if role.seen && role.leader != leader {
+		role.changed = true
+	}
+	role.seen = true
+	role.leader = leader
 }
 
 // inferenceRoleHeld reports that this process last recorded itself as the
 // database leader: an earlier controller ended without losing the role.
 func (a *App) inferenceRoleHeld() bool {
-	a.inferenceRole.mu.Lock()
-	defer a.inferenceRole.mu.Unlock()
-	return a.inferenceRole.seen && a.inferenceRole.leader
+	role := a.currentInferenceRole()
+	role.mu.Lock()
+	defer role.mu.Unlock()
+	return role.seen && role.leader
 }
 
 func (a *App) inferenceDatabaseRoleChanged(context.Context) bool {
-	a.inferenceRole.mu.Lock()
-	defer a.inferenceRole.mu.Unlock()
-	changed := a.inferenceRole.changed
-	a.inferenceRole.changed = false
+	role := a.currentInferenceRole()
+	role.mu.Lock()
+	defer role.mu.Unlock()
+	changed := role.changed
+	role.changed = false
 	return changed
 }
 
