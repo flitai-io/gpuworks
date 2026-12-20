@@ -224,8 +224,9 @@ func (h *Hub) reconnectServerDialNode(ctx context.Context, node *store.Node, for
 		err = ctx.Err()
 	}
 
+	allowed := err == nil || h.serverDialAllowed()
 	h.reconnectMu.Lock()
-	if !attempt.reset && !errors.Is(err, errServerDialNotLeader) && ctx.Err() == nil && h.serverDialAllowed() {
+	if !attempt.reset && !errors.Is(err, errServerDialNotLeader) && ctx.Err() == nil && allowed {
 		if err == nil {
 			delete(h.reconnect, node.UUID)
 		} else {
