@@ -127,7 +127,11 @@ func (s *Service) CheckClonedHostAccess(original *store.Deployment) error {
 // would; a deployment gone is previewed as a new one. It answers false when
 // the evaluation ended.
 func (r *evaluateState) judgeContainerHostAccess(overrides deploy.ContainerOverrides) ([]messages.Warning, bool) {
-	pd := placementPD(r.req)
+	pd, err := placementPD(r.req)
+	if err != nil {
+		r.errs.add(fieldPDPlacement, err)
+		return nil, true
+	}
 	if len(containerHostAccessItems(overrides, pd)) == 0 {
 		return nil, true
 	}

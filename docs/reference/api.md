@@ -1878,6 +1878,7 @@ NVIDIA Mooncake PD 的配置错误和参数
 | `PD_NVLINK_BUSY` | node, deployment | 卡组已被占用，等待清理 |
 | `PD_NVLINK_OTHER_TENANT` | node, count | 其他租户占用卡组，只返回冲突数量。 |
 | `PD_NVLINK_REQUIRED` | node, gpus | 卡不在同一个 NVLink clique |
+| `PD_NVLINK_OCCUPIED` | node | 节点有符合拓扑要求的 NVLink 卡组，但空闲卡不足 |
 | `PD_NVLINK_GRANT_INVALID` | worker | 实例启动快照中的卡组无效 |
 | `PD_NVLINK_GPU_UNAVAILABLE` | gpu | GPU 无法识别或独占分配 |
 | `PD_NVLINK_REBIND_REFUSED` | worker | 实例仍持有卡组，不能更换计算卡 |

@@ -1865,6 +1865,7 @@ NVIDIA Mooncake PD configuration errors and parameters
 | `PD_NVLINK_BUSY` | node, deployment | A GPU claim overlaps the group. Wait for cleanup. |
 | `PD_NVLINK_OTHER_TENANT` | node, count | Another tenant holds the GPU group. Only the number of conflicts is disclosed. |
 | `PD_NVLINK_REQUIRED` | node, gpus | The GPUs must belong to one NVLink clique. |
+| `PD_NVLINK_OCCUPIED` | node | A suitable NVLink clique exists on the node, but too few GPUs are free. |
 | `PD_NVLINK_GRANT_INVALID` | worker | The worker launch snapshot describes an invalid GPU group. |
 | `PD_NVLINK_GPU_UNAVAILABLE` | gpu | The GPU cannot be identified or granted exclusively. |
 | `PD_NVLINK_REBIND_REFUSED` | worker | An active grant prevents rebinding the worker compute GPUs. |

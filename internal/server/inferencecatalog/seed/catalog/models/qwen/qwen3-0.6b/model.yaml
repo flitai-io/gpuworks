@@ -179,8 +179,8 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 - name: bf16-sglang-nvidia-mooncake-nvlink
-  display_name_zh_cn: NVIDIA · BF16 · Mooncake NVLink · 实验
-  display_name_en: NVIDIA · BF16 · Mooncake NVLink · experimental
+  display_name_zh_cn: NVIDIA · BF16 · Mooncake NVLink · 单机
+  display_name_en: NVIDIA · BF16 · Mooncake NVLink · single node
   scenario: balanced
   engine: sglang
   pd_mode: sglang-nvidia-mooncake-nvlink
