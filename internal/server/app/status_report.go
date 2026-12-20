@@ -76,6 +76,7 @@ func observeClusterStatus(ctx context.Context, cfg Config, httpAddr string, time
 	report.observeStorageStalls(ctx, timeout)
 	report.observeStorageHeadroom(ctx, cfg, timeout)
 	report.observeMaterials(ctx, timeout)
+	report.observeMemberRoutes(ctx, timeout)
 	report.observeTransportPolicy(cfg)
 	report.observedAt, report.probeTimeout = time.Now(), timeout
 	return report, nil
@@ -130,6 +131,8 @@ type clusterStatus struct {
 	headroom statusHeadroom
 	// materialGaps is this member's answer to the visible materials question.
 	materialGaps statusMaterials
+	// memberRoute is this member's own verdict on its member route to the leader.
+	memberRoute statusMemberRoute
 	// certificate is the earliest expiry among the member certificates this
 	// member presents.
 	certificate statusCertificate
@@ -158,6 +161,7 @@ type statusPeer struct {
 	stalls       statusStalls
 	headroom     statusHeadroom
 	materialGaps statusMaterials
+	memberRoute  statusMemberRoute
 	certificate  statusCertificate
 }
 
@@ -425,7 +429,15 @@ func (s clusterStatus) format() string {
 		// instead of failing as not ready (GWKS-1028).
 		fmt.Fprintf(&b, "Overall: degraded (%s)\n", handover)
 	default:
-		fmt.Fprintf(&b, "Overall: not ready (business: %s)\n", s.business)
+		if s.selfMemberRouteDownToLeader() {
+			if s.leader != "" && s.leader != "not observed" {
+				fmt.Fprintf(&b, "Overall: not ready (business: %s; %s: member route to leader %s is down)\n", s.business, refusalLeaderUnreachable, s.leader)
+			} else {
+				fmt.Fprintf(&b, "Overall: not ready (business: %s; %s: member route to leader is down)\n", s.business, refusalLeaderUnreachable)
+			}
+		} else {
+			fmt.Fprintf(&b, "Overall: not ready (business: %s)\n", s.business)
+		}
 	}
 	fmt.Fprintf(&b, "Member: %d %s\n", s.id, s.address)
 	fmt.Fprintf(&b, "Cluster: %s\n", s.clusterID)
@@ -470,7 +482,11 @@ func (s clusterStatus) format() string {
 	}
 	fmt.Fprintf(&b, "Reachability:\n")
 	for _, peer := range s.peers {
-		fmt.Fprintf(&b, "  %d %s database: %s enrollment: %s material route: %s\n", peer.id, peer.address, peer.database, peer.enrollment, peer.material)
+		line := fmt.Sprintf("  %d %s database: %s enrollment: %s material route: %s", peer.id, peer.address, peer.database, peer.enrollment, peer.material)
+		if s.peerMemberRouteDown(peer) {
+			line += " member route: down (" + refusalLeaderUnreachable + ")"
+		}
+		fmt.Fprintln(&b, line)
 	}
 	s.formatCertificates(&b)
 	s.formatRaftProgress(&b)
