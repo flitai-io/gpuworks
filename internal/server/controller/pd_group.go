@@ -34,7 +34,7 @@ func (c *Controller) launchPDGeneration(ctx context.Context, deployment *unitDep
 	dep, pd := deployment.dep, deployment.pd
 	if pd.mode.NVLink {
 		for _, inst := range deployment.insts {
-			if inst.NVLinkGrantActive && (inst.State == proto.InstDraining || inst.State == proto.InstRemoving || inst.State == proto.InstPendingRemoval) {
+			if inst.NVLinkGrantActive && (inst.State == proto.InstFailed || inst.State == proto.InstDraining || inst.State == proto.InstRemoving || inst.State == proto.InstPendingRemoval) {
 				c.q.addAfter(depKey(dep.ID), c.retryBackoff)
 				return false, nil
 			}

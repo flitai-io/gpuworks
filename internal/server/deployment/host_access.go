@@ -246,7 +246,11 @@ func (s *Service) CheckClonedHostAccess(tenant store.TenantID, original *store.D
 // would; a deployment gone is previewed as a new one. It answers false when
 // the evaluation ended.
 func (r *evaluateState) judgeContainerHostAccess(overrides deploy.ContainerOverrides) ([]messages.Warning, bool) {
-	pd := placementPD(r.req)
+	pd, err := placementPD(r.req)
+	if err != nil {
+		r.errs.add(fieldPDPlacement, err)
+		return nil, true
+	}
 	inDefaultTenant := r.out.tenant == store.DefaultTenantID
 	if inDefaultTenant && len(containerHostAccessItems(overrides.HostAccess(), pd)) == 0 {
 		return nil, true
