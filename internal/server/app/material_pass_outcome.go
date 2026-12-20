@@ -57,6 +57,15 @@ func (o materialPassOutcome) closes() bool {
 	}
 }
 
+// verdict reports whether the outcome is a positive finding against this
+// member (bytes differ, missing files, coded refusal, or member absent), as
+// opposed to an unclassified failure or cancellation that closes admission
+// only as a safe default and must not end a post-upgrade reopening hold as a
+// verdict (GWKS-763).
+func (o materialPassOutcome) verdict() bool {
+	return o == passVerdict || o == passMemberAbsent
+}
+
 // materialPassOutcomeOf classifies the failure err of a pass, a probe or a
 // check. nil is no failure and has no outcome. A joined failure is pending
 // only when every branch on its own is: a second cause may describe changed

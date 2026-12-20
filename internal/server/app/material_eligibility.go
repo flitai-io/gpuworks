@@ -66,7 +66,8 @@ type materialEligibility struct {
 	runCtx        context.Context
 	running       bool
 	stopped       bool
-	onInvalidated func(admissionCloseCause)
+	onInvalidated        func(admissionCloseCause)
+	onInvalidatedVerdict func(admissionCloseCause, bool)
 	// onOutcome is told, after a proof was decided and any invalidation it
 	// caused was delivered, whether it was accepted as a fresh confirmation.
 	onOutcome func(proved bool)
@@ -144,6 +145,7 @@ func (e *materialEligibility) setIdleRest(rest time.Duration) {
 func (e *materialEligibility) setOnInvalidated(fn func(admissionCloseCause)) {
 	e.mu.Lock()
 	e.onInvalidated = fn
+	e.onInvalidatedVerdict = nil
 	e.mu.Unlock()
 }
 
@@ -297,22 +299,7 @@ func (e *materialEligibility) waitForActiveProof(ctx context.Context, maxWait ti
 // A late success from that proof cannot reopen the gate. cause is why, as
 // the caller knows it.
 func (e *materialEligibility) Invalidate(cause admissionCloseCause) {
-	if e == nil {
-		return
-	}
-	e.mu.Lock()
-	e.epoch++
-	e.noteCloseCauseLocked(cause)
-	e.closeAdmission()
-	cancel := e.cancel
-	onInvalidated := e.onInvalidated
-	e.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	if onInvalidated != nil {
-		onInvalidated(cause)
-	}
+	e.invalidateWithVerdict(cause, true)
 }
 
 // Reprove performs one full proof outside the request path. A proof may renew
