@@ -95,8 +95,9 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	replicas := *req.Replicas
-	if replicas > planning.MaxReplicas {
-		writeProductError(w, http.StatusBadRequest, ErrorReplicasTooMany, fmt.Sprintf("replicas must be at most %d", planning.MaxReplicas), map[string]any{"maximum": planning.MaxReplicas})
+	_, maximum := planning.ReplicaBounds(dep, "")
+	if replicas > maximum {
+		writeProductError(w, http.StatusBadRequest, ErrorReplicasTooMany, fmt.Sprintf("replicas must be at most %d", maximum), map[string]any{"maximum": maximum})
 		return
 	}
 	current := max(dep.Replicas, 1)

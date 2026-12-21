@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -12,13 +13,15 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 func (a *apiHandlers) modelDTO(m *store.Model, withNodes bool) dto.Model {
 	d := dto.Model{
-		ID: m.ID, Source: m.Source, SourceID: m.SourceID, SourceURL: m.SourceURL, Revision: m.Revision, ArtifactSubfolder: m.ArtifactSubfolder,
+		AndroidProfile: inferencecatalog.AndroidProfile(m),
+		ID:             m.ID, Source: m.Source, SourceID: m.SourceID, SourceURL: m.SourceURL, Revision: m.Revision, ArtifactSubfolder: m.ArtifactSubfolder,
 		Name: m.Name, Arch: m.Arch, QuantLabel: m.QuantLabel,
 		WeightGiB: float64(m.WeightBytes) / (1 << 30),
 		CreatedAt: utcTime(m.CreatedAt),
@@ -26,6 +29,10 @@ func (a *apiHandlers) modelDTO(m *store.Model, withNodes bool) dto.Model {
 		OriginCreatedAt: utcTimePtr(m.OriginCreatedAt), OriginUpdatedAt: utcTimePtr(m.OriginUpdatedAt),
 		ContextLength: m.ContextLength, Precision: m.Precision,
 		SourceIDEditable: store.ModelSourceIDEditable(m),
+	}
+	if d.AndroidProfile != "" {
+		checkable := deployment.HealthCheckable(m)
+		d.AndroidHealthCheckable = &checkable
 	}
 	_ = json.Unmarshal([]byte(m.Operations), &d.Operations)
 	_ = json.Unmarshal([]byte(m.InputModalities), &d.InputModalities)
@@ -77,6 +84,9 @@ func (a *apiHandlers) deploymentDTOWithInstances(rows deployment.Rows, d *store.
 		MasterAddr: d.MasterAddr, MasterPort: d.MasterPort,
 		RoutingPolicy: policy, StartTimeoutSec: d.StartTimeoutSec, RestartRequestedAt: utcTimePtr(d.RestartRequestedAt),
 		LaunchConfigChangedAt: utcTimePtr(d.LaunchConfigChangedAt), OutdatedInstances: planning.OutdatedInstances(d, insts),
+	}
+	if d.Engine == proto.AndroidEngine {
+		_, out.MaxReplicas = planning.ReplicaBounds(d, "")
 	}
 	if image, ok := rows.TemplateSpecImage(d); ok {
 		out.ImageSourcesOutdated = deployment.ImageSourcesOutdated(d, image, true)
@@ -182,6 +192,8 @@ func (a *apiHandlers) deploymentDTOWithInstances(rows deployment.Rows, d *store.
 	}
 	if model != nil {
 		out.ModelName = model.Name
+	} else if d.Engine == proto.AndroidEngine {
+		out.ModelName = inferencecatalog.AndroidModelName(d.TemplateSpecName)
 	}
 	out.NodeRequirements = rows.Requirements(d.ID)
 	if out.NodeRequirements == nil {
@@ -191,6 +203,12 @@ func (a *apiHandlers) deploymentDTOWithInstances(rows deployment.Rows, d *store.
 	primaryNode := rows.Node(d.NodeID)
 	if primaryNode != nil {
 		out.NodeUUID = primaryNode.UUID
+		if d.Engine == proto.AndroidEngine {
+			out.BuiltinRuntime = "Hexagon"
+			if a.d.NodeCaps != nil && slices.Contains(a.d.NodeCaps(primaryNode.UUID), proto.AndroidRuntimeCap) {
+				out.BuiltinRuntime = "Hexagon · MobiInfer 0.5.6"
+			}
+		}
 	}
 	progress, recorded := deployment.ModelProgress(rows, d)
 	out.ModelProgress = progress
