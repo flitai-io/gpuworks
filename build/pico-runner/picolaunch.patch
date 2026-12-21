@@ -35,16 +35,42 @@
  	for i := 0; i < len(args); i++ {
  		name, v, hasV := strings.Cut(strings.TrimLeft(args[i], "-"), "=")
  		var err error
-@@ -279,6 +282,8 @@
+@@ -234,6 +237,16 @@
+ 			cfg.PrintFleet = true
+ 			continue
+ 		}
++		switch name {
++		case "thinking", "no-thinking", "no-loop-guard":
++			if hasV {
++				return cfg, fmt.Errorf("--%s takes no value", name)
++			}
++			if err := cfg.childArgs.Set("dsfront-option", name); err != nil {
++				return cfg, err
++			}
++			continue
++		}
+ 		if !hasV {
+ 			if i+1 >= len(args) {
+ 				return cfg, fmt.Errorf("--%s needs a value", name)
+@@ -279,6 +292,17 @@
  			cfg.EngineBin = v
  		case "front-bin":
  			cfg.FrontBin = v
++		case "hold-s", "effort", "slots", "max-ctx":
++			if v == "" || strings.HasPrefix(v, "--") {
++				return cfg, fmt.Errorf("--%s needs a value", name)
++			}
++			target := "dsfront-option"
++			if name == "slots" || name == "max-ctx" {
++				target = "engine-option"
++			}
++			err = cfg.childArgs.Set(target, name+"="+v)
 +		case "dsfront-option", "engine-option":
 +			err = cfg.childArgs.Set(name, v)
  		case "stop-timeout":
  			cfg.StopTimeout, err = time.ParseDuration(v)
  		default:
-@@ -288,6 +293,7 @@
+@@ -288,6 +312,7 @@
  			return cfg, fmt.Errorf("--%s %q: %v", name, v, err)
  		}
  	}

@@ -16,8 +16,11 @@ docker buildx build --platform linux/arm64 --build-context "pico-src=$PICOLAUNCH
   -t gpuworks/pico-dgx-ds4:spark-max-c870ce4-r2 build/pico-runner
 ```
 
-In the deployment's **Custom arguments** field, each scoped option consumes
-one key or key/value pair. For example:
+The **Custom arguments** field accepts these frontend flags directly
+on rank 0, including `--thinking`, `--no-thinking`, `--no-loop-guard`,
+`--hold-s 30` and `--effort 3`. Each engine receives `--slots 16` and
+`--max-ctx 32768` when requested. The scoped syntax below also works for
+other child options.
 
 ```text
 --stop-timeout 15s --dsfront-option hold-s=30 --engine-option max-ctx=32768

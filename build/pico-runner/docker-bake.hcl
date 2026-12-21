@@ -25,5 +25,5 @@ target "vision" {
   platforms = ["linux/arm64"]
   contexts = { pico-runtime = "target:text" }
   args = { PICO_IMAGE = "pico-runtime" }
-  tags = ["gpuworks/pico-dgx-ds4:spark-max-c870ce4-vision-r1"]
+  tags = ["gpuworks/pico-dgx-ds4:spark-max-c870ce4-vision-r2"]
 }

@@ -23,11 +23,30 @@ func TestPicoScopedLauncher(t *testing.T) {
 		t.Fatalf("front = %q", got)
 	}
 	for _, arg := range [][]string{
-		{"--dsfront-option"}, {"--dsfront-option", "model-name=x"}, {"--hold-s", "30"},
+		{"--dsfront-option"}, {"--dsfront-option", "model-name=x"}, {"--hold-s"},
 		{"--dsfront-option", "thinking=false"}, {"--dsfront-option=hold-s"},
 	} {
 		if _, err := parseFlags(append(base, arg...)); err == nil {
 			t.Errorf("accepted %q", arg)
+		}
+	}
+}
+
+func TestPicoNativeChildFlags(t *testing.T) {
+	base := []string{"--rank", "0", "--nnodes", "4", "--peers", "/gpuworks/peers.json", "--model", "/model", "--state", "/state", "--port", "8000"}
+	cfg, err := parseFlags(append(base, "--no-thinking", "--effort", "3", "--slots=16", "--hold-s", "20", "--dsfront-option", "hold-s=30", "--max-ctx", "32768"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.childArgs.Front(nil); !slices.Equal(got, []string{"--no-thinking", "--effort", "3", "--hold-s", "30"}) {
+		t.Fatalf("front %v", got)
+	}
+	if !slices.Equal(cfg.Extra, []string{"--slots", "16", "--max-ctx", "32768"}) {
+		t.Fatalf("engine %v", cfg.Extra)
+	}
+	for _, bad := range [][]string{{"--no-thinking=false"}, {"--hold-s", "--slots", "3"}, {"--effort="}, {"--slots", "--no-thinking"}} {
+		if _, err := parseFlags(append(base, bad...)); err == nil {
+			t.Fatalf("accepted %v", bad)
 		}
 	}
 }

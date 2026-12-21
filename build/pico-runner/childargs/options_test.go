@@ -96,3 +96,15 @@ func TestPicoFrontendValidationPreservesChildSpecificOptions(t *testing.T) {
 		t.Fatalf("engine argv = %q", got)
 	}
 }
+
+func TestPicoFrontDoesNotOverwriteLauncherArguments(t *testing.T) {
+	var opts Options
+	if err := opts.Set("dsfront-option", "hold-s=30"); err != nil {
+		t.Fatal(err)
+	}
+	backing := []string{"serve", "--admin-socket", "/tmp/admin"}
+	got := opts.Front(backing[:1])
+	if backing[1] != "--admin-socket" || !slices.Equal(got, []string{"serve", "--hold-s", "30"}) {
+		t.Fatalf("base %v, result %v", backing, got)
+	}
+}

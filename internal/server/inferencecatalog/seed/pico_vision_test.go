@@ -3,6 +3,7 @@ package seed
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/deploy"
@@ -12,9 +13,35 @@ import (
 func TestPicoVisionOnFourSwitchedSparks(t *testing.T) {
 	model, spec := catalogSpec(t, "deepseek-ai/deepseek-v4.1-flash-1017", "fp8-pico-nvidia-gb10-tp4-vision")
 	if !slices.Contains(model.InputModalities, "image") ||
-		spec.Image != "gpuworks/pico-dgx-ds4:spark-max-c870ce4-vision-r1" ||
+		spec.Image != "gpuworks/pico-dgx-ds4:spark-max-c870ce4-vision-r2" ||
 		len(spec.Weights.Sources) != 1 || spec.Weights.Sources[0].Subfolder != "rank${GPUWORKS_NODE_RANK}" {
 		t.Fatal("expected the image-input profile and per-rank Pico weights")
+	}
+	if len(spec.Components) != 7 || spec.Components[0].Role != "primary" || spec.Components[0].WeightBytes != spec.WeightBytes || !slices.Equal(spec.Components[0].Weights.Sources, spec.Weights.Sources) {
+		t.Fatal("missing primary and six vision checkpoint components")
+	}
+	files := []struct {
+		path  string
+		bytes int64
+	}{
+		{"inference/config.json", 1982},
+		{"inference/image_processor.py", 7699},
+		{"inference/vision.py", 4457},
+		{"model.safetensors.index.json", 7470294},
+		{"model-00001-of-00048.safetensors", 970533624},
+		{"model-00002-of-00048.safetensors", 1323858272},
+	}
+	var mounts []string
+	for i, c := range spec.Components[1:] {
+		if c.Role != "auxiliary" || len(c.Weights.Sources) != 1 {
+			t.Fatalf("unexpected component %s", c.Name)
+		}
+		src := c.Weights.Sources[0]
+		if src.Provider != "modelscope" || src.RepoID != "deepseek-ai/DeepSeek-V4.1-Flash-1017" || src.Revision != "888b859d15cc1ad368caf0e4899573d330212e30" ||
+			files[i].path != src.Subfolder || files[i].bytes != c.WeightBytes {
+			t.Fatalf("invalid source for %s: %+v", c.Name, src)
+		}
+		mounts = append(mounts, c.MountPath)
 	}
 	for _, tc := range []struct {
 		nodes, gpusPerNode int
@@ -57,7 +84,7 @@ func TestPicoVisionOnFourSwitchedSparks(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !slices.Equal(launch.Entrypoint, []string{"/opt/pico/picolaunch"}) ||
-				launch.Env["PICO_VISION_MODEL_DIR"] != "/model/rank0/vision" || slices.Contains(launch.Argv, "--vision-addr") {
+				launch.Env["PICO_VISION_COMPONENTS"] != strings.Join(mounts, ":") || slices.Contains(launch.Argv, "--vision-addr") {
 				t.Fatalf("rank %d: entrypoint=%v argv=%v env=%v", rank, launch.Entrypoint, launch.Argv, launch.Env)
 			}
 			for k, want := range map[string]string{"--rank": strconv.Itoa(rank), "--nnodes": "4", "--front-bin": "/opt/pico/vision-front"} {

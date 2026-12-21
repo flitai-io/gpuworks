@@ -19,9 +19,18 @@ use `docker buildx build --platform linux/arm64 -f Dockerfile.vision .`.
 The vision template selects the launcher's existing `--front-bin` interface.
 Its rank-0 child starts the loopback encoder with `VISION_PRELOAD=1`, waits
 for that process to report a successful bind, then starts the HTTP frontend
-with the same address. Both children are stopped when either exits or
-the launcher terminates. `PICO_VISION_PORT` overrides the local port (18950)
-if another service occupies it.
+with the same address. During startup a failed encoder keeps the frontend
+offline. Once serving, an encoder exit triggers a restart on the same port
+with bounded backoff. The frontend remains running for text requests.
+A frontend exit or launcher shutdown stops the encoder. Set
+`PICO_VISION_PORT` to override the local port (18950).
+
+The vision-r2 template mounts six individual files at the pinned checkpoint
+revision. `PICO_VISION_COMPONENTS` lists their read-only roots in the order
+of `VISION_FILES`. The wrapper creates temporary symlinks on rank 0 and
+leaves the downloaded weights untouched. For an existing, complete
+checkpoint directory the standalone wrapper also accepts
+`PICO_VISION_MODEL_DIR` when no components are specified.
 
 The image retains the Pico licence and upstream NOTICE, the Python wheels'
 distribution notices, and the [NVIDIA PyTorch base and its terms](https://catalog.ngc.nvidia.com/orgs/nvidia/containers/pytorch?version=25.09-py3).

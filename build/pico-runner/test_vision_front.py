@@ -18,7 +18,13 @@ import os, signal, socket, sys
 from pathlib import Path
 work = Path(os.environ["PROBE_DIR"])
 assert os.environ["VISION_PRELOAD"] == "1"
-assert sys.argv[sys.argv.index("--model") + 1] == str(work / "weights")
+model = Path(sys.argv[sys.argv.index("--model") + 1])
+if os.environ.get("PROBE_MODE") == "components":
+    for source in (work / "components").glob("*"):
+        files = [p for p in source.rglob("*") if p.is_file() and p.read_text() != "extra"]
+        assert len(files) == 1 and (model / files[0].relative_to(source)).samefile(files[0])
+else:
+    assert model == work / "weights"
 (work / "encoder.pid").write_text(str(os.getpid()))
 mode = os.environ.get("PROBE_MODE")
 if mode == "failed":
@@ -65,6 +71,9 @@ class VisionFrontTest(unittest.TestCase):
     def start(self, extra=(), mode="", port=None):
         env = {**os.environ, "PROBE_DIR": str(self.root), "PROBE_MODE": mode,
                "PICO_VISION_MODEL_DIR": str(self.weights), "PICO_VISION_PORT": str(self.port if port is None else port)}
+        if mode == "components":
+            env.pop("PICO_VISION_MODEL_DIR")
+            env["PICO_VISION_COMPONENTS"] = os.pathsep.join(map(str, sorted((self.root / "components").iterdir())))
         base = ["serve", "--listen", "127.0.0.1:8000", "--model-name", "model with spaces"]
         proc = subprocess.Popen([sys.executable, str(self.wrapper), *base, *extra],
                                 env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
@@ -131,16 +140,46 @@ class VisionFrontTest(unittest.TestCase):
         self.assertFalse((self.root / "front.pid").exists())
         self.assert_children_stopped()
 
-    def test_losing_either_child_stops_the_other(self):
-        for role in ["front", "encoder"]:
-            with self.subTest(role=role):
-                for path in [self.root / "args", *self.root.glob("*.pid")]:
-                    path.unlink(missing_ok=True)
-                proc, _ = self.start()
-                self.await_file(proc, "args")
-                os.kill(int((self.root / (role + ".pid")).read_text()), signal.SIGKILL)
-                self.assertNotEqual(proc.wait(timeout=6), 0)
-                self.assert_children_stopped()
+    def test_losing_front_stops_encoder(self):
+        proc, _ = self.start()
+        self.await_file(proc, "args")
+        os.kill(int((self.root / "front.pid").read_text()), signal.SIGKILL)
+        self.assertNotEqual(proc.wait(timeout=6), 0)
+        self.assert_children_stopped()
+
+    def test_restarts_encoder_without_interrupting_text(self):
+        proc, _ = self.start()
+        self.await_file(proc, "args")
+        front = int((self.root / "front.pid").read_text())
+        pid = self.root / "encoder.pid"
+        old = int(pid.read_text())
+        pid.unlink()
+        os.kill(old, signal.SIGKILL)
+        new = int(self.await_file(proc, "encoder.pid").read_text())
+        self.assertNotEqual(old, new)
+        self.assertEqual(front, int((self.root / "front.pid").read_text()))
+        os.kill(front, 0)
+        proc.terminate()
+        self.assertEqual(proc.wait(timeout=6), 0)
+        self.assert_children_stopped()
+
+    def test_components_form_one_read_only_checkpoint(self):
+        names = ["inference/config.json", "inference/image_processor.py", "inference/vision.py",
+                 "model.safetensors.index.json", "model-00001-of-00048.safetensors", "model-00002-of-00048.safetensors"]
+        for i, name in enumerate(names):
+            file = self.root / "components" / str(i) / name
+            file.parent.mkdir(parents=True)
+            file.write_text(name)
+        # A full checkout can also include files served by another mount.
+        (self.root / "components" / "0" / "model.safetensors.index.json").write_text("extra")
+        proc, _ = self.start(mode="components")
+        self.await_file(proc, "args")
+        proc.terminate()
+        self.assertEqual(proc.wait(timeout=6), 0)
+        file.unlink()
+        proc, _ = self.start(mode="components")
+        self.assertIn(names[-1], proc.communicate(timeout=6)[1])
+        self.assertNotEqual(proc.returncode, 0)
 
     def test_refuses_conflicting_encoder_address_and_missing_weights(self):
         for extra, msg in [(["--vision-addr", "remote:1"], "sets --vision-addr"), ([], "missing DeepSeek")]:

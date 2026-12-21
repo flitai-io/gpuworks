@@ -1010,9 +1010,9 @@ specs:
   display_name_en: DGX Spark (GB10) ×4 · FP8 · pico TP4 · RoCE switch · image input
   scenario: balanced
   engine: callable
-  image: gpuworks/pico-dgx-ds4:spark-max-c870ce4-vision-r1
+  image: gpuworks/pico-dgx-ds4:spark-max-c870ce4-vision-r2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:spark-max-c870ce4-vision-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:spark-max-c870ce4-vision-r2
   weights:
     quantization: fp8
     sources:
@@ -1023,6 +1023,86 @@ specs:
         revision: 11e0d612ce01d0b1053460eecf9425c182513046
         subfolder: rank${GPUWORKS_NODE_RANK}
   weight_bytes: 128416123105
+  # Each rank mounts its own text shard. Auxiliary files are shared across
+  # ranks and counted separately for disk admission. Only rank 0 runs vision.
+  components:
+  - name: text
+    role: primary
+    weights:
+      quantization: fp8
+      sources:
+      - modelscope:
+          repo_id: gpuworks/DeepSeek-V4.1-Flash-1017-pico-dgx-ds4-tp4
+          revision: 11e0d612ce01d0b1053460eecf9425c182513046
+          subfolder: rank${GPUWORKS_NODE_RANK}
+    weight_bytes: 128416123105
+    mount_path: /model
+  - name: vision-config
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1017
+          revision: 888b859d15cc1ad368caf0e4899573d330212e30
+          subfolder: inference/config.json
+    weight_bytes: 1982
+    mount_path: /vision/config
+  - name: vision-processor
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1017
+          revision: 888b859d15cc1ad368caf0e4899573d330212e30
+          subfolder: inference/image_processor.py
+    weight_bytes: 7699
+    mount_path: /vision/processor
+  - name: vision-encoder
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1017
+          revision: 888b859d15cc1ad368caf0e4899573d330212e30
+          subfolder: inference/vision.py
+    weight_bytes: 4457
+    mount_path: /vision/encoder
+  - name: vision-index
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1017
+          revision: 888b859d15cc1ad368caf0e4899573d330212e30
+          subfolder: model.safetensors.index.json
+    weight_bytes: 7470294
+    mount_path: /vision/index
+  - name: vision-shard1
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1017
+          revision: 888b859d15cc1ad368caf0e4899573d330212e30
+          subfolder: model-00001-of-00048.safetensors
+    weight_bytes: 970533624
+    mount_path: /vision/shard1
+  - name: vision-shard2
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1017
+          revision: 888b859d15cc1ad368caf0e4899573d330212e30
+          subfolder: model-00002-of-00048.safetensors
+    weight_bytes: 1323858272
+    mount_path: /vision/shard2
   gpus:
     vendor: nvidia
     name: (^|[^A-Za-z0-9])GB10([^A-Za-z0-9]|$)
@@ -1061,7 +1141,7 @@ specs:
   - --front-bin
   - /opt/pico/vision-front
   env:
-    PICO_VISION_MODEL_DIR: ${GPUWORKS_MODEL_PATH}/rank0/vision
+    PICO_VISION_COMPONENTS: /vision/config:/vision/processor:/vision/encoder:/vision/index:/vision/shard1:/vision/shard2
   placement:
     language: starlark
     resolver: |

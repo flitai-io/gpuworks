@@ -17,6 +17,7 @@ COPY --from=pico /usr/share/doc/pico-dgx-ds4/LICENSE /usr/share/doc/pico-dgx-ds4
 COPY --from=pico /etc/libibverbs.d/mlx5.driver /etc/libibverbs.d/mlx5.driver
 COPY --from=pico /usr/lib/aarch64-linux-gnu/libibverbs/libmlx5-rdmav34.so /usr/lib/aarch64-linux-gnu/libibverbs/libmlx5-rdmav34.so
 COPY --from=pico /usr/lib/aarch64-linux-gnu/libibverbs.so.1* /usr/lib/aarch64-linux-gnu/libmlx5.so.1* /usr/lib/aarch64-linux-gnu/libnl-3.so.200* /usr/lib/aarch64-linux-gnu/libnl-route-3.so.200* /usr/lib/aarch64-linux-gnu/
+RUN ldconfig
 ADD --chmod=0644 --checksum=sha256:7e93f6794a423d499a97f1b3e5c1569aac1c669e877b85925876a57fc4c29283 https://raw.githubusercontent.com/bonellisystems/DeepSeek-V4.1-Flash-Pico-4x-DGX-Spark/c870ce46cddd0f98be0d553e07df4ce47fab4815/ds41f-4xgx10-switchless/tools/vision/vision_encoder.py /opt/pico/vision/vision_encoder.py
 ADD --chmod=0644 --checksum=sha256:2e0613dd11fc5c5b3ac084196683fe3edf9c77856a05c0f8c0903ec87ddeb4b4 https://raw.githubusercontent.com/bonellisystems/DeepSeek-V4.1-Flash-Pico-4x-DGX-Spark/c870ce46cddd0f98be0d553e07df4ce47fab4815/ds41f-4xgx10-switchless/tools/vision/video_frames.py /opt/pico/vision/video_frames.py
 ADD --chmod=0644 --checksum=sha256:d689db0a0c13a9e67b3c4a16504c2cb218ea7a86e88de8b013de1e8e412bf0ce https://raw.githubusercontent.com/bonellisystems/DeepSeek-V4.1-Flash-Pico-4x-DGX-Spark/c870ce46cddd0f98be0d553e07df4ce47fab4815/NOTICE /opt/pico/vision/NOTICE

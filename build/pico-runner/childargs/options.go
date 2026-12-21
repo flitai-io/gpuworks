@@ -2,6 +2,7 @@ package childargs
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -47,8 +48,8 @@ func setFrontOption(options []childOption, opt childOption) ([]childOption, erro
 			return nil, fmt.Errorf("--%s requires a value (use %s=VALUE)", opt.name, opt.name)
 		}
 	}
-	// The deployment follows the template on argv. Keep just the later value
-	// at its original relative position (also matters for thinking/no-thinking).
+	// A repeated key takes its last position on argv. The two thinking
+	// switches have different names and retain their relative order.
 	for i, prior := range options {
 		if prior.name == opt.name {
 			options = append(options[:i], options[i+1:]...)
@@ -88,6 +89,7 @@ func (o *Options) Set(flag, value string) error {
 
 // Front appends to the generated arguments only when rank 0 starts its frontend.
 func (o Options) Front(base []string) []string {
+	base = slices.Clone(base)
 	for _, opt := range o.front {
 		base = opt.appendArgs(base)
 	}
