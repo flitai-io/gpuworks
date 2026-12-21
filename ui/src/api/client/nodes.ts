@@ -18,6 +18,7 @@ export const nodesApi = {
     input?:
       | string
       | {
+          android_app?: boolean;
           name?: string;
           connect_mode?: "agent_dial" | "server_dial";
           server_dial_listen?: string;

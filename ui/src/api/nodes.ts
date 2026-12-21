@@ -262,6 +262,7 @@ export interface Node {
   last_recovery_error?: string;
   /** Names last_recovery_error (SSH_*, AGENT_INSTALL_*, RECOVERY_*); absent on errors recorded before codes. */
   last_recovery_code?: string;
+  android_app?: boolean;
   has_ssh_credential: boolean;
   created_at: string;
   gpus: GPU[];

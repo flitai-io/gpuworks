@@ -501,6 +501,25 @@ test("delete lives behind the More dropdown and asks for confirmation", async ()
   await waitFor(() => assert.equal(deleted, undefined));
 });
 
+test("Android removal keeps the app and uses ordinary deletion without SSH", async () => {
+  stubApi([{ ...onlineNode, android_app: true, has_ssh_credential: false }]);
+  let forced: boolean | undefined;
+  api.deleteNode = async (_uuid, force) => {
+    forced = force;
+    return { status: "deleted", agent_uninstalled: false };
+  };
+  renderPage();
+  await waitFor(() => assert.ok(screen.getByText("gpu-a100-node-01")));
+  rowOf("gpu-a100-node-01").getByRole("button", { name: "More" }).click();
+  (await waitFor(() => screen.getByRole("menuitem", { name: /Delete/ }))).click();
+  await waitFor(() => assert.ok(screen.getByText(/downloaded models stay on the phone/)));
+  assert.ok(screen.queryByText(/over SSH/) === null);
+  assert.ok(screen.queryByRole("checkbox", { name: /Force removal/ }) === null);
+  deleteModalButtons().find((b) => b.textContent === "Delete")!.click();
+  await waitFor(() => assert.equal(forced, false));
+  await waitFor(() => assert.ok(screen.getByText("Android node removed and token revoked")));
+});
+
 test("confirming the dialog deletes the node and reports success", async () => {
   stubApi([onlineNode]);
   let deleted: string | undefined;
