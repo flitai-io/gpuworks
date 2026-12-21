@@ -458,6 +458,7 @@
     "partition": "dGPU Memory (GiB)",
     "partitionHelp": "Leave blank to use the full GPU",
     "fullGpu": "Full GPU",
+    "nativeVF": "SR-IOV · {{capacity}} fixed · PF {{parent}}",
     "dgpuUnavailable": "The selected node has no ready dGPU capability; the deployment will use the full GPU",
     "dgpuUnavailablePool": "No candidate node has a ready dGPU capability; the deployment will use the full GPU",
     "experimentalBackendTitle": "Using an experimental dGPU backend",
@@ -792,6 +793,7 @@
     "gpu": {
       "notEvaluated": "Resource availability has not been evaluated",
       "resourcesUnavailable": "Resources unavailable: {{reason}}",
+      "templateMismatch": "This device does not match the selected template. Choose another device or template.",
       "resourceReason": {
         "gpu_not_schedulable": "This GPU is not schedulable; check its device state",
         "gpu_index_unavailable": "This GPU has no usable device index",
@@ -812,6 +814,9 @@
       "degradedHealth": "{{health}}; used only when the healthy GPUs are not enough",
       "schedulerSelected": "Selected automatically by the scheduler",
       "selectIndex": "Select GPU {{index}}",
+      "vfGroup": "GPU {{index}} · dGPU",
+      "vfParent": "PF {{address}} · dGPU",
+      "vfIndex": "VF {{index}}",
       "cardFacts": "{{name}} · {{memory}} GiB"
     },
     "node": {
