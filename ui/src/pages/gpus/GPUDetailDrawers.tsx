@@ -1,3 +1,5 @@
+import { useVendorDictionary } from "../../hooks/useVendorDictionary";
+import { unifiedMemory } from "../../vendors";
 import { formatGPUCapacity, gpuCapacityBytes } from "../../gpuMemory";
 import { useEffect, useState } from "react";
 import { Descriptions, Segmented, Space, Tag, Typography } from "antd";
@@ -23,6 +25,7 @@ import { GIB, allocationLabels, dash, fmtGiB, fmtRate, gpuHeading, optionalPerce
 // PhysicalGPUDetail is one card's detail: what it is and who holds it, then
 // how it is doing now and over time.
 export function PhysicalGPUDetail({ gpu, onClose }: { gpu: PhysicalGPU | null; onClose: () => void }) {
+  useVendorDictionary();
   const { t } = useTranslation("gpus");
   const { t: tNodes } = useTranslation("nodes");
   const [tab, setTab] = useState("basic");
@@ -81,7 +84,7 @@ export function PhysicalGPUDetail({ gpu, onClose }: { gpu: PhysicalGPU | null; o
                         <Descriptions.Item label={t("column.vendor")}>{vendorLabel(gpu.vendor, t)}</Descriptions.Item>
                         <Descriptions.Item label={t("column.model")}>{gpu.name}</Descriptions.Item>
                         <Descriptions.Item label={t("detail.architecture")}>{gpu.arch_id || gpu.arch_family || "-"}</Descriptions.Item>
-                        <Descriptions.Item label={t("metric.vram")}>{formatGPUCapacity(gpu, fmtGiB)}</Descriptions.Item>
+                        <Descriptions.Item label={t(unifiedMemory(gpu.vendor) ? "metric.sharedMemory" : "metric.vram")}>{formatGPUCapacity(gpu, fmtGiB)}</Descriptions.Item>
                         <Descriptions.Item label={t("detail.driver")}>{dash(gpu.driver_version)}</Descriptions.Item>
                         <Descriptions.Item label={t("detail.maxPower")}>{gpu.power_limit_watts ? `${gpu.power_limit_watts.toFixed(0)} W` : "-"}</Descriptions.Item>
                       </Descriptions>
@@ -95,7 +98,7 @@ export function PhysicalGPUDetail({ gpu, onClose }: { gpu: PhysicalGPU | null; o
                 children: (
                   <>
                     <DetailSection title={t("detail.liveLoad")}><LoadTiles gpu={gpu} /></DetailSection>
-                    <DetailSection title={t("detail.monitoringData")}><GPUHistory node={gpu.node_uuid} gpu={gpu.index} /></DetailSection>
+                    <DetailSection title={t("detail.monitoringData")}><GPUHistory shared={unifiedMemory(gpu.vendor)} node={gpu.node_uuid} gpu={gpu.index} /></DetailSection>
                   </>
                 ),
               },
@@ -171,7 +174,7 @@ function LoadTiles({ gpu }: { gpu: PhysicalGPU }) {
   const { t } = useTranslation("gpus");
   const items = [
     { icon: <DashboardOutlined />, label: t("metric.gpuUtilization"), value: optionalPercent(gpu.load.utilization_pct) },
-    { icon: <DatabaseOutlined />, label: t("metric.vram"), value: gpu.load.memory_used_bytes == null ? "-" : `${fmtGiB(gpu.load.memory_used_bytes)} / ${formatGPUCapacity(gpu, fmtGiB)}` },
+    { icon: <DatabaseOutlined />, label: t(unifiedMemory(gpu.vendor) ? "metric.sharedMemory" : "metric.vram"), value: gpu.load.memory_used_bytes == null ? "-" : `${fmtGiB(gpu.load.memory_used_bytes)} / ${formatGPUCapacity(gpu, fmtGiB)}` },
     { icon: <FireOutlined />, label: t("metric.temperature"), value: gpu.load.temperature_c == null ? "-" : `${gpu.load.temperature_c.toFixed(0)} °C` },
     { icon: <ThunderboltOutlined />, label: t("metric.power"), value: gpu.load.power_watts == null ? "-" : `${gpu.load.power_watts.toFixed(0)} W` },
     { icon: <DashboardOutlined />, label: t("metric.smClock"), value: <GPUClockState clocks={gpu.load.clocks} /> },
@@ -184,12 +187,12 @@ function LoadTiles({ gpu }: { gpu: PhysicalGPU }) {
 const ranges = { "15m": "15m", "1h": "1h", "6h": "6h", "24h": "24h" } as const;
 const steps: Record<keyof typeof ranges, string> = { "15m": "10s", "1h": "30s", "6h": "2m", "24h": "10m" };
 
-function GPUHistory({ node, gpu }: { node: string; gpu: number }) {
+function GPUHistory({ node, gpu, shared }: { node: string; gpu: number; shared: boolean }) {
   const { t } = useTranslation("gpus");
   const [range, setRange] = useState<keyof typeof ranges>("15m");
   const charts = useMetricCharts([
     [t("metric.gpuUtilization"), "gpuworks_gpu_utilization", "%", (value) => value.toFixed(0), undefined, PERCENT],
-    [t("metric.vramUsage"), "gpuworks_gpu_memory_used_bytes", "GiB", (value) => (value / GIB).toFixed(1)],
+    [t(shared ? "metric.sharedMemory" : "metric.vramUsage"), "gpuworks_gpu_memory_used_bytes", "GiB", (value) => (value / GIB).toFixed(1)],
     [t("metric.temperature"), "gpuworks_gpu_temperature_celsius", "°C", (value) => value.toFixed(0)],
     [t("metric.power"), "gpuworks_gpu_power_watts", "W", (value) => value.toFixed(0)],
     [t("metric.smClock"), "gpuworks_gpu_sm_clock_mhz", "MHz", (value) => value.toFixed(0)],

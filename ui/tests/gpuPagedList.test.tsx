@@ -224,3 +224,26 @@ test("an allocation state the server refuses shows its error, not the whole list
   await screen.findByText(/unknown allocation_state filter/);
   assert.equal(screen.queryAllByText("NVIDIA H100").length, 0);
 });
+
+test("a direct GPU page visit identifies shared system memory after vendor lookup", async () => {
+  const { vendorDictionary, setVendorDictionary } = await import("../src/vendors.ts");
+  const entries = vendorDictionary();
+  const getPage = api.gpusPage;
+  api.gpusPage = async (query) => ({
+    ...await getPage(query),
+    items: [{ ...fleet[1], vendor: "qualcomm", name: "SM8850", load: { memory_used_bytes: 2 ** 30 } }],
+    total: 1,
+  });
+  setVendorDictionary([]);
+  globalThis.fetch = async (input) => {
+    assert.equal(String(input), "/api/v1/accelerator-vendors");
+    return Response.json({ items: entries });
+  };
+  try {
+    renderPage();
+    await waitFor(() => assert.equal(document.body.textContent?.includes(gpus.metric.sharedMemory), true));
+  } finally {
+    cleanup();
+    setVendorDictionary(entries);
+  }
+});

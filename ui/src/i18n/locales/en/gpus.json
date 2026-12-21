@@ -29,6 +29,7 @@
     "state": "State"
   },
   "metric": {
+    "sharedMemory": "Shared system memory",
     "utilization": "Utilization",
     "gpuUtilization": "GPU utilization",
     "vram": "VRAM",
