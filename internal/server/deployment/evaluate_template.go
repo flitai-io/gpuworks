@@ -25,18 +25,24 @@ func (r *evaluateState) resolveTemplate() bool {
 	default:
 		r.errs.add("node_requirements", err)
 	}
-	// An automatic multi-node or PD request is previewed on the nodes the
-	// server would pick now; the create picks again.
-	autoPlaced, autoErr := r.s.autoPlaceRequest(r.req)
-	if autoErr != nil {
-		r.errs.add("placement_mode", autoErr)
-		r.out.fieldErrors(&dto.EvaluateResponse{SchemaVersion: evaluateSchemaVersion, Replicas: r.req.Replicas, AutoPlaced: true}, r.errs)
-		return false
-	}
 	edited, err := r.s.editedDeployment(r.excludeDeployment, r.req)
 	if err != nil {
 		r.out.err = internal(err)
 		return false
+	}
+	if edited != nil && edited.NNodes > 1 && placementPD(r.req) == nil {
+		r.storedMultiEdit = edited
+	}
+	// Automatic creation picks again on submit. An ordinary multi-node edit
+	// already names the ranks to validate, including deployments with auto scaling.
+	var autoPlaced bool
+	if r.storedMultiEdit == nil {
+		autoPlaced, err = r.s.autoPlaceRequest(r.req)
+		if err != nil {
+			r.errs.add("placement_mode", err)
+			r.out.fieldErrors(&dto.EvaluateResponse{SchemaVersion: evaluateSchemaVersion, Replicas: r.req.Replicas, AutoPlaced: true}, r.errs)
+			return false
+		}
 	}
 	r.reqs = r.s.collectEvaluationRequestErrors(r.req, edited, r.errs)
 	r.profileNode, _ = r.s.d.Store.NodeWithGPUs(templateTargetNodeUUID(r.req.NodeUUID, r.req.NodeUUIDs))
@@ -57,10 +63,30 @@ func (r *evaluateState) resolveTemplate() bool {
 	if hardware.GPU.Vendor == "" && r.req.TemplateSpecName == "" {
 		hardware.GPU.Vendor = r.targetVendor
 	}
-	r.selection, err = r.s.applyTemplateDefaults(r.req, hardware)
-	if err != nil {
-		r.out.fail(err)
-		return false
+	if r.storedMultiEdit != nil {
+		// PUT edits the stored recipe even when a catalog import changed or
+		// removed it. A preview of the same edit uses that recipe too.
+		snapshot, err := planning.DeploymentTemplate(edited)
+		if err != nil {
+			r.out.err = internal(err)
+			return false
+		}
+		r.selection = restoreTemplateSelection(snapshot)
+		if r.req.Engine == "" {
+			r.req.Engine = edited.Engine
+		}
+		if strings.TrimSpace(r.req.Image) == "" {
+			r.req.Image = edited.Image
+		}
+		if strings.TrimSpace(r.req.ServedName) == "" {
+			r.req.ServedName = edited.ServedName
+		}
+	} else {
+		r.selection, err = r.s.applyTemplateDefaults(r.req, hardware)
+		if err != nil {
+			r.out.fail(err)
+			return false
+		}
 	}
 	if r.req.VRAMLimitGiB > 0 && r.req.Image != "" {
 		image := planning.ImageCapabilitiesOf(r.s.d.Store, r.req.Image)
