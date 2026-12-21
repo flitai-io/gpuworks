@@ -1143,6 +1143,10 @@ specs:
         repo_id: Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8
         revision: 12b85455a58c7df345c1abc43934624a76bac576
   weight_bytes: 781477421602
+  # CPU offload shares the INT8 Engram embedding tables for layers 1 and 14.
+  # Subtract only their weight tensors (98,305,579,008 + 98,308,270,592 bytes).
+  # Keep the scales and projections in the device estimate.
+  runtime_weight_bytes: 584863572002
   gpus:
     vendor: ascend
     name: (^|[^A-Za-z0-9])910C([^A-Za-z0-9]|$)

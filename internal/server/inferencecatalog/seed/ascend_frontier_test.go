@@ -2,13 +2,19 @@ package seed
 
 import (
 	"context"
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/parallelism"
 	"gpuworks.ai/gpuworks/internal/server/placement"
+	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 func TestFrontierAscendProfilesKeepUpstreamValidatedRecipes(t *testing.T) {
@@ -148,6 +154,51 @@ func TestDeepSeekV41A3ProfilesDeclareEngramSharedMemory(t *testing.T) {
 		if !found {
 			t.Errorf("%s has no int8-vllm-ascend-a3-tp4-dp4 profile", modelID)
 		}
+	}
+}
+
+func TestDeepSeekV41Flash1017A3Admission(t *testing.T) {
+	model, spec := catalogSpec(t, "deepseek-ai/deepseek-v4.1-flash-1017", "int8-vllm-ascend-a3-tp4-dp4")
+	if spec.Placement == nil {
+		t.Fatal("missing A3 placement")
+	}
+	st, err := store.Open(":memory:", bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	meta, err := json.Marshal(model.ModelConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dp, err := deploy.PlacementDataParallel(spec.Engine, 0, spec.Args, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := &store.Node{GPUVendor: "ascend", RuntimeDriver: "docker", Arch: "arm64", GPUCount: 16}
+	var indexes []int
+	for i := 0; i < node.GPUCount; i++ {
+		node.GPUs = append(node.GPUs, store.GPU{
+			Index: i, Vendor: "ascend", Name: "910C", ArchID: "910C", MemoryTotal: 64 << 30,
+		})
+		indexes = append(indexes, i)
+	}
+	out := (planning.Input{
+		Node: node, Engine: spec.Engine, GPUIndexes: indexes,
+		Model:              &store.Model{Name: model.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes},
+		Quick:              deploy.LaunchConfig{GPUMemUtil: 0.9, MaxModelLen: 150000, Quantization: "ascend"},
+		Parallel:           parallelism.Spec{DP: dp},
+		ExpertParallel:     deploy.ExpertParallelAcrossReplicas(spec.Engine, spec.Args, nil),
+		RuntimeWeightBytes: spec.RuntimeWeightBytes,
+		PlacementResolver:  spec.Placement.Resolver,
+	}).Evaluate(st)
+	if !out.Result.OK || out.PlacementError != nil || out.Result.Plan == nil || len(out.Result.Plan.GPUIndexes) != 16 {
+		t.Fatalf("expected TP4 x DP4 to fit 16 devices with 64 GiB each, result=%+v, placement error=%v", out.Result, out.PlacementError)
+	}
+	const repositoryBytes = 781_477_421_602
+	const offloadedBytes = 98_305_579_008 + 98_308_270_592
+	if spec.WeightBytes != repositoryBytes || spec.RuntimeWeightBytes != repositoryBytes-offloadedBytes {
+		t.Fatalf("unexpected repository and runtime bytes: %d, %d", spec.WeightBytes, spec.RuntimeWeightBytes)
 	}
 }
 
