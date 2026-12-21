@@ -22,6 +22,7 @@ data
 
 | Version | Release date | Type | Highlights |
 |---|---|---|---|
+| [v26.13.1](v26.13.1.md) | 2026-12-21 | Patch release | Fix PDF handbook rendering under OINK v1.9.1 and English Mermaid syntax errors; add December 2026 open-weight built-in templates (Muse Glimmer 1.5 30B NVIDIA/Ascend 910B & DFlash-2 profiles, Mistral 5 Nano 95B A7B Preview, NVIDIA Nemotron Labs Cascade 3 30B A3B) and pin full-weight ModelScope revisions |
 | [v26.13.0](v26.13.0.md) | 2026-12-20 | First release of the line | AI assistant and platform tokens change the platform by effect, deployment host access refused by default, container CPU and memory limits, benchmark queueing, Ascend 950DT/950PR & MetaX MXC550, and DeepSeek-V4.1-Flash-1214 / Qwen4 / Muse Glimmer 1.5 templates |
 | [v26.12.0](v26.12.0.md) | 2026-11-26 | First release of the line | Kubernetes and Slurm clusters connect as a whole, AMD and Kunlunxin accelerators, request priority, `/v1` requires an API key by default, save a deployment as an inference template |
 | [v26.11.4](v26.11.4.md) | 2026-11-18 | Patch release | SGLang instances no longer retired as unresponsive during long prefills (decode no longer loses its prefill under PD disaggregation), official inference template catalog read tolerantly, template platform variables accept the `GPUWORKS_` prefix |
@@ -45,7 +46,7 @@ and `SHA256SUMS` in the same directory lists the checksum of each platform's arc
 
 <!-- translation-source-sha256: f4c1f8427aed27fb9cd917daad263d7b98d81573c2e445a98296b67a2758928c # Release Notes -->
 
-<!-- translation-source-sha256: 1f09ac422b88d7112ff9ddb9cd3c2eef5c7d202dbd8962eec650c71bbffeaaad ## Versions -->
+<!-- translation-source-sha256: 672c0cd5df0385148aef2204c919a733dc055931ccb3d5c121d49cd517414995 ## Versions -->
 
 <!-- translation-source-sha256: aa7e3b044e7b8e647dbd381f34c26a845cfda4df594ed9941c686a6a5cd85436 ## Version Numbers -->
 
