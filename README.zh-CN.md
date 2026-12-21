@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <b>超轻量的单二进制 MaaS 平台：公有云与私有云混合调度，支持各类异构加速器。</b>
+  <b>40MB 的超轻量 MaaS 平台，公有云与私有云混合调度，支持各类异构加速器。</b>
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
   <img src="docs/assets/screenshots/readme/tour.zh.gif" alt="GPUWorks 演示：阿里云 1003 台机器实测、生产监控、用量分析、调度分析、PD 分离、网络测试、GPU 健康检查与 AI 助手、日志" width="900">
 </p>
 
-GPUWorks 是一个超轻量的 GPU 管理和模型即服务（MaaS）平台，整个控制面——REST API、调度器、OpenAI 网关、Web 界面与内嵌的多平台 agent——打包为一个零外部依赖的静态单二进制。一条命令接入自有 GPU 服务器、
+GPUWorks 是一个超轻量的 GPU 管理和模型即服务（MaaS）平台，整个控制面连同 Web 界面下载只有 40 MB 左右。一条命令接入自有 GPU 服务器、
 租来的云主机或容器或一台 Mac，选一个模型，GPUWorks 会估算它需要多少显存、选好卡、启动 vLLM、SGLang 或推理模板定义的其他推理引擎，并通过统一的 OpenAI 兼容入口对外提供服务。
 NVIDIA、AMD Instinct 与 Ryzen AI Max、华为昇腾、平头哥 PPU、海光 DCU、昆仑芯、沐曦（MetaX）、摩尔线程（MUSA）、天数智芯（CoreX）和 Apple Silicon 可以在同一个集群里并存。
 

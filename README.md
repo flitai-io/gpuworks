@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <b>An ultra-lightweight MaaS platform: one cluster across public and private clouds, on any mix of accelerators.</b>
+  <b>A 40 MB MaaS platform: one cluster across public and private clouds, on any mix of accelerators.</b>
 </p>
 
 <p align="center">
@@ -23,9 +23,8 @@
   <img src="docs/assets/screenshots/readme/tour.gif" alt="GPUWorks tour: production monitoring, usage analytics, scheduling, PD disaggregation, network tests, GPU health checks with the AI assistant" width="900">
 </p>
 
-GPUWorks is an ultra-lightweight GPU management and Model-as-a-Service (MaaS) platform. The entire control plane—REST
-API, scheduler, OpenAI gateway, web UI, and embedded agents—ships as a single static binary with zero external
-dependencies. Join your own GPU servers, rented cloud instances or containers, or a Mac
+GPUWorks is an ultra-lightweight GPU management and Model-as-a-Service (MaaS) platform. The whole control plane, web
+UI included, is a 40 MB download. Join your own GPU servers, rented cloud instances or containers, or a Mac
 with one command, pick a model, and GPUWorks estimates the memory it needs, picks the GPUs, starts vLLM, SGLang, or any
 other engine defined by an inference template, and serves it behind one OpenAI-compatible endpoint.
 NVIDIA, AMD Instinct and Ryzen AI Max, Huawei Ascend, T-Head PPU, Hygon DCU, Kunlunxin, MetaX, Moore Threads,
