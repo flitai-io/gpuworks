@@ -1,5 +1,7 @@
 package accelerator
 
+import "strings"
+
 // KunlunSDKBinDir is the XRE SDK's CLI directory on the host.
 const KunlunSDKBinDir = "/usr/local/xpu/bin"
 
@@ -46,7 +48,7 @@ var kunlunVendor = vendorSpec{
 	pci:  &pciVendor{classes: []uint32{pciClassOtherCommunication}, drivers: []string{"kunlun"}},
 	arch: kunlunArch,
 
-	nativeVF: &nativeVFPolicy{runtimes: []string{RuntimeDocker}},
+	nativeVF:        &nativeVFPolicy{runtimes: []string{RuntimeDocker}, parent: kunlunOAMParent, counts: []int{4, 2}},
 	runtimes:        []string{RuntimeDocker, RuntimeNerdctl, RuntimeKube},
 	hostOS:          "linux",
 	hostArch:        "amd64",
@@ -69,4 +71,15 @@ func KunlunOAMVFPCIIdentity(vendor, device, parentVendor, parentDevice string) b
 	pv, _ := parseSysfsPCIID(parentVendor)
 	pd, _ := parseSysfsPCIID(parentDevice)
 	return v == 0x1d22 && d == 0x3690 && pv == 0x1d22 && pd == 0x3688
+}
+
+func KunlunOAMPFPCIIdentity(vendor, device string) bool {
+	v, _ := parseSysfsPCIID(vendor)
+	d, _ := parseSysfsPCIID(device)
+	return v == 0x1d22 && d == 0x3688
+}
+
+func kunlunOAMParent(vendor, name, arch string, memory int64) bool {
+	return vendor == VendorKunlunxin && strings.EqualFold(name, "P800 OAM") &&
+		strings.EqualFold(arch, "kl3") && memory == 96<<30
 }

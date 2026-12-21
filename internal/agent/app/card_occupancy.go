@@ -33,6 +33,7 @@ import (
 // must restate the last answer rather than send none: none reads as "free",
 // and a card somebody else is using would be offered for a deployment.
 type cardOccupancy struct {
+	vfMaintenance
 	mu   sync.Mutex
 	last map[string][]proto.CardProcess
 	// freeRounds counts the readings in a row that found a card in last

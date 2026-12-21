@@ -46,7 +46,9 @@ func (n *NodeRuntime) OnStateSync(ctx context.Context, ds proto.DesiredState) {
 	n.storageWork().apply(ds.Storages)
 	n.imageWork().replaceCatalog(ds.ImageRefs)
 	if n.engine != nil {
-		n.engine.SetDesiredFull(ctx, ds.Instances)
+		n.cardWork().occupancy.applyDesired(func() {
+			n.engine.SetDesiredFull(ctx, ds.Instances)
+		})
 		// After the desired set is known, so a group an instance still
 		// mounts is kept (ADR 0077).
 		n.engine.ReleaseManagedDirGroups(ds.ReleasedDirGroups)
@@ -102,7 +104,9 @@ func (n *NodeRuntime) OnStateUpdate(ctx context.Context, su proto.StateUpdate) b
 		imageRefsChanged = n.imageWork().updateCatalog(su.ImageRefs)
 	}
 	if n.engine != nil {
-		n.engine.ApplyUpdate(ctx, su.Instances, su.RemovedInstances)
+		n.cardWork().occupancy.applyDesired(func() {
+			n.engine.ApplyUpdate(ctx, su.Instances, su.RemovedInstances)
+		})
 		n.engine.UpdateObservations(su.Observations)
 		n.engine.ReleaseManagedDirDeployments(su.ReleasedDirDeployments)
 	} else {
