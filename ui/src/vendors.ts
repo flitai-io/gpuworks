@@ -13,6 +13,7 @@ export interface VendorEntry {
   runtimes: string[];
   features: string[];
   partition_backend?: string;
+  unified_memory?: boolean;
 }
 
 /** A vendor id from the dictionary, or "unknown". */
@@ -20,6 +21,10 @@ export type Vendor = string;
 
 let entries: readonly VendorEntry[] = [];
 const listeners = new Set<() => void>();
+
+export function unifiedMemory(vendor?: string): boolean {
+  return entries.some(entry => entry.id === vendor && entry.unified_memory);
+}
 
 export function vendorDictionary(): readonly VendorEntry[] {
   return entries;

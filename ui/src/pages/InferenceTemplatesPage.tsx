@@ -16,6 +16,7 @@ import { api, inferenceCatalogFileAccept, type DetectedTemplateChip, type Infere
 import TemplateWarnings from "../components/TemplateWarnings";
 import { fetchAllPages } from "../pagedList";
 import PageHeader from "../components/PageHeader";
+import { AndroidTemplates } from "./inferenceTemplates/AndroidTemplates";
 import { TemplateCatalogTable } from "./inferenceTemplates/TemplateCatalogTable";
 import { TemplateHardwareFilters } from "./inferenceTemplates/TemplateHardwareFilters";
 import { Tooltip } from "../components/ui/tooltip";
@@ -248,8 +249,15 @@ export default function InferenceTemplatesPage() {
     const inSearch = !needle || `${model.model_id} ${model.display_title || ""} ${model.specs.flatMap((spec) => spec.weight_sources.map((source) => source.repo_id)).join(" ")}`.toLowerCase().includes(needle);
     return inSearch && model.specs.some((spec) => !engine || spec.engine === engine);
   }), [catalogModels, query, engine]);
-  const operationCounts = useMemo(() => Object.fromEntries(operationTypes.map((item) => [item, operationFacetModels.filter((model) => model.specs.some((spec) => (!engine || spec.engine === engine)
-    && (spec.api?.operations || []).some((candidate) => candidate.type === item))).length])) as Record<OperationType, number>, [engine, operationFacetModels]);
+  const androidCatalog = useMemo(() => catalogChips.flatMap(chip =>
+    !activeChip || (chip.vendor === activeChip.vendor && chip.arch_id === activeChip.arch_id)
+      ? chip.android_templates ?? [] : []), [catalogChips, activeChip]);
+  const androidSearch = androidCatalog.filter(item =>
+    (!engine || item.engine === engine) &&
+    [item.id, item.name, item.repo, item.engine, item.arch_id].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  const androidVisible = androidSearch.filter(item => !operation || item.operation === operation);
+  const operationCounts = useMemo(() => Object.fromEntries(operationTypes.map((item) => [item, androidSearch.filter(preset => preset.operation === item).length + operationFacetModels.filter((model) => model.specs.some((spec) => (!engine || spec.engine === engine)
+    && (spec.api?.operations || []).some((candidate) => candidate.type === item))).length])) as Record<OperationType, number>, [engine, operationFacetModels, androidSearch]);
   const visible = useMemo(() => operation ? operationFacetModels.filter((model) => model.specs.some((spec) => (!engine || spec.engine === engine)
     && (spec.api?.operations || []).some((candidate) => candidate.type === operation))) : operationFacetModels, [engine, operation, operationFacetModels]);
   const groups = useMemo<OrganizationGroup[]>(() => {
@@ -273,7 +281,7 @@ export default function InferenceTemplatesPage() {
 
   const activeGroup = groups.find((group) => group.key === activeOrganization);
   const availableEngines = useMemo(() => {
-    const seen = new Set<string>();
+    const seen = new Set(androidCatalog.map(item => item.engine));
     for (const source of [models, catalogModels]) {
       for (const model of source) {
         for (const spec of model.specs) {
@@ -283,7 +291,7 @@ export default function InferenceTemplatesPage() {
     }
     if (engine) seen.add(engine);
     return [...seen].sort();
-  }, [models, catalogModels, engine]);
+  }, [models, catalogModels, engine, androidCatalog]);
 
   const applyHypothetical = (
     selected: DetectedTemplateChip[],
@@ -383,11 +391,12 @@ export default function InferenceTemplatesPage() {
     <section className="template-catalog-card">
       <div className="template-filter-band">
         <Input className="template-search" aria-label={t("flat.search")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("flat.search")} />
-        <span className="text-label text-fg-muted">{t("flat.modelCount", { count: visible.length })}</span>
+        <span className="text-label text-fg-muted">{t("flat.modelCount", { count: visible.length + androidVisible.length })}</span>
       </div>
+      <AndroidTemplates items={androidVisible} expanded={Boolean(activeChip || query || engine || operation)} />
       {catalogLoading && <div className="template-loading"><Spinner label={t("page.loading")} /></div>}
       {!catalogLoading && catalogError && <Alert status="danger"><AlertTitle>{t("page.loadFailed", { detail: catalogError })}</AlertTitle><AlertAction><Button onClick={() => void reload()}>{t("flat.retry")}</Button></AlertAction></Alert>}
-      {!catalogLoading && !catalogError && !groups.length && <EmptyState description={t("flat.empty")} />}
+      {!catalogLoading && !catalogError && !groups.length && !androidVisible.length && <EmptyState description={t("flat.empty")} />}
       {!catalogLoading && !catalogError && groups.length > 0 && <div className="template-organization-browser">
         <aside className="template-organization-sidebar"><header><strong>{t("organization.title")}</strong><span>{groups.length}</span></header><nav aria-label={t("organization.aria")}>
           {groups.map((group) => <button type="button" key={group.key} className={group.key === activeOrganization ? "is-active" : ""} onClick={() => setActiveOrganization(group.key)}>

@@ -23,7 +23,7 @@ func acceleratorVendorDictionary() []dto.AcceleratorVendor {
 			features = append(features, string(feature))
 		}
 		out = append(out, dto.AcceleratorVendor{
-			ID: v.ID, Brand: v.Brand,
+			ID: v.ID, Brand: v.Brand, UnifiedMemory: v.UnifiedMemory,
 			Frameworks: orEmpty(v.Frameworks), Runtimes: orEmpty(v.Runtimes), Features: features,
 			PartitionBackend: v.PartitionBackend,
 		})

@@ -10,6 +10,9 @@ import {
 } from "antd";
 import type { DetectedTemplateChip, InferenceTemplateIndexItem, Model } from "../../api";
 import { useTranslation } from "react-i18next";
+import type { InferenceTemplateChip } from "../../api";
+import { AndroidReplica } from "./AndroidReplica";
+import { useEffect } from "react";
 import { compareVendors } from "../../vendors";
 import ModelPicker from "./ModelPicker";
 import DeployServedNameField from "./DeployServedNameField";
@@ -26,10 +29,12 @@ function targetVendorKey(vendor?: string) {
 }
 
 export default function DeployBasicStep({
+  nativeChips = [],
   templateIndex,
   chips,
   selectedModel,
 }: {
+  nativeChips?: InferenceTemplateChip[];
   templateIndex: InferenceTemplateIndexItem[];
   /** The card models the online nodes have (GET /nodes/facets). */
   chips: DetectedTemplateChip[];
@@ -52,9 +57,20 @@ export default function DeployBasicStep({
     form,
     preserve: true,
   }) as string | undefined;
+  const nativeTemplates = nativeChips.filter(item => item.vendor === targetVendor)
+    .flatMap(item => item.android_templates ?? []);
+  const profile = nativeTemplates.find(item => item.id === selectedModel?.android_profile);
+  const suggestedVendor = nativeChips.find(chip =>
+    chip.android_templates?.some(item => item.id === selectedModel?.android_profile))?.vendor;
+  useEffect(() => {
+    if (suggestedVendor && !form.getFieldValue("target_vendor")) {
+      form.setFieldValue("target_vendor", suggestedVendor);
+    }
+  }, [form, suggestedVendor]);
   const targetVendors = [
     ...new Set(
       [
+        ...nativeChips.map(chip => chip.vendor),
         ...chips.map((chip) => chip.vendor),
         ...templateIndex.flatMap((item) => item.profiles.map((profile) => profile.gpus.vendor)),
         targetVendor,
@@ -131,7 +147,11 @@ export default function DeployBasicStep({
               </Space>
             }
           >
-            <TemplateRecommendations
+            {nativeTemplates.length > 0 && selectedModel && (profile
+              ? <AndroidReplica key={selectedModel.id} vendor={targetVendor!} profile={profile} model={selectedModel}
+                  health={() => form.getFieldsValue(["health_check", "health_check_threshold_sec"])} />
+              : <span role="alert">{t("android.incompatible")}</span>)}
+            {!nativeTemplates.length && <TemplateRecommendations
               nodeUUID={nodeSelectionMode === "auto" ? undefined : selectedNodeUUID}
               model={selectedModel}
               scenario={scenario}
@@ -139,9 +159,10 @@ export default function DeployBasicStep({
               selectedID={templateID}
               selectedSpecName={specName}
               onSelect={applyTemplate}
-            />
+            />}
           </Form.Item>
         </Col>
+        {!nativeTemplates.length && <>
         <Col xs={24} md={12}>
           <Form.Item
             label={t("basic.name")}
@@ -154,6 +175,7 @@ export default function DeployBasicStep({
         <Col xs={24} md={12}>
           <DeployServedNameField model={selectedModel} />
         </Col>
+        </>}
       </Row>
       </LockedGroup>
     </div>

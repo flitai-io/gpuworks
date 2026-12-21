@@ -169,6 +169,9 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
   const fleet = useNodeFacets(ONLINE, 15000);
   const knownNodesRef = useRef<Node[]>([]);
   const targetVendor = Form.useWatch("target_vendor", watchOptions) as string | undefined;
+  const chipCatalog = usePolling(api.inferenceTemplateChips, 0);
+  const nativeChips = (chipCatalog.data?.items ?? []).filter(item => item.android_templates?.length);
+  const native = !opened && nativeChips.some(item => item.vendor === targetVendor);
   const engines = usePolling<List<EngineProfile>>(
     () => api.engines(targetVendor),
     60000,
@@ -261,7 +264,7 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
     // Without a target accelerator the scheduler would pick any vendor's
     // node, and that answer would linger on screen once one is chosen.
     buildPayload: () => {
-      if (!form.getFieldValue("target_vendor")) return null;
+      if (native || !form.getFieldValue("target_vendor")) return null;
       if (opened && !draftReady) return null;
       const body = bodyOfRef.current?.(form.getFieldsValue(true));
       // An edit's preview leaves the deployment's own GPU use out of the plan.
@@ -459,9 +462,11 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
           <section className="deploy-generic-entry">
             <DeployBasicStep
               templateIndex={templateIndex.data?.items ?? []}
+              nativeChips={opened ? [] : nativeChips}
               chips={fleet.data?.gpus ?? []}
               selectedModel={selectedModel}
             />
+            {!native && <>
             <Form.Item noStyle shouldUpdate={(prev, next) => prev.replicas !== next.replicas}>
               {({ getFieldValue }) => getFieldValue("replicas") > 1 ? (
                 <Form.Item name="routing_policy" label={<span className="inline-flex items-center gap-1">{t("routing.policy")}<RoutingPolicyHelp policies={routingPolicies.data?.items ?? []} /></span>} extra={t("routing.help")}>
@@ -479,8 +484,9 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
               />
             </Form.Item>
             <TokenizeField />
+            </>}
           </section>
-          <div className="deploy-config-layout">
+          {!native && <div className="deploy-config-layout">
             <div className="deploy-config-inputs">
               {deployMode === "quick" ? (
                 <>
@@ -533,8 +539,9 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
                 onReevaluate={evaluation.reevaluate}
               />
             </aside>
-          </div>
+          </div>}
         </fieldset>
+        {!native && <>
         <DeployRuntimeCommand
           result={evalResult}
           error={evalErr}
@@ -548,6 +555,7 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
           edit={editMode.editing ? { changes: editMode.changes.length } : undefined}
         />
         {!editMode.editing && <DeploySubmissionError error={submitError} />}
+        </>}
       </Form>
       </CompositeFlagParamsContext.Provider>
       </EngineDecidesContext.Provider>

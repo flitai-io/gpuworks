@@ -121,6 +121,8 @@ type vendorSpec struct {
 	// same names.
 	sleepPoolOnHostMemory bool
 	sharedByMemory        bool
+	// The accelerator and CPU share physical RAM. Independent of admission policy.
+	unifiedMemory bool
 	// runtimeEnv are the environment keys its container runtime or runtime
 	// library reads to pick devices or change what it mounts (RuntimeEnvOf,
 	// VendorRuntimeEnv; ADR 0129 decision 8).
@@ -204,6 +206,7 @@ var vendorSpecs = []vendorSpec{
 	kunlunVendor,
 	iluvatarVendor,
 	mthreadsVendor,
+	qualcommVendor,
 }
 
 // vendorsByPrecedence is vendorSpecs in the order names are tried.

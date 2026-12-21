@@ -11,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/distribution"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -196,6 +197,7 @@ func (a *apiHandlers) nodeDTOs(nodes []store.Node, sources map[uint]store.NodeSo
 		view := a.withCardHolds(&nodes[i], nodeDTO(&nodes[i], false, a.nodeHold(&nodes[i])))
 		if a.d.NodeCaps != nil {
 			view.Caps = a.d.NodeCaps(nodes[i].UUID)
+			view.AndroidModels = inferencecatalog.AndroidModels(&nodes[i], view.Caps)
 		}
 		out = append(out, view)
 	}

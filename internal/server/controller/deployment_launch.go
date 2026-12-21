@@ -436,6 +436,11 @@ func scheduledInstance(dep *store.Deployment, plan planning.LaunchPlan, port int
 		PartitionBackend:    dep.PartitionBackend,
 		SMLimitPct:          dep.SMLimitPct,
 	}
+	if dep.Engine == proto.AndroidEngine {
+		spec.AndroidBundle = dep.TemplateSpecName
+		spec.ServedModelName = dep.ServedName
+		spec.HostNetwork = false
+	}
 	// A headless rank serves no API, so there is nothing of it to observe.
 	if !topology.Headless {
 		observation.Apply(&spec)

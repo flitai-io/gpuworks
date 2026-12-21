@@ -915,3 +915,40 @@ test("an install stopped by a closed ancestor of the install directory says why 
     api.installNode = original;
   }
 });
+
+test("Android APK enrolls one outbound node without exposing a shell command", async () => {
+  const token = "mobile-test-token";
+  const create = stubAPI("createNode", { node: { uuid: "android-node" }, token, install_command: "unused" });
+  const clipboard = plainHTTPClipboard(true);
+  try {
+    renderDrawer();
+    fireEvent.click(screen.getByRole("radio", { name: nodes.connection.serverDial }));
+    fireEvent.click(screen.getByRole("radio", { name: nodes.add.android.label }));
+    assert.equal(screen.queryByText(nodes.add.connectionDirection) === null, true);
+    const address = screen.getByRole("textbox", { name: nodes.add.android.address });
+    assert.equal(screen.queryByText("adb reverse --no-rebind tcp:80 tcp:80") !== null, true);
+    const submit = screen.getByRole("button", { name: nodes.add.android.create });
+    for (const value of ["http://10.0.0.2:8826", "https://user@host", "http://127.0.0.1.example.org", "https://host?x=1"]) {
+      fireEvent.change(address, {target: {value}});
+      assert.equal((submit as HTMLButtonElement).disabled, true);
+    }
+    fireEvent.change(address, {target: {value: "gpu.example.org:9443"}});
+    fireEvent.click(submit);
+    const button = await screen.findByRole("button", {name: nodes.add.android.copy});
+    assert.equal(create.bodies.length, 1);
+    assert.equal(create.bodies[0].connect_mode, "agent_dial");
+    assert.equal(create.bodies[0].android_app, true);
+    assert.equal(create.bodies[0].server_url, "https://gpu.example.org:9443");
+    assert.equal(document.querySelector("pre") === null, true);
+    assert.equal(document.body.textContent?.includes(token), false);
+    fireEvent.click(button);
+    await waitFor(() => assert.deepEqual(clipboard.copied, [token]));
+    fireEvent.click(screen.getByRole("button", { name: nodes.add.android.show }));
+    assert.equal(screen.queryByText(token) !== null, true);
+    fireEvent.click(screen.getByRole("button", { name: nodes.add.android.hide }));
+    assert.equal(screen.queryByText(token) === null, true);
+  } finally {
+    clipboard.restore();
+    create.restore();
+  }
+});

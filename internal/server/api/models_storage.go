@@ -309,7 +309,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, r, err)
 		return
 	}
-	if !store.NodeFilesDeletable(storage) {
+	if !store.CanDeleteNodeFiles(node, storage) {
 		writeStorageWriteErr(w, r, storage, store.ErrStorageDisabled)
 		return
 	}

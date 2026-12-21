@@ -4,6 +4,7 @@ import { api, type CheckResult, type SSHInstallReport, type SSHInstallRequest, t
 import { APIError, apiErrorText } from "../apiError";
 import { buildInstallCommand } from "../nodeInstallCommand";
 import { DEFAULT_AGENT_LISTEN } from "../agentListen";
+import AndroidEnrollment, { androidAddress } from "./AndroidEnrollment";
 import SSHCredentialFields, { type SSHAuthMode, type SSHSecretValues } from "./SSHCredentialFields";
 import TemporaryAddressHint from "./TemporaryAddressHint";
 import { useDefaultAddress } from "../extensions/featureAccess";
@@ -49,7 +50,12 @@ export default function AddNodeDrawer({
   const [copy, copyHolder] = useCopy();
   const origin = useDefaultAddress("agent");
   const form = useForm<SSHFormValues>({ shouldFocusError: false, defaultValues: SSH_BLANK });
-  const [sshSupported, setSshSupported] = useState<"yes" | "no">("yes");
+  const [sshSupported, setSshSupported] = useState<"yes" | "no" | "android">("yes");
+  const android = sshSupported === "android";
+  const androidOrigin = window.location.hostname === "localhost" && window.location.protocol === "http:"
+    ? origin.replace("localhost", "127.0.0.1") : origin;
+  const [androidURL, setAndroidURL] = useState(androidOrigin);
+  const [androidToken, setAndroidToken] = useState("");
   const [connectMode, setConnectMode] = useState<"agent_dial" | "server_dial">("agent_dial");
   const [serverURL, setServerURL] = useState(origin);
   // A node the server dials never contacts the server, so it is given no
@@ -79,6 +85,7 @@ export default function AddNodeDrawer({
   const resetResults = () => {
     requestVersion.current++;
     setPendingNodeUUID("");
+    setAndroidToken("");
     setPendingCommand("");
     setChecking(false);
     setCreatingPending(false);
@@ -92,6 +99,7 @@ export default function AddNodeDrawer({
     setSshSupported("yes");
     setConnectMode("agent_dial");
     setServerURL(origin);
+    setAndroidURL(androidOrigin);
     setHostAddress("");
     setInstallDir("");
     setServerDialListen(DEFAULT_AGENT_LISTEN);
@@ -143,6 +151,8 @@ export default function AddNodeDrawer({
   }, [open, pendingNodeUUID]);
 
   const createPendingNode = async () => {
+    const address = android ? androidAddress(androidURL)?.server : effectiveServerURL;
+    if (creatingPending || (android && (!address || androidToken))) return;
     if (connectMode === "server_dial" && !hostAddress.trim()) {
       message.error(t("add.message.hostAddressRequired"));
       return
@@ -151,15 +161,17 @@ export default function AddNodeDrawer({
     const version = requestVersion.current;
     try {
       const created = await api.createNode({
+        android_app: android || undefined,
         name: nodeName.trim() || undefined,
         connect_mode: connectMode,
         server_dial_listen: connectMode === "server_dial" ? serverDialListen.trim() || DEFAULT_AGENT_LISTEN : undefined,
         host_address: connectMode === "server_dial" ? hostAddress || undefined : undefined,
-        server_url: effectiveServerURL,
+        server_url: address,
       });
       if (version !== requestVersion.current) return;
       setPendingNodeUUID(created.node.uuid);
-      setPendingCommand(buildInstallCommand({
+      if (android) setAndroidToken(created.token);
+      else setPendingCommand(buildInstallCommand({
         baseCommand: created.install_command,
         token: created.token,
         connectMode,
@@ -320,15 +332,17 @@ export default function AddNodeDrawer({
       {copyHolder}
       <div className="flex w-full flex-col gap-4">
         {pendingNodeUUID && <Notice tone="info" title={t("add.waitingForConnection")}>{t("add.waitingForConnectionHelp")}</Notice>}
-        <Choice label={t("add.sshSupportLabel")} value={sshSupported}
-          onChange={(value) => { resetResults(); setSshSupported(value as "yes" | "no"); }}
-          options={[{ value: "yes", label: t("add.sshSupported") }, { value: "no", label: t("add.sshUnsupported") }]} />
+        {!(android && (creatingPending || androidToken)) && <Choice label={t("add.sshSupportLabel")} value={sshSupported}
+          onChange={(value) => { resetResults(); if (value === "android") setConnectMode("agent_dial"); setSshSupported(value as "yes" | "no" | "android"); }}
+          options={[{ value: "yes", label: t("add.sshSupported") }, { value: "no", label: t("add.sshUnsupported") }, { value: "android", label: t("add.android.label") }]} />}
 
         <Field>
           <FieldLabel>{t("add.nodeNameOptional")}</FieldLabel>
-          <Input value={nodeName} onChange={(e) => { resetResults(); setNodeName(e.target.value); }} placeholder={t("add.nodeNamePlaceholder")} />
+          <Input readOnly={android && (creatingPending || !!androidToken)} value={nodeName} onChange={(e) => { resetResults(); setNodeName(e.target.value); }} placeholder={t("add.nodeNamePlaceholder")} />
         </Field>
 
+        {android ? <AndroidEnrollment value={androidURL} onChange={setAndroidURL} token={androidToken}
+          busy={creatingPending} create={() => void createPendingNode()} /> : <>
         <Choice label={t("add.connectionDirection")} value={connectMode}
           onChange={(value) => { resetResults(); setConnectMode(value as "agent_dial" | "server_dial"); }}
           options={[{ value: "agent_dial", label: t("connection.agentDial") }, { value: "server_dial", label: t("connection.serverDial") }]} />
@@ -435,6 +449,7 @@ export default function AddNodeDrawer({
             </div>
           </>
         )}
+        </>}
       </div>
     </SideDrawer>
   );

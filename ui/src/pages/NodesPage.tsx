@@ -196,7 +196,7 @@ export default function NodesPage() {
     try {
       const result = await api.deleteNode(node.uuid, force, { withStoppedDeployments });
       const agentUninstalled = uninstalledBefore || (result?.agent_uninstalled ?? !force);
-      message.success(t(agentUninstalled ? "message.deleted" : "message.forceDeleted"));
+      message.success(t(node.android_app ? "message.androidRemoved" : agentUninstalled ? "message.deleted" : "message.forceDeleted"));
       setConfirmingDelete(null);
       setInUse(null);
       setSelectedNodeUUIDs((current) => current.filter((uuid) => uuid !== node.uuid));
@@ -389,12 +389,18 @@ export default function NodesPage() {
       >
         <p>{confirmingDelete && nodeDisplayName(confirmingDelete)}</p>
         <p>{t("delete.description")}</p>
-        <p>{t("delete.uninstallDescription")}</p>
-        {confirmingDelete?.has_ssh_credential === false && <p role="alert">{t("delete.noSSHDescription")}</p>}
-        <Checkbox checked={forceDelete} disabled={deleting} onChange={(event) => setForceDelete(event.target.checked)}>
-          {t("delete.force")}
-        </Checkbox>
-        {forceDelete && <p role="alert">{t("delete.forceWarning")}</p>}
+        {confirmingDelete?.android_app ? (
+          <p>{t("delete.androidDescription")}</p>
+        ) : (
+          <>
+            <p>{t("delete.uninstallDescription")}</p>
+            {confirmingDelete?.has_ssh_credential === false && <p role="alert">{t("delete.noSSHDescription")}</p>}
+            <Checkbox checked={forceDelete} disabled={deleting} onChange={(event) => setForceDelete(event.target.checked)}>
+              {t("delete.force")}
+            </Checkbox>
+            {forceDelete && <p role="alert">{t("delete.forceWarning")}</p>}
+          </>
+        )}
       </Modal>
       {inUse && <NodeInUseDialog name={nodeDisplayName(inUse.node)} deployments={inUse.deployments} deletable={inUse.deletable} agentUninstalled={inUse.agentUninstalled}
         onDeleteWith={() => deleteNode(inUse.node, inUse.force || inUse.agentUninstalled, true, inUse.agentUninstalled)} onClose={() => setInUse(null)} />}

@@ -159,6 +159,7 @@ type Node struct {
 	AgentEligibility          string        `json:"agent_eligibility,omitempty"`
 	AccessAddressState        string        `json:"access_address_state,omitempty"`
 	AgentVersion              string        `json:"agent_version,omitempty"`
+	AndroidModels             []string      `json:"android_models,omitempty"`
 	Caps                      []string      `json:"caps,omitempty"`
 	LastRemoteAddr            string        `json:"last_remote_addr,omitempty"`
 	LastRejectReason          string        `json:"last_reject_reason,omitempty"`
@@ -169,6 +170,7 @@ type Node struct {
 	LastProbeAt               *time.Time    `json:"last_probe_at,omitempty"`
 	LastRecoveryError         string        `json:"last_recovery_error,omitempty"`
 	LastRecoveryCode          string        `json:"last_recovery_code,omitempty"` // names LastRecoveryError; absent on errors recorded before codes
+	AndroidApp                bool          `json:"android_app,omitempty"`
 	HasSSHCredential          bool          `json:"has_ssh_credential"`
 	CreatedAt                 time.Time     `json:"created_at"`
 	GPUs                      []GPU         `json:"gpus"`

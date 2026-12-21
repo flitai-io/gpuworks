@@ -183,7 +183,19 @@ export interface TemplateChipVendorProfile {
   allow_manual_extra?: boolean;
   presets?: TemplateChipArchitecturePreset[];
 }
+export interface AndroidTemplate {
+  id: string;
+  name: string;
+  engine: string;
+  repo: string;
+  model_file: string;
+  operation: string;
+  start?: string;
+  arch_id: string;
+}
+
 export interface InferenceTemplateChip {
+  android_templates?: AndroidTemplate[];
   key?: string;
   vendor: string;
   name: string;

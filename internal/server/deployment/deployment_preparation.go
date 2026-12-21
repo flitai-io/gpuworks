@@ -91,6 +91,11 @@ func (r PreparationReads) preparationNodeIDs(dep *store.Deployment, instances []
 // visible; recorded holds only rows that exist, which is what the runtime
 // state reads — a row that does not exist says nothing about the deployment.
 func ModelProgress(rows Rows, dep *store.Deployment) (shown, recorded []dto.ModelNodePresence) {
+	// Verified Android bundles live in the app's sandbox and have no
+	// server-side transfer task to wait for.
+	if dep.ModelID == 0 && dep.Engine == proto.AndroidEngine {
+		return nil, nil
+	}
 	// A node reads only its rank's models when the weights are rank-scoped.
 	nodeModels, err := planning.NodeModelIDs(dep)
 	if err != nil {

@@ -166,6 +166,43 @@ func TestDeleteNodeRetainsRecordsWhenUninstallFails(t *testing.T) {
 	assertNodeDeleteImageRows(t, st, node, 1)
 }
 
+func TestDeleteNodeAndroidApp(t *testing.T) {
+	for _, pending := range []bool{true, false} {
+		t.Run(fmt.Sprintf("pending=%t", pending), func(t *testing.T) {
+			st, node := nodeDeleteFixture(t)
+			h := apiHandlers{d: Deps{Store: st}}
+			if pending {
+				req := httptest.NewRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"android_app":true,"server_url":"https://node.example"}`))
+				rec := httptest.NewRecorder()
+				h.createNode(rec, req)
+				var body struct{ Node struct{ UUID string } }
+				if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Node.UUID == "" {
+					t.Fatalf("pending Android enrollment failed, status %d", rec.Code)
+				}
+				node.UUID = body.Node.UUID
+			} else {
+				if err := st.DeleteNodeSSHCredential(node.UUID); err != nil {
+					t.Fatal(err)
+				}
+				if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{Sys: proto.SysInfo{OS: "android", Arch: "arm64"}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stored, err := st.NodeByUUID(node.UUID)
+			if err != nil || !h.nodeView(stored).AndroidApp {
+				t.Fatalf("missing Android node in API: %v", err)
+			}
+			rec := deleteNodeRequest(&h, node.UUID, "")
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"agent_uninstalled":false`) {
+				t.Fatalf("delete status=%d body=%s", rec.Code, rec.Body)
+			}
+			if _, err := st.NodeByUUID(node.UUID); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("node still present: %v", err)
+			}
+		})
+	}
+}
+
 func TestDeleteNodeWithoutSSHRequiresExplicitForce(t *testing.T) {
 	for _, configured := range []bool{true, false} {
 		t.Run(fmt.Sprintf("uninstaller-configured=%t", configured), func(t *testing.T) {

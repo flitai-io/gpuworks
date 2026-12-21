@@ -184,7 +184,7 @@ export default function DeploymentsPage() {
       ],
       terminal: { key: "terminal", label: t("instanceTerminal.open"), icon: <CodeOutlined />,
         disabled: !["starting", "optimizing", "running", "partial", "sleeping", "asleep"].includes(state), onClick: () => void openTerminal(d) },
-      menu: [
+      menu: d.engine === "mobiinfer" ? [] : [
         { key: "edit", label: t("page.edit"), icon: <EditOutlined />, disabled: d.desired_state === "deleting", onClick: () => navigate(`/deploy?edit=${d.id}`) },
         { key: "clone", label: t("page.clone"), icon: <CopyOutlined />, onClick: () => void clone(d) },
         { key: "cloneModify", label: t("page.cloneModify"), icon: <CopyOutlined />, onClick: () => navigate(`/deploy?from=${d.id}`) },
@@ -242,7 +242,7 @@ export default function DeploymentsPage() {
       render: (_: unknown, d: DeploymentListItem) => (
         <>
           <ClippedText value={d.engine} fallback="—" />
-          <ClippedText value={d.image} fallback={t("page.autoImage")} className="resource-table-sub" />
+          <ClippedText value={d.image} fallback={d.builtin_runtime ? t("page.builtinRuntime", { runtime: d.builtin_runtime }) : t("page.autoImage")} className="resource-table-sub" />
           {/* The server's mark; the drawer explains it and offers the refresh. */}
           {d.image_sources_outdated && <Typography.Text type="warning" className="resource-table-sub">{t("page.imageSourcesOutdated")}</Typography.Text>}
         </>
@@ -306,7 +306,7 @@ export default function DeploymentsPage() {
           {primary.map(action => <Tooltip key={action.key} title={action.hint}>
             <Button type="text" size="small" aria-label={action.label} icon={action.icon} disabled={action.disabled} loading={action.loading} onClick={action.onClick} />
           </Tooltip>)}
-          <Dropdown trigger={["click"]} menu={{ items: [{ ...terminal }, ...menu.map(item => ({ ...item })), { type: "divider" }, remove] }}>
+          <Dropdown trigger={["click"]} menu={{ items: d.engine === "mobiinfer" ? [remove] : [{ ...terminal }, ...menu.map(item => ({ ...item })), { type: "divider" }, remove] }}>
             <Tooltip title={t("page.more")}><Button type="text" size="small" icon={<MoreOutlined />} aria-label={t("page.more")} /></Tooltip>
           </Dropdown>
         </Space>;

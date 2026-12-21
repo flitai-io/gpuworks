@@ -302,16 +302,28 @@ type TemplateChipVendorProfile struct {
 	Presets          []TemplateChipArchitecturePreset `json:"presets,omitempty"`
 }
 
+type AndroidTemplate struct {
+	ArchID    string `json:"arch_id"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Engine    string `json:"engine"`
+	Repo      string `json:"repo"`
+	ModelFile string `json:"model_file"`
+	Operation string `json:"operation"`
+	Start     string `json:"start,omitempty"`
+}
+
 type TemplateChip struct {
-	Key          string   `json:"key"`
-	Vendor       string   `json:"vendor"`
-	Name         string   `json:"name"`
-	DisplayName  string   `json:"display_name"`
-	CC           float64  `json:"cc,omitempty"`
-	Category     string   `json:"category"`
-	Architecture string   `json:"architecture"`
-	ArchID       string   `json:"arch_id,omitempty"`
-	Aliases      []string `json:"aliases,omitempty"`
+	AndroidTemplates []AndroidTemplate `json:"android_templates,omitempty"`
+	Key              string            `json:"key"`
+	Vendor           string            `json:"vendor"`
+	Name             string            `json:"name"`
+	DisplayName      string            `json:"display_name"`
+	CC               float64           `json:"cc,omitempty"`
+	Category         string            `json:"category"`
+	Architecture     string            `json:"architecture"`
+	ArchID           string            `json:"arch_id,omitempty"`
+	Aliases          []string          `json:"aliases,omitempty"`
 }
 
 type DetectedTemplateChip struct {

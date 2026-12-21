@@ -1,4 +1,10 @@
 {
+  "android": {
+    "title": "Android 原生模板 · {{count}} 个档位",
+    "help": "在手机中下载或导入权重后，可在部署页选择已安装模型。独立 APK 支持的档位可以托管，其他档位仅供参考。",
+    "local": "独立 APK",
+    "reference": "上游参考"
+  },
   "online": {
     "close": "关闭",
     "browse": "在线模板",

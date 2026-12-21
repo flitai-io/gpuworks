@@ -14,6 +14,8 @@ import {
   api, useEvents, usePolling, type GPUListResponse, type GPUPage as GPUListPage,
   type PhysicalGPU, type DGPU,
 } from "../api";
+import { useVendorDictionary } from "../hooks/useVendorDictionary";
+import { unifiedMemory } from "../vendors";
 import { usePagedList } from "../pagedList";
 import { useAddressFilters } from "../listParams";
 import PageHeader from "../components/PageHeader";
@@ -159,6 +161,7 @@ function PhysicalGPUView({ page, loading, error, pagination, query, onQuery, fil
   onOpen: (gpu: PhysicalGPU) => void;
   onRefresh: () => void;
 }) {
+  useVendorDictionary();
   const { t } = useTranslation("gpus");
   const navigate = useNavigate();
   // The filter choices cover the whole fleet, as the server lists them.
@@ -222,7 +225,10 @@ function PhysicalGPUView({ page, loading, error, pagination, query, onQuery, fil
     { key: "utilization", title: t("metric.utilization"), width: 100, serverSort: true, render: (_, gpu) => optionalPercent(gpu.load.utilization_pct) },
     {
       key: "memory", title: t("metric.vram"), width: 170, serverSort: true,
-      render: (_, gpu) => gpu.load.memory_used_bytes == null ? "-" : `${fmtGiB(gpu.load.memory_used_bytes)} / ${formatGPUCapacity(gpu, fmtGiB)}`,
+      render: (_, gpu) => gpu.load.memory_used_bytes == null ? "-" : <>
+        {fmtGiB(gpu.load.memory_used_bytes)} / {formatGPUCapacity(gpu, fmtGiB)}
+        {unifiedMemory(gpu.vendor) && <span className="resource-table-sub">{t("metric.sharedMemory")}</span>}
+      </>,
     },
     { key: "temperature", title: t("metric.temperature"), width: 90, serverSort: true, render: (_, gpu) => gpu.load.temperature_c == null ? "-" : `${gpu.load.temperature_c.toFixed(0)} °C` },
     {

@@ -179,7 +179,7 @@ func ArchitectureLabel(vendor string, cc float64, archID string) string {
 		}
 	case "arch_id":
 		if a := strings.ToLower(strings.TrimSpace(archID)); a != "" {
-			for _, preset := range amdPresets {
+			for _, preset := range presetsByVendor[accelerator.VendorKey(vendor)] {
 				if strings.EqualFold(preset.Value, a) {
 					return preset.Architecture
 				}
@@ -209,9 +209,10 @@ var amdPresets = []ArchitecturePreset{
 	{ID: "rdna35", Architecture: "RDNA 3.5", Value: "gfx1151", Examples: []string{"Radeon 8060S"}},
 }
 
-var presetsByMatchField = map[string][]ArchitecturePreset{
-	"cc":      nvidiaPresets,
-	"arch_id": amdPresets,
+var presetsByVendor = map[string][]ArchitecturePreset{
+	accelerator.VendorNVIDIA:   nvidiaPresets,
+	accelerator.VendorAMD:      amdPresets,
+	accelerator.VendorQualcomm: {{ID: "hexagon-v81", Architecture: "Hexagon v81", Value: "SM8850", Examples: []string{"Adreno 840"}}},
 }
 
 // VendorProfiles returns the per-vendor custom-chip input schema in canonical
@@ -226,7 +227,7 @@ func VendorProfiles() []VendorProfile {
 		if extraField != "" {
 			profile.ExtraRequired = true
 			profile.AllowManualExtra = true
-			if rawPresets := presetsByMatchField[extraField]; len(rawPresets) > 0 {
+			if rawPresets := presetsByVendor[vendor]; len(rawPresets) > 0 {
 				presets := make([]ArchitecturePreset, len(rawPresets))
 				for i, p := range rawPresets {
 					p.Examples = append([]string(nil), p.Examples...)
@@ -437,6 +438,9 @@ var catalog = func() []GPU {
 		finalizeGPU(GPU{Vendor: accelerator.VendorAMD, Name: "AMD Radeon 8060S (AMD395)", Category: CategoryWorkstation, Architecture: "RDNA 3.5", ArchID: "gfx1151", Aliases: []string{"8060S", "Radeon 8060S", "AMD395"}}),
 		finalizeGPU(GPU{Vendor: accelerator.VendorAMD, Name: "AMD Radeon PRO W7900", Category: CategoryWorkstation, Architecture: "RDNA 3", ArchID: "gfx1100", Aliases: []string{"W7900"}}),
 	)
+	if soc, ok := accelerator.QualcommChip("SM8850"); ok {
+		result = append(result, finalizeGPU(GPU{Vendor: accelerator.VendorQualcomm, Name: soc.Name, Category: CategoryWorkstation, Architecture: "Hexagon v81", ArchID: soc.ID, Aliases: []string{soc.ID, "Adreno 840", "Snapdragon 8 Elite Gen 5"}}))
+	}
 	result = append(result, apple("M5", "", "Pro", "Max")...)
 	result = append(result, apple("M4", "", "Pro", "Max")...)
 	result = append(result, apple("M3", "", "Pro", "Max", "Ultra")...)

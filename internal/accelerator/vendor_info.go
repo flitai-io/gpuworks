@@ -5,8 +5,9 @@ package accelerator
 // support matrix. It carries no rule; the rules are asked of this package's
 // functions.
 type VendorInfo struct {
-	ID    string
-	Brand string
+	ID            string
+	Brand         string
+	UnifiedMemory bool
 	// Frameworks are the image frameworks that belong to the vendor.
 	Frameworks []string
 	// Tool is the vendor tool's overview command, the one an operator is
@@ -32,7 +33,7 @@ func Vendors() []VendorInfo {
 	out := make([]VendorInfo, 0, len(vendorSpecs))
 	for _, spec := range vendorSpecs {
 		info := VendorInfo{
-			ID: spec.id, Brand: spec.brand, Tool: spec.tool,
+			ID: spec.id, Brand: spec.brand, UnifiedMemory: spec.unifiedMemory, Tool: spec.tool,
 			HostOS: spec.hostOS, HostArch: spec.hostArch,
 			Frameworks: append([]string(nil), spec.frameworks...),
 			Runtimes:   append([]string(nil), spec.runtimes...),

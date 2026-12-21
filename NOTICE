@@ -79,6 +79,8 @@ Web UI assets (ui/)
 Accelerator vendor marks live in ui/public/vendor-logos/ (sources listed in
 ui/src/components/vendorAssets.ts):
 
+  qualcomm.svg  Qualcomm wordmark by Qualcomm, from Wikimedia Commons
+                https://commons.wikimedia.org/wiki/File:Qualcomm-Logo.svg
   nvidia.svg   NVIDIA lockup from NVIDIA BioNeMo Framework
                (https://github.com/NVIDIA/bionemo-framework,
                docs/docs/assets/images/logo-white.svg), Copyright NVIDIA

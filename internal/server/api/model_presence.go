@@ -98,7 +98,7 @@ func (l presenceLookup) fill(d *dto.Model, modelID uint) {
 		if st != nil {
 			presence.StorageID, presence.StorageName, presence.StorageType = st.ID, st.Name, st.Type
 			presence.Cache = st.Type == proto.StorageNFSCache
-			presence.Deletable = store.NodeFilesDeletable(st)
+			presence.Deletable = store.CanDeleteNodeFiles(node, st)
 		}
 		if source := l.nodes[mf.TransferSourceNodeID]; mf.TransferSourceNodeID != 0 && source != nil {
 			presence.SourceNodeUUID = source.UUID

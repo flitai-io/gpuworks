@@ -90,6 +90,7 @@
     "deleted": "计算节点已删除",
     "deleteFailed": "删除失败：{{detail}}",
     "doctorFailed": "诊断失败：{{detail}}",
+    "androidRemoved": "已解除手机纳管，原 Token 已失效",
     "forceDeleted": "管理记录已删除，节点上的 agent 可能仍在运行"
   },
   "inUse": {
@@ -108,6 +109,7 @@
   "delete": {
     "confirm": "确认删除该计算节点？",
     "description": "若有部署在使用该计算节点，会列出是哪些。",
+    "androidDescription": "手机将断开连接，应用和模型保留，重新添加需新 Token。",
     "uninstallDescription": "普通移除会先通过 SSH 卸载 agent，再删除节点记录。",
     "noSSHDescription": "该节点未保存 SSH 凭据。普通删除需要先配置 SSH 凭据，也可在节点上手动卸载 agent 后勾选“强制移除”删除管理记录。",
     "force": "强制移除：仅删除管理记录",
@@ -136,7 +138,20 @@
     "waitingForConnection": "等待 Agent 接入",
     "waitingForConnectionHelp": "该节点上线后将自动关闭。也可先关闭抽屉，稍后在节点列表查看连接状态。",
     "commandPlaceholder": "创建节点后生成包含专属 Token 的安装命令",
-    "sshSupportLabel": "目标机器是否支持 SSH",
+    "sshSupportLabel": "接入方式",
+    "android": {
+      "label": "Android APK",
+      "address": "手机可访问的控制面地址",
+      "copyAddress": "复制控制面地址",
+      "invalid": "请填 HTTPS 地址，ADB 用 http://127.0.0.1:端口",
+      "adb": "在运行控制面的电脑上连接手机并执行一次。已转发此端口可跳过。",
+      "instructions": "在 GPUWorks APK 的“控制面连接”填入地址和 Token。",
+      "create": "创建节点并获取 Token",
+      "show": "显示节点 Token",
+      "hide": "隐藏节点 Token",
+      "copy": "复制节点 Token",
+      "private": "此 Token 仅供这台设备使用。请妥善保管，连接成功后本窗口自动关闭。"
+    },
     "sshSupported": "支持 SSH",
     "sshUnsupported": "不支持 SSH",
     "nodeNameOptional": "节点名称（可选）",

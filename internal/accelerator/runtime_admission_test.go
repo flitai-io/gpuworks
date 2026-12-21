@@ -21,6 +21,7 @@ func TestVendorRuntimeAdmission(t *testing.T) {
 		{VendorPPU, linux, containers},
 		{VendorHygon, linux, containers},
 		{VendorMetaX, linux, []string{"docker"}},
+		{VendorQualcomm, HostRuntime{OS: "android", Arch: "arm64"}, nil},
 		{VendorKunlunxin, linux, []string{"docker", "nerdctl", "kube"}},
 		{VendorMooreThreads, linux, []string{"docker", "nerdctl", "udocker"}},
 		{VendorApple, mac, []string{"host"}},
@@ -38,7 +39,7 @@ func TestVendorRuntimeAdmission(t *testing.T) {
 			}
 		}
 	}
-	if got := len(KnownVendors()); got != 10 {
-		t.Errorf("%d vendors are defined; the table above covers 10", got)
+	if got := len(KnownVendors()); got != 11 {
+		t.Errorf("%d vendors are defined; the table above covers 11", got)
 	}
 }

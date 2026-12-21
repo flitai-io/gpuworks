@@ -42,6 +42,7 @@ type Session struct {
 	ctrl                io.ReadWriteCloser
 	dec                 *json.Decoder
 	writeMu             sync.Mutex
+	inventorySynced     bool          // guarded by imageStatusMu
 	imageStatusMu       sync.Mutex    // serializes image inventory and operation persistence
 	imageStatusRevision atomic.Uint64 // image operation reports received
 	imageStatusApplied  uint64        // of those, persisted; guarded by imageStatusMu

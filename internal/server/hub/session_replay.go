@@ -29,6 +29,9 @@ func (s *Session) PushUpdate(su proto.StateUpdate) error {
 }
 
 func (s *Session) sendStateUpdate(su proto.StateUpdate) error {
+	if s.HasCap(proto.CapAndroidNative) {
+		return s.send(proto.TStateUpdate, 0, proto.StateUpdate{Instances: androidInstances(su.Instances), RemovedInstances: su.RemovedInstances})
+	}
 	if err := s.hydrateRuntimeAssetContent(su.Instances); err != nil {
 		return err
 	}
@@ -109,6 +112,9 @@ func (s *Session) buildReplay() (proto.DesiredState, uint, error) {
 	if err != nil {
 		return proto.DesiredState{}, 0, err
 	}
+	if s.HasCap(proto.CapAndroidNative) {
+		return proto.DesiredState{Instances: androidInstances(ds.Instances)}, 0, nil
+	}
 	if err := s.hub.planReplay(node, &ds); err != nil {
 		return proto.DesiredState{}, 0, err
 	}
@@ -179,4 +185,14 @@ func (s *Session) finishInitialPush(baseline int) {
 			s.hub.log.Warn("flush buffered state update", "node", s.NodeUUID, "err", err)
 		}
 	}
+}
+
+// The mobile runtime only consumes the replica identity and bundle ID.
+// Neither storage credentials nor container launch options belong on it.
+func androidInstances(in []proto.InstanceDesiredState) []proto.InstanceDesiredState {
+	out := make([]proto.InstanceDesiredState, 0, len(in))
+	for _, i := range in {
+		out = append(out, proto.InstanceDesiredState{UUID: i.UUID, DesiredState: i.DesiredState, Engine: i.Engine, AndroidBundle: i.AndroidBundle})
+	}
+	return out
 }

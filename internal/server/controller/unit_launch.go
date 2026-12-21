@@ -347,7 +347,12 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	// The rows commit only while this term's scheduling generation is
 	// current; a term another member's has superseded gets
 	// store.ErrStaleSchedulingGeneration, and its reservations are released.
-	if err := c.store.CreateInstances(ctx, insts, reads); err != nil {
+	if dep.Engine == proto.AndroidEngine {
+		err = c.writeAndroid(ctx, dep, insts[0])
+	} else {
+		err = c.store.CreateInstances(ctx, insts, reads)
+	}
+	if err != nil {
 		owned = placementMayBeWritten(err)
 		return false, fmt.Errorf("deployment %d placement: %w", dep.ID, err)
 	}
@@ -480,4 +485,58 @@ func (c *Controller) instanceStartTimeout(dep *store.Deployment) int {
 		return dep.StartTimeoutSec
 	}
 	return c.store.DeploymentPolicy().StartTimeoutSec
+}
+
+// generationReady is the start barrier of a generation: it starts only once
+// the model and image are on every rank's node, so all ranks start together.
+// A rank still pulling when its peers are already up misses the collective's
+// rendezvous, which gives up after ten minutes (seen on two 4090 VMs whose
+// image pulls finished ten minutes apart). It starts what is missing and
+// reports whether everything is there; a multi-node generation also has its
+// image pulled onto every node ahead of the launch.
+func (c *Controller) generationReady(ctx context.Context, dep *store.Deployment, model *store.Model, nodes []*store.Node) (bool, *store.Node, error) {
+	ready := true
+	// The first rank's node whose model is not there; an image still arriving
+	// has its own reason, and alternating with it would defeat its exemption.
+	var modelWaiting *store.Node
+	for rank, node := range nodes {
+		_, present, err := c.ensureDeploymentModelsPresent(ctx, node, dep, model, rank)
+		if err != nil {
+			return false, nil, err
+		}
+		if !present && modelWaiting == nil {
+			modelWaiting = node
+		}
+		delivery := c.deploymentImageDelivery(ctx, dep, node)
+		ready = ready && present && delivery.present
+		if len(nodes) > 1 && delivery.present {
+			ready = ready && c.imagePrePulled(ctx, dep, node)
+		}
+	}
+	if !ready && len(nodes) > 1 {
+		c.q.addAfter(depKey(dep.ID), groupPollInterval)
+	}
+	return ready, modelWaiting, nil
+}
+
+// masterPortHolder is the leaving leader of an ordinary multi-node deployment
+// that may still listen on the deployment's master port on node: every
+// generation of such a deployment rendezvous on that one port at its leader,
+// so a replacement led from the same node waits for it. A PD deployment's
+// generations each get ports of their own and never wait.
+func masterPortHolder(dep *store.Deployment, insts []store.Instance, node *store.Node) *store.Instance {
+	if dep.NNodes <= 1 || node == nil {
+		return nil
+	}
+	for i := range insts {
+		in := &insts[i]
+		if in.Headless || in.NNodes <= 1 || in.NodeID != node.ID {
+			continue
+		}
+		switch in.State {
+		case proto.InstDraining, proto.InstRemoving, proto.InstPendingRemoval:
+			return in
+		}
+	}
+	return nil
 }

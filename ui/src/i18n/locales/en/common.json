@@ -56,6 +56,8 @@
     "control_plane": "used by the management node"
   },
   "apiError": {
+    "ANDROID_BUNDLE_UNAVAILABLE": "Model unavailable. Check node connectivity, scheduling and the installed bundle.",
+    "ANDROID_REPLICA_INVALID": "Select one installed Android model on one device.",
     "ANALYTICS_RANGE_INVALID": "Invalid time range: {{field}} {{detail}}.",
     "ANALYTICS_RANGE_TOO_LONG": "The time range is too long: {{detail}}. Shorten it, or view it by day.",
     "ANALYTICS_TOO_MANY_CARDS": "Too many cards to show one by one ({{detail}}). Filter by node or model first, or group by node or model.",

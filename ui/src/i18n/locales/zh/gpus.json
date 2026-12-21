@@ -29,6 +29,7 @@
     "state": "状态"
   },
   "metric": {
+    "sharedMemory": "系统共享内存",
     "utilization": "利用率",
     "gpuUtilization": "GPU 利用率",
     "vram": "显存",

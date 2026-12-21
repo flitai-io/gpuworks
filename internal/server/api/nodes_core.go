@@ -100,6 +100,7 @@ func WriteLiveness(w http.ResponseWriter) { writeJSON(w, http.StatusOK, Liveness
 
 func (a *apiHandlers) createNode(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		AndroidApp       bool   `json:"android_app"`
 		Name             string `json:"name"`
 		ConnectMode      string `json:"connect_mode"`
 		ServerDialListen string `json:"server_dial_listen"`
@@ -141,7 +142,14 @@ func (a *apiHandlers) createNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, serverURLErr)
 		return
 	}
-	n, token, err := a.d.Store.CreateNodePending(req.Name, req.ConnectMode)
+	var n *store.Node
+	var token string
+	var err error
+	if req.AndroidApp && req.ConnectMode != "server_dial" {
+		n, token, err = a.d.Store.CreatePendingAndroidNode(req.Name)
+	} else {
+		n, token, err = a.d.Store.CreateNodePending(req.Name, req.ConnectMode)
+	}
 	if writeNodeEnrollmentRefused(w, err) {
 		return
 	}

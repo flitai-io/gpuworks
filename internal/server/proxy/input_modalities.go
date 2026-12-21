@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // validateChatInput checks the model's current editable declarations, like the
@@ -17,11 +19,7 @@ func (p *Proxy) validateChatInput(r *http.Request, deploymentID uint) error {
 	if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" || !isJSONRequest(r) {
 		return nil
 	}
-	modelID, err := p.deploymentModel(deploymentID)
-	if err != nil {
-		return err
-	}
-	supported, err := p.modalities.forModel(modelID)
+	supported, err := p.deploymentModalities(deploymentID)
 	if err != nil || len(supported) == 0 {
 		return err
 	}
@@ -41,17 +39,20 @@ func (p *Proxy) validateChatInput(r *http.Request, deploymentID uint) error {
 	})
 }
 
-// deploymentModel is the model a deployment serves: from the route table
-// (a deployment's model never changes), else read.
-func (p *Proxy) deploymentModel(deploymentID uint) (uint, error) {
-	if rd := p.routes.deployment(deploymentID); rd != nil && rd.dep != nil {
-		return rd.dep.ModelID, nil
+// Native bundles accept text only, including after inventory registration.
+func (p *Proxy) deploymentModalities(deploymentID uint) ([]string, error) {
+	dep := p.routedDeployment(deploymentID)
+	if dep == nil {
+		var err error
+		dep, err = p.store.GetDeployment(deploymentID)
+		if err != nil {
+			return nil, err
+		}
 	}
-	dep, err := p.store.GetDeployment(deploymentID)
-	if err != nil {
-		return 0, err
+	if dep.Engine == proto.AndroidEngine {
+		return []string{"text"}, nil
 	}
-	return dep.ModelID, nil
+	return p.modalities.forModel(dep.ModelID)
 }
 
 // Walk the JSON structure without retaining media strings. Only the bounded

@@ -19,6 +19,10 @@ type nodeDeleteResponse struct {
 	AgentUninstalled bool   `json:"agent_uninstalled"`
 }
 
+func androidAppNode(node *store.Node) bool {
+	return node.OS == "android" && node.KubeClusterID == 0 && node.SlurmClusterID == 0
+}
+
 func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 	force := false
 	if values, present := r.URL.Query()["force"]; present {
@@ -47,7 +51,10 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 	// node's to the cluster's health check; nothing here can uninstall either.
 	// The node comes back while the DaemonSet still selects it or the health
 	// check still runs (the cluster is where it is removed).
-	uninstall := !force && node.KubeClusterID == 0 && node.SlurmClusterID == 0
+	// Android owns the APK and weights. Removing its record revokes the
+	// token and disconnects the session without uninstalling the app.
+	android := androidAppNode(node)
+	uninstall := !force && !android && node.KubeClusterID == 0 && node.SlurmClusterID == 0
 	// Before an uninstall, what keeps the node is read first: an agent
 	// uninstalled for a node that is then kept leaves a node with no agent,
 	// and a deployment that names it would point at a node that no longer
@@ -70,10 +77,10 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	uninstalled := false
+	if (uninstall || (android && !force)) && a.nodeCacheDeletionPending(w, node) {
+		return
+	}
 	if uninstall {
-		if a.nodeCacheDeletionPending(w, node) {
-			return
-		}
 		if !node.HasSSHCredential {
 			writeProductError(w, http.StatusConflict, ErrorNodeDeleteSSHRequired,
 				"normal deletion requires saved SSH credentials to uninstall the agent; node retained. Configure SSH and retry, or uninstall the agent manually and use force=true to remove only its management record", nil)
@@ -106,7 +113,7 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 	// session) is forgotten by the deletion's subscriber
 	// (app/node_forget.go, ADR 0138 decision 6); its entry's list memory
 	// notices the missing row on the next report.
-	writeJSON(w, http.StatusOK, nodeDeleteResponse{Status: "deleted", AgentUninstalled: !force})
+	writeJSON(w, http.StatusOK, nodeDeleteResponse{Status: "deleted", AgentUninstalled: !force && !android})
 }
 
 // nodeDeletionPreviewAllows reads what would keep node before its agent is

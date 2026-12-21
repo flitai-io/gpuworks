@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -21,6 +22,9 @@ import (
 // or 0 where the mode lets the role be empty (prefill: without it every
 // request is decoded alone).
 func ReplicaBounds(dep *store.Deployment, role string) (lowest, highest int) {
+	if dep.Engine == proto.AndroidEngine {
+		return 1, 1
+	}
 	pd, _ := PDOf(dep.Placement)
 	if pd == nil {
 		return 1, MaxReplicas

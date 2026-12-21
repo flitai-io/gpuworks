@@ -240,6 +240,7 @@ export interface Node {
   access_address_state?: string;
   agent_version_change?: AgentVersionChange;
   caps?: string[];
+  android_models?: string[];
   last_remote_addr?: string;
   last_reject_reason?: string;
   last_reject_at?: string;
@@ -262,6 +263,7 @@ export interface Node {
   last_recovery_error?: string;
   /** Names last_recovery_error (SSH_*, AGENT_INSTALL_*, RECOVERY_*); absent on errors recorded before codes. */
   last_recovery_code?: string;
+  android_app?: boolean;
   has_ssh_credential: boolean;
   created_at: string;
   gpus: GPU[];

@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // StoredLaunchConfig is a deployment's launch configuration as three stored
@@ -40,6 +42,13 @@ func NormalizeStoredLaunchConfig(in StoredLaunchConfig) (StoredLaunchConfig, boo
 	extra, err := ParseArgsText(in.ExtraArgsText)
 	if err != nil {
 		return in, false, fmt.Errorf("stored extra_args: %w", err)
+	}
+	// Native Android bundles have no container command or flag dictionary.
+	if in.Engine == proto.AndroidEngine {
+		if len(raw)+len(extra)+len(in.TemplateArgs) != 0 {
+			return in, false, fmt.Errorf("Android bundles do not accept container arguments")
+		}
+		return in, false, nil
 	}
 	materialized, err := materialize(MaterializeInput{
 		Engine: in.Engine, Raw: raw, TemplateArgs: in.TemplateArgs, ExtraArgs: extra,

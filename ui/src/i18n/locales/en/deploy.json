@@ -1,4 +1,5 @@
 {
+  "android": {"manage": "Manage existing deployment", "incompatible": "No compatible template. Select another model or target chip.", "empty": "Install this model on a compute node and enable scheduling.", "create": "Deploy"},
   "containerLimitName": { "cpu": "CPU limit", "memory": "memory limit" },
   "argvTextReason": {
     "unterminated_quote": "a quote is never closed",

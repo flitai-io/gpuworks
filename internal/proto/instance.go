@@ -117,6 +117,7 @@ type ResolvedLaunch struct {
 // embedded launch is resolved once by the server; the agent does not rebuild
 // catalog, image, placement or command semantics.
 type InstanceDesiredState struct {
+	AndroidBundle  string `json:"android_bundle,omitempty"`
 	ResolvedLaunch `json:"launch"`
 
 	UUID         string `json:"uuid"`

@@ -160,7 +160,8 @@ func deploymentListItem(d dto.Deployment, preparation *dto.ModelNodePresence) dt
 		d.Replicas, d.ReadyReplicas = desired, &ready
 	}
 	return dto.DeploymentListItem{
-		Preparation: preparation, ID: d.ID, Name: d.Name, TemplateID: d.TemplateID, TemplateDeviated: d.TemplateDeviated,
+		BuiltinRuntime: d.BuiltinRuntime,
+		Preparation:    preparation, ID: d.ID, Name: d.Name, TemplateID: d.TemplateID, TemplateDeviated: d.TemplateDeviated,
 		Engine: d.Engine, Image: d.Image, ModelID: d.ModelID, ModelName: d.ModelName, ServedName: d.ServedName,
 		NodeUUID: d.NodeUUID, NodeName: d.NodeName, NodeNames: d.NodeNames, ImageSourcesOutdated: d.ImageSourcesOutdated,
 		// The row shows where the replicas run as well as where they were

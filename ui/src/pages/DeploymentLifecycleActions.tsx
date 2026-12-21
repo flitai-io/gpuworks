@@ -62,13 +62,13 @@ export default function DeploymentDetailActions({ dep, actions, onChanged, delet
         <Button variant="tertiary" size="sm" className="text-fg-danger" disabled={!orders.stop || busy} onClick={() => setConfirm("stop")}>{t("detail.stop")}</Button>
       </>}
       {deleteButton}
-      <DropdownMenu>
+      {actions.menu.length > 0 && <DropdownMenu>
         <DropdownTrigger render={<Button className="ms-auto" variant="tertiary" size="sm" trailingIcon={chevron}>{t("detailLayout.more")}</Button>} />
         <DropdownContent align="end">
           {actions.menu.map((action, index) => <MenuItem key={action.key} index={index} label={action.label}
             leading={action.icon} disabled={action.disabled} onSelect={action.onClick} />)}
         </DropdownContent>
-      </DropdownMenu>
+      </DropdownMenu>}
       <RestartConfirm open={confirm === "restart"} deploymentID={dep.id} onClose={() => setConfirm(null)} onChanged={onChanged} />
       <Modal open={confirm === "stop"} title={t("detail.stopConfirm")} okText={t("detail.stop")} cancelText={t("detail.cancel")}
         okButtonProps={{ danger: true, loading: busy }} cancelButtonProps={{ disabled: busy }}

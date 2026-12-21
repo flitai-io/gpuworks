@@ -29,6 +29,9 @@ func instanceModelName(dep *store.Deployment, instance *store.Instance, hostProc
 // one decode of its desired state: the name its engine answers under
 // (instanceModelName) and its run slots (deploy.RunSlots, 0 when unknown).
 func instanceLaunchFacts(dep *store.Deployment, instance *store.Instance, hostProcess bool) (string, int) {
+	if dep.Engine == proto.AndroidEngine {
+		return proto.AndroidModelFile, 0
+	}
 	if dep.Engine != engines.SGLang && dep.Engine != engines.VLLM {
 		return "", 0
 	}
