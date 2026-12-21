@@ -289,6 +289,7 @@ test("a single launch still enters manual mode with its own preparation", async 
 // that never states the API port: no launch is resolved, and the refusal is
 // page-level (internal/server/deploy/launch_variables.go).
 const refused = {
+  can_edit_refused_command: true,
   ok: false, warnings: [], effective_params: {}, template_deviated: false,
   errors: [{ field: "", code: "LAUNCH_TEMPLATE_VARIABLE_MISSING", params: { engine: "callable", missing: ["${GPUWORKS_API_PORT}"] } }],
 } as EvaluateResponse;
@@ -310,14 +311,17 @@ test("a refused single-node evaluation opens an empty command editor", async () 
   assert.equal(overrides?.command_includes_preparation, undefined, "the platform still runs the template's preparation");
 });
 
-test("a refused evaluation that resolved a command opens the editor on it", async () => {
-  const user = userEvent.setup();
-  show({ ...launch, ok: false, errors: [{ field: "", code: "FIELD_INVALID", params: { detail: "refused after the preview" } }] }, false, "refused");
-  await user.click(screen.getByRole("button", { name: new RegExp(locale.runtimeCommand.edit) }));
-  await user.click(screen.getByRole("button", { name: locale.runtimeCommand.enter, exact: true }));
-  const editor = screen.getByRole("textbox") as HTMLTextAreaElement;
-  assert.ok(editor.value.includes("exec python -m sglang.launch_server"), "the resolved command is the starting point");
-  assert.equal(currentForm.getFieldValue("command_includes_preparation"), true);
+test("network failures and unrelated refusals never offer command editing", () => {
+  for (const result of [
+    null,
+    { ...launch, ok: false, errors: [{ field: "", code: "FIELD_INVALID", params: { detail: "invalid" } }] },
+    { ...refused, can_edit_refused_command: false, errors: [{ field: "", code: "DEPLOYMENT_NEVER_FITS" }] },
+  ]) {
+    show(result, false, result ? "refused" : "HTTP 500");
+    const edit = screen.getByRole("button", { name: new RegExp(locale.runtimeCommand.edit) }) as HTMLButtonElement;
+    assert.equal(edit.disabled, true, "only the server may allow recovery");
+    cleanup();
+  }
 });
 
 test("a refused draft keeps editing off while evaluating and for several launches", () => {
@@ -325,7 +329,7 @@ test("a refused draft keeps editing off while evaluating and for several launche
   assert.equal((screen.getByRole("button", { name: new RegExp(locale.runtimeCommand.edit) }) as HTMLButtonElement).disabled, true, "the answer on screen is stale while the draft is evaluated");
   cleanup();
   for (const values of [{ nnodes: 2 }, { node_selection_mode: "pd" }]) {
-    show(refused, false, "refused", values);
+    show({ ...refused, can_edit_refused_command: false }, false, "refused", values);
     const edit = screen.getByRole("button", { name: new RegExp(locale.runtimeCommand.edit) }) as HTMLButtonElement;
     assert.equal(edit.disabled, true, `${JSON.stringify(values)} shares one command only through the server's draft`);
     cleanup();

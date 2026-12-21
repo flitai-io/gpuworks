@@ -18,7 +18,6 @@ import { launchCommand } from "./launchCommand";
 import CopyButton from "../../components/CopyButton";
 import DeployMountPreview, { mountClipboardText } from "./DeployMountPreview";
 import { warningKey, warningText } from "./deployWarnings";
-import { pdActive } from "./deployPd";
 import { Notice } from "../../ui-kit/Notice";
 
 // The server's findings about the API port a manual command states, shown
@@ -89,18 +88,9 @@ export default function DeployRuntimeCommand({
         .filter(Boolean)
         .join("\n")
     : draft;
-  // A single-node draft runs one launch, so its command can be written from
-  // scratch even when the evaluation refused the generated one (a template
-  // missing a variable its engine requires): the edited command is evaluated
-  // again, and the create stays blocked while any error remains. Several
-  // launches share one command only through the server's draft. The deploy
-  // page renders on every draft change, so the draft's shape read here is
-  // the one the answer describes.
-  const singleDraft =
-    !pdActive({ node_selection_mode: form.getFieldValue("node_selection_mode") }) &&
-    Number(form.getFieldValue("nnodes") || 1) <= 1;
-  const canEdit =
-    (ready && Boolean(generated)) || (!loading && singleDraft && evaluationFailed);
+  const canEdit = !loading && (evaluationFailed
+    ? result?.can_edit_refused_command === true
+    : Boolean(generated));
   const draftUnavailable = result?.warnings?.find(
     (warning) => warning.code === "MANUAL_DRAFT_UNAVAILABLE",
   );

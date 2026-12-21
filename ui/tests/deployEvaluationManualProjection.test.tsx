@@ -99,16 +99,16 @@ test("a manual command typed after a refused evaluation is evaluated and kept", 
     const overrides = request.container_overrides as
       | { command_mode?: string; cmd_display?: string }
       | undefined;
-    if (overrides?.command_mode === "manual") {
+    if (overrides?.command_mode === "manual" && overrides.cmd_display === command) {
       return { ok: true, form_values: { dtype: "auto" } };
     }
     return {
-      ok: false,
+      ok: false, can_edit_refused_command: true,
       errors: [{ field: "", code: "LAUNCH_TEMPLATE_VARIABLE_MISSING", params: { engine: "callable", missing: ["${GPUWORKS_API_PORT}"] } }],
     };
   });
   mountEvaluationHarness({
-    initialValues: { model_id: 17, engine: "vllm", command_mode: "engine" },
+    initialValues: { model_id: 17, engine: "callable", command_mode: "engine" },
   });
   await waitFor(() => {
     assert.equal(getHarnessContext().evaluation.evaluating, false);

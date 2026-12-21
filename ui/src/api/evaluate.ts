@@ -188,6 +188,7 @@ export interface EvaluateResponse {
   // written with platform variables the server expands per rank. Absent for a
   // single launch and when no faithful script exists (MANUAL_DRAFT_UNAVAILABLE).
   manual_command_draft?: string;
+  can_edit_refused_command?: boolean;
   // The prefixed platform variable names these launches state, sorted.
   manual_command_variables?: string[];
   // Whether the draft may be created with a yield policy other than never,
