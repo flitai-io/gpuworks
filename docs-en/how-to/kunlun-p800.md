@@ -24,6 +24,8 @@ The P800 OAM SR-IOV trial requires Docker on Linux amd64. An administrator prepa
 
 [Import the Qwen3-0.6B VF24 trial and VF48 diagnostic profiles separately](../../build/inference-templates/kunlun-oam-docker-vf/README.md). All VFs on one card have the same size. Dual-instance validation of the 48 GiB profile is pending.
 
+On the physical GPU list, an administrator can select **Split into dGPUs** on an idle 96 GiB OAM card and choose 4 × 24 GiB or 2 × 48 GiB. Check for workloads outside the platform first. To change sizes, release every VF and choose **Restore whole GPU**. If the result is uncertain, check the driver and the latest inventory before retrying.
+
 For a first deployment, choose the single-card General profile. Leave context length, maximum active sequences and batched tokens unset, or override each independently. The public r1 image uses vLLM’s automatic context sizing based on model limits and available device memory.
 
 The P800 Qwen3-0.6B and Qwen3.8-27B profiles enable prefix caching by default. Leave the batch token budget unset for the general 27B profile. On public XRE r1 a manual budget must fit at least one 784-token Mamba alignment block.

@@ -24,6 +24,8 @@ P800 OAM 的原生 SR-IOV 试用范围是 Linux amd64 上的 Docker。管理员�
 
 Qwen3-0.6B 的 VF24 试用档与 VF48 诊断档需[分别导入](../../build/inference-templates/kunlun-oam-docker-vf/README.md)。同一张卡使用等额分区。48 GiB 档还需双实例实测。
 
+管理员在物理 GPU 列表找到空闲的 96 GiB OAM 整卡，选择“创建 dGPU”，可分为 4 × 24 GiB 或 2 × 48 GiB。请先排除平台外的占用。更换规格前，释放全部子卡并选择“恢复整卡”。若结果未确认，请先核对驱动和最新设备清单，避免重复操作。
+
 首次部署 27B 选择单卡通用档。上下文、最大活跃序列数、每批 token 数均可留空或单独覆盖。公开 r1 使用 vLLM 的自动上下文配置，实际长度由模型和可用显存决定。权重来源可选固定 revision 的 Hugging Face 或 ModelScope 原版。
 
 P800 的 Qwen3-0.6B 和 Qwen3.8-27B 模板默认开启前缀缓存。27B 通用档建议将每批 token 留空；在公开 XRE r1 上手动设置时，预算至少要容纳一个 784-token 的 Mamba 对齐块。
