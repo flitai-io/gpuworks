@@ -58,6 +58,7 @@
       "instances": "Ready / desired replicas",
       "createdAt": "Created"
     },
+    "builtinRuntime": "Built-in · {{runtime}}",
     "autoImage": "Resolved automatically",
     "imageSourcesOutdated": "Image sources outdated",
     "openPlayground": "Open Playground",

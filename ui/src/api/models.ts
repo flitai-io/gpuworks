@@ -42,6 +42,8 @@ export interface ModelNodePresence {
 }
 
 export interface Model {
+  android_profile?: string;
+  android_health_checkable?: boolean;
   id: number;
   source: string;
   source_id: string;

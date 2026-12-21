@@ -50,6 +50,7 @@ export type DeploymentListItem = Pick<
   | "template_id"
   | "template_deviated"
   | "engine"
+  | "builtin_runtime"
   | "image"
   | "model_id"
   | "model_name"
@@ -116,6 +117,7 @@ export interface Deployment {
   model_id: number;
   model_name: string;
   engine: string;
+  builtin_runtime?: string;
   image?: string;
   node_uuid: string;
   node_name?: string;

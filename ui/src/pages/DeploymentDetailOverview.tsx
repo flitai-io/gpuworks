@@ -147,7 +147,7 @@ function modelIdentityFields(dep: Deployment, t: TFunction) {
   return [
     <DeploymentInfoField key="model" label={t("detail.model")}>
       <span className="deployment-copy-value">
-        <Link to={`/models?detail=${dep.model_id}`}>{model}</Link>
+        {dep.model_id ? <Link to={`/models?detail=${dep.model_id}`}>{model}</Link> : <span>{model}</span>}
         {model && <CopyButton size="xs" text={model} label={t("detail.copyModel")} />}
       </span>
     </DeploymentInfoField>,
@@ -178,7 +178,7 @@ function DeploymentModelDetails({ dep }: Pick<Props, "dep">) {
           <div className="deployment-configured-runtime">
             <span>{dep.engine || "—"}</span>
             <span className="deployment-copy-value">
-              <span className="text-fg-subtle">{dep.image || t("page.autoImage")}</span>
+              <span className="text-fg-subtle">{dep.image || (dep.builtin_runtime ? t("page.builtinRuntime", { runtime: dep.builtin_runtime }) : t("page.autoImage"))}</span>
               {dep.image && <CopyButton size="xs" text={dep.image} label={t("detail.copyConfiguredImage")} />}
             </span>
           </div>

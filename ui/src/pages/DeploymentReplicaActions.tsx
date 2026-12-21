@@ -139,7 +139,7 @@ export function ReplicasEditor({ dep, onChanged }: { dep: Deployment; onChanged:
     .map(inst => `${inst.replica!.role ?? ""}:${inst.replica!.index}`)).size;
   const readyLabel = dep.ready_replicas != null && <Typography.Text>{t("detailLayout.ready", { ready: dep.ready_replicas, total: replicaCount(dep) })}{startingReplicas > 0 && ` · ${t("detailLayout.starting", { count: startingReplicas })}`}</Typography.Text>;
   const desiredLabel = dep.ready_replicas == null && <span>{t("detail.desiredReplicas", { desired: dep.replicas })}</span>;
-  if (dep.pd || dep.desired_state === "deleting") return <Space size={8}>{readyLabel}{desiredLabel}</Space>;
+  if (dep.pd || dep.max_replicas === 1 || dep.desired_state === "deleting") return <Space size={8}>{readyLabel}{desiredLabel}</Space>;
   if (ranks > 1) {
     return (
       <Space size={8} wrap>

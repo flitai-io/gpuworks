@@ -58,6 +58,7 @@
       "instances": "就绪 / 期望副本",
       "createdAt": "创建时间"
     },
+    "builtinRuntime": "内置 · {{runtime}}",
     "autoImage": "自动解析",
     "imageSourcesOutdated": "镜像来源已过期",
     "openPlayground": "打开试验场",

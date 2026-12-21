@@ -1,4 +1,5 @@
 {
+  "android": {"manage": "管理现有推理服务", "incompatible": "该模型没有匹配的推理模板，请更换模型或目标芯片。", "empty": "请在计算节点上安装此模型并开启调度。", "create": "部署"},
   "containerLimitName": { "cpu": "CPU 上限", "memory": "内存上限" },
   "argvTextReason": {
     "unterminated_quote": "有引号没有闭合",
