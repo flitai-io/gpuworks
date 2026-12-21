@@ -6,6 +6,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/catalogmodel"
 )
 
+var errNilImageCatalogStore = errors.New("image catalog store is nil")
+
 // ImageCatalogRepo adapts *Store's image catalog queries and writes to
 // catalogmodel value projections without leaking GORM entities.
 type ImageCatalogRepo struct {
@@ -49,6 +51,9 @@ func (r *ImageCatalogRepo) GetImageSeries(id uint) (catalogmodel.ImageSeries, er
 }
 
 func (r *ImageCatalogRepo) ImageSeriesByName(name string) (catalogmodel.ImageSeries, error) {
+	if r == nil || r.st == nil {
+		return catalogmodel.ImageSeries{}, errNilImageCatalogStore
+	}
 	row, err := r.st.ImageSeriesByName(name)
 	if err != nil {
 		return catalogmodel.ImageSeries{}, mapCatalogStoreErr(err)
@@ -57,6 +62,9 @@ func (r *ImageCatalogRepo) ImageSeriesByName(name string) (catalogmodel.ImageSer
 }
 
 func (r *ImageCatalogRepo) ImageByRef(ref string) (catalogmodel.Image, error) {
+	if r == nil || r.st == nil {
+		return catalogmodel.Image{}, errNilImageCatalogStore
+	}
 	row, err := r.st.ImageByRef(ref)
 	if err != nil {
 		return catalogmodel.Image{}, mapCatalogStoreErr(err)
@@ -65,6 +73,9 @@ func (r *ImageCatalogRepo) ImageByRef(ref string) (catalogmodel.Image, error) {
 }
 
 func (r *ImageCatalogRepo) UpsertImageSeries(in *catalogmodel.ImageSeries) error {
+	if r == nil || r.st == nil {
+		return errNilImageCatalogStore
+	}
 	_, err := r.st.UpsertImageSeries(&ImageSeries{
 		Name:       in.Name,
 		Engine:     in.Engine,
@@ -80,6 +91,9 @@ func (r *ImageCatalogRepo) UpsertImageSeries(in *catalogmodel.ImageSeries) error
 }
 
 func (r *ImageCatalogRepo) UpsertImage(in *catalogmodel.Image) error {
+	if r == nil || r.st == nil {
+		return errNilImageCatalogStore
+	}
 	row := &Image{
 		SeriesID:          in.SeriesID,
 		Name:              in.Name,
@@ -115,6 +129,9 @@ func (r *ImageCatalogRepo) UpsertImage(in *catalogmodel.Image) error {
 }
 
 func (r *ImageCatalogRepo) ReconcileMissingOfficialImages(seen map[string]struct{}, since string) (int, int, error) {
+	if r == nil || r.st == nil {
+		return 0, 0, errNilImageCatalogStore
+	}
 	return r.st.ReconcileMissingOfficialImages(seen, since)
 }
 

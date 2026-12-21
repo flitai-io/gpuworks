@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -136,15 +137,26 @@ func New(st Store, hub Hub, providers ProviderSyncer, provisioner Provisioner, l
 		cfg.MaxConcurrent = 4
 	}
 	return &Recoverer{
-		store: st, hub: hub, providers: providers, provisioner: provisioner,
+		store: normalizeStore(st), hub: hub, providers: providers, provisioner: provisioner,
 		log: log, cfg: cfg, inFlight: map[string]bool{}, sem: make(chan struct{}, cfg.MaxConcurrent), now: time.Now,
 	}
+}
+
+func normalizeStore(st Store) Store {
+	if st == nil {
+		return nil
+	}
+	v := reflect.ValueOf(st)
+	if v.Kind() == reflect.Ptr && v.IsNil() {
+		return nil
+	}
+	return st
 }
 
 // WithAPI binds operator-triggered manual recovery (Trigger) to the member's
 // own store and provider service rather than the leader worker's term view.
 func (r *Recoverer) WithAPI(st Store, providers ProviderSyncer) *Recoverer {
-	r.apiStore = st
+	r.apiStore = normalizeStore(st)
 	r.apiProviders = providers
 	return r
 }

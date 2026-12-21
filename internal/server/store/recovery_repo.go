@@ -7,6 +7,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/recovery/recmodel"
 )
 
+var errNilRecoveryStore = errors.New("recovery store is nil")
+
 // RecoveryRepo adapts *Store's node recovery and SSH credential operations to
 // recmodel value projections without leaking GORM entities into recovery.
 type RecoveryRepo struct {
@@ -22,6 +24,9 @@ func (s *Store) RecoveryRepo() *RecoveryRepo {
 }
 
 func (r *RecoveryRepo) NodesNeedingRecovery() ([]recmodel.Node, error) {
+	if r == nil || r.st == nil {
+		return nil, errNilRecoveryStore
+	}
 	rows, err := r.st.NodesNeedingRecovery()
 	if err != nil {
 		return nil, err
@@ -34,6 +39,9 @@ func (r *RecoveryRepo) NodesNeedingRecovery() ([]recmodel.Node, error) {
 }
 
 func (r *RecoveryRepo) NodeByUUID(uuid string) (*recmodel.Node, error) {
+	if r == nil || r.st == nil {
+		return nil, errNilRecoveryStore
+	}
 	n, err := r.st.NodeByUUID(uuid)
 	if err != nil {
 		return nil, err
@@ -43,18 +51,30 @@ func (r *RecoveryRepo) NodeByUUID(uuid string) (*recmodel.Node, error) {
 }
 
 func (r *RecoveryRepo) ClearNodeRecovery(uuid string) error {
+	if r == nil || r.st == nil {
+		return errNilRecoveryStore
+	}
 	return r.st.ClearNodeRecovery(uuid)
 }
 
 func (r *RecoveryRepo) ClaimNodeRecoveryRound(uuid string, attempts int, lastProbeAt *time.Time, now time.Time) (bool, error) {
+	if r == nil || r.st == nil {
+		return false, errNilRecoveryStore
+	}
 	return r.st.ClaimNodeRecoveryRound(uuid, attempts, lastProbeAt, now)
 }
 
 func (r *RecoveryRepo) SetNodeRecoveryPhase(uuid, phase string, attempts int, lastProbeAt *time.Time, failure recmodel.RecoveryError) error {
+	if r == nil || r.st == nil {
+		return errNilRecoveryStore
+	}
 	return r.st.SetNodeRecoveryPhase(uuid, phase, attempts, lastProbeAt, RecoveryError{Code: failure.Code, Message: failure.Message})
 }
 
 func (r *RecoveryRepo) GetNodeSSHCredential(uuid string) (recmodel.SSHCredential, recmodel.SSHSecrets, error) {
+	if r == nil || r.st == nil {
+		return recmodel.SSHCredential{}, recmodel.SSHSecrets{}, errNilRecoveryStore
+	}
 	cred, secrets, err := r.st.GetNodeSSHCredential(uuid)
 	if err != nil {
 		return recmodel.SSHCredential{}, recmodel.SSHSecrets{}, err
@@ -64,15 +84,24 @@ func (r *RecoveryRepo) GetNodeSSHCredential(uuid string) (recmodel.SSHCredential
 }
 
 func (r *RecoveryRepo) SetNodeSSHCredential(uuid, host string, port int, user string, secrets recmodel.SSHSecrets) error {
+	if r == nil || r.st == nil {
+		return errNilRecoveryStore
+	}
 	_, err := r.st.SetNodeSSHCredential(uuid, host, port, user, NodeSSHSecrets{Password: secrets.Password, PrivateKeyPEM: secrets.PrivateKeyPEM})
 	return err
 }
 
 func (r *RecoveryRepo) SetNodeServerDialAddress(uuid, address string) error {
+	if r == nil || r.st == nil {
+		return errNilRecoveryStore
+	}
 	return r.st.SetNodeServerDialAddress(uuid, address)
 }
 
 func (r *RecoveryRepo) ProviderInstanceForNode(nodeID uint) (*recmodel.ProviderInstance, error) {
+	if r == nil || r.st == nil {
+		return nil, errNilRecoveryStore
+	}
 	linked, err := r.st.ProviderInstanceForNode(nodeID)
 	if errors.Is(err, ErrNotFound) {
 		return nil, recmodel.ErrNotFound
@@ -84,6 +113,9 @@ func (r *RecoveryRepo) ProviderInstanceForNode(nodeID uint) (*recmodel.ProviderI
 }
 
 func (r *RecoveryRepo) PlatformSSHKey() (recmodel.PlatformSSHKey, string, error) {
+	if r == nil || r.st == nil {
+		return recmodel.PlatformSSHKey{}, "", errNilRecoveryStore
+	}
 	row, pem, err := r.st.PlatformSSHKey()
 	if err != nil {
 		return recmodel.PlatformSSHKey{}, "", err
@@ -92,6 +124,9 @@ func (r *RecoveryRepo) PlatformSSHKey() (recmodel.PlatformSSHKey, string, error)
 }
 
 func (r *RecoveryRepo) IsStaleSchedulingGeneration(err error) bool {
+	if r == nil || r.st == nil {
+		return false
+	}
 	return errors.Is(err, ErrStaleSchedulingGeneration)
 }
 

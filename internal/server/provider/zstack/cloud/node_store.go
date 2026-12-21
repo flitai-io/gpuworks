@@ -9,6 +9,9 @@ import (
 
 // NewNodeStore adapts *store.Store to resourceclaim.NodeStore.
 func NewNodeStore(st *store.Store) resourceclaim.NodeStore {
+	if st == nil {
+		return nil
+	}
 	return storeNodeAdapter{st: st}
 }
 
@@ -41,8 +44,9 @@ func (a storeNodeAdapter) NodeWithGPUs(uuid string) (resourceclaim.Node, error) 
 	if err != nil {
 		return resourceclaim.Node{}, err
 	}
-	gpus := make([]resourceclaim.GPU, len(n.GPUs))
-	for i, g := range n.GPUs {
+	owned := n.OwnedGPUs()
+	gpus := make([]resourceclaim.GPU, len(owned))
+	for i, g := range owned {
 		gpus[i] = resourceclaim.GPU{Index: g.Index, PCIeBDF: g.PCIeBDF}
 	}
 	return resourceclaim.Node{

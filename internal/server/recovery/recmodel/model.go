@@ -11,8 +11,11 @@ import (
 // ErrNotFound is returned when a linked provider instance does not exist.
 var ErrNotFound = errors.New("not found")
 
-// NodeStateOnline is the scheduler-facing online state of a node.
-const NodeStateOnline = "online"
+// Node connection states inspected by out-of-band recovery.
+const (
+	NodeStateOnline     = "online"
+	NodeStateConnecting = "connecting"
+)
 
 // Out-of-band recovery phases persisted on a node.
 const (
@@ -62,8 +65,12 @@ type Node struct {
 	LastProbeAt         *time.Time
 }
 
-// HasJoined reports whether the agent has ever completed registration.
-func (n Node) HasJoined() bool { return n.LastSeenAt != nil }
+// HasJoined reports whether the node has ever joined: the server accepted a
+// session of its agent, which recorded when it was seen and moved it out of
+// connecting for good.
+func (n Node) HasJoined() bool {
+	return n.LastSeenAt != nil && n.State != NodeStateConnecting
+}
 
 // SSHCredential is the clear-text SSH endpoint stored for a node.
 type SSHCredential struct {
