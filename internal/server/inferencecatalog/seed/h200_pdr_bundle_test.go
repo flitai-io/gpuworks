@@ -8,7 +8,16 @@ import (
 )
 
 func TestH200PrefillDecodePlacement(t *testing.T) {
-	_, spec := catalogSpec(t, "deepseek-ai/deepseek-v4.1-flash-1214", "fp4-callable-h200-1p1d")
+	for _, name := range []string{"fp4-callable-h200-1p1d", "fp4-callable-h200-1p1d-optimized"} {
+		t.Run(name, func(t *testing.T) {
+			testH200PrefillDecodePlacement(t, name)
+		})
+	}
+}
+
+func testH200PrefillDecodePlacement(t *testing.T, name string) {
+	t.Helper()
+	_, spec := catalogSpec(t, "deepseek-ai/deepseek-v4.1-flash-1214", name)
 	if spec.Engine != "callable" || spec.PDMode != "" {
 		t.Fatalf("want one callable instance with internal routing, got %s/%s", spec.Engine, spec.PDMode)
 	}

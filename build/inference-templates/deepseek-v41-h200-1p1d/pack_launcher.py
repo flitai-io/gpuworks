@@ -4,6 +4,7 @@ import argparse
 import gzip
 import hashlib
 import io
+import json
 import re
 from pathlib import Path
 import tarfile
@@ -13,6 +14,7 @@ SHARED = HERE.parent / 'deepseek-v41-h20-1p1d'
 MODEL = (HERE.parents[2] / 'internal/server/inferencecatalog/seed/catalog/models'
          / 'deepseek-ai/deepseek-v4.1-flash-1214')
 ASSET = MODEL / 'assets/h200-1p1d-launcher.tar.gz'
+OPTIMIZED_ASSET = MODEL / 'assets/h200-1p1d-optimized-launcher.tar.gz'
 
 
 def contents():
@@ -28,6 +30,31 @@ def contents():
     return {name: data.replace(b'\r\n', b'\n') for name, data in files.items()}
 
 
+def optimized_contents():
+    files = contents()
+    # The production PD A archive must not depend on optional tuning code.
+    # Add the tuning hook only to the second copy, at build time.
+    anchor = b'    return commands, devices\n'
+    if files['configuration.py'].count(anchor) != 1:
+        raise ValueError('Review the H200 make_commands hook')
+    files['configuration.py'] = files['configuration.py'].replace(
+        anchor,
+        b'    from tuning import install\n'
+        b'    install(Path(overlay.name), commands)\n' + anchor,
+    )
+    for name in ('tuning.py', 'h200_tiles.py', 'h200_fp8_columns.py'):
+        files[name] = (HERE / name).read_bytes().replace(b'\r\n', b'\n')
+    profile = json.loads(files['h200-1p1d.json'])
+    for worker in profile['roles'].values():
+        args = worker['args']
+        index = args.index('--speculative-dspark-block-size') + 1
+        if args[index] != '5':
+            raise ValueError('PD A draft block size changed')
+        args[index] = '4'
+    files['h200-1p1d.json'] = (json.dumps(profile, indent=2) + '\n').encode()
+    return files
+
+
 def pack(files):
     buf = io.BytesIO()
     with gzip.GzipFile(fileobj=buf, mode='wb', filename='', mtime=0) as gz:
@@ -40,28 +67,32 @@ def pack(files):
     return buf.getvalue()
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--check', action='store_true')
-    args = parser.parse_args()
-    files = contents()
-    if args.check:
+def process(asset, files, check):
+    if check:
         # Compare the digest of the committed file across different zlib versions.
         model = (MODEL / 'model.yaml').read_text(encoding='utf-8')
-        digest = hashlib.sha256(ASSET.read_bytes()).hexdigest()
-        refs = re.findall(r'(?m)^  - file: assets/' + re.escape(ASSET.name) + r'\n    sha256: (\w+)$', model)
+        digest = hashlib.sha256(asset.read_bytes()).hexdigest()
+        refs = re.findall(r'(?m)^  - file: assets/' + re.escape(asset.name) + r'\n    sha256: (\w+)$', model)
         if not refs or any(ref != digest for ref in refs):
-            parser.exit(1, f'Update {ASSET.name} in model.yaml to SHA-256 {digest}\n')
-        with tarfile.open(ASSET, 'r:gz') as tar:
+            raise ValueError(f'Update {asset.name} in model.yaml to SHA-256 {digest}')
+        with tarfile.open(asset, 'r:gz') as tar:
             if tar.getnames() != sorted(files) or any(
                 not member.isfile() or member.mtime or tar.extractfile(member).read() != files[member.name]
                 for member in tar
             ):
-                parser.exit(1, 'Rebuild the H200 launcher asset from its sources\n')
+                raise ValueError(f'Rebuild {asset.name} from its sources')
     else:
-        ASSET.parent.mkdir(parents=True, exist_ok=True)
-        ASSET.write_bytes(pack(files))
-    print(ASSET.name, hashlib.sha256(ASSET.read_bytes()).hexdigest())
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        asset.write_bytes(pack(files))
+    print(asset.name, hashlib.sha256(asset.read_bytes()).hexdigest())
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--check', action='store_true')
+    args = parser.parse_args()
+    process(ASSET, contents(), args.check)
+    process(OPTIMIZED_ASSET, optimized_contents(), args.check)
 
 
 if __name__ == '__main__':
