@@ -1,0 +1,126 @@
+model_id: meta-llama/llama-3.1-8b-instruct
+source: user
+display_title: Llama-3.1-8B-Instruct
+parameter_count: 8B
+architecture: dense
+input_modalities:
+- text
+model_config:
+  model_type: llama
+  num_hidden_layers: 32
+  hidden_size: 4096
+  num_attention_heads: 32
+  num_key_value_heads: 8
+  max_position_embeddings: 131072
+kv_bytes_per_token:
+  vllm: 131072
+  sglang: 131072
+context_length: 131072
+release_date: '2024-07-18'
+specs:
+- name: bf16-vllm-iluvatar-mr-v100-tp2
+  display_name_zh_cn: 天数 MR-V100 · BF16 · 双卡 TP=2
+  display_name_en: Iluvatar MR-V100 · BF16 · two cards TP=2
+  scenario: balanced
+  engine: vllm
+  image: registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: meta-llama/Llama-3.1-8B-Instruct
+        revision: 0e9e39f249a16976918f6564b8830bc894c89659
+    - modelscope:
+        repo_id: LLM-Research/Meta-Llama-3.1-8B-Instruct
+        revision: 359efdbb8af05b788a4ad4185215c6b8caa9052c
+  weight_bytes: 16069722669
+  gpus:
+    vendor: iluvatar
+    name: ^MR-V100$
+  entrypoint:
+  - /usr/local/bin/vllm
+  - serve
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '2048'
+  - --max-num-seqs
+  - '1'
+  - --max-num-batched-tokens
+  - '256'
+  - --gpu-memory-utilization
+  - '0.7'
+  - --enforce-eager
+  env:
+    LD_LIBRARY_PATH: /usr/local/corex/lib64:/usr/local/openmpi/lib:/usr/local/lib
+    LIBRARY_PATH: /usr/local/corex/lib64
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 2 or gpu.nnodes != 1:
+              return reject("requires exactly 2 whole MR-V100 GPUs on one node")
+          if gpu.min_memory_gib < 32:
+              return reject("requires at least 32 GiB per GPU")
+          return {"TP_SIZE": gpu.count}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-iluvatar-mr-v100-tp1
+  display_name_zh_cn: 天数 MR-V100 · BF16 · 单卡
+  display_name_en: Iluvatar MR-V100 · BF16 · single card
+  scenario: balanced
+  engine: vllm
+  image: registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: meta-llama/Llama-3.1-8B-Instruct
+        revision: 0e9e39f249a16976918f6564b8830bc894c89659
+    - modelscope:
+        repo_id: LLM-Research/Meta-Llama-3.1-8B-Instruct
+        revision: 359efdbb8af05b788a4ad4185215c6b8caa9052c
+  weight_bytes: 16069722669
+  gpus:
+    vendor: iluvatar
+    name: ^MR-V100$
+  entrypoint:
+  - /usr/local/bin/vllm
+  - serve
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '2048'
+  - --max-num-seqs
+  - '1'
+  - --max-num-batched-tokens
+  - '256'
+  - --gpu-memory-utilization
+  - '0.7'
+  - --enforce-eager
+  env:
+    LD_LIBRARY_PATH: /usr/local/corex/lib64:/usr/local/openmpi/lib:/usr/local/lib
+    LIBRARY_PATH: /usr/local/corex/lib64
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 1 or gpu.nnodes != 1:
+              return reject("requires exactly one whole MR-V100 GPU on one node")
+          if gpu.min_memory_gib < 32:
+              return reject("requires at least 32 GiB per GPU")
+          return {}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
