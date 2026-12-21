@@ -144,6 +144,9 @@ func (s *Service) create(ctx context.Context, caller Caller, req dto.DeployReque
 	if err := caller.check(); err != nil {
 		return nil, err
 	}
+	if req.Engine == proto.AndroidEngine {
+		return s.createAndroid(caller, req)
+	}
 	defaultPlacementMode(&req)
 	autoNode, err := leavesNodeToServer(&req)
 	if err != nil || !autoNode {
@@ -201,7 +204,7 @@ func (s *Service) createOnce(ctx context.Context, caller Caller, req dto.DeployR
 		c.resolveNodes,
 		c.admitWeights,
 		c.resolveImage,
-		c.persist,
+		c.persistLaunch,
 		c.startDownloads,
 	} {
 		if err := step(); err != nil {
@@ -263,8 +266,8 @@ type createState struct {
 	warnings []messages.Warning
 }
 
-// persist writes the deployment row.
-func (c *createState) persist() error {
+// persistLaunch builds the row for a materialized engine launch.
+func (c *createState) persistLaunch() error {
 	snapshot, err := catalogSelectionDocument(c.selection, c.req.Image)
 	if err != nil {
 		return internal(err)
@@ -320,6 +323,11 @@ func (c *createState) persist() error {
 		State:                   store.DeployActive,
 	}
 	dep.SetPolicy(c.yieldPolicy)
+	return c.persist(dep)
+}
+
+// persist applies ownership and quota checks to both container and native launches.
+func (c *createState) persist(dep *store.Deployment) error {
 	// The deployment is the caller's tenant's, owned by the caller's
 	// account (ADR 0099 decision 3).
 	dep.OwnerAccountID = c.caller.Account
@@ -336,6 +344,7 @@ func (c *createState) persist() error {
 		}
 	}
 	tenant, rowError := c.s.deploymentInserts(c.caller.Tenant)
+	var err error
 	if c.selection.Model == nil {
 		c.created, err = tenant.CreateDeploymentWithRequirements(dep, c.reqs)
 	} else {
