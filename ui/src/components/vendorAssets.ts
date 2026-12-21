@@ -18,6 +18,7 @@
 // declares an ink tone its artwork measures up to, and that no other file
 // draws a mark (docs/dev/ui.md, "Vendor marks").
 export const VENDOR_ASSETS: Record<string, string> = {
+  qualcomm: "/vendor-logos/qualcomm.svg",
   nvidia: "/vendor-logos/nvidia.svg",
   amd: "/vendor-logos/amd.svg",
   ascend: "/vendor-logos/ascend.svg",
@@ -37,6 +38,7 @@ export const VENDOR_ASSETS: Record<string, string> = {
 // TestVendorLogoInkReadsOnItsSurfaces measures the artwork against the
 // declared tone, so a wrong entry fails the build.
 export const VENDOR_LOGO_INK: Record<string, "dark" | "light"> = {
+  qualcomm: "dark",
   nvidia: "dark",
   amd: "dark",
   ascend: "dark",
@@ -52,6 +54,7 @@ export const VENDOR_LOGO_INK: Record<string, "dark" | "light"> = {
 // larger than a mark with a symbol (Ascend) at the same height, so each gets
 // its own height inside an 80 × 20 box.
 export const VENDOR_LOGO_HEIGHT: Record<string, number> = {
+  qualcomm: 14,
   nvidia: 15,
   ascend: 20,
   hygon: 11,

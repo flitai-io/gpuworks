@@ -188,7 +188,17 @@
         "prefill_decode_disaggregation",
         "pipeline_parallelism"
       ]
+    },
+    {
+      "unified_memory": true,
+      "id": "qualcomm",
+      "brand": "Qualcomm",
+      "frameworks": [
+        "hexagon"
+      ],
+      "runtimes": [],
+      "features": []
     }
   ],
-  "total": 10
+  "total": 11
 }

@@ -34,3 +34,8 @@ test("every vendor mark is a file shipped under public/vendor-logos", async () =
 test("every mapped vendor mark declares a side-by-side display height", () => {
   assert.deepEqual(Object.keys(VENDOR_LOGO_HEIGHT).sort(), Object.keys(VENDOR_ASSETS).sort());
 });
+
+test("Hexagon uses the offline Qualcomm mark", () => {
+  assert.equal(vendorForFramework("hexagon"), "qualcomm");
+  assert.equal(VENDOR_ASSETS.qualcomm, "/vendor-logos/qualcomm.svg");
+});

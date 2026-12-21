@@ -12,6 +12,7 @@ const (
 	VendorPPU       = "ppu"
 	VendorHygon     = "hygon"
 	VendorApple     = "apple"
+	VendorQualcomm  = "qualcomm"
 	VendorKunlunxin = "kunlunxin"
 	VendorMetaX     = "metax"
 	VendorIluvatar  = "iluvatar"

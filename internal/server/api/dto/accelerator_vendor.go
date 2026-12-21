@@ -4,8 +4,9 @@ package dto
 // instead of carrying its own list: who the vendor is and what its
 // definition declares.
 type AcceleratorVendor struct {
-	ID    string `json:"id"`
-	Brand string `json:"brand"`
+	UnifiedMemory bool   `json:"unified_memory,omitempty"`
+	ID            string `json:"id"`
+	Brand         string `json:"brand"`
 	// Frameworks are the image frameworks that belong to the vendor.
 	Frameworks []string `json:"frameworks"`
 	// Runtimes are the runtime drivers its cards carry workloads on; empty

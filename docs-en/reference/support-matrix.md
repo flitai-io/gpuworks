@@ -46,6 +46,7 @@ The table below is generated from each vendor's definition (`internal/accelerato
 | Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`, `nerdctl`, `kube` | `engine_sleep`, `prefill_decode_disaggregation`, `cpu_weight_offload` | none |
 | Iluvatar | `corex` | `ixsmi` | `linux/amd64` | `docker` | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
 | Moore Threads | `musa` | `mthreads-gmi -q --json` | `linux/amd64` | `docker`, `nerdctl`, `udocker` | `multi_node`, `kv_disk_tier`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
+| Qualcomm | `hexagon` | none | `android/arm64` | none | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
 <!-- declared-support:end -->
 
 ## dGPU Capability Comparison
@@ -167,7 +168,7 @@ Container options follow the common administrator template contract. Scheduled d
 
 <!-- translation-source-sha256: fbe2e106063ce93565af62bb589d3e8f686a95ac468ebf3c500ab2a7f3aaaab6 # Vendor Support Matrix -->
 
-<!-- translation-source-sha256: d747eca07a640918cc00a37b915f4bbac679413a063e36fa63b4c4cafb8c24fd ## Support Declared in the Definitions -->
+<!-- translation-source-sha256: 7dde084f720ae9ee3821e08ebb51a5eb7e044b4df9427ff51a54e74835711e6f ## Support Declared in the Definitions -->
 
 <!-- translation-source-sha256: 6964ffed4400f853715fb4b3e5eb090ca10e86f445836ae7702b695ba55c78c2 ## dGPU Capability Comparison -->
 

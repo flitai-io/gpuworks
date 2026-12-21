@@ -77,7 +77,7 @@ func TestVendorKeyKeepsUnknownVendorsVerbatim(t *testing.T) {
 
 func TestKnownVendorsIsTheClosedSetNormalizeVendorProduces(t *testing.T) {
 	known := KnownVendors()
-	if !reflect.DeepEqual(known, []string{VendorNVIDIA, VendorAMD, VendorAscend, VendorPPU, VendorHygon, VendorMetaX, VendorApple, VendorKunlunxin, VendorIluvatar, VendorMooreThreads}) {
+	if !reflect.DeepEqual(known, []string{VendorNVIDIA, VendorAMD, VendorAscend, VendorPPU, VendorHygon, VendorMetaX, VendorApple, VendorKunlunxin, VendorIluvatar, VendorMooreThreads, VendorQualcomm}) {
 		t.Fatalf("KnownVendors() = %v", known)
 	}
 	set := make(map[string]struct{}, len(known))
