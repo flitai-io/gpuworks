@@ -185,7 +185,7 @@ func assemble(in assembleInput) (distribution.Index, error) {
 	if err != nil {
 		return distribution.Index{}, fmt.Errorf("image catalog: %w", err)
 	}
-	if images.SchemaVersion >= manifest.PPUPDIPCSchema {
+	if images.SchemaVersion >= manifest.PDIPCSchema {
 		index.ImageCatalogV9, err = writeImageCatalog(in.OutDir, in.ImageCatalog)
 		if err != nil {
 			return distribution.Index{}, err

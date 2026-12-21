@@ -3508,7 +3508,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 0b597135958103a251fbccfd14e37bf3ae08bb5838c9487eba4a3a1bd5851858 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 
-<!-- translation-source-sha256: 900052d9e703b5c6e31e9b84652966f15b80382641217e592bd31a947c3bed71 ### PD Disaggregation Deployments (`placement.pd`) -->
+<!-- translation-source-sha256: 84997dd429729f4f7b5bb25280c83c46b9dd6c6404feed30fcbe7ddb70dbeb34 ### PD Disaggregation Deployments (`placement.pd`) -->
 
 <!-- translation-source-sha256: 924da5e895b7d434bad63537918953e1d7420935e606c30224072d592b47dd88 ## Benchmarks -->
 

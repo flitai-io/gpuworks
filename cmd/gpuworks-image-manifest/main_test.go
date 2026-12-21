@@ -115,8 +115,8 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]bool{"hggc13.0-sglang0.5.13-r3": true, "hggc13.0-sglang0.5.23-r1": false, "hggc13.0-sglang0.5.23-r6": false} {
-		if got := versions[name].Capabilities.PPUPDIPC; got == nil || *got != want {
-			t.Errorf("%s: want explicit capabilities.ppu_pd_ipc=%t", name, want)
+		if got := versions[name].Capabilities.PDIPC; got == nil || *got != want {
+			t.Errorf("%s: want explicit capabilities.pd_ipc=%t", name, want)
 		}
 	}
 	checkTemplateRunnerSelection(t, matrix, versions)
@@ -667,7 +667,7 @@ func TestRunnerRejectsConflictingPPUIPCDeclarations(t *testing.T) {
     platforms: [linux/amd64]
     requires: [ppu_pd]
     capabilities:
-      ppu_pd_ipc: false
+      pd_ipc: false
 `)
 	_, err := generate(matrix, options{Date: "2026-12-03"})
 	if err == nil || !strings.Contains(err.Error(), "requires ppu_pd") {

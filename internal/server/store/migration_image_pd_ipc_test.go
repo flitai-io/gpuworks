@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestImagePPUPDIPCMigration(t *testing.T) {
+func TestImagePDIPCMigration(t *testing.T) {
 	db := openSQLiteFile(t, filepath.Join(t.TempDir(), "images.db"))
 	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestImagePPUPDIPCMigration(t *testing.T) {
 		}
 		return want
 	}
-	if err := applyMigration(db, failure); !errors.Is(err, want) || db.Migrator().HasColumn(&Image{}, "PPUPDIPC") {
+	if err := applyMigration(db, failure); !errors.Is(err, want) || db.Migrator().HasColumn(&Image{}, "PDIPC") {
 		t.Fatalf("rollback failed: %v", err)
 	}
 	var markers int64
@@ -49,10 +49,10 @@ func TestImagePPUPDIPCMigration(t *testing.T) {
 	if err := db.First(&row, 1).Error; err != nil {
 		t.Fatal(err)
 	}
-	if row.PPUPDIPC != nil || row.MooncakeSupported == nil || !*row.MooncakeSupported || row.DGPUSupported == nil || *row.DGPUSupported || row.ImageRef != "test:runner" {
+	if row.PDIPC != nil || row.MooncakeSupported == nil || !*row.MooncakeSupported || row.DGPUSupported == nil || *row.DGPUSupported || row.ImageRef != "test:runner" {
 		t.Fatalf("upgrade changed an existing declaration or assumed IPC support: %+v", row)
 	}
-	if err := db.Model(&row).UpdateColumn("ppu_pd_ipc", false).Error; err != nil {
+	if err := db.Model(&row).UpdateColumn("pd_ipc_supported", false).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Delete(&SchemaMigration{}, step.Version).Error; err != nil {
@@ -63,7 +63,7 @@ func TestImagePPUPDIPCMigration(t *testing.T) {
 	}
 	assertRecorded()
 	var after Image
-	if err := db.First(&after, 1).Error; err != nil || after.PPUPDIPC == nil || *after.PPUPDIPC {
+	if err := db.First(&after, 1).Error; err != nil || after.PDIPC == nil || *after.PDIPC {
 		t.Fatalf("reapplying migration lost the declared refusal: %+v, err=%v", after, err)
 	}
 }

@@ -10,7 +10,7 @@ type ImageCapabilities struct {
 	KVOffload         ImageKVOffload
 	DGPUSupported     *bool
 	MooncakeSupported *bool
-	PPUPDIPC          *bool
+	PDIPC             *bool
 	Vendor            string
 }
 
@@ -38,7 +38,7 @@ func ValidateImageMooncake(image string, capabilities ImageCapabilities, pd *PDL
 			"the selected image lacks the Mooncake transfer engine required by this PD mode. Choose a Mooncake image or disable PD disaggregation",
 			map[string]any{"image": image, "mode": pd.Mode})
 	}
-	if mode.RequiresPPUIPC && capabilities.PPUPDIPC != nil && !*capabilities.PPUPDIPC {
+	if mode.RequiresPDIPC && capabilities.PDIPC != nil && !*capabilities.PDIPC {
 		return messages.NewProductError(messages.ErrorPDImageUnsupported,
 			"the selected image lacks the PPU Mooncake IPC patch required by this PD mode",
 			map[string]any{"image": image, "mode": pd.Mode})

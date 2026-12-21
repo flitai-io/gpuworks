@@ -67,8 +67,8 @@ type Image struct {
 	// DGPUSupported is system catalog evidence. NULL means unknown.
 	DGPUSupported     *bool `gorm:"column:dgpu_supported"`
 	MooncakeSupported *bool `gorm:"column:mooncake_supported"`
-	// PPUPDIPC is whether this build supports Mooncake IPC on PPU. NULL is unknown.
-	PPUPDIPC *bool `gorm:"column:ppu_pd_ipc"`
+	// PDIPC is whether this build supports same-host PD over IPC. NULL is unknown.
+	PDIPC *bool `gorm:"column:pd_ipc_supported"`
 
 	// KVMemoryTier, KVDiskTier, KVNeedsHMAOff and KVDiskMinKernel are what the
 	// image's engine build declares about the engine's native KV offload

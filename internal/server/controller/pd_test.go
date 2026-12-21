@@ -583,17 +583,17 @@ func TestPDRebuildIsNotHeldByADifferentImage(t *testing.T) {
 func TestPDRejectsStoredIncompatibleImageBeforeCreatingInstances(t *testing.T) {
 	for _, tc := range []struct {
 		mode, engine, framework, vendor, name, arch, reason string
-		mooncake, ppuIPC                                    *bool
+		mooncake, pdIPC                                     *bool
 	}{
 		{"vllm-mooncake", "vllm", "dtk", "hygon", "K100_AI", "k100", scheduler.ReasonPDMooncakeImageUnsupported, new(false), nil},
-		{"sglang-ppu-ipc", "sglang", "hggc", "ppu", "PPU ZW810E", "", scheduler.ReasonPDImageUnsupported, new(true), new(false)},
+		{"sglang-ppu-mooncake-ipc", "sglang", "hggc", "ppu", "PPU ZW810E", "", scheduler.ReasonPDImageUnsupported, new(true), new(false)},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			f := newPDFixture(t, "pd_image_"+tc.vendor, func(n1, _ string) string {
 				return fmt.Sprintf(`{"pd":{"mode":%q,"roles":{"prefill":{"units":[{"node_uuid":%q,"gpus":[0]}]},"decode":{"units":[{"node_uuid":%q,"gpus":[1]}]}}}}`, tc.mode, n1, n1)
 			})
 			image := "example.com/" + tc.vendor + ":" + tc.engine
-			if _, err := f.st.UpsertImage(&store.Image{ImageRef: image, Engine: tc.engine, Framework: tc.framework, Source: "official", Enabled: true, MooncakeSupported: tc.mooncake, PPUPDIPC: tc.ppuIPC}); err != nil {
+			if _, err := f.st.UpsertImage(&store.Image{ImageRef: image, Engine: tc.engine, Framework: tc.framework, Source: "official", Enabled: true, MooncakeSupported: tc.mooncake, PDIPC: tc.pdIPC}); err != nil {
 				t.Fatal(err)
 			}
 			node := f.nodes["n1"]

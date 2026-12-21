@@ -107,7 +107,7 @@ func TestAssembleWritesASignedTree(t *testing.T) {
 	}
 	v8 := readTree(t, in.OutDir, index.ImageCatalogV8.Path)
 	if old, err := manifest.Parse(v8); err != nil || old.SchemaVersion != manifest.MooncakeSchema || !old.IsLegacyProjection() ||
-		bytes.Contains(v8, []byte(`"ppu_pd_ipc"`)) || !bytes.Contains(v8, []byte(`"mooncake"`)) {
+		bytes.Contains(v8, []byte(`"pd_ipc"`)) || !bytes.Contains(v8, []byte(`"mooncake"`)) {
 		t.Fatalf("schema 8 projection lost compatibility: %v", err)
 	}
 	v7 := readTree(t, in.OutDir, index.ImageCatalogV7.Path)

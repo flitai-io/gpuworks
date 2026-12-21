@@ -24,13 +24,13 @@ const (
 	// OmniSchema carries the optional vLLM-Omni declaration on each image version.
 	OmniSchema = 6
 	// RunnerSchema is the schema the runner catalog generator writes.
-	RunnerSchema = PPUPDIPCSchema
+	RunnerSchema = PDIPCSchema
 	// CapabilitiesSchema adds per-image capabilities, starting with dGPU.
 	CapabilitiesSchema = 7
 	// MooncakeSchema carries the image's Mooncake transfer engine declaration.
 	MooncakeSchema = 8
-	// PPUPDIPCSchema carries the optional same-host PPU IPC declaration.
-	PPUPDIPCSchema = 9
+	// PDIPCSchema carries the optional same-host PD IPC declaration.
+	PDIPCSchema = 9
 )
 
 type Manifest struct {
@@ -91,7 +91,7 @@ type ImageCapabilities struct {
 	// DGPU is nil when admission should rely on the node's capabilities.
 	DGPU     *bool `json:"dgpu,omitempty" yaml:"dgpu,omitempty"`
 	Mooncake *bool `json:"mooncake,omitempty" yaml:"mooncake,omitempty"`
-	PPUPDIPC *bool `json:"ppu_pd_ipc,omitempty" yaml:"ppu_pd_ipc,omitempty"`
+	PDIPC    *bool `json:"pd_ipc,omitempty" yaml:"pd_ipc,omitempty"`
 }
 
 // KVOffload is one image version's KV offload declaration (ADR 0098). Each
@@ -158,8 +158,8 @@ func (m Manifest) Validate() error {
 			if v.Capabilities.Mooncake != nil && m.SchemaVersion < MooncakeSchema {
 				return fmt.Errorf("%s: capabilities.mooncake requires schema %d", v.ImageRef, MooncakeSchema)
 			}
-			if v.Capabilities.PPUPDIPC != nil && m.SchemaVersion < PPUPDIPCSchema {
-				return fmt.Errorf("%s: capabilities.ppu_pd_ipc requires schema %d", v.ImageRef, PPUPDIPCSchema)
+			if v.Capabilities.PDIPC != nil && m.SchemaVersion < PDIPCSchema {
+				return fmt.Errorf("%s: capabilities.pd_ipc requires schema %d", v.ImageRef, PDIPCSchema)
 			}
 			if v.Capabilities.DGPU != nil && m.SchemaVersion < CapabilitiesSchema {
 				return fmt.Errorf("%s: capabilities.dgpu requires schema %d", v.ImageRef, CapabilitiesSchema)

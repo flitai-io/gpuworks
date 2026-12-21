@@ -65,7 +65,7 @@ func TestSupersededReleaseKeepsItsCapabilityDeclarations(t *testing.T) {
 		caps manifest.ImageCapabilities
 	}{
 		{"cann9.2-910b-vllm0.32.0", "multi", manifest.ImageCapabilities{DGPU: new(false)}},
-		{"hggc13.0-sglang0.5.23", "amd64", manifest.ImageCapabilities{PPUPDIPC: new(false)}},
+		{"hggc13.0-sglang0.5.23", "amd64", manifest.ImageCapabilities{PDIPC: new(false)}},
 	} {
 		old := manifest.ManifestVersion{Name: tc.id + "-r1", Arch: tc.arch, Capabilities: tc.caps}
 		current := manifest.ManifestVersion{Name: tc.id + "-r2", Arch: tc.arch}

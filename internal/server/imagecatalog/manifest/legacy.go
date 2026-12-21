@@ -71,7 +71,7 @@ func projectCatalog(body []byte, schema int) ([]byte, error) {
 	for _, series := range m.Series {
 		for i := range series.Versions {
 			v := &series.Versions[i]
-			v.Capabilities.PPUPDIPC = nil
+			v.Capabilities.PDIPC = nil
 			if schema < MooncakeSchema {
 				v.Capabilities.Mooncake = nil
 			}

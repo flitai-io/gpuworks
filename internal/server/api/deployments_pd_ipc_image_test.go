@@ -30,7 +30,7 @@ func TestPPUIPCRequiresPatchedImageBeforeCreationAndEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := func(image string) string {
-		return fmt.Sprintf(`{"name":"ppu-ipc","model_id":%d,"engine":"sglang","image":%q,"target_vendor":"ppu","placement":{"pd":{"mode":"sglang-ppu-ipc","fallback":"fail","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"au-1","gpus":[0]}]},"decode":{"tp":1,"units":[{"node_uuid":"au-1","gpus":[1]}]}}}}}`, modelID, image)
+		return fmt.Sprintf(`{"name":"ppu-ipc","model_id":%d,"engine":"sglang","image":%q,"target_vendor":"ppu","placement":{"pd":{"mode":"sglang-ppu-mooncake-ipc","fallback":"fail","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"au-1","gpus":[0]}]},"decode":{"tp":1,"units":[{"node_uuid":"au-1","gpus":[1]}]}}}}}`, modelID, image)
 	}
 	const unpatched = "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1"
 	const unpatchedR6 = "gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r6"
@@ -47,7 +47,7 @@ func TestPPUIPCRequiresPatchedImageBeforeCreationAndEdits(t *testing.T) {
 				t.Fatalf("evaluate status=%d ok=%s, want a refusal", status, raw["ok"])
 			}
 			errs := fieldErrorsOf(t, raw)
-			if len(errs) != 1 || errs[0].Field != "image" || errs[0].Code != code || errs[0].Params["image"] != tt.resolved || errs[0].Params["mode"] != "sglang-ppu-ipc" {
+			if len(errs) != 1 || errs[0].Field != "image" || errs[0].Code != code || errs[0].Params["image"] != tt.resolved || errs[0].Params["mode"] != "sglang-ppu-mooncake-ipc" {
 				t.Fatalf("image error = %+v", errs)
 			}
 			requireCreateRefusalWithoutDeployment(t, h, st, request, code)

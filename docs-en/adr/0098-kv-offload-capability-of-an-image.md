@@ -104,8 +104,9 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 
 ## 2026-12-15 amendment: IPC registration for same-host PPU disaggregation
 
-1. A standalone SGLang launch exercises only part of an image’s capabilities. Same-host PPU disaggregation also requires the image to register Mooncake IPC memory by allocation. The image version declares `capabilities.ppu_pd_ipc`. Reject only IPC transfers with an explicit `false`, returning `PD_IMAGE_UNSUPPORTED` with `{image, mode}`. An engine version cannot establish which patches a custom image carries. RDMA modes are unaffected.
-2. Migration 331 adds the nullable `image_versions.ppu_pd_ipc` column. NULL means unknown. The signed index publishes schema 9 at `image_catalog_v9`. The schema 8 projection omits `ppu_pd_ipc`. The schema 7 projection also omits `mooncake`. Both retain `dgpu` and recalculate the checksum.
+1. A standalone SGLang launch exercises only part of an image’s capabilities. Same-host PPU disaggregation also requires the image to register Mooncake IPC memory by allocation. The image version declares `capabilities.pd_ipc`. Reject only IPC transfers with an explicit `false`, returning `PD_IMAGE_UNSUPPORTED` with `{image, mode}`. An engine version cannot establish which patches a custom image carries. RDMA modes are unaffected.
+2. Migration 331 adds the nullable `image_versions.pd_ipc_supported` column. NULL means unknown. The signed index publishes schema 9 at `image_catalog_v9`. The schema 8 projection omits `pd_ipc`. The schema 7 projection also omits `mooncake`. Both retain `dgpu` and recalculate the checksum.
+3. Schema 9 is the last catalog revision that adds one boolean column for a single capability. Before adding another capability, consolidate the capabilities of each image version into a typed snapshot or a dedicated table. The backend identifies the vendor, so the public capability name stays vendor-neutral.
 
 <!-- translation-source-sha256: 305986decaba31fa2c0b9456a0d3d815b50ceabcd6cb38ebd726ceab87225da8 # ADR 0098: How Far KV Offload Goes Is Declared by the Image -->
 
@@ -121,4 +122,4 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 
 <!-- translation-source-sha256: 69440a952c85c7a7eb517231dc1fe9a468445d5477134866c2f5569b38253ea4 ## 2026-12-14 amendment on Mooncake PD admission -->
 
-<!-- translation-source-sha256: 39a241dc7c05e2e5f4176cf157ad7ad5b64749a907bf138a56eba64d947fdd19 ## 2026-12-15 amendment: IPC registration for same-host PPU disaggregation -->
+<!-- translation-source-sha256: 1ff99368ca4442142eca12b7e504a4d3628fe40c78d5cb2d48e80ccbc34f5c22 ## 2026-12-15 amendment: IPC registration for same-host PPU disaggregation -->

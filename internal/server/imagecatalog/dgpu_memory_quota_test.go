@@ -19,8 +19,8 @@ func TestCatalogOwnsMooncakeDeclaration(t *testing.T) {
 	testImageDeclaration(t, "gpuworks/gpuworks-runner:dtk26.04-vllm0.18.1-r2", "mooncake")
 }
 
-func TestCatalogOwnsPPUPDIPCDeclaration(t *testing.T) {
-	testImageDeclaration(t, "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1", "ppu_pd_ipc")
+func TestCatalogOwnsPDIPCDeclaration(t *testing.T) {
+	testImageDeclaration(t, "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1", "pd_ipc")
 }
 
 func testImageDeclaration(t *testing.T, image, capability string) {
@@ -47,8 +47,8 @@ func testImageDeclaration(t *testing.T, image, capability string) {
 		switch capability {
 		case "mooncake":
 			got = row.MooncakeSupported
-		case "ppu_pd_ipc":
-			got = row.PPUPDIPC
+		case "pd_ipc":
+			got = row.PDIPC
 		}
 		if (got == nil) != (want == nil) || want != nil && *got != *want {
 			t.Fatalf("capability declaration for %q: row=%+v, want %v", ref, row, want)
@@ -67,8 +67,8 @@ func testImageDeclaration(t *testing.T, image, capability string) {
 					switch capability {
 					case "mooncake":
 						caps.Mooncake = support
-					case "ppu_pd_ipc":
-						caps.PPUPDIPC = support
+					case "pd_ipc":
+						caps.PDIPC = support
 					case "dgpu":
 						caps.DGPU = support
 					default:
