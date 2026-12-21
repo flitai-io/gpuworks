@@ -347,7 +347,12 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	// The rows commit only while this term's scheduling generation is
 	// current; a term another member's has superseded gets
 	// store.ErrStaleSchedulingGeneration, and its reservations are released.
-	if err := c.store.CreateInstances(ctx, insts, reads); err != nil {
+	if dep.Engine == proto.AndroidEngine {
+		err = c.writeAndroid(ctx, dep, insts[0])
+	} else {
+		err = c.store.CreateInstances(ctx, insts, reads)
+	}
+	if err != nil {
 		owned = placementMayBeWritten(err)
 		return false, fmt.Errorf("deployment %d placement: %w", dep.ID, err)
 	}

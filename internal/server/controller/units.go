@@ -160,7 +160,7 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 		}
 	}
 
-	model, err := c.store.GetModel(dep.ModelID)
+	model, err := c.unitModel(dep)
 	if err != nil {
 		return fmt.Errorf("deployment %d: model %d missing", dep.ID, dep.ModelID)
 	}
@@ -218,6 +218,9 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 		if c.tenantHolds(dep) {
 			placementResolved = false
 			break
+		}
+		if dep.Engine == proto.AndroidEngine {
+			return c.launchAndroid(ctx, dep, slot.Unit, attempts, insts)
 		}
 		// A replica whose instance failed is recovered, which a hold on its
 		// node does not stop (unit_recovery.go).
