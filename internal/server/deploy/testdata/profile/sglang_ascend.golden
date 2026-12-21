@@ -1858,6 +1858,25 @@
     "trust_remote_code",
     "enforce_eager"
   ],
+  "pd_modes": [
+    {
+      "name": "sglang-ascend-hccl",
+      "vendors": [
+        "ascend"
+      ],
+      "roles": [
+        "decode",
+        "prefill"
+      ],
+      "scalable_to_zero": [],
+      "tp_rule": "any",
+      "max_units_per_role": 32,
+      "fallbacks": [
+        "fail"
+      ],
+      "kv_load_failures": []
+    }
+  ],
   "placement_degrees": [
     {
       "key": "tp",

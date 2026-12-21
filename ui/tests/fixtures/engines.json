@@ -1589,6 +1589,23 @@
         ],
         "kv_load_failures": [],
         "first_request_compiles": true
+      },
+      {
+        "name": "sglang-ascend-hccl",
+        "vendors": [
+          "ascend"
+        ],
+        "roles": [
+          "decode",
+          "prefill"
+        ],
+        "scalable_to_zero": [],
+        "tp_rule": "any",
+        "max_units_per_role": 32,
+        "fallbacks": [
+          "fail"
+        ],
+        "kv_load_failures": []
       }
     ],
     "placement_degrees": [
@@ -3785,6 +3802,29 @@
           "fail"
         ],
         "kv_load_failures": []
+      },
+      {
+        "name": "vllm-ascend-hccl",
+        "vendors": [
+          "ascend"
+        ],
+        "roles": [
+          "decode",
+          "prefill"
+        ],
+        "scalable_to_zero": [
+          "prefill"
+        ],
+        "tp_rule": "prefill_at_least_decode",
+        "max_units_per_role": 32,
+        "fallbacks": [
+          "decode",
+          "fail"
+        ],
+        "kv_load_failures": [
+          "fail",
+          "recompute"
+        ]
       }
     ],
     "placement_degrees": [

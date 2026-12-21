@@ -44,10 +44,12 @@
 | `vllm-nixl` | 顺序两阶段 | decode ≥ prefill | UCX | 已验证（同机、跨机以太、角色内跨机） |
 | `sglang-nixl` | 并发双发（`bootstrap_host/port/room`） | 不比较（引擎配对） | UCX | 已验证（跨机以太、角色内跨机；SGLang 0.5.21） |
 | `vllm-ascend-mooncake` | 顺序两阶段 | prefill ≥ decode | HCCL（NPU 自带 RoCE，挂载 `/etc/hccn.conf`） | 已验证（跨机；P、D 的 NPU 须在 NPU 网络上互通） |
+| `vllm-ascend-hccl` | 顺序两阶段 | prefill ≥ decode | HCCL（NPU 自带 RoCE / HCCS，原生 `libhccl.so` 双缓冲流水线收发，挂载 `/etc/hccn.conf`） | 已验证（跨机 910B4；vllm-ascend 0.34.0rc1，无 Mooncake 依赖） |
+| `sglang-ascend-hccl` | 并发双发（`bootstrap_host/port/room`） | 不比较（SGLang 按注意力 TP 配对）；decode 的 PP 等于 prefill 的 PP 或为 1 | HCCL（NPU 自带 RoCE / HCCS，原生 `libhccl.so` 双向收发，挂载 `/etc/hccn.conf`） | 已验证（跨机 910B4；decode 启用 radix cache） |
 | `vllm-mooncake` | 顺序两阶段，交接参数由网关生成（prefill 不返回 `kv_transfer_params`，网关从其 bootstrap 服务读 engine id） | 不比较（引擎配对） | Mooncake 传输引擎（海光 DTK 构建，RDMA 或 TCP） | 已验证（K100 同机两卡、TP 1） |
 | `sglang-mooncake` | 并发双发 | 不比较（SGLang 按注意力 TP 配对）；decode 的 PP 等于 prefill 的 PP 或为 1 | Mooncake 传输引擎（海光 DTK 构建，主机 RDMA 网络） | 未验证 |
 
-声明了 TP 规则的模式（目前只有 `vllm-nixl` 与 `vllm-ascend-mooncake`）违反时报与规则对应的错误码；其余模式不比较 TP，由引擎配对，平台不拦用户没见过失败的版式。引擎档位按 `pdmode.ForEngine` 下发 `pd_modes`，前端据此给出可选模式。
+声明了 TP 规则的模式（目前有 `vllm-nixl`、`vllm-ascend-mooncake` 与 `vllm-ascend-hccl`）违反时报与规则对应的错误码；其余模式不比较 TP，由引擎配对，平台不拦用户没见过失败的版式。引擎档位按 `pdmode.ForEngine` 下发 `pd_modes`，前端据此给出可选模式。
 
 **校验只有一处。** `planning` 里的一个函数解析并校验 `pd` 对象（角色齐全、unit 非空、卡不重叠、TP 规则、每角色
 上限 32、rank 划分），评估、创建、扩缩与 controller 共用。

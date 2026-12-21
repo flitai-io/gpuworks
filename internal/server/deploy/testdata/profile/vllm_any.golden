@@ -2544,6 +2544,29 @@
         "fail"
       ],
       "kv_load_failures": []
+    },
+    {
+      "name": "vllm-ascend-hccl",
+      "vendors": [
+        "ascend"
+      ],
+      "roles": [
+        "decode",
+        "prefill"
+      ],
+      "scalable_to_zero": [
+        "prefill"
+      ],
+      "tp_rule": "prefill_at_least_decode",
+      "max_units_per_role": 32,
+      "fallbacks": [
+        "decode",
+        "fail"
+      ],
+      "kv_load_failures": [
+        "fail",
+        "recompute"
+      ]
     }
   ],
   "kv_backends": [

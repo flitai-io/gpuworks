@@ -25,8 +25,8 @@ test("pdActive reads the topology field, and only that field", () => {
 });
 
 test("pdModesForEngine reads pd_modes straight off the engine profile", () => {
-  assert.deepEqual(pdModesForEngine({ pd_modes: vllmModes }).map((mode) => mode.name), ["vllm-ascend-mooncake-hccl", "vllm-mooncake", "vllm-nixl-ucx", "vllm-ppu-mooncake-rdma"]);
-  assert.deepEqual(pdModesForEngine({ pd_modes: sglangModes }).map((mode) => mode.name), ["sglang-hygon-mooncake-rdma", "sglang-nvidia-nixl-ucx", "sglang-nvidia-mooncake-rdma", "sglang-ppu-mooncake-ipc", "sglang-ppu-mooncake-rdma"]);
+  assert.deepEqual(pdModesForEngine({ pd_modes: vllmModes }).map((mode) => mode.name), ["vllm-ascend-mooncake-hccl", "vllm-mooncake", "vllm-nixl-ucx", "vllm-ppu-mooncake-rdma", "vllm-ascend-hccl"]);
+  assert.deepEqual(pdModesForEngine({ pd_modes: sglangModes }).map((mode) => mode.name), ["sglang-hygon-mooncake-rdma", "sglang-nvidia-nixl-ucx", "sglang-nvidia-mooncake-rdma", "sglang-ppu-mooncake-ipc", "sglang-ppu-mooncake-rdma", "sglang-ascend-hccl"]);
   assert.deepEqual(pdModesForEngine({ pd_modes: [] }), []);
   assert.deepEqual(pdModesForEngine({}), []);
   assert.deepEqual(pdModesForEngine(undefined), []);
@@ -38,7 +38,8 @@ test("defaultPdMode picks the mode the server declares for the chosen vendor", (
   const profile = { pd_modes: vllmModes };
   assert.equal(defaultPdMode(profile, "ascend"), "vllm-ascend-mooncake-hccl");
   assert.equal(defaultPdMode(profile, "nvidia"), "vllm-nixl-ucx");
-  // SGLang: PPU gets its same-host mode, NVIDIA keeps NIXL.
+  // SGLang: Ascend gets native HCCL RoCE, PPU gets its same-host mode, NVIDIA keeps NIXL.
+  assert.equal(defaultPdMode({ pd_modes: sglangModes }, "ascend"), "sglang-ascend-hccl");
   assert.equal(defaultPdMode({ pd_modes: sglangModes }, "ppu"), "sglang-ppu-mooncake-ipc");
   assert.equal(defaultPdMode({ pd_modes: sglangModes }, "nvidia"), "sglang-nvidia-nixl-ucx");
 });
@@ -47,8 +48,8 @@ test("defaultPdMode without a matching vendor prefers a verified mode, then the 
   const nixl = vllmModes.find((mode) => mode.name === "vllm-nixl-ucx")!;
   const unverifiedFirst = { pd_modes: [{ ...nixl, name: "x-unverified", unverified: true }, nixl] };
   assert.equal(defaultPdMode(unverifiedFirst, undefined), "vllm-nixl-ucx");
-  // No SGLang mode serves Ascend: the first verified one (NIXL) beats the unverified Hygon one listed before it.
-  assert.equal(defaultPdMode({ pd_modes: sglangModes }, "ascend"), "sglang-nvidia-nixl-ucx");
+  // No SGLang mode serves AMD: the first verified one (NIXL) beats the unverified Hygon one listed before it.
+  assert.equal(defaultPdMode({ pd_modes: sglangModes }, "amd"), "sglang-nvidia-nixl-ucx");
 });
 
 test("defaultPdMode returns undefined for an engine with no PD modes", () => {

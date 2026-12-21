@@ -113,6 +113,20 @@ EOF
 
 COPY overlays/ /opt/gpuworks/overlays/
 
+## Ascend SGLang PD（pdmode sglang-ascend-hccl）与 Triton 预填充 JIT 去抖补丁：
+# 仅在 REQUIRES 含 ascend_pd 时编译 libhccl_kv_te.so 并应用锚点补丁；不声明的档跳过。
+RUN --mount=type=bind,source=cann/sglang-ascend-pd,target=/tmp/sglang-ascend-pd <<EOF
+    set -eux
+    if [[ " ${REQUIRES} " == *" ascend_pd "* ]]; then
+        if [ -f /usr/local/Ascend/ascend-toolkit/set_env.sh ]; then
+            set +u
+            source /usr/local/Ascend/ascend-toolkit/set_env.sh
+            set -u
+        fi
+        python3 /tmp/sglang-ascend-pd/install_ascend_pd.py
+    fi
+EOF
+
 ## 自描述清单 + requires 断言
 COPY shared/assert_requires.sh /opt/gpuworks/shared/assert_requires.sh
 RUN <<EOF

@@ -248,12 +248,20 @@ func sglangPD(b *builder, p Params, env map[string]string) {
 	for _, flag := range mode.EngineArgs {
 		b.injectFlag(flag)
 	}
+	for _, flag := range mode.RoleEngineArgs[p.PD.Role] {
+		b.injectFlag(flag)
+	}
 	// Mooncake over RDMA registers the cards with the HCAs the group's host
 	// RDMA network names; left to itself it picks among every HCA on the host.
 	if mode.Transport == pdmode.TransportMooncakeRDMA {
 		if hcas := hcaDevices(p.ComputeNetwork.HCAs); len(hcas) > 0 {
 			b.injectKV("--disaggregation-ib-device", strings.Join(hcas, ","))
 		}
+	}
+	if mode.Transport == pdmode.TransportHCCL && p.ComputeNetwork.AcceleratorHCCS() {
+		env["ASCEND_GLOBAL_RESOURCE_CONFIG"] = `{"comm_resource_config.protocol_desc":["hccs:device"]}`
+		env["ACL_OP_INIT_MODE"] = "1"
+		env["ASCEND_ENABLE_USE_FABRIC_MEM"] = "1"
 	}
 	for key, value := range mode.Env {
 		env[key] = value
@@ -265,6 +273,11 @@ func sglangPD(b *builder, p Params, env map[string]string) {
 			} else {
 				env[key] = p.PD.SideChannelHost
 			}
+		}
+	}
+	if iface := p.ComputeNetwork.Interface; iface != "" {
+		for _, key := range mode.InterfaceEnv {
+			env[key] = iface
 		}
 	}
 	// SGLang's prefill registers with its own bootstrap server at its --host

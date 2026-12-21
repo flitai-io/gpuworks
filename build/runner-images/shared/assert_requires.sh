@@ -5,7 +5,7 @@
 # verify.sh 对成品再跑一次（registry 里的东西和当时构建的是不是一回事）。
 #
 # requires 取值：engine engine_import omni omni_no_mooncake omni_patched indextts2_frontend voxcpm decord moviepy mooncake
-# diffusion overlays audit hcu_patches ppu_pd hggc_sglang_fixes systemone（见 matrix.yaml 顶部说明）。
+# diffusion overlays audit hcu_patches ppu_pd ascend_pd vllm_ascend_pd hggc_sglang_fixes systemone（见 matrix.yaml 顶部说明）。
 #
 # 用法：REQUIRES="engine omni mooncake" ENGINE=vllm [ENGINE_VERSION=0.30.0] \
 #         bash assert_requires.sh
@@ -445,6 +445,41 @@ assert "ppu_serial_transfer_enabled" in (root / "prefill.py").read_text()
 PY
 }
 
+check_ascend_pd() {
+    # Ascend SGLang 原生 HCCL RoCE PD（pdmode sglang-ascend-hccl）与 Triton JIT 去抖补丁：
+    # 只读源码与 .so 产物（find_spec 不执行 import sglang，避免构建容器缺宿主驱动库）。
+    [ -f /opt/gpuworks/sglang-ascend-pd/libhccl_kv_te.so ] \
+        || FAILED+=("ascend_pd: /opt/gpuworks/sglang-ascend-pd/libhccl_kv_te.so missing")
+    python3 - <<'PY' >/dev/null 2>&1 || FAILED+=("ascend_pd: SGLang lacks the Ascend HCCL PD or Triton JIT patches (cann/sglang-ascend-pd/install_ascend_pd.py)")
+import importlib.util, pathlib
+spec = importlib.util.find_spec("sglang")
+assert spec is not None and spec.submodule_search_locations, "sglang spec missing"
+root = pathlib.Path(list(spec.submodule_search_locations)[0])
+ascend = root / "srt" / "disaggregation" / "ascend"
+assert (ascend / "hccl_transfer_engine.py").is_file()
+assert "SGLANG_ASCEND_PD_HCCL" in (ascend / "transfer_engine.py").read_text(encoding="utf-8")
+assert "SGLANG_ASCEND_TRITON_ALLOC_EXTEND" in (root / "srt" / "hardware_backend" / "npu" / "allocator_npu.py").read_text(encoding="utf-8")
+assert "do_not_specialize=" in (root / "kernels" / "ops" / "memory" / "common.py").read_text(encoding="utf-8")
+assert "do_not_specialize=" in (root / "kernels" / "ops" / "attention" / "position.py").read_text(encoding="utf-8")
+PY
+}
+
+check_vllm_ascend_pd() {
+    # Ascend vLLM 原生 HCCL RoCE PD（pdmode vllm-ascend-hccl）：
+    # 只读源码与 .so 产物（find_spec 不执行 import vllm_ascend，避免构建容器缺宿主驱动库）。
+    [ -f /opt/gpuworks/vllm-ascend-pd/libhccl_kv_te.so ] \
+        || FAILED+=("vllm_ascend_pd: /opt/gpuworks/vllm-ascend-pd/libhccl_kv_te.so missing")
+    python3 - <<'PY' >/dev/null 2>&1 || FAILED+=("vllm_ascend_pd: vllm_ascend lacks the Ascend HCCL PD engine (cann/vllm-ascend-pd/install_vllm_ascend_pd.py)")
+import importlib.util, pathlib
+spec = importlib.util.find_spec("vllm_ascend")
+assert spec is not None and spec.submodule_search_locations, "vllm_ascend spec missing"
+root = pathlib.Path(list(spec.submodule_search_locations)[0])
+utils = root / "distributed" / "kv_transfer" / "utils"
+assert (utils / "hccl_roce_transfer_engine.py").is_file()
+assert "VLLM_ASCEND_PD_HCCL" in (utils / "mooncake_transfer_engine.py").read_text(encoding="utf-8")
+PY
+}
+
 check_hggc_sglang_fixes() {
     # HGGC/PPU SGLang 0.5.23 稳定性与性能补丁（hggc/sglang-fixes）：
     # 只读源码（find_spec 不执行 import sglang，避免构建容器缺宿主驱动库）。
@@ -492,6 +527,8 @@ for item in ${REQUIRES}; do
         audit)        check_audit ;;
         hcu_patches)  check_hcu_patches ;;
         ppu_pd)       check_ppu_pd ;;
+        ascend_pd)    check_ascend_pd ;;
+        vllm_ascend_pd) check_vllm_ascend_pd ;;
         hggc_sglang_fixes) check_hggc_sglang_fixes ;;
         mooncake_load_errors) check_mooncake_load_errors ;;
         mooncake_hybrid) check_mooncake_hybrid ;;

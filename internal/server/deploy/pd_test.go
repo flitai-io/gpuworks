@@ -303,6 +303,125 @@ func TestVLLMAscendMooncakeLaunch(t *testing.T) {
 	}
 }
 
+func TestVLLMAscendHCCLLaunch(t *testing.T) {
+	p := Params{ModelPath: "/model", APIPort: 30000, TensorParallel: 1, NNodes: 1, Vendor: "ascend",
+		ComputeNetwork: ComputeNetwork{Type: netplan.TypeAcceleratorRDMA, Interface: "br_ens3_36", HCAs: []string{"npu1"}},
+		PD:             &PDLaunch{Mode: "vllm-ascend-hccl", Role: "decode", SideChannelHost: "198.51.100.31", SideChannelPort: 30010, RoleTP: map[string]int{"prefill": 2, "decode": 1}}}
+	launch := BuildVLLM(p)
+	var config map[string]any
+	if err := json.Unmarshal([]byte(argValue(t, launch.Argv, "--kv-transfer-config")), &config); err != nil {
+		t.Fatal(err)
+	}
+	extra, _ := config["kv_connector_extra_config"].(map[string]any)
+	prefill, _ := extra["prefill"].(map[string]any)
+	if config["kv_connector"] != "MooncakeConnectorV1" || config["kv_role"] != "kv_consumer" || config["kv_port"] != "30010" || prefill["tp_size"] != float64(2) {
+		t.Fatalf("config = %v", config)
+	}
+	for key, want := range map[string]string{
+		"VLLM_ASCEND_PD_HCCL": "1",
+		"VLLM_HOST_IP":        "198.51.100.31",
+		"HCCL_IF_IP":          "198.51.100.31",
+		"HCCL_SOCKET_IFNAME":  "br_ens3_36",
+		"GLOO_SOCKET_IFNAME":  "br_ens3_36",
+		"TP_SOCKET_IFNAME":    "br_ens3_36",
+	} {
+		if launch.Env[key] != want {
+			t.Fatalf("env %s = %q, want %q", key, launch.Env[key], want)
+		}
+	}
+	engine, _ := SelectEngine("vllm")
+	resolved, err := ResolveLaunch(ResolveLaunchInput{Engine: engine, Params: p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, m := range resolved.Mounts {
+		if m.Target == "/etc/hccn.conf" && m.Source == "/etc/hccn.conf" && m.ReadOnly {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("mounts = %+v", resolved.Mounts)
+	}
+	hccs := BuildVLLM(Params{ModelPath: "/model", APIPort: 30000, TensorParallel: 1, Vendor: "ascend",
+		ComputeNetwork: ComputeNetwork{Type: netplan.TypeAcceleratorHCCS, Interface: "br0"},
+		PD:             &PDLaunch{Mode: "vllm-ascend-hccl", Role: "decode", SideChannelHost: "198.51.100.31"}})
+	for key, want := range map[string]string{
+		"VLLM_ASCEND_PD_HCCL":           "1",
+		"ASCEND_GLOBAL_RESOURCE_CONFIG": `{"comm_resource_config.protocol_desc":["hccs:device"]}`,
+		"ACL_OP_INIT_MODE":              "1",
+		"ASCEND_ENABLE_USE_FABRIC_MEM":  "1",
+	} {
+		if hccs.Env[key] != want {
+			t.Fatalf("HCCS env %s = %q, want %q", key, hccs.Env[key], want)
+		}
+	}
+}
+
+func TestSGLangAscendHCCLLaunch(t *testing.T) {
+	engine, _ := SelectEngine("sglang")
+	network := ComputeNetwork{Type: netplan.TypeAcceleratorRDMA, Interface: "br_ens3_36", HCAs: []string{"npu1"}}
+	for _, role := range []string{"prefill", "decode"} {
+		p := Params{ModelPath: "/model", APIPort: 30000, TensorParallel: 1, NNodes: 1, Vendor: "ascend",
+			ComputeNetwork: network,
+			PD:             &PDLaunch{Mode: "sglang-ascend-hccl", Role: role, SideChannelHost: "198.51.100.32", SideChannelPort: 30001}}
+		launch := engine.Build(p)
+		argv := launch.Entrypoint
+		if argValue(t, argv, "--disaggregation-mode") != role || argValue(t, argv, "--disaggregation-transfer-backend") != "ascend" {
+			t.Fatalf("%s argv = %v", role, argv)
+		}
+		wantRadix := 0
+		if role == "decode" {
+			wantRadix = 1
+		}
+		if got := countFlag(argv, "--disaggregation-decode-enable-radix-cache"); got != wantRadix {
+			t.Fatalf("%s decode-radix flag count = %d, want %d (argv=%v)", role, got, wantRadix, argv)
+		}
+		if got := countFlag(argv, "--disaggregation-bootstrap-port"); (role == "prefill") != (got == 1) {
+			t.Fatalf("%s bootstrap flag count = %d (argv=%v)", role, got, argv)
+		}
+		for key, want := range map[string]string{
+			"SGLANG_ASCEND_PD_HCCL":                    "1",
+			"SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0",
+			"SGLANG_HOST_IP":                           "198.51.100.32",
+			"HCCL_IF_IP":                               "198.51.100.32",
+			"HCCL_SOCKET_IFNAME":                       "br_ens3_36",
+			"GLOO_SOCKET_IFNAME":                       "br_ens3_36",
+			"TP_SOCKET_IFNAME":                         "br_ens3_36",
+			"NO_PROXY":                                 "localhost,127.0.0.1,::1,0.0.0.0,198.51.100.32",
+		} {
+			if launch.Env[key] != want {
+				t.Fatalf("%s env %s = %q, want %q", role, key, launch.Env[key], want)
+			}
+		}
+		resolved, err := ResolveLaunch(ResolveLaunchInput{Engine: engine, Params: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, m := range resolved.Mounts {
+			if m.Target == "/etc/hccn.conf" && m.Source == "/etc/hccn.conf" && m.ReadOnly {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%s mounts = %+v, want read-only /etc/hccn.conf", role, resolved.Mounts)
+		}
+	}
+	hccs := engine.Build(Params{ModelPath: "/model", APIPort: 30000, TensorParallel: 1, Vendor: "ascend",
+		ComputeNetwork: ComputeNetwork{Type: netplan.TypeAcceleratorHCCS, Interface: "br0"},
+		PD:             &PDLaunch{Mode: "sglang-ascend-hccl", Role: "decode", SideChannelHost: "198.51.100.31"}})
+	for key, want := range map[string]string{
+		"ASCEND_GLOBAL_RESOURCE_CONFIG": `{"comm_resource_config.protocol_desc":["hccs:device"]}`,
+		"ACL_OP_INIT_MODE":              "1",
+		"ASCEND_ENABLE_USE_FABRIC_MEM":  "1",
+	} {
+		if hccs.Env[key] != want {
+			t.Fatalf("HCCS env %s = %q, want %q", key, hccs.Env[key], want)
+		}
+	}
+}
+
 func TestSGLangPPUMooncakeLaunch(t *testing.T) {
 	engine, _ := SelectEngine("sglang")
 	network := ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "bond0", HCAs: []string{"mlx5_0:1", "mlx5_1:1", "mlx5_0:2"}}
@@ -417,7 +536,9 @@ func TestMooncakeImageAdmissionRequiresExplicitNegativeEvidence(t *testing.T) {
 		{"vllm-ppu-mooncake", new(false), true},
 		{"sglang-ppu-mooncake", new(false), true},
 		{"vllm-ascend-mooncake", new(false), true},
+		{"vllm-ascend-hccl", new(false), false},
 		{"sglang-ppu-mooncake-ipc", new(false), true},
+		{"sglang-ascend-hccl", new(false), false},
 		{"sglang-nixl", new(false), false},
 	} {
 		var pd *PDLaunch

@@ -7,7 +7,7 @@
 **前置条件**：
 
 - 已熟悉普通部署流程，见[部署模型、选卡与解释调度结果](deploy-models.md)。
-- 硬件与引擎符合所选 PD 模式：`vllm-nixl-ucx` 面向 NVIDIA 与 AMD，`vllm-ascend-mooncake-hccl` 面向昇腾，`vllm-mooncake` 面向摩尔线程 S4000 与海光 DCU（要求 vLLM 0.21 的海光镜像，见[海光 DCU](#海光-dcu)），`sglang-ppu-mooncake-ipc` 面向 PPU（P、D 必须在同一节点），`sglang-ppu-mooncake-rdma`、`vllm-ppu-mooncake-rdma` 面向经 RoCE 网卡传 KV 的 PPU（可跨机），`sglang-hygon-mooncake-rdma` 面向海光 DCU 上的 SGLang（经 RDMA 网卡传 KV，见[海光 SGLang 经 Mooncake RDMA](#海光-sglang-经-mooncake-rdma)，未验证），`sglang-nvidia-nixl-ucx` 面向 NVIDIA 上的 SGLang（经 UCX 传 KV）。
+- 硬件与引擎符合所选 PD 模式：`vllm-nixl-ucx` 面向 NVIDIA 与 AMD，`vllm-ascend-mooncake-hccl`、`vllm-ascend-hccl` 与 `sglang-ascend-hccl` 面向昇腾，`vllm-mooncake` 面向摩尔线程 S4000 与海光 DCU（要求 vLLM 0.21 的海光镜像，见[海光 DCU](#海光-dcu)），`sglang-ppu-mooncake-ipc` 面向 PPU（P、D 必须在同一节点），`sglang-ppu-mooncake-rdma`、`vllm-ppu-mooncake-rdma` 面向经 RoCE 网卡传 KV 的 PPU（可跨机），`sglang-hygon-mooncake-rdma` 面向海光 DCU 上的 SGLang（经 RDMA 网卡传 KV，见[海光 SGLang 经 Mooncake RDMA](#海光-sglang-经-mooncake-rdma)，未验证），`sglang-nvidia-nixl-ucx` 面向 NVIDIA 上的 SGLang（经 UCX 传 KV）。
 - NVIDIA Mooncake RDMA 选用 `sglang-nvidia-mooncake-rdma`，仅支持 `docker` 和 `nerdctl`。节点须加载 NVIDIA peer memory，在共用的 `host_rdma` 参数网络上有可路由地址和 HCA。该模式尚待跨机实测，可手动配置。验证时检查 Mooncake 日志和对应 HCA 的收发计数。
 - PPU Mooncake 模式：节点在主机 RDMA 参数网络上，并已加载 `alixpu_peermem`（见[PPU 经 RDMA 传 KV](#ppu-经-rdma-传-kv)）。
 - `sglang-hygon-mooncake-rdma`：P、D 的节点共用一个主机 RDMA 参数网络（单机也一样）。
@@ -61,11 +61,11 @@ sequenceDiagram
 ## 部署
 
 1. 部署页的 **节点放置** 选 **PD 分离**，再选 PD 模式。可选模式来自引擎档位：vLLM 有 `vllm-nixl-ucx`（NVIDIA、AMD）、
-   `vllm-ascend-mooncake-hccl`（昇腾）、`vllm-mooncake`（海光、摩尔线程）、`vllm-ppu-mooncake-rdma`（PPU，RDMA），SGLang 有 `sglang-ppu-mooncake-ipc`（PPU，同机）、
+   `vllm-ascend-mooncake-hccl`（昇腾，ADXL）、`vllm-ascend-hccl`（昇腾，原生 HCCL RoCE）、`vllm-mooncake`（海光、摩尔线程）、`vllm-ppu-mooncake-rdma`（PPU，RDMA），SGLang 有 `sglang-ascend-hccl`（昇腾，原生 HCCL RoCE）、`sglang-ppu-mooncake-ipc`（PPU，同机）、
    `sglang-ppu-mooncake-rdma`（PPU，RDMA）、`sglang-hygon-mooncake-rdma`（海光，RDMA，未验证）、`sglang-nvidia-mooncake-rdma`（NVIDIA，RDMA，未验证）与 `sglang-nvidia-nixl-ucx`（NVIDIA，UCX）。
 
 2. 选择放置方式（见[自动放置与手动放置](#自动放置与手动放置)），为 prefill 与 decode 各设 TP，并逐个添加实例：手动时每个实例选一个节点，可选钉卡；自动时实例可以不选节点，由平台挑。模式有 TP 规则：`vllm-nixl-ucx` 要求
-   decode TP ≥ prefill TP，`vllm-ascend-mooncake-hccl` 相反；其余模式平台不比较 TP，两边 TP 不同时由引擎配对，配不上时实例启动失败或首次交接失败，从实例日志看原因。`sglang-hygon-mooncake-rdma` 和 `sglang-nvidia-mooncake-rdma` 另要求 decode 的 PP 等于 prefill 的 PP 或为 1（见[海光 SGLang 经 Mooncake RDMA](#海光-sglang-经-mooncake-rdma)）。
+   decode TP ≥ prefill TP，`vllm-ascend-mooncake-hccl` 与 `vllm-ascend-hccl` 相反；其余模式平台不比较 TP，两边 TP 不同时由引擎配对，配不上时实例启动失败或首次交接失败，从实例日志看原因。`sglang-hygon-mooncake-rdma` 和 `sglang-nvidia-mooncake-rdma` 另要求 decode 的 PP 等于 prefill 的 PP 或为 1（见[海光 SGLang 经 Mooncake RDMA](#海光-sglang-经-mooncake-rdma)）。
    创建部署时 P、D 每个角色都需要至少一个实例。
 
 3. 一个实例要跨多台节点时，在该实例下 **添加节点**：第一台是 leader（对外服务），其余是 follower。此时必须写 TP，
@@ -75,8 +75,8 @@ sequenceDiagram
 
    | 模式 | P 不可用时 | decode 取 KV 失败时 |
    |---|---|---|
-   | `vllm-nixl-ucx`、`vllm-ascend-mooncake-hccl`、`vllm-mooncake` | 默认由 decode 本地完成（`fallback: decode`），也可选返回 503（`fail`） | 默认报错（`kv_load_failure: fail`），可选本地重算（`recompute`） |
-   | `sglang-nvidia-nixl-ucx`、`sglang-hygon-mooncake-rdma`、`sglang-nvidia-mooncake-rdma`、`sglang-ppu-mooncake-ipc`、`sglang-ppu-mooncake-rdma` | 只支持返回 503，decode 不能独立完成 prefill | 不提供这项配置 |
+   | `vllm-nixl-ucx`、`vllm-ascend-mooncake-hccl`、`vllm-ascend-hccl`、`vllm-mooncake` | 默认由 decode 本地完成（`fallback: decode`），也可选返回 503（`fail`） | 默认报错（`kv_load_failure: fail`），可选本地重算（`recompute`） |
+   | `sglang-ascend-hccl`、`sglang-nvidia-nixl-ucx`、`sglang-hygon-mooncake-rdma`、`sglang-nvidia-mooncake-rdma`、`sglang-ppu-mooncake-ipc`、`sglang-ppu-mooncake-rdma` | 只支持返回 503，decode 不能独立完成 prefill | 不提供这项配置 |
    | `vllm-ppu-mooncake-rdma` | 只支持返回 503（降级未验证） | 不提供这项配置 |
 
    模式、TP、PP 与 KV 加载失败策略启动后不能改，需要克隆部署；提交前确认这些选择。

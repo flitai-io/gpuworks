@@ -220,6 +220,9 @@ type Mode struct {
 	// EngineArgs are engine flags every instance of the mode needs; a flag a
 	// template or the deployment already states keeps its value.
 	EngineArgs []string
+	// RoleEngineArgs are per-role engine flags (for example, enabling decode-side
+	// radix cache on sglang-ascend-hccl); a flag already stated keeps its value.
+	RoleEngineArgs map[string][]string
 	// PeerMemory names the kernel module that lets the RDMA NIC register the
 	// cards' memory (accelerator.PeerMemoryModule); a node without it loaded
 	// cannot run the mode, and placement says so.

@@ -98,10 +98,10 @@ func TestSideChannelPortsAndValues(t *testing.T) {
 	if sglang.ValidKVLoadFailure(KVLoadFail) || !sglang.ValidKVLoadFailure("") || sglang.EffectiveKVLoadFailure("") != "" {
 		t.Fatal("sglang kv load failure values")
 	}
-	if got := strings.Join(ForEngine("vllm"), " "); got != "vllm-ascend-mooncake-hccl vllm-mooncake vllm-nixl-ucx vllm-ppu-mooncake-rdma" {
+	if got := strings.Join(ForEngine("vllm"), " "); got != "vllm-ascend-mooncake-hccl vllm-mooncake vllm-nixl-ucx vllm-ppu-mooncake-rdma vllm-ascend-hccl" {
 		t.Fatalf("ForEngine = %v", got)
 	}
-	if got := strings.Join(ForEngine("sglang"), " "); got != "sglang-hygon-mooncake-rdma sglang-nvidia-nixl-ucx sglang-nvidia-mooncake-rdma sglang-ppu-mooncake-ipc sglang-ppu-mooncake-rdma" {
+	if got := strings.Join(ForEngine("sglang"), " "); got != "sglang-hygon-mooncake-rdma sglang-nvidia-nixl-ucx sglang-nvidia-mooncake-rdma sglang-ppu-mooncake-ipc sglang-ppu-mooncake-rdma sglang-ascend-hccl" {
 		t.Fatalf("sglang modes = %v", got)
 	}
 }
@@ -139,6 +139,56 @@ func TestAscendMooncakeDeclaration(t *testing.T) {
 	}
 	if mode.Connector != "MooncakeConnectorV1" || mode.ExtraPorts(RoleDecode, 2) != 2 || mode.Transport != "hccl" {
 		t.Fatalf("mode = %+v", mode)
+	}
+}
+
+func TestVLLMAscendHCCLDeclaration(t *testing.T) {
+	mode, ok := Lookup("vllm-ascend-hccl")
+	if !ok || mode.Engine != "vllm" || !mode.SupportsVendor("ascend") || mode.SupportsVendor("nvidia") || mode.Unverified {
+		t.Fatalf("mode = %+v", mode)
+	}
+	if mode.CheckTP(4, 1) != nil || mode.CheckTP(1, 4) == nil {
+		t.Fatal("vllm-ascend-hccl needs prefill TP >= decode TP")
+	}
+	if mode.Wire != WireSequential || mode.Connector != "MooncakeConnectorV1" || mode.Transport != TransportHCCL || mode.RequiresMooncake {
+		t.Fatalf("mode = %+v", mode)
+	}
+	if mode.ExtraPorts(RolePrefill, 2) != 2 || mode.ExtraPorts(RoleDecode, 2) != 2 {
+		t.Fatalf("ports: prefill %d decode %d", mode.ExtraPorts(RolePrefill, 2), mode.ExtraPorts(RoleDecode, 2))
+	}
+	if mode.Env["VLLM_ASCEND_PD_HCCL"] != "1" {
+		t.Fatalf("env = %v", mode.Env)
+	}
+	if !mode.DecodeServesAlone || !mode.MayBeEmpty(RolePrefill) || mode.EffectiveKVLoadFailure("") != KVLoadFail {
+		t.Fatalf("policies = %+v", mode)
+	}
+}
+
+func TestSGLangAscendHCCLDeclaration(t *testing.T) {
+	mode, ok := Lookup("sglang-ascend-hccl")
+	if !ok || mode.Engine != "sglang" || !mode.SupportsVendor("ascend") || mode.SupportsVendor("nvidia") || mode.Unverified {
+		t.Fatalf("mode = %+v", mode)
+	}
+	if mode.Wire != WireConcurrent || mode.Connector != "ascend" || mode.Transport != TransportHCCL || mode.RequiresMooncake {
+		t.Fatalf("mode = %+v", mode)
+	}
+	if mode.ConnectorRole(RolePrefill) != "prefill" || mode.ConnectorRole(RoleDecode) != "decode" {
+		t.Fatalf("connector roles = %v", mode.ConnectorRoles)
+	}
+	if mode.ExtraPorts(RolePrefill, 4) != 1 || mode.ExtraPorts(RoleDecode, 4) != 0 {
+		t.Fatalf("ports: prefill %d decode %d", mode.ExtraPorts(RolePrefill, 4), mode.ExtraPorts(RoleDecode, 4))
+	}
+	if mode.DecodeServesAlone || mode.MayBeEmpty(RolePrefill) || mode.EffectiveFallback("") != FallbackFail {
+		t.Fatalf("fallbacks = %v", mode.Fallbacks())
+	}
+	if mode.Env["SGLANG_ASCEND_PD_HCCL"] != "1" || mode.Env["SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION"] != "0" {
+		t.Fatalf("env = %v", mode.Env)
+	}
+	if len(mode.RoleEngineArgs[RoleDecode]) != 1 || mode.RoleEngineArgs[RoleDecode][0] != "--disaggregation-decode-enable-radix-cache" {
+		t.Fatalf("role engine args = %v", mode.RoleEngineArgs)
+	}
+	if len(mode.RoleEngineArgs[RolePrefill]) != 0 {
+		t.Fatalf("prefill role engine args = %v", mode.RoleEngineArgs[RolePrefill])
 	}
 }
 
@@ -264,7 +314,7 @@ func TestDecodePipelinePairing(t *testing.T) {
 // platform does not stop a pairing it has not seen fail. Only the vLLM
 // connectors with a known direction keep a rule.
 func TestEnginePairedModesLeaveTPToTheEngine(t *testing.T) {
-	for _, name := range []string{"sglang-nvidia-nixl-ucx", "sglang-ppu-mooncake-rdma", "sglang-ppu-mooncake-ipc", "sglang-hygon-mooncake-rdma", "vllm-ppu-mooncake-rdma", "vllm-mooncake"} {
+	for _, name := range []string{"sglang-ascend-hccl", "sglang-nvidia-nixl-ucx", "sglang-ppu-mooncake-rdma", "sglang-ppu-mooncake-ipc", "sglang-hygon-mooncake-rdma", "vllm-ppu-mooncake-rdma", "vllm-mooncake"} {
 		mode, ok := Lookup(name)
 		if !ok || mode.TP != TPAny {
 			t.Fatalf("%s TP rule = %q, want %s", name, mode.TP, TPAny)
@@ -275,7 +325,7 @@ func TestEnginePairedModesLeaveTPToTheEngine(t *testing.T) {
 			}
 		}
 	}
-	for name, rule := range map[string]TPRule{"vllm-nixl-ucx": TPDecodeAtLeastPrefill, "vllm-ascend-mooncake-hccl": TPPrefillAtLeastDecode} {
+	for name, rule := range map[string]TPRule{"vllm-nixl-ucx": TPDecodeAtLeastPrefill, "vllm-ascend-hccl": TPPrefillAtLeastDecode, "vllm-ascend-mooncake-hccl": TPPrefillAtLeastDecode} {
 		if mode, _ := Lookup(name); mode.TP != rule {
 			t.Fatalf("%s TP rule = %q, want %s", name, mode.TP, rule)
 		}

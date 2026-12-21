@@ -40,6 +40,43 @@ var modes = map[string]Mode{
 		Env:       map[string]string{"VLLM_SSM_CONV_STATE_LAYOUT": "DS"},
 		Transport: TransportUCX,
 	},
+	// vllm-ascend with native CANN HCCL RoCE KV transfer
+	// (build/runner-images/cann/vllm-ascend-pd): identical sequential
+	// MooncakeConnectorV1 handoff wire as vllm-ascend-mooncake-hccl, but sets
+	// VLLM_ASCEND_PD_HCCL=1 so GlobalTE.get_transfer_engine returns
+	// HcclReadTransferEngine instead of Mooncake's AscendDirectTransport
+	// (ADXL). Avoids ADXL's 4.38-4.73s stalls under concurrent prefill and
+	// active decode, requires no mooncake-transfer-engine-npu wheel, and uses
+	// double-buffered 2-stream HBM staging with address-sorted coalescing.
+	// Verified across two Ascend 910B4 hosts (vllm-ascend 0.34.0rc1) at TP 1
+	// on both roles (4.97x faster c=4 4K prefill, 5.51x faster 8K prefill
+	// under active decode, parity on single-request cold prefill).
+	"vllm-ascend-hccl": {
+		pickerOrder:          5,
+		Name:                 "vllm-ascend-hccl",
+		Engine:               engines.VLLM,
+		Vendors:              []string{accelerator.VendorAscend},
+		SameVendor:           true,
+		Roles:                []string{RoleDecode, RolePrefill},
+		Connector:            "MooncakeConnectorV1",
+		ConnectorRoles:       map[string]string{RolePrefill: "kv_producer", RoleDecode: "kv_consumer"},
+		Wire:                 WireSequential,
+		TP:                   TPPrefillAtLeastDecode,
+		TwoStagePaths:        []string{"/v1/chat/completions", "/v1/completions"},
+		TransferMetricsRole:  RoleDecode,
+		VerifiedVersions:     "0.34.0rc1",
+		ScalableToZero:       []string{RolePrefill},
+		DecodeServesAlone:    true,
+		KVLoadFailures:       []string{KVLoadFail, KVLoadRecompute},
+		ExtraPortsPerTP:      map[string]int{RolePrefill: 1, RoleDecode: 1},
+		SideChannel:          SideChannelHostIP,
+		AddressEnv:           append([]string{"VLLM_HOST_IP"}, ascendCards.AddressEnv...),
+		InterfaceEnv:         append(append([]string(nil), ascendCards.InterfaceEnv...), "GLOO_SOCKET_IFNAME", "TP_SOCKET_IFNAME"),
+		Env:                  map[string]string{"VLLM_ASCEND_PD_HCCL": "1"},
+		Transport:            TransportHCCL,
+		ConnectorPortKey:     "kv_port",
+		ConnectorParallelism: true,
+	},
 	// vllm-ascend with its MooncakeConnectorV1: the same kv_transfer_params
 	// wire as NIXL, KV over the NPUs' RoCE ports (HCCL), handshakes on the
 	// node's control network. MooncakeConnectorV1 rather than
@@ -293,5 +330,42 @@ var modes = map[string]Mode{
 		Transport:            TransportIPC,
 		RequiresPDIPC:        true,
 		RequiresMooncake:     true,
+	},
+	// SGLang on Huawei Ascend NPUs with native CANN HCCL RoCE KV transfer
+	// (build/runner-images/cann/sglang-ascend-pd): carries KV over the NPUs'
+	// own RoCE ports (or HCCS on A3) via two-sided HcclSend/HcclRecv with
+	// dynamic per-peer communicator setup and double-buffered HBM staging,
+	// avoiding memfabric_hybrid's C10 driver EOPNOTSUPP (RaSendWr 528102) and
+	// single-card logical/physical index mismatch. Decode enables its radix
+	// cache so high-hit prefixes reuse local decode KV instead of transferring
+	// gigabytes across RoCE. Verified across two Ascend 910B4 hosts (SGLang
+	// 0.5.18, CANN 9.0.0) with TP 1 on both roles; other pairings are SGLang's
+	// to accept (TPAny).
+	"sglang-ascend-hccl": {
+		pickerOrder:                6,
+		Name:                       "sglang-ascend-hccl",
+		Engine:                     engines.SGLang,
+		Vendors:                    []string{accelerator.VendorAscend},
+		SameVendor:                 true,
+		Roles:                      []string{RoleDecode, RolePrefill},
+		Connector:                  "ascend",
+		ConnectorRoles:             map[string]string{RolePrefill: "prefill", RoleDecode: "decode"},
+		Wire:                       WireConcurrent,
+		TP:                         TPAny,
+		DecodePipelineMatchesOrOne: true,
+		TwoStagePaths:              []string{"/v1/chat/completions", "/v1/completions", "/generate"},
+		TransferMetricsRole:        RoleDecode,
+		ExtraPortsFixed:            map[string]int{RolePrefill: 1},
+		VerifiedVersions:           "0.5.18",
+		AddressEnv:                 append([]string{"SGLANG_HOST_IP"}, ascendCards.AddressEnv...),
+		InterfaceEnv:               append(append([]string(nil), ascendCards.InterfaceEnv...), "GLOO_SOCKET_IFNAME", "TP_SOCKET_IFNAME"),
+		Env: map[string]string{
+			"SGLANG_ASCEND_PD_HCCL":                    "1",
+			"SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0",
+		},
+		RoleEngineArgs: map[string][]string{
+			RoleDecode: {"--disaggregation-decode-enable-radix-cache"},
+		},
+		Transport: TransportHCCL,
 	},
 }
