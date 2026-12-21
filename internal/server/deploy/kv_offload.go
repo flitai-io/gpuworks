@@ -82,6 +82,11 @@ func validateKVBackendLaunch(engine Engine, p Params) error {
 	if err := validateKVBackend(engine.Name(), p.Quick); err != nil {
 		return err
 	}
+	if p.Quick.KVDiskOffload {
+		if err := validateKVDiskConfig(p.Quick); err != nil {
+			return err
+		}
+	}
 	row, ok := selectedKVBackend(engine.Name(), p.Quick)
 	if !ok || !row.External {
 		return nil

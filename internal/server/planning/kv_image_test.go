@@ -135,3 +135,19 @@ func TestMooncakeImageAdmissionOnStoredLaunch(t *testing.T) {
 		t.Fatalf("expected an actionable refusal for an existing deployment, got %+v", reason)
 	}
 }
+
+func TestDiskTierRequiresDirectoryBeforeKernelAdmission(t *testing.T) {
+	const ref = "registry.example/vllm:disk-directory"
+	for _, kernel := range []string{"4.19.90", "6.1.0"} {
+		t.Run(kernel, func(t *testing.T) {
+			st, model, node := kvImageFixture(t, "missing-directory", store.Image{ImageRef: ref, KVDiskMinKernel: "5.14"}, kernel)
+			q := diskTier
+			q.SharedKVDir = ""
+			plan, err := PlanLaunch(t.Context(), st, storeNetworks(st), kvImageRequest(model, node, ref, q))
+			var product *messages.ProductError
+			if !errors.As(err, &product) || product.Code() != deploy.ErrorQuickParamPath || product.Params()["key"] != "shared_kv_dir" {
+				t.Fatalf("reason=%s error=%v, want shared_kv_dir path error", plan.Output.Result.Message.Code, err)
+			}
+		})
+	}
+}
