@@ -6,6 +6,7 @@
 - 2026-12-02（2026-12-09 接受）：决策 9.4 由 [ADR 0103](0103-metering-facts.md) 修订（扩展的读以调用请求为界）。
 - 2026-12-08：第 3 步由 [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 细化（账号管理、登录落点、租户只停用不删除、7.4 三条检查的落地）；决策 8 的「按租户回答功能可用性」一行、决策 9 的「settings 拆出」一条与 9.4 的总线隔离由它修订。
 - 2026-12-13：能否建第二个租户由 [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 决策 11.4 决定：没有扩展设定租户容量时只允许默认租户，不能新建，已有的租户不受影响。
+- 2026-12-17（提议中）：决策 1、3、4、9 拟由 [ADR 0152](0152-global-accounts-delegated-tenants-and-shared-serving.md) 修订（账号与外部身份改为平台全局唯一，经 `tenant_memberships` 多对多加入租户）。
 
 ## 背景
 

@@ -1138,6 +1138,14 @@ In a cluster, the once-per-build and once-per-database start steps belong to the
 
 **Status** Accepted (by the product owner on 2026-12-17)
 
+## ADR 0152
+
+Accounts, external identities and MFA factors (0143) become platform-global entities joining tenants through the many-to-many table `tenant_memberships`, while sessions and tokens carry the active tenant; sign-in converges on `/login` with `POST /api/v1/auth/switch-tenant` and connectors act on global accounts; non-default tenants drop tenant-local `admin`, `/users` becomes platform-scope global management split from `/tenants/{id}/members`, `batches.create` and `batches.cancel` (own batches) move to member level while the remaining three cross-member admin actions stay with platform administrators, and `actions.restrictions` default-member fallback rows support an installation-wide `tenant_id = 0` key (raising `pstate.actions.restrictions.default_member` to v2) to close the new-tenant window; compiled modules gain controlled `Host` delegation for tenant/membership writes, single-tenant key revocation, shared-model key-binding purge and tenant-scoped audit reads (reusing the replicated store write path, `tenant_capacity@1`, platform limits and core auditing without weakening 0136 decision 11.4); global account disablement is separated from single-tenant removal and key revocation (cache invalidation follows 0085 D7 bounds); migration unconditionally raises `tenancy` v3; adds compiled-module push tables `tenant_group_limits` (allowing static overcommit with runtime group caps) and pure-routing `shared_deployments` (zero deployment write locks, own-tenant-first two-step gateway lookup, rate limits charged only to caller tenant, unscoped keys authorized by default, cascade cleanup of `api_key_shared_models` on delete/unpublish, cross-tenant tokens attributed to the calling tenant and card time to the provider tenant); proposes revisions to ADR 0094, 0099, 0100, 0101, 0103, 0136 and 0143 and additions to ADR 0102 and 0104
+
+[Decision record](0152-global-accounts-delegated-tenants-and-shared-serving.md) · 2026-12-17
+
+**Status** Proposed
+
 ## ADR 0153
 
 The access address is a replicated platform setting (`access_address`, URL only, changed by administrators), checked before saving: it resolves, is not a member's own listener, the members run one version, three times it yields an entry proof signed by a ready member of this cluster (`GET /api/v1/entry-proof`, the member's public key and a signature, no certificate), and an address on the members has exactly one holder; a failure answers 409 with per-item codes; a plain `http` address migrates only agents already on plain HTTP, and `https` never drops to `http`; the console prefills per function (agent, console, gateway); agents get the desired address and a pin set through `Registered` and `access.address`, pin TLS and have the server verify the proof over the current session before probing with their token, rewriting their configuration and reconnecting, keep the migration record in `access-address.json`, fall back only if they cannot register within the 10-minute confirmation period and the old address works within the 10 minutes that follow, with a cap and backoff on fallbacks, at most 20 online nodes per second; Kubernetes and Slurm entries are rewritten with it, and product-managed Kubernetes entries apply their manifest again once the probes pass and Slurm entries from a cloud account run setup again; entry health checks read readyz as ready, answering (a 503 with `X-Gpuworks-Refusal` that is not a persistent refusal, business reads being unavailable now carrying `business_reads_unavailable`) or not answering, the reference HAProxy (2.2 or later) using backup servers (GWKS-987); 9001, 9002 and 9443 between members never use the access address; amends 0025 decisions 1 and 2, 0051 decision 2, and 0109 decisions 4, 10 and 14
@@ -1475,6 +1483,8 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 8678de1ae8911c46931655812fdf681936b69ff3e7e08c360eac2464b28f005e ## ADR 0148 -->
 
 <!-- translation-source-sha256: 5a11795d90acf0589bed888004d5c35c4e441c135af4efc3e41fbb74165c59e8 ## ADR 0151 -->
+
+<!-- translation-source-sha256: 448e38423d7ac2002ce9c9225d4b0dd5bd0f61a9e0da3bc1171166658b12eda8 ## ADR 0152 -->
 
 <!-- translation-source-sha256: b9fee66a5c24bef17c6bcc50a4978a45341678b087c7b5ddf92b1d081ecb93f7 ## ADR 0153 -->
 

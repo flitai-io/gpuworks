@@ -1,6 +1,6 @@
 # ADR 0143: Multi-factor sign-in: one list of methods, factors and method material in separate tables, and a one-time sign-in ticket for the second step
 
-Date: 2026-12-13 · Status: accepted (supersedes decisions 3 and 6, on TOTP, of the former ADR 0142 proposal; that proposal was withdrawn and no longer holds number 0142)
+Date: 2026-12-13 · Status: accepted (supersedes decisions 3 and 6, on TOTP, of the former ADR 0142 proposal; that proposal was withdrawn and no longer holds number 0142); moving MFA tables to global accounts and platform-scope resets is in [ADR 0152](0152-global-accounts-delegated-tenants-and-shared-serving.md) (proposed)
 
 ## Background
 
@@ -54,7 +54,7 @@ None of these is in this implementation; each plugs into the structure above:
 
 Decisions 1 to 7 are implemented.
 
-<!-- translation-source-sha256: 170854a6a856e722a23dd09bee6bade045eae32c08a19f1805e788ccf389dc65 # ADR 0143: Multi-factor sign-in: one list of methods, factors and method material in separate tables, and a one-time sign-in ticket for the second step -->
+<!-- translation-source-sha256: 6f4ca25f875c6f15f5c9272798537aeef501272beb2d2ffaceeb4f31f565f8d7 # ADR 0143: Multi-factor sign-in: one list of methods, factors and method material in separate tables, and a one-time sign-in ticket for the second step -->
 
 <!-- translation-source-sha256: 88b7dc9a973ce30969d506d59f34114c98c222f90003c0d09b82214bb8118b28 ## Background -->
 

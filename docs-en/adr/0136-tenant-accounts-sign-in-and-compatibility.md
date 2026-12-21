@@ -4,6 +4,7 @@ Date: 2026-12-08 · Status: Accepted, partly implemented (see Implementation sta
 
 - Added 2026-12-10: decision 3.1; decision 11 (owner decision); the two amendments in "Consequences" on the allowlist and the auto-increment sequences.
 - Amended 2026-12-13: decisions 11.4 (only the default tenant is allowed while no party's table is in force) and 11.7 (the tenants menu entry and page are offered by `tenants_available`); the account menu of decision 3.1 shows the tenant by `tenant_shown`; decisions 11.8, 11.9 and 11.10 added (owner decision); the DTO of decision 11.1 gained `disable` with tenant disabling from ADR 0100.
+- 2026-12-17 (proposed): decisions 1–4, 6, 10 and 11 are proposed to be revised by [ADR 0152](0152-global-accounts-delegated-tenants-and-shared-serving.md) (unified `/login` with active-tenant switching, no non-default tenant `admin`, split global account and tenant membership routes, and controlled compiled-module `Host` tenant delegation).
 
 ## Context
 
@@ -103,7 +104,7 @@ Step 3 of ADR 0094 gives sessions, credentials and sign-in a tenant, and lets th
 - The fleet facts a tenant sees, in "Consequences": the deployment network preflight answers a caller outside the default tenant 403 `PREFLIGHT_NODES_NOT_VISIBLE` and calls no node, and evaluation and create refusals remove the facts this rule withholds (2026-12-11). When the node picker routes (`nodes.pick`) land, the preflight accepts that action as well.
 - Decisions 4 to 6 are not yet implemented.
 
-<!-- translation-source-sha256: 2ac1b61d7cbad80b6d012eec9477009137c3629be2d625b4763b839f5f79a99c # ADR 0136: Core Routes Manage the Accounts of Non-Default Tenants, a Platform Administrator Acts in Any Tenant with `tenant_id`, and a Sign-In Lands in the Ticket's Tenant; Extension Routes Are Platform Scope by Default; Tenancy Compatibility Checks Compare Versions -->
+<!-- translation-source-sha256: dc717b34c3cecc533c4360a18b476a80372b33e04b3f37f9e520d0268c3cb40a # ADR 0136: Core Routes Manage the Accounts of Non-Default Tenants, a Platform Administrator Acts in Any Tenant with `tenant_id`, and a Sign-In Lands in the Ticket's Tenant; Extension Routes Are Platform Scope by Default; Tenancy Compatibility Checks Compare Versions -->
 
 <!-- translation-source-sha256: f94530e3241bf3486572be3b957be677909c97cab4450c68c24d5a7249ea589a ## Context -->
 
