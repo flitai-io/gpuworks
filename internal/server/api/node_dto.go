@@ -102,6 +102,7 @@ func nodeDTO(n *store.Node, includeToken bool, hold store.NodeHold) dto.Node {
 		LastProbeAt:               utcTimePtr(n.LastProbeAt),
 		LastRecoveryError:         n.LastRecoveryError,
 		LastRecoveryCode:          n.LastRecoveryCode,
+		AndroidApp:                androidAppNode(n),
 		HasSSHCredential:          n.HasSSHCredential,
 		CreatedAt:                 utcTime(n.CreatedAt),
 		GPUs:                      make([]dto.GPU, 0, len(n.GPUs)),

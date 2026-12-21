@@ -365,6 +365,16 @@ func (s *Store) RegisterNode(uuid, tokenHash, hostname string, connectModeOpt ..
 // the one-time generated display token. The token is also kept in plaintext by
 // design so an administrator can copy it again from the management UI.
 func (s *Store) CreateNodePending(name string, connectModeOpt ...string) (*Node, string, error) {
+	return s.createPendingNode(name, "", connectModeOpt...)
+}
+
+// CreatePendingAndroidNode records the app platform before the first status
+// report, so a cancelled enrollment can be removed without SSH.
+func (s *Store) CreatePendingAndroidNode(name string) (*Node, string, error) {
+	return s.createPendingNode(name, "android")
+}
+
+func (s *Store) createPendingNode(name, osName string, connectModeOpt ...string) (*Node, string, error) {
 	name = strings.TrimSpace(name)
 	if len(name) > 255 {
 		return nil, "", errors.New("node name is too long")
@@ -383,6 +393,7 @@ func (s *Store) CreateNodePending(name string, connectModeOpt ...string) (*Node,
 		Token:       token,
 		TokenHash:   HashToken(token),
 		State:       NodeStateConnecting,
+		OS:          osName,
 		ConnectMode: connectMode,
 	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error { return s.insertNodeTx(tx, n) }); err != nil {

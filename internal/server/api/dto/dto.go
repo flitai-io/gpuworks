@@ -169,6 +169,7 @@ type Node struct {
 	LastProbeAt               *time.Time    `json:"last_probe_at,omitempty"`
 	LastRecoveryError         string        `json:"last_recovery_error,omitempty"`
 	LastRecoveryCode          string        `json:"last_recovery_code,omitempty"` // names LastRecoveryError; absent on errors recorded before codes
+	AndroidApp                bool          `json:"android_app,omitempty"`
 	HasSSHCredential          bool          `json:"has_ssh_credential"`
 	CreatedAt                 time.Time     `json:"created_at"`
 	GPUs                      []GPU         `json:"gpus"`
