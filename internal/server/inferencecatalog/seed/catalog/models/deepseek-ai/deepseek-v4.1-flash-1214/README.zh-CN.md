@@ -13,6 +13,7 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20（141 GB）× 4 | vLLM 0.34：TP4，Engram 表放主机内存，1M 上下文；每卡约 79 GiB 权重。8 卡机器可以跑两个副本 |
 | `fp4-vllm-nvidia-h200-dp8-ep` | H100 / H800 / H200 / H20 × 8 | vLLM 0.34，**高吞吐**：DP8 + EP8（注意力数据并行、每卡独立 KV，专家按 EP 分片），两张 Engram 表（188.8 GiB）在 `/dev/shm` 里只放一份、8 个副本共享（`shm_bytes` 224 GiB），每卡约 46 GiB 权重，每卡最多 128 个并发序列。H200 上 8 卡共约 2.6 亿 token 的 KV |
 | `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20（141 GB）× 8 | vLLM 0.34，**低延迟**：TP8，Engram 表放 GPU，DSpark 投机解码（`--speculative-config {"method":"dspark"}`），每卡约 72 GiB 权重；单路最快，64 路以上请用 DP8 档位 |
+| `fp4-callable-h200-1p1d` | H200 SXM × 8 | SGLang PD A，4 卡预填充、4 卡解码，1M 上下文，支持图片输入 |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell（96 GB）× 4 | SGLang 1.0 nightly（`nightly-dev-20261214-42783e2d`，镜像 `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`）：EP4，Engram 表放主机内存（`--engram-config {"placement":"cpu"}`），128K 上下文，最多 64 个并发请求 |
 | `vq-ds4-nvidia-gb10-single` | DGX Spark（GB10，128 GB 统一内存）× 1 | ds4-dfm-rs（`b9a630f0`，镜像 `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`）+ Baekpica 的 1214 VQ GGUF：路由专家 VQ 编码、其余 Q4_K，带原生 MTP 头，113.6 GB 常驻；Engram 表从 NVMe 读取；带视觉塔，可输入图片。单路服务。权重约 317.6 GB，Hugging Face 与 ModelScope（`gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF`）两个来源 |
 | `vq-ds4-nvidia-gb10-single-relaxed` | DGX Spark（GB10）× 1 | 同上，镜像 `b9a630f0-r2`，设置 `DS41_RELAX_P=0.05`：temperature 0 时，目标模型给出概率 ≥ 5% 的草稿 token 也接受。写代码快约 25%，HumanEval 低 1–2 个点（有损）；temperature > 0 的请求不受影响 |
@@ -88,6 +89,25 @@ Vast 8 × H200 SXM（NVSwitch 全互联，2 × Xeon Platinum 8568Y+，2 TB 内�
 - DSpark 在 64 路以内更快，256 路以上验证草稿反而占用算力（DP8 + DSpark 512 路只有 11,155）。
 - MoE 计算核保持默认（humming）：`--moe-backend marlin` 慢约 25%，triton 核不支持该模型的激活；`--all2all-backend deepep_low_latency` 启动时缓冲区超限。
 - 8 卡档位需要 Docker 节点：在无 docker 的 udocker 节点上，PRoot 单线程跟踪 8 个 rank 的系统调用，启动远超一小时；`embedding_across_dp` 还依赖进程间传递文件描述符，PRoot 下不可用。
+
+## H200 八卡 PD A 实测（2026-12-21）
+
+选择 `fp4-callable-h200-1p1d` 即可部署一个实例。预填充用 TP4 和交错 CP4，解码用 TP4 和 Attention DP4。两端均用 DSPARK，块大小为 5，通过 Mooncake 在卡间传递 KV。单请求输入与输出合计上限为 1,000,000 token。路由最多允许 128 个在途请求，单个请求体上限为 8 MiB。实际可同时容纳的长请求数受 KV 池限制。
+
+实测环境为单机 8 × H200 SXM、NVSwitch、双路 Xeon Platinum 8558、2 TiB 主机内存，驱动 580.196.11。两端各自将 Engram 表放在主机内存中。使用 SGLang 0.5.23 及模板固定的专用 r2 镜像，P 端分块 32,768，P、D 静态显存比例分别为 0.85、0.88。开启 GPU 前缀缓存，关闭 HiCache。
+
+以下为随机输入、每个请求固定输出 220 token 的流式结果。每组预热一次，取两轮均值，计量请求的缓存命中为零。首字时间含排队。TPOT 按每个请求的首末 token 间隔除以 219 后求均值。输出吞吐按整批实际耗时计算。
+
+| 输入 token | 并发 | 平均首字（秒） | 平均 TPOT（毫秒） | 总输出吞吐（token/s） |
+| ---: | ---: | ---: | ---: | ---: |
+| 140,000 | 1 | 2.566 | 6.382 | 55.50 |
+| 140,000 | 4 | 6.748 | 5.032 | 81.99 |
+| 140,000 | 16 | 20.187 | 4.764 | 95.65 |
+| 140,000 | 32 | 37.580 | 5.029 | 98.55 |
+| 200,000 | 1 | 3.702 | 6.068 | 43.71 |
+| 200,000 | 4 | 9.381 | 5.495 | 59.51 |
+| 200,000 | 16 | 28.603 | 5.040 | 67.51 |
+| 200,000 | 32 | 53.743 | 4.818 | 68.62 |
 
 ## 功能
 
