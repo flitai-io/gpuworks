@@ -2,9 +2,11 @@ package hub
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 )
 
 // queuedNodeStatus carries receipt order and timestamp within one live session.
@@ -46,7 +48,18 @@ func (h *Hub) applyQueuedNodeStatus(nodeUUID string, queued queuedNodeStatus) er
 		observedAt = h.clusterNow()
 	}
 	s.noteSeenAt(observedAt)
-	_, err := s.applyCurrent(func(uint) error { return h.store.UpdateNodeStatusAt(nodeUUID, queued.status, observedAt) })
+	_, err := s.applyCurrent(func(id uint) error {
+		if err := h.store.UpdateNodeStatusAt(nodeUUID, queued.status, observedAt); err != nil {
+			return err
+		}
+		if !s.inventorySynced && slices.Contains(s.caps, proto.CapAndroidNative) {
+			if err := inferencecatalog.SyncAndroidInventory(h.store, id, s.caps); err != nil {
+				return err
+			}
+			s.inventorySynced = true
+		}
+		return nil
+	})
 	return err
 }
 

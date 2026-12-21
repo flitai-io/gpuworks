@@ -72,7 +72,7 @@ func (s *Store) NodeIdentities() ([]Node, error) {
 }
 
 // nodeIdentityColumns are the columns NodeIdentities reads.
-var nodeIdentityColumns = []string{"id", "uuid", "name", "hostname", "state", "labels", "recovery_phase", "last_seen_at"}
+var nodeIdentityColumns = []string{"id", "uuid", "name", "hostname", "os", "state", "labels", "recovery_phase", "last_seen_at"}
 
 // NodesForStorageStatus is NodeIdentities with the disk usage each node last
 // reported (path_usage and when it was observed): what a storage's per-node
