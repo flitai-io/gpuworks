@@ -206,18 +206,27 @@ func (m Mount) VolumeArg() string {
 
 // TmpfsMount is an ephemeral in-memory filesystem mounted at Target inside the
 // container. Drivers whose runtime supports tmpfs (docker, nerdctl, kube)
-// render it in their own form; runtimes without tmpfs (udocker/PRoot) ignore it.
+// render it in their own form; runtimes without tmpfs (udocker/PRoot) ignore
+// it. Empty or whitespace-only targets are skipped. On Kubernetes, "ro"/"rw"
+// and "size=<bytes>" from Options map onto pod VolumeMount/EmptyDir fields;
+// mount flags such as mode/nosuid/nodev have no Pod equivalent.
 type TmpfsMount struct {
 	Target  string // container path
 	Options string // optional mount options (e.g. "rw,nosuid,nodev,mode=1777")
 }
 
-// DockerValue is the mount as the value of docker/nerdctl's --tmpfs option.
+// DockerValue is the mount as the value of docker/nerdctl's --tmpfs option,
+// or "" when Target is empty or whitespace-only.
 func (t TmpfsMount) DockerValue() string {
-	if t.Options == "" {
-		return t.Target
+	target := strings.TrimSpace(t.Target)
+	if target == "" {
+		return ""
 	}
-	return t.Target + ":" + t.Options
+	opts := strings.TrimSpace(t.Options)
+	if opts == "" {
+		return target
+	}
+	return target + ":" + opts
 }
 
 // NamedVolumeDriver is implemented by a driver whose runtime owns named

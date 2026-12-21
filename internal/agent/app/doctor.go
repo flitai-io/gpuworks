@@ -514,7 +514,7 @@ func gib(kb int64) float64 { return float64(kb) / (1024 * 1024) }
 // without depending on what happens to be installed on the machine running
 // the test.
 var (
-	checkDoctorCmdLookPath = exec.LookPath
+	checkDoctorCmdLookPath = gpu.LookHostCLI
 	checkDoctorCmdRun      = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		return gpu.HostCommand(ctx, name, args...).Output()
 	}

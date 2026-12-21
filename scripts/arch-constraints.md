@@ -1333,7 +1333,7 @@ grep -rhE '^func is[A-Z][A-Za-z0-9]*Spec\(' internal/agent/runtime/udocker --inc
 
 ### agent_direct_exec（初值 5）
 
-意图：agent 绕过 `runtime.Driver` 直接 `exec`（计划 B9）。目标 0。
+意图：agent 绕过 `runtime.Driver` 直接 `exec`（计划 B9）。`internal/agent/app` 不直接起子进程，宿主机与容器子进程统一委托给专门的适配包（`runtime/*`、`gpu`、`journald`）。目标 0。
 
 ```sh
 grep -rn 'exec\.Command' internal/agent/app --include='*.go' | grep -v '_test\.go' | grep -c .
@@ -1341,7 +1341,7 @@ grep -rn 'exec\.Command' internal/agent/app --include='*.go' | grep -v '_test\.g
 
 排除：`*_test.go`。注意匹配的是 `exec.Command` 前缀，`exec.CommandContext` 一并计入。
 
-- 收紧 3→0（2026-12-21）：`doctorDetectedRuntime` 的 nerdctl 探测改走 `nerdctl.New().Detect`，`doctor.go` 的 `checkDoctorCmdRun` 与 `doctor_nvidia.go` 的 `runDiagnostic` 统一改走 `gpu.HostCommand`，`nodelogs.go` 的 `journalctl` 进程适配器抽离至独立叶子包 `internal/agent/journald`。
+- 收紧 3→0（2026-12-21）：`doctorDetectedRuntime` 的 nerdctl 探测改走 `nerdctl.New().Detect`，`doctor.go` 的 `checkDoctorCmdLookPath`/`checkDoctorCmdRun` 与 `doctor_nvidia.go` 的 `runDiagnostic` 统一改走 `gpu.LookHostCLI`/`gpu.HostCommand`，`nodelogs.go` 的 `journalctl` 进程适配器抽离至独立叶子包 `internal/agent/journald`。
 
 ### bare_time_now_ctrl_hub（初值 14）
 

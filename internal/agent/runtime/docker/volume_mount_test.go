@@ -32,6 +32,8 @@ func TestBuildRunArgsMountsNamedVolumes(t *testing.T) {
 
 func TestBuildRunArgsRendersTmpfsMounts(t *testing.T) {
 	args := buildRunArgs(runtime.WorkloadSpec{Name: "gpuworks-test", Image: "fake", Tmpfs: []runtime.TmpfsMount{
+		{Target: ""},
+		{Target: "   ", Options: "ro"},
 		{Target: "/var/log/hylog", Options: "rw,nosuid,nodev,mode=1777"},
 		{Target: "/run/scratch"},
 	}})
