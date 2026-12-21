@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/hardwarecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -20,16 +21,21 @@ func templateChipDTO(row hardwarecatalog.GPU) dto.TemplateChip {
 	if len(row.Aliases) > 0 {
 		aliases = append([]string(nil), row.Aliases...)
 	}
+	var presets []dto.AndroidTemplate
+	for _, t := range inferencecatalog.AndroidTemplates(row.Vendor, row.ArchID) {
+		presets = append(presets, dto.AndroidTemplate{ArchID: row.ArchID, ID: t.ID, Name: t.Name, Engine: "MobiInfer", Repo: t.Repo, ModelFile: t.ModelFile, Operation: t.Operation, Start: t.Start})
+	}
 	return dto.TemplateChip{
-		Key:          row.Key,
-		Vendor:       row.Vendor,
-		Name:         row.Name,
-		DisplayName:  row.DisplayName,
-		CC:           row.CC,
-		Category:     row.Category,
-		Architecture: row.Architecture,
-		ArchID:       row.ArchID,
-		Aliases:      aliases,
+		AndroidTemplates: presets,
+		Key:              row.Key,
+		Vendor:           row.Vendor,
+		Name:             row.Name,
+		DisplayName:      row.DisplayName,
+		CC:               row.CC,
+		Category:         row.Category,
+		Architecture:     row.Architecture,
+		ArchID:           row.ArchID,
+		Aliases:          aliases,
 	}
 }
 

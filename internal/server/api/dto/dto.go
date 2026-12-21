@@ -159,6 +159,7 @@ type Node struct {
 	AgentEligibility          string        `json:"agent_eligibility,omitempty"`
 	AccessAddressState        string        `json:"access_address_state,omitempty"`
 	AgentVersion              string        `json:"agent_version,omitempty"`
+	AndroidModels             []string      `json:"android_models,omitempty"`
 	Caps                      []string      `json:"caps,omitempty"`
 	LastRemoteAddr            string        `json:"last_remote_addr,omitempty"`
 	LastRejectReason          string        `json:"last_reject_reason,omitempty"`
