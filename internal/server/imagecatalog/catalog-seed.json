@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
-  "catalog_version": "2026-12-17.025a003a",
-  "sha256": "4e0bc2802ad90b65f7d34cce138223ef4253e7837f4ef58d1490e89519ed13ce",
+  "catalog_version": "2026-12-21.025a003a",
+  "sha256": "93321d9a99fa618180c610f4a45052cd3ebf92971fd072791419298d49b376eb",
   "series": [
     {
       "name": "Hyperflare · CUDA",

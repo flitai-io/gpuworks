@@ -136,3 +136,11 @@ was not measured separately.
 **The first request is slow.** Some kernels are compiled just in time for the tensor shapes a request actually
 uses, so the first request takes markedly longer than the ones after it; the throughput above is the steady
 state once that cache is warm. The cache lives inside the container, so a rebuilt container pays it again.
+
+## V100 (1CatRT 2.0)
+
+Measured on 2026-12-21 through GPUWorks on 4 × Tesla V100-SXM2-32GB (full NVLink mesh, driver 580.178.04) with `cuda12.8-v100-onecat2.0.0-r1` (1CatRT 2.0.0, formerly 1Cat-vLLM). Single-stream decode is the range over chat / code / math prompts with 512 output tokens at temperature 0; 32 requests is the aggregate output at 256 tokens each; cold prefill is input tok/s (prompt tokens / time to first token) for ~6.6K / 26K-token prompts; GSM8K is the first 100 test questions with thinking off.
+
+| Cards | Single-stream decode (tok/s) | 32 requests (tok/s) | Cold prefill 8K / 32K (tok/s) | GSM8K | Notes |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 4 | 215–546 | 1,203 | 9,294 / 9,666 | 97/100 | `nvfp4-onecat-v100-dflash2`; first start, packing 133 GB of weights included, about 2 minutes |

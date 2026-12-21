@@ -38,6 +38,9 @@ Only 10 layers are full attention, with 2 KV heads each, and the KV cache is nat
 | `w4a8-vllm-ascend-910c-tp2` | One Ascend 910C (A3) package (two 64 GB dies) | The vendor A3 recipe with its A3 image (vLLM-Ascend, `qwen4-35b-a3b-a3`): W4A8 weights, the n-gram table offloaded to host memory, tensor parallel 2 plus expert parallel over the two dies, MTP with three draft tokens, up to 8 requests, 1M context; the multi-node NIC and IP bindings are left out. The A3 image needs no extra chat template for this checkpoint |
 | `w4a8-vllm-ascend-910c-tp2-nospec` | Same | The same without speculative decoding and with up to 32 requests: the throughput tier |
 | `w8a8-sglang-hygon-bw-tp2-dflash2` | 2 x Hygon BW 64 GB, one node | Runs on the publicly pullable `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r1` image with W8A8 INT8 target weights plus `RadixArk/Qwen4-35B-A3B-Dflash2` block-diffusion draft (block size 8), native HSW custom all-reduce (`--custom-all-reduce-backend native`), baked-in BW1000 W8A8 MoE tuning configs, single-CTA MoE alignment, fused `hc_mix`, 1D/2D M-RoPE, wide-vector BF16 `lm_head`, LightOp fused `silu_mul_quant`, GDN fp32 casts, and `--reasoning-parser qwen3` / `--tool-call-parser qwen3_coder` fixes; one-line `pre_start_script` (`. /opt/hyhal/env.sh`) |
+| `nvfp4-onecat-v100-dflash2` | Tesla V100 32 GB × 4 (one node, NVLink) | [1CatRT](https://github.com/1CatAI/1CatRT) 2.0.0 (formerly 1Cat-vLLM; native Rust with ahead-of-time SM70 kernels, image `cuda12.8-v100-onecat2.0.0-r1`): RadixArk NVFP4 weights decoded in software on Volta, `incoai/Qwen4-35B-A3B-DFlash2` drafter mounted at `/models/draft`, INT8 KV, 1M context. The first start packs the weights into `.1cw` in a managed cache directory (about 50 s); later restarts are ready in about 15 s. Measurements under "V100 (1CatRT 2.0)" below |
+| `nvfp4-onecat-v100` | Tesla V100 32 GB × 2 | Same engine and weights with the model's own MTP-4 head, no draft repository |
+| `fp8-onecat-v100-dflash2` | Tesla V100 32 GB × 4 | Same engine with the official FP8 weights (Volta has no FP8 tensor cores; decoded in software) and the DFlash2 drafter |
 
 ## Measured (RTX PRO 6000 Blackwell Server 96 GB, FP8, vLLM)
 
@@ -169,3 +172,13 @@ On 2026-12-05, after Ascend published 0-day support, we measured again: `w4a8-vl
 
 - **Single-stream & concurrency**: single-stream **332.6 tok/s** (code), **290.8 tok/s** (math), **214.5 tok/s** (chat); on 240 mixed real-text prompts (`realtext-mix`), single-stream p50 is **298.2 tok/s** and 61-way zero-cache concurrency reaches **1,397.9 tok/s**; sustained 61-64 concurrent math output reaches **3,834.4-4,050.7 tok/s** (per-user p50 69.4 tok/s).
 - **Accuracy & features**: GSM8K (0-shot, thinking on, first 100) **98%-99%**; zero-cache NIAH across 4K/8K/16K/24K/30K achieves 100% exact recall (11.0K-13.3K tok/s prefill), and 30K warm multi-turn prefix cache hits 99.85% with **268.8 ms** TTFT; streaming/non-streaming reasoning separation and single/parallel/thinking tool calls all pass.
+
+## V100 (1CatRT 2.0)
+
+Measured on 2026-12-21 through GPUWorks on 4 × Tesla V100-SXM2-32GB (full NVLink mesh, driver 580.178.04) with `cuda12.8-v100-onecat2.0.0-r1` (1CatRT 2.0.0, formerly 1Cat-vLLM). Single-stream decode is the range over chat / code / math prompts with 512 output tokens at temperature 0; 32 requests is the aggregate output at 256 tokens each; cold prefill is input tok/s (prompt tokens / time to first token) for ~6.6K / 26K-token prompts; GSM8K is the first 100 test questions with thinking off.
+
+| Cards | Single-stream decode (tok/s) | 32 requests (tok/s) | Cold prefill 8K / 32K (tok/s) | GSM8K | Notes |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 4 | 302–831 | 1,771 | 16,636 / 15,854 | 99/100 | `nvfp4-onecat-v100-dflash2`; 1M context, INT8 KV pool of about 2.99M tokens |
+| 4 | 305–645 | 1,722 | 17,138 / 17,700 | 96/100 | `fp8-onecat-v100-dflash2`; FP8 decoded in software on Volta |
+| 2 | 245–416 | 1,341 | 6,596 / 6,280 | 99/100 | `nvfp4-onecat-v100`; native MTP-4, no draft repository |
