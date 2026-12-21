@@ -83,7 +83,7 @@ func TestNVLinkReconcileWaitsForRetiringGrantBeforeLaunching(t *testing.T) {
 	if !ok {
 		t.Fatal("missing NVLink mode")
 	}
-	for _, state := range []string{proto.InstDraining, proto.InstRemoving, proto.InstPendingRemoval} {
+	for _, state := range []string{proto.InstFailed, proto.InstDraining, proto.InstRemoving, proto.InstPendingRemoval} {
 		d := &unitDeployment{
 			dep: f.dep, pd: &pdDeployment{mode: mode},
 			insts: []store.Instance{{State: state, NVLinkGrantActive: true}},
@@ -92,5 +92,35 @@ func TestNVLinkReconcileWaitsForRetiringGrantBeforeLaunching(t *testing.T) {
 		if err != nil || launched {
 			t.Fatalf("must wait without reporting a busy grant while %s: launched=%v err=%v", state, launched, err)
 		}
+	}
+}
+
+func TestNVLinkEmptyDecodeDoesNotBlockFailedPrefillCleanup(t *testing.T) {
+	f := nvlinkFixture(t)
+	node := f.nodes["n1"].UUID
+	f.ctrl = New(f.st, &peersCapsHub{distributedTestHub: f.hub, caps: map[string][]string{node: {proto.CapNVLinkGroup}}}, nil)
+	insts := f.reconcile(t)
+	if len(insts) != 2 {
+		t.Fatalf("expected two ranks, got %d", len(insts))
+	}
+	var failed string
+	for _, inst := range insts {
+		if inst.Role == "decode" {
+			if err := f.st.DB().Delete(&inst).Error; err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		failed = inst.UUID
+		if err := f.st.DB().Model(&inst).Update("state", proto.InstFailed).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := f.reconcile(t)
+	if !removedByHub(f.hub, node, failed) {
+		t.Fatal("empty decode slot prevented removal of failed prefill")
+	}
+	if len(got) != 1 || got[0].UUID != failed || !got[0].NVLinkGrantActive {
+		t.Fatal("replacement must wait for confirmation before reusing the grant")
 	}
 }

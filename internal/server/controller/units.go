@@ -346,7 +346,7 @@ func (c *Controller) prepareUnits(dep *store.Deployment, pd *planning.PDPlacemen
 	return out, true, nil
 }
 
-// settleRetiring waits for unfinished cleanup, including stopped ranks
+// settleRetiring waits for unfinished cleanup, including stopped and failed ranks
 // whose NVLink grant still holds the group. Ordinary removals on offline
 // nodes resume on reconnect without holding up the replacement replica.
 // Push those removals again because a restarted agent may have lost track
@@ -356,8 +356,11 @@ func (c *Controller) settleRetiring(ctx context.Context, dep *store.Deployment, 
 	waiting := false
 	for _, inst := range insts {
 		switch inst.State {
-		case proto.InstStopped:
-			done, err := c.finalizeInstanceRemoval(ctx, inst, true)
+		case proto.InstStopped, proto.InstFailed:
+			if inst.State == proto.InstFailed && !inst.NVLinkGrantActive {
+				continue
+			}
+			done, err := c.finalizeInstanceRemoval(ctx, inst, inst.State == proto.InstStopped)
 			if err != nil {
 				c.q.addAfter(depKey(dep.ID), c.retryBackoff)
 				return false, err

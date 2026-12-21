@@ -373,7 +373,7 @@ For combinations not listed here, use the errors and warnings returned by evalua
 
 <!-- translation-source-sha256: 3f861ab1188d62b3a50b2220399276029f6ec59ab2a42b87eae51b68db17a42c ## Replica Count and Gateway Routing Policies -->
 
-<!-- translation-source-sha256: 0efeb9b3a0619828e36159e6eca4c81aaaeeba3d22b7c2083fe760806bac59ff ## PD Disaggregation -->
+<!-- translation-source-sha256: ee59377f4e624b61748aa102f49fccf595aba85f754a83336fff9b132b3b3d5c ## PD Disaggregation -->
 
 <!-- translation-source-sha256: 1775595ca0fd9fea22050fa684d2ab99514c3baa828c1f42987ac79028066cef ## Rented Cloud Machines and Your Own Nodes -->
 

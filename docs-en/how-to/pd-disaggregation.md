@@ -358,7 +358,7 @@ By default, evaluations measure end-to-end performance through the gateway. If y
   if a container exits or disappears, it is treated as failed and the controller recreates it according to the retry policy. Use **Retry** when the retry limit is reached.
   This check is not continuous HTTP health probing. If the container is still running but the engine does not respond, check logs and request errors, then restart or replace the instance through role adjustment if necessary.
 
-<!-- translation-source-sha256: f0d8ba51d3e96ddb7d7c08fb9aa5043b8062082d8681cbfee0b1e78e581cffaf # PD Disaggregation Deployment -->
+<!-- translation-source-sha256: 2f04856d59066947450ce0069d342d16ace0b6d8138fe9d29d2474154f9a9b65 # PD Disaggregation Deployment -->
 
 <!-- translation-source-sha256: b03f6bf81f3808d8b6642103e3de00052f5b11e134fe8f1626afd3e7717d98fd ## When to Use It -->
 
