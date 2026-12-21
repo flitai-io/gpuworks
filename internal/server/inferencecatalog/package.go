@@ -138,12 +138,29 @@ func readPackageArchive(reader io.Reader, tolerant bool) (Archive, []Skipped, er
 		}
 		files[name] = &fstest.MapFile{Data: data, Mode: 0o644}
 	}
-	closeErr := gz.Close()
+	// tar.Reader stops at the two zero end blocks without consuming the rest
+	// of the gzip stream or the bytes after it. Drain both bounded streams so
+	// trailing padding cannot bypass the compressed-size cap and gzip verifies
+	// its CRC32/ISIZE footer even when the tar member is complete.
+	remaining := int64(64<<20) - expanded
+	drained, drainErr := io.Copy(io.Discard, io.LimitReader(gz, remaining+1))
+	var finalizeErr error
+	if drained > remaining {
+		finalizeErr = errors.New("inference catalog package expands beyond 64 MiB")
+	} else if drainErr != nil {
+		finalizeErr = fmt.Errorf("read inference catalog package gzip: %w", drainErr)
+	}
+	if err := gz.Close(); err != nil && finalizeErr == nil {
+		finalizeErr = fmt.Errorf("close inference catalog package gzip: %w", err)
+	}
+	if _, err := io.Copy(io.Discard, limited); err != nil && finalizeErr == nil {
+		finalizeErr = fmt.Errorf("drain inference catalog package: %w", err)
+	}
 	if err := exceed(); err != nil {
 		return Archive{}, nil, err
 	}
-	if closeErr != nil {
-		return Archive{}, nil, fmt.Errorf("close inference catalog package gzip: %w", closeErr)
+	if finalizeErr != nil {
+		return Archive{}, nil, finalizeErr
 	}
 	pkg, skipped, err := loadPackage(files, tolerant)
 	if err != nil {

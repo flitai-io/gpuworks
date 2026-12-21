@@ -18,6 +18,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/catalogtest"
 	"gpuworks.ai/gpuworks/pkg/catalogasset"
 )
 
@@ -305,6 +306,41 @@ func TestReadPackageArchiveKeepsCorruptionErrorWhenTruncatedBelowLimit(t *testin
 	}
 }
 
+func TestReadPackageArchiveRejectsTrailingCompressedBytes(t *testing.T) {
+	var archive bytes.Buffer
+	if err := PackPackage(&archive, packageFixture(t)); err != nil {
+		t.Fatal(err)
+	}
+	padding := int(catalogasset.MaxPackageBytes) - archive.Len() + 1
+	if padding <= 0 {
+		t.Fatalf("fixture archive is %d bytes, want <= %d", archive.Len(), catalogasset.MaxPackageBytes)
+	}
+	padded := append(bytes.Clone(archive.Bytes()), make([]byte, padding)...)
+	if int64(len(padded)) <= catalogasset.MaxPackageBytes {
+		t.Fatalf("padded fixture is %d bytes, want > %d", len(padded), catalogasset.MaxPackageBytes)
+	}
+	_, err := ReadPackageArchive(bytes.NewReader(padded))
+	assertOversizedPackageError(t, err)
+}
+
+func TestReadPackageArchiveVerifiesGzipFooter(t *testing.T) {
+	var valid bytes.Buffer
+	if err := PackPackage(&valid, packageFixture(t)); err != nil {
+		t.Fatal(err)
+	}
+	archive := bytes.Clone(valid.Bytes())
+	archive[len(archive)-1] ^= 0xff
+	if _, err := ReadPackageArchive(bytes.NewReader(archive)); err == nil || !errors.Is(err, gzip.ErrChecksum) {
+		t.Fatalf("corrupt gzip error=%v, want gzip.ErrChecksum", err)
+	}
+
+	archive = bytes.Clone(valid.Bytes())
+	archive[len(archive)-5] ^= 0xff
+	if _, err := ReadPackageArchive(bytes.NewReader(archive)); err == nil || !errors.Is(err, gzip.ErrChecksum) {
+		t.Fatalf("corrupt gzip size error=%v, want gzip.ErrChecksum", err)
+	}
+}
+
 func truncatedPackageArchive(t *testing.T) []byte {
 	t.Helper()
 	var archive bytes.Buffer
@@ -316,10 +352,7 @@ func truncatedPackageArchive(t *testing.T) []byte {
 
 func truncatedPackageEndingAfterTar(t *testing.T) []byte {
 	t.Helper()
-	archive := packageEndingAfterTar(t, 0)
-	// Drop the final empty DEFLATE block and gzip footer while keeping both
-	// tar end blocks complete.
-	return archive[:len(archive)-13]
+	return catalogtest.TruncatedEndingAfterTar(t)
 }
 
 func assertOversizedPackageError(t *testing.T, err error) {
@@ -347,56 +380,9 @@ func oversizedPackageArchive(t *testing.T) []byte {
 	return archive.Bytes()
 }
 
-// oversizedPackageEndingAfterTar places the 16 MiB cutoff after both tar end
-// blocks and just before gzip's final empty DEFLATE block. The count depends on
-// the pinned Go 1.26.11 gzip and flate encoders using stored blocks for
-// gzip.NoCompression: 257 header bytes, 16,775,680 tar bytes, and 256
-// stored-block headers (1,280 bytes) put the final block at 16,777,217 bytes.
 func oversizedPackageEndingAfterTar(t *testing.T) []byte {
 	t.Helper()
-	return packageEndingAfterTar(t, 246)
-}
-
-func packageEndingAfterTar(t *testing.T, gzipNameLength int) []byte {
-	t.Helper()
-	const blobSize = 16_774_144
-	var archive bytes.Buffer
-	gz, err := gzip.NewWriterLevel(&archive, gzip.NoCompression)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gz.Header.Name = strings.Repeat("n", gzipNameLength)
-	gz.Header.ModTime = time.Unix(0, 0).UTC()
-	gz.Header.OS = 255
-	tw := tar.NewWriter(gz)
-	header := &tar.Header{
-		Name:     "blob.bin",
-		Mode:     0o644,
-		Size:     blobSize,
-		ModTime:  time.Unix(0, 0).UTC(),
-		Typeflag: tar.TypeReg,
-		Format:   tar.FormatUSTAR,
-	}
-	if err := tw.WriteHeader(header); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tw.Write(make([]byte, blobSize)); err != nil {
-		t.Fatal(err)
-	}
-	if err := tw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := gz.Close(); err != nil {
-		t.Fatal(err)
-	}
-	want := 16_776_983
-	if gzipNameLength > 0 {
-		want += gzipNameLength + 1
-	}
-	if archive.Len() != want {
-		t.Fatalf("fixture archive is %d bytes, want %d", archive.Len(), want)
-	}
-	return archive.Bytes()
+	return catalogtest.OversizedEndingAfterTar(t)
 }
 
 // packRawPackage writes a deterministic gzip+tar archive of files plus one
