@@ -274,6 +274,11 @@ func instancePod(spec runtime.WorkloadSpec, o podOptions) (kubeapi.Pod, error) {
 		volumes = append(volumes, kubeapi.Volume{Name: name, HostPath: &kubeapi.HostPath{Path: m.Source}})
 		c.VolumeMounts = append(c.VolumeMounts, kubeapi.VolumeMount{Name: name, MountPath: m.Target, ReadOnly: m.ReadOnly})
 	}
+	for i, tm := range spec.Tmpfs {
+		name := fmt.Sprintf("tmpfs%d", i)
+		volumes = append(volumes, kubeapi.Volume{Name: name, EmptyDir: &kubeapi.EmptyDir{Medium: "Memory"}})
+		c.VolumeMounts = append(c.VolumeMounts, kubeapi.VolumeMount{Name: name, MountPath: tm.Target})
+	}
 	shm := spec.ShmBytes
 	if tr.ShmBytes > 0 {
 		shm = tr.ShmBytes

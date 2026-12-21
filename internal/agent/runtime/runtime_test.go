@@ -58,3 +58,12 @@ func TestPullProxyEnvCarriesTheProxysOwnNoProxy(t *testing.T) {
 		t.Fatalf("route = %+v", route)
 	}
 }
+
+func TestTmpfsMountDockerValue(t *testing.T) {
+	if got := (TmpfsMount{Target: "/var/log/hylog"}).DockerValue(); got != "/var/log/hylog" {
+		t.Fatalf("bare tmpfs = %q, want /var/log/hylog", got)
+	}
+	if got := (TmpfsMount{Target: "/var/log/hylog", Options: "rw,nosuid,nodev,mode=1777"}).DockerValue(); got != "/var/log/hylog:rw,nosuid,nodev,mode=1777" {
+		t.Fatalf("tmpfs with options = %q", got)
+	}
+}

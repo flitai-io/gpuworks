@@ -21,6 +21,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	dockerruntime "gpuworks.ai/gpuworks/internal/agent/runtime/docker"
+	nerdctlruntime "gpuworks.ai/gpuworks/internal/agent/runtime/nerdctl"
 	"gpuworks.ai/gpuworks/internal/agent/sysinfo"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
@@ -456,12 +457,10 @@ func doctorDeviceFacts(ctx context.Context, r *proto.DoctorReport, p gpu.Prober,
 // already-running Docker/nerdctl backend for plugin reporting.
 func doctorDetectedRuntime(ctx context.Context) string {
 	if ok, _ := dockerruntime.New().Detect(ctx); ok {
-		return "docker"
+		return runtime.DriverDocker
 	}
-	if _, err := exec.LookPath("nerdctl"); err == nil {
-		if result := checkCmd(ctx, "nerdctl", "-n", "gpuworks", "ps"); result != "present (query failed)" && result != "not found" {
-			return "nerdctl"
-		}
+	if ok, _ := nerdctlruntime.New().Detect(ctx); ok {
+		return runtime.DriverNerdctl
 	}
 	return ""
 }
@@ -517,7 +516,7 @@ func gib(kb int64) float64 { return float64(kb) / (1024 * 1024) }
 var (
 	checkDoctorCmdLookPath = exec.LookPath
 	checkDoctorCmdRun      = func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, name, args...).Output()
+		return gpu.HostCommand(ctx, name, args...).Output()
 	}
 )
 
