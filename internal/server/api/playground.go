@@ -7,6 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -60,6 +61,17 @@ func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		dep := candidate.deployment
+		if dep.ModelID == 0 && dep.Engine == proto.AndroidEngine {
+			contract := inferenceapi.ResolveDeploymentContract(a.d.Store, dep)
+			if len(contract.Operations) > 0 {
+				catalog.Models = append(catalog.Models, dto.PlaygroundModel{
+					ID: dep.ServedName, Label: inferencecatalog.AndroidModelName(dep.TemplateSpecName) + " · " + dep.Name,
+					Operations: playgroundOperations(contract, dep.ServedName), InputModalities: []string{"text"}, ContextLength: 4096,
+					DeploymentID: dep.ID, TemplateSpecName: dep.TemplateSpecName, PublicDataPlane: true,
+				})
+			}
+			continue
+		}
 		model, err := a.d.Store.GetModel(dep.ModelID)
 		if err != nil {
 			continue
@@ -86,8 +98,12 @@ func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
+		label := dep.ServedName
+		if dep.Engine == proto.AndroidEngine {
+			label = model.DisplayName() + " · " + dep.Name
+		}
 		catalog.Models = append(catalog.Models, dto.PlaygroundModel{
-			ID: dep.ServedName, Label: dep.ServedName, Operations: playgroundOperations(contract, dep.ServedName),
+			ID: dep.ServedName, Label: label, Operations: playgroundOperations(contract, dep.ServedName),
 			InputModalities: modelView.InputModalities, ContextLength: model.ContextLength,
 			Sleeping: sleeping, WakesOnRequest: sleeping && planning.RequestWakes(dep, candidate.instances), DeploymentID: dep.ID, TemplateID: dep.TemplateID, TemplateSpecSource: dep.TemplateSpecSource, TemplateSpecName: dep.TemplateSpecName, PublicDataPlane: true,
 			RequestPriority: true, PriorityScheduling: dep.PriorityScheduling,

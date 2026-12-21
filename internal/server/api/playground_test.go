@@ -419,3 +419,44 @@ func TestPlaygroundCatalogResolvesReferenceImageLimits(t *testing.T) {
 		t.Fatalf("max_reference_images on the wire = %v, want %v", got, want)
 	}
 }
+
+func TestAndroidPlaygroundWithoutCentralWeights(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, "android_playground"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	node, err := st.RegisterNode("phone", store.HashToken("token"), "phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := createDeployment(st, &store.Deployment{NodeID: node.ID, Engine: proto.AndroidEngine, TemplateSpecName: proto.AndroidQ2K, ServedName: "phone", State: store.DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, _ := auth.NewTokenSigner("android-playground-secret", time.Hour)
+	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
+	router := Router(Deps{Store: st, AuthSigner: signer})
+	read := func() []dto.PlaygroundModel {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/playground/models", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var catalog dto.PlaygroundCatalog
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &catalog) != nil {
+			t.Fatalf("catalog status %d: %s", rec.Code, rec.Body.String())
+		}
+		return catalog.Models
+	}
+	if len(read()) != 0 {
+		t.Fatal("offered a pending deployment")
+	}
+	if _, err := st.CreateInstance(&store.Instance{UUID: "phone-replica", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 18080}); err != nil {
+		t.Fatal(err)
+	}
+	models := read()
+	if len(models) != 1 || models[0].ID != "phone" || len(models[0].Operations) != 1 || models[0].Operations[0].Type != inferenceapi.OperationChat {
+		t.Fatalf("unexpected phone catalog %+v", models)
+	}
+}

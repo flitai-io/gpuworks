@@ -5,6 +5,7 @@ import (
 	"maps"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -14,6 +15,13 @@ import (
 // deployment's model: the Playground calls it once per request, which must
 // not read the deployment's instances.
 func ResolveDeploymentContract(st *store.Store, deployment *store.Deployment) Contract {
+	if deployment != nil && deployment.ModelID == 0 && deployment.Engine == proto.AndroidEngine && (deployment.TemplateSpecName == proto.AndroidQ2K || deployment.TemplateSpecName == proto.AndroidQ40) {
+		contract, err := NormalizeContract(Contract{Operations: []Operation{{Type: OperationChat}}})
+		if err != nil {
+			return emptyModelContract()
+		}
+		return contract
+	}
 	if st == nil || deployment == nil || deployment.ModelID == 0 {
 		return emptyModelContract()
 	}

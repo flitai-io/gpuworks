@@ -3,6 +3,7 @@ package deployment
 import (
 	"errors"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -30,7 +31,11 @@ func RequestExample(st *store.Store, dep *store.Deployment, model *store.Model, 
 		}
 		at = &parsed
 	}
-	contract := inferenceapi.WithTemplateSpeechExamples(st, dep, inferenceapi.ModelContract(model))
+	contract := inferenceapi.ModelContract(model)
+	if dep != nil && dep.Engine == proto.AndroidEngine && dep.ModelID == 0 {
+		contract = inferenceapi.ResolveDeploymentContract(st, dep)
+	}
+	contract = inferenceapi.WithTemplateSpeechExamples(st, dep, contract)
 	if len(contract.Operations) == 0 {
 		// A callable engine with interfaces of its own: its first declared
 		// route, on the deployment's own address.
