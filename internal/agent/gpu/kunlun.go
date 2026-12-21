@@ -266,6 +266,37 @@ func (p *KunlunProber) list(ctx context.Context) ([]proto.GPUInfo, error) {
 		if code != "" {
 			evidence = append(evidence, accelerator.HealthField{Name: "ecc_errors.volatile.dram_uncorrectable", Value: c.ECC})
 		}
+		if c.invalid == "" {
+			parent, err := p.kunlunVFParent(c, inv)
+			if err == nil && parent != "" {
+				// Report only VFs that satisfy the launch driver's PCI and device checks.
+				_, err = p.verifyKunlunDevice(c.BDF, n, true)
+			}
+			switch {
+			case err == errKunlunSplitPF:
+				g.Ownership = accelerator.CardHeldElsewhere
+			case err != nil:
+				code = accelerator.HealthInventoryInvalid
+				evidence = append(evidence, accelerator.HealthField{Name: "sriov", Value: err.Error()})
+			case parent != "":
+				g.PhysicalFunctionBDF = parent
+				g.Name = kunlunOAMVF
+				g.ArchID = "kl3"
+			}
+		}
+		// xpu-smi exposes DRAM ECC on the PF. Only a verified VF
+		// with explicit N/A may use its parent's reading from this poll.
+		if g.PhysicalFunctionBDF != "" && code == accelerator.HealthTelemetryUnavailable && strings.TrimSpace(c.ECC) == "N/A" {
+			for _, pf := range inv.Cards {
+				if pf.BDF == g.PhysicalFunctionBDF && strings.TrimSpace(pf.ECC) == "0" {
+					// Re-evaluate the other telemetry with just ECC supplied by the PF.
+					c.ECC = pf.ECC
+					code = c.healthCode()
+					evidence = append(evidence, accelerator.HealthField{Name: "pf.dram_uncorrectable", Value: pf.ECC})
+					break
+				}
+			}
+		}
 		if inv.Attached != len(inv.Cards) {
 			code = accelerator.MostSevereHealth(code, accelerator.HealthInventoryIncomplete)
 			evidence = append(evidence, accelerator.HealthField{Name: "attached_xpus", Value: strconv.Itoa(inv.Attached)}, accelerator.HealthField{Name: "inventory_rows", Value: strconv.Itoa(len(inv.Cards))})

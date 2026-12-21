@@ -91,6 +91,8 @@ type vendorSpec struct {
 	// scheduling, so a vendor that lists none carries no workload: its
 	// cards are found and monitored only.
 	runtimes []string
+	// nativeVF restricts preallocated hardware functions independently of whole cards.
+	nativeVF *nativeVFPolicy
 	// hostOS and hostArch are the operating system and architecture its
 	// host must have; empty for a vendor that runs on any. A vendor that
 	// requires either is refused on a node that has not reported its

@@ -18,7 +18,9 @@ The **Images → System** catalog provides **vLLM · XRE**, with XRE `5.0.21.46`
 
 The built-in catalog includes P800 profiles for Qwen3-0.6B and Qwen3.8-27B. Search for the model and select Qwen to see **Kunlun P800 single GPU · BF16 weights / FP16 compute**. These profiles retain original BF16 weights and load them for FP16 computation. This is not weight quantization and does not claim that every operator supports BF16. Validate the model/image combination before changing precision. The 27B profile is marked **Text** and uses `--language-model-only`; it does not claim a verified vision path.
 
-The single-card profiles use one 96 GiB `P800 PCIe`. For multi-card deployments, follow the node count, card count and transport requirements of the selected profile. P800 OAM is unverified; changing the card name or widening the predicate does not establish compatibility.
+The single-card profiles use one 96 GiB `P800 PCIe`. For multi-card deployments, follow the node count, card count and transport requirements of the selected profile. P800 OAM is unverified; changing the card name or widening the predicate does not establish compatibility, and P800 OAM requires a separate profile.
+
+The P800 OAM SR-IOV trial requires Docker on Linux amd64. An administrator prepares the pool during a maintenance window. Each instance uses one exclusive VF on one node. To share a physical card between two instances, select two free VFs with the same parent PCI address. The scheduler excludes the partitioned parent from whole-card placement. Releasing an instance frees its VF for reuse. The driver enforces the memory limit.
 
 For a first deployment, choose the single-card General profile. Leave context length, maximum active sequences and batched tokens unset, or override each independently. The public r1 image uses vLLM’s automatic context sizing based on model limits and available device memory.
 

@@ -84,10 +84,16 @@ var pciVendors = func() map[uint32]pciVendor {
 		if spec.pci != nil {
 			vendor := *spec.pci
 			vendor.name = spec.id
+			if _, exists := vendors[spec.pciID]; exists {
+				panic("duplicate primary PCI vendor ID for " + spec.id)
+			}
 			vendors[spec.pciID] = vendor
 			for id, devices := range spec.pciAliases {
 				if len(devices) == 0 {
 					continue
+				}
+				if _, exists := vendors[id]; exists {
+					panic("duplicate shared PCI vendor ID for " + spec.id)
 				}
 				alias := vendor
 				alias.onlyDevices = devices
