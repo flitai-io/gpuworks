@@ -288,6 +288,13 @@ func TestNVIDIAMooncakeDeclaration(t *testing.T) {
 		if !ok || !m.SupportsVendor("nvidia") || m.SupportsVendor("hygon") || m.Wire != WireConcurrent || m.DecodeServesAlone {
 			t.Fatal(m)
 		}
+		wantRole := ""
+		if name == "sglang-nvidia-mooncake-nvlink" {
+			wantRole = RolePrefill
+		}
+		if m.KVUsageRole != wantRole {
+			t.Fatalf("%s KV usage role = %q, want %q", name, m.KVUsageRole, wantRole)
+		}
 		if m.MasterPorts(RoleDecode, 4, false) != 11 || m.MasterPorts(RolePrefill, 4, false) != 0 || m.MasterPorts(RoleDecode, 4, true) != 11 {
 			t.Fatal("unexpected SGLang rendezvous reservation", m)
 		}

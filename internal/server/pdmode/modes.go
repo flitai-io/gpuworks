@@ -26,7 +26,7 @@ func nvidiaMooncake(name string, transport Transport) Mode {
 		ConnectorRoles:  map[string]string{RolePrefill: "prefill", RoleDecode: "decode"},
 		TwoStagePaths:   []string{"/v1/chat/completions", "/v1/completions", "/generate"},
 		ExtraPortsFixed: map[string]int{RolePrefill: 1}, DecodePipelineMatchesOrOne: true,
-		TransferMetricsRole: RoleDecode, KVUsageRole: RolePrefill, DecodeDPPorts: true, Unverified: true,
+		TransferMetricsRole: RoleDecode, DecodeDPPorts: true, Unverified: true,
 		AddressEnv:       []string{"SGLANG_HOST_IP"},
 		RequiresMooncake: true,
 		// Health probes run on a single role, without a PD handoff.

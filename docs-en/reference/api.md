@@ -3519,7 +3519,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 0f0a082457b71b7b84fc5ccfbc720519dfaadc866643d2f9b66c82663bc1e829 ### Health Checks -->
 
-<!-- translation-source-sha256: 5cf9280d2949834831e5dde5fde2aa52d6a4cc5fcf9d580b674ec523011c8227 ### Automatically Placed Multi-Node and PD Deployments -->
+<!-- translation-source-sha256: b04964a310725098d0bf61e1162e61902d83d2e96620d6cfd0e0178cb5f6b6e9 ### Automatically Placed Multi-Node and PD Deployments -->
 
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 
