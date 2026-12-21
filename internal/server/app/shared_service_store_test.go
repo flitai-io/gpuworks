@@ -277,6 +277,14 @@ func storeHandleKind(e ast.Expr) (isHandle bool, isTerm bool, text string) {
 		if isSelector(x, "a", "termStore") {
 			return true, true, "a.termStore"
 		}
+	case *ast.CallExpr:
+		if len(x.Args) == 0 {
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && strings.HasSuffix(sel.Sel.Name, "Repo") {
+				if isH, isT, txt := storeHandleKind(sel.X); isH {
+					return true, isT, txt + "." + sel.Sel.Name + "()"
+				}
+			}
+		}
 	}
 	return false, false, ""
 }
