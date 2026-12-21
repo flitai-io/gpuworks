@@ -240,6 +240,7 @@ export interface Node {
   access_address_state?: string;
   agent_version_change?: AgentVersionChange;
   caps?: string[];
+  android_models?: string[];
   last_remote_addr?: string;
   last_reject_reason?: string;
   last_reject_at?: string;

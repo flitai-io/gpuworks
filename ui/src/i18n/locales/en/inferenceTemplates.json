@@ -1,4 +1,10 @@
 {
+  "android": {
+    "title": "Android native templates · {{count}} profiles",
+    "help": "Download or import weights on the device, then select an installed model on the Deploy page. Only standalone APK profiles can be deployed. Other profiles are for reference.",
+    "local": "Standalone APK",
+    "reference": "Upstream reference"
+  },
   "online": {
     "close": "Close",
     "browse": "Online templates",
