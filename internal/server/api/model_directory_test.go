@@ -95,10 +95,9 @@ func TestDeletingOverlappingModelDirectoriesDoesNotCallAgent(t *testing.T) {
 			if shared {
 				storageID, nodeID, parentPath = r.nfs.ID, 0, "Qwen"
 			}
-			// These unclassified rows stand for records from before ownership
-			// validation; imported writes must not create new overlaps.
+			// Simulate overlapping records from before ownership validation.
 			for id, path := range map[uint]string{r.model.ID: parentPath, child.ID: parentPath + "/8B"} {
-				if _, err := r.st.UpsertModelFile(&store.ModelFile{ModelID: id, StorageID: storageID, NodeID: nodeID, Path: path, State: proto.MFPresent}); err != nil {
+				if err := r.st.DB().Create(&store.ModelFile{ModelID: id, StorageID: storageID, NodeID: nodeID, Path: path, State: proto.MFPresent}).Error; err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -131,6 +130,31 @@ func TestDeletingOverlappingModelDirectoriesDoesNotCallAgent(t *testing.T) {
 				files, err := r.st.ModelFilesForModel(id)
 				if err != nil || len(files) != 1 {
 					t.Fatal("refused deletion changed file records")
+				}
+			}
+			acquisition := proto.ModelAcquireRegistered
+			if shared {
+				acquisition = proto.ModelAcquireImported
+			}
+			if err := r.st.DB().Model(&store.ModelFile{}).Where("model_id = ? AND storage_id = ?", r.model.ID, storageID).Update("acquisition", acquisition).Error; err != nil {
+				t.Fatal(err)
+			}
+			w = httptest.NewRecorder()
+			if shared {
+				r.h.deleteModelInStorage(w, req)
+			} else {
+				r.h.evictModelNode(w, req)
+			}
+			var result struct {
+				FilesKept bool `json:"files_kept"`
+			}
+			if json.Unmarshal(w.Body.Bytes(), &result) != nil || w.Code != http.StatusOK || !result.FilesKept {
+				t.Fatalf("unregister = %d %s", w.Code, w.Body)
+			}
+			for id, want := range map[uint]int{r.model.ID: 0, child.ID: 1} {
+				files, err := r.st.ModelFilesForModel(id)
+				if err != nil || len(files) != want {
+					t.Fatalf("files for %d: %v %v", id, files, err)
 				}
 			}
 		})

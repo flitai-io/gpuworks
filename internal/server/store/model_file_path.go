@@ -31,14 +31,11 @@ func (s *Store) EnsureModelAcquisition(ref FileRef, path string, deploymentID ui
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		path, err = localModelTransferPath(tx, ref, path)
-		if err != nil {
-			return err
-		}
 		if err := checkNodeRowAllowed(tx, ref); err != nil {
 			return err
 		}
-		if err := checkModelWritePath(tx, ref, path); err != nil {
+		path, err = localModelTransferPath(tx, ref, path)
+		if err != nil {
 			return err
 		}
 		row = ModelFile{ModelID: ref.ModelID, StorageID: ref.StorageID, NodeID: ref.NodeID,
@@ -64,12 +61,13 @@ func (s *Store) EnsureModelAcquisition(ref FileRef, path string, deploymentID ui
 // suffix too; another storage or node remains a different location.
 func localModelTransferPath(db *gorm.DB, ref FileRef, requested string) (string, error) {
 	if ref.NodeID == 0 || requested == "" {
-		return requested, nil
+		return requested, checkModelWritePath(db, ref, requested)
 	}
-	var rows []ModelFile
-	if err := db.Select("model_id", "path").Where("storage_id = ? AND node_id = ?", ref.StorageID, ref.NodeID).Find(&rows).Error; err != nil {
+	dirs, err := nodeDirectories(db, []uint{ref.NodeID})
+	if err != nil {
 		return "", err
 	}
+	rows := dirs[ref.NodeID]
 	suffix := fmt.Sprintf("-model-%d", ref.ModelID)
 	fallback := requested
 	if !strings.HasSuffix(requested, suffix) {
@@ -77,26 +75,26 @@ func localModelTransferPath(db *gorm.DB, ref FileRef, requested string) (string,
 	}
 	chosen := requested
 	for _, row := range rows {
-		if row.ModelID == ref.ModelID && sameLocalModelPath(row.Path, fallback) {
+		if row.StorageID == ref.StorageID && row.ModelID == ref.ModelID && sameLocalModelPath(row.Path, fallback) {
 			chosen = fallback // Keep the allocated directory even after its old neighbour is deleted.
 		}
 	}
 	owner := func(target string) *ModelFile {
 		for i := range rows {
-			if rows[i].ModelID != ref.ModelID && sameLocalModelPath(rows[i].Path, target) {
+			if rows[i].StorageID == ref.StorageID && rows[i].ModelID != ref.ModelID && sameLocalModelPath(rows[i].Path, target) {
 				return &rows[i]
 			}
 		}
 		return nil
 	}
 	if chosen == requested && owner(requested) == nil {
-		return requested, nil
+		return requested, checkDirectoryRows(db, ref, requested, rows)
 	}
 	if occupied := owner(fallback); occupied != nil {
 		return "", &ModelFilePathOccupiedError{StorageID: ref.StorageID, Path: fallback, ModelID: occupied.ModelID,
 			ConflictingStorageID: ref.StorageID, ConflictingPath: occupied.Path}
 	}
-	return fallback, nil
+	return fallback, checkDirectoryRows(db, ref, fallback, rows)
 }
 
 func sameLocalModelPath(a, b string) bool {
@@ -141,20 +139,47 @@ func (s *Store) CheckModelDirectory(ref FileRef, path string) error {
 
 func checkModelDirectory(db *gorm.DB, ref FileRef, requested string) error {
 	if requested == "" {
-		return nil // A pending row can have no directory yet.
+		return nil
+	}
+	if ref.NodeID != 0 {
+		dirs, err := nodeDirectories(db, []uint{ref.NodeID})
+		if err != nil {
+			return err
+		}
+		return checkDirectoryRows(db, ref, requested, dirs[ref.NodeID])
+	}
+	var rows []ModelFile
+	if err := db.Select("model_id", "storage_id", "path").Where("node_id = 0 AND storage_id = ?", ref.StorageID).Find(&rows).Error; err != nil {
+		return err
+	}
+	return checkDirectoryRows(db, ref, requested, rows)
+}
+
+// Load all local candidates together. The literal predicate makes SQLite's
+// partial idx_model_files_node index eligible even for bound node IDs.
+func nodeDirectories(db *gorm.DB, nodes []uint) (map[uint][]ModelFile, error) {
+	if len(nodes) == 0 {
+		return nil, nil
+	}
+	var rows []ModelFile
+	if err := db.Select("model_id", "storage_id", "node_id", "path").Where("node_id > 0 AND node_id IN ?", nodes).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	byNode := make(map[uint][]ModelFile, len(nodes))
+	for _, row := range rows {
+		byNode[row.NodeID] = append(byNode[row.NodeID], row)
+	}
+	return byNode, nil
+}
+
+func checkDirectoryRows(db *gorm.DB, ref FileRef, requested string, rows []ModelFile) error {
+	if requested == "" {
+		return nil
 	}
 	for _, part := range strings.Split(filepath.ToSlash(filepath.Clean(requested)), "/") {
 		if part == proto.StorageMetaDir {
 			return &ModelDirectoryReservedError{Path: requested}
 		}
-	}
-	q := db.Select("model_id", "storage_id", "node_id", "path").Where("node_id = ?", ref.NodeID)
-	if ref.NodeID == 0 {
-		q = q.Where("storage_id = ?", ref.StorageID)
-	}
-	var rows []ModelFile
-	if err := q.Where("model_id <> ? OR storage_id <> ?", ref.ModelID, ref.StorageID).Order("id").Find(&rows).Error; err != nil {
-		return err
 	}
 	// Absolute local paths share the node's filesystem even when registered
 	// under different storage IDs. Older/pending rows may still be relative.
@@ -179,10 +204,15 @@ func checkModelDirectory(db *gorm.DB, ref FileRef, requested string) error {
 		return err
 	}
 	for _, row := range rows {
-		if row.Path == "" {
+		if row.Path == "" || (row.ModelID == ref.ModelID && row.StorageID == ref.StorageID) {
 			continue
 		}
 		other, err := clean(row.StorageID, row.Path)
+		// A different storage with no configured root cannot place a relative
+		// path here. Still check absolute paths and fail on actual DB errors.
+		if row.StorageID != ref.StorageID && (errors.Is(err, ErrStoragePathRequired) || errors.Is(err, gorm.ErrRecordNotFound)) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -221,18 +251,14 @@ func modelDirectoryRoot(db *gorm.DB, storageID, nodeID uint) (string, error) {
 	return "", ErrStoragePathRequired
 }
 
-func checkUpsertModelPath(db *gorm.DB, ref FileRef, path, acquisition string) error {
-	if acquisition == proto.ModelAcquireImported {
-		return checkModelWritePath(db, ref, path)
-	}
-	return sharedModelPathConflict(db, ref, path)
-}
-
 func checkModelWritePath(db *gorm.DB, ref FileRef, path string) error {
 	if err := checkModelDirectory(db, ref, path); err != nil {
 		return err
 	}
-	return sharedModelPathConflict(db, ref, path)
+	if path == "" {
+		return sharedModelPathConflict(db, ref, path)
+	}
+	return nil
 }
 
 func sharedModelPathConflict(db *gorm.DB, ref FileRef, path string) error {

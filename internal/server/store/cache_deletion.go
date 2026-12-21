@@ -23,6 +23,9 @@ func (s *Store) BeginCacheDeletion(row *ModelFile) (*ModelFile, error) {
 		if row.TransferID == "" {
 			return nil, ErrCacheDeletionPending
 		}
+		if err := s.CheckModelDirectory(FileRef{ModelID: row.ModelID, StorageID: row.StorageID, NodeID: row.NodeID}, row.Path); err != nil {
+			return nil, err
+		}
 		return row, nil
 	}
 	token := auth.NewUUID()

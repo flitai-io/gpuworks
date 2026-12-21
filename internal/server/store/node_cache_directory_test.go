@@ -22,6 +22,18 @@ func TestNodeCacheEntriesUseEachNodesCurrentDirectory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// A legacy row at the cache root overlaps the current entry.
+			// Seed this old state directly since new writes now reject it.
+			if path == current {
+				legacy := []ModelFile{
+					{ModelID: model.ID, StorageID: f.cache.ID, Path: path, State: proto.MFPresent},
+					{ModelID: model.ID, StorageID: f.cache.ID, NodeID: node.ID, Path: path, State: proto.MFPresent, SizeBytes: int64(i + 1)},
+				}
+				if err := f.st.db.Create(&legacy).Error; err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
 			if _, err := f.st.UpsertModelFile(&ModelFile{ModelID: model.ID, StorageID: f.cache.ID, Path: path, State: proto.MFPresent}); err != nil {
 				t.Fatal(err)
 			}

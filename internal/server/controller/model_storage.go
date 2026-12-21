@@ -8,6 +8,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/prepobs"
+	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -76,6 +77,12 @@ func (c *Controller) acquireLocalModel(ctx context.Context, node *store.Node, de
 			ModelID: model.ID, StorageID: storage.ID, NodeID: node.ID,
 		}, relModelPath(model), dep.ID)
 		if err != nil {
+			var occupied *store.ModelFilePathOccupiedError
+			var reserved *store.ModelDirectoryReservedError
+			if errors.As(err, &occupied) || errors.As(err, &reserved) {
+				c.recordUnschedulable(dep, scheduler.Reason{Code: scheduler.ReasonPlacementRejected, Params: map[string]any{"detail": err.Error()}})
+				return nil
+			}
 			return err
 		}
 		mf = created

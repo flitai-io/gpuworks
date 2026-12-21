@@ -93,13 +93,15 @@ func TestModelDirectoryEvictionProtectsLegacyOverlap(t *testing.T) {
 			}
 			for _, check := range []func() error{
 				func() error { return f.st.CheckModelFileEviction(ref) },
-				func() error { return f.st.CheckModelFileRowEviction(rows[0].ID) },
 				func() error { return f.st.CheckModelFilesInStorage(other.ID, ref.StorageID) },
 			} {
 				var occupied *ModelFilePathOccupiedError
 				if err := check(); !errors.As(err, &occupied) || occupied.ModelID != f.model.ID {
 					t.Fatalf("overlapping deletion was not refused: %v", err)
 				}
+			}
+			if err := f.st.CheckModelFileRowEviction(rows[0].ID); err != nil {
+				t.Fatalf("record-only withdrawal blocked: %v", err)
 			}
 			if err := f.st.DeleteModelFileRow(rows[0].ID); err != nil {
 				t.Fatal(err)
@@ -277,5 +279,59 @@ func TestModelTransferOverlapPreservesRetry(t *testing.T) {
 			default:
 			}
 		})
+	}
+}
+
+func TestModelDirectoryCacheRemovalAndUpsert(t *testing.T) {
+	f := newStorageFixture(t)
+	f.report(t, f.n1, proto.StorageStatus{ID: f.cache.ID, State: proto.StorageStateReady, CachePath: f.cache.CachePath})
+	for _, file := range []*ModelFile{
+		{ModelID: f.model.ID, StorageID: f.cache.ID, Path: "model", State: proto.MFPresent},
+		{ModelID: f.model.ID, StorageID: f.cache.ID, NodeID: f.n1.ID, Path: f.cache.CachePath + "/model", State: proto.MFPresent},
+	} {
+		if _, err := f.st.UpsertModelFile(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row, err := f.st.ModelFileAt(FileRef{f.model.ID, f.cache.ID, f.n1.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.st.UpsertModel(&Model{Source: "local", SourceID: "other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := &ModelFile{ModelID: other.ID, StorageID: f.local.ID, NodeID: f.n1.ID, State: proto.MFPresent, Path: row.Path + "/nested"}
+	var occupied *ModelFilePathOccupiedError
+	if _, err := f.st.UpsertModelFile(child); !errors.As(err, &occupied) {
+		t.Fatalf("unclassified write = %v", err)
+	}
+	if err := f.st.db.Create(child).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.CacheEvictionFile(row.StorageID, row.NodeID, row.ID, row.Path); !errors.As(err, &occupied) {
+		t.Fatalf("cache eviction = %v", err)
+	}
+	if _, err := f.st.BeginCacheDeletion(row); !errors.As(err, &occupied) {
+		t.Fatalf("cache deletion = %v", err)
+	}
+	if err := f.st.db.Model(row).Updates(map[string]any{"state": proto.MFDeleting, "transfer_id": "pending"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.BeginCacheDeletion(row); !errors.As(err, &occupied) {
+		t.Fatalf("resume deletion = %v", err)
+	}
+}
+
+func TestModelDirectoryMissingRootOnAnotherStorage(t *testing.T) {
+	f := newStorageFixture(t)
+	if err := f.st.db.Create(&ModelFile{ModelID: f.model.ID, StorageID: f.cache.ID, NodeID: f.n1.ID, State: proto.MFPending, Path: "stale"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.db.Model(f.cache).Update("cache_path", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.CheckModelDirectory(FileRef{f.model.ID, f.local.ID, f.n1.ID}, "healthy"); err != nil {
+		t.Fatal(err)
 	}
 }

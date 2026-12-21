@@ -163,12 +163,7 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if _, err := a.d.Store.PrepareModelDownload(ref, relPath(m)); err != nil {
-			var occupied *store.ModelFilePathOccupiedError
-			if errors.As(err, &occupied) {
-				writeErr(w, http.StatusConflict, deployment.ModelFilePathProductError(err))
-			} else {
-				writeErr(w, http.StatusInternalServerError, err)
-			}
+			writeStoreErr(w, r, err)
 			return
 		}
 		if a.d.NodeSync != nil {
@@ -319,7 +314,10 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := a.d.Store.CheckModelFileEviction(ref); err != nil {
+	removal := removeDir
+	if err := a.d.Store.CheckModelFileEviction(ref); errors.Is(err, store.ErrKeepModelDirectory) {
+		removal = keepDir
+	} else if err != nil {
 		if errors.Is(err, store.ErrReferenced) {
 			writeModelFileReferenced(w, r, err)
 		} else {
@@ -333,8 +331,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	removal := removeDir
-	if mf != nil && a.d.CallNode != nil && operatorDirectory(mf) {
+	if removal == removeDir && mf != nil && a.d.CallNode != nil && operatorDirectory(mf) {
 		if removal, err = a.operatorDirRemoval(r.Context(), node.UUID, mf.Path, 0); err != nil {
 			writeErr(w, http.StatusConflict, err)
 			return
@@ -384,7 +381,10 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 	}
 	// The storage's copy and, for nfs_cache, every node's cache of it: an
 	// instance reads the cache, not the authoritative row.
-	if err := a.d.Store.CheckModelFilesInStorage(modelID, storage.ID); err != nil {
+	removal := removeDir
+	if err := a.d.Store.CheckModelFilesInStorage(modelID, storage.ID); errors.Is(err, store.ErrKeepModelDirectory) {
+		removal = keepDir
+	} else if err != nil {
 		if errors.Is(err, store.ErrReferenced) {
 			writeModelFileReferenced(w, r, err)
 		} else {
@@ -392,36 +392,37 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 		}
 		return
 	}
-	force := r.URL.Query().Get("force") == "1" || strings.EqualFold(r.URL.Query().Get("force"), "true")
-	peers, err := a.storagePeers(r.Context(), storage, false)
-	if err != nil {
-		a.writeStoragePeersErr(w, err)
-		return
-	}
-	var inUse []map[string]any
-	for _, peer := range peers {
-		if peer.Fresh {
-			inUse = append(inUse, map[string]any{"id": peer.ID, "name": peer.Name, "last_seen_seconds": peer.LastSeenSeconds})
-		}
-	}
-	if len(inUse) > 0 && !force {
-		writeProductError(w, http.StatusConflict, ErrorStorageSharedByOtherControlPlanes,
-			"other gpuworks installations use this storage; delete with force to remove the files anyway",
-			map[string]any{"control_planes": inUse, "storage": storage.Name})
-		return
-	}
-	// An operator's directory is removed only through a writer that
-	// inspected it; any other directory through the first writer.
-	removal := removeDir
 	var node *store.Node
-	if operatorDirectory(row) {
-		node, removal, err = a.storageOperatorDirRemoval(r.Context(), storage, row)
-	} else {
-		node, err = a.storageWriteNode(storage)
-	}
-	if err != nil {
-		writeErr(w, http.StatusConflict, err)
-		return
+	if removal == removeDir {
+		force := r.URL.Query().Get("force") == "1" || strings.EqualFold(r.URL.Query().Get("force"), "true")
+		peers, err := a.storagePeers(r.Context(), storage, false)
+		if err != nil {
+			a.writeStoragePeersErr(w, err)
+			return
+		}
+		var inUse []map[string]any
+		for _, peer := range peers {
+			if peer.Fresh {
+				inUse = append(inUse, map[string]any{"id": peer.ID, "name": peer.Name, "last_seen_seconds": peer.LastSeenSeconds})
+			}
+		}
+		if len(inUse) > 0 && !force {
+			writeProductError(w, http.StatusConflict, ErrorStorageSharedByOtherControlPlanes,
+				"other gpuworks installations use this storage; delete with force to remove the files anyway",
+				map[string]any{"control_planes": inUse, "storage": storage.Name})
+			return
+		}
+		// An operator's directory is removed only through a writer that
+		// inspected it; any other directory through the first writer.
+		if operatorDirectory(row) {
+			node, removal, err = a.storageOperatorDirRemoval(r.Context(), storage, row)
+		} else {
+			node, err = a.storageWriteNode(storage)
+		}
+		if err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
 	}
 	// Node caches of an nfs_cache storage go first: they are this control
 	// plane's own and must not outlive the authoritative copy.
