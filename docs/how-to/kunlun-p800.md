@@ -22,6 +22,8 @@ GPUWorks 单机设备接入只核对并注入所选 XPU 和控制设备，不要
 
 P800 OAM 的原生 SR-IOV 试用范围是 Linux amd64 上的 Docker。管理员先在维护窗口准备 VF 池。每个实例独占一个 VF，只能在单节点上使用一张子卡。要让两个实例共享一张物理卡，分别选择父 PCI 地址相同的两个空闲 VF。已切分的父卡不参与整卡调度。释放实例后 VF 可复用，显存上限由驱动执行。
 
+Qwen3-0.6B 的 VF24 试用档与 VF48 诊断档需[分别导入](../../build/inference-templates/kunlun-oam-docker-vf/README.md)。同一张卡使用等额分区。48 GiB 档还需双实例实测。
+
 首次部署 27B 选择单卡通用档。上下文、最大活跃序列数、每批 token 数均可留空或单独覆盖。公开 r1 使用 vLLM 的自动上下文配置，实际长度由模型和可用显存决定。权重来源可选固定 revision 的 Hugging Face 或 ModelScope 原版。
 
 P800 的 Qwen3-0.6B 和 Qwen3.8-27B 模板默认开启前缀缓存。27B 通用档建议将每批 token 留空；在公开 XRE r1 上手动设置时，预算至少要容纳一个 784-token 的 Mamba 对齐块。

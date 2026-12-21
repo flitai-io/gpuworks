@@ -22,6 +22,8 @@ The single-card profiles use one 96 GiB `P800 PCIe`. For multi-card deployments,
 
 The P800 OAM SR-IOV trial requires Docker on Linux amd64. An administrator prepares the pool during a maintenance window. Each instance uses one exclusive VF on one node. To share a physical card between two instances, select two free VFs with the same parent PCI address. The scheduler excludes the partitioned parent from whole-card placement. Releasing an instance frees its VF for reuse. The driver enforces the memory limit.
 
+[Import the Qwen3-0.6B VF24 trial and VF48 diagnostic profiles separately](../../build/inference-templates/kunlun-oam-docker-vf/README.md). All VFs on one card have the same size. Dual-instance validation of the 48 GiB profile is pending.
+
 For a first deployment, choose the single-card General profile. Leave context length, maximum active sequences and batched tokens unset, or override each independently. The public r1 image uses vLLM’s automatic context sizing based on model limits and available device memory.
 
 The P800 Qwen3-0.6B and Qwen3.8-27B profiles enable prefix caching by default. Leave the batch token budget unset for the general 27B profile. On public XRE r1 a manual budget must fit at least one 784-token Mamba alignment block.
