@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path"
 	"strings"
 	"time"
 	"unicode"
@@ -72,7 +71,7 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 		return
 	}
 
-	if cur == proto.SleepLevelL2 && spec.DesiredSleep < cur && e.needsFreshL2Engine(spec.Image) {
+	if cur == proto.SleepLevelL2 && spec.DesiredSleep < cur && accelerator.RebuildOnL2Wake(e.proberVendor(), spec.Image) {
 		e.reportUncertainSleep(spec, errors.New("this runner cannot reliably reload weights after L2 sleep"),
 			errors.New("a fresh engine must load the weights before serving"))
 		return
@@ -185,14 +184,6 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 		L1HostBufferHeld: e.holdsL1HostBuffer(spec.UUID),
 	})
 	e.log.Info("instance sleep level applied", "uuid", spec.UUID, "level", spec.DesiredSleep)
-}
-
-// The affected HCU runner can acknowledge reload_weights even when the
-// rotary embedding weights failed to load. A health probe cannot detect it.
-func (e *Engine) needsFreshL2Engine(image string) bool {
-	ref, _, _ := strings.Cut(image, "@")
-	return path.Base(ref) == "gpuworks-runner:dtk26.04-vllm0.21.0-r4" &&
-		accelerator.NormalizeVendor(e.proberVendor()) == accelerator.VendorHygon
 }
 
 // reportUncertainSleep keeps the gateway closed and the full GPU claim held.
