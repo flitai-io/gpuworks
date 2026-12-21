@@ -13,7 +13,7 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20 (141 GB) × 4 | vLLM 0.34: TP4, Engram tables in host memory, 1M context; about 79 GiB of weights per GPU. An 8-GPU machine can run two replicas |
 | `fp4-vllm-nvidia-h200-dp8-ep` | H100 / H800 / H200 / H20 × 8 | vLLM 0.34, **throughput**: DP8 + EP8 (data-parallel attention with a KV cache per GPU, experts sharded by expert parallelism); the two Engram tables (188.8 GiB) are kept once in `/dev/shm` and shared by the eight replicas (`shm_bytes` 224 GiB); about 46 GiB of weights per GPU, up to 128 concurrent sequences per GPU. On H200 the eight GPUs hold about 260 million tokens of KV |
 | `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20 (141 GB) × 8 | vLLM 0.35 (`cuda13.2-vllm0.35.0-r1`), **low latency**: TP8, Engram tables on the GPUs, DSpark speculative decoding with adaptive verification (up to 7 draft tokens, narrowing as concurrency grows), about 72 GiB of weights per GPU, up to 256 concurrent sequences; use it up to 64 concurrent requests. At 256 the DP8 recipe has more throughput, while this one is faster per request |
-| `fp4-vllm-nvidia-a100-tp8-dspark` | A100 / A800 80 GB × 8 | vLLM 0.35 (`cuda13.2-vllm0.35.0-r1`), **low latency**: TP8, Engram tables in host memory, DSpark speculative decoding whose draft width falls from 5 to 1 as concurrency grows; about 44 GiB of weights per GPU, up to 256 concurrent sequences. Use it up to 256 concurrent requests |
+| `fp4-callable-h200-1p1d` | H200 SXM × 8 | SGLang PD A, 4 GPUs for prefill and 4 for decode, 1M context, image input || `fp4-vllm-nvidia-a100-tp8-dspark` | A100 / A800 80 GB × 8 | vLLM 0.35 (`cuda13.2-vllm0.35.0-r1`), **low latency**: TP8, Engram tables in host memory, DSpark speculative decoding whose draft width falls from 5 to 1 as concurrency grows; about 44 GiB of weights per GPU, up to 256 concurrent sequences. Use it up to 256 concurrent requests |
 | `fp4-vllm-nvidia-a100-dp8-ep` | A100 / A800 80 GB × 8 | vLLM 0.35, **throughput**: DP8 + EP8, one copy of the Engram tables in `/dev/shm` (`shm_bytes` 224 GiB), about 58 GiB of weights per GPU, memory share 0.95, about 76.7 million tokens of KV over the eight GPUs; for more than 256 concurrent requests where time to first token matters less |
 | `fp4-vllm-nvidia-a100-40g-2node-tp8pp2` | A100 40GB × 16, two nodes of 8 | vLLM 0.35: TP8 inside a node and PP2 across the two, layers 0–13 on the first node and 14–39 on the second; Engram tables in host memory, 4 GiB of KV per GPU, 128K context, up to 64 concurrent sequences; see below |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell (96 GB) × 4 | SGLang 1.0 nightly (`nightly-dev-20261214-42783e2d`, image `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`): EP4, Engram tables in host memory (`--engram-config {"placement":"cpu"}`), 128K context, up to 64 concurrent requests |
@@ -113,6 +113,25 @@ Vast 8 × H200 SXM (all-to-all NVSwitch, 2 × Xeon Platinum 8568Y+, 2 TB memory)
 - DSpark with a fixed draft width is faster up to 64 concurrent requests; from 256 the draft verification costs compute (DP8 + DSpark reaches only 11,155 at 512).
 - The MoE kernel stays at the default (humming): `--moe-backend marlin` is about 25% slower, the triton kernel does not support this model's activation, and `--all2all-backend deepep_low_latency` overflows its buffer at startup.
 - The 8-GPU recipes need Docker nodes: on docker-less udocker nodes a single PRoot tracer handles the system calls of all eight ranks and startup takes well over an hour; `embedding_across_dp` also passes file descriptors between processes, which does not work under PRoot.
+
+## PD A on eight H200 GPUs (2026-12-21)
+
+Select `fp4-callable-h200-1p1d` to deploy one instance. Prefill uses TP4 with interleaved CP4. Decode uses TP4 with attention DP4. Both run DSPARK with block size 5 and transfer KV via Mooncake. The 1,000,000-token limit covers prompt and generation together. The router admits up to 128 in-flight requests and limits each body to 8 MiB. KV capacity limits how many long requests can run together.
+
+Tested on one NVSwitch node with eight H200 SXM GPUs, two Xeon Platinum 8558 CPUs, 2 TiB of RAM and driver 580.196.11. Both worker groups store Engram tables in host RAM. The pinned r2 image runs SGLang 0.5.23. Prefill uses 32,768-token chunks. Static memory fractions are 0.85 for prefill and 0.88 for decode. GPU prefix caching is enabled and HiCache is off.
+
+Streaming requests used randomized prompts and exactly 220 output tokens. Each row averages two runs after one warm-up. Measured requests had zero cache hits. TTFT includes queueing. TPOT averages each request’s first-to-last token interval divided by 219. Output throughput uses the elapsed time of the entire batch.
+
+| Input tokens | Concurrency | Mean TTFT (s) | Mean TPOT (ms) | Aggregate output (token/s) |
+| ---: | ---: | ---: | ---: | ---: |
+| 140,000 | 1 | 2.566 | 6.382 | 55.50 |
+| 140,000 | 4 | 6.748 | 5.032 | 81.99 |
+| 140,000 | 16 | 20.187 | 4.764 | 95.65 |
+| 140,000 | 32 | 37.580 | 5.029 | 98.55 |
+| 200,000 | 1 | 3.702 | 6.068 | 43.71 |
+| 200,000 | 4 | 9.381 | 5.495 | 59.51 |
+| 200,000 | 16 | 28.603 | 5.040 | 67.51 |
+| 200,000 | 32 | 53.743 | 4.818 | 68.62 |
 
 ## Measurements: 8 × A100 (2026-12-22)
 
