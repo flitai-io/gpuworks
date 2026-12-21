@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/commandlog"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/pkg/enginelog"
@@ -24,8 +26,7 @@ const sleepOrderTimeout = proto.SleepOrderTimeout
 
 // This file is the agent's implementation of the vLLM sleep-mode protocol,
 // which is the only sleep protocol an engine profile declares today
-// (SleepAPI "/sleep"). The three-step L2 wake is protocol knowledge, not
-// deployment knowledge: it is the same for every model and image.
+// (SleepAPI "/sleep"). Runners unable to reload weights safely need a fresh generation.
 //
 //	POST /sleep?level=N&mode=M   level 1 offloads weights to host RAM and drops the
 //	                             KV cache; level 2 discards both. mode says what
@@ -71,6 +72,11 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 		return
 	}
 
+	if cur == proto.SleepLevelL2 && spec.DesiredSleep < cur && e.needsFreshL2Engine(spec.Image) {
+		e.reportUncertainSleep(spec, errors.New("this runner cannot reliably reload weights after L2 sleep"),
+			errors.New("a fresh engine must load the weights before serving"))
+		return
+	}
 	orderCtx, stop := e.watchEngine(ctx, spec)
 	err := e.applySleepLevel(orderCtx, spec, cur, spec.DesiredSleep)
 	died := diedDuring(orderCtx)
@@ -179,6 +185,14 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 		L1HostBufferHeld: e.holdsL1HostBuffer(spec.UUID),
 	})
 	e.log.Info("instance sleep level applied", "uuid", spec.UUID, "level", spec.DesiredSleep)
+}
+
+// The affected HCU runner can acknowledge reload_weights even when the
+// rotary embedding weights failed to load. A health probe cannot detect it.
+func (e *Engine) needsFreshL2Engine(image string) bool {
+	ref, _, _ := strings.Cut(image, "@")
+	return path.Base(ref) == "gpuworks-runner:dtk26.04-vllm0.21.0-r4" &&
+		accelerator.NormalizeVendor(e.proberVendor()) == accelerator.VendorHygon
 }
 
 // reportUncertainSleep keeps the gateway closed and the full GPU claim held.

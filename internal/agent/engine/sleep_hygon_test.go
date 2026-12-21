@@ -1,0 +1,60 @@
+package engine
+
+import (
+	"log/slog"
+	"slices"
+	"strings"
+	"testing"
+
+	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/proto"
+)
+
+func TestReconcileHygonL2WakeRequiresRebuildForAffectedRunner(t *testing.T) {
+	const image = "mirror.example/gpuworks/gpuworks-runner:dtk26.04-vllm0.21.0-r4"
+	for _, tc := range []struct {
+		name    string
+		image   string
+		vendor  string
+		level   int
+		rebuild bool
+		calls   []string
+	}{
+		{name: "affected L2 wake", image: image, vendor: accelerator.VendorHygon, level: proto.SleepLevelL2, rebuild: true},
+		{name: "tag with digest", image: image + "@sha256:" + strings.Repeat("a", 64), vendor: accelerator.VendorHygon, level: proto.SleepLevelL2, rebuild: true},
+		{name: "L1 wake on the affected image", image: image, vendor: accelerator.VendorHygon, level: proto.SleepLevelL1, calls: []string{"POST /wake_up"}},
+		{name: "another Hygon image", image: "gpuworks/gpuworks-runner:dtk26.04-vllm0.21.0-r5", vendor: accelerator.VendorHygon, level: proto.SleepLevelL2,
+			calls: []string{"POST /wake_up?tags=weights", "POST /collective_rpc", "POST /wake_up?tags=kv_cache", "POST /reset_prefix_cache"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newSleepHTTPServer(t)
+			var statuses []proto.InstanceStatus
+			e := newHermeticEngine(&headlessTestDriver{}, func(st proto.InstanceStatus) {
+				statuses = append(statuses, st)
+			}, slog.Default(), t.TempDir())
+			e.prober = namedVendorProber{vendor: tc.vendor}
+			spec := proto.InstanceDesiredState{UUID: "hygon-sleeper", Engine: "vllm", Image: tc.image,
+				Sleepable: true, APIPort: h.port(t)}
+			e.setSleepLevelLocked(spec.UUID, tc.level)
+			e.servingEpoch[spec.UUID] = 7
+			e.reconcileSleep(t.Context(), spec)
+			if len(statuses) != 1 {
+				t.Fatalf("reports = %+v, want one terminal result", statuses)
+			}
+			st := statuses[0]
+			if tc.rebuild {
+				if st.State != proto.InstFailed || st.RuntimeFailure == nil || st.RuntimeFailure.Code != proto.ErrorSleepStateUncertain || st.Phase != proto.PhaseSleep {
+					t.Fatalf("affected L2 wake = %+v, want a failed generation in the sleep phase", st)
+				}
+				if _, serving := e.servingEpoch[spec.UUID]; serving {
+					t.Fatal("the old generation must be removed from the serving watch")
+				}
+			} else if st.State != proto.InstRunning || st.SleepLevel != 0 {
+				t.Fatalf("supported wake = %+v, want running and awake", st)
+			}
+			if !slices.Equal(h.calls, tc.calls) {
+				t.Fatalf("engine calls = %v, want %v", h.calls, tc.calls)
+			}
+		})
+	}
+}
