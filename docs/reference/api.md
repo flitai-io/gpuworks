@@ -1364,6 +1364,8 @@ const importBody = {
 
 `POST /api/v1/evaluate` 可带 `deployment_id`：评估把它当作该部署的编辑，计算放置时不计入这个部署现有实例占用的显存，也不建议休眠它自己的实例。
 
+单次启动的模板只因缺少必需的变量而被拒绝时，评估返回 `can_edit_refused_command: true`，允许从空白命令开始编辑。其他拒绝、网络失败和多机或 PD 的启动错误不开放此入口。修改命令后仍需重新评估。
+
 ### 修改节点条件
 
 `PUT /api/v1/deployments/{id}/requirements`

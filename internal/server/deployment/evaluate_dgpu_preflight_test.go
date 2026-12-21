@@ -54,7 +54,7 @@ func TestCatalogDGPUMemoryQuotaRefusedByEvaluateAndCreate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if resp.OK || !slices.ContainsFunc(resp.Errors, func(e dto.FieldError) bool {
+			if resp.CanEditRefusedCommand || resp.OK || !slices.ContainsFunc(resp.Errors, func(e dto.FieldError) bool {
 				return e.Code == code && e.Params["image"] == wantImage && e.Params["vendor"] == "Ascend"
 			}) {
 				t.Fatalf("evaluate must explain the quota refusal, ok=%v errors=%+v", resp.OK, resp.Errors)
@@ -160,5 +160,31 @@ func TestEvaluateRunsTheCreateLaunchPreflight(t *testing.T) {
 				t.Fatalf("create = %v; want it created", err)
 			}
 		})
+	}
+}
+
+// A callable template that never states the API port is refused with a code,
+// not prose: the deployer reads the refusal in the console's language, from
+// evaluate and from create alike. A manual command that states the port in
+// the spelling the refusal names replaces the template's command and passes.
+func TestEvaluateRefusesACallableTemplateWithoutThePortByCode(t *testing.T) {
+	ctx := context.Background()
+	s, req := dgpuPreflightRig(t, "callable_no_port", 1, "callable", "registry.example/adapter:v1", `["--adapter","linear"]`, accelerator.VendorNVIDIA)
+	resp, err := s.Evaluate(ctx, store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
+	if err != nil || !resp.CanEditRefusedCommand || resp.OK || len(resp.Errors) != 1 || resp.Errors[0].Code != messages.ErrorLaunchTemplateVariableMissing {
+		t.Fatalf("evaluate ok=%t errors=%+v err=%v; want one %s", resp.OK, resp.Errors, err, messages.ErrorLaunchTemplateVariableMissing)
+	}
+	if missing := fmt.Sprint(resp.Errors[0].Params["missing"]); missing != "[${GPUWORKS_API_PORT}]" {
+		t.Fatalf("missing = %s, want [${GPUWORKS_API_PORT}]", missing)
+	}
+	var product *messages.ProductError
+	if _, createErr := s.Create(ctx, testCaller, req); !errors.As(createErr, &product) || product.Code() != messages.ErrorLaunchTemplateVariableMissing {
+		t.Fatalf("create = %v; want %s", createErr, messages.ErrorLaunchTemplateVariableMissing)
+	}
+
+	req.ContainerOverrides = map[string]any{"command_mode": "manual", "cmd_display": "python serve.py --port ${GPUWORKS_API_PORT}"}
+	resp, err = s.Evaluate(ctx, store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
+	if err != nil || resp.CanEditRefusedCommand || !resp.OK || len(resp.Errors) != 0 {
+		t.Fatalf("manual evaluate ok=%t errors=%+v err=%v; want ok", resp.OK, resp.Errors, err)
 	}
 }

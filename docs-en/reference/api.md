@@ -1351,6 +1351,8 @@ The timeline records `DEPLOYMENT_EDITED` with `fields` (the changed fields, comm
 
 `POST /api/v1/evaluate` accepts `deployment_id`: the evaluation is treated as an edit of that deployment, so placement does not count the GPU memory its existing instances hold, and its own instances are not suggested for sleep.
 
+When the only refusal for a single launch is a missing required template variable, evaluation returns `can_edit_refused_command: true` to allow editing from an empty command. Other refusals, network failures and multi-node or PD launch errors do not enable this action. The edited command still needs evaluation.
+
 ### Modify Node Requirements
 
 `PUT /api/v1/deployments/{id}/requirements`
@@ -3470,7 +3472,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
 
-<!-- translation-source-sha256: 328898cbc30a7e64a4a1dc5eea0ecdeeae17cd8e273c6a7373b0338c9c381712 ### Edit a Deployment -->
+<!-- translation-source-sha256: b64c02df7ad6344bdd4b574011c6a8da0545eb9406a537ba3e57497f959f6cd9 ### Edit a Deployment -->
 
 <!-- translation-source-sha256: 87fa2929e5a7c7cf0fddcafe8c7b6e1f686f8af22a1f28b88c1241cf9781386f ### Modify Node Requirements -->
 

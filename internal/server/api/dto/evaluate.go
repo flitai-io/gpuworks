@@ -151,6 +151,8 @@ type EvaluateResponse struct {
 	// PD previews a PD disaggregated draft instance by instance; the command
 	// fields above then describe the first decode instance.
 	PD *EvaluatePD `json:"pd,omitempty"`
+	// CanEditRefusedCommand allows starting a manual command after a correctable launch refusal.
+	CanEditRefusedCommand bool `json:"can_edit_refused_command,omitempty"`
 	// ManualCommandDraft is the script a multi-node or PD draft's manual
 	// command starts from: one shell script for every rank, written with the
 	// platform variables the server expands per rank. Absent for a single

@@ -74,13 +74,23 @@ export default function DeployRuntimeCommand({
   // they start from, with the platform variables it fills in per rank, and
   // says why when it cannot (MANUAL_DRAFT_UNAVAILABLE).
   const draft = multiRank ? result?.manual_command_draft || "" : "";
-  const generated = singleLaunch ? launchCommand(singleLaunch).script : draft;
+  const evaluationFailed = Boolean(error || result?.errors?.length);
+  const singleText = singleLaunch ? launchCommand(singleLaunch) : undefined;
+  // A refused evaluation may resolve no command; its script would then be
+  // only the shell prologue, which is no command to start editing from.
+  const generated = singleText
+    ? evaluationFailed && !singleText.command
+      ? ""
+      : singleText.script
+    : draft;
   const generatedPreview = singleLaunch
     ? [generated, mountClipboardText(singleLaunch.mounts || [])]
         .filter(Boolean)
         .join("\n")
     : draft;
-  const canEdit = ready && Boolean(generated);
+  const canEdit = !loading && (evaluationFailed
+    ? result?.can_edit_refused_command === true
+    : Boolean(generated));
   const draftUnavailable = result?.warnings?.find(
     (warning) => warning.code === "MANUAL_DRAFT_UNAVAILABLE",
   );
@@ -94,8 +104,9 @@ export default function DeployRuntimeCommand({
       command_edit_previous_mode: commandMode || "engine",
       command_mode: "manual",
       // A single launch's script carries its own preparation; the shared
-      // draft does not, so the platform keeps preparing every rank.
-      command_includes_preparation: !multiRank,
+      // draft does not, so the platform keeps preparing every rank. Nor does
+      // an editor opened empty after a refused evaluation.
+      command_includes_preparation: !multiRank && Boolean(generated),
       container_cmd: generated,
     });
   const returnToForm = () =>

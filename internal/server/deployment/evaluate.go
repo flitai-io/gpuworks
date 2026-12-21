@@ -102,6 +102,11 @@ func (s *Service) evaluate(ctx context.Context, out *evaluation, evaluateReq dto
 		r.finish,
 	} {
 		if !step() {
+			// A replacement command owns its variables. A shared command
+			// needs a rank-aware draft and cannot start from an empty script.
+			errs := out.resp.Errors
+			out.resp.CanEditRefusedCommand = len(errs) == 1 && errs[0].Code == messages.ErrorLaunchTemplateVariableMissing &&
+				r.req.NNodes <= 1 && r.placement.PD == nil
 			return
 		}
 	}
