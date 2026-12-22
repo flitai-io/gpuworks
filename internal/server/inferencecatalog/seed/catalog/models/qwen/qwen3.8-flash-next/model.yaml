@@ -458,6 +458,9 @@ specs:
         repo_id: Eco-Tech/Qwen3.8-Flash-Next-w8a8-mtp
         revision: c76aa96a5e730de35211d1b0b3d05cc3c67efae5
   weight_bytes: 245413330966
+  # Only the 128 BF16 PLE ngram_embedding shards live on the host.
+  # Each shard has 2500012 rows of 160 elements at two bytes per element.
+  runtime_weight_bytes: 143012839446
   gpus:
     vendor: ascend
     name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
@@ -550,6 +553,9 @@ specs:
         repo_id: Eco-Tech/Qwen3.8-Flash-Next-w8a8-mtp
         revision: c76aa96a5e730de35211d1b0b3d05cc3c67efae5
   weight_bytes: 245413330966
+  # Only the 128 BF16 PLE ngram_embedding shards live on the host.
+  # Each shard has 2500012 rows of 160 elements at two bytes per element.
+  runtime_weight_bytes: 143012839446
   gpus:
     vendor: ascend
     name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)

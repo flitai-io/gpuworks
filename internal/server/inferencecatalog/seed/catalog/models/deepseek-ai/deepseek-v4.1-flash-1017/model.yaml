@@ -449,6 +449,9 @@ specs:
         repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1017
         revision: 1bae0e1088993b9b82de08f59de5be5a34e42170
   weight_bytes: 510296708312
+  # CPU offload keeps the layer 1 and 14 Engram embeddings on the host.
+  # FP8 weights (196613849600 bytes) and E8M0 scales (6144182800 bytes).
+  runtime_weight_bytes: 307538675912
   gpus:
     vendor: nvidia
     name: (^|[^A-Za-z0-9])(?:B200)([^A-Za-z0-9]|$)
