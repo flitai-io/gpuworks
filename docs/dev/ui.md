@@ -53,10 +53,10 @@ exit; `scripts/zeron-registry.sh serve` keeps one running. Keep port 5211:
 install-state records the Registry base URL.
 
 Before installation the local Registry applies `scripts/zeron-interactions.patch`
-to the pinned `breadcrumb`, `data-table`, and `tooltip` sources (backports of
-fixes merged upstream in `Carlosfengv/zeron-ui` `6640941b`). The manifest records
+to the pinned `breadcrumb`, `data-table`, and `tooltip` sources from `Carlosfengv/zeron-ui`
+(`6640941b`) and backports the SVG row highlight to `table` (`20e36277`). The manifest records
 the patch SHA-256 alongside upstream and local file hashes. When updating the pin
-to `6640941b` or later, verify all three interaction tests against the new
+to `6640941b` or later, verify all four interaction tests against the new
 upstream sources, remove the patch step and `scripts/zeron-interactions.patch`,
 then reinstall through the CLI.
 
