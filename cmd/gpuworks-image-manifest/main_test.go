@@ -432,9 +432,12 @@ func TestParseTagPrefersOmni(t *testing.T) {
 }
 
 // The metal framework version of an environment package is the minimum macOS
-// it runs on, which the agent's doctor and the install refuse below
-// (accelerator.MinimumMacOSMajor), and build.sh builds for (MACOS_TARGET).
-// The three cannot drift apart.
+// it runs on. build.sh builds every engine for the platform's minimum
+// (MACOS_TARGET, which the agent's doctor and the install refuse below:
+// accelerator.MinimumMacOSMajor), except an engine whose upstream runtime
+// declares a later floor of its own (<ENGINE>_MACOS_TARGET). Each matrix item's framework version is the floor
+// build.sh uses for its engine, and no floor is below the platform's; the
+// numbers cannot drift apart.
 func TestMetalFrameworkVersionIsTheMinimumMacOS(t *testing.T) {
 	data, err := os.ReadFile(matrixPath)
 	if err != nil {
@@ -444,7 +447,25 @@ func TestMetalFrameworkVersionIsTheMinimumMacOS(t *testing.T) {
 	if err := yaml.Unmarshal(data, &matrix); err != nil {
 		t.Fatal(err)
 	}
-	want := strconv.Itoa(accelerator.MinimumMacOSMajor) + ".0"
+	minimum := strconv.Itoa(accelerator.MinimumMacOSMajor) + ".0"
+	script, err := os.ReadFile("../../build/host-envs/build.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^MACOS_TARGET=(\S+)`).FindSubmatch(script)
+	if m == nil || string(m[1]) != minimum {
+		t.Fatalf("build.sh MACOS_TARGET = %q, want %s", m, minimum)
+	}
+	// Engines with a floor of their own: build.sh's <ENGINE>_MACOS_TARGET.
+	floors := map[string]string{}
+	for _, own := range regexp.MustCompile(`(?m)^([A-Z]+)_MACOS_TARGET=(\S+)`).FindAllSubmatch(script, -1) {
+		engine, floor := strings.ToLower(string(own[1])), string(own[2])
+		major, err := strconv.Atoi(strings.SplitN(floor, ".", 2)[0])
+		if err != nil || major < accelerator.MinimumMacOSMajor {
+			t.Errorf("build.sh %s_MACOS_TARGET = %s, below the minimum macOS %s", own[1], floor, minimum)
+		}
+		floors[engine] = floor
+	}
 	metal := 0
 	for _, item := range matrix.Items {
 		tag, err := parseTag(item.ID)
@@ -452,20 +473,16 @@ func TestMetalFrameworkVersionIsTheMinimumMacOS(t *testing.T) {
 			continue
 		}
 		metal++
+		want := minimum
+		if floor, ok := floors[tag.Engine]; ok {
+			want = floor
+		}
 		if tag.FrameworkVersion != want {
-			t.Errorf("%s: framework version %s, want the minimum macOS %s", item.ID, tag.FrameworkVersion, want)
+			t.Errorf("%s: framework version %s, want the macOS floor build.sh builds %s for, %s", item.ID, tag.FrameworkVersion, tag.Engine, want)
 		}
 	}
 	if metal == 0 {
 		t.Fatal("no metal items in the matrix")
-	}
-	script, err := os.ReadFile("../../build/host-envs/build.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`(?m)^MACOS_TARGET=(\S+)`).FindSubmatch(script)
-	if m == nil || string(m[1]) != want {
-		t.Fatalf("build.sh MACOS_TARGET = %q, want %s", m, want)
 	}
 }
 
