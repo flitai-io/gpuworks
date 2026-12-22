@@ -31,7 +31,7 @@ func TestDeploymentPreparationUsesActualNodeComponentsAndChosenStorage(t *testin
 	}
 	// Ready copies on the default storage must not hide the pinned dependency.
 	for _, id := range []uint{primary.ID, component.ID} {
-		if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: id, NodeID: actual.ID, State: proto.MFPresent, Path: "/wrong"}); err != nil {
+		if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: id, NodeID: actual.ID, State: proto.MFPresent, Path: fmt.Sprintf("/wrong/%d", id)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -61,10 +61,13 @@ func TestDeploymentPreparationUsesActualNodeComponentsAndChosenStorage(t *testin
 	if len(detail.ModelProgress) != 2 {
 		t.Fatalf("dependencies=%+v", detail.ModelProgress)
 	}
+	wantPaths := map[uint]string{primary.ID: "/chosen/primary", component.ID: "/chosen/component"}
 	for _, row := range detail.ModelProgress {
-		if row.NodeUUID != actual.UUID || row.StorageID != storage.ID || row.Path == "/wrong" {
+		want, ok := wantPaths[row.ModelID]
+		if !ok || row.NodeUUID != actual.UUID || row.StorageID != storage.ID || row.Path != want {
 			t.Fatalf("wrong dependency: %+v", row)
 		}
+		delete(wantPaths, row.ModelID)
 	}
 	summary := deploymentPreparationSummary(dep, detail.ModelProgress)
 	if summary == nil || summary.ModelID != component.ID || summary.Downloaded != 40 || summary.Preparation.Phase != "copying" {

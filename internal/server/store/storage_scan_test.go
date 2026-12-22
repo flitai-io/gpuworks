@@ -27,7 +27,14 @@ func TestApplyStorageScanMarksMissingRestoresAndResizes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		mf, err := st.UpsertModelFile(&ModelFile{ModelID: m.ID, StorageID: f.nfs.ID, Path: c.path, State: c.state, SizeBytes: 10, Downloaded: 10})
+		mf := &ModelFile{ModelID: m.ID, StorageID: f.nfs.ID, Path: c.path, State: c.state, SizeBytes: 10, Downloaded: 10}
+		if c.path == "Qwen/grown/inner" {
+			// New writes reject nested directories. A scan must still leave a
+			// legacy child alone when it stops at the parent model.
+			err = st.db.Create(mf).Error
+		} else {
+			mf, err = st.UpsertModelFile(mf)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

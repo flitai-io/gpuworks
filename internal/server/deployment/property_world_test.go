@@ -405,7 +405,8 @@ func (f *worldFixture) placeCopy(t *rapid.T, kind copyKind, model *store.Model) 
 	var file *store.ModelFile
 	switch kind {
 	case copyTargetLocal:
-		file = &store.ModelFile{ModelID: model.ID, StorageID: f.st.DefaultLocalStorageID(), NodeID: f.target.ID, Path: "/models/target-copy", State: proto.MFPresent, SizeBytes: model.WeightBytes}
+		// The selected model and the decoy can both have a local copy.
+		file = &store.ModelFile{ModelID: model.ID, StorageID: f.st.DefaultLocalStorageID(), NodeID: f.target.ID, Path: fmt.Sprintf("/models/target-copy-%d", model.ID), State: proto.MFPresent, SizeBytes: model.WeightBytes}
 	case copyPeerOnly:
 		file = &store.ModelFile{ModelID: model.ID, StorageID: f.st.DefaultLocalStorageID(), NodeID: f.peer.ID, Path: "/models/peer-copy", State: proto.MFPresent, SizeBytes: model.WeightBytes}
 	case copyShared:
