@@ -1,7 +1,7 @@
 {
   "schema_version": 8,
-  "catalog_version": "2026-12-21.fee37123",
-  "sha256": "863d3a1fad0a3ce23ef89de9415ba51e89f99c038cd60f4db394f3ce93f95c60",
+  "catalog_version": "2026-12-22.56d5979f",
+  "sha256": "e92a9595773158cdf60e4482845b4d8b8b05d21ce8c355ff222e757268e7921c",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -867,6 +867,21 @@
           ],
           "registry_digest": "sha256:3373f128fe0c52ef43e2056942636cd6ba40756d873d8fbff1205cc5403fa857",
           "notes": "CUDA 13 的 vllm 0.34.0 档，只有 amd64。base 是 vllm/vllm-openai:v0.34.0，含 decord2、moviepy， mooncake 由 base 预装；不含 vllm-omni（omni 负载用 cuda13.0-vllm-omni0.34.0）。",
+          "vllm_omni": false
+        },
+        {
+          "name": "cuda13.2-vllm0.35.0-r1",
+          "image_ref": "gpuworks/gpuworks-runner:cuda13.2-vllm0.35.0-r1",
+          "engine_version": "0.35.0",
+          "framework_version": "13.2",
+          "arch": "amd64",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:cuda13.2-vllm0.35.0-r1",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.2-vllm0.35.0-r1"
+          ],
+          "registry_digest": "sha256:2bc6605febd23ee04e059289f098f85346c403fb43c674df16279ed1aeb7d9ff",
+          "auto_select": "manual",
+          "notes": "上游 vllm/vllm-openai:v0.35.0 的 amd64 平台清单原样发布（摘要相同）。CUDA 13.2，torch 2.14.0+cu132， Python 3.14，驱动需 ≥ 580。0.35.0 是第一个带 DeepSeek-V4.1 A100（SM80）专用核的正式版。 只手动选用，由 DeepSeek-V4.1-Flash-1214 模板的 A100 配方固定引用。 真机证据：2026-12-22 在 8 × A100-SXM4-80GB（NV12 全互联，驱动 620.70.10）上原生运行同一镜像里的 vLLM， TP8 + DSpark，GSM8K 全量 1277/1319，思考与并行工具调用正常。",
           "vllm_omni": false
         },
         {
