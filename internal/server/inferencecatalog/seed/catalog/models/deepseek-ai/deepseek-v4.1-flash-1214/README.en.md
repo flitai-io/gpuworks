@@ -99,7 +99,7 @@ Prefill uses TP4 and interleaved CP4. Decode uses TP4 with attention DP4. Both r
 
 Tested on one NVSwitch node with eight H200 SXM GPUs, two Xeon Platinum 8558 CPUs, 2 TiB of RAM and driver 580.196.11. Both worker groups store Engram tables in host RAM. The pinned r2 image runs SGLang 0.5.23. Prefill uses 32,768-token chunks. Static memory fractions are 0.85 for prefill and 0.88 for decode. GPU prefix caching is enabled and HiCache is off.
 
-Both launcher archives ran on the same host with identical randomized streaming prompts and exactly 220 output tokens per request. Each point averages two timed runs after one warm-up. Timed requests had zero prefix hits. TTFT includes queueing. TPOT averages the interval from first to last token divided by 219 for each request. Output throughput divides total output tokens by batch wall time for each run. Draft acceptance varies across runs and affects TPOT.
+Both launcher archives were started directly on the same host with identical randomized streaming prompts and exactly 220 output tokens per request. Each point averages two timed runs after one warm-up. Timed requests had zero prefix hits. TTFT includes queueing. TPOT averages the interval from first to last token divided by 219 for each request. Output throughput divides total output tokens by batch wall time for each run. Draft acceptance varies across runs and affects TPOT.
 
 The optimized profile delivered higher output throughput at all 14 points, lower TTFT at 12 and lower TPOT at 13. Using the geometric mean of per-point ratios to PD A, TTFT fell by 10.73%, TPOT by 7.78% and output throughput rose by 11.79%. All three metrics improved at every 140K and 200K point. With 8,192 input tokens, TTFT increased at concurrency 1 and 4, and TPOT increased at 64.
 
@@ -119,6 +119,31 @@ The optimized profile delivered higher output throughput at all 14 points, lower
 | 200,000 | 4 | 9.373 | 8.143 | 5.711 | 5.004 | 59.80 | 68.56 |
 | 200,000 | 16 | 28.552 | 24.579 | 5.044 | 4.610 | 66.79 | 77.76 |
 | 200,000 | 32 | 53.713 | 46.319 | 5.101 | 4.701 | 68.63 | 79.52 |
+
+### Managed deployment in GPUWorks
+
+GPUWorks deployed the optimized template with its default settings on the same node using Docker and NVIDIA Container Toolkit. A single container ran the router and two four-GPU workers. The playground passed Chinese text, streaming and image requests. The benchmark called the local router directly, so the numbers exclude network time through the management gateway.
+
+Triton and DeepGEMM can compile kernels on the first encounter with a new shape. During the initial sweep with 8,192 input tokens and concurrency 4, the two measured TTFTs were 4.325 s and 0.704 s. The table shows a second full sweep in the same order on the same instance. Each row averages two timed batches after one warm-up. All 702 timed requests completed with 220 output tokens each and zero cached input tokens. Compiled kernels and the prefix KV cache have separate lifetimes.
+
+| Input tokens | Concurrency | TTFT (s) | TPOT (ms/token) | Batch output (tokens/s) |
+| ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 1 | 0.318 | 6.846 | 121.30 |
+| 8,192 | 4 | 0.726 | 6.504 | 378.56 |
+| 8,192 | 16 | 1.912 | 8.293 | 825.92 |
+| 8,192 | 32 | 3.056 | 8.849 | 1044.70 |
+| 8,192 | 64 | 5.043 | 9.027 | 1380.51 |
+| 8,192 | 128 | 8.783 | 9.769 | 1569.40 |
+| 140,000 | 1 | 2.240 | 6.533 | 59.91 |
+| 140,000 | 4 | 5.819 | 4.825 | 93.56 |
+| 140,000 | 16 | 17.428 | 4.834 | 109.73 |
+| 140,000 | 32 | 32.385 | 4.592 | 114.43 |
+| 200,000 | 1 | 3.288 | 7.290 | 45.00 |
+| 200,000 | 4 | 8.129 | 5.141 | 68.62 |
+| 200,000 | 16 | 24.452 | 4.967 | 77.16 |
+| 200,000 | 32 | 46.309 | 4.835 | 79.56 |
+
+On nodes without Docker, runveil in PRoot P1 mode incurs system call tracing overhead. Only in P1 mode does the launcher cap the default CPU thread pools and perform nested weight copies inline. Shard reads remain parallel. To reproduce these measurements, select Docker and check the active runtime and GPU plugin before deploying.
 
 ## Features
 

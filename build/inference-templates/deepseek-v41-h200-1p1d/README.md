@@ -33,6 +33,28 @@ cards free and expose only those cards to the container. The image is
 `gpuworks/gpuworks-runner:cuda13.0-sglang0.5.23.dsv41.h20-r2@sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6`.
 The 1214 weights and the H200 profile are selected by the template.
 
+## Runtime and first start
+
+Use Docker with NVIDIA Container Toolkit to reproduce the managed H200
+measurements. Check the node's active runtime in GPUWorks before deployment.
+The optimized template was deployed on 2026-12-22 with the pinned image,
+the default template arguments and read-only weights. Check the router
+and both workers before sending traffic. Inspect the `resolved` event to
+confirm the device groups, role arguments and ports.
+
+The supervisor and the GPUWorks readiness check both allow 7,200 seconds
+for startup. Tokenizer workers have 180 seconds to reply to Uvicorn's health
+check during initialization. CUDA graph capture and DeepGEMM compilation can
+take several minutes when the engine cache is empty. Keep a separate engine
+cache for each deployment. New batch shapes can trigger more compilation
+after the instance is ready.
+
+On runveil in PRoot P1 mode, the launcher defaults the CPU thread pools to
+four threads and copies CPU tensors inline while the shard readers remain
+parallel. It checks the source digest for each role before placing its
+modified loader in a private import directory. Explicit thread settings take
+precedence. Docker uses the runner's original loader and thread settings.
+
 ## Optimized launcher
 
 Only the second archive imports `tuning.py`. The adapter checks the pinned

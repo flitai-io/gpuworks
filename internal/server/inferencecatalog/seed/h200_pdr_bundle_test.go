@@ -1,6 +1,7 @@
 package seed
 
 import (
+	"strconv"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
@@ -43,6 +44,22 @@ func testH200PrefillDecodePlacement(t *testing.T, name string) {
 		})
 		if err != nil || (result.Reason == "") != tc.admit || (tc.admit && result.GPUMemoryMiBPerDevice != 141312) {
 			t.Errorf("placement %+v: got %+v, err=%v", tc, result, err)
+		}
+	}
+}
+
+func TestH200PDStartupBudgets(t *testing.T) {
+	for _, name := range []string{"fp4-callable-h200-1p1d", "fp4-callable-h200-1p1d-optimized"} {
+		_, spec := catalogSpec(t, "deepseek-ai/deepseek-v4.1-flash-1214", name)
+		// Each role starts eight Uvicorn workers. Under PRoot the default
+		// heartbeat can expire before the last tokenizer has even imported.
+		timeout, err := strconv.Atoi(spec.Env["SGLANG_UVICORN_WORKER_HEALTHCHECK_TIMEOUT"])
+		if err != nil || timeout < 180 {
+			t.Errorf("%s: tokenizer health check must allow cold startup, got %ds", name, timeout)
+		}
+		const flag = "--startup-timeout"
+		if spec.StartTimeoutSec < 7200 || commandFlagCount(spec.Args, flag) != 1 || commandFlagValue(spec.Args, flag) != strconv.Itoa(spec.StartTimeoutSec) {
+			t.Errorf("%s: supervisor and agent must share the cold-start budget, got %v / %ds", name, spec.Args, spec.StartTimeoutSec)
 		}
 	}
 }

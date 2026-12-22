@@ -108,12 +108,48 @@ class LauncherTest(unittest.TestCase):
             for role, expected in [('prefill', '0,1,2,3'), ('decode', '4,5,6,7')]:
                 self.assertEqual(updated[role]['env']['CUDA_VISIBLE_DEVICES'], expected)
                 self.assertEqual(updated[role]['env']['CUDA_DEVICE_ORDER'], 'PCI_BUS_ID')
+                self.assertFalse(any(k.endswith('_NUM_THREADS') for k in updated[role]['env']))
             self.assertEqual(updated['prefill']['env']['PYTHONPATH'],
                              str(folder) + config.os.pathsep + '/runtime:/prefill')
             self.assertEqual(updated['decode']['env']['PYTHONPATH'], str(folder))
             self.assertEqual(updated['router']['env'], {})
             cleanups[0]()
             self.assertFalse(folder.exists())
+
+    def test_only_proot_roles_bound_thread_pools_and_keep_overrides(self):
+        commands = {
+            'prefill': {'env': {'PYTHONPATH': '', 'container_execmode': 'P1', 'OMP_NUM_THREADS': '2'}},
+            'decode': {'env': {'PYTHONPATH': '', 'container_execmode': 'P1'}},
+            'router': {'env': {}},
+        }
+        with launcher() as (config, root):
+            with patch.object(config.common_configuration, 'make_commands', return_value=(commands, {})), \
+                    patch.object(config, 'cuda_ordinals', return_value={'prefill': '0', 'decode': '1'}), \
+                    patch.object(config, 'build_overlay'), \
+                    patch.object(config, 'synchronous_loader', return_value=b'fixture') as sync, \
+                    patch.object(config, 'sglang_tree') as tree, \
+                    patch.object(config.atexit, 'register', self.addCleanup):
+                updated, _ = config.make_commands(Namespace(cache_dir=root))
+            self.assertEqual([c.args[1] for c in sync.call_args_list], ['prefill', 'decode'])
+            self.assertEqual([c.args[2] for c in tree.call_args_list], [{config.MODEL: b'fixture'}] * 2)
+            for role in ('prefill', 'decode'):
+                env = updated[role]['env']
+                self.assertEqual(env['OMP_NUM_THREADS'], '2' if role == 'prefill' else '4')
+                for pool in ('MKL', 'OPENBLAS', 'NUMEXPR', 'TORCH', 'RAYON'):
+                    self.assertEqual(env[pool + '_NUM_THREADS'], '4')
+            self.assertEqual(updated['router']['env'], {})
+
+    def test_inline_weights_are_scoped_to_the_pinned_loader(self):
+        with launcher() as (config, site):
+            source = site / config.MODEL
+            source.parent.mkdir(parents=True)
+            raw = b'use_async_loading = should_async_load(loaded_weight)\n'
+            source.write_bytes(raw)
+            with patch.dict(config.MODEL_SHA256, prefill=hashlib.sha256(raw).hexdigest()):
+                self.assertEqual(config.synchronous_loader(site, 'prefill'), b'use_async_loading = False\n')
+                self.assertEqual(source.read_bytes(), raw)
+                with self.assertRaisesRegex(ValueError, 'decode weight loader'):
+                    config.synchronous_loader(site, 'decode')
 
     def test_tuned_archive_does_not_change_pd_a(self):
         base = contents()
@@ -206,8 +242,12 @@ class LauncherTest(unittest.TestCase):
             (site / 'humming').mkdir()
             (site / 'sglang/__init__.py').touch()
             (site / 'sglang/srt/layers/attention').mkdir()
-            with patch.object(tuning, 'SITE', site):
-                tuning.sglang_tree(site, live, {helper: b'compact'})
+            with launcher() as (config, _):
+                (site / config.MODEL).parent.mkdir()
+                (site / config.MODEL).write_bytes(b'unchanged')
+                config.sglang_tree(site, live, {helper: b'compact', config.MODEL: b'sync'})
+                self.assertEqual((live / config.MODEL).read_bytes(), b'sync')
+                self.assertEqual((site / config.MODEL).read_bytes(), b'unchanged')
             self.assertFalse((live / 'humming').exists())
             self.assertTrue((live / 'sglang/__init__.py').is_symlink())
             self.assertTrue((live / 'sglang/srt/layers/attention').is_symlink())

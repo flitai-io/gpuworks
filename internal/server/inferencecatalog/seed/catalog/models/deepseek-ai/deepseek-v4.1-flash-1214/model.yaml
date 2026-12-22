@@ -317,10 +317,13 @@ specs:
   - --cap-add=SYS_NICE
   - --cap-add=IPC_LOCK
   - --ipc=host
-  start_timeout_sec: 3600
+  # PRoot can take longer than SGLang's 10 s heartbeat during tokenizer startup.
+  env:
+    SGLANG_UVICORN_WORKER_HEALTHCHECK_TIMEOUT: '180'
+  start_timeout_sec: 7200
   assets:
   - file: assets/h200-1p1d-launcher.tar.gz
-    sha256: 7dfa75eae85af0d474a0294181e66f48ea2e0f7e9fc1e2ef4b4560568a713935
+    sha256: e91e13f48b991f8c8170d73db9f7279b5f2e011cdb466601d1fb37b1df35a9d1
     unpack_to: /opt/gpuworks/h200-pd-launcher
   dirs:
   - name: engine-cache
@@ -342,7 +345,7 @@ specs:
   - --port
   - ${API_PORT}
   - --startup-timeout
-  - '3600'
+  - '7200'
   - --nnodes
   - ${NNODES}
   placement:
@@ -396,10 +399,13 @@ specs:
   - --cap-add=SYS_NICE
   - --cap-add=IPC_LOCK
   - --ipc=host
-  start_timeout_sec: 3600
+  # PRoot can take longer than SGLang's 10 s heartbeat during tokenizer startup.
+  env:
+    SGLANG_UVICORN_WORKER_HEALTHCHECK_TIMEOUT: '180'
+  start_timeout_sec: 7200
   assets:
   - file: assets/h200-1p1d-optimized-launcher.tar.gz
-    sha256: 0be0d36a6a2161d9841705aeddf7659a9d98b8d6ebde22b6467539022723636f
+    sha256: c3aaa2d061ccbb1d7601c00afa92f3bf9705f806309f82b321fbf80c90c8ea03
     unpack_to: /opt/gpuworks/h200-pd-launcher
   dirs:
   - name: engine-cache
@@ -421,7 +427,7 @@ specs:
   - --port
   - ${API_PORT}
   - --startup-timeout
-  - '3600'
+  - '7200'
   - --nnodes
   - ${NNODES}
   placement:

@@ -1,12 +1,9 @@
 """Install the optimized template's private H200 overrides."""
 
 import hashlib
-import os
 from pathlib import Path
 import shutil
 
-SITE = Path('/opt/sglang/lib/python3.12/site-packages')
-PREFILL = Path('/opt/gpuworks/deepseek-v41-pd/prefill')
 QUANT = Path('sglang/srt/layers/quantization')
 SM90_ALIGNED = 'e514ec08a9ef86f23a8b4beb59b040318e67d151166251e97fbf596cd2c89d69'
 STOCK_HUMMING = '73750cbdb0bd7ec2babce25552c957bc159df870411fe9126cb7300de9fb3036'
@@ -40,24 +37,6 @@ def tune_humming(source):
         '            tune_indexed(layer_config, shape_m, config)\n'
     )
     return before + choose_rows + marker + after.replace(finalize, choose_warps + finalize, 1)
-
-
-def sglang_tree(site, directory, overrides):
-    """Mirror just the SGLang package, keeping all unrelated packages on their original path."""
-    source = site
-    for component in QUANT.parts:
-        source = source / component
-        dest = directory / source.relative_to(site)
-        dest.mkdir(parents=True)
-        for child in source.iterdir():
-            rel = child.relative_to(site)
-            if child.name == '__pycache__' or rel in QUANT.parents or rel == QUANT:
-                continue
-            # @@ Import unchanged sibling modules from the pinned image.
-            if rel not in overrides:
-                (dest / child.name).symlink_to(child, target_is_directory=child.is_dir())
-    for relative, data in overrides.items():
-        (directory / relative).write_bytes(data)
 
 
 def dense_source(source, prefill=False):
@@ -101,7 +80,7 @@ def engram_source(source):
 """)
     return source
 
-def install(directory, commands):
+def install(directory, sites, overrides):
     sm90 = directory / 'humming/tune/sm90.py'
     code = tune_humming(checked(sm90, SM90_ALIGNED).decode())
     compile(code, str(sm90), 'exec')
@@ -111,24 +90,22 @@ def install(directory, commands):
     # The image already contains the compact FP4 helper for prefill. Decode
     # uses the same TP4 dimensions, so it can use this file in isolation.
     helper = QUANT / 'humming_utils.py'
-    checked(SITE / helper, STOCK_HUMMING)
-    compact = checked(PREFILL / helper, COMPACT_HUMMING)
+    checked(sites['decode'] / helper, STOCK_HUMMING)
+    compact = checked(sites['prefill'] / helper, COMPACT_HUMMING)
     dense = QUANT / 'fp8_utils.py'
     shutil.copyfile(Path(__file__).with_name('h200_fp8_columns.py'), directory / 'h200_fp8_columns.py')
-    for role, site in [('prefill', PREFILL), ('decode', SITE)]:
+    for role, site in sites.items():
         # Preserve the runner's separate CP and DP packages, including attention.
         body = dense_source(checked(site / dense, STOCK_FP8).decode(), prefill=role == 'prefill')
         compile(body, str(dense), 'exec')
-        files = {dense: body.encode()}
+        overrides[role][dense] = body.encode()
         if role == 'decode':
-            files[helper] = compact
-        target = directory / role
-        sglang_tree(site, target, files)
+            overrides[role][helper] = compact
         if role == 'prefill':
+            target = directory / role
+            target.mkdir()
             packed = 'wjl_engram_packed.py'
-            raw = checked(PREFILL.parent / 'runtime' / packed, PACKED_ENGRAM)
+            raw = checked(site.parent / 'runtime' / packed, PACKED_ENGRAM)
             code = engram_source(raw.decode())
             compile(code, packed, 'exec')
             (target / packed).write_text(code, encoding='utf-8')
-        env = commands[role]['env']
-        env['PYTHONPATH'] = os.pathsep.join((str(target), env['PYTHONPATH']))
