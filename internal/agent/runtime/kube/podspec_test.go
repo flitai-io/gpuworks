@@ -2,6 +2,7 @@ package kube
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -76,6 +77,115 @@ func TestInstancePod(t *testing.T) {
 	spec.DockerArgs = []string{"--memory", "1g"}
 	if _, err := instancePod(spec, podOptions{}); err == nil {
 		t.Fatal("an untranslatable docker option was dropped")
+	}
+}
+
+func TestInstancePodPrivilegedNVIDIAVisibility(t *testing.T) {
+	const (
+		firstUUID  = "GPU-11111111-2222-3333-4444-555555555555"
+		secondUUID = "GPU-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+		uuids      = firstUUID + "," + secondUUID
+		cdiDevices = "nvidia.com/gpu=" + firstUUID + ",nvidia.com/gpu=" + secondUUID
+	)
+	for _, tc := range []struct {
+		name        string
+		args        []string
+		grant       []int
+		env         map[string]string
+		uncovered   bool
+		resolved    nvidiaVisibility
+		wantResolve string
+		wantEnv     map[string]string
+	}{
+		{
+			name: "memlock uses host indexes",
+			args: []string{"--ulimit", "memlock=-1:-1"}, grant: []int{4, 5},
+			env:     map[string]string{"CUDA_VISIBLE_DEVICES": "0,1"},
+			wantEnv: map[string]string{"NVIDIA_VISIBLE_DEVICES": "4,5", "CUDA_VISIBLE_DEVICES": "4,5", "CUDA_DEVICE_ORDER": "PCI_BUS_ID"},
+		},
+		{
+			name: "uncovered device and named CDI selection",
+			args: []string{"--device=/dev/infiniband"}, grant: []int{5, 4}, uncovered: true,
+			env:         map[string]string{"NVIDIA_VISIBLE_DEVICES": "all", "CUDA_VISIBLE_DEVICES": "0,1"},
+			resolved:    nvidiaVisibility{Devices: cdiDevices},
+			wantResolve: "5,4",
+			wantEnv:     map[string]string{"NVIDIA_VISIBLE_DEVICES": cdiDevices, "CUDA_VISIBLE_DEVICES": "5,4", "CUDA_DEVICE_ORDER": "PCI_BUS_ID"},
+		},
+		{
+			name: "resolver CUDA selection takes precedence",
+			args: []string{"--privileged"}, grant: []int{4, 5},
+			env:         map[string]string{"CUDA_VISIBLE_DEVICES": "0,1"},
+			resolved:    nvidiaVisibility{Devices: "nvidia.com/gpu=all", CUDAVisible: uuids},
+			wantResolve: "4,5",
+			wantEnv:     map[string]string{"NVIDIA_VISIBLE_DEVICES": "nvidia.com/gpu=all", "CUDA_VISIBLE_DEVICES": uuids, "CUDA_DEVICE_ORDER": "PCI_BUS_ID"},
+		},
+		{
+			name:    "UUIDs and explicit CUDA order",
+			args:    []string{"--privileged", "--gpus", "device=" + uuids},
+			env:     map[string]string{"CUDA_VISIBLE_DEVICES": "0,1", "CUDA_DEVICE_ORDER": "FASTEST_FIRST"},
+			wantEnv: map[string]string{"NVIDIA_VISIBLE_DEVICES": uuids, "CUDA_VISIBLE_DEVICES": uuids, "CUDA_DEVICE_ORDER": "FASTEST_FIRST"},
+		},
+		{
+			name:    "all cards without a CUDA mask",
+			args:    []string{"--privileged", "--gpus=all"},
+			wantEnv: map[string]string{"NVIDIA_VISIBLE_DEVICES": "all"},
+		},
+		{
+			name:    "all cards with an explicit CUDA mask",
+			args:    []string{"--privileged", "--gpus=all"},
+			env:     map[string]string{"CUDA_VISIBLE_DEVICES": "2"},
+			wantEnv: map[string]string{"NVIDIA_VISIBLE_DEVICES": "all", "CUDA_VISIBLE_DEVICES": "2"},
+		},
+		{
+			name: "void hides all GPUs from CUDA",
+			args: []string{"--privileged"}, grant: []int{4, 5},
+			env:      map[string]string{"NVIDIA_VISIBLE_DEVICES": "void", "CUDA_VISIBLE_DEVICES": "0,1"},
+			resolved: nvidiaVisibility{Devices: "nvidia.com/gpu=all", CUDAVisible: "4,5"},
+			wantEnv:  map[string]string{"NVIDIA_VISIBLE_DEVICES": "void", "CUDA_VISIBLE_DEVICES": ""},
+		},
+		{
+			name: "none hides all GPUs from CUDA",
+			args: []string{"--privileged"}, grant: []int{4, 5},
+			env:     map[string]string{"NVIDIA_VISIBLE_DEVICES": "none", "CUDA_VISIBLE_DEVICES": "0,1"},
+			wantEnv: map[string]string{"NVIDIA_VISIBLE_DEVICES": "none", "CUDA_VISIBLE_DEVICES": ""},
+		},
+		{
+			name:    "PPU workload keeps its visibility",
+			args:    []string{"--privileged", "--device=/dev/alixpu_ppu10"},
+			env:     map[string]string{"NVIDIA_VISIBLE_DEVICES": "void", "CUDA_VISIBLE_DEVICES": "0"},
+			wantEnv: map[string]string{"NVIDIA_VISIBLE_DEVICES": "void", "CUDA_VISIBLE_DEVICES": "0"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := runtime.WorkloadSpec{
+				DockerArgs: tc.args, Env: tc.env,
+				Grant: runtime.DeviceGrant{ToolkitDevices: tc.grant},
+			}
+			opts := podOptions{UncoveredDevices: tc.uncovered}
+			if tc.resolved != (nvidiaVisibility{}) {
+				opts.NVIDIAVisible = func(v string) (nvidiaVisibility, error) {
+					if tc.wantResolve == "" || v != tc.wantResolve {
+						t.Fatalf("unexpected NVIDIAVisible(%q), expected selection %q", v, tc.wantResolve)
+					}
+					return tc.resolved, nil
+				}
+			}
+			pod, err := instancePod(spec, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := pod.Spec.Containers[0]
+			if sc := c.SecurityContext; sc == nil || sc.Privileged == nil || !*sc.Privileged {
+				t.Fatalf("expected privileged security context, got %+v", sc)
+			}
+			env := make(map[string]string, len(c.Env))
+			for _, v := range c.Env {
+				env[v.Name] = v.Value
+			}
+			if !maps.Equal(env, tc.wantEnv) {
+				t.Fatalf("env = %v, want %v", env, tc.wantEnv)
+			}
+		})
 	}
 }
 

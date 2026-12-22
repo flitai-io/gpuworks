@@ -231,21 +231,33 @@ func instancePod(spec runtime.WorkloadSpec, o podOptions) (kubeapi.Pod, error) {
 	if own := env["NVIDIA_VISIBLE_DEVICES"]; tr.GPUsGiven && own != "void" && own != "none" {
 		env["NVIDIA_VISIBLE_DEVICES"] = tr.GPUs
 	}
-	if v := env["NVIDIA_VISIBLE_DEVICES"]; tr.GPUsGiven && o.NVIDIAVisible != nil && v == tr.GPUs {
-		q, err := o.NVIDIAVisible(v)
+	visible := env["NVIDIA_VISIBLE_DEVICES"]
+	var cudaVisible string
+	if tr.GPUsGiven && o.NVIDIAVisible != nil && visible == tr.GPUs {
+		q, err := o.NVIDIAVisible(visible)
 		if err != nil {
 			return kubeapi.Pod{}, err
 		}
 		env["NVIDIA_VISIBLE_DEVICES"] = q.Devices
-		if q.CUDAVisible != "" {
-			// Every card is visible, so the engine's own CUDA_VISIBLE_DEVICES
-			// (counted from the pod's cards) would pick the wrong ones. With
-			// all of them present CUDA numbers them by PCI bus, as the host
-			// does, unless the workload says otherwise.
-			env["CUDA_VISIBLE_DEVICES"] = q.CUDAVisible
-			if _, ok := env["CUDA_DEVICE_ORDER"]; !ok {
-				env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
-			}
+		cudaVisible = q.CUDAVisible
+	}
+	if tr.GPUsGiven && tr.Privileged && cudaVisible == "" {
+		// Privilege exposes all host devices, so the engine's compact
+		// CUDA indexes would select the wrong cards. Use the original
+		// grant, before any rewrite into CDI device names.
+		switch visible {
+		case "", "void", "none":
+			env["CUDA_VISIBLE_DEVICES"] = ""
+		case "all":
+			// The workload's CUDA mask already refers to the full inventory.
+		default:
+			cudaVisible = visible
+		}
+	}
+	if cudaVisible != "" {
+		env["CUDA_VISIBLE_DEVICES"] = cudaVisible
+		if _, ok := env["CUDA_DEVICE_ORDER"]; !ok {
+			env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
 		}
 	}
 	keys := make([]string, 0, len(env))
