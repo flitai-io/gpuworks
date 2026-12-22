@@ -234,6 +234,67 @@ class LauncherTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'anchors'):
             tuning.tune_humming(stock + stock)
 
+    def test_cp4_restores_each_ranks_values_and_exponents(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest('requires numpy for CPU packet simulation')
+
+        class Packet(np.ndarray):
+            def new_empty(self, size):
+                return np.empty(size, dtype=self.dtype)
+
+        # The packet represents the sum of disjoint contributions. Each rank must receive its own
+        # quantized values followed by its own (shorter) exponent segment.
+        values = np.arange(128, dtype=np.uint8).reshape(4, 32)
+        scales = np.arange(160, 176, dtype=np.uint8).reshape(4, 4)
+        packet = np.concatenate((values.ravel(), scales.ravel())).view(Packet)
+        source = """def lookup(packet, qbytes, packet_bytes, start_token, hash_cols, output):
+    if previous is None and all_indices.shape[0] != 140000:
+        return None
+    dist.all_reduce(packet.view(torch.int32), group=parallel.tp_group.device_group)
+    return restore(packet, output, start_token*hash_cols, QBYTES=qbytes)
+"""
+
+        def scatter(dst, src, group):
+            dst[:] = np.split(src, 4)[group]
+
+        def restore(data, output, offset, QBYTES):
+            self.assertEqual(offset, 0)
+            return data[:QBYTES], data[QBYTES:]
+
+        for rank in range(4):
+            with self.subTest(rank=rank):
+                scope = dict(torch=np, previous=None, all_indices=Namespace(shape=(32768, 24)),
+                             local_tokens=8192, parallel=Namespace(tp_group=Namespace(device_group=rank)),
+                             dist=Namespace(reduce_scatter_tensor=scatter), restore=restore)
+                # @@ Execute the same rewrite used by the optimized launcher.
+                exec(tuning.engram_source(source), scope)
+                data, exponents = scope['lookup'](packet, values.size, packet.size, rank * 8192, 24, None)
+                np.testing.assert_array_equal(data, values[rank])
+                np.testing.assert_array_equal(exponents, scales[rank])
+
+    def test_fp8_zero_and_tiny_groups_match_reference_on_hopper(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest('requires PyTorch and a Hopper GPU')
+        if not torch.cuda.is_available() or torch.cuda.get_device_capability() != (9, 0):
+            self.skipTest('requires a Hopper GPU')
+        from h200_fp8_columns import fp8_columns
+
+        peaks = torch.tensor([0, 1e-12, -1e-12, 1e-10, 1, -448, 450, 896],
+                             device='cuda', dtype=torch.bfloat16)
+        for rows in (3, 8192):
+            with self.subTest(rows=rows):
+                x = peaks.repeat_interleave(32).repeat(rows, 1)
+                quantized, scales = fp8_columns(x)
+                expected = torch.exp2(torch.ceil(torch.log2(peaks.float().abs().clamp_min(1e-10) / 448)))
+                torch.testing.assert_close(scales, expected.expand(rows, -1), atol=0, rtol=0)
+                reference = (peaks.float() / expected).to(torch.float8_e4m3fn).float()
+                torch.testing.assert_close(quantized.float(), reference.repeat_interleave(32).expand(rows, -1),
+                                           atol=0, rtol=0)
+
     def test_full_chunk_engram_keeps_original_offset_and_global_fallback(self):
         # Use the exact call sites, without importing PyTorch or a model.
         mock = (
