@@ -80,12 +80,12 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 			seriesOf[version.Name] = series
 		}
 	}
-	wantSeries := "Basalt · CUDA,Hyperflare · CUDA,MLX Audio · Metal,MLX-VLM · Metal,SGLang · CANN,SGLang · CUDA,SGLang · DTK,SGLang · HGGC,SGLang · XRE,Strata · CUDA,System One · CUDA,llama.cpp · Metal,qwen4_fast · CUDA,vLLM Omni · CANN,vLLM Omni · CUDA,vLLM Omni · MUSA,vLLM · CANN,vLLM · CUDA,vLLM · DTK,vLLM · HGGC,vLLM · MUSA,vLLM · Metal,vLLM · ROCm,vLLM · XRE"
+	wantSeries := "Basalt · CUDA,Hyperflare · CUDA,MLX Audio · Metal,MLX-VLM · Metal,SGLang · CANN,SGLang · CUDA,SGLang · DTK,SGLang · HGGC,SGLang · XRE,Splash · Metal,Strata · CUDA,System One · CUDA,llama.cpp · Metal,qwen4_fast · CUDA,vLLM Omni · CANN,vLLM Omni · CUDA,vLLM Omni · MUSA,vLLM · CANN,vLLM · CUDA,vLLM · DTK,vLLM · HGGC,vLLM · MUSA,vLLM · Metal,vLLM · ROCm,vLLM · XRE"
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 68 {
-		t.Fatalf("versions = %d, want 68", len(versions))
+	if len(versions) != 69 {
+		t.Fatalf("versions = %d, want 69", len(versions))
 	}
 	if v, ok := versions["cann9.3-910b-vllm0.34.0rc1-r1"]; !ok || v.AutoSelect != "manual" {
 		t.Fatalf("cann9.3-910b-vllm0.34.0rc1-r1 = %+v (ok=%v), want manual catalog entry", v, ok)
@@ -435,7 +435,8 @@ func TestParseTagPrefersOmni(t *testing.T) {
 // it runs on. build.sh builds every engine for the platform's minimum
 // (MACOS_TARGET, which the agent's doctor and the install refuse below:
 // accelerator.MinimumMacOSMajor), except an engine whose upstream runtime
-// declares a later floor of its own (<ENGINE>_MACOS_TARGET). Each matrix item's framework version is the floor
+// declares a later floor of its own (SPLASH_MACOS_TARGET: Splash's release is
+// built for macOS 26.4). Each matrix item's framework version is the floor
 // build.sh uses for its engine, and no floor is below the platform's; the
 // numbers cannot drift apart.
 func TestMetalFrameworkVersionIsTheMinimumMacOS(t *testing.T) {
@@ -483,6 +484,9 @@ func TestMetalFrameworkVersionIsTheMinimumMacOS(t *testing.T) {
 	}
 	if metal == 0 {
 		t.Fatal("no metal items in the matrix")
+	}
+	if _, ok := floors["splash"]; !ok {
+		t.Error("build.sh declares no SPLASH_MACOS_TARGET")
 	}
 }
 
