@@ -17,10 +17,14 @@ func TestReconcileHygonL2WakeRequiresRebuildForAffectedRunner(t *testing.T) {
 		image   string
 		vendor  string
 		level   int
+		target  int
 		rebuild bool
 		calls   []string
 	}{
 		{name: "affected L2 wake", image: image, vendor: accelerator.VendorHygon, level: proto.SleepLevelL2, rebuild: true},
+		{name: "L2 to L1 must wake before sleeping again", image: image, vendor: accelerator.VendorHygon, level: proto.SleepLevelL2, target: proto.SleepLevelL1, rebuild: true},
+		{name: "digest alone does not identify the affected tag", image: "gpuworks/gpuworks-runner@sha256:" + strings.Repeat("b", 64), vendor: accelerator.VendorHygon, level: proto.SleepLevelL2,
+			calls: []string{"POST /wake_up?tags=weights", "POST /collective_rpc", "POST /wake_up?tags=kv_cache", "POST /reset_prefix_cache"}},
 		{name: "tag with digest", image: image + "@sha256:" + strings.Repeat("a", 64), vendor: accelerator.VendorHygon, level: proto.SleepLevelL2, rebuild: true},
 		{name: "L1 wake on the affected image", image: image, vendor: accelerator.VendorHygon, level: proto.SleepLevelL1, calls: []string{"POST /wake_up"}},
 		{name: "another Hygon image", image: "gpuworks/gpuworks-runner:dtk26.04-vllm0.21.0-r5", vendor: accelerator.VendorHygon, level: proto.SleepLevelL2,
@@ -34,7 +38,7 @@ func TestReconcileHygonL2WakeRequiresRebuildForAffectedRunner(t *testing.T) {
 			}, slog.Default(), t.TempDir())
 			e.prober = namedVendorProber{vendor: tc.vendor}
 			spec := proto.InstanceDesiredState{UUID: "hygon-sleeper", Engine: "vllm", Image: tc.image,
-				Sleepable: true, APIPort: h.port(t)}
+				Sleepable: true, DesiredSleep: tc.target, APIPort: h.port(t)}
 			e.setSleepLevelLocked(spec.UUID, tc.level)
 			e.servingEpoch[spec.UUID] = 7
 			e.reconcileSleep(t.Context(), spec)
