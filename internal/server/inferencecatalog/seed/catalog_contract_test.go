@@ -4,6 +4,7 @@ import (
 	"context"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -21,6 +22,17 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Keep single-node previews first. 141 GiB covers H20-3e, 128 GiB covers Ascend
+	// 950PR profiles, and the last single-node vector covers 32 GiB cards.
+	var vectors []placement.GPU
+	for _, memory := range []float64{64, 96, 128, 141, 32} {
+		for _, count := range []int{1, 2, 4, 8, 16, 32} {
+			vectors = append(vectors, placement.GPU{NNodes: 1, Count: count, MinMemoryGiB: memory})
+		}
+	}
+	// A DGX Spark TP4 deployment has one GB10 per rank across four nodes.
+	vectors = append(vectors, placement.GPU{NNodes: 4, Count: 1, MinMemoryGiB: 120})
+
 	for _, model := range catalog.Models {
 		for _, spec := range model.Specs {
 			where := model.ModelID + "/" + spec.Name
@@ -49,40 +61,36 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 					t.Errorf("%s operation %q has no executable Playground definition", where, operation.Type)
 				}
 			}
-			// The preview launches on a GPU count the resolver accepts, with the
-			// degree it pins, as a deployment would: a command stating its own
-			// data-parallel degree is only coherent on the count it was written for.
-			acceptedCount, acceptedTP := 0, 0
+			// Preview the node count, GPUs per node and degree the resolver accepts.
+			params := deploy.Params{
+				ModelPath: "/model", APIPort: 30000, TensorParallel: 1, ServedName: "catalog-release-test", NNodes: 1,
+				TemplateArgs: spec.Args, TemplateEnv: spec.Env,
+			}
+			var acceptedNodes int
 			if spec.Placement != nil {
-				accepted := false
-			vectors:
-				// 141 covers the H20-3e bundle. 128 covers Ascend 950PR, whose profiles ask for
-				// more than any 64 or 96 GiB card can offer.
-				// Try 32 last so 32 GiB-only profiles get a preview while
-				// existing profiles keep their first accepted test vector.
-				for _, memory := range []float64{64, 96, 128, 141, 32} {
-					for _, count := range []int{1, 2, 4, 8, 16, 32} {
-						memories := make([]float64, count)
-						names := make([]string, count)
-						for index := range memories {
-							memories[index], names[index] = memory, spec.GPUs.Name
-						}
-						result, resolveErr := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: count, Vendor: spec.GPUs.Vendor, Names: names, MemoriesGiB: memories, MinMemoryGiB: memory})
-						if resolveErr != nil {
-							t.Errorf("%s placement test vector count=%d memory=%v: %v", where, count, memory, resolveErr)
-							break vectors
-						}
-						if result.Reason == "" {
-							accepted = true
-							acceptedCount, acceptedTP = count, count
-							if tp, ok := result.Variables[placement.VarTPSize].(int64); ok {
-								acceptedTP = int(tp)
-							}
-							break vectors
-						}
+				for _, gpu := range vectors {
+					gpu.Vendor = spec.GPUs.Vendor
+					gpu.Names = make([]string, gpu.Count)
+					gpu.MemoriesGiB = make([]float64, gpu.Count)
+					for index := range gpu.Names {
+						gpu.Names[index], gpu.MemoriesGiB[index] = spec.GPUs.Name, gpu.MinMemoryGiB
 					}
+					result, resolveErr := placement.Resolve(context.Background(), spec.Placement.Resolver, gpu)
+					if resolveErr != nil {
+						t.Errorf("%s placement test vector nodes=%d GPUs per node=%d memory=%v: %v", where, gpu.NNodes, gpu.Count, gpu.MinMemoryGiB, resolveErr)
+						break
+					}
+					if result.Reason != "" {
+						continue
+					}
+					acceptedNodes = gpu.NNodes
+					params.NNodes, params.AssignedGPUs, params.TensorParallel = gpu.NNodes, gpu.Count, gpu.Count
+					if tp, ok := result.Variables[placement.VarTPSize].(int64); ok {
+						params.TensorParallel = int(tp)
+					}
+					break
 				}
-				if !accepted {
+				if params.AssignedGPUs == 0 {
 					t.Errorf("%s placement has no accepting release test vector", where)
 				}
 			}
@@ -91,18 +99,13 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 				t.Errorf("%s engine: %v", where, err)
 				continue
 			}
-			params := deploy.Params{
-				ModelPath: "/model", APIPort: 30000, TensorParallel: 1, ServedName: "catalog-release-test", NNodes: 1,
-				TemplateArgs: spec.Args, TemplateEnv: spec.Env,
+			// Templates that reference the rendezvous address need at least two
+			// nodes. A distributed placement already supplies the node count.
+			if params.NNodes < 2 && slices.Contains(placement.References(strings.Join(spec.Args, " ")), placement.VarMasterAddr) {
+				params.NNodes, params.TensorParallel = 2, 2
 			}
-			if acceptedCount > 0 {
-				params.AssignedGPUs, params.TensorParallel = acceptedCount, acceptedTP
-			}
-			// A template that places the rendezvous address only launches
-			// distributed (a single node has no MASTER_ADDR and is refused), so
-			// it is previewed as rank 0 of two nodes.
-			if slices.Contains(placement.References(strings.Join(spec.Args, " ")), placement.VarMasterAddr) {
-				params.NNodes, params.MasterAddr, params.MasterPort, params.TensorParallel = 2, "10.0.0.1", 29500, 2
+			if params.NNodes > 1 {
+				params.MasterAddr, params.MasterPort = "10.0.0.1", 29500
 			}
 			launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
 				Engine:          engine,
@@ -129,6 +132,11 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 				}
 				if !slices.Contains(launch.Argv, "30000") {
 					t.Errorf("%s callable argv %v never tells the adapter the platform port", where, launch.Argv)
+				}
+				if acceptedNodes > 1 && commandFlagCount(spec.Args, "--nnodes") > 0 {
+					if got, ok := deploy.LaunchFlag(launch.Argv, "--nnodes"); !ok || got != strconv.Itoa(acceptedNodes) {
+						t.Errorf("%s offline preview has --nnodes %q, placement accepted %d nodes", where, got, acceptedNodes)
+					}
 				}
 			}
 		}

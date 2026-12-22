@@ -301,6 +301,7 @@ test-runner-image-scripts:
 	python3 -B build/runner-images/test_hggc_sglang_fixes.py
 	python3 -B build/runner-images/test_assert_requires.py
 	python3 -B build/maya-runner/test_adapter.py
+	python3 -B build/pico-runner/test_vision_front.py
 
 .PHONY: test-inference-template-assets
 test-inference-template-assets:
