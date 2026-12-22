@@ -38,6 +38,9 @@ func (s *Store) PrepareSharedModelDownload(ref FileRef, path string, writerID, d
 		if err := sharedModelPathConflict(tx, ref, path); err != nil {
 			return err
 		}
+		if err := checkModelDirectory(tx, ref, path); err != nil {
+			return err
+		}
 		if row.ID == 0 {
 			row = ModelFile{ModelID: ref.ModelID, StorageID: ref.StorageID, NodeID: ref.NodeID, Path: path}
 			if err := tx.Create(&row).Error; err != nil {

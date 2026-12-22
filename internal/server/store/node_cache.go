@@ -117,6 +117,9 @@ func (s *Store) CacheEvictionFile(storageID, nodeID, id uint, expectedPath strin
 	if !cacheDirectoryContains(eff.CachePath, row.Path) {
 		return nil, errors.New("cache entry belongs to another directory")
 	}
+	if err := s.CheckModelDirectory(FileRef{ModelID: row.ModelID, StorageID: row.StorageID, NodeID: row.NodeID}, row.Path); err != nil {
+		return nil, err
+	}
 	entries, err := s.NodeCacheEntries(storageID, nodeID)
 	if err != nil {
 		return nil, err

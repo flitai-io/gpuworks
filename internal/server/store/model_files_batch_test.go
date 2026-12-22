@@ -14,8 +14,8 @@ func TestModelFilesForModelsScopesTheBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, modelID := range []uint{f.model.ID, other.ID} {
-		if _, err := f.st.UpsertModelFile(&ModelFile{ModelID: modelID, StorageID: f.local.ID, NodeID: f.n1.ID, Path: "/models/weights", State: proto.MFPresent}); err != nil {
+	for _, model := range []*Model{f.model, other} {
+		if _, err := f.st.UpsertModelFile(&ModelFile{ModelID: model.ID, StorageID: f.local.ID, NodeID: f.n1.ID, Path: "/models/" + ModelArtifactPath(model), State: proto.MFPresent}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -60,7 +60,7 @@ func (s *Store) UpsertModelFile(mf *ModelFile) (*ModelFile, error) {
 			if path == "" { // Struct updates leave zero-valued fields unchanged.
 				path = existing.Path
 			}
-			if err := sharedModelPathConflict(tx, ref, path); err != nil {
+			if err := checkModelWritePath(tx, ref, path); err != nil {
 				return err
 			}
 			mf.ID = existing.ID
@@ -80,7 +80,7 @@ func (s *Store) UpsertModelFile(mf *ModelFile) (*ModelFile, error) {
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if err := sharedModelPathConflict(tx, ref, mf.Path); err != nil {
+		if err := checkModelWritePath(tx, ref, mf.Path); err != nil {
 			return err
 		}
 		if err := tx.Create(mf).Error; err != nil {
@@ -436,6 +436,9 @@ func (s *Store) prepareModelFile(ref FileRef, path string, updates map[string]an
 	ref = s.resolveRef(ref)
 	var mf *ModelFile
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := checkNodeRowAllowed(tx, ref); err != nil {
+			return err
+		}
 		if updates["acquisition"] != proto.ModelAcquireRegistered {
 			var err error
 			path, err = localModelTransferPath(tx, ref, path)
@@ -443,11 +446,7 @@ func (s *Store) prepareModelFile(ref FileRef, path string, updates map[string]an
 				return err
 			}
 			updates["path"] = path
-		}
-		if err := sharedModelPathConflict(tx, ref, path); err != nil {
-			return err
-		}
-		if err := checkNodeRowAllowed(tx, ref); err != nil {
+		} else if err := checkModelWritePath(tx, ref, path); err != nil {
 			return err
 		}
 		var err error

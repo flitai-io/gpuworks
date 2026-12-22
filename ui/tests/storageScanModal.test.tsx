@@ -185,7 +185,7 @@ for (const language of ["en", "zh"] as const) {
     api.importStorage = (async () => ({
       imported: [],
       failed: [{ rel_path: "org/model", error: "Legacy fallback", error_detail: {
-        code: "MODEL_FILE_PATH_OCCUPIED", params: { path: "org/model", storage_id: 2, model_id: 7 }, message: "English fallback",
+        code: "MODEL_FILE_PATH_OCCUPIED", params: { path: "org/model", storage_id: 2, model_id: 7, conflicting_path: "org", conflicting_storage_id: 2 }, message: "English fallback",
       } }],
     })) as never;
     render(<I18nextProvider i18n={localized.i18n}><StorageScanModal storage={nfsStorage()} onClose={() => {}} onImported={() => {}} /></I18nextProvider>);
@@ -194,11 +194,11 @@ for (const language of ["en", "zh"] as const) {
     const label = localized.locale.storage.scan.import.replace("{{count}}", "1");
     await user.click(screen.getByRole("button", { name: label }));
     const expected = language === "zh"
-      ? "存储 #2 中的路径「org/model」已被模型 #7 占用，请选择其他存储。"
-      : 'Path "org/model" in storage #2 is already used by model #7. Choose another storage.';
-    assert.ok(await screen.findByText(expected));
-    assert.equal(screen.queryByText("Legacy fallback"), null);
-    assert.equal(screen.queryByText("English fallback"), null);
+      ? "存储 #2 的目录「org/model」与模型 #7 在存储 #2 的「org」重叠。请在模型详情中处理重叠登记后重试。"
+      : 'Path "org/model" in storage #2 overlaps "org" of model #7 in storage #2. Open that model’s details under Models and resolve the overlapping registrations before retrying.';
+    await waitFor(() => assert.equal(screen.queryAllByText(expected).length, 1, "localized conflict details are shown"));
+    assert.equal(screen.queryByText("Legacy fallback") === null, true);
+    assert.equal(screen.queryByText("English fallback") === null, true);
     assert.equal(checkbox("org/model").checked, true, "conflicting directories stay selected for retry");
   });
 }

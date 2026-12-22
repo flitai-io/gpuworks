@@ -168,3 +168,6 @@ const ErrorDeploymentImageSourcesCurrent = "DEPLOYMENT_IMAGE_SOURCES_CURRENT"
 // ErrorDeploymentDeleting: the deployment is being deleted, so a change to
 // it is refused.
 const ErrorDeploymentDeleting = "DEPLOYMENT_DELETING"
+
+// ErrorModelDirectoryReserved: path is inside GPUWorks' internal directory.
+const ErrorModelDirectoryReserved = "MODEL_DIRECTORY_RESERVED"

@@ -46,7 +46,7 @@ func (s *Store) EvictModelFile(ref FileRef) (ModelFileEviction, error) {
 	var out ModelFileEviction
 	var deletedID uint
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := checkModelFileEviction(tx, ref); err != nil {
+		if err := checkModelFileEviction(tx, ref); err != nil && !errors.Is(err, ErrKeepModelDirectory) {
 			return err
 		}
 		var mf ModelFile
@@ -76,11 +76,11 @@ func checkModelFileEviction(db *gorm.DB, ref FileRef) error {
 	} else if err != nil {
 		return err
 	}
-	return referencedBy(db, []ModelFile{row})
+	return checkDirectoryRemoval(db, []ModelFile{row})
 }
 
-// CheckModelFileRowEviction is CheckModelFileEviction for a row by id, for
-// the cache eviction that picks rows rather than references.
+// CheckModelFileRowEviction checks record-only withdrawal of a cache claim.
+// It never authorizes filesystem removal.
 func (s *Store) CheckModelFileRowEviction(id uint) error {
 	var row ModelFile
 	if err := s.db.First(&row, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
@@ -99,7 +99,50 @@ func (s *Store) CheckModelFilesInStorage(modelID, storageID uint) error {
 	if err := s.db.Where("model_id = ? AND storage_id = ?", modelID, storageID).Find(&rows).Error; err != nil {
 		return err
 	}
-	return referencedBy(s.db, rows)
+	return checkDirectoryRemoval(s.db, rows)
+}
+
+// ErrKeepModelDirectory allows only unregistering an operator-owned record.
+// Check all caches first so this result cannot mask an unsafe cache eviction.
+var ErrKeepModelDirectory = errors.New("unregister this model without deleting its directory")
+
+func checkDirectoryRemoval(db *gorm.DB, rows []ModelFile) error {
+	if err := referencedBy(db, rows); err != nil {
+		return err
+	}
+	var nodes []uint
+	for _, row := range rows {
+		if row.NodeID != 0 && row.Path != "" {
+			nodes = append(nodes, row.NodeID)
+		}
+	}
+	dirs, err := nodeDirectories(db, nodes)
+	if err != nil {
+		return err
+	}
+	var keep bool
+	for _, row := range rows {
+		ref := FileRef{ModelID: row.ModelID, StorageID: row.StorageID, NodeID: row.NodeID}
+		if row.NodeID == 0 {
+			err = checkModelDirectory(db, ref, row.Path)
+		} else {
+			err = checkDirectoryRows(db, ref, row.Path, dirs[row.NodeID])
+		}
+		if err == nil {
+			continue
+		}
+		var overlap *ModelFilePathOccupiedError
+		var reserved *ModelDirectoryReservedError
+		if (row.NodeID == 0 || len(rows) == 1) && (row.Acquisition == proto.ModelAcquireRegistered || row.Acquisition == proto.ModelAcquireImported) && (errors.As(err, &overlap) || errors.As(err, &reserved)) {
+			keep = true
+			continue
+		}
+		return err
+	}
+	if keep {
+		return ErrKeepModelDirectory
+	}
+	return nil
 }
 
 func referencedBy(db *gorm.DB, rows []ModelFile) error {

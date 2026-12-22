@@ -34,7 +34,7 @@ func TestNodeDiskUsageSumsPerNodeInOneRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.UpsertModelFile(&ModelFile{ModelID: model.ID, NodeID: f.node, State: f.state, Downloaded: f.bytes, Path: "/m"}); err != nil {
+		if _, err := s.UpsertModelFile(&ModelFile{ModelID: model.ID, NodeID: f.node, State: f.state, Downloaded: f.bytes, Path: "/models/" + ModelArtifactPath(model)}); err != nil {
 			t.Fatal(err)
 		}
 	}

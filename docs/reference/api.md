@@ -830,7 +830,9 @@ macOS 忽略 `no_systemd`。
 | POST | `/api/v1/models/{id}/nodes/{uuid}/sync/cancel` | 取消节点间同步 | JWT |
 | DELETE | `/api/v1/models/{id}/nodes/{uuid}` | 驱逐节点上的模型文件（本地存储或节点缓存，`?storage_id=` 指定存储）（有活跃部署占用时返回 409 `MODEL_IN_USE`，`params.deployment_ids` 只列调用方租户的部署，别的租户的计数在 `other_tenants`，没有时不出现），返回 `{"logical_bytes","physical_bytes","files_kept"?}`；该路径上进行中的下载先被取消并等其结束，返回后可立即重新下载。登记或导入来的目录删除前重新检查，已不是一个完整模型（如强制登记的上级目录）时只删记录、保留文件，`files_kept` 为 true；目录已不在时只删记录；节点是老 agent 时返回 409 `AGENT_UPGRADE_REQUIRED`，检查失败时返回 409，都什么都不删 | JWT(admin) |
 
-自动下载、复制及部署获取在同一存储、同一节点上为不同模型保留独立目录。空 `revision` 仍表示来源的默认分支，与显式 `main` 是不同身份；若历史默认目录已被另一模型占用，新副本使用带 `-model-<模型ID>` 后缀的目录，重试保留该目录。节点回报绝对路径后仍检查占用；后缀目录也被占用时拒绝写入，下载、复制和同步接口返回 409 `MODEL_FILE_PATH_OCCUPIED`（`storage_id`、`path`、`model_id`）。既有副本不会自动搬迁，手动登记仍使用调用方指定的目录；该检查不识别不同存储定义或符号链接指向同一物理目录的情况。
+自动下载、复制及部署获取在同一存储、同一节点上为不同模型保留独立目录。空 `revision` 仍表示来源的默认分支，与显式 `main` 是不同身份；若历史默认目录已被另一模型占用，新副本使用带 `-model-<模型ID>` 后缀的目录，重试保留该目录。节点回报绝对路径后仍检查占用；后缀目录也被占用时拒绝写入，下载、复制和同步接口返回 409 `MODEL_FILE_PATH_OCCUPIED`（`storage_id`、`path`、`model_id`）。既有副本不会自动搬迁，手动登记仍使用调用方指定的目录；路径分配后的归属检查也比较同节点不同存储的本地路径，但不解析符号链接或跨挂载别名。
+
+目录归属检查独立于模型识别：同一节点上的模型目录或同一共享存储内的模型目录，与其他登记路径相同或存在父子关系时，返回 `MODEL_FILE_PATH_OCCUPIED`；`.gpuworks` 内部目录返回 `MODEL_DIRECTORY_RESERVED`。同一个登记位置的重试以及互不重叠的兄弟目录仍允许。下载、节点同步、复制及自动获取在分配目标路径后、写入记录前同样执行该检查；冲突时保留原记录且不创建传输任务。即使带 `force` 也不能越过归属检查。已有登记或导入发生重叠或占用保留目录时，删除只撤销登记并返回 `files_kept: true`。平台管理的副本发生冲突时返回 409，先撤销重叠登记再重试。`MODEL_FILE_PATH_OCCUPIED` 保留 `storage_id`、`path`、`model_id`（对方模型），新增 `conflicting_storage_id`、`conflicting_path` 标明对方目录，包括同节点跨存储冲突；可在对方模型详情中处理重叠登记后重试。
 
 ### 列表筛选与就位汇总
 
