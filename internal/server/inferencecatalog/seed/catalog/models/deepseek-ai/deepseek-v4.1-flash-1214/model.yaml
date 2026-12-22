@@ -1975,10 +1975,11 @@ specs:
       def resolve(gpu):
           if gpu.count != 8 or gpu.nnodes != 1:
               return reject("this ZW-M890P recipe requires exactly 8 cards on one node")
-          if gpu.min_memory_gib < 110:
+          if gpu.min_memory_gib < 126:
               return reject("each ZW-M890P card requires at least 126 GiB visible HBM")
-          return accept(gpu_memory_mib_per_device=108544,
-                        variables={"GPU_COUNT": 8, "TP_SIZE": 8, "SP_DEGREE": 1})
+          # The full footprint includes allocations outside the static pool.
+          # Use runtime_weight_bytes for the separate pool budget check.
+          return {"GPU_COUNT": 8, "TP_SIZE": 8, "SP_DEGREE": 1}
   api:
     health_endpoint: /health
     operations:
