@@ -196,7 +196,9 @@ func TestDeepSeekV41Flash1017A3Admission(t *testing.T) {
 		t.Fatalf("expected TP4 x DP4 to fit 16 devices with 64 GiB each, result=%+v, placement error=%v", out.Result, out.PlacementError)
 	}
 	const repositoryBytes = 781_477_421_602
-	const offloadedBytes = 98_305_579_008 + 98_308_270_592
+	const embeddingWeights = 98_305_579_008 + 98_308_270_592
+	const embeddingScales = 3_072_049_600 + 3_072_133_720
+	const offloadedBytes = embeddingWeights + embeddingScales
 	if spec.WeightBytes != repositoryBytes || spec.RuntimeWeightBytes != repositoryBytes-offloadedBytes {
 		t.Fatalf("unexpected repository and runtime bytes: %d, %d", spec.WeightBytes, spec.RuntimeWeightBytes)
 	}
