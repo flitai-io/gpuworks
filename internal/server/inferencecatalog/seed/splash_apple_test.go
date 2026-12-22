@@ -15,6 +15,7 @@ import (
 var splashSpecs = map[string]string{
 	museGlimmer15ModelID: museGlimmer15AppleSplashSpec,
 	inkling2MiniModel:    "nvfp4-splash-apple-dflash2",
+	"qwen/qwen4-35b-a3b": "mlx4-splash-apple-dflash2",
 }
 
 // Every profile that runs the Splash package shares its contract: Splash

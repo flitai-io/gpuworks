@@ -61,6 +61,7 @@ Only 10 layers are full attention, with 2 KV heads each, and the KV cache is nat
 | `nvfp4-onecat-v100-dflash2` | Tesla V100 32 GB × 4 (one node, NVLink) | [1CatRT](https://github.com/1CatAI/1CatRT) 2.0.0 (formerly 1Cat-vLLM; native Rust with ahead-of-time SM70 kernels, image `cuda12.8-v100-onecat2.0.0-r1`): RadixArk NVFP4 weights decoded in software on Volta, `incoai/Qwen4-35B-A3B-DFlash2` drafter mounted at `/models/draft`, INT8 KV, 1M context. The first start packs the weights into `.1cw` in a managed cache directory (about 50 s); later restarts are ready in about 15 s. Measurements under "V100 (1CatRT 2.0)" below |
 | `nvfp4-onecat-v100` | Tesla V100 32 GB × 2 | Same engine and weights with the model's own MTP-4 head, no draft repository |
 | `fp8-onecat-v100-dflash2` | Tesla V100 32 GB × 4 | Same engine with the official FP8 weights (Volta has no FP8 tensor cores; decoded in software) and the DFlash2 drafter |
+| `mlx4-splash-apple-dflash2` | Mac with Apple M3 or newer, macOS 26.4+, 48 GB+ memory | Splash 1.9.1: mlx-community's MLX 4-bit weights with incoai's DFlash-2 drafter; the PLE table streams from the SSD (about 24 GB resident) and long requests' KV spills to the SSD cache, so a 32 GiB memory budget serves the 1M context; NVFP4 KV, 16 concurrent lanes |
 
 ## Measured (RTX PRO 6000 Blackwell Server 96 GB, FP8, vLLM)
 
@@ -403,3 +404,17 @@ Measured on 2026-12-21 through GPUWorks on 4 × Tesla V100-SXM2-32GB (full NVLin
 | 4 | 302–831 | 1,771 | 16,636 / 15,854 | 99/100 | `nvfp4-onecat-v100-dflash2`; 1M context, INT8 KV pool of about 2.99M tokens |
 | 4 | 305–645 | 1,722 | 17,138 / 17,700 | 96/100 | `fp8-onecat-v100-dflash2`; FP8 decoded in software on Volta |
 | 2 | 245–416 | 1,341 | 6,596 / 6,280 | 99/100 | `nvfp4-onecat-v100`; native MTP-4, no draft repository |
+
+## Measured (Mac Studio M4 Max 128 GB, Splash 1.9.1)
+
+Measured on 2026-12-21 through GPUWorks with `mlx4-splash-apple-dflash2` and the environment package `metal26.4-splash1.9.1-r1` (macOS 26.5). Default sampling; single-stream requests produce 1,024 tokens, concurrent requests 512 each; prefill is cold (no prefix-cache reuse).
+
+| Metric | Result |
+| --- | --- |
+| Single-stream decode (code / math / JSON / Chinese chat) | 208–216 / 296–324 / 289–298 / 204–213 tok/s |
+| Aggregate at 4 / 8 / 16 concurrent | 396 / 501 / 595 tok/s (TTFT P50 0.32 s at 16) |
+| Cold prefill at 7K / 27K / 110K tokens | 2,003 / 1,955 / 1,866 tok/s (first token after 59 s at 110K) |
+| GSM8K, first 100 | 97/100 |
+
+- Splash keeps about 24 GB resident (the 11 GB PLE n-gram table stays on the SSD and is read on demand) and spills long requests' KV to its SSD cache, so the context is the full 1M within the 32 GiB budget; `--kv-format nvfp4` (the KV format the model was trained with) measured the same as INT8 KV.
+- Tool calls and image input pass through the gateway; Deploy to ready took 40 s with the weights already on the node.
