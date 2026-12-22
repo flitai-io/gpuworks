@@ -34,13 +34,13 @@ def optimized_contents():
     files = contents()
     # The production PD A archive must not depend on optional tuning code.
     # Add the tuning hook only to the second copy, at build time.
-    anchor = b'    return commands, devices\n'
+    anchor = b'    for role, files in overrides.items():\n'
     if files['configuration.py'].count(anchor) != 1:
         raise ValueError('Review the H200 make_commands hook')
     files['configuration.py'] = files['configuration.py'].replace(
         anchor,
         b'    from tuning import install\n'
-        b'    install(Path(overlay.name), commands)\n' + anchor,
+        b'    install(Path(overlay.name), sites, overrides)\n' + anchor,
     )
     for name in ('tuning.py', 'h200_tiles.py', 'h200_fp8_columns.py'):
         files[name] = (HERE / name).read_bytes().replace(b'\r\n', b'\n')
