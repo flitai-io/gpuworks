@@ -422,8 +422,9 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 	if features != nil && features.KVDiskTier {
 		kvDiskMinKernel = req.ImageKV.DiskMinKernel
 	}
+	engramInHostMemory := deploy.EngramTablesStatedInHostMemory(req.Engine, req.Selection.ExtraArgs, req.ExtraArgs)
 	customCommand := false
-	if req.VRAMLimitBytes > 0 || req.Quick.CPUOffloadGB > 0 {
+	if req.VRAMLimitBytes > 0 || req.Quick.CPUOffloadGB > 0 || engramInHostMemory {
 		overrides := req.Source.Overrides
 		command, err := deploy.ResolveEffectiveCommand(overrides, req.Selection.Entrypoint)
 		if err != nil {
@@ -462,6 +463,10 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 		PlacementResolver:    req.Selection.PlacementResolver(),
 		RequestedFeatures:    features, TargetRequests: requests, ValidateGPU: validator,
 		ModelRules: req.ModelRules,
+
+		EngramInHostMemory:       engramInHostMemory,
+		EngramPlacementUnstated:  deploy.EngramPlacementUnstated(req.Selection.ExtraArgs, req.ExtraArgs),
+		CPUOffloadBudgetReplaced: deploy.ReplacesCPUOffloadBudget(req.Engine, req.Selection.ExtraArgs, req.ExtraArgs),
 	}, nil
 }
 
@@ -479,7 +484,9 @@ func dgpuStartupBudgetFor(in Input, residentBytes int64, util float64, reserveBa
 	// The whole-card driver shortfall is outside the slice and accounted for in
 	// its claim. CPU weight offload reduces the GPU-resident startup weight.
 	budget = int64(float64(in.VRAMLimitBytes) * util)
-	offload = deploy.CPUOffloadBytes(in.Engine, in.Quick)
+	if !in.CPUOffloadBudgetReplaced {
+		offload = deploy.CPUOffloadBytes(in.Engine, in.Quick)
+	}
 	return budget, offload, estimate.ReserveBytes(reserveBase, arch, graphs, 0)
 }
 
