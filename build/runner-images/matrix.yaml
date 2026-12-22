@@ -1657,6 +1657,21 @@ items:
       （#32704）；Inkling 2 Mini 的 Mac 模板用这档。
       构建：build/host-envs/build.sh llama.cpp b12631 r1。
 
+  - id: metal15.0-llama.cpp-b13584
+    revision: r1
+    backend: metal
+    engine: callable
+    builder: host-env
+    platforms: [darwin/arm64]
+    args:
+      ENGINE_VERSION: "b13584"
+      FRAMEWORK_VERSION: "15.0"
+    note: >-
+      Apple silicon 的 llama.cpp 档，与 b11617 / b12631 档并存（各自的 Mac 模板仍用实测过的那档）。
+      上游 b13xxx 起（ggml-org/llama.cpp PR #35028，2026-12-17 合入）支持 NemoChonk（Mistral 5
+      Nano 95B-A7B Preview，GDP 线性注意力 + DSA 稀疏 MQA）及其视觉投影器；Mistral 5 Nano 的 Mac
+      模板用这档。构建：build/host-envs/build.sh llama.cpp b13584 r1。
+
   - id: metal26.4-splash1.9.1
     revision: r1
     backend: metal

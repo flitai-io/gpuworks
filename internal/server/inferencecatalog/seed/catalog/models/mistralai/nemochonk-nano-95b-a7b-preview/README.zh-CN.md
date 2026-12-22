@@ -7,8 +7,19 @@ Mistral 与 NVIDIA 联合预训练的 95.2B 总参数、6.7B 激活参数的混�
 | 档位 | 适用硬件 | 引擎 | 量化 | 显存要求 |
 |---|---|---|---|---|
 | `mxfp4-llamacpp-nvidia-4x24g` | Ampere 及以上 NVIDIA GPU（如 4 × RTX 3090） | llama.cpp b13499 | MXFP4 | 总显存 ≥88 GiB |
+| `mxfp4-llamacpp-apple` | Apple 芯片 Mac（≥96 GB 内存） | llama.cpp b13584（Metal） | MXFP4 | 常驻约 62 GB |
 
 权重使用 `ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF`（MXFP4 主模型 55.1 GiB + Q8_0 视觉投影），采用 `--split-mode layer`、`Q8_0` KV 缓存与 `-c 65536 -np 4`（每槽位 16K 上下文）。
+
+## 实测性能（Mac Studio M4 Max 128 GB）· `mxfp4-llamacpp-apple`
+
+2026-12-21 经 GPUWorks 部署与网关实测，环境包 `metal15.0-llama.cpp-b13584-r1`（macOS 26.5），`-c 262144 -np 16`（每槽位 16K）、Q8_0 KV、Flash Attention。默认采样；单路为每次 1,024 token 输出；并发为每请求 512 token；预填充为冷启动。
+
+- **单流解码**：约 **50 tok/s**（代码 / 数学 / JSON / 中文对话一致），TTFT 0.07–0.25 s
+- **并发总输出**：4 / 8 / 16 路 **100 / 130 / 158 tok/s**，16 路 TTFT P50 1.55 s（4 槽时 16 路要排队，TTFT P50 28 s，故模板开 16 槽）
+- **冷预填充**：7.3K token **545 tok/s**；29K token 502 tok/s（直连测得）
+- **GSM8K 前 100 题**：98/100；工具调用与图片输入经网关验证通过；从点击部署到就绪 35 秒（权重已在节点上）
+- 仓库自带的 MTP 草稿（`mtp-…-MXFP4.gguf`）在 Mac 上把单流提到约 60 tok/s，但 4 路并发总输出从 109 降到 78 tok/s、中文对话变慢，模板默认不开
 
 ## 实测性能
 
