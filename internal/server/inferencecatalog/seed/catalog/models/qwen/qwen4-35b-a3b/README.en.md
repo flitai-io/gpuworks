@@ -403,3 +403,23 @@ Measured on 2026-12-21 through GPUWorks on 4 × Tesla V100-SXM2-32GB (full NVLin
 | 4 | 302–831 | 1,771 | 16,636 / 15,854 | 99/100 | `nvfp4-onecat-v100-dflash2`; 1M context, INT8 KV pool of about 2.99M tokens |
 | 4 | 305–645 | 1,722 | 17,138 / 17,700 | 96/100 | `fp8-onecat-v100-dflash2`; FP8 decoded in software on Volta |
 | 2 | 245–416 | 1,341 | 6,596 / 6,280 | 99/100 | `nvfp4-onecat-v100`; native MTP-4, no draft repository |
+
+## Memory admission with default settings
+
+Check the total memory reported by each device. The hardware floor determines device eligibility. The last column gives the minimum whole MiB per idle device that passes the memory check at the listed device count and default settings. Re-evaluate after changing the memory fraction or parallelism. Verify peak memory under the intended load separately.
+
+| Profile | Devices | Hardware floor (GiB/device) | Memory fraction | Default admission floor (MiB/device) |
+|---|---:|---:|---:|---:|
+| `bf16-sglang-ppu-810e` | 1 | 90 | 0.85 | 96377 |
+| `bf16-sglang-ppu-810e-tp2-1m` | 2 | 90 | 0.85 | 96377 |
+| `bf16-sglang-ppu-810e-mtp` | 1 | 90 | 0.85 | 96377 |
+| `bf16-sglang-ppu-810e-dflash2` | 1 | 90 | 0.85 | 96377 |
+| `w8a8-sglang-ppu-810e-dflash2` | 1 | 90 | 0.85 | 96377 |
+| `w8a8-sglang-ppu-810e-dflash2-tp2-1m` | 2 | 90 | 0.85 | 96377 |
+| `w4a8-vllm-ascend-910b-tp2` | 2 | 60 | 0.9 | 65445 |
+| `w4a8-vllm-ascend-910b-tp2-dflash2` | 2 | 60 | 0.9 | 65445 |
+| `w4a8-vllm-ascend-910c-tp2` | 2 | 60 | 0.9 | 65445 |
+| `w4a8-vllm-ascend-910c-tp2-nospec` | 2 | 60 | 0.9 | 65445 |
+| `fp8-sglang-hygon-bw-tp2-128k` | 2 | 63 | 0.85 | 65055 |
+| `w4a8-vllm-hygon-bw-tp2` | 2 | 63 | 0.85 | 65055 |
+| `fp8-vllm-mthreads-s4000-tp2` | 2 | 44 | 0.85 | 48236 |

@@ -76,3 +76,11 @@ NVIDIA 档位按 vLLM-Omni 官方 MiniMax H3 recipe 配置，每档固定卡数�
 正式测量中并发 1 发起 3 个，有效 3 个。各组测量请求均成功。P50 基于表中的少量样本。
 
 实测挂载的 Turbo LoRA 为 Hugging Face `lightx2v/Minimax-h3-Turbo` 固定版本 `30f485ed874a` 的 `minimax_h3_fl2v_turbo_4step_v1.3_768p_bf16.safetensors`。已核对文件 SHA-256。
+
+## 默认配置的显存准入
+
+先核对每张卡上报的总显存。硬件门槛只决定能否选择该设备。下表最后一列为指定卡数和默认参数下，空闲设备通过显存检查所需的最小整 MiB 数。调整显存比例或并行方式后，请重新评估。通过准入仍需验证实际负载的显存峰值。
+
+| 档位 | 设备数 | 单设备硬件门槛（GiB） | 显存比例 | 单设备默认准入下限（MiB） |
+|---|---:|---:|---:|---:|
+| `nvfp4-vllm-nvidia-blackwell-fasth3-omni-1x` | 1 | 30 | 0.98 | 31347 |

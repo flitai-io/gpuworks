@@ -34,7 +34,7 @@ specs:
           if gpu.count != 1:
               return reject("this profile requires exactly 1 GPU")
           if gpu.min_memory_gib < 22:
-              return reject("each GPU requires at least 22 GiB")
+              return reject("Minimum 22 GiB per device. At the default memory fraction of 0.9, each device needs at least 23894 MiB.")
           return accept(gpu_memory_mib_per_device = 21504)
   # The weights are the pre-quantized FP8 (W8A8, per-tensor) checkpoint derived
   # from the BF16 base: 18.9 GB on disk instead of 35 GB, and no BF16 round trip

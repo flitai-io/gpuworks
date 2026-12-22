@@ -41,7 +41,7 @@ specs:
   placement:
     language: starlark
     resolver: "def resolve(gpu):\n    if gpu.min_memory_gib < 32: return reject(\"\
-      each GPU requires at least 32 GiB\")\n    return {\"GPU_COUNT\": gpu.count,\
+      Minimum 32 GiB per device. At TP1 the default budget requires 34903 MiB per device. Use more devices for smaller budgets.\")\n    return {\"GPU_COUNT\": gpu.count,\
       \ \"TP_SIZE\": gpu.count, \"SP_DEGREE\": 1}\n"
   api:
     health_endpoint: /health
@@ -79,7 +79,7 @@ specs:
   placement:
     language: starlark
     resolver: "def resolve(gpu):\n    if gpu.min_memory_gib < 32: return reject(\"\
-      each GPU requires at least 32 GiB\")\n    return {\"GPU_COUNT\": gpu.count,\
+      Minimum 32 GiB per device. At TP1 the default budget requires 34903 MiB per device. Use more devices for smaller budgets.\")\n    return {\"GPU_COUNT\": gpu.count,\
       \ \"TP_SIZE\": gpu.count, \"SP_DEGREE\": 1}\n"
   api:
     health_endpoint: /health

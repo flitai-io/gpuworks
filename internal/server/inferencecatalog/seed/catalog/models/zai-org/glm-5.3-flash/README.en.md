@@ -149,3 +149,11 @@ Both profiles use the pre-patched `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.2
 - **4-card W4A8 + EAGLE**: uses ModelScope `baidu-aicapx/GLM-5.3-Flash-MoE-W4A8-INT8-Dynamic` with `SGLANG_W4A8_MOE_DOWN_HADAMARD_SIZE=128` for the checkpoint's block-128 Sylvester Hadamard down-projection transform, standard TP4+EP4 DeepGEMM, and the built-in layer-45 MTP head (mean accept length **3.26**). Per-card weights take 43.91 GiB target + 1.88 GiB draft with 9.26 GiB free headroom at 64K context.
 - **Zero-cache cold Prefill (4K–64K)**: 8-card sustains **4,855–5,552 tok/s** single-stream (64K TTFT 12.58 s) and **5,771 tok/s** aggregate at 8K×16 concurrency; 4-card sustains **4,172–4,649 tok/s** single-stream (64K TTFT 15.52 s) and **4,931 tok/s** aggregate at 4K×8 concurrency (~1.7x per-card Prefill efficiency).
 - Measured on 2026-12-11 (driver `6.3.31-V1.5.3.beta`, reasoning parser and single/parallel tool calling verified).
+
+## Memory admission with default settings
+
+Check the total memory reported by each device. The hardware floor determines device eligibility. The last column gives the minimum whole MiB per idle device that passes the memory check at the listed device count and default settings. Re-evaluate after changing the memory fraction or parallelism. Verify peak memory under the intended load separately.
+
+| Profile | Devices | Hardware floor (GiB/device) | Memory fraction | Default admission floor (MiB/device) |
+|---|---:|---:|---:|---:|
+| `w4a8-sglang-hygon-bw-tp4-eagle` | 4 | 63 | 0.85 | 65055 |

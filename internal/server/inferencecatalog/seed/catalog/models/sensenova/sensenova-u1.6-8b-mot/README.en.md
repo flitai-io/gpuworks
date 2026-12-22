@@ -103,3 +103,11 @@ curl -X POST "$GPUWORKS_URL/v1/images/edits" \
 ```
 
 `size` offers three square profiles (1024x1024, 1536x1536, 2048x2048) and two near-16:9 aspect ratios (1344x768, 768x1344), all multiples of 32 and verified against a real deployment.
+
+## Memory admission with default settings
+
+Check the total memory reported by each device. The hardware floor determines device eligibility. The last column gives the minimum whole MiB per idle device that passes the memory check at the listed device count and default settings. Re-evaluate after changing the memory fraction or parallelism. Verify peak memory under the intended load separately.
+
+| Profile | Devices | Hardware floor (GiB/device) | Memory fraction | Default admission floor (MiB/device) |
+|---|---:|---:|---:|---:|
+| `fp8-vllm-nvidia-ampere-1x` | 1 | 22 | 0.9 | 23894 |

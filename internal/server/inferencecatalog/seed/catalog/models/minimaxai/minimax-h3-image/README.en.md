@@ -67,3 +67,14 @@ Observed output resolution `1024x1024`.
 | 1 | 3 | 36.886 s | 0.027 req/s | 36.887 s | 36.893 s | 110.665 s |
 
 In the measurement, concurrency 1 submitted 3 and kept 3. No requests failed or were excluded at these points. Warm-up ran separately. P50 summarizes the small samples shown in the table.
+
+## Memory admission with default settings
+
+Check the total memory reported by each device. The hardware floor determines device eligibility. The last column gives the minimum whole MiB per idle device that passes the memory check at the listed device count and default settings. Re-evaluate after changing the memory fraction or parallelism. Verify peak memory under the intended load separately.
+
+| Profile | Devices | Hardware floor (GiB/device) | Memory fraction | Default admission floor (MiB/device) |
+|---|---:|---:|---:|---:|
+| `bf16-vllm-nvidia-hopper-sp4` | 4 | 90 | 0.9 | 97849 |
+| `bf16-vllm-nvidia-hopper-tp4` | 4 | 44 | 0.9 | 45512 |
+| `bf16-vllm-nvidia-ampere-tp2` | 2 | 72 | 0.9 | 77369 |
+| `bf16-vllm-nvidia-ampere-1x-offload` | 1 | 78 | 0.9 | 81352 |
