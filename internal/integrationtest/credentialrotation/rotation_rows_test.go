@@ -18,7 +18,7 @@ func TestRotatingOneCredentialLeavesOtherBusinessesServing(t *testing.T) {
 		}
 	}
 	watch := w.startWatch(t)
-	rotated := w.rotate(t)
+	rotated := w.rotate(t, watch)
 	for _, r := range rows {
 		t.Run(r.cell+"/after", func(t *testing.T) { r.after(t, rotated) })
 	}

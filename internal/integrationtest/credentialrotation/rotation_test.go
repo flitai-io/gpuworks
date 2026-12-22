@@ -36,11 +36,13 @@ type rotation struct {
 // server, one after the other, as the console does: the rotated node's
 // token, one API key, the platform SSH key. Each is checked to have taken
 // effect for what it guards before the rows look at everything else.
+// Between one change and the next, every probe of wt is served: the changes
+// are too quick to be sure otherwise that any request fell among them.
 //
 // The fourth credential of the matrix's column, a member certificate, only
 // exists on a joined cluster member: its renewal is column E17c, proven by
 // the dqlite-tagged renewal tests of the app package.
-func (w *world) rotate(t *testing.T) rotation {
+func (w *world) rotate(t *testing.T, wt *watch) rotation {
 	t.Helper()
 	r := rotation{at: time.Now()}
 	rotated := w.node(rotatedNode)
@@ -75,6 +77,9 @@ func (w *world) rotate(t *testing.T) rotation {
 	if w.env.Hub().Online(rotated.UUID) {
 		t.Fatal("the rotated node's agent came back with the token that was regenerated")
 	}
+	// Served with the token changed and the node out, the other two
+	// credentials still to rotate.
+	wt.awaitRound(t)
 	// The operator puts the new token on the node and restarts its agent.
 	w.env.StopNode(t, rotatedNode)
 	rotated.Token = r.newNodeToken
@@ -85,6 +90,9 @@ func (w *world) rotate(t *testing.T) rotation {
 	if status, body := w.gateway(t, w.revokedKey, http.MethodGet, "/v1/models", nil); status != http.StatusUnauthorized {
 		t.Fatalf("revoked key on /v1/models = %d %s", status, body)
 	}
+	// Served with the node back and the API key gone, the SSH key still to
+	// rotate.
+	wt.awaitRound(t)
 
 	before, _, err := w.env.Store().PlatformSSHKey()
 	if err != nil {
@@ -199,6 +207,28 @@ func (w *world) startWatch(t *testing.T) *watch {
 	return wt
 }
 
+// awaitRound returns once every probe has had a request answered that it
+// sent after this call began. A probe has one request out at a time, so its
+// latest is the one to look at.
+func (wt *watch) awaitRound(t *testing.T) {
+	t.Helper()
+	since := time.Now()
+	var waiting []string
+	if !wt.w.env.EventuallyNoFail(30*time.Second, func() bool {
+		wt.mu.Lock()
+		defer wt.mu.Unlock()
+		waiting = waiting[:0]
+		for name, all := range wt.asked {
+			if !all[len(all)-1].sent.After(since) {
+				waiting = append(waiting, name)
+			}
+		}
+		return len(waiting) == 0
+	}) {
+		t.Fatalf("probes %q were not answered again since %s", waiting, since.Format("15:04:05.000"))
+	}
+}
+
 // openStream starts a streamed chat with the kept key and reports on the
 // returned channel how it ended: nil when it ended with [DONE].
 func (w *world) openStream(t *testing.T, served string) chan streamEnd {
@@ -265,6 +295,8 @@ func (wt *watch) finish(t *testing.T, r rotation) {
 			t.Errorf("streamed answer %d across the rotation did not end", i)
 		}
 	}
+	// Every probe asks once more now that the rotation is over.
+	wt.awaitRound(t)
 	close(wt.stop)
 	wt.done.Wait()
 	wt.mu.Lock()
