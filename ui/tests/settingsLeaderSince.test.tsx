@@ -32,14 +32,6 @@ class WorkerFixture {
 }
 Object.defineProperty(globalThis, "SharedWorker", { configurable: true, value: WorkerFixture });
 
-function waitForWorker() {
-  return waitFor(() => {
-    const worker = WorkerFixture.all.at(-1);
-    assert.ok(worker, "the cluster member opens a change stream");
-    return worker;
-  });
-}
-
 const original = { updates: api.updates, agentFleetSummary: api.agentFleetSummary, usageReport: api.usageReport };
 function stub(clusterMember: boolean) {
   const status: UpdateStatus = {
@@ -65,11 +57,17 @@ for (const { name, i18n, locale } of [{ name: "en", ...en }, { name: "zh", ...zh
     render(<I18nextProvider i18n={i18n}><UpdatesCard /></I18nextProvider>);
     return within(await screen.findByRole("region", { name: u.currentBuild }));
   };
+  // The row opens the stream in an effect, which can run after the region is found.
+  const opened = () => waitFor(() => {
+    const worker = WorkerFixture.all.at(-1);
+    assert.ok(worker?.sent.length, "the row asked the change stream for its topics");
+    return worker;
+  });
 
   test(`(${name}) a cluster member's settings show when the current leader took over and follow the next leader change`, async () => {
     stub(true);
     const build = await show();
-    const worker = await waitForWorker();
+    const worker = await opened();
     assert.deepEqual(worker.sent.at(-1), { topics: ["node"] }, "the row opens the change stream itself");
     assert.equal(build.queryByText(u.buildFields.leaderSince), null, "nothing before the server sends an origin");
 
@@ -90,7 +88,7 @@ for (const { name, i18n, locale } of [{ name: "en", ...en }, { name: "zh", ...zh
   test(`(${name}) the row also says why the leader changed, planned or not, and says nothing for a first term`, async () => {
     stub(true);
     const build = await show();
-    const worker = await waitForWorker();
+    const worker = await opened();
     const since = "2026-12-18T14:00:00Z", at = "2026-12-18T10:00:00Z", from = "192.0.2.1", to = "192.0.2.2";
     const value = () => build.getByText(u.buildFields.leaderSince).closest("dt")?.nextElementSibling?.textContent;
     const say = (code: string, notice: boolean, params: object) => act(() => worker.say({ origin: { since, since_reason: "leader_change",
