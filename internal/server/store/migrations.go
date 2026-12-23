@@ -1386,7 +1386,8 @@ var migrations = []migration{
 	{Version: 245, Name: "catalog_gc_barrier", Apply: migrateCatalogGCBarrier},
 	{Version: 246, Name: "drop_node_placement_policy", Apply: dropNodePlacementPolicy},
 	{Version: 247, Name: "canceled_downloads_without_owner", Apply: clearCanceledDownloadOwners},
-	// 248 is allocated to the image size migration. Keep 249 reserved for
+	{Version: 248, Name: "image_registry_download_size", Apply: addImageDownloadBytes},
+	// Keep 249 reserved for
 	// review builds that recorded image_manual_selection: migrateDB skips
 	// recorded versions even when the migration name changes.
 	{Version: 250, Name: "image_auto_selection", Apply: migrateImageAutoSelection},
@@ -1455,6 +1456,9 @@ var migrations = []migration{
 	{Version: 329, Name: "instance_sleep_order_gen", Apply: addInstanceSleepOrderGen},
 	{Version: 330, Name: "provider_ssh_host_keys", Apply: createProviderSSHHostKeys},
 	{Version: 331, Name: "image_pd_ipc", Apply: migrateImagePDIPC},
+	{Version: 332, Name: "manual_command_port_variable", Apply: migrateManualCommandPortVariable},
+	{Version: 333, Name: "retired_cache_dispositions", Apply: createRetiredCacheDispositions},
+	{Version: 334, Name: "shared_model_removal_target", Apply: addSharedModelRemovalTarget},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

@@ -6,6 +6,13 @@ type Reason struct {
 	Params  map[string]any `json:"params,omitempty"`
 	Message string         `json:"message,omitempty"` // legacy persisted fallback
 	Score   int            `json:"score,omitempty"`
+	// ManualGPUSelection means choosing this group of whole cards explicitly
+	// would turn the estimated shortfall into a warning.
+	ManualGPUSelection bool `json:"-"`
+
+	// cardsTaken preserves the live capacity refusal when its explanation
+	// names a different way to make room, for controller retry decisions.
+	cardsTaken bool
 }
 
 // Stable reason codes are part of the server/frontend wire contract. Product
@@ -128,6 +135,10 @@ const (
 	ReasonDegradedGPUsUsed     = "degraded_gpus_used"
 	ReasonPlacementRejected    = "placement_rejected"
 	ReasonEnginePortsExhausted = "engine_ports_exhausted"
+	// ReasonEnginePortTaken: the API port the deployment's own command
+	// states ({port}) is held on the node ({node}) by another instance or a
+	// listener its agent reports.
+	ReasonEnginePortTaken = "engine_port_taken"
 	// ReasonImageDriverTooOld: the node's NVIDIA driver ({driver}) is below
 	// the floor ({minimum_driver}) of the platform's own CUDA image the
 	// deployment runs ({image}, {framework} {framework_version}); the image
@@ -214,8 +225,11 @@ const (
 // memory left, or the card a whole-card grant took. Cards given back by an
 // instance that leaves the node can lift it; nothing else about the node
 // changes.
-func CardsTaken(code string) bool {
-	switch code {
+func CardsTaken(reason Reason) bool {
+	if reason.cardsTaken {
+		return true
+	}
+	switch reason.Code {
 	case ReasonNoFreeGPU, ReasonNoFit, ReasonInsufficientEmptyGPUs, ReasonInsufficientSharedGPUs, ReasonGPUWholeAllocated:
 		return true
 	}

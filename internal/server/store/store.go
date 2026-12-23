@@ -82,6 +82,7 @@ type Store struct {
 
 // storeState is what the views of one Store share (Store.storeState).
 type storeState struct {
+	modelFiles modelFileGuard
 	// extensions are the migration sets the store was opened with
 	// (ExtensionTables).
 	extensions []MigrationSet
@@ -126,6 +127,10 @@ type storeState struct {
 	// observer receives the events the scheduling activity counts
 	// (scheduling_activity.go).
 	observer atomic.Pointer[EventObserver]
+	// benchmarkVerdict derives a terminal benchmark's verdict (benchmark_verdict.go).
+	benchmarkVerdict atomic.Pointer[BenchmarkVerdictFunc]
+	// topologyParser parses vendor topology CLI output into stored JSON (topology.go).
+	topologyParser atomic.Pointer[TopologyParserFunc]
 	// eventRetentionBatchHook, when set, is called after each batch of
 	// events the retention trim deletes, with the write connection free
 	// again (event_retention.go). Same-package tests set it; nil in
