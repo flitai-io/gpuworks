@@ -25,8 +25,9 @@ func TestRestoreTemplateSelectionPreservesSnapshotFields(t *testing.T) {
 	selection.RankWeights = []deploy.RankWeight{{Rank: 1, Subfolder: "rank1", StoreModelID: 3}}
 
 	// Acquisition belongs to the deployment request. Extra and raw preserve
-	// the document on disk and are not part of the restored template layer.
-	ignoredFields := map[string]bool{"Acquisition": true, "Extra": true, "raw": true}
+	// the document on disk, and TaskArgs are raw-deployment task defaults;
+	// none is part of the restored template layer.
+	ignoredFields := map[string]bool{"Acquisition": true, "Extra": true, "raw": true, "TaskArgs": true}
 	covered := map[string]bool{}
 	for _, image := range []string{templateImage, "example.com/custom:v2"} {
 		want := snapshotTemplateSelection(selection, image)

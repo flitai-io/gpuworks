@@ -13,7 +13,10 @@ import (
 // inputs at creation. Every reader uses the same typed deploy.CatalogSelection.
 func snapshotTemplateSelection(selection templateSelection, image string) deploy.CatalogSelection {
 	if selection.Model == nil || selection.Spec == nil {
-		return deploy.CatalogSelection{}
+		// A deployment without a template has no catalog layer. Its generated
+		// task defaults are still recorded so a later draft can separate them
+		// from the user's extra_args without string guessing.
+		return deploy.CatalogSelection{TaskArgs: selection.TaskArgs}
 	}
 	return deploy.CatalogSelection{
 		CatalogChannel: selection.Spec.CatalogChannel, CatalogVersion: selection.Spec.CatalogVersion,

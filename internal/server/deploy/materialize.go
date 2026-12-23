@@ -105,6 +105,11 @@ type Materialized struct {
 	// in the order they were written.
 	TemplateResidual []string
 	UserResidual     []string
+	// TaskArgs are the engine task defaults derived for the request (for
+	// example vLLM's --runner pooling). They are not user arguments: a raw
+	// deployment records them in its snapshot so a later edit can derive the
+	// target image's defaults again.
+	TaskArgs []string
 	// Moved lists values lifted out of extra_args into fields.
 	Moved []MovedFlag
 	// TemplateParams is what the catalog spec said, whether or not it won.

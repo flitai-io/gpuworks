@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
+	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -422,9 +424,38 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if err := deployment.ValidateChangedExtraArgs(engine.Name(), extra, command, &deploy.StoredLaunchConfig{Engine: dep.Engine, ExtraArgsText: dep.ExtraArgs}); err != nil {
 		return bad(err)
 	}
+	nextImage := strings.TrimSpace(req.Image)
+	if nextImage == "" {
+		nextImage = dep.Image
+	}
+	materializeExtra := extra
+	if dep.TemplateID == 0 {
+		cmdDisplay, _ := req.ContainerOverrides["cmd_display"].(string)
+		var taskArgs []string
+		if command.InterpretEngineDialect && len(command.Entrypoint) == 0 && strings.TrimSpace(cmdDisplay) == "" {
+			contract := snapshot.APIContract
+			if encoded, err := json.Marshal(inferenceapi.ModelContract(model)); err == nil {
+				contract = encoded
+			}
+			taskArgs = deploy.PoolingTaskArgs(engine.Name(), a.deployments().ImageEngineVersion(engine.Name(), nextImage), contract, snapshot.ExtraArgs, extra)
+			materializeExtra = append(append([]string(nil), extra...), taskArgs...)
+		}
+		if err := snapshot.SetTaskArgs(taskArgs); err != nil {
+			return internal(err)
+		}
+		encoded, err := snapshot.Encode()
+		if err != nil {
+			return internal(err)
+		}
+		if string(encoded) == "{}" {
+			next.CatalogSelectionSnapshot = ""
+		} else {
+			next.CatalogSelectionSnapshot = string(encoded)
+		}
+	}
 	launch, err := deploy.Materialize(deploy.MaterializeInput{
 		Engine: engine.Name(), Command: &command, Raw: req.QuickParams, Unset: req.QuickParamsUnset, NoInherit: req.QuickParamsNoInherit,
-		TemplateArgs: snapshot.ExtraArgs, ExtraArgs: extra, Cards: deployment.DeployTargetCards(node, req.Placement), Base: &base,
+		TemplateArgs: snapshot.ExtraArgs, ExtraArgs: materializeExtra, Cards: deployment.DeployTargetCards(node, req.Placement), Base: &base,
 		FieldRoot: "deployment.",
 	})
 	if err != nil {
@@ -469,11 +500,9 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	if !sameJSON(deployment.DraftContainerOverrides(storedOverrides), deployment.DraftContainerOverrides(req.ContainerOverrides)) {
 		next.ContainerOverrides = jsonStr(req.ContainerOverrides)
 	}
-	if image := strings.TrimSpace(req.Image); image != "" {
-		// The snapshot keeps the template's image: its pull sources apply
-		// only while the deployment runs that image (ImageSourcesFor).
-		next.Image = image
-	}
+	// The snapshot keeps the template's image: its pull sources apply only
+	// while the deployment runs that image (ImageSourcesFor).
+	next.Image = nextImage
 	// A changed image or node is judged on the nodes it names as a create
 	// judges it: the platform's CUDA image below a node's driver floor, or
 	// an image the node's platform cannot run, is refused (ADR 0019).

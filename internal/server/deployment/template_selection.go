@@ -25,6 +25,9 @@ type templateSelection struct {
 	SuggestedWeight  weightSource
 	ExplicitProvider bool
 	ExtraArgs        []string
+	// TaskArgs are the engine task defaults derived for a raw deployment; they
+	// are recorded in its snapshot and are not user or template arguments.
+	TaskArgs []string
 	// DockerArgs are the selected spec's own docker run options, decoded from
 	// InferenceSpecRow.DockerArgs; nil when the spec states none.
 	DockerArgs []string

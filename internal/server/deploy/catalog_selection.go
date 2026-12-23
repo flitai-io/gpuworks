@@ -110,6 +110,11 @@ type CatalogSelection struct {
 	// were validated on. Empty when Image is the template's own, and in a
 	// snapshot written before it was recorded (ValidatedImage reads both).
 	TemplateImage string `json:"template_image,omitempty"`
+	// TaskArgs are engine-task defaults derived by the server (not the user or
+	// a template) and appended to the user's extra_args at launch. They are
+	// recorded separately so a draft can drop them before deriving the target
+	// image's defaults again. Empty for rows that predate this record.
+	TaskArgs []string `json:"task_args,omitempty"`
 	// Extra holds the document's fields this type does not name, verbatim. A
 	// field added by a newer server survives a decode/encode cycle here instead
 	// of being dropped on the next write.
@@ -300,6 +305,24 @@ func (s *CatalogSelection) SetTemplateArgs(args []string) error {
 		return fmt.Errorf("encode template arguments: %w", err)
 	}
 	s.setDocumentField("extra_args", encoded)
+	return nil
+}
+
+// SetTaskArgs records the engine-task defaults derived for a raw deployment.
+// The stored document is updated in place so the rest of the row keeps its own
+// bytes; an empty slice removes the record.
+func (s *CatalogSelection) SetTaskArgs(args []string) error {
+	if len(args) == 0 {
+		s.TaskArgs = nil
+		s.deleteDocumentField("task_args")
+		return nil
+	}
+	s.TaskArgs = slices.Clone(args)
+	encoded, err := json.Marshal(s.TaskArgs)
+	if err != nil {
+		return fmt.Errorf("encode task arguments: %w", err)
+	}
+	s.setDocumentField("task_args", encoded)
 	return nil
 }
 

@@ -144,6 +144,16 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	if err != nil {
 		return dto.DeploymentDraft{}, err
 	}
+	// Raw deployments created since task defaults became recorded keep the
+	// generated tokens at the end of extra_args. They belong to the image they
+	// were derived for, so a draft starts without them and the next save or
+	// clone derives the target image's own. Rows written before that record
+	// (no TaskArgs) keep their stored arguments untouched.
+	if len(snapshot.TaskArgs) > 0 && req.ExtraArgs != "" {
+		if args, err := deploy.ParseArgsText(req.ExtraArgs); err == nil && len(args) >= len(snapshot.TaskArgs) && slices.Equal(args[len(args)-len(snapshot.TaskArgs):], snapshot.TaskArgs) {
+			req.ExtraArgs = deploy.FormatArgsText(args[:len(args)-len(snapshot.TaskArgs)])
+		}
+	}
 	if provider := a.draftWeightProvider(snapshot); dep.SaveToStorageID != 0 || provider != "" {
 		req.ModelSource = &dto.ModelSource{StorageID: dep.SaveToStorageID, Provider: provider}
 	}

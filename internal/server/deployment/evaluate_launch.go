@@ -144,10 +144,11 @@ func (r *evaluateState) materializeLaunch() bool {
 	}
 	r.resp.EffectiveParams = launchConfigMap(r.quick)
 	// A raw model's launch includes task defaults for the current image.
-	// The create form resubmits this field across image changes, so echo
-	// only the submitted arguments left after lifting dictionary flags.
+	// The form resubmits this field across image changes, so echo only the
+	// submitted arguments left after lifting dictionary flags. Task defaults
+	// are not user input, in a create or an edit preview alike.
 	formArgs := r.launch.UserResidual
-	if !r.editing && r.selection.Spec == nil && len(formArgs) > 0 {
+	if r.selection.Spec == nil && len(formArgs) > 0 {
 		_, formArgs, err = deploy.ReverseArgs(r.eng.Name(), submittedExtra)
 		if r.errs.add(fieldExtraArgs, err) {
 			r.writeFieldErrors()

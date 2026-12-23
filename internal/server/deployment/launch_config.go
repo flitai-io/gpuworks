@@ -59,14 +59,16 @@ func materializeDeployRequestWithBase(engine string, req *dto.DeployRequest, sel
 	// name or an architecture guess. A full command/entrypoint remains owned
 	// by its author; only the ordinary engine-generated command gets defaults.
 	cmdDisplay, _ := req.ContainerOverrides["cmd_display"].(string)
+	var taskArgs []string
 	if command.InterpretEngineDialect && len(command.Entrypoint) == 0 && strings.TrimSpace(cmdDisplay) == "" {
-		defaults := deploy.PoolingTaskArgs(engine, engineVersion, selection.APIContract, templateArgs, extra)
+		taskArgs = deploy.PoolingTaskArgs(engine, engineVersion, selection.APIContract, templateArgs, extra)
 		if selection.Spec != nil {
-			templateArgs = append(append([]string(nil), templateArgs...), defaults...)
+			templateArgs = append(append([]string(nil), templateArgs...), taskArgs...)
 		} else {
-			// Raw-model deployments have no catalog snapshot: keep the derived
-			// tokens in their existing persisted extra_args launch column.
-			extra = append(extra, defaults...)
+			// A raw deployment keeps the derived tokens in its existing
+			// persisted extra_args launch column, and records the generated
+			// slice in its snapshot so a draft can tell it from user input.
+			extra = append(extra, taskArgs...)
 		}
 	}
 	out, err := deploy.Materialize(deploy.MaterializeInput{
@@ -76,6 +78,7 @@ func materializeDeployRequestWithBase(engine string, req *dto.DeployRequest, sel
 	if err != nil {
 		return deploy.Materialized{}, err
 	}
+	out.TaskArgs = taskArgs
 	if quickBase == nil {
 		err = validateRequestedLaunchConfig(engine, req, extra)
 	} else {
@@ -280,6 +283,12 @@ func (s *Service) imageEngineVersion(engine, image string) string {
 		catalogVersion = row.EngineVersion
 	}
 	return deploy.ImageEngineVersion(engine, image, catalogVersion)
+}
+
+// ImageEngineVersion reports the engine release an image carries, resolved as
+// create and edit do for derived launch flags (for example vLLM's task flag).
+func (s *Service) ImageEngineVersion(engine, image string) string {
+	return s.imageEngineVersion(engine, image)
 }
 
 // requestEngineVersion is the engine release a deploy request will run, as far
