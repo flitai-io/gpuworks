@@ -1,4 +1,8 @@
 {
+  "gpu_selection": {
+    "editable": true,
+    "cloneable": false
+  },
   "deployment": {
     "model_id": 1,
     "placement_mode": "manual",
@@ -39,7 +43,6 @@
     "scenario",
     "engine",
     "target_vendor",
-    "name",
     "served_name",
     "model_source",
     "nnodes"

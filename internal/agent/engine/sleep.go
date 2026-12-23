@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"gpuworks.ai/gpuworks/internal/commandlog"
+	"gpuworks.ai/gpuworks/internal/engines"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/pkg/enginelog"
 )
@@ -68,6 +69,13 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 				L1HostBufferHeld: e.holdsL1HostBuffer(spec.UUID),
 			})
 		}
+		return
+	}
+	// A server from before the L2 admission check may have persisted an
+	// order. Reject it before touching the engine and let the server roll
+	// back to the actual level. A wake of an existing L2 sleeper still runs.
+	if spec.DesiredSleep == proto.SleepLevelL2 && engines.L2ReloadKnownBroken(spec.Image, proc.imageID) {
+		e.reportSleepOrderFailure(spec, cur, errors.New("runner image cannot reliably reload weights after L2 sleep"))
 		return
 	}
 
@@ -142,15 +150,7 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 			})
 			return
 		}
-		e.mu.Lock()
-		e.processLocked(spec.UUID).sleepGen = spec.SleepGen
-		e.mu.Unlock()
-		e.report(proto.InstanceStatus{
-			UUID: spec.UUID, State: proto.InstRunning, ContainerID: containerName(spec.UUID),
-			Ports: spec.Ports, DirectAddr: fmt.Sprintf("127.0.0.1:%d", spec.APIPort),
-			SleepLevel: cur, SleepTarget: &target, SleepGen: spec.SleepGen, Phase: proto.PhaseSleep, L1HostBufferHeld: e.holdsL1HostBuffer(spec.UUID),
-			Message: fmt.Sprintf("sleep level %d → %d failed: %v", cur, spec.DesiredSleep, err),
-		})
+		e.reportSleepOrderFailure(spec, cur, err)
 		return
 	}
 
@@ -181,6 +181,19 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 	e.log.Info("instance sleep level applied", "uuid", spec.UUID, "level", spec.DesiredSleep)
 }
 
+func (e *Engine) reportSleepOrderFailure(spec proto.InstanceDesiredState, current int, err error) {
+	e.mu.Lock()
+	e.processLocked(spec.UUID).sleepGen = spec.SleepGen
+	e.mu.Unlock()
+	target := spec.DesiredSleep
+	e.report(proto.InstanceStatus{
+		UUID: spec.UUID, State: proto.InstRunning, ContainerID: containerName(spec.UUID),
+		Ports: spec.Ports, DirectAddr: fmt.Sprintf("127.0.0.1:%d", spec.APIPort),
+		SleepLevel: current, SleepTarget: &target, SleepGen: spec.SleepGen, Phase: proto.PhaseSleep, L1HostBufferHeld: e.holdsL1HostBuffer(spec.UUID),
+		Message: fmt.Sprintf("sleep level %d → %d failed: %v", current, target, err),
+	})
+}
+
 // reportUncertainSleep keeps the gateway closed and the full GPU claim held.
 // The controller deliberately rebuilds this failed generation into a known
 // engine state. That is the recovery action; the agent never retries the
@@ -188,7 +201,7 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 func (e *Engine) reportUncertainSleep(spec proto.InstanceDesiredState, orderErr, recoveryErr error) {
 	// This failure ends the generation; its container's later exit is no news.
 	e.mu.Lock()
-	delete(e.servingEpoch, spec.UUID)
+	e.clearServingEpochLocked(spec.UUID)
 	e.mu.Unlock()
 	detail := fmt.Sprintf("%v: %v", orderErr, recoveryErr)
 	e.reportFailed(spec.UUID, proto.RuntimeFailure{Code: proto.ErrorSleepStateUncertain, Phase: proto.PhaseSleep, Detail: detail},
@@ -201,7 +214,7 @@ func (e *Engine) reportUncertainSleep(spec proto.InstanceDesiredState, orderErr,
 // news to the liveness monitor.
 func (e *Engine) failDiedInSleepOrder(ctx context.Context, spec proto.InstanceDesiredState, died *engineDied) {
 	e.mu.Lock()
-	delete(e.servingEpoch, spec.UUID)
+	e.clearServingEpochLocked(spec.UUID)
 	e.mu.Unlock()
 	e.log.Warn("engine died during a sleep order", "uuid", spec.UUID, "desired", spec.DesiredSleep, "reason", died.reason)
 	failure, message := e.deadEngineFailure(ctx, spec, died, proto.PhaseSleep, proto.ErrorSleepStateUncertain, "sleep order")
