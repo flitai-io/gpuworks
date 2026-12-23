@@ -202,34 +202,35 @@ func (a *monitorInventoryAdapter) deploymentEventsIn(window store.EventWindow, d
 }
 
 func deploymentRef(d *store.Deployment, instances []store.Instance) monitor.DeploymentRef {
-	count := 0
-	incomplete := planning.GroupsIncomplete(instances)
-	for _, inst := range instances {
-		headless := inst.Headless
-		if spec, ok := desiredState(inst.DesiredStateJSON); ok {
-			headless = headless || spec.Headless
-		}
-		if inst.State == proto.InstRunning && !planning.InstanceAsleep(&inst) && !headless && !incomplete[inst.UUID] {
-			count++
-		}
-	}
-	desired, pd, transfer := d.Replicas, false, false
+	ready, desired := 0, d.Replicas
+	placement := pdPlacement(d.Placement)
+	transfer := false
 	var kvUsageRole string
-	if placement := pdPlacement(d.Placement); placement != nil {
-		// A PD deployment's desired instances are its units, every role.
-		desired, pd = placement.InstanceCount(), true
-		count = 0
+	if placement != nil {
+		desired = placement.InstanceCount()
 		for _, role := range planning.PDStatusOf(placement, instances).Roles {
-			count += role.Ready
+			ready += role.Ready
 		}
 		mode, _ := pdmode.Lookup(placement.Mode)
 		transfer = mode.TransferBytesMetric != ""
 		kvUsageRole = mode.KVUsageRole
+	} else {
+		incomplete := planning.GroupsIncomplete(instances)
+		for _, inst := range instances {
+			spec, _ := desiredState(inst.DesiredStateJSON)
+			if inst.State == proto.InstRunning && !planning.InstanceAsleep(&inst) && !inst.Headless && !spec.Headless && !incomplete[inst.UUID] {
+				ready++
+			}
+		}
+	}
+	// A stop preserves the saved configuration, but ends current replica demand.
+	if d.State.StopsInstances() {
+		desired, ready = 0, 0
 	}
 	return monitor.DeploymentRef{
-		ID: d.ID, Name: d.Name, Engine: d.Engine, ReplicasDesired: desired, ReplicasReady: &count,
+		ID: d.ID, Name: d.Name, Engine: d.Engine, ReplicasDesired: desired, ReplicasReady: &ready,
 		ServedName: d.ServedName, SleepDesired: d.DesiredSleep, TensorParallel: deploymentTensorParallel(d.Engine, instances),
-		PD: pd, PDTransferMetrics: transfer, PDKVUsageRole: kvUsageRole, HealthCheck: d.HealthCheck, HealthCheckThresholdSec: d.HealthCheckThresholdSec,
+		PD: placement != nil, PDTransferMetrics: transfer, PDKVUsageRole: kvUsageRole, HealthCheck: d.HealthCheck, HealthCheckThresholdSec: d.HealthCheckThresholdSec,
 		// NodeNames is left empty: DeploymentRef.NodeNames is only a
 		// hint override, and monitor.resolveNodeNames already falls back
 		// to the deployment's actual instances' node UUIDs (resolved via
