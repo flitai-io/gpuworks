@@ -46,7 +46,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"AISecretbox.Decrypt":  memberNone,
 	"AISecretbox.Encrypt":  memberNone,
 	"AgentConnect":         memberCall, // hub.ServeWS: the agent's session itself
-	"AgentUpgrades.Errors": memberRead, // the hub's record of each node's last upgrade error
+	"AgentUpgrades.Errors": memberRead, // agentupgrade.Service's record of each node's last upgrade error
 	"AgentUpgrades.Service.BeginServerUpgrade": memberNone, // holds new agent upgrades while the server upgrades
 	"AgentUpgrades.Service.ContinuePreview":    memberRead,
 	"AgentUpgrades.Service.Create":             memberRead,
@@ -162,6 +162,8 @@ var depsMemberGroups = map[string]memberGroup{
 	"Extensions.SignIns":                       memberNone,
 	"FetchModelMeta":                           memberNone,
 	"ForgetInitialCredentials":                 memberNone,
+	"Gateway.PlaygroundFilter":                 memberRead, // checks agent connectivity for distributed replicas
+	"Gateway.WakeHeld":                         memberNone, // requests the gateway holds in its own memory
 	"Health.ClusterClock":                      memberNone, // leader-adjusted UTC clock for local credential checks
 	"Health.LeaderTermSince":                   memberNone, // when this cluster member's leadership term began
 	"Health.MemberAnswers":                     memberNone, // the control-plane cluster member's own answers
@@ -180,7 +182,6 @@ var depsMemberGroups = map[string]memberGroup{
 	"LogsContext":                              memberNone,
 	"LogsHistogram":                            memberNone,
 	"LogsSearch":                               memberNone,
-	"MetricsIngest":                            memberNone,
 	"MetricsLatest":                            memberNone,
 	"MetricsQuery":                             memberNone,
 	"ModelLogos.Dir":                           memberNone,
@@ -214,6 +215,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Networks.Endpoints":                       memberNone,
 	"Networks.FreshState":                      memberNone,
 	"Networks.NodeNetworks":                    memberNone,
+	"Networks.PeerRelayAllowedByID":            memberNone,
 	"Networks.Resolve":                         memberNone,
 	"Networks.ServingEndpoints":                memberNone,
 	"Networks.ServingIP":                       memberNone,
@@ -239,7 +241,6 @@ var depsMemberGroups = map[string]memberGroup{
 	"NodeStreams.OpenLargeFileRead":            memberCall,
 	"NodeStreams.OpenLogtail":                  memberCall,
 	"NodeStreams.OpenStorageDownload":          memberCall,
-	"NodeStreams.UpgradeAgent":                 memberCall,
 	"NodeStreams.UploadStorageFile":            memberCall,
 	"NodeSync.PushKubeSettings":                memberCall,
 	"NodeSync.RequestNetworkSync":              memberCall,
@@ -337,8 +338,9 @@ var depsMemberGroups = map[string]memberGroup{
 	"RecentRejects":                            memberRead, // the hub's record of refused agent handshakes
 	"Recovery.Trigger":                         memberCall,
 	"SchedulingActivity.Activity":              memberNone,
-	"SchedulingActivity.Deployments":           memberNone,
 	"SchedulingActivity.DeploymentsOnNodes":    memberNone,
+	"SchedulingActivity.SharingRows":           memberNone, // reads the series through the query it is given: MetricsQuery's group
+	"SchedulingActivity.SharingStats":          memberNone,
 	"Server.AutoCheckUpdates":                  memberNone,
 	"Server.InstallDir":                        memberNone,
 	"Server.InstallID":                         memberNone,
@@ -367,5 +369,4 @@ var depsMemberGroups = map[string]memberGroup{
 	"UsageReport.Preview":                      memberRead, // the report counts online nodes from the session count
 	"UsageReport.SetEnabled":                   memberNone,
 	"UsageReport.Status":                       memberNone,
-	"WakeHeld":                                 memberNone, // requests the gateway holds in its own memory
 }

@@ -6,7 +6,6 @@ import {
   api,
   usePolling,
   type ImageCatalogEntry,
-  type EngineProfile,
   type ImageSeries,
   type List,
   type Model,
@@ -43,6 +42,7 @@ import { DeployEditBack, DeployEditTitle } from "./deploy/DeployEditTitle";
 import useDeployDraftSetup from "./deploy/useDeployDraftSetup";
 import useDeployEditMode, { type OpenedDeployment } from "./deploy/useDeployEditMode";
 import useDeploymentDraft from "./deploy/useDeploymentDraft";
+import useDeployProfiles from "./deploy/useDeployProfiles";
 import useDeployEvaluation from "./deploy/useDeployEvaluation";
 import useDeploySubmit from "./deploy/useDeploySubmit";
 import useDeploySpecDefaults from "./deploy/useDeploySpecDefaults";
@@ -129,13 +129,18 @@ export default function DeployPage() {
 
 function DeployForm({ opened }: { opened?: OpenedDeployment }) {
   const { t, i18n } = useTranslation("deploy");
+  const { t: tCommon } = useTranslation("common");
   const [form] = Form.useForm();
   const watchOptions = { form, preserve: true } as const;
-  const [deployMode, setDeployMode] = useState<"quick" | "expert">("quick");
   const navigate = useNavigate();
   const location = useLocation();
   const { queryTemplateID, querySpecName, querySpecSource, queryModelID, queryFocus } =
     useMemo(() => deploymentQuery(location.search), [location.search]);
+  const editGPUs = opened?.mode === "edit" && queryFocus.includes("gpu_indexes");
+  const [deployMode, setDeployMode] = useState<"quick" | "expert">(editGPUs ? "expert" : "quick");
+  useEffect(() => {
+    if (editGPUs) setDeployMode("expert");
+  }, [editGPUs, location.key]);
   // The form of a deployment's draft starts from the draft (a clone starts
   // from a copy with its own names); the dictionary keys the deployment leaves
   // unstated are filled in once the engine profile is known.
@@ -155,12 +160,13 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
         replicas: 1,
       };
     }
-    const values = draftToFormValues(opened.draft.deployment);
+    const values = draftToFormValues(opened.draft.deployment, undefined, [], opened.draft, opened.mode === "from");
     // A multi-node or PD draft reads as the operator's placement; the
     // deployment itself says when the platform places it.
     if (opened.deployment?.placement_mode === "auto" && values.units_placement)
       values.units_placement = "auto";
-    return opened.mode === "from" ? cloneIdentity(values) : values;
+    if (opened.mode === "edit") return values;
+    return cloneIdentity(values);
   });
   const touchedRef = useRef(false);
   // The form never lists the fleet: what the online nodes carry comes from
@@ -169,11 +175,8 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
   const fleet = useNodeFacets(ONLINE, 15000);
   const knownNodesRef = useRef<Node[]>([]);
   const targetVendor = Form.useWatch("target_vendor", watchOptions) as string | undefined;
-  const engines = usePolling<List<EngineProfile>>(
-    () => api.engines(targetVendor),
-    60000,
-    [targetVendor],
-  );
+  const nodeSelectionMode =
+    Form.useWatch("node_selection_mode", watchOptions) || "manual";
   const routingPolicies = usePolling(api.routingPolicies, 0);
   // The timeout an empty start timeout field follows is its placeholder: the
   // one the server resolved for the draft without a deployment value (the
@@ -206,16 +209,16 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
   // literal here: an empty engine travels as omitted and the server picks.
   const selectedEngine = (Form.useWatch("engine", watchOptions) ||
     "") as string;
-  const engineProfile = engines.loading ? undefined : engines.data?.items.find(
-    (engine) => engine.name === selectedEngine,
+  const engines = useDeployProfiles(
+    targetVendor, selectedEngine, nodeSelectionMode === "pd", initialValues,
+    manifest.state === "pending" ? undefined : manifestGrants(manifest, "images.read"),
   );
+  const engineProfile = engines.items?.find(engine => engine.name === selectedEngine);
   useEffect(() => {
     if (!engines.loading && engineProfile && !engineProfile.sleep.supported) {
       form.setFieldValue("sleepable", false);
     }
   }, [engines.loading, engineProfile, form]);
-  const nodeSelectionMode =
-    Form.useWatch("node_selection_mode", watchOptions) || "manual";
   const formValues = (Form.useWatch([], watchOptions) || {}) as Record<
     string,
     unknown
@@ -247,21 +250,22 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
     draft: opened?.draft,
     profile: engineProfile,
     modalities: selectedModel?.input_modalities ?? [],
-    settled: Boolean(opened) && !engines.loading && !selectedModelRead.loading,
+    settled: Boolean(opened && engineProfile) && !selectedModelRead.loading,
   });
   const bodyOfRef = useRef<(values: Record<string, unknown>) => Record<string, unknown> | null>(undefined);
   const evaluationSignal = useMemo(
-    () => ({ values: formValues, ready: !opened || draftReady }),
-    [formValues, opened, draftReady],
+    () => ({ values: formValues, ready: !opened || draftReady, profiles: engines.items }),
+    [formValues, opened, draftReady, engines.items],
   );
   const evaluation = useDeployEvaluation({
     form,
     signal: evaluationSignal,
-    profiles: engines.data?.items,
+    profiles: engines.items,
+    acceptImage: engines.acceptImage,
     // Without a target accelerator the scheduler would pick any vendor's
     // node, and that answer would linger on screen once one is chosen.
     buildPayload: () => {
-      if (!form.getFieldValue("target_vendor")) return null;
+      if (!form.getFieldValue("target_vendor") || !engines.items) return null;
       if (opened && !draftReady) return null;
       const body = bodyOfRef.current?.(form.getFieldsValue(true));
       // An edit's preview leaves the deployment's own GPU use out of the plan.
@@ -274,7 +278,9 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
     // once the deployer has changed something, as a new deployment would.
     applyFormValues: () => !opened || (opened.mode === "from" && touchedRef.current),
   });
-  const { result: evalResult, error: evalErr, evaluating } = evaluation;
+  const evalResult = evaluation.result;
+  const evalErr = engines.error ? apiErrorText(tCommon, engines.error) : evaluation.error;
+  const evaluating = !engines.error && (evaluation.evaluating || engines.loading);
   const startTimeoutDefaultSec =
     evalResult?.start_timeout_source && evalResult.start_timeout_source !== "deployment" && Number(evalResult.start_timeout_sec) > 0
       ? Number(evalResult.start_timeout_sec)
@@ -298,7 +304,7 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
     selectedModel,
     nodes: knownList,
     ready: draftReady,
-    focus: queryFocus,
+    focus: editGPUs && deployMode !== "expert" ? [] : queryFocus,
     onSaved: () => navigate(`/deployments?deployment=${opened?.id}`),
   });
   bodyOfRef.current = editMode.bodyOf;
@@ -389,7 +395,7 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
     selectedModel,
     evalResult,
     evalErr,
-    evaluating,
+    evaluating: evaluating || !engineProfile,
     onCreated: () => navigate("/deployments"),
   });
 
@@ -502,6 +508,8 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
                 </>
               ) : (
                 <DeployExpertTabs
+                  key={editGPUs ? location.key : undefined}
+                  initialTab={editGPUs ? "resource" : undefined}
                   engineProfile={engineProfile}
                   startTimeoutDefaultSec={startTimeoutDefaultSec}
                   templateShmBytes={selectedTemplateSpec?.spec.shm_bytes}
@@ -509,7 +517,7 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
                   selectedModel={selectedModel}
                   selectedNode={selectedNode}
                   selectedPartitionCapability={selectedPartitionCapability}
-                  engines={{ data: engines.data?.items, loading: engines.loading }}
+                  engines={{ data: engines.items, loading: engines.loading }}
                   images={images.data?.items ?? []}
                   imageMode={imageMode || "auto"}
                   imageSeriesLoading={imageSeries.loading}
@@ -544,7 +552,7 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
           selectedTemplate={selectedTemplate}
           submit={editMode.editing ? editMode.submit.open : submit}
           submitting={editMode.editing ? editMode.submit.reviewing : submitting}
-          disabled={evaluating || !!evalErr || !evalResult || !selectedModelID || !form.getFieldValue("target_vendor")}
+          disabled={evaluating || !!evalErr || !engineProfile || !evalResult || !selectedModelID || !form.getFieldValue("target_vendor")}
           edit={editMode.editing ? { changes: editMode.changes.length } : undefined}
         />
         {!editMode.editing && <DeploySubmissionError error={submitError} />}

@@ -50,7 +50,7 @@ func (a *apiHandlers) getBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 200, out)
+	writeJSON(w, 200, a.benchmarkAnswer(r, out))
 }
 
 func (a *apiHandlers) downloadBenchmarkDetail(w http.ResponseWriter, r *http.Request) {
@@ -132,16 +132,16 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	if !validateName(w, req.Name) {
 		return
 	}
-	policy, err := benchmarkConflictPolicy(req.ConflictPolicy, req.AllowConflict)
+	policy, err := benchexec.ConflictPolicy(req.ConflictPolicy, req.AllowConflict)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeBenchmarkErr(w, err)
 		return
 	}
 	if req.TargetKind == "" {
 		req.TargetKind = "external"
 	}
 	if req.TargetKind != "external" && req.TargetKind != "instance" {
-		writeErr(w, 400, benchmarkParameterError("target_kind", fmt.Sprintf("unknown benchmark target_kind %q", req.TargetKind)))
+		writeBenchmarkErr(w, benchexec.InvalidParameter("target_kind", fmt.Sprintf("unknown benchmark target_kind %q", req.TargetKind)))
 		return
 	}
 	if req.Mode == "" {
@@ -154,9 +154,9 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	if len(req.Dataset) == 0 {
 		req.Dataset = json.RawMessage(fmt.Sprintf(`{"kind":"random","input_tokens":%d,"output_tokens":%d}`, benchmeta.DefaultInputTokens, benchmeta.DefaultOutputTokens))
 	}
-	datasetConfig, err := validateBenchmarkDataset(req.Dataset)
+	datasetConfig, err := benchexec.CheckDataset(req.Dataset)
 	if err != nil {
-		writeProductError(w, 400, ErrorBenchmarkAgenticInvalid, "invalid benchmark dataset config", map[string]any{"detail": err.Error()})
+		writeBenchmarkErr(w, err)
 		return
 	}
 	if datasetConfig.Kind == "agenttrace" {
@@ -164,7 +164,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.DetailCapMB < 0 {
-		writeErr(w, 400, benchmarkParameterError("detail_cap_mb", "detail_cap_mb cannot be negative"))
+		writeBenchmarkErr(w, benchexec.InvalidParameter("detail_cap_mb", "detail_cap_mb cannot be negative"))
 		return
 	}
 	if req.DetailCapMB == 0 {
@@ -177,39 +177,33 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	if len(req.Search) == 0 {
 		req.Search = json.RawMessage(`{"concurrency":1}`)
 	}
-	if err := validateBenchmarkLoad(req.Mode, req.Search, datasetConfig); err != nil {
-		writeErr(w, 400, err)
+	if err := benchexec.CheckLoad(req.Mode, req.Search, datasetConfig); err != nil {
+		writeBenchmarkErr(w, err)
 		return
 	}
-	req.Search = benchmarkSearchLengths(req.Search, datasetConfig)
+	req.Search = benchexec.SearchWithLengths(req.Search, datasetConfig)
 	if req.TargetKind == "external" && strings.TrimSpace(req.Model) == "" {
-		writeErr(w, 400, benchmarkParameterError("model", "external target model required"))
+		writeBenchmarkErr(w, benchexec.InvalidParameter("model", "external target model required"))
 		return
 	}
 	instanceUUID := ""
-	var targetDeployment *store.Deployment
-	var targetModel *store.Model
-	var targetInstance *store.Instance
-	var targetInstances []store.Instance
-	var targetNode *store.Node
-	entry := ""
+	var target benchexec.Target // of a managed target
 	if req.TargetKind == "instance" {
-		target, targetErr := a.resolveManagedBenchmarkTarget(r, req.DeploymentID, req.InstanceUUID, req.LoadOrigin)
-		if targetErr != nil {
-			targetErr.write(w)
+		target, err = a.benchmarkTarget(r, req.DeploymentID, req.InstanceUUID, req.LoadOrigin)
+		if err != nil {
+			writeBenchmarkErr(w, err)
 			return
 		}
-		targetDeployment, targetModel, targetInstances, targetInstance, targetNode = target.deployment, target.modelRow, target.instances, target.instance, target.node
-		req.BaseURL, req.Model, req.LoadOrigin, entry = target.baseURL, target.model, target.origin, target.entry
-		instanceUUID = target.instanceUUID
-		if target.apiKey != "" {
-			req.APIKey = target.apiKey
+		req.BaseURL, req.Model, req.LoadOrigin = target.BaseURL, target.Deployment.ServedName, target.Origin
+		instanceUUID = target.Instance.UUID
+		if target.APIKey != "" {
+			req.APIKey = target.APIKey
 		}
-		if target.numGPUs > 0 {
-			req.NumGPUs = target.numGPUs
+		if target.NumGPUs > 0 {
+			req.NumGPUs = target.NumGPUs
 		}
 	}
-	class, ok := a.benchmarkPriorityClass(w, r, req.PriorityClass, entry)
+	class, ok := a.benchmarkPriorityClass(w, r, req.PriorityClass, target.Entry)
 	if !ok {
 		return
 	}
@@ -234,9 +228,9 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.TokenizerSource) == "" {
 		// No source named: the client's own reference stands, and a managed
 		// target with no reference uses its declared tokenizer or model repository.
-		if req.TargetKind == "instance" && strings.TrimSpace(req.TokenizerRef) == "" && targetDeployment != nil && targetModel != nil {
-			req.TokenizerRef = tokenizerRefForModel(targetModel)
-			if declared := a.declaredBenchmarkTokenizer(targetDeployment, targetModel); declared != "" {
+		if req.TargetKind == "instance" && strings.TrimSpace(req.TokenizerRef) == "" && target.Deployment != nil && target.Model != nil {
+			req.TokenizerRef = tokenizerRefForModel(target.Model)
+			if declared := a.declaredBenchmarkTokenizer(target.Deployment, target.Model); declared != "" {
 				req.TokenizerRef = declared
 			}
 		}
@@ -246,8 +240,8 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 			Reference:  req.TokenizerRef,
 			TargetKind: req.TargetKind,
 			LoadOrigin: req.LoadOrigin,
-			Deployment: targetDeployment,
-			Node:       targetNode,
+			Deployment: target.Deployment,
+			Node:       target.Node,
 		})
 		if err != nil {
 			writeErr(w, 400, err)
@@ -269,14 +263,14 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Dataset, _ = json.Marshal(datasetConfig)
 	}
-	loadWarnings, err := a.benchmarkLoadSupport(req.LoadOrigin, req.Search)
+	loadWarnings, err := benchexec.CheckLoadSupport(a.d.NodeCaps, req.LoadOrigin, req.Search)
 	if err != nil {
-		writeErr(w, 400, err)
+		writeBenchmarkErr(w, err)
 		return
 	}
-	targetSnapshot, err := benchexec.TargetSnapshot(ctxSnapshotReader{ctx: r.Context(), st: a.d.Store}, benchexec.SnapshotInput{
-		TargetKind: req.TargetKind, Entry: entry, BaseURL: req.BaseURL, Model: req.Model, LoadOrigin: req.LoadOrigin, NumGPUs: req.NumGPUs,
-		Deployment: targetDeployment, Leader: targetInstance, Instances: targetInstances,
+	targetSnapshot, err := benchexec.TargetSnapshotContext(r.Context(), a.d.Store, benchexec.SnapshotInput{
+		TargetKind: req.TargetKind, Entry: target.Entry, BaseURL: req.BaseURL, Model: req.Model, LoadOrigin: req.LoadOrigin, NumGPUs: req.NumGPUs,
+		Deployment: target.Deployment, Leader: target.Instance, Instances: target.Instances,
 	})
 	if err != nil {
 		writeProductError(w, 500, ErrorBenchmarkTargetSnapshotFailed, fmt.Sprintf("snapshot benchmark target: %v", err), nil)
@@ -323,7 +317,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err)
 		return
 	}
-	writeJSON(w, 202, out)
+	writeJSON(w, 202, a.benchmarkAnswer(r, out))
 }
 
 func (a *apiHandlers) probeExternalBenchmark(ctx context.Context, origin, baseURL, apiKey string) error {
@@ -360,96 +354,7 @@ func (a *apiHandlers) probeExternalBenchmark(ctx context.Context, origin, baseUR
 	}
 	return nil
 }
-func (a *apiHandlers) cancelBenchmark(w http.ResponseWriter, r *http.Request) {
-	id := parseUint(chi.URLParam(r, "id"))
-	tenant := a.inTenant(r)
-	run, err := tenant.GetBenchmarkRun(id)
-	if err != nil {
-		writeErr(w, 404, err)
-		return
-	}
-	if run.State == "done" || run.State == "failed" || run.State == "canceled" {
-		out, err := a.oneBenchmarkDTOContext(r.Context(), run, false)
-		if err != nil {
-			writeErr(w, 500, err)
-			return
-		}
-		writeJSON(w, 200, out)
-		return
-	}
-	if err := tenant.CancelBenchmarkRun(id, "canceled by user"); err != nil {
-		writeErr(w, 500, err)
-		return
-	}
-	var stopErr error
-	switch {
-	case run.State == "queued":
-		// Nothing executes a queued run: canceling it is the write alone.
-	case run.LoadOrigin == "server":
-		stopErr = a.cancelServerBenchmark(id)
-	default:
-		stopErr = a.cancelAgentBenchmark(r.Context(), run.LoadOrigin, id)
-		// A full desired-state sync excludes the now-terminal run. It is the
-		// reconnect/fallback convergence path in addition to the acknowledged
-		// cancellation RPC used for an online agent.
-		if a.d.NodeSync != nil {
-			// The acknowledged RPC determines whether execution stopped. This
-			// best-effort full sync preserves desired-state convergence if the
-			// session disconnects immediately after acknowledging cancellation.
-			_ = a.d.NodeSync.SyncNodeContext(r.Context(), run.LoadOrigin)
-		}
-	}
-	updated, getErr := tenant.GetBenchmarkRun(id)
-	if getErr != nil {
-		writeErr(w, 500, getErr)
-		return
-	}
-	if stopErr != nil {
-		// The run is already marked canceled: not a 503 (ADR 0147
-		// decision 2).
-		writeProductError(
-			w,
-			http.StatusInternalServerError,
-			ErrorBenchmarkCancelUnconfirmed,
-			fmt.Sprintf("benchmark %d was marked canceled, but execution stop was not confirmed: %v", id, stopErr),
-			map[string]any{"run_id": id, "detail": stopErr.Error()},
-		)
-		return
-	}
-	out, err := a.oneBenchmarkDTOContext(r.Context(), updated, false)
-	if err != nil {
-		writeErr(w, 500, err)
-		return
-	}
-	writeJSON(w, 200, out)
-}
 
-func (a *apiHandlers) cancelServerBenchmark(id uint) error {
-	if a.d.Benchmarks.Executions == nil {
-		return nil
-	}
-	return a.d.Benchmarks.Executions.Cancel(id)
-}
-
-func (a *apiHandlers) cancelAgentBenchmark(parent context.Context, nodeUUID string, id uint) error {
-	if a.d.CallNode == nil {
-		return errors.New("agent cancellation RPC unavailable")
-	}
-	ctx, cancel := context.WithTimeout(parent, benchexec.CancelTimeout)
-	defer cancel()
-	raw, err := a.d.CallNode(ctx, nodeUUID, proto.RPCBenchCancel, proto.BenchmarkCancelParams{ID: id})
-	if err != nil {
-		return fmt.Errorf("agent %s: %w", nodeUUID, err)
-	}
-	var result proto.BenchmarkCancelResult
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return fmt.Errorf("agent %s returned invalid cancellation acknowledgement: %w", nodeUUID, err)
-	}
-	if result.ID != id || result.State != "canceled" || result.Running {
-		return fmt.Errorf("agent %s returned an invalid cancellation acknowledgement for benchmark %d", nodeUUID, id)
-	}
-	return nil
-}
 func (a *apiHandlers) probeBenchmark(w http.ResponseWriter, r *http.Request) {
 	if a.d.CallNode == nil {
 		writeUnavailable(w, ErrorBenchmarkAgentRPCUnavailable, "agent RPC unavailable", nil)
@@ -574,20 +479,4 @@ func (a *apiHandlers) importBenchmarkTokenizer(w http.ResponseWriter, r *http.Re
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"tokenizer_ref": benchrun.ArtifactTokenizerRef(name), "name": name})
-}
-
-// tokenizerRefForModel names the repository a benchmark can download this
-// model's tokenizer from. Only the two repository APIs can serve one by
-// repository id; a plain HTTP directory and a node-local path have no such
-// reference, so they leave it empty and the caller falls back to an uploaded
-// tokenizer or to none.
-func tokenizerRefForModel(model *store.Model) string {
-	if model == nil {
-		return ""
-	}
-	scheme := map[string]string{"huggingface": "hf", "modelscope": "ms"}[model.Source]
-	if scheme == "" || strings.TrimSpace(model.SourceID) == "" {
-		return ""
-	}
-	return scheme + "://" + model.SourceID
 }

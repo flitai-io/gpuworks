@@ -165,10 +165,10 @@ func DeploymentLaunch(dep *store.Deployment, reqs map[string][]string, node *sto
 	if err != nil {
 		return LaunchRequest{}, templateLayer, "", fmt.Errorf("deployment %d placement: %w", dep.ID, err)
 	}
-	if len(placement.GPUIndexes) > 0 && placement.PD == nil && dep.NNodes <= 1 {
-		if _, pinned := PinnedNode(reqs); !pinned {
-			placement.GPUIndexes = nil
-		}
+	// A fleet admission scan supplies its node later, after reading this shared launch once.
+	if node != nil {
+		pinned, _ := PinnedNode(reqs)
+		placement = placement.onLaunchNode(node, pinned, dep.NNodes, dep.NodeIDList())
 	}
 	modelMount, modelHostPath, componentMounts := deploy.DefaultModelMount, "", []proto.MountSpec(nil)
 	if paths != nil {
@@ -272,7 +272,7 @@ func (p LaunchPlan) YieldWait(refusal *scheduler.Reason) *LaunchYield {
 // PlanTemplateLaunch plans req on node and checks the cards it chose against
 // the template's hardware contract. A non-nil refusal says why the launch
 // cannot be placed; recording it is the caller's.
-func PlanTemplateLaunch(ctx context.Context, st *store.Store, networks Networks, node *store.Node, req LaunchRequest, templateLayer deploy.CatalogSelection) (LaunchPlan, *scheduler.Reason, error) {
+func PlanTemplateLaunch(ctx context.Context, st LaunchPlanReader, networks Networks, node *store.Node, req LaunchRequest, templateLayer deploy.CatalogSelection) (LaunchPlan, *scheduler.Reason, error) {
 	plan, err := PlanLaunch(ctx, st, networks, req)
 	if err != nil {
 		return plan, nil, err

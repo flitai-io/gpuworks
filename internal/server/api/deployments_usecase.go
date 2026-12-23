@@ -52,6 +52,12 @@ func useCaseStatus(err error) int {
 		return http.StatusBadRequest
 	case deployment.KindConflict:
 		return http.StatusConflict
+	case deployment.KindNotFound:
+		return http.StatusNotFound
+	case deployment.KindForbidden:
+		return http.StatusForbidden
+	case deployment.KindUpstream:
+		return http.StatusBadGateway
 	default:
 		return http.StatusInternalServerError
 	}
@@ -79,7 +85,7 @@ func (a *apiHandlers) createDeployment(w http.ResponseWriter, r *http.Request) {
 		writeUseCaseErr(w, err)
 		return
 	}
-	result := a.deploymentDTO(created.Deployment, true)
+	result := a.deploymentAnswer(r, created.Deployment)
 	result.Warnings = created.Warnings
 	writeJSON(w, http.StatusCreated, result)
 }

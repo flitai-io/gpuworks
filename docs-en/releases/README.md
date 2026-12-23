@@ -15,14 +15,14 @@ data
     - label v26.12.0
       desc Kubernetes & Slurm clusters, AMD & Kunlunxin, request priority, /v1 auth default
     - label v26.13.0
-      desc AI assistant & tokens change by effect, container CPU/memory caps, benchmark queue, Ascend 950DT
+      desc TOTP MFA, unified access-address sync, AI management actions, Moore Threads/Iluvatar/MetaX & container limits
 ```
 
 ## Versions
 
 | Version | Release date | Type | Highlights |
 |---|---|---|---|
-| [v26.13.0](v26.13.0.md) | 2026-12-20 | First release of the line | AI assistant and platform tokens change the platform by effect, deployment host access refused by default, container CPU and memory limits, benchmark queueing, Ascend 950DT/950PR & MetaX MXC550, and DeepSeek-V4.1-Flash-1214 / Qwen4 / Muse Glimmer 1.5 templates |
+| [v26.13.0](v26.13.0.md) | 2026-12-20 | First release of the line | Account two-step verification (TOTP MFA), unified platform access-address validation and automatic node sync, AI assistant and MCP management operations, default container host-access refusal, container CPU/memory limits, benchmark queueing, custom watched-chip & cross-channel template import, Moore Threads MTT S4000 / Iluvatar MR-V100 / MetaX MXC550 / NVIDIA Ampere FP8, and DeepSeek-V4.1-Flash-1214 / Qwen4 / Muse Glimmer 1.5 templates |
 | [v26.12.0](v26.12.0.md) | 2026-11-26 | First release of the line | Kubernetes and Slurm clusters connect as a whole, AMD and Kunlunxin accelerators, request priority, `/v1` requires an API key by default, save a deployment as an inference template |
 | [v26.11.4](v26.11.4.md) | 2026-11-18 | Patch release | SGLang instances no longer retired as unresponsive during long prefills (decode no longer loses its prefill under PD disaggregation), official inference template catalog read tolerantly, template platform variables accept the `GPUWORKS_` prefix |
 | [v26.11.3](v26.11.3.md) | 2026-11-12 | Patch release | Hygon cards reporting only `BW` match built-in templates, Hygon cards other than card 0 work under Docker/nerdctl, deployments no longer refused when the selected model and weight source disagree |
@@ -43,12 +43,12 @@ The one-line installer `get.sh` picks the fastest of `dl.gpuworks.ai`, Alibaba C
 upgrades from the console read the ed25519-signed release index. For a manual download, archives live under `https://dl.gpuworks.ai/releases/<version>/`,
 and `SHA256SUMS` in the same directory lists the checksum of each platform's archive. The download sources keep every release's archives permanently and the most recent 30 nightly builds.
 
-<!-- translation-source-sha256: f4c1f8427aed27fb9cd917daad263d7b98d81573c2e445a98296b67a2758928c # Release Notes -->
+<!-- translation-source-sha256: 7fbaa324f9767ac98a9752a9ec9df3561eeed7f48b6b18239692cc7d038f0e86 # Release Notes -->
 
-<!-- translation-source-sha256: 1f09ac422b88d7112ff9ddb9cd3c2eef5c7d202dbd8962eec650c71bbffeaaad ## Versions -->
+<!-- translation-source-sha256: a4c31e5bd13fb29bfad9b2b8c8688f32caa432be3dc8a5a50324338e1bd6f02d ## Versions -->
 
 <!-- translation-source-sha256: aa7e3b044e7b8e647dbd381f34c26a845cfda4df594ed9941c686a6a5cd85436 ## Version Numbers -->
 
 <!-- translation-source-sha256: eb06c57bf2a46137de22dad65edbdb35256e954664e8a5bedd6944afa74b35b1 ## Downloading and Verifying -->
 
-<!-- translation-localized-code-block: 0b1dcfb3c386e6caae8347d5f900edac65f9540ab0d475c127e59731c757efed 174ff2a9cd9bba2a364eb89fe254f93793e1f1c3c04808857cb4a3dc8ce958f6 -->
+<!-- translation-localized-code-block: 58dcace1a482ae980119d673581bdcb2f466357223faa2fa30e930bec1249d41 02ca6276cecbb8bc0c24a8c2b4f3d268ac1ae422f286b713ce803a7ba5d89040 -->
