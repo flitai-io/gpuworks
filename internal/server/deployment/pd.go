@@ -26,6 +26,7 @@ const fieldPDMode = fieldPDPlacement + ".mode"
 type pdRequest struct {
 	pd        *planning.PDPlacement
 	mode      pdmode.Mode
+	group     netplan.Group
 	nodes     []*store.Node
 	warnings  []messages.Warning
 	sleepable bool
@@ -119,7 +120,7 @@ func (s *Service) pdGroup(p *pdRequest) (netplan.Group, []messages.Warning, erro
 		}
 		return group, nil, err
 	}
-	if err := planning.CheckPDNetwork(p.mode, plain, group, p.sleepable); err != nil {
+	if err := planning.CheckPDNetwork(p.mode, plain, group, p.sleepable, p.pd); err != nil {
 		return group, nil, err
 	}
 	warnings, err := s.checkPDUCXNetlink(p, group)
@@ -246,7 +247,8 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 	var draftInputs []deploy.ResolveLaunchInput
 	for _, role := range mode.Roles {
 		row := dto.EvaluatePDRole{Role: role, TP: pd.TP(role), PP: pd.Roles[role].PP}
-		for _, unit := range pd.Units(role) {
+		units := pd.Units(role)
+		for unitIndex, unit := range units {
 			ranks := unit.Ranks()
 			var item dto.EvaluatePDUnit
 			leaderAddress := ""
@@ -271,7 +273,8 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 				draftInputs = append(draftInputs, plan.LaunchInput)
 				resp.Warnings = append(resp.Warnings, plan.Warnings...)
 				resp.Warnings = append(resp.Warnings, deploy.PreviewImageWarnings(env.engine, plan.Resolved, plan.LaunchInput.Image, s.d.Store.ImageOmniSupport)...)
-				resp.Warnings = append(resp.Warnings, plan.Output.Warnings...)
+				identifyPDUnit(&plan.Output, unitIndex, len(units))
+				collectRankOutput(resp, &plan)
 				if !preview.Fits {
 					resp.OK = false
 				}
@@ -282,7 +285,7 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 				item = preview
 				if resp.Command == nil {
 					setEvaluateLaunch(resp, plan.Resolved)
-					resp.Breakdown = plan.Output.Breakdown
+					resp.Breakdown = preview.Breakdown
 				}
 			}
 			row.Units = append(row.Units, item)
@@ -318,10 +321,6 @@ func (s *Service) previewPDRank(env evaluatePDEnv, pd *planning.PDPlacement, mod
 	}
 	rankSelection := snapshotTemplateSelection(env.selection, env.response.Image)
 	rankSelection.ExtraArgs = env.launch.TemplateResidual
-	ports := planning.PDRankPorts{SideChannel: planning.PreviewAPIPort + 1, LeaderAddress: leaderAddress, LeaderSideChannel: planning.PreviewAPIPort + 1}
-	if mode.MasterPorts(role, pd.TP(role), unit.MultiNode()) > 0 {
-		ports.Master = deploy.DefaultMasterPort
-	}
 	modelMount, componentMounts := previewComponentMounts(s.d.Store, env.selection.Components, target)
 	launch := planning.LaunchRequest{
 		StartTimeoutSec: req.StartTimeoutSec,
@@ -334,7 +333,7 @@ func (s *Service) previewPDRank(env evaluatePDEnv, pd *planning.PDPlacement, mod
 		APIContract: rankSelection.APIContract,
 		ModelRules:  store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, env.model, target)},
 	}
-	pd.RankLaunch(mode, role, unit, rankIndex, topology, ports).Apply(&launch)
+	previewPDLaunch(pd, mode, role, unit, rankIndex, topology, leaderAddress).Apply(&launch)
 	plan, err := s.planLaunch(env.ctx, launch)
 	if err != nil {
 		return dto.EvaluatePDUnit{}, plan, err
@@ -343,7 +342,7 @@ func (s *Service) previewPDRank(env evaluatePDEnv, pd *planning.PDPlacement, mod
 	fits := plan.Output.Fits()
 	item := dto.EvaluatePDUnit{
 		NodeUUID: target.UUID, NodeName: nodeDisplayName(target), Address: topology.NodeAddress,
-		Fits: fits, Breakdown: plan.Output.Breakdown,
+		Fits: fits, Breakdown: evaluateBreakdown(&plan),
 		Entrypoint: res.Entrypoint, Argv: res.Argv, Command: launchCommand(res),
 		Env: res.Env, DockerArgs: res.DockerArgs, ShmBytes: res.ShmBytes, Mounts: evaluateMounts(res.Mounts),
 	}

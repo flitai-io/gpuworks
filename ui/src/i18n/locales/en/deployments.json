@@ -107,6 +107,8 @@
     "waitStarted": "Waiting for room: the wake follows when the GPUs free up",
     "yieldStarted": "Putting {{names}} to sleep; the wake follows once there is room. A request wakes them again.",
     "yieldStartedHeld": "{{names}} never yield by policy and stay asleep: requests do not wake them, wake them by hand.",
+    "otherTenantOccupants": "{{count}} deployments of other tenants",
+    "otherTenantOccupants_one": "a deployment of another tenant",
     "refused": {
       "title": "Not enough GPU memory to wake",
       "wait": "Wait for room",
@@ -295,6 +297,15 @@
       "waiting": "{{count}} replica(s) are waiting for a node",
       "candidates": "Candidate nodes",
       "requirements": "Node requirements",
+      "gpuSelection": {
+        "label": "GPU selection",
+        "pinned": "Pinned to GPU {{indexes}}",
+        "auto": "Automatically selected",
+        "multiPinned": "GPU {{indexes}} on each node",
+        "multiAuto": "Automatically selected on each node",
+        "edit": "Edit GPU selection",
+        "rank": "{{role}} · unit {{unit}} · rank {{rank}}"
+      },
       "noRequirements": "Any node",
       "strategy": {
         "spread": "Spread",
@@ -544,6 +555,7 @@
       "DEPLOYMENT_UNSCHEDULABLE": "Cannot be placed: {{reason}}",
       "DEPLOYMENT_PRIORITY_SCHEDULING_OFF": "Priority scheduling stored off: this deployment's launch never ran with it. {{priorityReason}}",
       "REPLICA_RESTARTED": "Restart requested for the replica of instance {{instance}}",
+      "PLANNING_MANUAL_GPU_STARTUP": "Scheduled on the selected GPUs. Estimated startup memory of {{required_gib}} GiB per GPU exceeded the {{available_gib}} GiB budget.",
       "UNIT_RETRY_EXHAUSTED": "Gave up after {{attempts}} failed attempts ({{reason}})",
       "UNIT_RETRY_EXHAUSTED_one": "Gave up after {{attempts}} failed attempt ({{reason}})",
       "UNIT_RETRIED": "Retry requested: {{attempts}} failed attempts cleared",

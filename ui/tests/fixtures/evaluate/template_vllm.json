@@ -261,7 +261,9 @@
     "capacity_bytes": 77309411328,
     "kv_pool_bytes": 63485824205,
     "kv_estimate_reason": "kv_no_measurement",
-    "fits": true
+    "fits": true,
+    "tp": 1,
+    "pp": 1
   },
   "plan": {
     "plan": {
@@ -395,6 +397,13 @@
           "compatible": true,
           "engine": "vllm",
           "engine_version": "0.30.0"
+        },
+        {
+          "image": "gpuworks/gpuworks-runner:cuda13.2-vllm0.35.0-r1",
+          "reason": "catalog_match",
+          "compatible": true,
+          "engine": "vllm",
+          "engine_version": "0.35.0"
         }
       ]
     },
@@ -439,11 +448,13 @@
   },
   "eligible_nodes": [
     {
+      "selectable": true,
       "uuid": "fixture-peer",
       "name": "fixture-peer",
       "eligible": true
     },
     {
+      "selectable": false,
       "uuid": "fixture-chip-old",
       "name": "fixture-chip-old",
       "eligible": false,
@@ -467,6 +478,7 @@
       ]
     },
     {
+      "selectable": true,
       "uuid": "fixture-node",
       "name": "fixture-node",
       "eligible": true

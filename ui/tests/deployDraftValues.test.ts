@@ -24,7 +24,7 @@ const vllm = engineProfiles.find((profile) => profile.name === "vllm") as Engine
 // The locked lists the server sends (internal/server/api/deployments_draft.go).
 const identity = [
   "model_id", "template_id", "template_spec_source", "template_spec_name", "scenario",
-  "engine", "target_vendor", "name", "served_name", "model_source", "nnodes",
+  "engine", "target_vendor", "served_name", "model_source", "nnodes",
 ];
 const perRank = [
   "node_uuid", "node_uuids", "node_requirements", "placement_mode", "placement_strategy",
@@ -65,6 +65,38 @@ test("a manual single-node draft round-trips through the form into the same requ
   assert.deepEqual(payload.quick_params, manualDraft.quick_params);
   assert.equal(payload.vram_limit_gib, 16);
   assert.equal(payload.partition_backend, "hami-core");
+});
+
+const planSelection = { gpu_selection: { indexes: [0], editable: true, cloneable: false } };
+
+test("editing shows the server selection and cloning respects its permission", () => {
+  const request = { ...manualDraft, placement: { tp: 1, pp: 1, gpu_indexes: [0] } };
+  const base = { request, locked: identity };
+  const values = draftToFormValues(request, vllm, [], planSelection);
+  assert.deepEqual(values.gpu_indexes, [0]);
+  assert.equal(draftToFormValues(request, vllm, [], planSelection, true).gpu_indexes, undefined);
+  const save = (changes: Record<string, unknown>) => editPayload({ ...values, ...changes }, [], vllm, [], base);
+  const timeoutOnly = save({ start_timeout_sec: 900 });
+  assert.equal(timeoutOnly?.start_timeout_sec, 900);
+  assert.deepEqual(timeoutOnly?.placement, { tp: 1, pp: 1, gpus: [0] });
+  assert.deepEqual(save({ gpu_indexes: [2] })?.placement, { tp: 1, pp: 1, gpus: [2] });
+  assert.deepEqual(save({ gpu_indexes: [] })?.placement, { tp: 1, pp: 1 });
+  assert.deepEqual(save({ gpu_indexes: undefined })?.placement, { tp: 1, pp: 1 });
+  assert.deepEqual(save({ node_uuid: "other-node", gpu_indexes: [0] })?.placement, { tp: 1, pp: 1, gpus: [0] });
+  assert.deepEqual(save({ node_selection_mode: "auto" })?.placement, { tp: 1, pp: 1 });
+  assert.deepEqual(request.placement, { tp: 1, pp: 1, gpu_indexes: [0] }, "the original draft stays intact");
+});
+
+test("editing a multi-node deployment retains shared plan pins and every replica's nodes", () => {
+  const units = [{ node_uuid: "a", followers: [{ node_uuid: "b" }] }];
+  const request = { ...manualDraft, nnodes: 2, node_uuid: "a", node_uuids: ["a", "b"],
+    placement: { tp: 2, pp: 1, gpu_indexes: [0], units } };
+  const values = draftToFormValues(request, undefined, [], planSelection);
+  assert.deepEqual(values.gpu_indexes, [0]);
+  const base = { request, locked: [...identity, ...perRank] };
+  assert.deepEqual(editPayload({ ...values, start_timeout_sec: 900 }, [], vllm, [], base)?.placement, { tp: 2, pp: 1, gpus: [0], units });
+  assert.deepEqual(editPayload({ ...values, gpu_indexes: [1] }, [], vllm, [], base)?.placement,
+    { tp: 2, pp: 1, gpus: [1], units });
 });
 
 test("a dictionary key the deployment does not state travels in quick_params_no_inherit, not quick_params_unset", () => {
@@ -353,7 +385,7 @@ test("the deployer's edits are what differs from the draft they started from", (
 
 test("the locked request fields map to the controls the form draws", () => {
   const controls = lockedControls(identity);
-  for (const control of ["model_id", "template", "engine", "target_vendor", "name", "served_name", "model_source", "topology"])
+  for (const control of ["model_id", "template", "engine", "target_vendor", "served_name", "model_source", "topology"])
     assert.ok(controls.has(control), control);
   assert.ok(!controls.has("replicas"));
   assert.ok(lockedControls(perRank).has("replicas"));
