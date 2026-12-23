@@ -40,7 +40,7 @@ func TestReconcileHygonL2WakeRequiresRebuildForAffectedRunner(t *testing.T) {
 			spec := proto.InstanceDesiredState{UUID: "hygon-sleeper", Engine: "vllm", Image: tc.image,
 				Sleepable: true, DesiredSleep: tc.target, APIPort: h.port(t)}
 			e.setSleepLevelLocked(spec.UUID, tc.level)
-			e.servingEpoch[spec.UUID] = 7
+			e.instanceLocked(spec.UUID).servingEpoch = 7
 			e.reconcileSleep(t.Context(), spec)
 			if len(statuses) != 1 {
 				t.Fatalf("reports = %+v, want one terminal result", statuses)
@@ -50,7 +50,7 @@ func TestReconcileHygonL2WakeRequiresRebuildForAffectedRunner(t *testing.T) {
 				if st.State != proto.InstFailed || st.RuntimeFailure == nil || st.RuntimeFailure.Code != proto.ErrorSleepStateUncertain || st.Phase != proto.PhaseSleep {
 					t.Fatalf("affected L2 wake = %+v, want a failed generation in the sleep phase", st)
 				}
-				if _, serving := e.servingEpoch[spec.UUID]; serving {
+				if e.servingEpochLocked(spec.UUID) != 0 {
 					t.Fatal("the old generation must be removed from the serving watch")
 				}
 			} else if st.State != proto.InstRunning || st.SleepLevel != 0 {
