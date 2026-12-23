@@ -503,9 +503,9 @@ specs:
   - --speculative-draft-model-path
   - /models/draft
   - --reasoning-parser
-  - glm45
+  - auto
   - --tool-call-parser
-  - glm47
+  - auto
   - --mem-fraction-static
   - '0.85'
   - --enable-metrics
@@ -638,9 +638,9 @@ specs:
   - --speculative-draft-model-path
   - /models/draft
   - --reasoning-parser
-  - glm45
+  - auto
   - --tool-call-parser
-  - glm47
+  - auto
   - --mem-fraction-static
   - '0.85'
   - --enable-metrics
@@ -772,9 +772,9 @@ specs:
   - --speculative-draft-model-path
   - /models/draft
   - --reasoning-parser
-  - glm45
+  - auto
   - --tool-call-parser
-  - glm47
+  - auto
   - --mem-fraction-static
   - '0.85'
   - --enable-metrics
@@ -904,9 +904,9 @@ specs:
   - '4'
   - '8'
   - --reasoning-parser
-  - glm45
+  - auto
   - --tool-call-parser
-  - glm47
+  - auto
   - --mem-fraction-static
   - '0.88'
   - --enable-metrics
