@@ -102,7 +102,7 @@ For parameter sources and SGLang's automatically generated logging environment a
 
 **Expose tokenize** is enabled by default in the form. The gateway forwards `/v1/tokenize` and `/v1/detokenize` to the deployment's engine, excluding them from request statistics. You can toggle this in the details at any time without restarting. See [Tokenization API](../reference/openai-gateway.md#分词tokenize).
 
-**Request priority** is on by default in the form: the engine queues requests by priority, and only the gateway decides a request's priority. When the engine, accelerator or launch arguments do not support it, the reason is shown next to the switch; when the inference template's scheduling arguments conflict, one click switches to compatible ones. See [Request Priority](../explanation/request-priority.md).
+**Request priority** is on by default in the form: the engine queues requests by priority, and only the gateway decides a request's priority. When the engine, entrypoint or launch arguments do not support it, the reason is shown next to the switch; when the inference template's scheduling arguments conflict, one click switches to compatible ones. See [Request Priority](../explanation/request-priority.md).
 
 ## Adjust After Deployment
 
@@ -179,7 +179,7 @@ If submission fails, the error appears on the page with one of the following sta
 
 <!-- translation-source-sha256: 6ec5a03b110ea54920274f3001eef660a62864968d14b34b645ad71f9c5d747f ### Confirm the Launch Configuration, Image, and Weights -->
 
-<!-- translation-source-sha256: 7b9ff5246b12e4821035c5745d00506772062e03bf010396aa2694e0f44282c0 ### Evaluate and Deploy -->
+<!-- translation-source-sha256: 92a54e779c7d89fe34a422969e775c311f80912ece3d1adb72115b800f2cdda2 ### Evaluate and Deploy -->
 
 <!-- translation-source-sha256: 5685f0f7aeb97b6ab7f8096c55bc54fc8edde9e56b1cacd8caa914f0f8aebca2 ## Adjust After Deployment -->
 
