@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
+	"net"
 	"sync"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // queuedCancelContext models a parent whose Done already closed while its
@@ -94,5 +98,54 @@ func TestServeLiveParentPreservesTransportError(t *testing.T) {
 	c := &Conn{dec: json.NewDecoder(shutdownReadError{gate, io.ErrUnexpectedEOF})}
 	if err := c.serve(context.Background()); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("live connection error was hidden: %v", err)
+	}
+}
+
+// Run closes the transport on the caller's Done. The session passed to
+// serve may not have observed that cancellation yet.
+func TestControlSessionTransportClose(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		cancel bool
+	}{
+		{"caller canceled", true},
+		{"peer disconnected", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := &queuedCancelContext{Context: context.Background(), done: make(chan struct{}), linked: make(chan struct{})}
+			defer caller.release()
+			client, peer := net.Pipe()
+			defer client.Close()
+			defer peer.Close()
+			server := &laneTestServer{sessionID: "sess-1"}
+			go server.serveCtrl(peer, proto.LaneCtrl)
+			c := New(Credentials{NodeUUID: "node-1"}, nil, nil, capabilityProber{}, slog.Default())
+			result := make(chan error, 1)
+			go func() {
+				result <- c.runYamuxClient(caller, client, proto.LaneCtrl, false, false)
+			}()
+			select {
+			case <-caller.linked: // Handshake complete, session cancellation still queued.
+			case <-time.After(5 * time.Second):
+				t.Fatal("control session was not established")
+			}
+			if tc.cancel {
+				close(caller.done)
+				_ = client.Close()
+			} else {
+				_ = peer.Close()
+			}
+			select {
+			case err := <-result:
+				if tc.cancel && err != nil {
+					t.Fatalf("caller cancellation reported a lost connection: %v", err)
+				}
+				if !tc.cancel && err == nil {
+					t.Fatal("peer disconnect was hidden")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("control session did not end")
+			}
+		})
 	}
 }
