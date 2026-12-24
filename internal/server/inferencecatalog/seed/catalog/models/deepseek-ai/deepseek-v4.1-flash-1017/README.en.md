@@ -25,6 +25,8 @@ The mixed FP8/FP4 checkpoint is about 510.3 GB. This template carries recipes fo
 | `fp4-vllm-nvidia-blackwell-dep8` | 8× B200/B300 | Upstream single-node DEP command: data parallel 8 with expert parallel, for throughput |
 | `fp4-deepinfer-nvidia-blackwell-ep` | 4 or 8× B200/B300 (one node) | Expert parallel and attention data parallel over every GPU; automatic placement prefers the whole 8-GPU node; no RDMA NIC needed |
 | `fp4-deepinfer-nvidia-blackwell-ep-multinode` | B200/B300, 4 or 8 per node, 2+ nodes | Expert parallel across nodes; needs a host-RDMA compute network |
+| `hvq-ds4-nvidia-gb10-single` | DGX Spark (GB10, 128 GB unified memory) × 1 | ds4-dfm-rs (`b9a630f0`, image `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`) with Baekpica's 1017 hVQ GGUF: VQ-coded routed experts, Q4_K elsewhere, native MTP head, 113.6 GB resident; Engram tables read from NVMe; vision tower included for image input. Serves one sequence at a time. About 317.6 GB of weights from Hugging Face or ModelScope (`gpuworks/DeepSeek-V4.1-Flash-1017-hVQ-GGUF`) |
+| `hvq-ds4-nvidia-gb10-single-relaxed` | DGX Spark (GB10) × 1 | Same, image `b9a630f0-r2` with `DS41_RELAX_P=0.05`: at temperature 0 a draft token the target gives probability ≥ 5% is accepted too. About 30% faster on prose and 15% on math, HumanEval 2–4 points lower (lossy); requests with temperature > 0 are not affected |
 | `int8-vllm-ascend-a3-tp4-dp4` | A3/910C × 16 logical dies | 1017 W8A8, DP4 × TP4, 150K context, ~781.5 GB of weights; Engram tables in host memory |
 | `w4a8-vllm-ascend-910b-tp8` | 8× 910B (A2), 64 GiB each | 1017 W4A8 (Eco-Tech), TP8 + expert parallelism, 1M context, 64 concurrent sequences, no speculative decoding; Engram tables in host memory |
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark (GB10) × 4, 1 GPU per node, **RoCE switch** | pico spark-max, lossless profile (output exact), TP4; 126 session slots: one with 1M context, 125 with 64K; speculative decoding, copy drafts and the `prediction` field; all four boxes on one RoCE switch (`--topology switch`) |
@@ -276,3 +278,20 @@ Measured on 2026-12-11 / 2026-12-12 (8 × Hygon BW1000 64 GiB, driver `6.3.31-V1
 - **Zero-cache cold Prefill (4K–64K, `chunk=8192`)**: single-stream reaches **2,295 / 2,631 / 2,779 / 2,845 / 2,782 tok/s** across 4K / 8K / 16K / 32K / 64K (**+31%–+37%** vs `chunk=4096`, cutting 68K TTFT from 32.82 s to **24.60 s**); concurrent DP8 prefill reaches **15,432 tok/s** (8K×8, +19.9%) and **17,264 tok/s** (16K×8, +23.6%, 0 errors).
 - DSPARK mean accept length **4.25–5.05 tokens/step**; NIAH 4K–30K cold **5/5 exact match** (math 3/3 + 16K NIAH re-verified on `r3` + `chunk=8192`) and 30K same-rank hot reuse **99.6% cached** (15,038 ms -> **643 ms**, **23.4x** speedup); executable Python code **3/3**, thinking mode (`chat_template_kwargs.thinking=true`), and single/parallel tool calling all verified.
 - **Container runtime note**: loading 458.8 GiB of safetensors shards plus 189.1 GiB of host Engram tables across 8 ranks saturates single-threaded PRoot ptrace under `runveil`; standard Docker or containerd is recommended for production (~8.5 min cold start).
+
+## DGX Spark single-node measurements (2026-12-16)
+
+One DGX Spark (GB10, 128 GB unified memory, local NVMe), both specs deployed from the GPUWorks template, temperature 0, one stream. The relaxed spec ran twice:
+
+| Item | `hvq-ds4-nvidia-gb10-single` | `hvq-ds4-nvidia-gb10-single-relaxed` |
+| --- | ---: | ---: |
+| Decode: 2K prose / Chinese chat / 512-token code | 30.6 / 35.8 / 53.3 tok/s | 40.4 / 40.6 / 60.7 tok/s |
+| Decode: 1024-token long code | 54.0 tok/s | 55.8–57.8 tok/s |
+| GSM8K, first 200: accuracy / answer decode speed | 97.5% / 46 tok/s | 97.0% / 53 tok/s |
+| HumanEval, 164 | 95.7% | 92.1–93.3% |
+| Platform benchmark: first token and per-token time, random 1K / 4K input | 1.36 s, 29.6 ms / 2.70 s, 31.9 ms | — |
+
+- Loading takes about 3 minutes and leaves 105.75 GiB resident.
+- On predictable output such as long code the default spec already accepts about 4.65 of 5 draft tokens per round, so the relaxed spec adds little there; prose, Chinese chat and math gain clearly.
+- The first deployment joins the 40 GGUF parts into one file in the state directory and checks the published sha256; later starts reuse it.
+- ds4-dfm-rs checks free memory before it starts. Hosts whose `vm.min_free_kbytes` is raised to 1 GiB and `vm.watermark_scale_factor` to 200 have about 9 GB less available, and the engine refuses to start (`quote_overflow`); the kernel defaults (67584 / 10) fix it.
