@@ -86,6 +86,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Bus.Generation":                           memberNone,
 	"Bus.Publish":                              memberNone,
 	"Bus.PublishChange":                        memberNone,
+	"Bus.PublishTenantChange":                  memberNone,
 	"Bus.Subscribe":                            memberNone,
 	"CallNode":                                 memberCall,
 	"CardHealth.Detail":                        memberCall,
@@ -159,6 +160,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Extensions.Restrictions":                  memberNone,
 	"Extensions.TenantCapacity":                memberNone, // pushed state's snapshot
 	"Extensions.RouteActions":                  memberNone,
+	"Extensions.SignInOnPage":                  memberNone, // the modules' own snapshot
 	"Extensions.SignIns":                       memberNone,
 	"FetchModelMeta":                           memberNone,
 	"ForgetInitialCredentials":                 memberNone,

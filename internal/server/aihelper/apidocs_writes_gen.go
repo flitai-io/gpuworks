@@ -119,7 +119,7 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/ai/configs/test": "用表单里尚未保存的 `base_url`/`api_key`/`model` 试连一次，不落库。10 秒超时，走与 AI 助手相同的出站策略。返回 `{outcome, status, detail, base_url, latency_ms}`，`outcome` 区分 `ok`、`connection`（DNS/连接/超时）、`blocked`（被出站策略拒绝）、`auth`（401/403 鉴权失败）、`path`（404 且未提到模型，地址不对）、`model`（服务端没有该模型）、`http`（其他状态或不是补全响应）。`detail` 是服务端的原话（截短、隐去密钥）。编辑弹窗带 `id` 且 `api_key` 为空时复用已存密钥，仅当 `base_url` 与已存地址一致。请求按 `proxy_mode`/`proxy_url` 走代理，`custom` 且 `proxy_url` 为空时用已存代理。带 `check_image: true` 且文字调用成功时再发一张小图，返回 `image`：`accepted`（回答认出了图片的颜色）、`ignored`（应答了但没有看到图片，如上游静默丢弃图片）、`rejected`（因图片被拒，400/415/422 且未提到模型）、`unknown`（无法判断），以及 `image_status`、`image_detail`",
 
-	"POST /api/v1/apikeys": "创建 API key；`name` 去除首尾空白后不能为空，否则返回 400 `API_KEY_NAME_REQUIRED`；明文仅创建响应中返回一次。可选 `all_deployments` 与 `deployment_ids` 限定可调用的部署：省略 `all_deployments` 时，`deployment_ids` 为空即全部部署、非空即仅这些部署；`all_deployments` 与 `deployment_ids` 矛盾（true 且非空，或 false 且为空）返回 400 `API_KEY_SCOPE_INVALID`，不存在的部署返回 400 `API_KEY_DEPLOYMENT_UNKNOWN`（`params.ids`）。可选 `priority`（形状同列表项）同时绑定请求优先级，只有管理员可以带，其他用户带上返回 403；优先级不存在返回 400 `PRIORITY_CLASS_INVALID`，策略未知返回 400 `PRIORITY_POLICY_INVALID`，此时不创建 key",
+	"POST /api/v1/apikeys": "创建 API key；`name` 去除首尾空白后不能为空，否则返回 400 `API_KEY_NAME_REQUIRED`；明文仅创建响应中返回一次。可选 `all_deployments` 与 `deployment_ids` 限定可调用的部署：省略 `all_deployments` 时，`deployment_ids` 为空即全部部署、非空即仅这些部署；`all_deployments` 与 `deployment_ids` 矛盾（true 且非空，或 false 且为空）返回 400 `API_KEY_SCOPE_INVALID`，不存在的部署（别的租户的部署同样算不存在）返回 400 `API_KEY_DEPLOYMENT_UNKNOWN`（`params.ids`）。可选 `priority`（形状同列表项）同时绑定请求优先级，优先级是平台数据，只有默认租户的管理员可以带，其他用户带上返回 403（成员 `ADMINISTRATOR_REQUIRED`，默认租户之外的账号 `ACTION_NOT_ALLOWED`）；优先级不存在返回 400 `PRIORITY_CLASS_INVALID`，策略未知返回 400 `PRIORITY_POLICY_INVALID`，此时不创建 key",
 
 	"POST /api/v1/auth/activity": "报告真实操作并延长空闲期限；无请求体，成功返回 204",
 
@@ -141,13 +141,13 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/batches/{}/cancel": "取消任务，返回带 `cancelling` 状态的任务对象；只有 `validating` 和 `in_progress` 的任务可以取消（对象的 `cancellable` 为 `true`），已结束的或正在 `finalizing`（写结果文件）的任务返回 409 `BATCH_NOT_CANCELLABLE`",
 
-	"POST /api/v1/benchmarks": "创建评测任务；可选 `priority_class`：每个请求向网关请求的请求优先级类（不区分大小写），只有从 server 发压测托管部署时可以指定，否则 400 `BENCHMARK_PRIORITY_CLASS_GATEWAY`，类不存在 400 `PRIORITY_CLASS_NOT_FOUND`，非管理员指定 403；任务对象原样返回它（未指定时省略），逐请求明细的 `priority_class` 是网关实际使用的类；`tokenizer_ref` 指向文件时，从 server 发压只能是 `tokenizers/import` 返回的 `artifact://` 引用（本成员还没有这个文件时从持有它的集群成员取回）或本 server 评测物料目录里已有的上传文件，从节点发压只能是该节点上的绝对路径，否则 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`；从节点发压用 `artifact://` 引用回 400 `BENCHMARK_TOKENIZER_NOT_ON_NODE`（参数均为 `tokenizer_ref`）；`search` 没有 `request_rates`（按并发发压）却设了只对按到达率发压生效的 `burstiness`、`max_in_flight` 或 `point_duration_s` 时 400 `BENCHMARK_LOAD_FIELD_NOT_APPLICABLE`（参数 `field`、`load_model`），什么都不写；与未结束的评测冲突时按 `conflict_policy` 处理，见[评测冲突与排队](#评测冲突与排队)",
+	"POST /api/v1/benchmarks": "创建评测任务；可选 `priority_class`：每个请求向网关请求的请求优先级类（不区分大小写），只有从 server 发压测托管部署时可以指定，否则 400 `BENCHMARK_PRIORITY_CLASS_GATEWAY`，类不存在 400 `PRIORITY_CLASS_NOT_FOUND`，非管理员指定 403；任务对象原样返回它（未指定时省略），逐请求明细的 `priority_class` 是网关实际使用的类；`tokenizer_ref` 指向文件时，从 server 发压只能是 `tokenizers/import` 返回的 `artifact://` 引用（本成员还没有这个文件时从持有它的集群成员取回）或本 server 评测物料目录里已有的上传文件，从节点发压只能是该节点上的绝对路径，否则 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`；从节点发压用 `artifact://` 引用回 400 `BENCHMARK_TOKENIZER_NOT_ON_NODE`（参数均为 `tokenizer_ref`）；`search` 没有 `request_rates`（按并发发压）却设了只对按到达率发压生效的 `burstiness`、`max_in_flight` 或 `point_duration_s` 时 400 `BENCHMARK_LOAD_FIELD_NOT_APPLICABLE`（参数 `field`、`load_model`），什么都不写；与未结束的评测冲突时按 `conflict_policy` 处理，见[评测冲突与排队](#评测冲突与排队)；默认租户之外的账号只能从服务端发压，见[发压位置](#发压位置)",
 
 	"POST /api/v1/benchmarks/datasets/import": "导入评测数据集（JSONL，最大 5 MiB）。每行可以是纯文本、`{\"prompt\":...}`、消息数组或 `{\"messages\":...}`，都转成消息格式返回；返回的数据集原样放进创建评测的 `dataset`（创建评测的请求体上限 15 MiB）。返回会超过 15 MiB 减 256 KiB 时不返回数据集，回 400 `BENCHMARK_DATASET_TOO_LARGE`（`params.bytes` 为转换后的字节数，`limit` 为上限，`samples` 为样本数），保证导入成功的数据集一定能创建评测",
 
-	"POST /api/v1/benchmarks/models": "列出可评测模型",
+	"POST /api/v1/benchmarks/models": "列出可评测模型；`node_uuid` 为 `server`、`auto` 或不写时由服务端读取，见[发压位置](#发压位置)",
 
-	"POST /api/v1/benchmarks/probe": "探测外部评测目标（连通性/鉴权）",
+	"POST /api/v1/benchmarks/probe": "探测外部评测目标（连通性/鉴权），由 `node_uuid` 指定的节点发出；默认租户之外的账号由服务端发出，见[发压位置](#发压位置)",
 
 	"POST /api/v1/benchmarks/tokenizers/import": "导入评测 tokenizer（`tokenizer.json` 或 tiktoken 词表，最大 20 MiB）；按内容命名保存，返回 `{\"tokenizer_ref\":\"artifact://<name>\",\"name\":\"<name>\"}`，同样的内容得到同样的名字",
 
@@ -159,7 +159,7 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/deployments/{}/catalog-template": "把运行中的部署写成推理模板：先对 chat、completions、embeddings、System One 决策等低成本操作各发一个最小请求，再按部署实际运行的启动参数、权重 commit 与 GPU 生成平铺 YAML，不写入目录。见[另存为推理模板](#另存为推理模板)",
 
-	"POST /api/v1/deployments/{}/clone": "克隆已保存的部署配置，包括节点条件与放置策略。容器覆盖原样复制。即使上游目录已移除原模板或档位，也可从部署快照克隆。副本的对外模型名为原名加 `-` 和 4 位随机小写字母或数字；请求体 `{\"name\": ...}` 同时设定部署名与对外模型名，被本租户内的部署占用时 409 `SERVED_NAME_IN_USE`。会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写。",
+	"POST /api/v1/deployments/{}/clone": "克隆已保存的部署配置，包括节点条件与放置策略。容器覆盖原样复制；存着平台已管的 docker 参数时 400，见[docker 参数里不允许的项](deployment-launch-sources.md#docker-参数里不允许的项)。即使上游目录已移除原模板或档位，也可从部署快照克隆。副本的对外模型名为原名加 `-` 和 4 位随机小写字母或数字；请求体 `{\"name\": ...}` 同时设定部署名与对外模型名，被本租户内的部署占用时 409 `SERVED_NAME_IN_USE`。会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写。",
 
 	"POST /api/v1/deployments/{}/image-sources/refresh": "让部署按模板档位当前的镜像来源拉取镜像（只改部署快照里的来源，下次拉取生效，不重启实例）。只在部署的 `image_sources_outdated` 为 `true` 时可用，否则 409 `DEPLOYMENT_IMAGE_SOURCES_CURRENT`；部署正在删除时 409 `DEPLOYMENT_DELETING`；期间快照被别的写入连续改动时 409 `DEPLOYMENT_CHANGED`；部署不存在 404。成功返回部署详情",
 
@@ -421,7 +421,7 @@ var writeRouteDocs = map[string]string{
 
 	"PUT /api/v1/access-address": "重新执行 7 步核对，不通过回 409 与逐项结果且不保存；通过后在同一事务内保存 `access_address` 并改写 Kubernetes/Slurm 条目地址（`https` 条目永不降为 `http`），触发 agent 自动收敛",
 
-	"PUT /api/v1/apikeys/{}/priority": "绑定未吊销 key 的请求优先级，`{\"class\":\"gold\",\"ceiling\":\"\",\"policy\":\"fixed\"}`（形状同列表项的 `priority`）；仅管理员，其他用户 403。`ceiling_policies` 以外的策略会去掉 `ceiling`；上限低于 key 自身的优先级（未绑定时为默认优先级）400 `PRIORITY_CLASS_INVALID`。返回更新后的 key。下一次请求起生效；优先级不存在 400 `PRIORITY_CLASS_INVALID`，策略未知 400 `PRIORITY_POLICY_INVALID`，未知或已吊销的前缀 404 `API_KEY_NOT_FOUND`",
+	"PUT /api/v1/apikeys/{}/priority": "绑定未吊销 key 的请求优先级，`{\"class\":\"gold\",\"ceiling\":\"\",\"policy\":\"fixed\"}`（形状同列表项的 `priority`）；仅默认租户的管理员，其他用户 403（同创建）。`ceiling_policies` 以外的策略会去掉 `ceiling`；上限低于 key 自身的优先级（未绑定时为默认优先级）400 `PRIORITY_CLASS_INVALID`。返回更新后的 key。下一次请求起生效；优先级不存在 400 `PRIORITY_CLASS_INVALID`，策略未知 400 `PRIORITY_POLICY_INVALID`，未知或已吊销的前缀 404 `API_KEY_NOT_FOUND`",
 
 	"PUT /api/v1/apikeys/{}/scope": "修改未吊销 key 的可调用范围，`{\"all_deployments\":bool,\"deployment_ids\":[...]}`，`all_deployments` 必填，校验同创建；返回更新后的 key（同列表项）。下一次请求起生效；未知或已吊销的前缀返回 404 `API_KEY_NOT_FOUND`",
 

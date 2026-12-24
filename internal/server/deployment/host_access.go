@@ -20,14 +20,26 @@ import (
 //
 // The setting is read only when an item needs it; when it cannot be read the
 // answer is an internal error, neither a refusal nor an allowance.
-func (s *Service) containerHostAccess(overrides deploy.ContainerOverrides, pd *planning.PDPlacement, stored *store.Deployment) ([]error, []messages.Warning, error) {
-	items := containerHostAccessItems(overrides, pd)
+//
+// tenant is the deployment's, the caller's for a new one. Outside the
+// default tenant neither the setting nor the stored row allows anything:
+// each item of TenantHostAccess, every host path and named volume among
+// them, is refused (decision 9).
+func (s *Service) ContainerHostAccess(tenant store.TenantID, overrides deploy.ContainerOverrides, pd *planning.PDPlacement, stored *store.Deployment) ([]error, []messages.Warning, error) {
+	if tenant != store.DefaultTenantID {
+		var refused []error
+		for _, item := range containerHostAccessItems(overrides.TenantHostAccess(), pd) {
+			refused = append(refused, invalid(item.TenantRefusal()))
+		}
+		return refused, nil, nil
+	}
+	items := containerHostAccessItems(overrides.HostAccess(), pd)
 	if len(items) == 0 {
 		return nil, nil, nil
 	}
 	kept := map[string]bool{}
 	if stored != nil {
-		for _, item := range containerHostAccessItems(planning.LaunchSourceFromDeployment(stored).Overrides, storedPD(stored)) {
+		for _, item := range containerHostAccessItems(planning.LaunchSourceFromDeployment(stored).Overrides.HostAccess(), storedPD(stored)) {
 			kept[item.Key()] = true
 		}
 	}
@@ -64,8 +76,7 @@ func (s *Service) containerHostAccess(overrides deploy.ContainerOverrides, pd *p
 
 // Selecting the mode is deployment-authored even though the launcher adds
 // the flags later. Judge those flags alongside the explicit overrides.
-func containerHostAccessItems(overrides deploy.ContainerOverrides, pd *planning.PDPlacement) []deploy.HostAccess {
-	items := overrides.HostAccess()
+func containerHostAccessItems(items []deploy.HostAccess, pd *planning.PDPlacement) []deploy.HostAccess {
 	if pd == nil {
 		return items
 	}
@@ -96,15 +107,26 @@ func storedPD(dep *store.Deployment) *planning.PDPlacement {
 	return pd
 }
 
-// CheckContainerHostAccess applies the policy to a write: the first
-// refusal, or the error that kept the setting from being read. Create and
-// edit call it with the request's own overrides, clone with the original's.
-func (s *Service) CheckContainerHostAccess(overrides deploy.ContainerOverrides, stored *store.Deployment) error {
-	return s.checkContainerHostAccess(overrides, storedPD(stored), stored)
+// DockerArgErrorFor is a refusal of a deployment's own docker args as an
+// account of tenant reads it: outside the default tenant an argument that is
+// no option, or an option refused there when written without a value, keeps
+// the code of decision 9 (deploy.TenantDockerArgError).
+func DockerArgErrorFor(tenant store.TenantID, err error) error {
+	if tenant == store.DefaultTenantID {
+		return err
+	}
+	return deploy.TenantDockerArgError(err)
 }
 
-func (s *Service) checkContainerHostAccess(overrides deploy.ContainerOverrides, pd *planning.PDPlacement, stored *store.Deployment) error {
-	refused, _, err := s.containerHostAccess(overrides, pd, stored)
+// CheckContainerHostAccess is ContainerHostAccess for a write: the first
+// refusal, or the error that kept the setting from being read. Create and
+// edit call it with the request's own overrides, clone with the original's.
+func (s *Service) CheckContainerHostAccess(tenant store.TenantID, overrides deploy.ContainerOverrides, stored *store.Deployment) error {
+	return s.checkContainerHostAccess(tenant, overrides, storedPD(stored), stored)
+}
+
+func (s *Service) checkContainerHostAccess(tenant store.TenantID, overrides deploy.ContainerOverrides, pd *planning.PDPlacement, stored *store.Deployment) error {
+	refused, _, err := s.ContainerHostAccess(tenant, overrides, pd, stored)
 	if err != nil {
 		return err
 	}
@@ -114,10 +136,27 @@ func (s *Service) checkContainerHostAccess(overrides deploy.ContainerOverrides, 
 	return nil
 }
 
-// CheckClonedHostAccess judges a clone: a new deployment carrying the
-// original's container overrides as they are stored, so nothing is kept.
-func (s *Service) CheckClonedHostAccess(original *store.Deployment) error {
-	return s.checkContainerHostAccess(planning.LaunchSourceFromDeployment(original).Overrides, storedPD(original), nil)
+// CheckClonedHostAccess judges a clone: a new deployment of tenant carrying
+// the original's container overrides as they are stored, so nothing is kept. An
+// option the platform manages is refused too, and so is a shared memory size
+// beside a template's --ipc=host: a launch does not judge either when the
+// option is written after another one in the same row. So is an argument that
+// is no option or an option without its value, which a launch never judges.
+func (s *Service) CheckClonedHostAccess(tenant store.TenantID, original *store.Deployment) error {
+	overrides := planning.LaunchSourceFromDeployment(original).Overrides
+	if err := deploy.ValidateDockerArgs(overrides.DockerArgs, overrides.ShmBytes); err != nil {
+		return invalid(DockerArgErrorFor(tenant, err))
+	}
+	if overrides.ShmBytes > 0 {
+		template, err := planning.DeploymentTemplate(original)
+		if err != nil {
+			return internal(err)
+		}
+		if err := deploy.ValidateShmWithTemplate(overrides.ShmBytes, template.DockerArgs); err != nil {
+			return invalid(err)
+		}
+	}
+	return s.checkContainerHostAccess(tenant, overrides, storedPD(original), nil)
 }
 
 // judgeContainerHostAccess reports the request's own host access items on
@@ -132,11 +171,12 @@ func (r *evaluateState) judgeContainerHostAccess(overrides deploy.ContainerOverr
 		r.errs.add(fieldPDPlacement, err)
 		return nil, true
 	}
-	if len(containerHostAccessItems(overrides, pd)) == 0 {
+	inDefaultTenant := r.out.tenant == store.DefaultTenantID
+	if inDefaultTenant && len(containerHostAccessItems(overrides.HostAccess(), pd)) == 0 {
 		return nil, true
 	}
 	var stored *store.Deployment
-	if r.excludeDeployment != 0 {
+	if inDefaultTenant && r.excludeDeployment != 0 {
 		dep, err := r.s.d.Store.GetDeployment(r.excludeDeployment)
 		switch {
 		case err == nil:
@@ -146,7 +186,7 @@ func (r *evaluateState) judgeContainerHostAccess(overrides deploy.ContainerOverr
 			return nil, false
 		}
 	}
-	refused, warnings, err := r.s.containerHostAccess(overrides, pd, stored)
+	refused, warnings, err := r.s.ContainerHostAccess(r.out.tenant, overrides, pd, stored)
 	if err != nil {
 		r.out.err = err
 		return nil, false
@@ -154,9 +194,11 @@ func (r *evaluateState) judgeContainerHostAccess(overrides deploy.ContainerOverr
 	for _, err := range refused {
 		field := FieldContainerDocker
 		switch {
-		case containsProductCode(err, messages.ErrorMountHostPathHostAccessRefused):
+		case containsProductCode(err, messages.ErrorMountHostPathHostAccessRefused),
+			containsProductCode(err, messages.ErrorMountHostPathTenantRefused), containsProductCode(err, messages.ErrorMountVolumeTenantRefused):
 			field = FieldContainerMounts
-		case containsProductCode(err, messages.ErrorEnvHostAccessRefused), containsProductCode(err, messages.ErrorEnvPlatformOwnedRefused):
+		case containsProductCode(err, messages.ErrorEnvHostAccessRefused), containsProductCode(err, messages.ErrorEnvPlatformOwnedRefused),
+			containsProductCode(err, messages.ErrorEnvHostAccessTenantRefused):
 			field = FieldContainerEnv
 		}
 		r.errs.add(field, err)

@@ -60,13 +60,13 @@ func (c *createState) checkRequest() error {
 	// distributed parallelism calculation, and check host access (ADR 0129).
 	overrides, err := RequestContainerOverrides(c.req.ContainerOverrides)
 	if err != nil {
-		return invalid(err)
+		return invalid(DockerArgErrorFor(c.caller.Tenant, err))
 	}
 	pd, err := placementPD(c.req)
 	if err != nil {
 		return invalid(err)
 	}
-	if err := c.s.checkContainerHostAccess(overrides, pd, nil); err != nil {
+	if err := c.s.checkContainerHostAccess(c.caller.Tenant, overrides, pd, nil); err != nil {
 		return err
 	}
 	c.pdReq, err = c.s.preparePDDeployRequest(c.req, "")
