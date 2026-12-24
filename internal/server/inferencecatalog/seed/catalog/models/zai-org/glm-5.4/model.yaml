@@ -2148,24 +2148,30 @@ specs:
     size_bytes: 8891
     unpack_to: /opt/gpuworks/glm54-910b
   pre_start_script: |-
-    python3 /opt/gpuworks/glm54-910b/apply.py
-    if [ -f /usr/local/Ascend/ascend-toolkit/set_env.sh ]; then
-      . /usr/local/Ascend/ascend-toolkit/set_env.sh
-    fi
-    if [ -f /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh ]; then
-      . /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh
-    fi
-    if [ -f /usr/local/Ascend/nnal/atb/set_env.sh ]; then
-      . /usr/local/Ascend/nnal/atb/set_env.sh --cxx_abi=1
-    fi
-    if [ "$(getconf PAGESIZE 2>/dev/null || echo 4096)" = 4096 ]; then
-      for jemalloc in /usr/lib/aarch64-linux-gnu/libjemalloc.so.2 /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so; do
-        if [ -f "$jemalloc" ]; then
-          export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+    python3 /opt/gpuworks/glm54-910b/apply.py || exit $?
+    exec /bin/bash -c '
+      if [ -f /usr/local/Ascend/ascend-toolkit/set_env.sh ]; then
+        source /usr/local/Ascend/ascend-toolkit/set_env.sh
+      fi
+      for ir_env in /usr/local/Ascend/cann/share/info/ascendnpu-ir/bin/set_env.sh /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh; do
+        if [ -f "$ir_env" ]; then
+          source "$ir_env"
           break
         fi
       done
-    fi
+      if [ -f /usr/local/Ascend/nnal/atb/set_env.sh ]; then
+        source /usr/local/Ascend/nnal/atb/set_env.sh --cxx_abi=1
+      fi
+      if [ "$(getconf PAGESIZE 2>/dev/null || echo 4096)" = 4096 ]; then
+        for jemalloc in /usr/lib/aarch64-linux-gnu/libjemalloc.so.2 /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so; do
+          if [ -f "$jemalloc" ]; then
+            export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+            break
+          fi
+        done
+      fi
+      exec "$@"
+    ' -- "$@"
   args:
   - --trust-remote-code
   - --quantization
@@ -2295,24 +2301,30 @@ specs:
     size_bytes: 8891
     unpack_to: /opt/gpuworks/glm54-910b
   pre_start_script: |-
-    python3 /opt/gpuworks/glm54-910b/apply.py
-    if [ -f /usr/local/Ascend/ascend-toolkit/set_env.sh ]; then
-      . /usr/local/Ascend/ascend-toolkit/set_env.sh
-    fi
-    if [ -f /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh ]; then
-      . /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh
-    fi
-    if [ -f /usr/local/Ascend/nnal/atb/set_env.sh ]; then
-      . /usr/local/Ascend/nnal/atb/set_env.sh --cxx_abi=1
-    fi
-    if [ "$(getconf PAGESIZE 2>/dev/null || echo 4096)" = 4096 ]; then
-      for jemalloc in /usr/lib/aarch64-linux-gnu/libjemalloc.so.2 /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so; do
-        if [ -f "$jemalloc" ]; then
-          export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+    python3 /opt/gpuworks/glm54-910b/apply.py || exit $?
+    exec /bin/bash -c '
+      if [ -f /usr/local/Ascend/ascend-toolkit/set_env.sh ]; then
+        source /usr/local/Ascend/ascend-toolkit/set_env.sh
+      fi
+      for ir_env in /usr/local/Ascend/cann/share/info/ascendnpu-ir/bin/set_env.sh /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh; do
+        if [ -f "$ir_env" ]; then
+          source "$ir_env"
           break
         fi
       done
-    fi
+      if [ -f /usr/local/Ascend/nnal/atb/set_env.sh ]; then
+        source /usr/local/Ascend/nnal/atb/set_env.sh --cxx_abi=1
+      fi
+      if [ "$(getconf PAGESIZE 2>/dev/null || echo 4096)" = 4096 ]; then
+        for jemalloc in /usr/lib/aarch64-linux-gnu/libjemalloc.so.2 /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so; do
+          if [ -f "$jemalloc" ]; then
+            export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+            break
+          fi
+        done
+      fi
+      exec "$@"
+    ' -- "$@"
   args:
   - --trust-remote-code
   - --quantization
@@ -2425,24 +2437,30 @@ specs:
     size_bytes: 8891
     unpack_to: /opt/gpuworks/glm54-910b
   pre_start_script: |-
-    python3 /opt/gpuworks/glm54-910b/apply.py
-    if [ -f /usr/local/Ascend/ascend-toolkit/set_env.sh ]; then
-      . /usr/local/Ascend/ascend-toolkit/set_env.sh
-    fi
-    if [ -f /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh ]; then
-      . /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh
-    fi
-    if [ -f /usr/local/Ascend/nnal/atb/set_env.sh ]; then
-      . /usr/local/Ascend/nnal/atb/set_env.sh --cxx_abi=1
-    fi
-    if [ "$(getconf PAGESIZE 2>/dev/null || echo 4096)" = 4096 ]; then
-      for jemalloc in /usr/lib/aarch64-linux-gnu/libjemalloc.so.2 /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so; do
-        if [ -f "$jemalloc" ]; then
-          export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+    python3 /opt/gpuworks/glm54-910b/apply.py || exit $?
+    exec /bin/bash -c '
+      if [ -f /usr/local/Ascend/ascend-toolkit/set_env.sh ]; then
+        source /usr/local/Ascend/ascend-toolkit/set_env.sh
+      fi
+      for ir_env in /usr/local/Ascend/cann/share/info/ascendnpu-ir/bin/set_env.sh /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh; do
+        if [ -f "$ir_env" ]; then
+          source "$ir_env"
           break
         fi
       done
-    fi
+      if [ -f /usr/local/Ascend/nnal/atb/set_env.sh ]; then
+        source /usr/local/Ascend/nnal/atb/set_env.sh --cxx_abi=1
+      fi
+      if [ "$(getconf PAGESIZE 2>/dev/null || echo 4096)" = 4096 ]; then
+        for jemalloc in /usr/lib/aarch64-linux-gnu/libjemalloc.so.2 /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so; do
+          if [ -f "$jemalloc" ]; then
+            export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+            break
+          fi
+        done
+      fi
+      exec "$@"
+    ' -- "$@"
   args:
   - --trust-remote-code
   - --quantization
