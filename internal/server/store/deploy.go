@@ -721,8 +721,8 @@ func (s *Store) applyInstanceStatus(inst *Instance, st proto.InstanceStatus, ski
 	}
 	if rowsAffected == 0 {
 		if grantReleased {
-			s.Bus.PublishChange("instance", inst.UUID, "status")
-			s.Bus.PublishChange("deployment", uintKey(inst.DeploymentID), "status")
+			s.publishOwned(inst.TenantID, "instance", inst.UUID, "status")
+			s.publishDeployment(inst.TenantID, inst.DeploymentID, "status")
 		}
 		return nil
 	}
