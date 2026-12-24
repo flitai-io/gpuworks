@@ -70,9 +70,11 @@ The layers are listed in merge order. Later layers generally override earlier on
 
 | Engine | Command | Baseline Env |
 |---|---|---|
-| vLLM | `vllm serve <model-path>`, `--host 127.0.0.1`, `--port`, `--served-model-name` (the deployment alias; the model path `/model` when no alias is set; omitted when headless); `--tensor-parallel-size` is always injected, and `--pipeline-parallel-size` is injected when greater than 1 | `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `VLLM_HOST_IP=127.0.0.1`, `GLOO_SOCKET_IFNAME=lo`, `NCCL_SOCKET_IFNAME=lo` (single-node non-PD Ascend uses `HCCL_SOCKET_IFNAME=lo` and `TP_SOCKET_IFNAME=lo` without `NCCL_SOCKET_IFNAME`; Apple uses `GLOO_SOCKET_IFNAME=lo0` without `NCCL_SOCKET_IFNAME`) |
+| vLLM | `vllm serve <model-path>`, `--host 127.0.0.1`, `--port`, `--served-model-name` (the deployment alias; the model path `/model` when no alias is set; omitted when headless); `--tensor-parallel-size` is injected by default, and `--pipeline-parallel-size` is injected when greater than 1 | `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `VLLM_HOST_IP=127.0.0.1`, `GLOO_SOCKET_IFNAME=lo`, `NCCL_SOCKET_IFNAME=lo` (single-node non-PD Ascend uses `HCCL_SOCKET_IFNAME=lo` and `TP_SOCKET_IFNAME=lo` without `NCCL_SOCKET_IFNAME`; Apple uses `GLOO_SOCKET_IFNAME=lo0` without `NCCL_SOCKET_IFNAME`) |
 | SGLang | `python -m sglang.launch_server --model-path … --tp-size --pp-size --host --port --served-model-name` (all in the entrypoint; `--served-model-name` as for vLLM) | `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` |
 | callable | `gpuworks-callable` (usually replaced by the template entrypoint); argv contains only template and user arguments. The template places platform facts using variables such as `${MODEL_PATH}`, `${API_HOST}`, and `${API_PORT}` (ADR 0036) | Same as above, with template env merged in |
+
+For single-GPU launches with `--omni` on vLLM-Omni 0.34.0 or later, GPUWorks leaves the default TP to the stage deployment configs. The version comes first from the image catalog’s `EngineVersion`, with an unambiguous image-tag version as a fallback. Custom tags and digests therefore work when catalog metadata resolves their engine version. vLLM-Omni 0.34.0 and later do not support global sleep. Do not enable a sleepable deployment or pass the top-level `--enable-sleep-mode` flag. A multi-stage pipeline can set TP per stage in its deploy YAML or with `--stage-overrides`.
 
 All three have a `/dev/shm` baseline of 16 GiB (`shm_bytes` in the engine Profile, delivered through `GET /api/v1/engines`).
 This is only the baseline: the deployment's actual size adds the CPU memory tier on top of it, following the rules in "`/dev/shm` Size".
@@ -513,7 +515,7 @@ For example `docker ps -a --filter label=gpuworks.server=https://gpuworks.exampl
 
 <!-- translation-source-sha256: 06acb1e6fa3992a750086ab5f3a508059db6a93e29da7f766f08e97ab8295c5c ## Layers at a Glance -->
 
-<!-- translation-source-sha256: a5701ae039f6c510d32da1bfa3e2cbcf6285cd357913b0987a7d98740f36f1de ## Engine Baseline -->
+<!-- translation-source-sha256: 7a23b6045a4ed86b5a429a043af0d0d2d64499e4cf5c5c11e5340dfb7bfcd9ae ## Engine Baseline -->
 
 <!-- translation-source-sha256: 9182790a3584e17825946558804ae1cd8b359c45ed587d55eed89ba31d31ccbf ## Parameter Dictionary -->
 

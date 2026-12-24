@@ -127,8 +127,11 @@ func TestGemma431UsesCheckpointLocalChatTemplate(t *testing.T) {
 func TestMiniCPMV45SkipsAwayQuantizationForVisionTower(t *testing.T) {
 	_, original := catalogSpec(t, "openbmb/minicpm-v-4_5", "int4-sglang-ascend-8fe71b3c")
 	_, a3 := catalogSpec(t, "openbmb/minicpm-v-4_5", "int4-sglang-ascend-a3-8fe71b3c")
-	if containsArgumentPair(original.Args, "--json-model-override-args", `{"quantization_config":{"bits":4,"group_size":128,"zero_point":true,"modules_to_not_convert":["vpm","resampler"]}}`) {
-		t.Error("910B original contains the A3-only AWQ vision skip")
+	// Both profiles must keep AWQ off the unquantized vision tower and
+	// resampler. Each carries the override exactly as it was run on its own
+	// hardware: the 910B one also restates version and quant_method.
+	if !containsArgumentPair(original.Args, "--json-model-override-args", `{"quantization_config":{"bits":4,"group_size":128,"zero_point":true,"version":"gemm","quant_method":"awq","modules_to_not_convert":["vpm","resampler"]}}`) {
+		t.Errorf("910B profile lost the AWQ vision skip: %q", original.Args)
 	}
 	if !containsArgumentPair(a3.Args, "--json-model-override-args", `{"quantization_config":{"bits":4,"group_size":128,"zero_point":true,"modules_to_not_convert":["vpm","resampler"]}}`) ||
 		!slices.Contains(a3.Args, "--disable-cuda-graph") {

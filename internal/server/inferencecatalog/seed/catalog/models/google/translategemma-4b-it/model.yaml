@@ -149,6 +149,11 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+      example_content:
+      - type: text
+        source_lang_code: en
+        target_lang_code: zh
+        text: Hello
 input_modalities: [text, image]
 readme_zh_cn: README.zh-CN.md
 readme_en: README.en.md

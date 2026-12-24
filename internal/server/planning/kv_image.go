@@ -130,6 +130,7 @@ func (l *catalogImageLookup) capabilities() deploy.ImageCapabilities {
 	}
 	image := l.declarationRow()
 	return deploy.ImageCapabilities{
+		EngineVersion:     image.EngineVersion,
 		KVOffload:         l.kvOffload(),
 		DGPUSupported:     image.DGPUSupported,
 		MooncakeSupported: image.MooncakeSupported,

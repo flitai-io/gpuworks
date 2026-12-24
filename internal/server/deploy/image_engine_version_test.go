@@ -26,3 +26,20 @@ func TestImageEngineVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestEngineVersionAtLeast(t *testing.T) {
+	for _, tc := range []struct {
+		version, floor string
+		want           bool
+	}{
+		{"", "0.34.0", false},
+		{"0.33.9", "0.34.0", false},
+		{"0.34.0", "0.34.0", true},
+		{"0.34.1", "0.34.0", true},
+		{"0.35.0", "0.34.0", true},
+	} {
+		if got := EngineVersionAtLeast(tc.version, tc.floor); got != tc.want {
+			t.Errorf("EngineVersionAtLeast(%q, %q) = %t, want %t", tc.version, tc.floor, got, tc.want)
+		}
+	}
+}

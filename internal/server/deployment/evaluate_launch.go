@@ -161,15 +161,6 @@ func (r *evaluateState) materializeLaunch() bool {
 	r.resp.Moved = r.launch.Moved
 	r.resp.TemplateParams = r.launch.TemplateParams
 	r.resp.TemplateResidualArgs = r.launch.TemplateResidual
-	// The form values are already answered, so the deployer sees the share
-	// the refusal is about and can lower it. An edit preview is asked as the
-	// edit is (CheckEditSleepHostBacking): a deployment that already sleeps
-	// is not asked again while it stays on its nodes at a share that does
-	// not grow.
-	if r.errs.add("sleepable", r.s.CheckEditSleepHostBacking(r.eng.Name(), r.req, r.quick, r.base.stored(), r.profileNode)) {
-		r.writeFieldErrors()
-		return false
-	}
 	// The create's rule on the pinned cards, on the degree field it names;
 	// an edit preview judges it as the edit does (CheckEditPinnedParallelism).
 	// When the launch's data-parallel degree cannot be read, the rule is

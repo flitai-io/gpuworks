@@ -10,29 +10,33 @@ import (
 
 // ImageOmniSupport resolves official catalog evidence for deployment evaluation.
 func (s *Store) ImageOmniSupport(ref string) *bool {
-	row, err := s.ResolveImageRef(ref)
-	if err == nil {
-		if row.Source == "official" {
-			return row.VLLMOmni
-		}
+	row, err := s.ResolveImageMetadata(ref)
+	if err != nil || row.Source != "official" {
 		return nil
 	}
+	return row.VLLMOmni
+}
+
+// ResolveImageMetadata finds the catalog declaration for a launch. A digest
+// must match an official row in the named repository or a declared mirror.
+func (s *Store) ResolveImageMetadata(ref string) (*Image, error) {
+	row, err := s.ResolveImageRef(ref)
 	if !errors.Is(err, ErrNotFound) {
-		return nil
+		return row, err
 	}
 
 	key, digest, pinned := strings.Cut(pullref.RefKey(ref), "@")
 	if !pinned || key == "" || digest == "" {
-		return nil
+		return nil, ErrNotFound
 	}
 	repository := omniRepository(key)
 	var rows []Image
 	if err := s.reader().Where("source = ? AND registry_digest = ?", "official", digest).Order("id ASC").Find(&rows).Error; err != nil {
-		return nil
+		return nil, err
 	}
 	for _, row := range rows {
 		if omniRepository(row.ImageRef) == repository {
-			return row.VLLMOmni
+			return &row, nil
 		}
 	}
 	for _, row := range rows {
@@ -42,11 +46,11 @@ func (s *Store) ImageOmniSupport(ref string) *bool {
 		}
 		for _, source := range sources {
 			if !pullref.IsArchiveURL(source) && omniRepository(source) == repository {
-				return row.VLLMOmni
+				return &row, nil
 			}
 		}
 	}
-	return nil
+	return nil, ErrNotFound
 }
 
 func omniRepository(ref string) string {

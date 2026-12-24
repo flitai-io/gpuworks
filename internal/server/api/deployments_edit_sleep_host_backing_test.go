@@ -97,6 +97,30 @@ func TestEditTurningSleepOnRefusesWhatTheHostCannotBack(t *testing.T) {
 	}
 }
 
+func TestEditOmniSleepRefusalPrecedesHostBacking(t *testing.T) {
+	h, modelID := hostBackingFixture(t, "hygon", "K100_AI")
+	installEditOmniImage(t, &autoRig{tokenRig: &tokenRig{st: h.d.Store}})
+	id := hostBackingDeployment(t, h, modelID)
+	h.d.MetricsLatest = metricsFor("host-node", 62*hostGiB, 7*hostGiB)
+	draft, _ := getDraft(t, h, id)
+	edit := draft.Deployment
+	edit.Image = editOmniImage
+	edit.ExtraArgs = "--omni"
+	edit.Sleepable = true
+	for _, dryRun := range []bool{true, false} {
+		status, body := putEdit(t, h, id, dto.DeploymentEditRequest{Deployment: edit, BaseRevision: draft.Revision}, dryRun)
+		var refusal struct {
+			Code string `json:"code"`
+		}
+		if err := json.Unmarshal([]byte(body), &refusal); err != nil {
+			t.Fatalf("edit response: %v: %s", err, body)
+		}
+		if status != http.StatusBadRequest || refusal.Code != "VLLM_OMNI_GLOBAL_SLEEP_UNSUPPORTED" {
+			t.Fatalf("edit (dry run %v) = %d %s, want Omni sleep refusal before host backing", dryRun, status, body)
+		}
+	}
+}
+
 // A deployment that already sleeps is not asked again by an edit of other
 // fields: its own engine holds the host memory the node no longer has.
 func TestEditOfASleepableDeploymentIsNotAskedForHostBackingAgain(t *testing.T) {

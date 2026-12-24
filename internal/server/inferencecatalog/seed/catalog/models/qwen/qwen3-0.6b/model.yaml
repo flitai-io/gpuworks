@@ -597,12 +597,10 @@ specs:
   gpus:
     vendor: ppu
     name: (?:PPU[ _-]?(?:ZW810E|M890)(?:[^A-Za-z0-9]|$)|Beethoven)
+  # The pinned HGGC image and ModelScope FP8 weights use the PPU backend.
+  # Ascend-only --device npu and --attention-backend ascend do not apply.
   args:
   - --enable-metrics
-  - --device
-  - npu
-  - --attention-backend
-  - ascend
   - --dtype
   - bfloat16
   api:

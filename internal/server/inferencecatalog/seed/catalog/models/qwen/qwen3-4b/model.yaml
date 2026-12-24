@@ -54,6 +54,29 @@ specs:
   display_name_en: PPU · FP8
   scenario: balanced
   engine: sglang
+  # Stays on SGLang 0.5.13. SGLang 0.5.23 no longer accepts
+  # --disable-piecewise-cuda-graph, but this profile cannot run the 0.5.23 PPU
+  # runner yet: that image, hggc13.0-sglang0.5.23-r1, is published on Huawei
+  # SWR only (registry_sources: [] in build/runner-images/matrix.yaml), and a
+  # built-in template may only run a runner image whose image catalog row
+  # lists a second public registry to pull from
+  # (TestBuiltinTemplateSystemImagesResolveToImageCatalogRows).
+  #
+  # To move this profile to 0.5.23:
+  # 1. Publish a second copy of the image, same tag and same digest, on
+  #    quay.io (push.sh copies with skopeo and keeps the digest):
+  #      SRC=swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner \
+  #        build/runner-images/push.sh --dest quay.io/gpuworks/gpuworks-runner \
+  #        --only hggc13.0-sglang0.5.23-r1
+  # 2. Declare the copy in the matrix entry hggc13.0-sglang0.5.23:
+  #      registry_sources: [quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1]
+  #    Run `make image-manifest` to regenerate the embedded image catalog and
+  #    `make image-manifest-verify` to check that both copies pull whole.
+  # 3. In this profile, set image to the catalog row's reference,
+  #      swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  #    and replace --disable-piecewise-cuda-graph with the two tokens
+  #    --cuda-graph-backend-prefill disabled; update this profile's rows in
+  #    ppu_profiles_test.go and ppu_workaround_test.go to match.
   image: gpuworks/gpuworks-runner:hggc13.0-sglang0.5.13-r3
   weights:
     quantization: fp8

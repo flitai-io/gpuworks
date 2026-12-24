@@ -18,6 +18,8 @@ type ProductError struct {
 
 // Product error codes shared by domain services and the API layer.
 const (
+	ErrorVLLMOmniGlobalSleep = "VLLM_OMNI_GLOBAL_SLEEP_UNSUPPORTED"
+
 	ErrorTemplateDockerBridgeUnsupported    = "TEMPLATE_DOCKER_BRIDGE_UNSUPPORTED"
 	ErrorSleepEngineUnsupported             = "SLEEP_ENGINE_UNSUPPORTED"
 	ErrorAgentUpgradeRequired               = "AGENT_UPGRADE_REQUIRED"

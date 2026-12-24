@@ -134,8 +134,13 @@ jobs:
         if: matrix.shard == 1
       - run: make check-libvgpu
         if: matrix.shard == 1
-      - run: make test-inference-template-assets
+      - name: Test inference template assets with CPU PyTorch
         if: matrix.shard == 1
+        run: |
+          python3 -m venv "$RUNNER_TEMP/inference-template-test"
+          "$RUNNER_TEMP/inference-template-test/bin/python" -m pip install \
+            --index-url https://download.pytorch.org/whl/cpu 'torch==2.6.0+cpu'
+          PATH="$RUNNER_TEMP/inference-template-test/bin:$PATH" make test-inference-template-assets
       - run: make test-sglang-video-cancel-assets
         if: matrix.shard == 1
       - run: npm ci --no-audit --no-fund
@@ -166,6 +171,13 @@ jobs:
         with:
           name: webui-dist
           path: internal/server/webui/dist/
+      - name: Test Qwen3-ASR 910B on CPU tensors
+        if: matrix.shard == 1
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mineru-test"
+          source "$RUNNER_TEMP/mineru-test/bin/activate"
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.6.0+cpu'
+          GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 go test -count=1 -v -run '^TestQwen3ASR910BPatch$' ./internal/server/inferencecatalog/seed
       - name: Check the generated Slurm scripts with the required ShellCheck
         if: matrix.shard == 1
         run: ./scripts/test_slurmboot_shellcheck.sh
