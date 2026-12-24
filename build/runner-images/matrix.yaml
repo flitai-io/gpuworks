@@ -364,6 +364,60 @@ items:
     requires: [engine]
     note: Unpublished pinned MI300X ROCm candidate; no gfx1151 compatibility claim.
 
+  # rocm/Dockerfile.vllm r2 on upstream vllm/vllm-openai-rocm:v0.33.0-rocm100
+  # (sha256:4fcd39b7…, its 41 layers are this image's first 41). First
+  # published only under the per-architecture legacy tag
+  # rocm10.0-vllm0.33.0-r2-linux-amd64; this entry publishes the same digest
+  # under the grammar tag. Validated only on RDNA3 so far, so it does not
+  # compete with rocm7.2.3-vllm0.30.0 for automatic selection.
+  - id: rocm10.0-vllm0.33.0
+    revision: r2
+    backend: rocm
+    builder: prebuilt
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:rocm10.0-vllm0.33.0-r2]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:6445d0621ea84a3a3c205b2ded4cecf83f3cb68f320af35716326f16c03cdc11
+    platforms: [linux/amd64]
+    manual_only: true
+    note: >-
+      Radeon PRO W7900D 48GB (gfx1100), host driver amdgpu 7.1.3, Kubernetes notebook pod with one
+      card granted, udocker runtime, 2026-12-21: Qwen3.8-27B INT4, Muse-Glimmer-1.5-30B W4A16 AWQ and
+      Qwen4-35B-A3B AWQ INT4 (engram table offloaded to host memory, MTP 1) served and benchmarked;
+      dense W4A16 runs on RDNA3W4A16LinearKernel, MoE on the Triton WNA16 backend.
+      Two Radeon AI PRO R9700 32GB (gfx1201), udocker runtime, 2026-12-22: the same three
+      checkpoints served and benchmarked on one card, dense W4A16 on RDNAHybridW4A16LinearKernel.
+
+  # llama.cpp (llama-server) built with the ROCm 10 SDK of the same upstream
+  # base, for the GPU targets that base ships kernels for. GGUF callable
+  # templates name it with explicit public image_sources; it stays out of
+  # the system image catalog.
+  - id: rocm10.0-llama.cpp-b13559
+    revision: r2
+    backend: rocm
+    engine: llama.cpp
+    catalog: false
+    platforms: [linux/amd64]
+    base: vllm/vllm-openai-rocm@sha256:4fcd39b758b660c4e9c345c021e2ea8f0ccdb31e3c32507d676cc3005ae83fba
+    base_note: >-
+      v0.33.0-rocm100. Only its ROCm SDK wheels and clang are used; sharing the base with
+      rocm10.0-vllm0.33.0 means a node that has one image pulls one thin layer for the other.
+    args:
+      ENGINE_VERSION: "b13559"
+      FRAMEWORK_VERSION: "10.0"
+      LLAMA_CPP_SHA256: "ec0c7b0c596143c8f2d897602a6666e67e99eeaafaa0e10181e3662d0b69ff8d"
+      GPU_TARGETS: "gfx90a;gfx942;gfx950;gfx1100;gfx1101;gfx1150;gfx1151;gfx1200;gfx1201"
+    note: >-
+      b13559 runs Inkling 2 Mini (inkling2_loop) and Mistral 5 Nano GGUF. Radeon PRO W7900D 48GB
+      (gfx1100), host driver amdgpu 7.1.3, 2026-12-21: the same build for gfx1100 alone served
+      Inkling-2-Mini IQ4_NL (-np 4, 64K) and Mistral-5-Nano-95B-A7B IQ3_M (-np 2, 16K) through the
+      callable engine. 2026-12-22, same card and host: the published r1 image
+      (sha256:428a084c…, all nine targets) served both again through their templates, Inkling at
+      48.7 and Mistral 5 Nano at 53-54 single-stream tok/s. rocBLAS/hipBLASLt need
+      ROCBLAS_TENSILE_LIBPATH/HIPBLASLT_TENSILE_LIBPATH, which the image sets.
+      r2 (sha256:8f38c744…) builds the CPU backend for AVX2: r1 was compiled for the build
+      machine's AVX-512 and dies with an illegal instruction on hosts without it. Radeon AI PRO
+      R9700 32GB (gfx1201), EPYC 7742 host, 2026-12-22: r2 served Inkling-2-Mini IQ4_NL at 63
+      single-stream tok/s and, over two cards, Mistral-5-Nano-95B IQ3_M at 57.
+
   # =======================================================================
   # MetaX MACA
   # =======================================================================
@@ -1432,6 +1486,24 @@ items:
       pre_start_argv 依赖它）。callable runtime 不烤进镜像：推理目录用 sha256 钉住同一资产并只读挂到同一路径。
       注意：vllm-hcu 插件默认开启自定义量化 GEMM，compressed-tensors W8A8 INT8 在 K100 上输出全是 `!`
       （K100 真机实测）；INT8 spec 须设 `VLLM_HCU_USE_CUSTOM_QUANTIZATION_GEMM=0`，BF16 不受影响。
+
+  - id: dtk26.04-sglang0.5.18
+    revision: r1
+    backend: dtk
+    engine: sglang-k100ai
+    catalog: false
+    platforms: [linux/amd64]
+    base: harbor.sourcefind.cn:5443/hcu/admin/base/custom@sha256:89b82e692b1dbda6e42d0278b42ac405ee3996e37b37804026864cd47fe62b89
+    base_note: 海光 SGLang 0.5.18，DTK 26.04.1，20261113-1751-dpskv4.1-int4
+    base_requires_clean_history: true
+    args:
+      SGLANG_VERSION: "0.5.18"
+    requires: [engine]
+    note: >-
+      仅用于 DeepSeek-V4.1-Flash-1214 W4A8。2026-12-18 在海光 K100 AI（gfx928，
+      Linux 5.15.0-190-generic）上验证，原版 LightOp 的 FP4 分页打分调度器拒绝该架构。
+      保留 LightOp FP4 分页打分并按解码矩阵形状选择 INT8 分块，使用 Triton 实现 MHC 回写、
+      INT8 输出投影和小批量 W4A8 专家计算。
 
   - id: dtk26.04-sglang0.5.12
     revision: r2
