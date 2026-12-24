@@ -335,6 +335,8 @@ func TestNVIDIASourceRemediationAPIsAndH3Recipes(t *testing.T) {
 // profile can be re-run on its hardware; none of them is a decision that the
 // arguments should differ.
 var functionalArgsExempt = map[string]string{
+	"qwen/qwen4-35b-a3b/bf16-vllm-mthreads-s4000-tp8-mtp":    "vLLM 0.31.0rc1+musa (MUSA 5.2.0 runner) registers qwen3_coder and qwen3 parsers rather than qwen4; verified on 8x MTT S4000",
+	"qwen/qwen4-35b-a3b/bf16-vllm-mthreads-s4000-tp4":        "vLLM 0.31.0rc1+musa (MUSA 5.2.0 runner) registers qwen3_coder and qwen3 parsers rather than qwen4; verified on 8x MTT S4000 (DP2 x TP4+EP4)",
 	"qwen/qwen4-35b-a3b/fp8-sglang-ppu-m890p":                "SGLang Qwen4 cookbook section 2.4 (Zhenwu PPU M890 / 810E) selects auto for both parsers in the SAIL build. Verify reasoning and tool calls on M890P hardware before changing them.",
 	"qwen/qwen3.8-flash-next/int8-vllm-ascend-a3-tp8":        "vLLM-Ascend's W8A8-MTP recipe uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
 	"google/gemma-4-26b-a4b-it/bf16-vllm-ascend-d8ff96c2":    "both Ascend profiles use the checkpoint's own chat template; the NVIDIA recipe references an example template",
