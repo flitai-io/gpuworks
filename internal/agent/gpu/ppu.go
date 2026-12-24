@@ -214,11 +214,43 @@ func (p *PPUProber) RuntimeInjectionForDriver(indexes []int, target runtime.Targ
 	if len(indexes) == 0 {
 		return RuntimeInjection{}
 	}
-	rows, err := runPPU(context.Background(), "--query-ppu=index,uuid", "--format=csv,noheader,nounits")
+	rows, err := runPPU(context.Background(), "--query-ppu="+ppuInventoryFields, "--format=csv,noheader,nounits")
 	if err != nil {
 		return RuntimeInjection{UnsupportedReason: fmt.Sprintf("cannot verify PPU device inventory: ppu-smi: %v", err)}
 	}
-	return p.runtimeInjection(indexes, rows, resolvePPUDevice, target)
+	return p.runtimeInjection(indexes, rows, ppuDeviceResolver(parsePPUReportedMinors(rows)), target)
+}
+
+// ppuInventoryFields is what a grant is checked against: the UUID is the
+// card's identity, and minor_number is the mapping source on a host whose
+// driver does not publish /proc/driver/alixpu/ppus (see resolvePPUDevice).
+const ppuInventoryFields = "index,uuid,minor_number"
+
+// ppuDeviceResolver binds the minors ppu-smi reported alongside the
+// inventory, so the resolver keeps one argument per card.
+func ppuDeviceResolver(reportedMinors map[int]int) func(int, string) (string, error) {
+	return func(index int, uuid string) (string, error) {
+		return resolvePPUDevice(index, uuid, reportedMinors[index])
+	}
+}
+
+// parsePPUReportedMinors is the character-device minor ppu-smi reports for
+// each enumeration index. Rows without a usable minor are left out, so a
+// missing entry is zero and resolvePPUDevice fails closed on it.
+func parsePPUReportedMinors(rows string) map[int]int {
+	minors := make(map[int]int)
+	for _, row := range parsePPUCSV(rows) {
+		if len(row) < 3 {
+			continue
+		}
+		index, indexErr := strconv.Atoi(strings.TrimSpace(row[0]))
+		minor, minorErr := strconv.Atoi(strings.TrimSpace(row[2]))
+		if indexErr != nil || minorErr != nil || minor < 1 {
+			continue
+		}
+		minors[index] = minor
+	}
+	return minors
 }
 
 func (p *PPUProber) runtimeInjection(indexes []int, rows string, resolve func(int, string) (string, error), target runtime.Target) RuntimeInjection {
@@ -309,16 +341,38 @@ func validPPUUUID(value string) bool { return ppuUUIDPattern.MatchString(value) 
 // verifyPPUDevice protects against the observed VFIO/index churn. ppu-smi's
 // minor_number is the character-device minor (reported by stat in decimal),
 // while the node suffix is the enumeration ordinal. They are independent.
-func resolvePPUDevice(index int, uuid string) (string, error) {
-	if uuid == "" {
-		return "", fmt.Errorf("PPU device %d is not present in ppu-smi inventory", index)
-	}
-	files, err := filepath.Glob("/proc/driver/alixpu/ppus/*/information")
+func resolvePPUDevice(index int, uuid string, reportedMinor int) (string, error) {
+	minor, err := ppuDeviceMinor(index, uuid, reportedMinor)
 	if err != nil {
-		return "", fmt.Errorf("cannot enumerate PPU device mappings: %w", err)
+		return "", err
 	}
+	// The alixpu character nodes are numbered minor-1; this is independent
+	// from ppu-smi's enumeration index and survives VFIO renumbering.
+	path := ppuDevicePath(minor)
+	if err := verifyPPUDeviceNode(index, path, minor); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ppuDriverMappingGlob is where the driver publishes the UUID→minor mapping.
+// A test points it at a fixture.
+var ppuDriverMappingGlob = "/proc/driver/alixpu/ppus/*/information"
+
+// ppuDeviceMinor is the card's character-device minor. The driver's own
+// mapping is authoritative where it exists: it names the card by UUID, so a
+// renumbered enumeration index cannot mislead it. Hosts that publish no such
+// mapping (a PAI-EAS PPU container's /proc/driver/alixpu holds only
+// capabilities and the per-card mig directories, observed 2026-12-17 on SDK
+// 2.2.0) leave ppu-smi's own minor_number as the only source; the node it
+// names is still checked against stat(2) by the caller.
+func ppuDeviceMinor(index int, uuid string, reportedMinor int) (int, error) {
+	if uuid == "" {
+		return 0, fmt.Errorf("PPU device %d is not present in ppu-smi inventory", index)
+	}
+	files := globTool(ppuDriverMappingGlob)
 	for _, file := range files {
-		data, readErr := os.ReadFile(file)
+		data, readErr := readTool(file)
 		if readErr != nil {
 			continue
 		}
@@ -328,17 +382,17 @@ func resolvePPUDevice(index int, uuid string) (string, error) {
 		}
 		minor, parseErr := strconv.Atoi(fields["minor"])
 		if parseErr != nil || minor < 1 {
-			return "", fmt.Errorf("PPU device %d has invalid driver minor for %s", index, uuid)
+			return 0, fmt.Errorf("PPU device %d has invalid driver minor for %s", index, uuid)
 		}
-		// The alixpu character nodes are numbered minor-1; this is independent
-		// from ppu-smi's enumeration index and survives VFIO renumbering.
-		path := ppuDevicePath(minor)
-		if err := verifyPPUDeviceNode(index, path, minor); err != nil {
-			return "", err
-		}
-		return path, nil
+		return minor, nil
 	}
-	return "", fmt.Errorf("PPU device %d UUID %s has no /proc/driver/alixpu mapping", index, uuid)
+	if len(files) > 0 {
+		return 0, fmt.Errorf("PPU device %d UUID %s has no /proc/driver/alixpu mapping", index, uuid)
+	}
+	if reportedMinor < 1 {
+		return 0, fmt.Errorf("PPU device %d UUID %s has no /proc/driver/alixpu mapping and ppu-smi reported no minor_number", index, uuid)
+	}
+	return reportedMinor, nil
 }
 
 func ppuDevicePath(minor int) string {
