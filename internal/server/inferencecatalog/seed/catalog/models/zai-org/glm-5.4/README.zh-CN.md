@@ -89,10 +89,10 @@
 
 以下 2 个档位面向单机 **8 × 海光 BW1000（`gfx936`，每卡 64 GiB HBM2e，全互联 HSW）**，使用开源发布在 ModelScope 的每通道对称 INT4/INT8 权重 [`gpuworks/GLM-5.4-Channel-INT4-w4a8`](https://modelscope.cn/models/gpuworks/GLM-5.4-Channel-INT4-w4a8)（365 GiB，TP8+EP8 单卡权重占 48.61 GB）与基础镜像 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5`（支持 Docker Hub、quay.io 与华为 SWR 公网匿名拉取）。内置 `glm54-bw1000.tar.gz` 运行时补丁在启动前自动注入 GLM-5.4 LoopLM 适配、MRoPE 3D MLA 原地算子、Split-K 稀疏 MLA Decode、小 M INT8 融合反量化 GEMM、BW1000 预调优 HIPC W4A8 MoE 与融合路由调度内核，并在 DFlash2 档位自动将 `Inferact/GLM-5.4-DFlash2` 无损扩展为 24 个 KV 头以整除 TP=8。
 
-| 档位 | 硬件 | 投机方式 | 适合 |
-| --- | --- | --- | --- |
-| `w4a8-sglang-hygon-bw-tp8-dflash2` | **8 × BW1000（64 GiB）** | DFlash2 双向块扩散（block=8） | **低延迟极速单路与 C=1–8 交互场景**，单路峰值 82.5 tok/s |
-| `w4a8-sglang-hygon-bw-tp8-mtp` | **8 × BW1000（64 GiB）** | 内置原生 MTP `NEXTN`（3 步，draft=4） | **高并发大吞吐（C=16–32）与零外挂草稿权重**，C=32 达 733.1 tok/s |
+| 档位 | 硬件 | 投机方式 | 默认 KV 池 | 适合 |
+| --- | --- | --- | ---: | --- |
+| `w4a8-sglang-hygon-bw-tp8-dflash2` | **8 × BW1000（64 GiB）** | DFlash2 双向块扩散（block=8） | **19,264**（0.86 可达 29,504） | **低延迟极速单路与 C=1–8 交互场景**，单路峰值 82.5 tok/s |
+| `w4a8-sglang-hygon-bw-tp8-mtp` | **8 × BW1000（64 GiB）** | 内置原生 MTP `NEXTN`（3 步，draft=4） | **20,864** | **高并发大吞吐（C=16–32）与零外挂草稿权重**，C=32 达 733.1 tok/s |
 
 **海光 BW1000 真实权重实测**（8 × BW1000 64 GiB，驱动 `6.3.31-V1.5.3.beta`，DTK 26.04.1，`temperature=0`）：
 

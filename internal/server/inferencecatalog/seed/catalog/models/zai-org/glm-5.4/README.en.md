@@ -89,10 +89,10 @@ The four PPU-ZW810E recipes load the official upstream MXFP8 checkpoint (`ZhipuA
 
 The two Hygon BW1000 recipes target a single **8 × Hygon BW1000 (`gfx936`, 64 GiB HBM2e/card, full-mesh HSW)** node using the public per-channel INT4/INT8 checkpoint [`gpuworks/GLM-5.4-Channel-INT4-w4a8`](https://modelscope.cn/models/gpuworks/GLM-5.4-Channel-INT4-w4a8) (365 GiB, 48.61 GB/card loaded under TP8+EP8) on `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5` (publicly pullable from Docker Hub, quay.io, and Huawei SWR). The bundled `glm54-bw1000.tar.gz` runtime patch archive installs LoopLM support, in-place 3D MRoPE MLA strides, Split-K sparse MLA decode, small-M fused-scale INT8 linear GEMM, pre-tuned BW1000 HIPC W4A8 MoE kernels, and fused standard MoE dispatch; the DFlash2 recipe also expands `Inferact/GLM-5.4-DFlash2` bit-exactly from 12 to 24 KV heads for TP=8 at startup.
 
-| Recipe | Hardware | Speculative Decoding | Best For |
-| --- | --- | --- | --- |
-| `w4a8-sglang-hygon-bw-tp8-dflash2` | **8 × BW1000 (64 GiB)** | Bidirectional DFlash2 (block=8) | **Lowest single-stream and C=1–8 latency** (up to 82.5 tok/s peak) |
-| `w4a8-sglang-hygon-bw-tp8-mtp` | **8 × BW1000 (64 GiB)** | Built-in MTP `NEXTN` (3 steps, draft=4) | **High-concurrency throughput (C=16–32)** with no external draft weights (733.1 tok/s at C=32) |
+| Recipe | Hardware | Speculative Decoding | Default KV Pool | Best For |
+| --- | --- | --- | ---: | --- |
+| `w4a8-sglang-hygon-bw-tp8-dflash2` | **8 × BW1000 (64 GiB)** | Bidirectional DFlash2 (block=8) | **19,264** (29,504 at `0.86`) | **Lowest single-stream and C=1–8 latency** (up to 82.5 tok/s peak) |
+| `w4a8-sglang-hygon-bw-tp8-mtp` | **8 × BW1000 (64 GiB)** | Built-in MTP `NEXTN` (3 steps, draft=4) | **20,864** | **High-concurrency throughput (C=16–32)** with no external draft weights (733.1 tok/s at C=32) |
 
 **Measured on 8 × Hygon BW1000 with real weights** (driver `6.3.31-V1.5.3.beta`, DTK 26.04.1, `temperature=0`):
 
