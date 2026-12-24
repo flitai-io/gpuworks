@@ -333,3 +333,124 @@ func TestFirstAvailableSkipsStaleNVIDIA(t *testing.T) {
 		t.Fatalf("selected = %#v", p)
 	}
 }
+
+// A PAI-EAS PPU container (SDK 2.2.0, 2026-12-17) has no
+// /proc/driver/alixpu/ppus: that directory holds only capabilities and the
+// per-card mig directories, so ppu-smi's minor_number is the only mapping.
+func TestPPUDeviceMinorFallsBackToTheReportedMinor(t *testing.T) {
+	const first = "GPU-011ef111-c280-0918-0000-000020462378"
+	const second = "GPU-019ec20c-0692-0214-0000-0000c0e5b553"
+
+	driverMapping := func(t *testing.T, cards map[string]int) string {
+		t.Helper()
+		root := t.TempDir()
+		for uuid, minor := range cards {
+			dir := filepath.Join(root, "ppus", fmt.Sprintf("ppu%d", minor))
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			info := fmt.Sprintf("Model: PPU-ZW810E\nPPU UUID: %s\nDevice Minor: %d\n", uuid, minor)
+			if err := os.WriteFile(filepath.Join(dir, "information"), []byte(info), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return filepath.Join(root, "ppus", "*", "information")
+	}
+	// What an EAS container shows instead: capabilities and mig, no ppus.
+	eas := func(t *testing.T) string {
+		t.Helper()
+		root := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, "ppu0", "mig"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "capabilities"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(root, "ppus", "*", "information")
+	}
+
+	for _, tc := range []struct {
+		name          string
+		pattern       func(*testing.T) string
+		uuid          string
+		reportedMinor int
+		want          int
+		failure       string
+	}{
+		{
+			name:          "driver mapping wins over the reported minor",
+			pattern:       func(t *testing.T) string { return driverMapping(t, map[string]int{first: 9, second: 3}) },
+			uuid:          first,
+			reportedMinor: 3,
+			want:          9,
+		},
+		{
+			name:          "no driver mapping published",
+			pattern:       eas,
+			uuid:          first,
+			reportedMinor: 7,
+			want:          7,
+		},
+		{
+			name:          "no driver mapping and no reported minor",
+			pattern:       eas,
+			uuid:          first,
+			reportedMinor: 0,
+			failure:       "no minor_number",
+		},
+		{
+			name:          "card absent from a published mapping",
+			pattern:       func(t *testing.T) string { return driverMapping(t, map[string]int{second: 3}) },
+			uuid:          first,
+			reportedMinor: 7,
+			failure:       "has no /proc/driver/alixpu mapping",
+		},
+		{
+			name:          "card absent from the inventory",
+			pattern:       eas,
+			uuid:          "",
+			reportedMinor: 7,
+			failure:       "not present in ppu-smi inventory",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			previous := ppuDriverMappingGlob
+			ppuDriverMappingGlob = tc.pattern(t)
+			t.Cleanup(func() { ppuDriverMappingGlob = previous })
+
+			minor, err := ppuDeviceMinor(0, tc.uuid, tc.reportedMinor)
+			if tc.failure != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.failure) {
+					t.Fatalf("ppuDeviceMinor() = %d, %v", minor, err)
+				}
+				return
+			}
+			if err != nil || minor != tc.want {
+				t.Fatalf("ppuDeviceMinor() = %d, %v, want %d", minor, err, tc.want)
+			}
+			if got := ppuDevicePath(minor); got != fmt.Sprintf("/dev/alixpu_ppu%d", tc.want-1) {
+				t.Fatalf("device path = %q", got)
+			}
+		})
+	}
+}
+
+// The minors come from the same inventory query the UUIDs do; this is the
+// CSV an EAS 16-card container answered with.
+func TestParsePPUReportedMinors(t *testing.T) {
+	rows := "0, GPU-011ef111-c280-0918-0000-000020462378, 1\n" +
+		"1, GPU-019ec20c-0692-0214-0000-0000c0e5b553, 2\n" +
+		"2, GPU-019ec20c-0692-0214-0000-0000c0e5b554, [N/A]\n" +
+		"3, GPU-019ec20c-0692-0214-0000-0000c0e5b555"
+	previous := ppuDriverMappingGlob
+	ppuDriverMappingGlob = filepath.Join(t.TempDir(), "ppus", "*", "information")
+	t.Cleanup(func() { ppuDriverMappingGlob = previous })
+
+	minors := parsePPUReportedMinors(rows)
+	if len(minors) != 2 || minors[0] != 1 || minors[1] != 2 {
+		t.Fatalf("reported minors = %#v", minors)
+	}
+	if _, err := ppuDeviceResolver(minors)(2, "GPU-019ec20c-0692-0214-0000-0000c0e5b554"); err == nil {
+		t.Fatal("a card without a usable minor must not resolve to a device")
+	}
+}
