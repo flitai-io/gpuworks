@@ -358,18 +358,3 @@ func indexesOf(gpus []GPU) []int {
 	}
 	return out
 }
-
-// intersectPreserve returns the elements of a that are in b, preserving a's order.
-func intersectPreserve(a, b []int) []int {
-	set := make(map[int]bool, len(b))
-	for _, x := range b {
-		set[x] = true
-	}
-	var out []int
-	for _, x := range a {
-		if set[x] {
-			out = append(out, x)
-		}
-	}
-	return out
-}
