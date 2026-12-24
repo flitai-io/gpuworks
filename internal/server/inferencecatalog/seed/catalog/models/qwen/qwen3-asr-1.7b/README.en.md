@@ -1,5 +1,7 @@
 # Qwen3-ASR-1.7B
 
+Speech transcription via `POST /v1/audio/transcriptions` has been verified on Ascend 910B hardware using the built-in vLLM profile. The profile uses the `cann9.2-910b-vllm0.32.0rc1-r1` image, automatically applies the audio encoder Conv2D patch and enables `--enforce-eager`.
+
 ## GPUWorks benchmark results
 
 ### 910B (A2) · BF16 (`bf16-sglang-ascend-1225fe73`) · 910B4 × 1 (32.0 GiB per device)

@@ -308,11 +308,28 @@ func (r *evaluateState) finish() bool {
 	// states, where the plan above used the cards the scheduler assigned; a
 	// memory-limited draft can get fewer cards than it states. The same
 	// preflight here makes what the create would refuse a blocking error.
+	var preflightErr error
 	if r.errs.empty() {
-		if r.errs.add("", r.s.evaluateLaunchPreflight(r.ctx, r.eng, r.req, r.preflightSelection, r.targetVendor, r.profileNode, r.rankNodes, &r.resp, r.base, r.rankVariables, r.servedName)) {
+		preflightErr = r.s.evaluateLaunchPreflight(r.ctx, r.eng, r.req, r.preflightSelection, r.targetVendor, r.profileNode, r.rankNodes, &r.resp, r.base, r.rankVariables, r.servedName)
+	}
+	// Omni 0.34 and later rejects global sleep before launch. Prefer that
+	// actionable incompatibility to a host-memory refusal for the same switch.
+	if IsOmniGlobalSleepRefusal(preflightErr) {
+		r.errs.add("sleepable", preflightErr)
+		r.writeFieldErrors()
+		return false
+	}
+	// The host-backing rule still has its existing priority over other
+	// preflight errors, and is checked against the launch this draft would run.
+	if r.errs.empty() {
+		if r.errs.add("sleepable", r.s.CheckEditSleepHostBacking(r.eng.Name(), r.req, r.quick, r.base.stored(), r.profileNode)) {
 			r.writeFieldErrors()
 			return false
 		}
+	}
+	if r.errs.add("", preflightErr) {
+		r.writeFieldErrors()
+		return false
 	}
 	// An automatic draft with no node is refused when no node of its pool
 	// could ever run it. A node the list above found to fit settles that.

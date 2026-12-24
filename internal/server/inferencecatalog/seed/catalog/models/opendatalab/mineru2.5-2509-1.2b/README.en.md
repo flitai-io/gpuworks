@@ -26,9 +26,18 @@ not accept PDFs or manage parsing tasks and output files.
 
 Model source: [OpenDataLab MinerU2.5-2509-1.2B](https://huggingface.co/opendatalab/MinerU2.5-2509-1.2B).
 
+## vLLM 0.34 validation
+
+On 2026-12-22, the built-in `fp16-vllm-nvidia` recipe was deployed on one
+NVIDIA H20-3e using `cuda13.0-vllm0.34.0-r1`. An image-and-layout request was
+sent through the GPUWorks inference gateway with
+`vllm_xargs.no_repeat_ngram_size=3`. The request returned HTTP 200 with a
+completed response containing the text recognized from the image. This
+exercised the MinerU V2 logits processor with the no-repeat option enabled.
+
 ## GPUWorks benchmark results
 
-### NVIDIA Turing+ · MinerU remote vision inference (`fp16-vllm-nvidia`) · GeForce RTX 2080 Ti × 1 (22.0 GiB per device) · Image OCR
+### NVIDIA Turing+ · MinerU remote vision inference (`fp16-vllm-nvidia`) · GeForce RTX 2080 Ti × 1 (22.0 GiB per device) · Image OCR on 0.31.0-r2
 
 Measurement recorded on 2026-12-08 (UTC+8). Engine `vllm` (image version label `0.31.0`), image `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2`, runtime image ID `sha256:e836b804e1db938f5437d842a443bcd62c4d9df89fbe1d4118a1a3ab4c07a697`. Deployment parallelism was `TP=1`. Profile launch options include `--dtype half`, `--max-model-len 16384`.
 

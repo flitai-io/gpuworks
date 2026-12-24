@@ -218,6 +218,47 @@ func TestServingLaunchKeepsOnlyExecutedSettings(t *testing.T) {
 	}
 }
 
+// A single-GPU vLLM-Omni 0.34 launch omits the global tensor-parallel flag and
+// lets its stage configuration supply TP 1. Export replay must accept the
+// omission while an ordinary single-card launch without the flag still fails
+// as missing.
+func TestTemplateReplayAcceptsSingleCardOmniOmittingDefaultTP(t *testing.T) {
+	dep := &store.Deployment{ID: 1, Engine: "vllm", Image: "runner:omni", NNodes: 1, ExtraArgs: "--omni"}
+	node := &store.Node{UUID: "node", GPUVendor: "nvidia", GPUs: []store.GPU{{Index: 0, Vendor: "nvidia", Name: "NVIDIA H20", MemoryTotal: 1 << 40}}}
+	model := &store.Model{Name: "model"}
+	capabilities := deploy.ImageCapabilities{EngineVersion: "0.34.0"}
+	replay := templateReplay{dep: dep, model: model, image: dep.Image, imageCapabilities: capabilities}
+	rank := templateRank{instance: store.Instance{UUID: "instance", NNodes: 1}}
+	allocation := templateAllocation{node: node, indexes: []int{0}}
+
+	request, _, _, err := planning.DeploymentLaunch(dep, nil, node, model, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Topology.NNodes = 1
+	request.Source.Image = dep.Image
+	request.ImageCapabilities = capabilities
+	request.ImageKV = capabilities.KVOffload
+	request.ModelMount = deploy.DefaultModelMount
+	parallel := request.Placement.Parallelism(1).Assigned(1)
+	plan, err := planning.ResolveAllocatedLaunch(request, allocation.indexes, len(allocation.indexes), parallel, 30000, nil, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deploy.LaunchParallelism(dep.Engine, plan.Resolved); err == nil {
+		t.Fatalf("single-card Omni 0.34 launch should omit the global TP flag: %+v", plan.Resolved)
+	}
+	desired := proto.InstanceDesiredState{UUID: rank.instance.UUID, DeploymentID: dep.ID, Image: dep.Image, NNodes: 1, APIPort: 30000, ResolvedLaunch: plan.Resolved}
+	desired.ModelMount = deploy.DefaultModelMount
+	if err := replay.verify(rank, allocation, &desired); err != nil {
+		t.Fatalf("Omni omission rejected: %v", err)
+	}
+
+	// The same launch without the version that omits TP is missing the flag.
+	replay.imageCapabilities = deploy.ImageCapabilities{EngineVersion: "0.30.0"}
+	assertTemplateReason(t, replay.verify(rank, allocation, &desired), templateexport.ReasonLaunchMissing)
+}
+
 func TestTemplateReplayUsesTheLaunchImagesKVDeclaration(t *testing.T) {
 	dep := &store.Deployment{ID: 1, Engine: "vllm", Image: "registry.example/fixture:memory", NNodes: 1,
 		Placement: `{"tp":1}`, QuickParams: `{"kv_offloading_size":8}`}
@@ -235,10 +276,10 @@ func TestTemplateReplayUsesTheLaunchImagesKVDeclaration(t *testing.T) {
 		t.Fatal(err)
 	}
 	desired := proto.InstanceDesiredState{UUID: rank.instance.UUID, DeploymentID: dep.ID, Image: dep.Image, APIPort: 30000, ResolvedLaunch: plan.Resolved}
-	replay := templateReplay{dep: dep, image: dep.Image, model: model, imageKV: req.ImageKV}
+	replay := templateReplay{dep: dep, image: dep.Image, model: model, imageCapabilities: deploy.ImageCapabilities{KVOffload: req.ImageKV}}
 	if err := replay.verify(rank, allocation, &desired); err != nil {
 		t.Fatal(err)
 	}
-	replay.imageKV = deploy.ImageKVOffload{}
+	replay.imageCapabilities.KVOffload = deploy.ImageKVOffload{}
 	assertTemplateReason(t, replay.verify(rank, allocation, &desired), templateexport.ReasonLaunchChanged)
 }

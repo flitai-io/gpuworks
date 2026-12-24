@@ -23,9 +23,16 @@ MinerU 4.x 的 CLI 与本示例不同。平台不接收 PDF，也不管理解析
 
 模型来源：[OpenDataLab MinerU2.5-2509-1.2B](https://huggingface.co/opendatalab/MinerU2.5-2509-1.2B)。
 
+## vLLM 0.34 验证
+
+2026-12-22，使用内置 `fp16-vllm-nvidia` 配方，在一张 NVIDIA H20-3e 上部署
+`cuda13.0-vllm0.34.0-r1`。经 GPUWorks 推理网关发送了带图像与版面提示的请求，
+并设置 `vllm_xargs.no_repeat_ngram_size=3`。请求返回 HTTP 200，完成响应中包含
+图像识别文本。这次请求在启用 no-repeat 选项时实际触发了 MinerU V2 logits processor。
+
 ## GPUWorks 实测性能
 
-### NVIDIA Turing 及以上 · MinerU 远程视觉推理（`fp16-vllm-nvidia`） · GeForce RTX 2080 Ti × 1（22.0 GiB/卡） · 图像识别
+### NVIDIA Turing 及以上 · MinerU 远程视觉推理（`fp16-vllm-nvidia`） · GeForce RTX 2080 Ti × 1（22.0 GiB/卡） · 图像识别（实测镜像 0.31.0-r2）
 
 测量记录日期 2026-12-08（UTC+8）。引擎 `vllm`（镜像版本标注 `0.31.0`），镜像 `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2`，运行时镜像 ID `sha256:e836b804e1db938f5437d842a443bcd62c4d9df89fbe1d4118a1a3ab4c07a697`。部署并行度为 `TP=1`。档位关键参数包括 `--dtype half`、`--max-model-len 16384`。
 

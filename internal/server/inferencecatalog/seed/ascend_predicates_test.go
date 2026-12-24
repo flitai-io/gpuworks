@@ -95,6 +95,7 @@ func TestInheritedA3SpecsMatchTheir910BOriginal(t *testing.T) {
 		t.Fatal(err)
 	}
 	intentionalArgDifferences := map[string]string{
+		"qwen/qwen3-asr-1.7b/bf16-vllm-ascend-a3-2b6b20ba":                  "only the 910B audio encoder workaround requires eager execution",
 		"qwen/qwen3-vl-8b-instruct/bf16-vllm-ascend-a3-4eac0a8b":            "TP1 needs the measured 196608-token cap",
 		"google/gemma-4-26b-a4b-it/bf16-vllm-ascend-a3-d8ff96c2":            "A3 graph capture fails; eager mode passed text and image chat",
 		"zai-org/glm-4.5v/bf16-sglang-ascend-a3-36013872":                   "A3 graph capture stalls across ranks; eager mode passed image chat",
@@ -102,7 +103,7 @@ func TestInheritedA3SpecsMatchTheir910BOriginal(t *testing.T) {
 		"qwen/qwen3-vl-30b-a3b-instruct/bf16-sglang-ascend-a3-8659b2c8":     "A3 graph capture stalls; eager mode passed text and image chat",
 		"qwen/qwen3-235b-a22b/int8-vllm-ascend-a3-abf48ff4":                 "16-rank ACL graph capture exhausts notify resources; eager mode passed chat",
 		"qwen/qwen3.6-35b-a3b/bf16-sglang-ascend-a3-67436760":               "A3 graph capture stalls; eager mode passed text and image chat",
-		"openbmb/minicpm-v-4_5/int4-sglang-ascend-a3-8fe71b3c":              "AWQ must leave the unquantized vision tower and resampler out; eager mode passed text and image chat",
+		"openbmb/minicpm-v-4_5/int4-sglang-ascend-a3-8fe71b3c":              "the measured A3 run is eager and spells the AWQ vision skip without version/quant_method; it passed text and image chat",
 		"qwen/qwen3-30b-a3b-instruct-2507/bf16-sglang-ascend-a3-04996b03":   "A3 graph capture did not become healthy; eager mode passed chat",
 		"qwen/qwen3-omni-30b-a3b-instruct/bf16-sglang-ascend-a3-68c174cb":   "A3 graph capture did not become healthy; eager mode passed chat",
 		"qwen/qwen3-14b-gguf/fp16-sglang-ascend-a3-41226ec8":                "the repository contains five GGUF files; Q4_K_M loads eagerly on A3",

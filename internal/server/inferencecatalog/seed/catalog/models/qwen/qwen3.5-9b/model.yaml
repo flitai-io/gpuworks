@@ -153,6 +153,16 @@ specs:
   - qwen3_coder
   - --reasoning-parser
   - qwen3
+  # This profile caps concurrency at 64 on its pinned 0.30.0-r4 image.
+  # The startup measurements below were taken on vLLM 0.34.
+  # Qwen3.5 holds one Mamba cache block per running sequence. vLLM 0.34 exits
+  # at startup when --max-num-seqs is above the blocks that fit in the memory
+  # left for the KV cache, and its default is above that on a card with
+  # little memory to spare: "max_num_seqs (256) exceeds available Mamba cache
+  # blocks (86)" was reported. On an H20-3e held to 24.6 GiB the default was
+  # 1024 against 128 blocks; with 64 the engine started and answered.
+  - --max-num-seqs
+  - '64'
   api:
     health_endpoint: /health
     operations:

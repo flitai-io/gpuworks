@@ -1,5 +1,7 @@
 # Qwen3-ASR-1.7B
 
+内置 vLLM 档位已在昇腾 910B 真机上通过 `POST /v1/audio/transcriptions` 完成语音转录验证。该档位使用 `cann9.2-910b-vllm0.32.0rc1-r1` 镜像，自动应用音频编码器 Conv2D 补丁并启用 `--enforce-eager`。
+
 ## GPUWorks 实测性能
 
 ### 910B (A2) · BF16（`bf16-sglang-ascend-1225fe73`） · 910B4 × 1（32.0 GiB/卡）

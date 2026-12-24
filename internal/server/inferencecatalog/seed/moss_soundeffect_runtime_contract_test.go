@@ -1,9 +1,23 @@
 package seed
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
+
+func assertMossOmniStageOverrides(t *testing.T, args []string) {
+	t.Helper()
+	const overrides = `{"0":{"gpu_memory_utilization":0.75,"enforce_eager":true},"1":{"hf_overrides":{"codec_model_name_or_path":"/models/moss-audio-tokenizer"}}}`
+	if !containsArgumentPair(args, "--stage-overrides", overrides) {
+		t.Errorf("launch args = %v, want the talker budget and the local codec path in separate stages", args)
+	}
+	for _, flag := range []string{"--hf-overrides", "--gpu-memory-utilization", "--enforce-eager", "--tensor-parallel-size"} {
+		if slices.Contains(args, flag) {
+			t.Errorf("launch args contain the top-level stage flag %s: %v", flag, args)
+		}
+	}
+}
 
 func TestMossSoundEffectStartsWithBothStagesOnOneA100(t *testing.T) {
 	catalog, err := Catalog()
@@ -27,16 +41,7 @@ func TestMossSoundEffectStartsWithBothStagesOnOneA100(t *testing.T) {
 			if removeAt < 0 || copyAt < 0 || removeAt > copyAt {
 				t.Errorf("preparation must remove the linked processor before copying it: %s", spec.PreStartScript)
 			}
-			args := strings.Join(spec.Args, " ")
-			for _, want := range []string{
-				`codec_model_name_or_path":"/models/moss-audio-tokenizer`,
-				"--gpu-memory-utilization 0.75",
-				"--enforce-eager",
-			} {
-				if !strings.Contains(args, want) {
-					t.Errorf("launch arguments do not contain %q: %v", want, spec.Args)
-				}
-			}
+			assertMossOmniStageOverrides(t, spec.Args)
 			return
 		}
 		t.Fatal("MOSS-SoundEffect NVIDIA spec is missing")

@@ -9,8 +9,9 @@ the reported defect scenarios:
     frame instead of dropping the tail words;
   - a final-only input_audio_buffer.commit must start generation so the client
     receives transcription.delta events followed by transcription.done;
-  - connection teardown must cancel AND await the generation task, and the
-    model-side stream adapter must cancel AND gather its feeder tasks.
+  - connection teardown must not return while the generation task is still
+    running, and the model-side stream adapter must cancel AND gather its
+    feeder tasks.
 
 Every line of output is either "OK <scenario>" or
 "DEFECT <scenario> <defect-id>: <detail>"; the process exits non-zero if any
@@ -23,6 +24,7 @@ import argparse
 import ast
 import asyncio
 import base64 as stdlib_base64
+import contextlib
 import importlib.util
 import json
 import struct
@@ -125,8 +127,11 @@ def ramp(count, start=0.0, step=0.001):
 
 
 # --- asyncio gather spy ----------------------------------------------------
-# The lifecycle defect is a fire-and-forget cancel(): teardown must also await
-# the cancelled tasks. Recording gather calls observes exactly that contract.
+# The model-side lifecycle defect is a fire-and-forget cancel() of the feeder
+# tasks: teardown must also await them. The feeder tasks are locals of
+# buffer_realtime_audio, so recording gather calls is how the stream scenarios
+# observe that. The connection scenarios do not use it: they check the
+# generation task's state when cleanup returns (see run_connection).
 
 
 class _AsyncioSpy:
@@ -186,6 +191,13 @@ class _StreamingInput:
         self.prompt = prompt
 
 
+def frame_of(item):
+    """Audio frame of one get_input_stream item. v0.23.0 and v0.30.0 wrap the
+    prompt in a StreamingInput, v0.34.0 yields the TokensPrompt itself."""
+    prompt = item.prompt if isinstance(item, _StreamingInput) else item
+    return prompt.multi_modal_data["audio"][0]
+
+
 # --- VoxtralRealtimeBuffer scenarios ----------------------------------------
 
 
@@ -200,6 +212,7 @@ def load_buffer_class(path):
         "AudioConfig": object,
         "StreamingInput": _StreamingInput,
         "TokensPrompt": _TokensPrompt,
+        "logger": _LOGGER,
     }
     return load_class(path, "VoxtralRealtimeBuffer", namespace), np
 
@@ -216,7 +229,7 @@ async def collect_frames(path, chunks, cancel_after_frames=None):
     if cancel_after_frames is None:
         await buffer.append_audio(None)
         async for item in stream:
-            frames.append(item.prompt.multi_modal_data["audio"][0])
+            frames.append(frame_of(item))
             # Mirror the engine's token feedback: one streaming step's worth of
             # tokens per emitted frame, like feed_tokens does from the output.
             for token in range(4):
@@ -224,7 +237,7 @@ async def collect_frames(path, chunks, cancel_after_frames=None):
         return frames
     iterator = stream.__aiter__()
     for _ in range(cancel_after_frames):
-        frames.append((await iterator.__anext__()).prompt.multi_modal_data["audio"][0])
+        frames.append(frame_of(await iterator.__anext__()))
     pending = asyncio.ensure_future(iterator.__anext__())
     await asyncio.sleep(0.05)
     pending.cancel()
@@ -421,11 +434,20 @@ class _FakeOutput:
 
 
 class _FakeEngineClient:
+    def __init__(self):
+        self.aborted = []
+
     async def generate(self, prompt, sampling_params, request_id):
         index = 0
         async for _ in prompt:
+            if request_id in self.aborted:
+                return
             yield _FakeOutput(f"w{index} ", [1000 + index], [1, 2, 3])
             index += 1
+
+    async def abort(self, request_id):
+        # v0.34.0 cleanup aborts the engine request before cancelling the task.
+        self.aborted.append(request_id)
 
 
 class _FakeServing:
@@ -484,10 +506,11 @@ COMMIT = json.dumps({"type": "input_audio_buffer.commit"})
 COMMIT_FINAL = json.dumps({"type": "input_audio_buffer.commit", "final": True})
 
 
-def load_connection_class(spy):
+def load_connection_class():
     np = _NPShim()
     namespace = {
-        "asyncio": spy,
+        "asyncio": asyncio,
+        "contextlib": contextlib,
         "json": json,
         "np": np,
         "base64": stdlib_base64,
@@ -512,20 +535,45 @@ def load_connection_class(spy):
     return namespace
 
 
-async def run_connection(path, inbound, wait_for):
+def new_connection(path, inbound):
+    """Build a RealtimeConnection whose cleanup records, at the moment it
+    returns, whether the generation task had finished. Cancelling the task
+    without awaiting it leaves it pending at that point, whichever way the
+    source awaits (asyncio.gather in the patched v0.23.0/v0.30.0 sources, a
+    plain await in upstream v0.34.0)."""
     install_fake_vllm_sampling_params()
-    spy = _AsyncioSpy()
-    namespace = load_connection_class(spy)
+    namespace = load_connection_class()
     cls = load_class(path, "RealtimeConnection", namespace)
     websocket = _FakeWebSocket(inbound)
     connection = cls(websocket, _FakeServing())
+    connection.generation_done_at_cleanup = None
+    cleanup = connection.cleanup
+
+    async def observed_cleanup():
+        await cleanup()
+        generation = connection.generation_task
+        connection.generation_done_at_cleanup = generation is None or generation.done()
+
+    connection.cleanup = observed_cleanup
+    return connection, websocket
+
+
+def require_generation_awaited(connection, detail):
+    if connection.generation_task is None:
+        raise Defect("cleanup-does-not-await-generation", "generation never started after commit")
+    if not connection.generation_done_at_cleanup:
+        raise Defect("cleanup-does-not-await-generation", detail)
+
+
+async def run_connection(path, inbound, wait_for):
+    connection, websocket = new_connection(path, inbound)
     task = asyncio.ensure_future(connection.handle_connection())
     deadline = asyncio.get_event_loop().time() + 1.0
     while not wait_for(websocket) and asyncio.get_event_loop().time() < deadline:
         await asyncio.sleep(0.01)
     websocket.disconnect()
     await asyncio.wait_for(task, SCENARIO_TIMEOUT_S)
-    return connection, websocket, spy
+    return connection, websocket
 
 
 def event_types(websocket):
@@ -536,7 +584,7 @@ async def scenario_connection_final_commit_only(path):
     def done_seen(ws):
         return "transcription.done" in event_types(ws)
 
-    connection, websocket, spy = await run_connection(
+    connection, websocket = await run_connection(
         path, [SESSION_UPDATE, append_event(), COMMIT_FINAL], done_seen
     )
     types_seen = event_types(websocket)
@@ -565,7 +613,7 @@ async def scenario_connection_empty_final_commit(path):
     def done_seen(ws):
         return "transcription.done" in event_types(ws)
 
-    connection, websocket, spy = await run_connection(path, [SESSION_UPDATE, COMMIT_FINAL], done_seen)
+    connection, websocket = await run_connection(path, [SESSION_UPDATE, COMMIT_FINAL], done_seen)
     types_seen = event_types(websocket)
     if types_seen != ["session.created", "transcription.done"]:
         raise Defect(
@@ -577,7 +625,7 @@ async def scenario_connection_empty_final_commit(path):
 
 
 async def scenario_connection_commit_before_session(path):
-    connection, websocket, spy = await run_connection(path, [COMMIT_FINAL], lambda ws: len(ws.sent) >= 2)
+    connection, websocket = await run_connection(path, [COMMIT_FINAL], lambda ws: len(ws.sent) >= 2)
     types_seen = event_types(websocket)
     if types_seen != ["session.created", "error"]:
         raise Defect("wrong-validation", f"commit before session.update produced {types_seen}")
@@ -588,34 +636,21 @@ async def scenario_connection_commit_before_session(path):
 
 
 async def scenario_connection_peer_disconnect_mid_generation(path):
-    spy_holder = {}
+    def delta_seen(ws):
+        return "transcription.delta" in event_types(ws)
 
-    def two_deltas(ws):
-        return event_types(ws).count("transcription.delta") >= 1
-
-    connection, websocket, spy = await run_connection(
-        path, [SESSION_UPDATE, append_event(), COMMIT], two_deltas
+    connection, websocket = await run_connection(
+        path, [SESSION_UPDATE, append_event(), COMMIT], delta_seen
     )
     # The peer disconnected while generation was waiting for more audio: the
-    # teardown must have cancelled AND awaited the generation task.
-    if connection.generation_task is None:
-        raise Defect("cleanup-does-not-await-generation", "generation never started after commit")
-    if not any(connection.generation_task in call for call in spy.gather_calls):
-        raise Defect(
-            "cleanup-does-not-await-generation",
-            "cleanup cancelled the generation task without awaiting it",
-        )
-    if not connection.generation_task.done():
-        raise Defect("cleanup-does-not-await-generation", "generation task survived connection teardown")
+    # teardown must not return before the generation task has finished.
+    require_generation_awaited(
+        connection, "cleanup returned while the generation task was still running"
+    )
 
 
 async def scenario_connection_cancel_connection_mid_generation(path):
-    install_fake_vllm_sampling_params()
-    spy = _AsyncioSpy()
-    namespace = load_connection_class(spy)
-    cls = load_class(path, "RealtimeConnection", namespace)
-    websocket = _FakeWebSocket([SESSION_UPDATE, append_event(), COMMIT])
-    connection = cls(websocket, _FakeServing())
+    connection, websocket = new_connection(path, [SESSION_UPDATE, append_event(), COMMIT])
     task = asyncio.ensure_future(connection.handle_connection())
     deadline = asyncio.get_event_loop().time() + 1.0
     while "transcription.delta" not in event_types(websocket):
@@ -628,15 +663,9 @@ async def scenario_connection_cancel_connection_mid_generation(path):
         raise Defect("cancel-ignored", "handle_connection ignored cancellation")
     except asyncio.CancelledError:
         pass
-    if connection.generation_task is None:
-        raise Defect("cleanup-does-not-await-generation", "generation never started")
-    if not any(connection.generation_task in call for call in spy.gather_calls):
-        raise Defect(
-            "cleanup-does-not-await-generation",
-            "cancelled connection left the generation task detached",
-        )
-    if not connection.generation_task.done():
-        raise Defect("cleanup-does-not-await-generation", "generation task still pending")
+    require_generation_awaited(
+        connection, "cancelled connection left the generation task detached"
+    )
 
 
 # --- buffer_realtime_audio stream scenarios ---------------------------------
@@ -669,6 +698,11 @@ def stream_namespace(spy, buffer_cls):
     }
 
 
+# v0.34.0 reads max_model_len to stop a stream that outgrows the context;
+# the value is the model's own (see the catalog entry's context_length).
+MODEL_CONFIG = types.SimpleNamespace(max_model_len=131072)
+
+
 async def finite_audio_stream(chunks):
     for chunk in chunks:
         yield chunk
@@ -690,7 +724,7 @@ async def run_stream(path, chunks, hanging=False, cancel=False):
     prompts = []
 
     async def consume():
-        async for prompt in function(None, stream, input_stream, None):
+        async for prompt in function(None, stream, input_stream, MODEL_CONFIG):
             prompts.append(prompt)
             for _ in range(4):
                 input_stream.put_nowait([999])

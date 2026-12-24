@@ -411,6 +411,7 @@ type Params struct {
 	TensorParallel   int
 	PipelineParallel int
 	DataParallel     int
+	omitDefaultTP    bool // the engine's stages own the single-GPU TP default
 	Sleepable        bool
 	// PriorityScheduling is the deployment's request for per-request
 	// priority scheduling; the engine adapter turns it on only when the

@@ -134,7 +134,9 @@ func BuildVLLM(p Params) ResolvedLaunch {
 	if p.APIKey != "" {
 		b.injectKV("--api-key", p.APIKey)
 	}
-	b.injectAliasedKV((vLLMEngine{}).TPFlags(), strconv.Itoa(p.TensorParallel))
+	if !p.omitDefaultTP {
+		b.injectAliasedKV((vLLMEngine{}).TPFlags(), strconv.Itoa(p.TensorParallel))
+	}
 	if p.PipelineParallel > 1 {
 		b.injectAliasedKV(enginenames.PipelineFlags(EngineVLLM), strconv.Itoa(p.PipelineParallel))
 	}

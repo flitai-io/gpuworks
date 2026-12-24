@@ -84,6 +84,9 @@ func (c *evaluateFieldErrors) empty() bool { return len(c.items) == 0 }
 // is the form field; codes from other domains keep the caller's field.
 func launchErrorField(fallback string, productErr *messages.ProductError) string {
 	switch productErr.Code() {
+	case messages.ErrorVLLMOmniGlobalSleep:
+		return "sleepable"
+
 	case messages.ErrorDistributedTemplateTPMismatch:
 		if productErr.Params()["source"] == "command" {
 			return fieldExtraArgs

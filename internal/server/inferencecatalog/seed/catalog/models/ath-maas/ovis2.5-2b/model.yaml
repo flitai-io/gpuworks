@@ -61,4 +61,7 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+      # vision_remote_adapter answers only a message that carries one inline
+      # (data:image/...;base64) image_url: text alone or a remote URL fails.
+      requires_inline_image: true
 input_modalities: [text, image]

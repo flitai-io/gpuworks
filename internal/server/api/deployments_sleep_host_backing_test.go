@@ -98,6 +98,26 @@ func TestEvaluateAndCreateRefuseSleepTheHostCannotBackOnHygon(t *testing.T) {
 	}
 }
 
+// Omni's global-sleep incompatibility is the actionable refusal for this
+// draft. A low host-memory reading must not hide it behind the separate
+// sleep-pool backing check.
+func TestEvaluateOmniSleepRefusalPrecedesHostBacking(t *testing.T) {
+	h, modelID := hostBackingFixture(t, "hygon", "K100_AI")
+	h.d.MetricsLatest = metricsFor("host-node", 62*hostGiB, 7*hostGiB)
+	body := fmt.Sprintf(`{"name":"omni-sleep","model_id":%d,"node_uuid":"host-node","engine":"vllm","image":"gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.34.0-r1","sleepable":true,"extra_args":"--omni"}`, modelID)
+	wire := evaluateWire(t, h, body)
+	var errors []struct {
+		Field string `json:"field"`
+		Code  string `json:"code"`
+	}
+	if err := json.Unmarshal(wire["errors"], &errors); err != nil {
+		t.Fatalf("errors = %s: %v", wire["errors"], err)
+	}
+	if len(errors) != 1 || errors[0].Field != "sleepable" || errors[0].Code != "VLLM_OMNI_GLOBAL_SLEEP_UNSUPPORTED" {
+		t.Fatalf("evaluate errors = %s, want Omni sleep refusal on sleepable", wire["errors"])
+	}
+}
+
 // The refusal is only for what was observed to fail: a share the host can
 // back, a deployment that does not sleep, another vendor and a node whose host
 // memory is not known all create as before.

@@ -18,8 +18,8 @@ type PerformanceCost string
 const (
 	// CostGraphDisabled: no graph capture or replay at all. vLLM
 	// --enforce-eager, -O0, a compilation config with cudagraph_mode NONE or
-	// mode 0 and no graph mode, a speculative config with enforce_eager;
-	// SGLang --disable-cuda-graph.
+	// mode 0 and no graph mode, a speculative config with enforce_eager, a
+	// vLLM-Omni stage override with enforce_eager; SGLang --disable-cuda-graph.
 	CostGraphDisabled PerformanceCost = "graph_disabled"
 	// CostPrefixCacheDisabled: shared prompt prefixes are recomputed. vLLM
 	// --no-enable-prefix-caching; SGLang --disable-radix-cache.
@@ -99,8 +99,9 @@ type PerformanceFinding struct {
 	Level PerformanceLevel
 	// Param names the setting as the catalog writes it: a flag
 	// ("--enforce-eager"), a key inside a JSON-valued flag
-	// ("--compilation-config.cudagraph_mode"), or an environment variable
-	// ("env:VLLM_USE_DEEP_GEMM").
+	// ("--compilation-config.cudagraph_mode"), a key of one stage in
+	// vLLM-Omni's --stage-overrides ("--stage-overrides.0.enforce_eager"), or
+	// an environment variable ("env:VLLM_USE_DEEP_GEMM").
 	Param string
 	// Value is the value as written; empty for a switch.
 	Value string
@@ -113,8 +114,9 @@ type PerformanceFinding struct {
 // and the container environment. Plain flags come in argv order, then the
 // findings of vLLM's JSON-valued compilation and speculative configs (each
 // merged across its JSON and dotted spellings, later values winning, as vLLM
-// does), then environment keys in sorted order. An engine without a registry
-// entry (Callable, an unknown name) has no findings.
+// does), then those of vLLM-Omni's per-stage overrides (stage by stage), then
+// environment keys in sorted order. An engine without a registry entry
+// (Callable, an unknown name) has no findings.
 func ScanPerformanceCosts(engine string, argv []string, env map[string]string) []PerformanceFinding {
 	switch engine {
 	case VLLM, VLLMOmni:

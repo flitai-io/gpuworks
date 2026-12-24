@@ -49,8 +49,6 @@ moonshotai/kimi-k3.1-pro	mxfp4-vllm-ppu-m890-tp8-dp-multinode	--no-enable-prefix
 openai/gpt-oss-20b	bf16-vllm-ascend-a3-gptoss20	--enforce-eager
 openai/whisper-large-v3	bf16-vllm-ppu-06f233fe	--max-num-seqs
 openbmb/minicpm-v-4_5	int4-sglang-ascend-a3-8fe71b3c	--disable-cuda-graph
-openmoss-team/moss-soundeffect	bf16-vllm-nvidia-general	--enforce-eager
-openmoss-team/moss-tts	bf16-vllm-nvidia-general	--enforce-eager
 openmoss-team/moss-voicegenerator	bf16-vllm-nvidia-general	--enforce-eager
 pfnet/plamo-2-translate	bf16-vllm-ppu-cae8da34	--enforce-eager
 poolside/laguna-s-2.1-int4	int4-vllm-ppu-a6977d07	--max-num-seqs

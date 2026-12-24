@@ -1,5 +1,7 @@
 # Voxtral-4B-TTS-2603
 
+The Ampere+ NVIDIA profile uses `cuda13.0-vllm-omni0.34.0-r1`. GPUWorks omits the top-level `--tensor-parallel-size` on a single GPU. Both stages accept the top-level `--enable-sleep-mode` flag. GPUWorks rejects a sleepable deployment or an explicit request for this flag before launch.
+
 ## GPUWorks benchmark results
 
 ### PPU · BF16 (`bf16-vllm-ppu-b81be46c`) · PPU-ZW810E × 1 (96.0 GiB per device)
