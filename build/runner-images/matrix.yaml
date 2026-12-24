@@ -1304,6 +1304,17 @@ items:
       原始运行日志未记录内核；同两台节点 2026-12-03 上报内核为
       4.19.90-89.46.v2401.ky10.aarch64 和 4.19.90-52.39.v2207.ky10.aarch64。
 
+  - id: cann9.2-910b-vllm0.32.0rc1
+    revision: r2
+    backend: cann
+    builder: prebuilt
+    engine: vllm
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:43c069f59db69d5b45e7700f9bfbdc43f17b75e22967ce0f64dd1e820acf030a
+    platforms: [linux/arm64]
+    catalog: false
+    args: {ENGINE_VERSION: "0.32.0rc1"}
+    note: DeepSeek-V4.1-Flash-1017 W8A8 在四台 910B 上使用的 1P1D 配方，预填充 PCP8 × TP2，生成 DP8 × TP2。
+
   - id: cann9.2-a3-vllm0.32.0rc1
     revision: r1
     backend: cann

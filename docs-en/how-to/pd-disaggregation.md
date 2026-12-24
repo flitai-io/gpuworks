@@ -113,19 +113,6 @@ To write the launch command yourself, click **Edit Command Text** in the command
 `${GPUWORKS_PD_ROLE}` (and `${GPUWORKS_NODE_RANK}` or `${GPUWORKS_HEADLESS}` when an instance spans several nodes); otherwise evaluation and creation return
 `MANUAL_COMMAND_RANK_BLIND`. See [Manual Commands for Multi-Node and PD Deployments](../explanation/launch-config.md#多机与-pd-的手工命令).
 
-### DeepSeek-V4.1-Flash-1017 1P1D on Ascend 910B
-
-Download the [W8A8 1P1D template](../assets/examples/deepseek-v4.1-flash-1017-w8a8-910b-1p1d.yaml). Sync the local model `DeepSeek-V4.1-Flash-1017-w8a8` and the
-`gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r2` image to all four nodes. If the local model ID differs,
-set both `model_id` and the `local` entry under `weights.sources` to that ID. Select the YAML under **Inference Templates → Import Template**.
-
-Select the shared Accelerator RDMA network. Manually assign two eight-NPU nodes to prefill and two more to decode.
-The form uses `tp: 16` to allocate 16 NPUs per role. The script runs prefill with PCP8 × TP2 and decode with DP8 × TP2,
-with four decode DP ranks per node.
-
-This example uses `MooncakeHybridConnector`, which can return HTTP 200 after a failed handoff. Send a text prompt with a known answer,
-check the output, verify that the request details show a prefill instance and no fallback reason, and look for `KV cache transfer` in the decode logs.
-
 ### Kernels that hang UCX
 
 > [!WARNING]
@@ -375,8 +362,6 @@ By default, evaluations measure end-to-end performance through the gateway. If y
 <!-- translation-source-sha256: b03f6bf81f3808d8b6642103e3de00052f5b11e134fe8f1626afd3e7717d98fd ## When to Use It -->
 
 <!-- translation-source-sha256: 0b09c6810f9d298cf0b6e059b7a45517d83eb76a72731f467d06bc2d0d7d19b1 ## Deploy -->
-
-<!-- translation-source-sha256: 209648f090b4c774035ac28fbefa768afe96f8628550bcef1f2873fd346e2685 ### DeepSeek-V4.1-Flash-1017 1P1D on Ascend 910B -->
 
 <!-- translation-source-sha256: 798ccc979da3cc5e1f1b7a33c3ddce7c5ab86819a1df2b1388d9d05ae9e66f3a ### Kernels that hang UCX -->
 

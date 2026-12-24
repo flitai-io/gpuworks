@@ -111,18 +111,6 @@ API 形式：`POST /api/v1/deployments` 的 `placement.pd`，字段见 [API 参�
 `${GPUWORKS_PD_ROLE}`（实例跨多机时还要引用 `${GPUWORKS_NODE_RANK}` 或 `${GPUWORKS_HEADLESS}`），否则评估与创建返回
 `MANUAL_COMMAND_RANK_BLIND`。详见[多机与 PD 的手工命令](../explanation/launch-config.md#多机与-pd-的手工命令)。
 
-### 昇腾 910B 上的 DeepSeek-V4.1-Flash-1017 1P1D 示例
-
-下载 [W8A8 1P1D 模板](../assets/examples/deepseek-v4.1-flash-1017-w8a8-910b-1p1d.yaml)。将本地模型 `DeepSeek-V4.1-Flash-1017-w8a8` 和镜像
-`gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r2` 同步到四台节点。若本地模型 ID 不同，
-将 `model_id` 和 `weights.sources` 中的 `local` 都改为实际 ID。然后在 **推理模板 → 导入模板** 中选择该 YAML。
-
-选择共用的加速器 RDMA 网络，手动为每个角色各选两台节点，每台 8 张卡。表单中的 `tp: 16` 用于给每个角色分配 16 张卡。
-启动脚本在预填充侧使用 PCP8 × TP2，在生成侧使用 DP8 × TP2，每台生成节点运行 4 个 DP rank。
-
-示例使用 `MooncakeHybridConnector`，交接失败时仍可能返回 HTTP 200。验收时用已知答案的文本请求核对输出，
-确认请求详情记录了预填充实例且无降级原因，并在生成侧日志中检查 `KV cache transfer`。
-
 ### 内核让 UCX 卡住
 
 > [!WARNING]
