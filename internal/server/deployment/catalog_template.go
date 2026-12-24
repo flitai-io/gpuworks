@@ -55,9 +55,15 @@ func (s *Service) TemplateSource(id uint, includeEnv []string) (templateexport.S
 		return templateexport.Source{}, err
 	}
 
+	requirements, err := st.DeploymentRequirements(dep.ID)
+	if err != nil {
+		return templateexport.Source{}, err
+	}
 	replay := templateReplay{
-		dep: dep, model: model, image: in.Image, command: in.Command, multiNode: in.MultiNode,
+		dep: dep, requirements: requirements, model: model, image: in.Image, command: in.Command, multiNode: in.MultiNode,
 		site: planning.SiteResourceDefault(st.ContainerResourcePolicy()),
+
+		imageKV: planning.ImageKVOffloadOf(st, in.Image),
 	}
 	members := make(map[string]string, len(ranks))
 	for _, rank := range ranks {
@@ -73,7 +79,7 @@ func (s *Service) TemplateSource(id uint, includeEnv []string) (templateexport.S
 			return templateexport.Source{}, err
 		}
 		if rank.instance.UUID == instance.UUID {
-			if err := captureServingLaunch(&in, desired.ResolvedLaunch, unset, model); err != nil {
+			if err := captureServingLaunch(&in, desired.ResolvedLaunch, unset, model, &selection); err != nil {
 				return templateexport.Source{}, err
 			}
 		}
@@ -89,7 +95,7 @@ func (s *Service) TemplateSource(id uint, includeEnv []string) (templateexport.S
 }
 
 func templateLaunchInput(dep *store.Deployment, image string, includeEnv []string) (templateexport.Input, []string, error) {
-	overrides, err := deploy.DecodeContainerOverrides([]byte(dep.ContainerOverrides))
+	overrides, err := deploy.DecodeStoredContainerOverrides(dep.ContainerOverrides)
 	if err != nil {
 		return templateexport.Input{}, nil, fmt.Errorf("deployment %d container overrides: %w", dep.ID, err)
 	}
@@ -195,9 +201,10 @@ func loadTemplateSpec(st *store.Store, dep *store.Deployment, selection deploy.C
 	in.TemplateEnv = selection.Env
 	// The snapshot records no manual command: the deployment's own command
 	// override holds the script it started on (applySpecManualCommand).
-	for _, stored := range row.Specs {
+	for i, stored := range row.Specs {
 		if stored.Name == selection.SpecName && (selection.SpecSource == "" || stored.Source == selection.SpecSource) {
 			in.SourceManualCommand = stored.ManualCommand
+			in.CatalogSpec = &template.Specs[i]
 		}
 	}
 	return nil

@@ -6,6 +6,7 @@
 - 2026-12-02（2026-12-09 接受）：决策 9.4 由 [ADR 0103](0103-metering-facts.md) 修订（扩展的读以调用请求为界）。
 - 2026-12-08：第 3 步由 [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 细化（账号管理、登录落点、租户只停用不删除、7.4 三条检查的落地）；决策 8 的「按租户回答功能可用性」一行、决策 9 的「settings 拆出」一条与 9.4 的总线隔离由它修订。
 - 2026-12-13：能否建第二个租户由 [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 决策 11.4 决定：没有扩展设定租户容量时只允许默认租户，不能新建，已有的租户不受影响。
+- 2026-12-23：决策 9.4 由 [ADR 0104](0104-audit-events.md) 决策 5 修订：编译模块追加审计事件时可以指明对象所在的租户。
 
 ## 背景
 
@@ -93,7 +94,7 @@ GPUWorks 跑在 SQLite 与 dqlite 上，没有行级安全，隔离只能做在 
    - **平台数据**：
      - 节点、硬件与节点上的访问：`Node`、`GPU`、`CardHealthEpisode`、`DeletedNode`、`AgentUpgradeRun`、`AgentUpgradeItem`、`NodeSSHCredential`、`PlatformSSHKey`；
      - 节点所在的集群与云厂商接入：`KubeCluster`、`KubeClusterPool`、`SlurmCluster`、`SlurmGPUNode`、`Provider`、`ProviderInstance`、`ProviderBootstrapToken`、`ProviderSSHHostKey`，以及 `store/zstack/cloud` 的 `CloudHost`、`CloudResourceLease`（ZStack Cloud 云主机的发现快照与云主机上资源的预留，和节点一样由多个租户的部署共用）；
-     - 节点挂载的存储与网络：`Storage`、`StorageNode`、`StorageNodeState`、`StorageCacheOperation`、`Network`、`NetworkAttachment`、`NetworkTestRun`。它们描述节点上挂的东西（挂载点、网卡、RDMA 网络），和节点一样由多个租户的部署共用，所以留在平台、保留全局名字；租户只通过部署用到它们，部署归属租户之后（第 2 步），一个租户看得到哪些存储与网络，由它的部署决定；
+     - 节点挂载的存储与网络：`Storage`、`StorageNode`、`StorageNodeState`、`StorageCacheOperation`、`RetiredCacheDisposition`、`Network`、`NetworkAttachment`、`NetworkTestRun`。它们描述节点上挂的东西（挂载点、网卡、RDMA 网络），和节点一样由多个租户的部署共用，所以留在平台、保留全局名字；租户只通过部署用到它们，部署归属租户之后（第 2 步），一个租户看得到哪些存储与网络，由它的部署决定；
      - 控制面集群与复制：`ClusterIdentity`、`ClusterInvitation`、`ClusterAdmission`、`ActionDrainBarrier`、`ActionGrantReservation`、`ActionGrantRosterRecord`、`ActionGrantRosterMemberRecord`、`ActionRosterDrainBarrier`、`MaterialManifestRecord`、`MaterialRemoteReceipt`、`MaterialReplica`、`OfflineBlobGCClaim`、`CommittedNotification`；
      - 调度策略与整台安装的设置：`PriorityClass`、`Setting`、`AIConfig`；
      - 插件信任、版本标记与推送状态：`PluginFloor`、`PluginMarker`、`PluginRevocation`、`PluginTrustRoot`、`PluginTrustSerial`，以及 `pstate.Models()` 列出的全部推送状态表（扩展推的表种类，如 `node_holds`、`availability`）；

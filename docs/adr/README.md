@@ -812,11 +812,11 @@ vLLM 原生 KV 卸载能做到哪一步由镜像版本声明，不由厂商定�
 
 ## ADR 0104
 
-审计事件在核心管理写入的同一事务里追加（操作者、租户、动作、对象、结果、码、request_id），每条写入路由有契约测试；拒绝与写入之外的效果尽力记录；推理请求不审计；默认保留 180 天；事件连成整台安装的一条哈希链，可校验、可导出（ADR 0071 决策 19）；租户内分页读、平台管理员跨租户读，扩展只能记自己的动作
+审计事件在核心管理写入的同一事务里追加（操作者、租户、动作、对象、结果、码、request_id），每条写入路由有契约测试；拒绝与写入之外的效果尽力记录；推理请求不审计；默认保留 180 天，另有大小上限（取值由测量定），接近时告警，到达后带锚点从最旧的一行删起，历史因此可能短于所设天数，更久的历史归档到库外；事件连成整台安装的一条哈希链，可校验、可导出（ADR 0071 决策 19）；租户内分页读、平台管理员跨租户读，扩展只能记自己的动作；审计存储在代码层可更换，今天只有主库一种实现
 
 [决策原文](0104-audit-events.md) · 2026-12-02
 
-**状态** 提议中
+**状态** 已接受（2026-12-23），未实施（2026-12-20 修订：改为由编译模块 `app.AuditStoreUser` 按需启用的 T1 核心审计底座，社区零值构建默认惰性、无开关与产品面；2026-12-22 按评审与产品负责人的决定订正；2026-12-23 修订：存储可更换、事件的租户、登录拒绝）
 
 ## ADR 0105
 
@@ -936,7 +936,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0120-member-local-data-in-a-cluster.md) · 2026-12-04
 
-**状态** 已接受（2026-12-05）；补充决策 6.5（2026-12-09，GWKS-804）；第 1、2 步已实施（GWKS-796），第 3 步、决策 1.6 的输出与错误文件、第 5 步与第 6 步里决策 4.2 的日志、指标与请求记录读取已实施（GWKS-797），第 8 步已实施（GWKS-804），决策 5 与第 7 步本期以过渡代替（集群上拒绝插件的安装与升级，GWKS-804，修订 2026-12-09；完整方案见 GWKS-1019），其余尚未实施；产品负责人决定 1 在控制台接口上的答复修订为 500（产品负责人 2026-12-11，修订 2026-12-11）；补充 0095、0103（0103 的补充已由 0103 的负责人于 2026-12-09 确认）
+**状态** 已接受（2026-12-05）；补充决策 6.5（2026-12-09，GWKS-804）；第 1、2 步已实施（GWKS-796），第 3 步、决策 1.6 的输出与错误文件、第 5 步与第 6 步里决策 4.2 的日志、指标与请求记录读取已实施（GWKS-797），第 8 步已实施（GWKS-804），决策 5 与第 7 步本期以过渡代替（集群上拒绝插件的安装与升级，GWKS-804，修订 2026-12-09；完整方案见 GWKS-1019），其余尚未实施；产品负责人决定 1 在控制台接口上的答复修订为 500（产品负责人 2026-12-11，修订 2026-12-11）；决策 8 第 3 条修订：只在计划外换主后提示并说明原因，接管时间与原因在设置里显示（产品负责人 2026-12-22，修订 2026-12-22）；补充 0095、0103（0103 的补充已由 0103 的负责人于 2026-12-09 确认）
 
 ## ADR 0121
 
@@ -1004,7 +1004,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0129
 
-部署自己写的容器参数默认不能取得宿主访问：按作者判断，只判断部署自己的 `container_overrides.docker_args` 与 `extra_mounts[].host_path`，模板层（`templates.manage`，平台管理员）与平台加的参数只警告；`docker_args` 拒绝的是参照 Pod Security Baseline 的封闭集合（`--privileged`、`--pid`、`--ipc`/`--uts`/`--userns`/`--cgroupns` 取宿主或其他容器、默认集合之外的 `--cap-add`、`no-new-privileges` 之外的 `--security-opt`、`--device`、`--device-cgroup-rule`、安全集合之外的 `--sysctl`、`--volumes-from`、`--cgroup-parent`、`--cidfile`、`--label-file`），挂载拒绝 `/etc`、`/proc`、`/run`、`/var/lib`、`/opt/gpuworks` 等受保护目录及其上级（按字面判断）；安全设置新增 `container_host_access`（默认关闭，平台管理员可开，管所有调用方）；码 `DOCKER_ARG_HOST_ACCESS_REFUSED`、`MOUNT_HOST_PATH_HOST_ACCESS_REFUSED` 与对应警告，取代 `DOCKER_ARG_PRIVILEGED`、`DOCKER_ARG_SHARED_PID`；已有部署照常运行，编辑可沿用存量项，克隆按新部署判断（GWKS-578）；2026-12-08 修订（GWKS-846）：请求 CDI 设备的注解（`cdi.k8s.io` 前缀，含 nerdctl 的 label）按决策 2 拒绝，其他注解只警告；部署环境变量分档，选卡变量由 agent 覆盖并警告「会被忽略」，NVIDIA 设备开关并入 `container_host_access`，昇腾 `ASCEND_VNPU_SPECS`、`ASCEND_RUNTIME_OPTIONS` 拒绝、`ASCEND_RUNTIME_MOUNTS`、`ASCEND_ALLOW_LINK` 警告；2026-12-15 修订（GWKS-965）：昇腾 `ASCEND_VNPU_SPECS`、`ASCEND_RUNTIME_OPTIONS` 在启动配置未写时不再写空值，模板或部署写的空值在组装启动配置时丢弃，镜像自带值保留
+部署自己写的容器参数默认不能取得宿主访问：按作者判断，只判断部署自己的 `container_overrides.docker_args` 与 `extra_mounts[].host_path`，模板层（`templates.manage`，平台管理员）与平台加的参数只警告；`docker_args` 拒绝的是参照 Pod Security Baseline 的封闭集合（`--privileged`、`--pid`、`--ipc`/`--uts`/`--userns`/`--cgroupns` 取宿主或其他容器、默认集合之外的 `--cap-add`、`no-new-privileges` 之外的 `--security-opt`、`--device`、`--device-cgroup-rule`、安全集合之外的 `--sysctl`、`--volumes-from`、`--cgroup-parent`、`--cidfile`、`--label-file`），挂载拒绝 `/etc`、`/proc`、`/run`、`/var/lib`、`/opt/gpuworks` 等受保护目录及其上级（按字面判断）；安全设置新增 `container_host_access`（默认关闭，平台管理员可开，管所有调用方）；码 `DOCKER_ARG_HOST_ACCESS_REFUSED`、`MOUNT_HOST_PATH_HOST_ACCESS_REFUSED` 与对应警告，取代 `DOCKER_ARG_PRIVILEGED`、`DOCKER_ARG_SHARED_PID`；已有部署照常运行，编辑可沿用存量项，克隆按新部署判断（GWKS-578）；2026-12-08 修订（GWKS-846）：请求 CDI 设备的注解（`cdi.k8s.io` 前缀，含 nerdctl 的 label）按决策 2 拒绝，其他注解只警告；部署环境变量分档，选卡变量由 agent 覆盖并警告「会被忽略」，NVIDIA 设备开关并入 `container_host_access`，昇腾 `ASCEND_VNPU_SPECS`、`ASCEND_RUNTIME_OPTIONS` 拒绝、`ASCEND_RUNTIME_MOUNTS`、`ASCEND_ALLOW_LINK` 警告；2026-12-15 修订（GWKS-965）：昇腾 `ASCEND_VNPU_SPECS`、`ASCEND_RUNTIME_OPTIONS` 在启动配置未写时不再写空值，模板或部署写的空值在组装启动配置时丢弃，镜像自带值保留；2026-12-23 修订：默认租户之外的部署不能使用宿主路径、命名卷与任何宿主访问项，开关不放行，编辑不沿用（`*_TENANT_REFUSED` 四个码）；同日：docker 参数按启动时实际执行的参数判断，`--use-api-socket` 加入拒绝集合；2026-12-24 修订：默认租户也拒绝既不是选项、也不是选项的值的 docker 参数（`DOCKER_ARG_NOT_AN_OPTION`），以及写在一层最后、缺了值的取值选项（`DOCKER_ARG_VALUE_MISSING`）
 
 [决策原文](0129-container-host-access-refused-by-default.md) · 2026-12-07
 
@@ -1060,7 +1060,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0136
 
-非默认租户的账号由核心路由管理（建号、设角色、重置密码），平台管理员在 `/users…` 上用 `?tenant_id=` 作用于各租户；登录页按路径 slug 确定租户，落点由连接器工单的租户决定；租户只停用不删除，slug 不可改；`host.accounts` 只增不改；扩展路由在声明范围之前一律是平台范围；0094 决策 7.4 的三条检查：维护命令查标记、独立库按 `tenancy` 版本比较（`DATA_FILE_AHEAD_OF_DATABASE`）、换二进制用 `SERVER_RELEASE_TOO_OLD_FOR_DATA` 拒绝 v26.12.0 之前；修订 0094 决策 8、9 的三处；模块经 `Host` 只读租户；平台管理员经 `tenants.manage` 建租户与改名，能建几个由 `tenant_capacity@1`（只由编译模块推送）决定，没有一方设定时只允许默认租户（409 `TENANT_CAPACITY_NOT_SET`），控制台的租户菜单与账号菜单里的租户按清单的 `tenants_available` 与 `tenant_shown` 显示（2026-12-13）
+非默认租户的账号由核心路由管理（建号、设角色、重置密码），平台管理员在 `/users…` 上用 `?tenant_id=` 作用于各租户；登录页按路径 slug 确定租户，落点由连接器工单的租户决定；租户只停用不删除，slug 不可改；`host.accounts` 只增不改；扩展路由在声明范围之前一律是平台范围；0094 决策 7.4 的三条检查：维护命令查标记、独立库按 `tenancy` 版本比较（`DATA_FILE_AHEAD_OF_DATABASE`）、换二进制用 `SERVER_RELEASE_TOO_OLD_FOR_DATA` 拒绝 v26.12.0 之前；修订 0094 决策 8、9 的三处；模块经 `Host` 只读租户；平台管理员经 `tenants.manage` 建租户与改名，能建几个由 `tenant_capacity@1`（只由编译模块推送）决定，没有一方设定时只允许默认租户（409 `TENANT_CAPACITY_NOT_SET`），控制台的租户菜单与账号菜单里的租户按清单的 `tenants_available` 与 `tenant_shown` 显示（2026-12-13）；默认租户之外的账号只从服务端发起评测（403 `BENCHMARK_NODE_ORIGIN_NOT_ALLOWED`，2026-12-23）
 
 [决策原文](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
 

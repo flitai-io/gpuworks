@@ -121,7 +121,7 @@ and `<sha256>` is the content digest of the corresponding catalog file:
 |---|---|
 | `<channel>/index.json` | An ed25519 signature envelope containing the signed release index; the body lists server archives for each platform, the image catalog, and the inference template catalog package, with a path, size, and sha256 for each file |
 | `<channel>/latest` | The release id as plain text, used to locate the version for the initial download |
-| `<channel>/manifest.json` | Offline schema 3 catalog matching the signed `image_catalog` entry. Current servers use `image_catalog_v9.path`; schema 8 servers use `image_catalog_v8.path`; schema 7 servers use `image_catalog_v7.path`; schema 6 servers use `image_catalog_v6.path`; schema 5 servers use `image_catalog_v5.path`; servers of v26.12.0 and earlier use `image_catalog_v4.path` (the schema 4 projection) |
+| `<channel>/manifest.json` | Offline schema 3 catalog matching the signed `image_catalog` entry. Current servers use `image_catalog_v10.path`; schema 9 servers use `image_catalog_v9.path`; schema 8 servers use `image_catalog_v8.path`; schema 7 servers use `image_catalog_v7.path`; schema 6 servers use `image_catalog_v6.path`; schema 5 servers use `image_catalog_v5.path`; servers that support up to schema 4, such as v26.12.0, use `image_catalog_v4.path`; servers that support up to schema 3, such as v26.11.4, use this fixed URL |
 | `releases/<release_id>/` | Server archives and `SHA256SUMS` |
 | `catalog/images/<sha256>.json` | The image catalog identified by its content digest |
 | `catalog/templates/<sha256>.tar.gz` | The inference template catalog package identified by its content digest |
@@ -239,7 +239,7 @@ so rebuilding only the server does not incorporate updates to them. Validate or 
 
 | Asset | File | Platform | Validation/Rebuild |
 |---|---|---|---|
-| NVIDIA HAMi | `internal/assets/bin/libvgpu.so` | One copy, compiled against the oldest supported glibc baseline | `make check-libvgpu` (`scripts/check_libvgpu_compat.sh`) |
+| NVIDIA HAMi | `internal/assets/bin/libvgpu.so` (amd64) and `internal/assets/bin/libvgpu-arm64.so` (arm64) | Two builds on the GLIBC_2.17 baseline; arm64 comes from the official HAMi v2.11.0 arm64 image, with provenance and extraction in `build/runtime-assets/libvgpu/README.md` | `make check-libvgpu` (`scripts/check_libvgpu_compat.sh`, once per file; also run in CI) |
 | RDMA bandwidth test tool | `internal/assets/bin/ib_write_bw-{x86_64,arm64}` | x86_64 + arm64; uses the host's RDMA userspace libraries at runtime | `make check-perftest` (`scripts/check_perftest_compat.sh`); see `build/runtime-assets/perftest/README.md` for build instructions |
 | Ascend vcann-rt | `internal/assets/bin/runtime-assets/ascend/linux-{amd64,arm64}/libvruntime.so` | One copy each for amd64 + arm64 | `make runtime-assets-verify`; rebuild with `make runtime-assets` |
 | PPU ppu-slicing-shim | `internal/assets/bin/runtime-assets/ppu/linux-amd64/hggc-13.0/{hggc_quota.so,hgml_dlsym_hook.so}` | Currently amd64 only | Same as above |
@@ -279,13 +279,13 @@ embedded seed is generated from the gpuworks-runner build matrix by `make image-
 
 <!-- translation-source-sha256: fc2dff203b35d4781733d06702a4eea5c1e4ac20d039d4796bb3f544a0ee9715 ## Version Numbers -->
 
-<!-- translation-source-sha256: f244617557c5a84000e33d66fc8bb26a156c405040e8e0f974dca4d96b76ee25 ## Distribution Channel -->
+<!-- translation-source-sha256: acec0d13452c32b361304ddd19a888aa9b4c8c5c5f964cdc08487509d43c6a4f ## Distribution Channel -->
 
 <!-- translation-source-sha256: a2bb79fc83b34947f15daf5e4ab69f3fcbbee29e61de817826cedb8f961a7ef9 ### GitHub Actions Releases -->
 
 <!-- translation-source-sha256: 32a0c93ed7537847e5c6869de4228919ff01e969e898cef1f5f3a268150adfcd ### Kubernetes Agent Image -->
 
-<!-- translation-source-sha256: 28162a8691fe3e14460cdf3b97b977de5713069ca949be433af79bd0c0473b36 ## Embedded Native Assets -->
+<!-- translation-source-sha256: 282ebf6cfe0516eb27941c59209e0b6d7483a13413b553f80f67e2623f2a351f ## Embedded Native Assets -->
 
 <!-- translation-source-sha256: a6733565856202d23003d644b735bd8ce7dce418fb278199d5e2dd49c202561d ## Database and Catalog Packages -->
 

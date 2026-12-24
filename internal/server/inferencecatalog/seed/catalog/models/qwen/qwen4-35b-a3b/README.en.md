@@ -58,6 +58,8 @@ Only 10 layers are full attention, with 2 KV heads each, and the KV cache is nat
 | `nvfp4-aldrise-nvidia-gb10` | One NVIDIA DGX Spark / RTX Spark (GB10, 128 GB unified memory, arm64) | **Lossy speed-up**, the fastest public single-Spark setup: [ALDRISE Engine V8.1](https://github.com/Aldrise/aldrise-qwen4-spark) (`c8e2537f`, Apache-2.0), a C++/CUDA engine plus the release's Python HTTP front end (OpenAI and Anthropic APIs, images, tool calls) in one container over a Unix socket (image `gpuworks/aldrise-qwen4-spark:c8e2537f-r1` on Docker Hub and Huawei SWR). Prefill uses `RadixArk/Qwen4-35B-A3B-NVFP4`; decode uses ALDRISE's sidecars (mounted at `/cal`; the ModelScope mirror `gpuworks/Qwen4-35B-A3B-ALDRISE-SM121` holds only the 36 files this recipe reads, 34.3 GiB): OSAQ-295 QTIP experts, K7 dense projections, a 4-bit PLE table, a PCA-32 lm-head certificate and Top-12 routing while reasoning (Top-8 for prefill and answers), FP8 KV, four DSpark-24 drafters plus SAM/Spancast proposals. 1M context, 8 concurrent sequences; starts in about 100–220 s and holds about 68 GB once up |
 | `nvfp4-atlas-amd-ryzen-ai-max-dflash2` | One AMD Ryzen AI Max (Strix Halo, `gfx1151`, 64 GB or 128 GB unified memory, x86-64) | Atlas's native HIP image as Atlas publishes it (`ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656@sha256:e6663ac07d21066478ff8d43d1f6b178068927b634e1992b7191f5253d5d6940`, ~497 MB compressed, zero Python dependencies). Demand-pages the 20B n-gram table (`ATLAS_PLE_CACHE_GB=2`) and enables the unified MoE layout so NVFP4 backbone + DFlash2 drafter (`/models/draft`) + 40K BF16 KV cache fit on 64 GB and 128 GB nodes alike; cold start to `/health` in ~19 s |
 | `nvfp4-atlas-amd-ryzen-ai-max` | Same | Same native HIP image with Qwen4's native MTP head (K=2, `--num-drafts 1`), BF16 `lm_head`, FP8 GDN decode, and prefix caching enabled: highest-accuracy tier (BFCL ST-995 85.53) with no external drafter download; cold start to `/health` in ~18 s |
+| `int4-vllm-amd-gfx1100-w7900` | One AMD Radeon PRO W7900 / W7900D (RDNA3 `gfx1100`, 48 GB, x86-64); about 25 GiB of free host memory | vLLM 0.33.0 (`gpuworks/gpuworks-runner:rocm10.0-vllm0.33.0-r2`): `Brian6145/Qwen4-35B-A3B-AWQ-INT4` (W4A16; RDNA3 has no FP8/FP4 matrix units) with the 20.5 GB n-gram table kept in host memory (`--engram-config cpu_offload`, transparent huge pages), about 23.5 GiB of weights on the card, MTP with one draft token, the checkpoint's fast tokenizer (`tokenizer-compat`), 32K context, up to 16 sequences. vLLM 0.33 has no `qwen4` parsers, so the recipe uses `qwen3_coder` and `qwen3` |
+| `int4-vllm-amd-gfx1201-r9700` | One AMD Radeon AI PRO R9700 (RDNA4 `gfx1201`, 32 GB, x86-64); about 25 GiB of free host memory | Engine, weights and n-gram table placement as in the W7900 spec; 32 GB leaves little room, so batches are 4096 tokens, up to 8 concurrent requests, at most 4096 tokens (about 4 megapixels) per image, memory utilization 0.97 |
 | `nvfp4-onecat-v100-dflash2` | Tesla V100 32 GB × 4 (one node, NVLink) | [1CatRT](https://github.com/1CatAI/1CatRT) 2.0.0 (formerly 1Cat-vLLM; native Rust with ahead-of-time SM70 kernels, image `cuda12.8-v100-onecat2.0.0-r1`): RadixArk NVFP4 weights decoded in software on Volta, `incoai/Qwen4-35B-A3B-DFlash2` drafter mounted at `/models/draft`, INT8 KV, 1M context. The first start packs the weights into `.1cw` in a managed cache directory (about 50 s); later restarts are ready in about 15 s. Measurements under "V100 (1CatRT 2.0)" below |
 | `nvfp4-onecat-v100` | Tesla V100 32 GB × 2 | Same engine and weights with the model's own MTP-4 head, no draft repository |
 | `fp8-onecat-v100-dflash2` | Tesla V100 32 GB × 4 | Same engine with the official FP8 weights (Volta has no FP8 tensor cores; decoded in software) and the DFlash2 drafter |
@@ -394,6 +396,30 @@ Not through GPUWorks, and not the published image: on 2026-12-08, before the pub
 | `nvfp4-atlas-nvidia-gb10-dflash2` | Cold prefill (16K / 32K / 64K / 116K) | 5.6K / 5.8K / 5.4K / 4.8K tok/s | Staggered C4 mixed prefill+decode: 0.264 s max visible decode gap |
 | `nvfp4-atlas-nvidia-gb10` (MTP K=2) | Concurrency ladder (ISL ~140, OSL 512, code) | **77.1** (C1) / **260.2** (C8) / **478.1** (C32) tok/s | AA-AgentPerf-Local **61.0 tok/s** decode (168/168 valid), no external drafter |
 
+## Radeon PRO W7900 / W7900D (gfx1100, 48 GB)
+
+Measured on 2026-12-21 through GPUWorks on one Radeon PRO W7900D 48 GB (RDNA3, `gfx1100`) with `rocm10.0-vllm0.33.0-r2` (ROCm 10, vLLM 0.33.0), spec `int4-vllm-amd-gfx1100-w7900`. The 42.6 GiB checkpoint holds a 20.5 GB FP8 n-gram table that vLLM keeps in host memory (about 19 GiB), so the card carries 23.46 GiB; the platform's memory estimate from disk size reports "never fits", which is why the spec declares the measured per-card peak (`gpu_memory_mib_per_device=40960`). MoE layers ran on the Triton WNA16 backend and dense layers on `RDNAHybridW4A16LinearKernel`. Random fixed-length text, input 2048 / output 512 tokens, 3 rounds per concurrency, load generated from the target node. Each row adds one change to the previous one; the last row is the shipped spec.
+
+| Configuration | C=1 output (tok/s) / TPOT P50 | C=4 output | C=8 output | C=16 output / total | C=16 TTFT P50 / P99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 57.0 / 16.0 ms | 88.7 | 128.0 | 169.1 / 869.1 | 2.28 / 15.07 s |
+| + MTP 1 draft token, fast tokenizer, transparent huge pages | 56.0 / 15.9 ms | 95.5 | 137.0 | 195.1 / 1002.7 | 1.73 / 14.18 s |
+| + 12 OpenMP threads, `--max-num-batched-tokens 8192` (shipped) | 60.5 / 15.0 ms | 93.3 | 138.3 | 196.1 / 1006.6 | 1.56 / 11.32 s |
+
+MTP acceptance on random text was about 55% (mean accepted length 1.55). On one real coding prompt the baseline measured TTFT 2.33 s, TPOT 16 ms, 61.6 tok/s and the shipped spec TTFT 0.68 s, TPOT 13 ms, 75.2 tok/s. Keeping the n-gram table on the card (`cpu_offload` off, GPU memory utilization 0.97, 8K context) did not start: no memory was left for the KV cache.
+
+## Radeon AI PRO R9700 (gfx1201, 32 GB)
+
+Measured on 2026-12-22 through GPUWorks on one Radeon AI PRO R9700 32 GB (RDNA4, `gfx1201`, 29.9 GiB usable with ECC on) with `rocm10.0-vllm0.33.0-r2`, spec `int4-vllm-amd-gfx1201-r9700`, same weights as the W7900 spec and the n-gram table in host memory as well. The weights take 24.5 GiB on the card; with the W7900 arguments the KV cache is 0.5 GiB short and the engine does not start. Smaller batches, fewer concurrent requests and a lower image limit leave a 1.4 GiB KV cache (about 44K tokens): one full 32K request, or eight of about 5K tokens. Single chat request: about 96 tok/s. Random fixed-length text, input 2048 / output 512 tokens, 3 rounds per concurrency, load generated from the target node:
+
+| Concurrency | Output (tok/s) | Total (tok/s) | TTFT P50 / P99 | TPOT P50 / P99 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 59.3 | 303.8 | 0.97 / 5.20 s | 12.4 / 13.3 ms |
+| 4 | 88.9 | 456.9 | 0.79 / 5.08 s | 36.9 / 44.0 ms |
+| 8 | 94.2 | 483.8 | 21.51 / 26.34 s | 39.1 / 51.1 ms |
+
+Under this load up to 4 requests run without queueing; at 8 they wait for KV cache and the time to first token grows sharply.
+
 ## V100 (1CatRT 2.0)
 
 Measured on 2026-12-21 through GPUWorks on 4 × Tesla V100-SXM2-32GB (full NVLink mesh, driver 580.178.04) with `cuda12.8-v100-onecat2.0.0-r1` (1CatRT 2.0.0, formerly 1Cat-vLLM). Single-stream decode is the range over chat / code / math prompts with 512 output tokens at temperature 0; 32 requests is the aggregate output at 256 tokens each; cold prefill is input tok/s (prompt tokens / time to first token) for ~6.6K / 26K-token prompts; GSM8K is the first 100 test questions with thinking off.
@@ -403,6 +429,14 @@ Measured on 2026-12-21 through GPUWorks on 4 × Tesla V100-SXM2-32GB (full NVLin
 | 4 | 302–831 | 1,771 | 16,636 / 15,854 | 99/100 | `nvfp4-onecat-v100-dflash2`; 1M context, INT8 KV pool of about 2.99M tokens |
 | 4 | 305–645 | 1,722 | 17,138 / 17,700 | 96/100 | `fp8-onecat-v100-dflash2`; FP8 decoded in software on Volta |
 | 2 | 245–416 | 1,341 | 6,596 / 6,280 | 99/100 | `nvfp4-onecat-v100`; native MTP-4, no draft repository |
+
+## Moore Threads MTT S4000 (`mp_22`, 48 GB)
+
+Measured on 2026-12-23 on 8 × MTT S4000 48 GiB (4+4 PCIe switch topology, host driver `5.2.0-server`, MUSA 5.2.0) across two real-weight stacks with three built-in profiles:
+
+- **`q4k-maya-mthreads-s4000-1x`** (`musa5.2.0-s4000-maya1.2.35-r2`, 1 GPU): serves `unsloth/Qwen4-35B-A3B-GGUF` `UD-Q4_K_M` (35.2 GB, all 10,240 experts resident in 22.7 GiB VRAM on one card) using `mp_22` hardware `DOT8`, mixed-quant `uint4` FP16 dequant + Split-K `mublasGemmEx` Tensor Core, and single-card continuous batching (`B=1..64`). Single card achieves **45.9–50.4 tok/s** with built-in `MTP+lookup` (28.7 tok/s base, Prefill `N=2048` **361.9 tok/s**) and **157.2–162.1 tok/s** at `B=64`; 8 replicas (`DP8`) measure **397.5 tok/s** at `c=8`, **1,031.3 tok/s** at `c=256`, and **1,255.1–1,297.1 tok/s** at `c=512` (99.6% linear scaling).
+- **`bf16-vllm-mthreads-s4000-tp8-mtp`** (`musa5.2.0-s4000-vllm-omni0.31.0-r1`, 8 GPUs low latency): serves official `Qwen/Qwen4-35B-A3B` BF16 weights (113.68 GB) with native `TORCH_LIBRARY` `mp_22` fused operators (`uint4` BF16 MoE, fused HC, 1-kernel `GemmaRMSNorm`, fused `shared_expert`) and a zero-MCCL three-tier collective stack (`SHM-v3` + `A1` two-island hybrid P2P/SHM). `TP8+EP8 + MTP K=3` measures **55.3 tok/s** single-stream on code (**59.0 tok/s** with `QSA-2K`) and **48.1–52.3 tok/s** on math (3.06× over stock baseline).
+- **`bf16-vllm-mthreads-s4000-tp4`** (`musa5.2.0-s4000-vllm-omni0.31.0-r1`, 4 GPUs high throughput): runs `TP4+EP4` on four same-switch GPUs with pure 4-GPU one-shot push P2P AllReduce (`34.1 µs`). Deploying 2 replicas (`DP2 × TP4+EP4`) on an 8-GPU host measures **440.3 tok/s** e2e (`506 tok/s` pure decode) at `c=64`, **606 tok/s** peak pure decode (TTFT `3.47 s`) at `c=128`, and **474.6 tok/s** e2e at `c=256` (`ISL=128 / OSL=128`).
 
 ## Memory admission with default settings
 

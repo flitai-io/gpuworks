@@ -183,8 +183,10 @@ func TestBenchmarkAPIExternalCreateAndConflict(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	}))
-	defer fixture.Close()
-	defer close(release)
+	// Let withBenchmarkTerm stop and drain the executor before releasing the
+	// request. Otherwise the final curve write races the term's cancellation.
+	t.Cleanup(fixture.Close)
+	t.Cleanup(func() { close(release) })
 	b := bus.New()
 	st, err := store.Open(memdb.DSN(t, "benchmark_api_test"), b)
 	if err != nil {
@@ -220,6 +222,10 @@ func TestBenchmarkAPIExternalCreateAndConflict(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusConflict {
 		t.Fatalf("conflict status=%d body=%s", w.Code, w.Body.String())
+	}
+	refusal := decodeBenchmarkRefusal(t, w)
+	if refusal.Code != ErrorBenchmarkServerActive || refusal.Params["run_id"] != float64(created.ID) {
+		t.Fatalf("expected conflict with active run %d, got %s", created.ID, w.Body.String())
 	}
 }
 
@@ -564,15 +570,6 @@ func TestBenchmarkPointDTOExposesPeakThroughputAndTiming(t *testing.T) {
 	dto := benchmarkPointDTOFromEntity(store.BenchmarkPoint{MaxOutputTput: 42.5, MaxTotalTput: 84.5, StartedAt: &started, EndedAt: &ended})
 	if dto.MaxOutputTput != 42.5 || dto.MaxTotalTput != 84.5 || dto.StartedAt == nil || !dto.StartedAt.Equal(started) || dto.EndedAt == nil || !dto.EndedAt.Equal(ended) {
 		t.Fatalf("dto = %+v", dto)
-	}
-}
-
-func TestInstanceGPUCountUsesPersistedIndexesAndSpecFallback(t *testing.T) {
-	if got := instanceGPUCount(store.Instance{GPUIndexes: `[0,2]`}); got != 2 {
-		t.Fatalf("persisted GPU count=%d, want 2", got)
-	}
-	if got := instanceGPUCount(store.Instance{DesiredStateJSON: `{"gpu_indexes":[1,3,5]}`}); got != 3 {
-		t.Fatalf("spec GPU count=%d, want 3", got)
 	}
 }
 

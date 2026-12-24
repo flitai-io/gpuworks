@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/provider"
@@ -181,7 +182,7 @@ func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeplo
 		if index == 0 {
 			unit = &planning.UnitRecord{Key: slot.Key, Followers: slot.Unit.FollowersKey()}
 		}
-		launch, refusal, yield, err := c.planRank(ctx, dep, node, model, group, rank, unit, rec)
+		launch, refusal, yield, err := c.planRank(ctx, dep, node, model, group, rank, slot.Unit.Index, unit, rec)
 		if err != nil {
 			return false, err
 		}
@@ -347,7 +348,16 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	// The rows commit only while this term's scheduling generation is
 	// current; a term another member's has superseded gets
 	// store.ErrStaleSchedulingGeneration, and its reservations are released.
-	if err := c.store.CreateInstances(ctx, insts, reads); err != nil {
+	var warnings map[string]messages.Warning
+	for i := range launches {
+		if w := launches[i].plan.Output.ManualStartupWarning(); w != nil {
+			if warnings == nil {
+				warnings = make(map[string]messages.Warning)
+			}
+			warnings[insts[i].UUID] = *w
+		}
+	}
+	if err := c.store.CreateInstancesWithWarnings(ctx, insts, reads, warnings); err != nil {
 		owned = placementMayBeWritten(err)
 		return false, fmt.Errorf("deployment %d placement: %w", dep.ID, err)
 	}
@@ -392,7 +402,7 @@ func placementMayBeWritten(err error) bool {
 // deployment without writing it. A nil launch means the rank cannot start
 // now: refusal says why, or is nil while the rank's model is still arriving;
 // yield is what a refusal that waits for holders to yield waits for.
-func (c *Controller) planRank(ctx context.Context, dep *store.Deployment, node *store.Node, model *store.Model, group netplan.Group, rank planning.GroupRank, unit *planning.UnitRecord, rec *replicaRecovery) (*rankLaunch, *scheduler.Reason, *planning.LaunchYield, error) {
+func (c *Controller) planRank(ctx context.Context, dep *store.Deployment, node *store.Node, model *store.Model, group netplan.Group, rank planning.GroupRank, replica int, unit *planning.UnitRecord, rec *replicaRecovery) (*rankLaunch, *scheduler.Reason, *planning.LaunchYield, error) {
 	files, ready, err := c.ensureDeploymentModelsPresent(ctx, node, dep, model, rank.Rank)
 	if err != nil {
 		return nil, nil, nil, err
@@ -409,6 +419,7 @@ func (c *Controller) planRank(ctx context.Context, dep *store.Deployment, node *
 		// A multi-node generation rendezvous on its own replica's leader,
 		// never on the address stored for another replica's.
 		req.MasterAddr = rank.Master
+		req.Placement = req.Placement.OnReplicaRank(replica, rank.Rank, node.UUID)
 	}
 	var compute *netplan.Resolved
 	if resolved, ok := group.Ranks[node.ID]; ok {

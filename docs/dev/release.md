@@ -119,7 +119,7 @@ server 版本、系统镜像目录与内置推理模板目录通过同一个发�
 |---|---|
 | `<channel>/index.json` | ed25519 签名信封，即带签名的发布索引；正文列出 server 各平台压缩包、镜像目录与推理模板目录包，每个文件带路径、大小与 sha256 |
 | `<channel>/latest` | release id 纯文本，供首次下载定位版本 |
-| `<channel>/manifest.json` | schema 3 离线目录，匹配签名索引中的 `image_catalog`。新版 server 使用 `image_catalog_v9.path`，读 schema 8 的服务使用 `image_catalog_v8.path`，读 schema 7 的服务使用 `image_catalog_v7.path`，读 schema 6 的服务使用 `image_catalog_v6.path`，读 schema 5 的服务使用 `image_catalog_v5.path`，v26.12.0 及之前的 server 使用 `image_catalog_v4.path`（schema 4 投影） |
+| `<channel>/manifest.json` | schema 3 离线目录，匹配签名索引中的 `image_catalog`。新版 server 使用 `image_catalog_v10.path`，读 schema 9 的服务使用 `image_catalog_v9.path`，读 schema 8 的服务使用 `image_catalog_v8.path`，读 schema 7 的服务使用 `image_catalog_v7.path`，读 schema 6 的服务使用 `image_catalog_v6.path`，读 schema 5 的服务使用 `image_catalog_v5.path`，最高支持 schema 4 的服务（如 v26.12.0）使用 `image_catalog_v4.path`，最高支持 schema 3 的服务（如 v26.11.4）使用此固定地址 |
 | `releases/<release_id>/` | server 压缩包与 `SHA256SUMS` |
 | `catalog/images/<sha256>.json` | 按内容摘要标识的镜像目录 |
 | `catalog/templates/<sha256>.tar.gz` | 按内容摘要标识的推理模板目录包 |
@@ -231,7 +231,7 @@ tag 是运行环境版本（`build/agent-image/REVISION`，如 `r1`），也就�
 
 | 资产 | 文件 | 平台 | 校验/重建 |
 |---|---|---|---|
-| NVIDIA HAMi | `internal/assets/bin/libvgpu.so` | 单份，最老受支持 glibc 基线编译 | `make check-libvgpu`（`scripts/check_libvgpu_compat.sh`） |
+| NVIDIA HAMi | `internal/assets/bin/libvgpu.so`（amd64）与 `internal/assets/bin/libvgpu-arm64.so`（arm64） | 两份，GLIBC_2.17 基线；arm64 取自 HAMi v2.11.0 官方 arm64 镜像，出处与提取方式见 `build/runtime-assets/libvgpu/README.md` | `make check-libvgpu`（`scripts/check_libvgpu_compat.sh` 逐个校验，CI 同步执行） |
 | RDMA 带宽测试工具 | `internal/assets/bin/ib_write_bw-{x86_64,arm64}` | x86_64 + arm64，运行时使用宿主机 RDMA 用户态库 | `make check-perftest`（`scripts/check_perftest_compat.sh`）；构建说明见 `build/runtime-assets/perftest/README.md` |
 | 昇腾 vcann-rt | `internal/assets/bin/runtime-assets/ascend/linux-{amd64,arm64}/libvruntime.so` | amd64 + arm64 各一份 | `make runtime-assets-verify`；重建用 `make runtime-assets` |
 | PPU ppu-slicing-shim | `internal/assets/bin/runtime-assets/ppu/linux-amd64/hggc-13.0/{hggc_quota.so,hgml_dlsym_hook.so}` | 目前仅 amd64 | 同上 |

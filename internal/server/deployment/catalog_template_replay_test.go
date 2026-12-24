@@ -202,7 +202,7 @@ func TestServingLaunchKeepsOnlyExecutedSettings(t *testing.T) {
 		Env:         map[string]string{"PORT": "31001"},
 		APIContract: json.RawMessage(`{"operations":[{"type":"openai.chat"}]}`),
 	}
-	if err := captureServingLaunch(&in, launch, nil, nil); err != nil {
+	if err := captureServingLaunch(&in, launch, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(in.TemplateEnv) != 0 || len(in.UserEnv) != 1 || in.UserEnv["PORT"] != "${API_PORT}" {
@@ -213,7 +213,32 @@ func TestServingLaunchKeepsOnlyExecutedSettings(t *testing.T) {
 		t.Fatalf("lost metrics or serving operation: %+v", api)
 	}
 	var empty templateexport.Input
-	if err := captureServingLaunch(&empty, proto.ResolvedLaunch{}, nil, &store.Model{}); err != nil || len(empty.Model.Operations) != 0 {
+	if err := captureServingLaunch(&empty, proto.ResolvedLaunch{}, nil, &store.Model{}, nil); err != nil || len(empty.Model.Operations) != 0 {
 		t.Fatalf("inferred an undeclared API: %+v, %v", empty.Model.Operations, err)
 	}
+}
+
+func TestTemplateReplayUsesTheLaunchImagesKVDeclaration(t *testing.T) {
+	dep := &store.Deployment{ID: 1, Engine: "vllm", Image: "registry.example/fixture:memory", NNodes: 1,
+		Placement: `{"tp":1}`, QuickParams: `{"kv_offloading_size":8}`}
+	rank := templateRank{instance: store.Instance{UUID: "leader", NNodes: 1}}
+	allocation := templateAllocation{node: &store.Node{GPUs: []store.GPU{{Index: 0, Vendor: "ascend", MemoryTotal: 64 << 30}}}, indexes: []int{0}}
+	model := &store.Model{Name: "fixture", WeightBytes: 1 << 30}
+	req, _, _, err := planning.DeploymentLaunch(dep, nil, allocation.node, model, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Topology.NNodes = 1
+	req.ImageKV = deploy.ImageKVOffload{Image: dep.Image, Engine: dep.Engine, Vendor: "ascend", MemoryTier: "supported"}
+	plan, err := planning.ResolveAllocatedLaunch(req, allocation.indexes, 1, req.Placement.Parallelism(1), 30000, nil, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desired := proto.InstanceDesiredState{UUID: rank.instance.UUID, DeploymentID: dep.ID, Image: dep.Image, APIPort: 30000, ResolvedLaunch: plan.Resolved}
+	replay := templateReplay{dep: dep, image: dep.Image, model: model, imageKV: req.ImageKV}
+	if err := replay.verify(rank, allocation, &desired); err != nil {
+		t.Fatal(err)
+	}
+	replay.imageKV = deploy.ImageKVOffload{}
+	assertTemplateReason(t, replay.verify(rank, allocation, &desired), templateexport.ReasonLaunchChanged)
 }

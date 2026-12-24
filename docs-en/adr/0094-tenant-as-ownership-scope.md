@@ -6,6 +6,7 @@ Date: 2026-12-01 · Status: Accepted; step 1 implemented, step 2 as recorded in 
 - 2026-12-02 (accepted 2026-12-09): decision 9.4 is revised by [ADR 0103](0103-metering-facts.md) (extension reads are bounded by the calling request).
 - 2026-12-08: step 3 is refined by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) (account management, where a sign-in lands, tenants disabled but never deleted, how the three checks of 7.4 are made), which also revises the row on answering feature availability per tenant in decision 8, the item on splitting `settings` in decision 9, and the bus isolation of 9.4.
 - 2026-12-13: whether a second tenant can be created is decided by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) decision 11.4: while no extension sets a tenant capacity only the default tenant is allowed, none can be created, and existing tenants are unaffected.
+- 2026-12-23: decision 9.4 is revised by [ADR 0104](0104-audit-events.md) decision 5: a compiled module appending an audit event may name the tenant its object belongs to.
 
 ## Background
 
@@ -93,7 +94,7 @@ No installation has a second tenant today, and no code can create one. Until one
    - **Platform-owned data**:
      - Nodes, hardware and access to nodes: `Node`, `GPU`, `CardHealthEpisode`, `DeletedNode`, `AgentUpgradeRun`, `AgentUpgradeItem`, `NodeSSHCredential`, `PlatformSSHKey`.
      - The clusters nodes live in and cloud provider onboarding: `KubeCluster`, `KubeClusterPool`, `SlurmCluster`, `SlurmGPUNode`, `Provider`, `ProviderInstance`, `ProviderBootstrapToken`, `ProviderSSHHostKey`, and `CloudHost` and `CloudResourceLease` of `store/zstack/cloud` (the discovered snapshot of a ZStack Cloud host and the reservations of resources on it, shared like nodes by deployments of several tenants).
-     - Storage and networks that nodes mount: `Storage`, `StorageNode`, `StorageNodeState`, `StorageCacheOperation`, `Network`, `NetworkAttachment`, `NetworkTestRun`. They describe what is attached to nodes (mount points, network interfaces, RDMA networks) and, like nodes, are shared by deployments of several tenants, so they stay with the platform and keep their global names; a tenant reaches them only through its deployments, and once deployments are owned by tenants (step 2), the storage and networks a tenant can see follow from its deployments.
+     - Storage and networks that nodes mount: `Storage`, `StorageNode`, `StorageNodeState`, `StorageCacheOperation`, `RetiredCacheDisposition`, `Network`, `NetworkAttachment`, `NetworkTestRun`. They describe what is attached to nodes (mount points, network interfaces, RDMA networks) and, like nodes, are shared by deployments of several tenants, so they stay with the platform and keep their global names; a tenant reaches them only through its deployments, and once deployments are owned by tenants (step 2), the storage and networks a tenant can see follow from its deployments.
      - The control-plane cluster and replication: `ClusterIdentity`, `ClusterInvitation`, `ClusterAdmission`, `ActionDrainBarrier`, `ActionGrantReservation`, `ActionGrantRosterRecord`, `ActionGrantRosterMemberRecord`, `ActionRosterDrainBarrier`, `MaterialManifestRecord`, `MaterialRemoteReceipt`, `MaterialReplica`, `OfflineBlobGCClaim`, `CommittedNotification`.
      - Scheduling policy and whole-installation settings: `PriorityClass`, `Setting`, `AIConfig`.
      - Plugin trust, version markers and pushed state: `PluginFloor`, `PluginMarker`, `PluginRevocation`, `PluginTrustRoot`, `PluginTrustSerial`, and every pushed-state table listed by `pstate.Models()` (the table kinds extensions push, such as `node_holds` and `availability`).
@@ -126,11 +127,11 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
 - Step 3 is partly implemented (credentials carry a tenant and the three checks of 7.4, 2026-12-08; creating and renaming tenants with ADR 0136 decision 11, 2026-12-10, amended 2026-12-13); the rest is in [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md); while no extension sets a tenant capacity no tenant can be created, and existing tenants are unaffected.
 - The implementation of step 2 is recorded in the implementation status of [ADR 0099](0099-resource-ownership-classified.md).
 
-<!-- translation-source-sha256: fc3e2afd8a73a93e5a1b4dccb13125508a3e7345062222ed98d30198506b6bab # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
+<!-- translation-source-sha256: 5255318a026d86d82cd36553e1dcff0f230028f155f0e227aa66ed490acedc0f # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
 
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
 
-<!-- translation-source-sha256: d59ce1befa04f46f210feddc9518bc9f4344fe569c644f1514de9891e7b1a26f ## Decision -->
+<!-- translation-source-sha256: 0a2de5fadacf4a5933b5e574845fde809872fdad8b51bd9811aa020e5ef4b834 ## Decision -->
 
 <!-- translation-source-sha256: ed449f82a8e05298faa42cedfe63d9ba3490e869c94883e02eba9f9ed34cef8c ## Extension level -->
 

@@ -107,6 +107,8 @@
     "waitStarted": "已开始等位：GPU 腾出空间后自动唤醒",
     "yieldStarted": "正在让 {{names}} 休眠，腾出空间后唤醒；有请求时它们会自动唤醒。",
     "yieldStartedHeld": "{{names}} 不自动出让，将保持休眠：请求不会唤醒，需手动唤醒。",
+    "otherTenantOccupants": "别的租户的 {{count}} 个部署",
+    "otherTenantOccupants_one": "别的租户的一个部署",
     "refused": {
       "title": "显存不足，无法唤醒",
       "wait": "等位唤醒",
@@ -295,6 +297,15 @@
       "waiting": "{{count}} 个副本正在等待节点",
       "candidates": "候选节点",
       "requirements": "节点条件",
+      "gpuSelection": {
+        "label": "GPU 选择",
+        "pinned": "指定 GPU {{indexes}}",
+        "auto": "自动选择",
+        "multiPinned": "每台节点均指定 GPU {{indexes}}",
+        "multiAuto": "每台节点自动选择",
+        "edit": "编辑 GPU 选择",
+        "rank": "{{role}} · 单元 {{unit}} · Rank {{rank}}"
+      },
       "noRequirements": "任意节点",
       "strategy": {
         "spread": "分散",
@@ -544,6 +555,7 @@
       "DEPLOYMENT_UNSCHEDULABLE": "无法放置：{{reason}}",
       "DEPLOYMENT_PRIORITY_SCHEDULING_OFF": "请求优先级调度已记为关闭：这个部署的启动从未开启它。{{priorityReason}}",
       "REPLICA_RESTARTED": "已请求重启实例 {{instance}} 所在的副本",
+      "PLANNING_MANUAL_GPU_STARTUP": "已按手动选卡调度。预计每卡启动需要 {{required_gib}} GiB，超过 {{available_gib}} GiB 的预算。",
       "UNIT_RETRY_EXHAUSTED": "已放弃重试：连续失败 {{attempts}} 次（{{reason}}）",
       "UNIT_RETRY_EXHAUSTED_one": "已放弃重试：连续失败 {{attempts}} 次（{{reason}}）",
       "UNIT_RETRIED": "已请求重试：清除了 {{attempts}} 次失败记录",

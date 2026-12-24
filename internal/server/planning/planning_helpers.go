@@ -6,8 +6,8 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/parallelism"
 	"gpuworks.ai/gpuworks/internal/server/placement"
-	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/pkg/modelconfig"
 )
@@ -49,18 +49,13 @@ func componentDiskNeed(st modelFileAtReader, node *store.Node, storageID uint, f
 	return needed
 }
 
-// refusedPlacementContract is the per-card memory a placement resolver
-// declares, for the breakdown of an evaluation the scheduler refused: with no
-// group chosen there is nothing it resolved against, and sizing the breakdown
-// on the weights instead would contradict a template that says they do not
-// apply (a tiered engine). The request's cards, else the node's, stand in; a
-// resolver that rejects them or cannot run declares nothing.
-func refusedPlacementContract(resolver string, node *store.Node, indexes []int, nnodes int) int64 {
+// Resolve the same group and selection mode as admission. For a refusal
+// before group selection, fall back to the requested cards or the whole node.
+func refusedPlacementContract(resolver string, node *store.Node, indexes []int, automatic bool, parallel parallelism.Spec) int64 {
 	if strings.TrimSpace(resolver) == "" || node == nil {
 		return 0
 	}
-	automatic := len(indexes) == 0
-	if automatic {
+	if len(indexes) == 0 {
 		for _, gpu := range node.OwnedGPUs() {
 			indexes = append(indexes, gpu.Index)
 		}
@@ -68,7 +63,7 @@ func refusedPlacementContract(resolver string, node *store.Node, indexes []int, 
 	if len(indexes) == 0 {
 		return 0
 	}
-	resolved, err := placement.Resolve(context.Background(), resolver, placementGPU(node, indexes, automatic, nnodes))
+	resolved, err := placement.Resolve(context.Background(), resolver, placementGPU(node, indexes, automatic, parallel))
 	if err != nil || resolved.Reason != "" {
 		return 0
 	}
@@ -76,11 +71,15 @@ func refusedPlacementContract(resolver string, node *store.Node, indexes []int, 
 }
 
 // placementGPU is the resolver's input for the cards one node gives the
-// instance. nnodes is the instance's node count: every rank of a multi-node
-// group resolves on its own node's cards, so a resolver that limits the whole
-// instance reads it beside the count.
-func placementGPU(node *store.Node, indexes []int, automatic bool, nnodes int) placement.GPU {
-	input := placement.GPU{Count: len(indexes), NNodes: max(nnodes, 1), Indexes: append([]int(nil), indexes...), Automatic: automatic}
+// instance. Every rank of a multi-node group resolves on its own node's cards,
+// with the requested global parallelism degrees beside the local card count.
+func placementGPU(node *store.Node, indexes []int, automatic bool, parallel parallelism.Spec) placement.GPU {
+	parallel = parallel.Normalized()
+	input := placement.GPU{
+		Count: len(indexes), Indexes: append([]int(nil), indexes...), Automatic: automatic,
+		NNodes: parallel.NNodes, TensorParallel: parallel.TP,
+		PipelineParallel: parallel.PP, DataParallel: parallel.DP,
+	}
 	selected := make(map[int]struct{}, len(indexes))
 	for _, index := range indexes {
 		selected[index] = struct{}{}
@@ -102,15 +101,13 @@ func placementGPU(node *store.Node, indexes []int, automatic bool, nnodes int) p
 	return input
 }
 
-func selectedGPUCapacity(node *store.Node, plan *scheduler.Plan) int64 {
+func selectedGPUCapacity(node *store.Node, indexes []int) int64 {
 	if node == nil {
 		return 0
 	}
 	selected := map[int]bool{}
-	if plan != nil {
-		for _, index := range plan.GPUIndexes {
-			selected[index] = true
-		}
+	for _, index := range indexes {
+		selected[index] = true
 	}
 	var capacity int64
 	for _, gpu := range node.OwnedGPUs() {
