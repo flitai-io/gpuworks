@@ -29,31 +29,44 @@ def _install_w8a8_lmhead() -> None:
     orig_apply_head = LogitsProcessor._apply_head
 
     def _w8a8_apply_head(self, lm_head, hidden_states, embedding_bias):
+        weight = getattr(lm_head, "weight", None)
         if (
             (self.head_dtype is None or self.head_dtype == hidden_states.dtype)
             and hidden_states.is_cuda
             and hidden_states.dtype in (torch.bfloat16, torch.float16)
-            and hasattr(lm_head, "weight")
-            and lm_head.weight is not None
-            and lm_head.weight.ndim == 2
-            and lm_head.weight.shape[0] >= 100000
-            and lm_head.weight.shape[1] % 16 == 0
-            and lm_head.weight.shape[0] % 16 == 0
+            and weight is not None
+            and weight.dtype in (torch.bfloat16, torch.float16)
+            and weight.ndim == 2
+            and weight.shape[0] >= 100000
+            and weight.shape[1] % 16 == 0
+            and weight.shape[0] % 16 == 0
+            and (
+                embedding_bias is None
+                or (
+                    embedding_bias.dtype == hidden_states.dtype
+                    and embedding_bias.numel() == weight.shape[0]
+                )
+            )
         ):
-            if not hasattr(lm_head, "_mx_w8_q_t"):
+            cache_key = (weight.data_ptr(), weight._version)
+            if (
+                not hasattr(lm_head, "_mx_w8_q_t")
+                or getattr(lm_head, "_mx_w8_weight_key", None) != cache_key
+            ):
                 if torch.cuda.is_current_stream_capturing():
                     return orig_apply_head(self, lm_head, hidden_states, embedding_bias)
                 with torch.no_grad():
-                    weight = lm_head.weight.data
+                    weight_fp32 = weight.detach().float()
                     w_scale = (
-                        weight.float().abs().amax(dim=1, keepdim=True).clamp(min=1e-8)
+                        weight_fp32.abs().amax(dim=1, keepdim=True).clamp(min=1e-8)
                         / 127.0
                     ).to(torch.float32)
-                    w_q = torch.clamp(torch.round(weight.float() / w_scale), -128, 127).to(
+                    w_q = torch.clamp(torch.round(weight_fp32 / w_scale), -128, 127).to(
                         torch.int8
                     )
                     lm_head._mx_w8_q_t = w_q.t()
                     lm_head._mx_w8_scale = w_scale
+                    lm_head._mx_w8_weight_key = cache_key
             orig_shape = hidden_states.shape
             flat = hidden_states.reshape(-1, orig_shape[-1]).contiguous()
             xq, xs, _ = ops.scaled_int8_quant(flat)

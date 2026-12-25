@@ -104,7 +104,7 @@ QSA_NEW = """\
                 compress_ratio=layer.indexer.compress_ratio,
             )
             out_slice = output[:num_tokens]
-            out_slice.mul_(torch.sigmoid(output_gate[:num_tokens].view_as(out_slice)))
+            out_slice.mul_(torch.sigmoid(output_gate[:num_tokens].reshape_as(out_slice)))
         else:
             from .ops.qsa import qsa_sparse_paged_attention
 
