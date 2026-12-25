@@ -5,7 +5,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -66,17 +65,11 @@ func TestAuditClusterBackupVerifyAndRestoreOnDqlite(t *testing.T) {
 		}
 	}()
 
-	actor := store.Audit{
-		ActorKind: auditlog.ActorSession,
-		ActorName: "admin",
-		Action:    "priority_class.create",
-		RequestID: "req-1",
-	}
+	actor := store.SystemAudit("seed", "priority_class.create")
 	if err := running.CreatePriorityClass(actor, &store.PriorityClass{Name: "gold", Value: 20}); err != nil {
 		t.Fatalf("CreatePriorityClass: %v", err)
 	}
-	retActor := actor
-	retActor.Action = "audit.retention_set"
+	retActor := store.SystemAudit("retention", "audit.retention_set")
 	if _, _, changed, err := running.SetAuditRetentionDays(ctx, retActor, 120); err != nil || !changed {
 		t.Fatalf("SetAuditRetentionDays: changed=%v err=%v", changed, err)
 	}
@@ -84,13 +77,8 @@ func TestAuditClusterBackupVerifyAndRestoreOnDqlite(t *testing.T) {
 	// starts behind an audit.trim_size anchor.
 	running.SetAuditSizeLimits(220, 200)
 	for i := range 220 {
-		a := store.Audit{
-			ActorKind: auditlog.ActorSession,
-			ActorName: "admin",
-			Action:    "priority_class.create",
-			RequestID: fmt.Sprintf("req-fill-%d", i),
-		}
-		if err := running.AppendAudit(ctx, a, store.AuditEventObject(uint64(i+1)), auditlog.ResultOK, ""); err != nil {
+		fillAudit := store.SystemAudit("seed", "priority_class.create")
+		if err := running.AppendAudit(ctx, fillAudit, store.AuditEventObject(uint64(i+1)), auditlog.ResultOK, ""); err != nil {
 			t.Fatalf("AppendAudit(%d): %v", i, err)
 		}
 	}
