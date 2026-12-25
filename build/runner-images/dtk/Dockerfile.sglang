@@ -110,7 +110,8 @@ PY
         grep -q "fuse_silu_mul_hadamard_quant_ep" "${SITE}/sglang/srt/layers/quantization/compressed_tensors/schemes/hcu_w4a8_hadamard.py"
         grep -q "_apply_standard_deep_gemm" "${SITE}/sglang/srt/layers/quantization/compressed_tensors/schemes/compressed_tensors_w4a8_int8_moe.py"
         grep -q "_dsv41_int8_ops.so" "${SITE}/sglang/kernels/ops/gemm/dsv41_int8.py"
-        python3 -m compileall -q "${SITE}/sglang/kernels/ops" "${SITE}/sglang/srt/layers" "${SITE}/sglang/srt/models" "${SITE}/sglang/srt/entrypoints/openai" "${SITE}/sglang/srt/speculative"
+        grep -q "decode_Int64OrList" "${SITE}/sglang/srt/entrypoints/api_contract.py"
+        python3 -m compileall -q "${SITE}/sglang/kernels/ops" "${SITE}/sglang/srt/layers" "${SITE}/sglang/srt/models" "${SITE}/sglang/srt/entrypoints/api_contract.py" "${SITE}/sglang/srt/entrypoints/openai" "${SITE}/sglang/srt/speculative"
         find "${SITE}/sglang" -name '*.rej' -o -name '*.orig' | head -50 | xargs -r rm -f
     fi
     rm -rf /tmp/patches-sglang-dtk /tmp/sglang-moe-configs
