@@ -60,7 +60,7 @@ func (a *apiHandlers) saveDeploymentCopy(w http.ResponseWriter, r *http.Request,
 			return err
 		}
 		result.PackageDigest, result.ModelID = change.Digest, model.ModelID
-		_, err = tenant.DerivePrivate(r.Context(), owner, *model, store.PrivateParent{DeploymentID: uint(id), SaveKey: key})
+		_, err = tenant.DerivePrivateAudited(r.Context(), a.audit(r), owner, *model, store.PrivateParent{DeploymentID: uint(id), SaveKey: key})
 		return err
 	})
 	if err != nil {

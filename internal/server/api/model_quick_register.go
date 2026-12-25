@@ -33,7 +33,7 @@ func (a *apiHandlers) quickRegisterModel(w http.ResponseWriter, r *http.Request)
 	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 2 << 20}) {
 		return
 	}
-	model, created, err := a.modelRegistrar().Quick(deployment.QuickModel{
+	model, created, err := a.modelRegistrarFor(r).Quick(deployment.QuickModel{
 		Source: req.Source, SourceID: req.SourceID, Revision: req.Revision, ArtifactSubfolder: req.ArtifactSubfolder,
 		Name: req.Name, WeightBytes: req.WeightBytes, Quantization: req.Quantization, Arch: req.Architecture,
 		ContextLength: req.ContextLength,
@@ -43,6 +43,7 @@ func (a *apiHandlers) quickRegisterModel(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !created {
+		a.audit(r).Mark.NoteUnchanged()
 		writeJSON(w, http.StatusOK, a.modelDTO(model, true))
 		return
 	}

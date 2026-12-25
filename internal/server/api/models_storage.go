@@ -111,7 +111,7 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		a.downloadIntoShared(w, m, storage, writerUUID)
+		a.downloadIntoShared(w, r, m, storage, writerUUID)
 		return
 	}
 	if len(uuids) == 0 {
@@ -121,7 +121,8 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 	// downloading counts the nodes left downloading; a node that already
 	// holds the model is left as it is, as a shared storage that holds it is
 	// (downloadIntoShared).
-	downloading := 0
+	items := make([]store.LocalDownloadItem, 0, len(uuids))
+	syncNodes := make([]string, 0, len(uuids))
 	for _, uuid := range uuids {
 		node, err := a.d.Store.NodeByUUID(uuid)
 		if err != nil {
@@ -151,54 +152,58 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 		if err == nil && current.Ready() {
 			continue
 		}
-		downloading++
 		if err == nil && current.Acquisition == proto.ModelAcquireDownload && store.TransferUnderWay(current) {
-			if err := a.d.Store.SetDownloadDeployment(current.ID, current.TransferID, 0); err != nil {
-				writeStoreErr(w, r, err)
-				return
-			}
+			items = append(items, store.LocalDownloadItem{
+				Ref: ref, ExistingID: current.ID, ExistingTransfer: current.TransferID, ClearOwnerOnly: true,
+			})
 			continue
 		}
-		if _, err := a.d.Store.PrepareModelDownload(ref, relPath(m)); err != nil {
-			var occupied *store.ModelFilePathOccupiedError
-			if errors.As(err, &occupied) || errors.Is(err, store.ErrSharedStorageBoundary) || errors.Is(err, store.ErrStateChanged) {
-				writeErr(w, http.StatusConflict, deployment.ModelFilePathProductError(err))
-			} else if errors.Is(err, store.ErrCacheDeletionPending) {
-				writeStoreErr(w, r, err)
-			} else {
-				writeErr(w, http.StatusInternalServerError, err)
-			}
-			return
-		}
-		if a.d.NodeSync != nil {
-			// The download is recorded. The push only sends the node its
-			// whole desired state again, which it gets anyway when its
-			// next session starts, so a failed push is not this request's
-			// failure: the committed result is answered and the push
-			// logged (ADR 0147 decision 2). Asked again, the request finds
-			// the transfer under way and leaves it running.
-			if err := a.d.NodeSync.SyncNodeContext(r.Context(), node.UUID); err != nil && a.d.Log != nil {
-				a.d.Log.WarnContext(r.Context(), "model download recorded; its push to the node failed, the node gets it when its session starts",
-					"model_id", m.ID, "node", node.UUID, "err", err)
-			}
-		}
+		items = append(items, store.LocalDownloadItem{Ref: ref, Path: relPath(m)})
+		syncNodes = append(syncNodes, node.UUID)
 	}
-	if downloading == 0 {
+	if len(items) == 0 {
+		a.audit(r).Mark.NoteUnchanged()
 		writeJSON(w, http.StatusOK, map[string]string{"status": "present"})
 		return
+	}
+	if err := a.d.Store.StartLocalModelDownloadsAudited(r.Context(), a.audit(r), m, items); err != nil {
+		var occupied *store.ModelFilePathOccupiedError
+		if errors.As(err, &occupied) || errors.Is(err, store.ErrSharedStorageBoundary) || errors.Is(err, store.ErrStateChanged) {
+			writeErr(w, http.StatusConflict, deployment.ModelFilePathProductError(err))
+		} else if errors.Is(err, store.ErrCacheDeletionPending) {
+			writeStoreErr(w, r, err)
+		} else {
+			writeErr(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
+	if a.d.NodeSync != nil {
+		// The download is recorded. The push only sends the node its
+		// whole desired state again, which it gets anyway when its
+		// next session starts, so a failed push is not this request's
+		// failure: the committed result is answered and the push
+		// logged (ADR 0147 decision 2). Asked again, the request finds
+		// the transfer under way and leaves it running.
+		for _, nodeUUID := range syncNodes {
+			if err := a.d.NodeSync.SyncNodeContext(r.Context(), nodeUUID); err != nil && a.d.Log != nil {
+				a.d.Log.WarnContext(r.Context(), "model download recorded; its push to the node failed, the node gets it when its session starts",
+					"model_id", m.ID, "node", nodeUUID, "err", err)
+			}
+		}
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "downloading"})
 }
 
 // downloadIntoShared downloads a model once into a shared storage through the
 // selected node, or the first online writer for older clients.
-func (a *apiHandlers) downloadIntoShared(w http.ResponseWriter, m *store.Model, storage *store.Storage, writerUUID string) {
-	started, err := a.deployments().StartSharedDownloadOn(m, storage, writerUUID)
+func (a *apiHandlers) downloadIntoShared(w http.ResponseWriter, r *http.Request, m *store.Model, storage *store.Storage, writerUUID string) {
+	started, err := a.deployments().StartSharedDownloadOnAudited(r.Context(), a.audit(r), m, storage, writerUUID)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return
 	}
 	if started == nil {
+		a.audit(r).Mark.NoteUnchanged()
 		writeJSON(w, http.StatusOK, map[string]string{"status": "present"})
 		return
 	}
@@ -279,5 +284,6 @@ func (a *apiHandlers) copyModel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditModelObject(modelID), store.AuditResultOK, "")
 	writeJSON(w, http.StatusAccepted, map[string]any{"state": mf.State, "acquisition": mf.Acquisition, "message": mf.Message})
 }

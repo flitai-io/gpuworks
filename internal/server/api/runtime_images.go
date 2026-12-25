@@ -84,8 +84,9 @@ func (a *apiHandlers) inspectRuntimeImage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var out proto.RuntimeImageDetails
-	if _, ok := a.runtimeImageCall(w, r, chi.URLParam(r, "uuid"), proto.RPCImageRuntimeInspect, p, &out); ok {
+	if node, ok := a.runtimeImageCall(w, r, chi.URLParam(r, "uuid"), proto.RPCImageRuntimeInspect, p, &out); ok {
 		out.Metadata = imagecatalog.CatalogImageMetadata(out.Metadata)
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.NodeAuditObject(node), store.AuditResultOK, "")
 		writeJSON(w, http.StatusOK, out)
 	}
 }
@@ -131,7 +132,7 @@ func (a *apiHandlers) registerRuntimeImage(w http.ResponseWriter, r *http.Reques
 	} else {
 		observation = &proto.ImagePresence{ImageID: verified.ImageID, RuntimeSizeBytes: verified.RuntimeSizeBytes, Present: true}
 	}
-	saved, id, err := a.d.Store.RegisterLocalImage(node.ID, expectedID, *series, *version, observation)
+	saved, id, err := a.d.Store.RegisterLocalImageAudited(r.Context(), a.audit(r), node.ID, expectedID, *series, *version, observation)
 	if err != nil {
 		writeLocalRegistrationError(w, in.ImageRef, err)
 		return

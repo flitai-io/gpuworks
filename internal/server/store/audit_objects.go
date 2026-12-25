@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -45,6 +46,11 @@ const (
 
 	auditObjectNode              = "node"
 	auditObjectModel             = "model"
+	auditObjectImage             = "image"
+	auditObjectImageSeries       = "image_series"
+	auditObjectInferenceTemplate = "inference_template"
+	auditObjectCommunityCopy     = "community_copy"
+	auditObjectCommunityStage    = "community_stage"
 	auditObjectSetting           = "setting"
 	auditObjectPriorityClass     = "priority_class"
 	auditObjectTenant            = "tenant"
@@ -78,6 +84,11 @@ var auditObjectOwners = map[string]auditOwner{
 	auditObjectBenchmark:         auditOwnerTenant,
 	auditObjectNode:              auditOwnerPlatform,
 	auditObjectModel:             auditOwnerPlatform,
+	auditObjectImage:             auditOwnerPlatform,
+	auditObjectImageSeries:       auditOwnerPlatform,
+	auditObjectInferenceTemplate: auditOwnerPlatform,
+	auditObjectCommunityCopy:     auditOwnerPlatform,
+	auditObjectCommunityStage:    auditOwnerTenant,
 	auditObjectSetting:           auditOwnerPlatform,
 	auditObjectPriorityClass:     auditOwnerPlatform,
 	auditObjectTenant:            auditOwnerPlatform,
@@ -204,7 +215,7 @@ func NodeAuditObject(n *Node) AuditObject {
 
 // ModelAuditObject is a model of the platform's catalog.
 func ModelAuditObject(m *Model) AuditObject {
-	return AuditObject{kind: auditObjectModel, id: auditID(m.ID), name: m.Name}
+	return AuditObject{kind: auditObjectModel, id: auditID(m.ID), name: cmp.Or(m.Name, m.SourceID)}
 }
 
 // RegisteredModelAuditObject is a model that creating a deployment from a
@@ -215,6 +226,40 @@ func RegisteredModelAuditObject(m *Model) AuditObject {
 	o := ModelAuditObject(m)
 	o.withCaller = true
 	return o
+}
+
+// ImageAuditObject is an image version in the platform's catalog.
+func ImageAuditObject(img *Image) AuditObject {
+	return AuditObject{kind: auditObjectImage, id: auditID(img.ID), name: cmp.Or(img.ImageRef, img.Name)}
+}
+
+// ImageSeriesAuditObject is an image series in the platform's catalog.
+func ImageSeriesAuditObject(s *ImageSeries) AuditObject {
+	return AuditObject{kind: auditObjectImageSeries, id: auditID(s.ID), name: s.Name}
+}
+
+// InferenceTemplateAuditObject is a shared inference template in the
+// platform's catalog.
+func InferenceTemplateAuditObject(m *InferenceModel) AuditObject {
+	return AuditObject{kind: auditObjectInferenceTemplate, id: auditID(m.ID), name: m.ModelID}
+}
+
+// PrivateInferenceTemplateAuditObject is a caller-owned private derivative
+// inference template, filed in the caller's tenant.
+func PrivateInferenceTemplateAuditObject(m *InferenceModel) AuditObject {
+	o := InferenceTemplateAuditObject(m)
+	o.withCaller = true
+	return o
+}
+
+// CommunityCopyAuditObject is a cluster-wide copy of a community template plan.
+func CommunityCopyAuditObject(c *CommunityCopy) AuditObject {
+	return AuditObject{kind: auditObjectCommunityCopy, id: c.CopyID, name: cmp.Or(c.PlanID, c.CopyID)}
+}
+
+// CommunityStageAuditObject is a tenant-scoped staged community import lease.
+func CommunityStageAuditObject(tenant TenantID, stageID, name string) AuditObject {
+	return AuditObject{kind: auditObjectCommunityStage, id: stageID, name: cmp.Or(name, stageID), tenant: tenant}
 }
 
 // SettingAuditObject is a setting by its key, never its value.
@@ -289,6 +334,9 @@ var (
 	auditBatchFileID = regexp.MustCompile(`^file-[0-9a-f]{24}$`)
 )
 
+// auditCommunityID is a community copy or stage id as crypto/rand.Text makes it.
+var auditCommunityID = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+
 // RequestedAuditObject is the object a refused or failed request named in its
 // path, by kind and id. It may not exist or belong to another tenant: nothing
 // is looked up, and the event is filed in the caller's tenant, so that nobody
@@ -298,7 +346,8 @@ var (
 func RequestedAuditObject(kind, id string) (AuditObject, bool) {
 	valid := false
 	switch kind {
-	case auditObjectUser, auditObjectPlatformToken, auditObjectDeployment, auditObjectBenchmark, auditObjectModel, auditObjectTenant, auditObjectAgentUpgrade:
+	case auditObjectUser, auditObjectPlatformToken, auditObjectDeployment, auditObjectBenchmark, auditObjectModel,
+		auditObjectImage, auditObjectImageSeries, auditObjectInferenceTemplate, auditObjectTenant, auditObjectAgentUpgrade:
 		n, err := strconv.ParseUint(id, 10, 64)
 		valid = err == nil && n != 0 && strconv.FormatUint(n, 10) == id // no "007", no "+7"
 	case auditObjectNode, auditObjectInstance, auditObjectKubeCluster, auditObjectSlurmCluster:
@@ -307,6 +356,8 @@ func RequestedAuditObject(kind, id string) (AuditObject, bool) {
 		valid = auditBatchID.MatchString(id)
 	case auditObjectBatchFile:
 		valid = auditBatchFileID.MatchString(id)
+	case auditObjectCommunityCopy, auditObjectCommunityStage:
+		valid = auditCommunityID.MatchString(id)
 	case auditObjectAPIKey:
 		valid = len(id) == auth.APIKeyPrefixLen && strings.HasPrefix(id, "gw-")
 	case auditObjectSetting:

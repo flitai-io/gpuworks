@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"slices"
 
@@ -197,7 +198,7 @@ func (a *apiHandlers) removeNodeStorageCopy(ctx context.Context, storage *store.
 	return a.confirmNodeStorageCopy(ctx, node, pending, request.StoragePath, proto.RPCNodeFileRemoveConfirmed, request)
 }
 
-func (a *apiHandlers) verifyNodeStorageCopy(ctx context.Context, file *store.ModelFile, node *store.Node, params proto.ModelEvictParams) error {
+func (a *apiHandlers) verifyNodeStorageCopy(r *http.Request, model *store.Model, file *store.ModelFile, node *store.Node, params proto.ModelEvictParams) error {
 	if proto.NodeFileRemovalMount(file.TransferID) == "" {
 		return productError(proto.ErrorModelFileChanged, "this operation has no original mount witness, so absence cannot confirm it", map[string]any{"path": file.Path, "removal_id": file.TransferID})
 	}
@@ -205,10 +206,24 @@ func (a *apiHandlers) verifyNodeStorageCopy(ctx context.Context, file *store.Mod
 		return err
 	}
 	request := proto.StorageCacheEvictParams{ModelEvictParams: params, EvictionID: file.TransferID}
-	return a.confirmNodeStorageCopy(ctx, node, file, params.StoragePath, proto.RPCNodeFileRemovalVerify, request)
+	return a.confirmNodeStorageCopyAudited(r, model, node, file, params.StoragePath, proto.RPCNodeFileRemovalVerify, request)
+}
+
+func (a *apiHandlers) confirmNodeStorageCopyAudited(r *http.Request, model *store.Model, node *store.Node, pending *store.ModelFile, path, method string, request any) error {
+	if err := a.verifyNodeRemovalRPC(r.Context(), node, pending, path, method, request); err != nil {
+		return err
+	}
+	return a.d.Store.CompleteCacheDeletionAudited(r.Context(), a.audit(r), model, pending)
 }
 
 func (a *apiHandlers) confirmNodeStorageCopy(ctx context.Context, node *store.Node, pending *store.ModelFile, path, method string, request any) error {
+	if err := a.verifyNodeRemovalRPC(ctx, node, pending, path, method, request); err != nil {
+		return err
+	}
+	return a.d.Store.CompleteCacheDeletion(pending)
+}
+
+func (a *apiHandlers) verifyNodeRemovalRPC(ctx context.Context, node *store.Node, pending *store.ModelFile, path, method string, request any) error {
 	raw, err := a.d.CallNode(ctx, node.UUID, method, request)
 	if errors.Is(err, proto.ErrRPCUnknownMethod) {
 		return messages.WrapProductError(messages.ErrorAgentUpgradeRequired, "upgrade the agent to confirm storage file removal", map[string]any{"node": node.UUID}, err)
@@ -228,5 +243,5 @@ func (a *apiHandlers) confirmNodeStorageCopy(ctx context.Context, node *store.No
 	if json.Unmarshal(raw, &result) != nil || !result.Removed || result.Path != path || result.EvictionID != pending.TransferID {
 		return errors.New("node did not confirm removal of the storage copy")
 	}
-	return a.d.Store.CompleteCacheDeletion(pending)
+	return nil
 }

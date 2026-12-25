@@ -13,10 +13,21 @@ import (
 // refusals, as the terminal route names a node while its success names the
 // terminal session).
 var auditRouteExtraKinds = map[string][]string{
-	"GET /api/v1/nodes/{uuid}/terminal":        {"terminal_session"},
-	"POST /api/v1/diagnostics/bundles":         {"diagnostics_bundle"},
-	"POST /api/v1/diagnostics/debug-session":   {"debug_session"},
-	"DELETE /api/v1/diagnostics/debug-session": {"debug_session"},
+	"GET /api/v1/nodes/{uuid}/terminal":                   {"terminal_session"},
+	"POST /api/v1/diagnostics/bundles":                    {"diagnostics_bundle"},
+	"POST /api/v1/diagnostics/debug-session":              {"debug_session"},
+	"DELETE /api/v1/diagnostics/debug-session":            {"debug_session"},
+	"POST /api/v1/community/copies/{id}/clone":            {"inference_template"},
+	"POST /api/v1/community/imports":                      {"community_copy", "community_stage"},
+	"POST /api/v1/images/import":                          {"image", "setting"},
+	"POST /api/v1/images/sync":                            {"setting"},
+	"PATCH /api/v1/images/{id}":                           {"image_series"},
+	"POST /api/v1/inference-templates/channels/{channel}": {"inference_template"},
+	"POST /api/v1/inference-templates/clone":              {"inference_template"},
+	"POST /api/v1/inference-templates/import":             {"inference_template"},
+	"DELETE /api/v1/inference-templates":                  {"inference_template"},
+	"DELETE /api/v1/inference-templates/spec":             {"inference_template"},
+	"POST /api/v1/models/local/preview":                   {"node"},
 }
 
 // AuditRouteActions are the actions of the core routes that leave audit events,

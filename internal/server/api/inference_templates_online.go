@@ -246,7 +246,7 @@ func (a *apiHandlers) importOnlineTemplate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	spec := inferencecatalog.OnlineSpec{Rows: selected.rows, Files: selected.files, Channel: chi.URLParam(r, "channel"), Version: selected.publication.Version}
-	templateID, err := a.templateLibrary().ImportOnline(spec, req.Overwrite)
+	templateID, err := a.auditedTemplateLibrary(r).ImportOnline(spec, req.Overwrite)
 	if err != nil {
 		writeTemplateLibraryErr(w, err)
 		return

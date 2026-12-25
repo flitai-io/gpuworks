@@ -22,12 +22,12 @@ func hasNodeFileRemoval(file *store.ModelFile) bool {
 		file.RemovalNodeID == file.NodeID && file.RemovalMount != "" && filepath.IsAbs(file.Path)
 }
 
-func (a *apiHandlers) recoverRetiredNodeCache(r *http.Request, storage *store.Storage, writer *store.Node, cache *store.ModelFile) error {
+func (a *apiHandlers) recoverRetiredNodeCache(r *http.Request, model *store.Model, storage *store.Storage, writer *store.Node, cache *store.ModelFile) error {
 	if (storage.Type != proto.StorageNFSCache && storage.Type != proto.StorageLocal) || !hasNodeFileRemoval(cache) ||
 		r.URL.Query().Get("retired_node") != writer.UUID || a.d.Online == nil || a.d.Online(writer.UUID) {
 		return store.ErrStateChanged
 	}
-	return a.attestRetiredCache(r, storage, writer, nil, cache)
+	return a.attestRetiredCacheAudited(r, model, storage, writer, nil, cache)
 }
 
 // Only the original delete workflow creates cache eviction intents. Recovery
@@ -83,6 +83,10 @@ func (a *apiHandlers) recoverRemovalCaches(r *http.Request, storage *store.Stora
 }
 
 func (a *apiHandlers) attestRetiredCache(r *http.Request, storage *store.Storage, writer *store.Node, shared, cache *store.ModelFile) error {
+	return a.attestRetiredCacheAudited(r, nil, storage, writer, shared, cache)
+}
+
+func (a *apiHandlers) attestRetiredCacheAudited(r *http.Request, model *store.Model, storage *store.Storage, writer *store.Node, shared, cache *store.ModelFile) error {
 	// A committed intent already holds the absolute location on the retired
 	// disk. Its verification does not depend on today's cache configuration.
 	path := cache.Path
@@ -116,8 +120,12 @@ func (a *apiHandlers) attestRetiredCache(r *http.Request, storage *store.Storage
 	if !ok {
 		return store.ErrStateChanged
 	}
-	return a.d.Store.RecordRetiredCacheDisposition(storage, shared, cache, store.RetiredCacheDisposition{
+	record := store.RetiredCacheDisposition{
 		ActorID: claims.UserID, Actor: claims.Username, NodeUUID: writer.UUID,
 		Path: path, StagedPath: stagedPath, Evidence: evidence,
-	})
+	}
+	if model != nil {
+		return a.d.Store.RecordRetiredCacheDispositionAudited(r.Context(), a.audit(r), model, storage, shared, cache, record)
+	}
+	return a.d.Store.RecordRetiredCacheDisposition(storage, shared, cache, record)
 }
