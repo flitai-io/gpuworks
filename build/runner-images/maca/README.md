@@ -108,12 +108,21 @@ Measured on one MXC550 (64 GiB HBM, MACA 3.9.0.31, `torch 2.10.0+metax3.9.0.8`,
 2026-12-25) with Qwen4-35B-A3B (`--engram-config '{"cpu_offload": true}'`,
 `--mamba-ssm-cache-dtype bfloat16`, `MTP=4`, `METAX_W8A8_LMHEAD=1`):
 
-- **W4A8 INT4 MoE** (22.93 GiB weights, 874,346 KV tokens): `163–197.5 tok/s`
-  single-stream (`5.06 ms` TPOT at 25K context), `699 tok/s` at C=8, `1,522 tok/s`
-  at C=64 (`OSL=128`), `1,895 tok/s` end-to-end / `2,257 tok/s` peak decode at
-  C=80–96 (`OSL=512`), 12.6×–20.3× APC hot TTFT reduction at 8K–16K.
-- **W8A8 INT8 MoE** (37.93 GiB weights, 394,015 KV tokens): `140–179 tok/s`
-  single-stream, `892 tok/s` at C=16, `1,221 tok/s` at C=32.
+- **W4A8 INT4 MoE** (22.93 GiB weights, 874,346 KV tokens, `--gpu-memory-utilization 0.88`):
+  `163–197.5 tok/s` single-stream (`5.06 ms` TPOT at 25K context), `699 tok/s` at C=8,
+  `1,522 tok/s` at C=64 (`OSL=128`), `1,895 tok/s` end-to-end / `2,257 tok/s` peak decode
+  at C=80–96 (`OSL=512`), 12.6×–20.3× APC hot TTFT reduction at 8K–16K; full GSM8K accuracy
+  `1,276 / 1,319` (**96.74%**, `temperature=0.0`, `max_tokens=2048`), tool calling `4/4`
+  (`qwen3_coder` + `qwen3` reasoning parser).
+- **W8A8 INT8 MoE** (37.93 GiB weights, 495,516 KV tokens, `--gpu-memory-utilization 0.93`):
+  `140–179 tok/s` single-stream, `892 tok/s` at C=16, `1,221 tok/s` at C=32 (`OSL=128`),
+  `1,469 tok/s` end-to-end / `1,591 tok/s` peak decode at C=48 (`OSL=512`), 12.6×–19.3× APC
+  hot TTFT reduction at 8K–16K; full GSM8K accuracy `1,275 / 1,319` (**96.66%**), tool
+  calling `4/4`.
+- **BF16 official weights** (`Qwen/Qwen4-35B-A3B`): exact safetensors sum is `105.84 GiB`
+  total (`38.19 GiB` PLE offloaded to host RAM + `67.65 GiB` GPU weights including `60.00 GiB`
+  routed MoE), exceeding a single 64 GiB MXC550 card; requires `2× MXC550` (`TP=2`,
+  `~33.8 GiB/card`).
 
 Build & push from a host with `docker login cr.metax-tech.com` and buildx:
 
