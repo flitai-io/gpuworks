@@ -24,6 +24,14 @@ runs vLLM's default V2 model runner and does not set `VLLM_USE_V2_MODEL_RUNNER`.
 The recipe for the older MinerU2.5-2509 template is in `../mineru`; it holds the
 V1-only processor.
 
+## Validated
+
+2026-12-26, one GeForce RTX 2080 Ti (22 GB, driver 580.126.09), image
+`gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2`: deployed from the template in
+GPUWorks, then parsed a PDF through the gateway with the MinerU 4.5.3 client in
+the Standard and Advanced tiers. `no_repeat_ngram_size` took effect on vLLM's V2
+model runner.
+
 ## Rebuild and check
 
 ```bash

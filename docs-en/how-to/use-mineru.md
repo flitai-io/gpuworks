@@ -56,7 +56,7 @@ deployment; set it explicitly so a multi-model gateway cannot select the wrong
 model. A `gwp_` platform token cannot replace the inference token. The three
 values can also go under `model.vlm` in `~/.mineru/config.yaml`.
 
-When upgrading from 2.7, unset the older `MINERU_VL_API_KEY` and
+When upgrading from 2.7 or 3.x, unset the older `MINERU_VL_API_KEY` and
 `MINERU_VL_MODEL_NAME` first: the client refuses to run when they differ from the
 new settings.
 
@@ -89,6 +89,10 @@ mineru -p ./example.pdf -o ./output \
   -b vlm-http-client -u 'https://<gpuworks-host>'
 ```
 
+Do not go back to 2.7.0: without local inference dependencies that release fails
+with `No module named torch`; see
+[MinerU #4300](https://github.com/opendatalab/MinerU/issues/4300).
+
 ## Inspect status and diagnose errors
 
 Open **Deployments → Instances** for node, status and startup/runtime logs. GPU
@@ -113,15 +117,15 @@ It adds no PDF upload, parsing task management or result download API. Model
 runtime logs and client-side PDF parsing logs remain in their respective environments.
 
 See the [MinerU2.5-Pro model card](https://huggingface.co/opendatalab/MinerU2.5-Pro-2605-1.2B)
-and [MinerU remote VLM configuration](https://opendatalab.github.io/MinerU/zh/usage/model_source/) (Chinese).
+and [MinerU remote VLM configuration](https://opendatalab.github.io/MinerU/usage/model_source/).
 
 <!-- translation-source-sha256: 643d0ad0e2555e4a066ce2c869cd14ac7ae8c807db140f08793e2a82965e33e9 # Connect MinerU to a remote vision model -->
 
 <!-- translation-source-sha256: d2c74666a73f1e1ca0f029bf01300856c8bf933daba7477ff884f3e6007c868a ## Deploy the vision model -->
 
-<!-- translation-source-sha256: 8796073e47880d65f2ee779b2e01d537d1638835477cf64288d8acfc62ac3591 ## Configure the parsing client -->
+<!-- translation-source-sha256: e4367313ccfe5b62a0568c57e9da047fcb1413a11ce56056c32e09421243aa91 ## Configure the parsing client -->
 
-<!-- translation-source-sha256: 7411a9bdf98eaf39cd449bfc99ce6de13b215ef94ca900fee46e973f21aaa9af ### Keep using the 2.7.6 client -->
+<!-- translation-source-sha256: 18b256b6d1d9d030995acb0843f011a8eac4c29d9b917eea3b6b418297cb8a73 ### Keep using the 2.7.6 client -->
 
 <!-- translation-source-sha256: bc09f4d2a26e29d2ba4e84fa4978c90e8e2da1739a571e2895d6dd3288c59554 ## Inspect status and diagnose errors -->
 
