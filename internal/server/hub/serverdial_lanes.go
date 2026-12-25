@@ -98,12 +98,21 @@ func (h *Hub) runServerDialDataLane(s *Session, addr, initialSecret string) {
 	delay := 200 * time.Millisecond
 	for ctx.Err() == nil {
 		secret := initialSecret
+		dialAddr := addr
 		if node, err := h.store.NodeByUUID(s.NodeUUID); err == nil {
+			// An operator may point this node at a new endpoint while this
+			// control session is still alive. The data lane belongs to that
+			// session but must follow the operator's current address on every
+			// reconnect instead of staying bound to the address of its first
+			// control dial.
+			if current := strings.TrimSpace(node.ServerDialAddress); current != "" {
+				dialAddr = current
+			}
 			if token, ok := node.PlaintextToken(); ok {
 				secret = token
 			}
 		}
-		attached, err := h.dialServerDialDataLane(ctx, s, addr, secret)
+		attached, err := h.dialServerDialDataLane(ctx, s, dialAddr, secret)
 		if ctx.Err() != nil {
 			return
 		}
