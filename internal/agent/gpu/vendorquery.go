@@ -311,11 +311,13 @@ func (cli vendorCLI) runQuery(q *vendorQuery, b *vendorBinary, done chan struct{
 	}
 }
 
-// ResultTime collects when the answers used during one call were produced.
+// ResultTime records when one call obtained its answers and whether
+// any of those answers supplied only partial evidence.
 type ResultTime struct {
-	mu     sync.Mutex
-	oldest time.Time
-	began  time.Time
+	mu      sync.Mutex
+	partial bool
+	oldest  time.Time
+	began   time.Time
 }
 
 type resultTimeKey struct{}
@@ -345,6 +347,23 @@ func (rt *ResultTime) Began() time.Time {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return rt.began
+}
+
+// MarkPartialResult signals that the observations can confirm what was
+// present, but not what was absent. It applies only to this call.
+func MarkPartialResult(ctx context.Context) {
+	if rt, _ := ctx.Value(resultTimeKey{}).(*ResultTime); rt != nil {
+		rt.mu.Lock()
+		rt.partial = true
+		rt.mu.Unlock()
+	}
+}
+
+// Partial reports whether a query explicitly returned only partial evidence.
+func (rt *ResultTime) Partial() bool {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.partial
 }
 
 // RecordResultSpan notes, under a WithResultTime context, that an answer was

@@ -20,11 +20,15 @@ import (
 // occupiedProber reports the compute processes it is given.
 type occupiedProber struct {
 	gpu.FixedProber
-	procs []gpu.ComputeProcess
-	err   error
+	procs   []gpu.ComputeProcess
+	err     error
+	partial bool
 }
 
-func (p *occupiedProber) ComputeProcesses(context.Context) ([]gpu.ComputeProcess, error) {
+func (p *occupiedProber) ComputeProcesses(ctx context.Context) ([]gpu.ComputeProcess, error) {
+	if p.partial {
+		gpu.MarkPartialResult(ctx)
+	}
 	return p.procs, p.err
 }
 
@@ -208,6 +212,51 @@ func TestARoundThatCannotFindOutRestatesTheLastAnswer(t *testing.T) {
 	n.CardHealthFindings(context.Background(), cards, true)
 	if len(cards[1].ForeignProcesses) != 0 {
 		t.Fatalf("a later failed round brought back %+v", cards[1].ForeignProcesses)
+	}
+}
+
+// A delayed answer lists a job on card 0, but the latest query timed
+// out. That is evidence for card 0, not another free reading of card 1.
+func TestAPartialProcessListCannotReleaseAnotherCard(t *testing.T) {
+	n := occupancyNode(t, twoOwnedCards(), nil, nil)
+	prober := n.prober.(*occupiedProber)
+	check := func(want0, want1 int) {
+		t.Helper()
+		cards := twoOwnedCards()
+		n.CardHealthFindings(t.Context(), cards, true)
+		a, b := len(cards[0].ForeignProcesses), len(cards[1].ForeignProcesses)
+		if a != want0 || b != want1 {
+			t.Fatalf("process counts = %d, %d; want %d, %d", a, b, want0, want1)
+		}
+	}
+	prober.procs = []gpu.ComputeProcess{{PID: 20, Name: "trainer", PCIeBDF: "0000:40:00.0"}}
+	check(0, 1)
+	prober.procs = nil
+	for i := 1; i < occupancyReleaseRounds; i++ {
+		check(0, 1)
+	}
+	prober.procs = []gpu.ComputeProcess{{PID: 21, Name: "worker", PCIeBDF: "0000:3f:00.0"}}
+	prober.partial = true
+	check(1, 1)
+	// A complete reading can still release the card on schedule.
+	prober.partial = false
+	check(1, 0)
+}
+
+func TestAPartialProcessListRetainsALeavingEngine(t *testing.T) {
+	n, prober := reclaimNode(t, ourFirstCard())
+	n.cards.heldCards = func() engine.HeldCards { return engine.HeldCards{} }
+	if got := readCards(n)[0].ForeignProcesses; len(got) != 1 || got[0].PID != leavingWorker.PID {
+		t.Fatal("expected the departing engine to still hold card 0")
+	}
+	prober.procs = []gpu.ComputeProcess{{PID: 21, Name: "worker", PCIeBDF: "0000:40:00.0"}}
+	prober.partial = true
+	if got := readCards(n)[0].ForeignProcesses; len(got) != 1 || got[0].PID != leavingWorker.PID {
+		t.Fatal("a reading from card 1 released the departing engine on card 0")
+	}
+	prober.partial = false
+	if got := readCards(n)[0].ForeignProcesses; len(got) != 0 {
+		t.Fatal("a complete reading without the departing engine did not release card 0")
 	}
 }
 
