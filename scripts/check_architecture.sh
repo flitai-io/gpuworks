@@ -148,12 +148,12 @@ tenant_table_skip='^(tenant_store[a-z_]*|cross_tenant[a-z_]*|tenant_guard[a-z_]*
 # tenantChildTables in internal/server/store/entities_tenant.go) grow with it.
 # acrossTenants, the cross-tenant handle, is a helper of every table: a
 # statement it issues is one of its listed call sites (cross_tenant_sites).
-tenant_handle_tables="users,user_identities,deployments,deleted_deployments,instances,api_keys,batches,batch_files,benchmark_runs,usage_hourly,usage_daily,management_sessions,platform_tokens,sign_in_tickets,mfa_factors,mfa_totp_factors,mfa_challenges,card_time_hourly,card_time_daily,quality_hourly,quality_daily,sched_deployment_hourly,sched_deployment_daily"
-tenant_handle_types="User,UserIdentity,Deployment,DeletedDeployment,Instance,APIKey,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily,ManagementSession,PlatformToken,SignInTicket,MFAFactor,TOTPFactor,MFAChallenge,CardTimeHourly,CardTimeDaily,QualityHourly,QualityDaily,SchedDeploymentHourly,SchedDeploymentDaily"
+tenant_handle_tables="users,user_identities,deployments,deleted_deployments,instances,api_keys,batches,batch_files,benchmark_runs,usage_hourly,usage_daily,management_sessions,platform_tokens,sign_in_tickets,mfa_factors,mfa_totp_factors,mfa_challenges,card_time_hourly,card_time_daily,quality_hourly,quality_daily,sched_deployment_hourly,sched_deployment_daily,private_origins,deployment_origins,community_operations,audit_events"
+tenant_handle_types="User,UserIdentity,Deployment,DeletedDeployment,Instance,APIKey,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily,ManagementSession,PlatformToken,SignInTicket,MFAFactor,TOTPFactor,MFAChallenge,CardTimeHourly,CardTimeDaily,QualityHourly,QualityDaily,SchedDeploymentHourly,SchedDeploymentDaily,PrivateOrigin,DeploymentOrigin,CommunityOperation,AuditEvent"
 # The cross-tenant query builders start their statement on acrossTenants
 # and are listed call sites themselves; a chain from one is the handle's.
 tenant_handle_across_builders="apiKeyByPrefix,liveInstancesQuery,ledgerDeploymentsQuery,yieldEventsQuery,recentScheduleEventsQuery,residencyBoundaryQuery,residencyRemovedQuery,residencyWindowQuery,residencyPriorQuery,activityReplayQuery,historyKindQuery,openBenchmarkRunsQuery,queuedBenchmarkRunsQuery"
-tenant_handle_helpers="users,identities,tenantUsers,tenantIdentities,tenantDeployments,tenantInstances,tenantDeletedDeployments,tenantAPIKeys,keys,tenantBatches,tenantBatchFiles,batches,batchFiles,tenantBenchmarkRuns,benchmarkRuns,tenantUsageDays,usageDayRows,usageIn,acrossTenants,$tenant_handle_across_builders,credentialAccounts,credentialAccountLinks,sessions,platformTokens,tenantSessions,tenantPlatformTokens,mfaFactors,totpFactors,mfaChallenges,tenantMFAFactors,tenantTOTPFactors,tenantMFAChallenges"
+tenant_handle_helpers="users,identities,tenantUsers,tenantIdentities,tenantDeployments,tenantInstances,tenantDeletedDeployments,tenantAPIKeys,keys,tenantBatches,tenantBatchFiles,batches,batchFiles,tenantBenchmarkRuns,benchmarkRuns,tenantUsageDays,usageDayRows,usageIn,acrossTenants,$tenant_handle_across_builders,credentialAccounts,credentialAccountLinks,sessions,platformTokens,tenantSessions,tenantPlatformTokens,mfaFactors,totpFactors,mfaChallenges,tenantMFAFactors,tenantTOTPFactors,tenantMFAChallenges,tenantAuditEvents,auditEvents"
 tenant_handle_child_tables="deployment_node_requirements,lifecycle_schedules,instance_events,instance_model_files,api_key_deployments,batch_metadata,batch_result_segments,benchmark_points,notice_reads"
 tenant_handle_child_types="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile,APIKeyDeployment,BatchMetadata,BatchResultSegment,BenchmarkPoint,NoticeRead"
 tenant_handle_child_helpers="DeploymentNodeRequirement:acrossTenants,DeploymentNodeRequirement:requirementsOf,LifecycleSchedule:acrossTenants,LifecycleSchedule:schedulesOf,InstanceEvent:acrossTenants,InstanceEvent:eventsUnder,InstanceModelFile:acrossTenants,APIKeyDeployment:acrossTenants,APIKeyDeployment:grantsOf,APIKeyDeployment:grantsUnder,BatchMetadata:metadataOf,BatchMetadata:metadataUnder,BatchMetadata:acrossTenants,BatchResultSegment:segmentsOf,BatchResultSegment:segmentsUnder,BatchResultSegment:acrossTenants,BenchmarkPoint:pointsOf,BenchmarkPoint:acrossTenants,NoticeRead:noticeReadsOf,NoticeRead:acrossTenants$(printf '%s' "$tenant_handle_across_builders" | tr ',' '\n' | sed 's/^/,InstanceEvent:/' | tr -d '\n')"
@@ -322,9 +322,9 @@ state_reads_skip='^internal/(testenv/|server/store/(account_state|migration_[a-z
 # `// Ownership:` line with them, and a child's parents with the tenant list.
 # A new entity type goes into a list here, into the ADRs, and gets its
 # comment, in the same change.
-ownership_tenant="User,UserIdentity,APIKey,ManagementSession,PlatformToken,SignInTicket,MFAFactor,TOTPFactor,MFAChallenge,Deployment,DeletedDeployment,Instance,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily,CardTimeHourly,CardTimeDaily,QualityHourly,QualityDaily,SchedDeploymentHourly,SchedDeploymentDaily"
+ownership_tenant="User,UserIdentity,APIKey,ManagementSession,PlatformToken,SignInTicket,MFAFactor,TOTPFactor,MFAChallenge,Deployment,DeletedDeployment,Instance,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily,CardTimeHourly,CardTimeDaily,QualityHourly,QualityDaily,SchedDeploymentHourly,SchedDeploymentDaily,PrivateOrigin,DeploymentOrigin,CommunityOperation,AuditEvent"
 ownership_tenant_child="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile,BenchmarkPoint,BatchMetadata,BatchResultSegment,APIKeyDeployment,NoticeRead"
-ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,DebugSessionRecord,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,ProviderSSHHostKey,Storage,StorageNode,StorageNodeState,StorageCacheOperation,RetiredCacheDisposition,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant,Model,ModelFile,InferenceModel,InferenceSpecRow,ImageSeries,Image,ImageNode,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,UsageRolledDay,UsageRollupState,TerminalSession,MeteringPeriod,MeteringWriter,GPUHourly,GPUDaily,GPUNodeHourly,GPUNodeDaily,GPUModelHourly,GPUModelDaily,SchedReasonHourly,SchedReasonDaily,SchedCardHourly,SchedCardDaily,StatsRolledDay,StatsRollupState,StatsLocalImport"
+ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,DebugSessionRecord,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,ProviderSSHHostKey,Storage,StorageNode,StorageNodeState,StorageCacheOperation,RetiredCacheDisposition,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant,Model,ModelFile,InferenceModel,InferenceSpecRow,ImageSeries,Image,ImageNode,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,UsageRolledDay,UsageRollupState,TerminalSession,MeteringPeriod,MeteringWriter,GPUHourly,GPUDaily,GPUNodeHourly,GPUNodeDaily,GPUModelHourly,GPUModelDaily,SchedReasonHourly,SchedReasonDaily,SchedCardHourly,SchedCardDaily,StatsRolledDay,StatsRollupState,StatsLocalImport,CommunityCopy,CommunityRelease,CommunitySync,CommunityReleaseDigest"
 ownership_cloud="CloudHost,CloudResourceLease"
 ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,ActionRestriction,CountLimit,TenantCapacity,NoticeParam,Down,Override,Clock,Marker"
 
@@ -539,9 +539,10 @@ measure() {
         | while IFS= read -r hit; do
             file=${hit%%:*}; rest=${hit#*:}; line=${rest%%:*}
             fn=$(awk -v n="$line" 'NR <= n && /^func / { fn = $0; sub(/^func (\([^)]*\) )?/, "", fn); sub(/[[(].*/, "", fn) } NR == n { print fn; exit }' "$file")
+            # Balance case parentheses inside $(...) for macOS /bin/sh.
             case "$file:$fn" in
-              internal/server/deployment/create.go:persist|internal/server/deployment/clone_deployment.go:Create) ;;
-              *) printf '%s\n' "$hit" ;;
+              (internal/server/deployment/create.go:persist|internal/server/deployment/clone_deployment.go:Create) ;;
+              (*) printf '%s\n' "$hit" ;;
             esac
           done | grep -c . || true)
       echo $((di + calls))
@@ -567,7 +568,7 @@ measure() {
     elif ! "$uk_dir/structcount" -dir internal/server/store \
       -type "$ownership_tenant,APIKeyDeployment" \
       -measure uniquekeys \
-      -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash,Instance.UUID,Batch.ID,BatchFile.ID 2>"$uk_dir/err"; then
+      -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash,Instance.UUID,Batch.ID,BatchFile.ID,CommunityOperation.TicketHash 2>"$uk_dir/err"; then
       sed 's/^/    /' "$uk_dir/err" >&2
       echo REFUSED
     fi
@@ -1038,6 +1039,18 @@ measure() {
          inside && /^\t"/ {n++}
          END {print n+0}' internal/server/api/delete_rule_routes_test.go
     ;;
+  audit_routes_pending)
+    # Write routes that record no audit event yet (ADR 0104 decision 4): the
+    # entries of auditRoutesPending and memberRoutesPending, which the
+    # coverage tests hold to the routes.
+    CGO_ENABLED=0 go run ./scripts/auditroutes -count pending 2>/dev/null || echo NOTFOUND
+    ;;
+  audit_exempt_routes)
+    # Routes that change or may change something and leave no audit event:
+    # the entries of auditExemptRoutes, memberProtocolRoutes and
+    # auditUnrecordedGets.
+    CGO_ENABLED=0 go run ./scripts/auditroutes -count exempt 2>/dev/null || echo NOTFOUND
+    ;;
   read_routes_excluded_for_a_missing_fixture)
     # Routes of effect read that are not read routes because the sweep's
     # rig lacks what their handler needs (ADR 0147 decision 3 B): the
@@ -1427,7 +1440,7 @@ else
       max | warn) [ "$climit" -gt "$blimit" ] && loosened=yes ;;
       min) [ "$climit" -lt "$blimit" ] && loosened=yes ;;
       esac
-      record="- 放宽 \`$bkey\` $blimit→$climit（GWKS-"
+      record="- 放宽 \`$bkey\` ${blimit}→${climit}（GWKS-"
       if [ "$loosened" = yes ] \
         && ! grep -E "^$record[0-9]+）：.+；回落条件：.+" "$BUDGET_DOC" >/dev/null 2>&1; then
         echo "  FAIL: $bkey $cdirection budget loosened ($blimit -> $climit) without a record; add this line under its section in $BUDGET_DOC:" >&2
@@ -1443,6 +1456,17 @@ else
     echo "  NOTE: $BUDGET_FILE not found at baseline $baseline_sha; skipping"
   fi
   rm -f "$baseline_tmp"
+fi
+
+# The two audit budgets count routes; this compares their names and what each
+# exemption allows, so that a covered route cannot make room for a new one that
+# records nothing.
+echo "audit routes vs baseline (scripts/auditroutes):"
+if [ -z "$baseline_sha" ]; then
+  # A strict run has already failed for the missing baseline.
+  echo "  NOTE: no baseline commit; the names of the audit route lists are not compared"
+elif ! CGO_ENABLED=0 go run ./scripts/auditroutes -baseline "$baseline_sha"; then
+  failures=$((failures + 1))
 fi
 
 # --- dependency direction (plan §5.3) --------------------------------------
@@ -1523,7 +1547,7 @@ leaf_is_waived() {
   return 1
 }
 
-for leaf in inferenceapi messages placement acquisition chipmatch partitioncap netplan pdmode kvbackend nodelabel uxrecord uxstore tracecontext traceexport usagereport yieldpolicy lifecycle metering; do
+for leaf in inferenceapi messages placement acquisition chipmatch partitioncap netplan pdmode kvbackend nodelabel uxrecord uxstore tracecontext traceexport usagereport yieldpolicy lifecycle metering auditlog requestid logredact; do
   guarded "./internal/server/$leaf" "leaf package $leaf does not import store" || continue
   if pkg_imports "./internal/server/$leaf" | grep -qF 'gpuworks/internal/server/store'; then
     if leaf_is_waived "$leaf"; then
@@ -1589,6 +1613,18 @@ forbid_import ./internal/server/store \
 forbid_import ./internal/server/store \
   'gpuworks/internal/server/network' \
   'store does not import network'
+# The reads of the audit events (ADR 0104 decision 7) answer response types,
+# which bring deploy, placement and inferenceapi with them. The store hands
+# them a narrow reader and knows neither.
+forbid_import ./internal/server/store \
+  'gpuworks/internal/server/auditaccess' \
+  'store does not import auditaccess'
+forbid_import ./internal/server/store \
+  'gpuworks/internal/server/api/dto' \
+  'store does not import api/dto'
+forbid_import ./internal/server/auditaccess \
+  'gpuworks/internal/server/store' \
+  'auditaccess does not import store'
 # The network use cases, testing a network among them, answer with typed
 # errors that the HTTP handlers map onto a status, as deployment does.
 network_imports=$(pkg_imports ./internal/server/network)
@@ -1814,6 +1850,7 @@ tree_forbids ./internal/server/leaderterm 'gpuworks/' 'leaderterm imports nothin
 tree_forbids ./internal/server/benchqueue 'gpuworks/' 'benchqueue imports nothing from this repository (a leaf: the queue rule the store and the read model share, ADR 0124)'
 tree_forbids ./internal/server/requestdrain 'gpuworks/' 'requestdrain imports nothing from this repository (a leaf: the bounded drain of the requests a serving period admitted, ADR 0109 decision 9; its owner injects sessions and the refusal)'
 tree_forbids ./internal/server/tenantscope 'gpuworks/' 'tenantscope imports nothing from this repository (a leaf: the tenant scopes the store builds and the independent stores read, ADR 0099)'
+tree_forbids ./internal/server/auditlog 'gpuworks/' 'auditlog imports nothing from this repository (a leaf: the interface every audit storage implements, ADR 0104 decision 11)'
 tree_forbids ./internal/server/materialdigest 'gpuworks/' 'materialdigest imports nothing from this repository (a leaf: the trust-root digest cache the proof and the holder probe share, ADR 0109 decision 10)'
 tree_forbids ./internal/backoff 'gpuworks/' 'backoff imports nothing from this repository (a leaf: shared exponential backoff)'
 tree_forbids ./internal/server/imagetransfer/transfermodel 'gpuworks/' 'transfermodel imports nothing from this repository (a leaf: pure value projections shared between store and imagetransfer)'

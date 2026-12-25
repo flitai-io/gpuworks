@@ -13,7 +13,7 @@ deployment_state_literal	0	max
 engine_literal_server	2	max
 engine_literal_ui	4	max
 ui_antd_import_files	267	max
-ui_antd_icon_import_files	86	warn
+ui_antd_icon_import_files	85	warn
 ui_test_ant_selectors	439	max
 ui_bundle_gzip_kb	2450	warn
 ui_untested_shared_files	0	max
@@ -122,3 +122,5 @@ delete_routes_pending	33	max
 delete_tables_pending	69	max
 read_routes_excluded_for_a_missing_fixture	73	max
 cluster_refusal_writers	24	max
+audit_routes_pending	275	max
+audit_exempt_routes	59	max
