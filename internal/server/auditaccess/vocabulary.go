@@ -12,10 +12,13 @@ import (
 
 // The object kinds of the events no core route records.
 const (
-	kindAccount        = "user"
-	kindEvent          = "audit_event"
-	kindIdentitySource = "identity_source"
-	kindSetting        = "setting"
+	kindAccount           = "user"
+	kindEvent             = "audit_event"
+	kindIdentitySource    = "identity_source"
+	kindSetting           = "setting"
+	kindCluster           = "cluster"
+	kindClusterInvitation = "cluster_invitation"
+	kindClusterMember     = "cluster_member"
 )
 
 // Vocabulary is what a core audit event can say. routes are the actions of the
@@ -35,6 +38,16 @@ func Vocabulary(routes map[string][]string, kinds []string) dto.AuditVocabulary 
 	of[auditlog.ActionTrim] = []string{kindEvent}
 	of[auditlog.ActionTrimSize] = []string{kindEvent}
 	of[auditlog.ActionRetentionSet] = []string{kindSetting}
+	// Cluster enrollment and inter-member routes live on separate routers and
+	// record server.configure against cluster objects.
+	serverCfg := append([]string(nil), of[auth.ActionServerConfigure.Name()]...)
+	for _, k := range []string{kindCluster, kindClusterInvitation, kindClusterMember} {
+		if !slices.Contains(serverCfg, k) {
+			serverCfg = append(serverCfg, k)
+		}
+	}
+	slices.Sort(serverCfg)
+	of[auth.ActionServerConfigure.Name()] = serverCfg
 
 	out := dto.AuditVocabulary{
 		Actions: make([]dto.AuditAction, 0, len(of)), ObjectKinds: kinds, Results: auditlog.Results(), ActorKinds: auditlog.ActorKinds(),

@@ -5,6 +5,8 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
+
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // upgradePlugin takes the new package as the request body
@@ -17,10 +19,16 @@ func (a *apiHandlers) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, err := p.Upgrade(r.Context(), chi.URLParam(r, "id"), r.Body, r.URL.Query().Get("approve"), a.adminName(r))
+	id := chi.URLParam(r, "id")
+	out, err := p.Upgrade(r.Context(), id, r.Body, r.URL.Query().Get("approve"), a.adminName(r))
 	if err != nil {
 		writePluginError(w, err)
 		return
+	}
+	if out.Unchanged {
+		MarkAuditUnchanged(r.Context())
+	} else if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.PluginAuditObject(id), store.AuditResultOK, "")
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -42,10 +50,14 @@ func (a *apiHandlers) rollbackPlugin(w http.ResponseWriter, r *http.Request) {
 		}
 		restore = b
 	}
-	out, err := p.Rollback(r.Context(), chi.URLParam(r, "id"), restore, a.adminName(r))
+	id := chi.URLParam(r, "id")
+	out, err := p.Rollback(r.Context(), id, restore, a.adminName(r))
 	if err != nil {
 		writePluginError(w, err)
 		return
+	}
+	if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.PluginAuditObject(id), store.AuditResultOK, "")
 	}
 	writeJSON(w, http.StatusOK, out)
 }

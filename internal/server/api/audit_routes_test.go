@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"fmt"
 	"maps"
@@ -52,6 +53,20 @@ type auditCase struct {
 	// objectID reads the created object's id from the answer, when the server
 	// generated it (such as an API key's prefix).
 	objectID func(*testing.T, *httptest.ResponseRecorder) string
+	// objectFrom reads the created object's id and name from the answer, when
+	// the server generated both.
+	objectFrom func(*testing.T, *httptest.ResponseRecorder, *auditCaseObject)
+	// customRouter serves the request on an alternate router (such as
+	// ClusterEnrollmentRouter) instead of the core router.
+	customRouter func(*testing.T, *tokenRig) http.Handler
+	// noQuery omits the query sentinel when the router forbids query strings;
+	// the request headers still carry auditSentinel.
+	noQuery bool
+	// tls sets a completed TLS handshake on the request.
+	tls bool
+	// prepareReq adjusts the built request (for example replacing the bearer
+	// credential) and returns any expected event column overrides.
+	prepareReq func(*testing.T, *tokenRig, *http.Request) map[string]string
 	// also are the objects of the further events the write leaves, in their
 	// order. They differ from the first event in nothing else.
 	also []auditCaseObject
@@ -196,10 +211,12 @@ func TestEveryWriteRouteAppendsAuditEvent(t *testing.T) {
 // auditCaseRun is one case on a store of its own that keeps its events in the
 // main database.
 type auditCaseRun struct {
-	st     *store.Store
-	rig    *tokenRig
-	object auditCaseObject
-	req    *http.Request
+	st        *store.Store
+	rig       *tokenRig
+	h         http.Handler
+	object    auditCaseObject
+	req       *http.Request
+	wantActor map[string]string
 }
 
 // auditCaseRuns numbers the stores, so that each run of a test has its own.
@@ -225,13 +242,24 @@ func newAuditCaseRunOn(t *testing.T, st *store.Store, route string, c auditCase)
 		with = append(with, c.deps)
 	}
 	rig := newTokenRigOn(t, st, with...)
+	h := rig.h
+	if c.customRouter != nil {
+		h = c.customRouter(t, rig)
+	}
 	path, body, object := c.request(t, rig)
 	method, _, _ := strings.Cut(route, " ")
-	query := "?"
-	if strings.Contains(path, "?") {
-		query = "&"
+	target := path
+	if !c.noQuery {
+		query := "?"
+		if strings.Contains(path, "?") {
+			query = "&"
+		}
+		target = path + query + "audit_sentinel=" + auditSentinel
 	}
-	req := httptest.NewRequest(method, path+query+"audit_sentinel="+auditSentinel, strings.NewReader(body))
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	if c.tls {
+		req.TLS = &tls.ConnectionState{HandshakeComplete: true}
+	}
 	for name, value := range map[string]string{
 		"Authorization": "Bearer " + rig.session, "Content-Type": "application/json",
 		"X-Audit-Sentinel": auditSentinel, "User-Agent": auditSentinel, "X-Forwarded-For": auditSentinel,
@@ -242,12 +270,16 @@ func newAuditCaseRunOn(t *testing.T, st *store.Store, route string, c auditCase)
 		req.Header.Del("Authorization")
 		req.Header.Set("Cookie", c.signIn.cookie)
 	}
-	return auditCaseRun{st: st, rig: rig, object: object, req: req}
+	var wantActor map[string]string
+	if c.prepareReq != nil {
+		wantActor = c.prepareReq(t, rig, req)
+	}
+	return auditCaseRun{st: st, rig: rig, h: h, object: object, req: req, wantActor: wantActor}
 }
 
 func (r auditCaseRun) send() *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	r.rig.h.ServeHTTP(rec, r.req)
+	r.h.ServeHTTP(rec, r.req)
 	return rec
 }
 
@@ -318,6 +350,9 @@ func auditCaseProblems(t *testing.T, route string, c auditCase, change func(*sto
 	if c.objectID != nil {
 		object.id = c.objectID(t, rec)
 	}
+	if c.objectFrom != nil {
+		c.objectFrom(t, rec, &object)
+	}
 
 	claims, err := rig.signer.Verify(rig.session)
 	if err != nil {
@@ -344,6 +379,7 @@ func auditCaseProblems(t *testing.T, route string, c auditCase, change func(*sto
 			want["credential_ref"] = auth.SessionRef(store.HashToken(sessionOf(t, rec).Value))
 		}
 	}
+	maps.Copy(want, run.wantActor)
 	rows := auditRows(t, st)[had:]
 	var problems []string
 	if len(rows) == 1+len(c.also) {
@@ -482,9 +518,9 @@ func TestAuditCoverageFailsAGap(t *testing.T) {
 		})
 	}
 	// A route that succeeds and says nothing, as one whose event is forgotten.
-	expectProblem(t, auditCaseProblems(t, "PUT /api/v1/mcp/settings", auditCase{
+	expectProblem(t, auditCaseProblems(t, "POST /api/v1/nodes", auditCase{
 		request: func(*testing.T, *tokenRig) (string, string, auditCaseObject) {
-			return "/api/v1/mcp/settings", `{"enabled":true}`, auditCaseObject{}
+			return "/api/v1/nodes", `{"name":"node-a","server_url":"https://127.0.0.1:8080"}`, auditCaseObject{}
 		},
 	}, nil), "left 0 events")
 	expectProblem(t, auditEventProblems([]map[string]string{{"request_id": "a"}, {"request_id": "b"}}, nil), "left 2 events")

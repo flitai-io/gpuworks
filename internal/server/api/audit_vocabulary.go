@@ -6,22 +6,52 @@ import (
 	"strings"
 )
 
+// auditRouteExtraKinds lists object kinds a route's success event names when
+// its path carries no parameter for that kind.
+var auditRouteExtraKinds = map[string][]string{
+	"PUT /api/v1/access-address":             {"setting"},
+	"DELETE /api/v1/access-address":          {"setting"},
+	"POST /api/v1/access-address/check":      {"setting"},
+	"POST /api/v1/access-address/retry":      {"node"},
+	"PATCH /api/v1/branding":                 {"setting"},
+	"PUT /api/v1/data-retention":             {"setting"},
+	"PUT /api/v1/mcp/settings":               {"setting"},
+	"PATCH /api/v1/security/settings":        {"setting"},
+	"PUT /api/v1/server/listen":              {"setting"},
+	"PUT /api/v1/server/outbound-policy":     {"setting"},
+	"PUT /api/v1/server/template-repository": {"setting"},
+	"PUT /api/v1/ssh-key":                    {"platform_ssh_key"},
+	"POST /api/v1/ssh-key/rotate":            {"platform_ssh_key"},
+	"PUT /api/v1/telemetry/export":           {"setting"},
+	"POST /api/v1/telemetry/export/test":     {"setting"},
+	"PUT /api/v1/updates/auto-check":         {"setting"},
+	"PUT /api/v1/updates/channel":            {"setting"},
+	"PUT /api/v1/usage-report/enabled":       {"setting"},
+	"POST /api/v1/plugins/install":           {"plugin"},
+}
+
 // AuditRouteActions are the actions of the core routes that leave audit events,
 // each with the kinds of the objects its routes are about, sorted. It is read
 // from the route tables, so a new route is in it without another list.
 func AuditRouteActions() map[string][]string {
 	out := map[string][]string{}
+	addKind := func(action, kind string) {
+		kinds := out[action]
+		if kind != "" && !slices.Contains(kinds, kind) {
+			kinds = append(kinds, kind)
+			slices.Sort(kinds)
+		}
+		out[action] = kinds
+	}
 	add := func(route, action string) {
 		method, pattern, _ := strings.Cut(route, " ")
 		if !auditsOutcome(method, pattern) {
 			return
 		}
-		kinds := out[action]
-		if kind := auditVocabularyKind(method, pattern); kind != "" && !slices.Contains(kinds, kind) {
-			kinds = append(kinds, kind)
-			slices.Sort(kinds)
+		addKind(action, auditVocabularyKind(method, pattern))
+		for _, kind := range auditRouteExtraKinds[route] {
+			addKind(action, kind)
 		}
-		out[action] = kinds
 	}
 	for route, act := range coreRouteActions {
 		if auditRouteNames[route] != "" {

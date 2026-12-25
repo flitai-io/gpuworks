@@ -261,6 +261,13 @@ func (s *Service) SetRetention(r Retention) error {
 	return s.retention.Save(ctx, r)
 }
 
+// SetRetentionThrough validates, stores and applies a new setting through write.
+func (s *Service) SetRetentionThrough(ctx context.Context, r Retention, write replicated.Write) error {
+	ctx, cancel := context.WithTimeout(ctx, opsStatsFlushTime)
+	defer cancel()
+	return s.retention.SaveThrough(ctx, r, write)
+}
+
 // FollowRetention reads the setting now and applies it when another member
 // changed it: the settings page does before it shows the setting.
 func (s *Service) FollowRetention() { _ = s.retention.Refresh() }

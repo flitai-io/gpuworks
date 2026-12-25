@@ -11,15 +11,18 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/auditlog"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/opsstats/opsmodel"
 )
 
 // The actor kinds and results a caller of the store names; the full sets are
 // package auditlog's.
 const (
-	AuditActorSession       = auditlog.ActorSession
-	AuditActorPlatformToken = auditlog.ActorPlatformToken
-	AuditActorExtension     = auditlog.ActorExtension
+	AuditActorSession         = auditlog.ActorSession
+	AuditActorPlatformToken   = auditlog.ActorPlatformToken
+	AuditActorExtension       = auditlog.ActorExtension
+	AuditActorEnrollmentToken = auditlog.ActorEnrollmentToken
+	AuditActorClusterMember   = auditlog.ActorClusterMember
 
 	AuditResultOK      = auditlog.ResultOK
 	AuditResultRefused = auditlog.ResultRefused
@@ -91,6 +94,34 @@ type Audit struct {
 // values, without a request.
 func SystemAudit(source, action string) Audit {
 	return Audit{Tenant: DefaultTenantID, ActorKind: auditlog.ActorSystem, ActorName: source, Action: action}
+}
+
+// ClusterMemberAudit is the Audit of an admitted cluster member acting on a
+// member route (ADR 0104, 2026-12-20 revision, item 5).
+func ClusterMemberAudit(actorAddr, action string) Audit {
+	return Audit{Tenant: DefaultTenantID, ActorKind: auditlog.ActorClusterMember, ActorName: actorAddr, Action: action}
+}
+
+// AppendClusterMemberAudit records a cluster member's change to another member
+// (or itself) after an effect outside a single database transaction.
+func (s *Store) AppendClusterMemberAudit(ctx context.Context, actorAddr, objectID, objectName string) {
+	if !s.KeepsAudit() {
+		return
+	}
+	_ = s.AppendAudit(ctx, ClusterMemberAudit(actorAddr, auth.ActionServerConfigure.Name()), ClusterMemberAuditObject(objectID, objectName), AuditResultOK, "")
+}
+
+// AppendPluginMaintenanceAudit records an automatic plugin maintenance or boot
+// recovery action under the plugin_maintenance system source (ADR 0104 decision 4).
+func (s *Store) AppendPluginMaintenanceAudit(ctx context.Context, pluginID string) error {
+	if !s.KeepsAudit() {
+		return nil
+	}
+	var obj AuditObject
+	if pluginID != "" {
+		obj = PluginAuditObject(pluginID)
+	}
+	return s.AppendAudit(ctx, SystemAudit(AuditSourcePluginMaintenance, auth.ActionPluginsManage.Name()), obj, AuditResultOK, "")
 }
 
 // RetriedSince is a for a write that may be made again because the outcome of
@@ -193,7 +224,7 @@ const auditAppendLimit = 2 * time.Second
 // for it, and does not change the answer of an effect that has happened. An
 // event is lost when the process ends between the effect and this call.
 func (s *Store) AppendAudit(ctx context.Context, a Audit, obj AuditObject, result, code string) error {
-	if !s.keepsAudit() {
+	if !s.KeepsAudit() {
 		return nil
 	}
 	storage, err := s.auditStorage()

@@ -289,7 +289,7 @@ func (p pluginAdmin) Overrides(context.Context) []dto.PluginOverride {
 
 func (p pluginAdmin) Override(ctx context.Context, req dto.PluginOverrideRequest, by api.PluginAdministrator) (dto.PluginOverride, error) {
 	o, err := p.b.Override(ctx, pluginbridge.OverrideRequest{Owner: req.Owner, Kind: req.Kind, Entry: req.Entry, Action: req.Action,
-		Value: req.Value, Reason: req.Reason, By: pluginbridge.Administrator{UserID: by.UserID, Username: by.Username}})
+		Value: req.Value, Reason: req.Reason, By: pluginbridge.Administrator{UserID: by.UserID, Username: by.Username, Audit: by.Audit.PstateOverrideAudit()}})
 	if err != nil {
 		return dto.PluginOverride{}, productErrorOf(err)
 	}
@@ -297,7 +297,7 @@ func (p pluginAdmin) Override(ctx context.Context, req dto.PluginOverrideRequest
 }
 
 func (p pluginAdmin) RemoveOverride(ctx context.Context, id int64, by api.PluginAdministrator) error {
-	_, err := p.b.RemoveOverride(ctx, id, pluginbridge.Administrator{UserID: by.UserID, Username: by.Username})
+	_, err := p.b.RemoveOverride(ctx, id, pluginbridge.Administrator{UserID: by.UserID, Username: by.Username, Audit: by.Audit.PstateOverrideAudit()})
 	return productErrorOf(err)
 }
 

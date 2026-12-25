@@ -1,6 +1,7 @@
 package pluginbridge
 
 import (
+	"context"
 	"errors"
 
 	"gpuworks.ai/gpuworks/internal/server/extpkg"
@@ -61,6 +62,7 @@ func (b *Bridge) recoverUpgrade(id string) {
 			"from", u.From, "to", u.To, "current", current, "code", code, "err", err)
 		return
 	}
+	b.recordMaintenanceAudit(context.Background(), id)
 	b.log.Warn("plugin upgrade interrupted; rolled back at boot", "audit", true, "plugin", id, "from", u.From, "to", u.To,
 		"current", current, "snapshot", snapshot, "restored", restore, "started", u.Started)
 }

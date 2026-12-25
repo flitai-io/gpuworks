@@ -154,6 +154,7 @@ type Service struct {
 	admissions    func(context.Context) ([]Admission, error)
 	change        Change
 	deliver       Delivery
+	audit         func(ctx context.Context, actorAddr, objectID, objectName string)
 	replacementMu sync.Mutex
 }
 
@@ -162,6 +163,18 @@ type Service struct {
 // refuse a revoked key.
 func New(clusterID string, node Node, admissions func(context.Context) ([]Admission, error), change Change, deliver Delivery) *Service {
 	return &Service{clusterID: clusterID, node: node, admissions: admissions, change: change, deliver: deliver}
+}
+
+// WithAudit attaches the recorder called after member-route mutations succeed.
+func (s *Service) WithAudit(fn func(ctx context.Context, actorAddr, objectID, objectName string)) *Service {
+	s.audit = fn
+	return s
+}
+
+func (s *Service) recordAudit(ctx context.Context, actorAddr, objectID, objectName string) {
+	if s.audit != nil {
+		s.audit(ctx, actorAddr, objectID, objectName)
+	}
 }
 
 // Answers reports whether member's database node answers now, within the
