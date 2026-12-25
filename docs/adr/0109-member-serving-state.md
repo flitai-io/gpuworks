@@ -798,4 +798,3 @@
     - **拒绝位置与一致性。** `database_catching_up` 位于 `no_known_leader` 之后、`leader_unreachable` 之前，同时作用于 `/api/v1/readyz` 与 `/api/v1/entry-proof` 的就绪结论；带鉴权的 `/api/v1/healthz` 的 `business_ready` 与 `entry_candidate` 与之保持一致。与 `proof_headroom` 一样，它只影响就绪，不拒绝已经到达该成员的业务转发请求。在升级后重新开放期间，它列入 `refusalsOfAReopening`，按升级码回答。
     - **冷启动。** 全部成员同时冷启动时，各成员在重放完成前可以同时回答 503 `database_catching_up`；选举与重放不依赖 `readyz`，不存在死锁。
     - **升级状态汇报。** 成员注册监听的 `/_cluster/upgrade` 状态回答另带可选布尔字段 `database_caught_up`（`omitempty`，旧版本或无数据库节点时省略）及未追上时的最近错误 `database_catch_up_error`（`omitempty`），业务关闭期间同样报告，供滚动升级的门禁在表结构变更升级期间也能等待已替换成员完成重放。
-

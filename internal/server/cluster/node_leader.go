@@ -510,22 +510,6 @@ func (l *nodeLeadership) answeredSelf(began time.Time, selfLeader bool) {
 	}
 }
 
-// noteCatchUp records the one-way startup catch-up verdict and last error.
-// Once caughtUp becomes true, it stays true for the life of the process.
-func (l *nodeLeadership) noteCatchUp(caughtUp bool, lastErr string) {
-	if l == nil {
-		return
-	}
-	l.mu.Lock()
-	if caughtUp {
-		l.caughtUp = true
-		l.catchUpErr = ""
-	} else if !l.caughtUp {
-		l.catchUpErr = lastErr
-	}
-	l.mu.Unlock()
-}
-
 // state is the current NodeLeader.
 func (l *nodeLeadership) state() NodeLeader {
 	if l == nil {

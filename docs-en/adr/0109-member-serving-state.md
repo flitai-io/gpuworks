@@ -821,4 +821,4 @@ Consequences:
 
 <!-- translation-source-sha256: 7a900f4d12e550c2608ddfcd1829e904436ddcbb0b7a7d7757ab883dbc8942a6 ## Addendum (2026-12-10): The Management Plane Is Not Torn Down with the Business Generation -->
 
-<!-- translation-source-sha256: c5e58818807e4b4fd3a8cb4742559acdb7a6089c2cbf0ca6ffd1062e973485c2 ## Addendum (2026-12-25): A Restarted Member Is Ready Only After Its Database Has Replayed -->
+<!-- translation-source-sha256: 4c9eb498bc86d1348289721da2267813d1eeb82a6090309ca178f9519cb1da95 ## Addendum (2026-12-25): A Restarted Member Is Ready Only After Its Database Has Replayed -->

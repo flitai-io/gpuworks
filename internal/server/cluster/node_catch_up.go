@@ -7,9 +7,6 @@ import (
 )
 
 const (
-	// catchUpQueryInterval is how often a database process checks its own Raft
-	// progress until it has caught up after starting (ADR 0109 decision 20).
-	catchUpQueryInterval = 500 * time.Millisecond
 	// catchUpLeaderFallback is how long a follower waits without obtaining a
 	// target from its leader before falling back to the local catch-up rule.
 	// Counted from the first attempt while without a target and not reset by a
@@ -69,7 +66,7 @@ func newNodeCatchUp(selfID uint64) *nodeCatchUp {
 	return &nodeCatchUp{selfID: selfID}
 }
 
-func (c *nodeCatchUp) CaughtUp() bool   { return c.caughtUp }
+func (c *nodeCatchUp) CaughtUp() bool    { return c.caughtUp }
 func (c *nodeCatchUp) LastError() string { return c.lastErr }
 
 // ObserveNonVoter marks the condition met immediately: spares receive no Raft

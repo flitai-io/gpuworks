@@ -12,10 +12,30 @@ import (
 	"github.com/canonical/go-dqlite/v3/client"
 )
 
+// catchUpQueryInterval is how often a database process checks its own Raft
+// progress until it has caught up after starting (ADR 0109 decision 20).
+const catchUpQueryInterval = 500 * time.Millisecond
+
 type (
-	raftProgressAskFunc    func(ctx context.Context, address string, id uint64) (RaftProgress, error)
-	catchUpLeaderAddrFunc  func(ctx context.Context, leaderID uint64) (string, error)
+	raftProgressAskFunc   func(ctx context.Context, address string, id uint64) (RaftProgress, error)
+	catchUpLeaderAddrFunc func(ctx context.Context, leaderID uint64) (string, error)
 )
+
+// noteCatchUp records the one-way startup catch-up verdict and last error.
+// Once caughtUp becomes true, it stays true for the life of the process.
+func (l *nodeLeadership) noteCatchUp(caughtUp bool, lastErr string) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	if caughtUp {
+		l.caughtUp = true
+		l.catchUpErr = ""
+	} else if !l.caughtUp {
+		l.catchUpErr = lastErr
+	}
+	l.mu.Unlock()
+}
 
 // queryNodeCatchUp asks this member's own database node (and, when following,
 // its leader's database node) for Raft progress until the one-time catch-up
