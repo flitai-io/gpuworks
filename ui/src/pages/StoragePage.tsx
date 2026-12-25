@@ -1,11 +1,11 @@
 import { TableAction } from "@/components/resourceTable/TableAction";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "../components/ui/button";
 import PageHeader from "../components/PageHeader";
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
-import { useIsAdmin } from "../components/useIsAdmin";
+import { manifestGrants, useConsoleActions } from "../extensions/featureAccess";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { Notice } from "../ui-kit/Notice";
 import { api, usePolling, type List, type Node } from "../api";
@@ -42,22 +42,36 @@ function Location({ storage }: { storage: Storage }) {
 
 /** The storages of this gpuworks, one line each; everything about one opens in a drawer over the list (?storage=). */
 export default function StoragePage() {
+  const { manifest } = useConsoleActions();
+  return manifestGrants(manifest, "storages.read") ? <Storages /> : null;
+}
+
+function Storages() {
   const { t } = useTranslation("storage");
   const { t: tCommon } = useTranslation("common");
-  const isAdmin = useIsAdmin();
+  const { actions } = useConsoleActions();
+  const canManage = actions.has("storages.manage");
+  const canReadNodes = actions.has("nodes.read");
   const detail = useDetailParam("storage");
   // The overview links here with the storages that are low on space.
   const [params, setParams] = useSearchParams();
   const lowOnly = params.get("space") === "low";
   const clearLowOnly = () => setParams((current) => { current.delete("space"); return current; }, { replace: true });
   const storages = usePolling<List<Storage>>(api.storages, 15000);
-  const nodes = usePolling<List<Node>>(api.nodes, 0);
+  const nodeList = usePolling<Node[]>(async () => canReadNodes ? (await api.nodes()).items : [], 0, [canReadNodes]);
+  const nodes = canReadNodes ? nodeList.data ?? [] : [];
   // Another page may send a storage to add (a Slurm cluster's NAS): the form opens with it.
   const location = useLocation();
   const navigate = useNavigate();
   const [preset] = useState(() => storagePresetFromState(location.state));
-  const [adding, setAdding] = useState(() => !!preset);
+  const [adding, setAdding] = useState(() => canManage && !!preset);
   const [editing, setEditing] = useState<Storage | null>(null);
+  useEffect(() => {
+    if (!canManage) {
+      setAdding(false);
+      setEditing(null);
+    }
+  }, [canManage]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const runner = useStorageRunner(() => void storages.refresh());
 
@@ -102,13 +116,13 @@ export default function StoragePage() {
       render: (_, s) => (
         <span className="inline-flex items-center gap-0.5">
           <TableAction icon="manifest" label={t("actions.detail")} onClick={() => detail.open(s.id)} />
-          {isAdmin && <TableAction icon="edit" label={t("actions.edit")} onClick={() => setEditing(s)} />}
-          {isAdmin && <StorageDeleteButton link storage={s} loading={runner.busy === `delete-${s.id}`} onConfirm={() => runner.run(`delete-${s.id}`, () => api.deleteStorage(s.id), t("actions.deleted", { name: s.name }))} />}
+          {canManage && <TableAction icon="edit" label={t("actions.edit")} onClick={() => setEditing(s)} />}
+          {canManage && <StorageDeleteButton link storage={s} loading={runner.busy === `delete-${s.id}`} onConfirm={() => runner.run(`delete-${s.id}`, () => api.deleteStorage(s.id), t("actions.deleted", { name: s.name }))} />}
         </span>
       ),
     },
   ];
-  const addButton = isAdmin ? <Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => setAdding(true)}>{t("page.add")}</Button> : undefined;
+  const addButton = canManage ? <Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => setAdding(true)}>{t("page.add")}</Button> : undefined;
   return (
     <div className="resource-page">
       <PageHeader
@@ -144,12 +158,12 @@ export default function StoragePage() {
         emptyDescription={t("page.empty")}
         emptyAction={addButton}
       />
-      <StorageSettingsModal open={settingsOpen} isAdmin={isAdmin} onClose={() => setSettingsOpen(false)} />
-      <StorageFormModal
+      <StorageSettingsModal open={settingsOpen} canManage={canManage} onClose={() => setSettingsOpen(false)} />
+      {canManage && <StorageFormModal
         open={adding || !!editing}
         storage={editing}
         preset={adding ? preset : undefined}
-        nodes={nodes.data?.items ?? []}
+        nodes={nodes}
         onClose={() => { setAdding(false); setEditing(null); if (preset) navigate(".", { replace: true, state: null }); }}
         onSaved={(saved) => {
           const created = adding;
@@ -158,14 +172,14 @@ export default function StoragePage() {
           void storages.refresh();
           if (created) detail.open(saved.id);
         }}
-      />
+      />}
       <StorageDetailDrawer
         id={numericDetailID(detail.id)}
         tab={detail.tab}
         onTab={detail.setTab}
         onClose={() => detail.open(null)}
         onDeleted={() => { detail.open(null); void storages.refresh(); }}
-        nodes={nodes.data?.items ?? []}
+        nodes={nodes}
       />
     </div>
   );

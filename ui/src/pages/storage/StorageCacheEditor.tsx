@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { StorageResourceLink } from "./storageLinks";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
@@ -159,7 +159,7 @@ export default function StorageCacheEditor({ session, files, onClose, onSaved }:
               {files.filter((file) => file.cache && file.node_uuid === node.node_uuid).map((file) => (
                 <li key={file.id}>
                   <span>{file.model_name || file.source_id}</span>
-                  {file.deployment_ids.map((id) => <Link key={id} to={`/deployments?deployment=${id}`} className="ml-2">{t("cacheManage.deployment", { id })}</Link>)}
+                  {file.deployment_ids.map((id) => <StorageResourceLink action="deployments.read" key={id} to={`/deployments?deployment=${id}`} className="ml-2">{t("cacheManage.deployment", { id })}</StorageResourceLink>)}
                 </li>
               ))}
             </ul>

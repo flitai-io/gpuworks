@@ -4,13 +4,13 @@ import { afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { api, confirm, dom, emptyListing, findModal, i18n, locale, modals, localStorage, nodeStatus, renderDetail, restoreApi, rtl, s, stubDetail, type BrowseQuery } from "./helpers/storageDetailHarness.tsx";
-import { fileItem, nfsStorage } from "./helpers/storageFixtures.ts";
+import { fileItem, modelFile, nfsStorage, localStorage as makeLocalStorage } from "./helpers/storageFixtures.ts";
 import { chooseOption, openSelect } from "./helpers/zeronSelect.ts";
 import type { StorageFileList } from "../src/storageTypes";
 
+const { changeStorageActions } = await import("./helpers/storageActions.ts");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { default: StorageBrowseActions } = await import("../src/pages/storage/StorageBrowseActions.tsx");
-
 const { cleanup, fireEvent, render, screen, waitFor, within } = rtl;
 afterEach(() => { cleanup(); restoreApi(); });
 const b = s.browse;
@@ -62,6 +62,75 @@ test("a viewer does not get the tab; an admin's tab is labelled Browse", async (
   stubDetail({ storage: shared });
   renderDetail("/storage/2");
   assert.ok(await screen.findByRole("tab", { name: s.detail.tab.browse }));
+});
+test("storages.files alone allows browsing and file actions without storage management", async () => {
+  const calls = stubDetail({ storage: shared, actions: ["storages.read", "storages.files"], browse: tree });
+  renderDetail("/storage/2?tab=browse", false);
+  await open("files");
+  await row("notes&1.txt");
+  assert.equal(screen.queryByRole("button", { name: s.actions.scan }), null);
+  assert.equal((await screen.findByRole("button", { name: new RegExp(`${b.upload}$`) }) as HTMLButtonElement).disabled, false);
+  assert.deepEqual(listed(calls).map(({ path }) => path), ["", "files"]);
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`${b.upload}$`) }));
+  const title = fill(b.uploadDialog.title, { path: "/files" });
+  assert.ok(await screen.findByRole("dialog", { name: title }));
+  await changeStorageActions(["storages.read"]);
+  assert.equal(screen.queryByRole("dialog", { name: title }), null);
+  assert.equal(screen.queryByRole("tab", { name: s.detail.tab.browse }), null);
+  assert.equal(screen.getByRole("tab", { name: new RegExp(s.detail.tab.overview) }).getAttribute("aria-selected"), "true");
+});
+
+test("storages.manage alone cannot open the browser by URL or issue file-list requests", async () => {
+  const calls = stubDetail({ storage: shared, actions: ["storages.read", "storages.manage"] });
+  renderDetail("/storage/2?tab=browse");
+  const overview = await screen.findByRole("tab", { name: new RegExp(s.detail.tab.overview) });
+  assert.equal(overview.getAttribute("aria-selected"), "true");
+  assert.equal(screen.queryByRole("tab", { name: s.detail.tab.browse }), null);
+  assert.equal(calls.storageFiles, undefined);
+  assert.ok(screen.getByRole("button", { name: s.actions.scan }));
+});
+
+test("local registration needs both models.create and nodes.read and closes on revocation", async () => {
+  const storage = makeLocalStorage({ nodes: { total: 1, ready: 1, on_shared_fs: 0, low_space: 0, problems: [], all: [nodeStatus("n1", "gpu-01", "ready")] } });
+  const actions = ["storages.read", "storages.files"];
+  const calls = stubDetail({ storage, actions, browse: (query) => ({
+    ...tree(query), model_action: query.path === "Qwen" ? { register_path: "/models/Qwen" } : undefined,
+  }) });
+  renderDetail("/storage/1?tab=browse", false);
+  await open("Qwen");
+  await row("config.json");
+  for (const grant of ["models.create", "nodes.read"]) {
+    await changeStorageActions([...actions, grant]);
+    assert.equal(screen.queryByRole("button", { name: b.registerDirectory }), null);
+    assert.equal(calls.nodesPage, undefined);
+    assert.equal(calls.node, undefined);
+  }
+  await changeStorageActions([...actions, "models.create", "nodes.read"]);
+  fireEvent.click(await screen.findByRole("button", { name: b.registerDirectory }));
+  const title = locale.models.action.register;
+  assert.ok(await screen.findByRole("dialog", { name: title }));
+  await waitFor(() => assert.ok(calls.nodesPage?.length));
+  assert.deepEqual(calls.node, [["n1"]]);
+  await changeStorageActions([...actions, "nodes.read"]);
+  assert.equal(screen.queryByRole("dialog", { name: title }), null);
+  assert.ok(await row("config.json"));
+});
+
+test("storage file actions stay hidden without models.delete", async () => {
+  const storage = makeLocalStorage({ nodes: { total: 1, ready: 1, on_shared_fs: 0, low_space: 0, problems: [], all: [nodeStatus("n1", "gpu-01", "ready")] } });
+  const files = [modelFile({ id: 11, node_uuid: "n1", node_name: "gpu-01", path: "/data/models/Qwen" })];
+  stubDetail({
+    storage,
+    files,
+    actions: ["storages.read", "storages.files", "nodes.read", "models.read"],
+    browse: (query) => ({ ...tree(query), model_action: query.path === "Qwen" ? { file_id: 11 } : undefined }),
+  });
+  renderDetail("/storage/1?tab=browse", false);
+  await open("Qwen");
+  assert.ok(await row("config.json"));
+  assert.equal(screen.queryByRole("button", { name: locale.models.files.deleteOnNode }), null);
+  await changeStorageActions(["storages.read", "storages.files", "nodes.read", "models.read", "models.delete"]);
+  assert.ok(await screen.findByRole("button", { name: locale.models.files.deleteOnNode }), "the fixture exposes the registered file action when the grant is present");
 });
 
 test("a viewer's ?tab=browse opens the overview instead of an empty tab", async () => {

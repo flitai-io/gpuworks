@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Badge, type BadgeStatus } from "../../components/ui/badge";
 import { Tooltip } from "../../components/ui/tooltip";
@@ -14,6 +13,7 @@ import StorageCapacity from "./StorageCapacity";
 import { WarningMark } from "../networks/networkDisplay";
 import { cacheBytesByNode, cacheLimitOf } from "./storageFiles";
 import StorageNodeMountOptions, { mountOptionsText } from "./StorageNodeMountOptions";
+import { StorageResourceLink } from "./storageLinks";
 
 const stateStatus: Record<string, BadgeStatus> = { ready: "success", mounting: "info", failed: "danger", unresponsive: "warning", unsupported: "neutral", offline: "neutral" };
 
@@ -22,9 +22,9 @@ const stateStatus: Record<string, BadgeStatus> = { ready: "success", mounting: "
  * the capacity the node last measured (its own disk for a local storage, the
  * shared volume otherwise); an nfs_cache storage adds the cache disk and how
  * much of the cache limit the cached model files use. A node whose mount
- * has outdated options offers an admin the remount.
+ * has outdated options offers the user a remount when storage management is available.
  */
-export default function StorageNodesTab({ storage, files, isAdmin, onChanged }: { storage: Storage; files: StorageModelFile[]; isAdmin: boolean; onChanged: () => void }) {
+export default function StorageNodesTab({ storage, files, canManage, onChanged }: { storage: Storage; files: StorageModelFile[]; canManage: boolean; onChanged: () => void }) {
   const { t } = useTranslation("storage");
   const { t: tCommon } = useTranslation("common");
   const cached = useMemo(() => cacheBytesByNode(files), [files]);
@@ -43,7 +43,7 @@ export default function StorageNodesTab({ storage, files, isAdmin, onChanged }: 
       sortValue: (n) => nodeRowName(n),
       render: (_, n) => {
         const options = mountOptionsText(tCommon, n);
-        return <><Link to="/nodes" state={{ nodeUUID: n.node_uuid }} onClick={(event) => event.stopPropagation()}>{nodeRowName(n)}</Link>{n.shared_fs && <WarningMark summary={t("sharedFS.node", { type: n.shared_fs.type })} />}{options?.warn && <WarningMark summary={options.text} />}</>;
+        return <><StorageResourceLink action="nodes.read" to="/nodes" state={{ nodeUUID: n.node_uuid }} onClick={(event) => event.stopPropagation()}>{nodeRowName(n)}</StorageResourceLink>{n.shared_fs && <WarningMark summary={t("sharedFS.node", { type: n.shared_fs.type })} />}{options?.warn && <WarningMark summary={options.text} />}</>;
       },
     },
     {
@@ -97,7 +97,7 @@ export default function StorageNodesTab({ storage, files, isAdmin, onChanged }: 
         {options && (
           <div style={{ gridColumn: "1 / -1" }}>
             <dt>{t("nodes.column.mountOptions")}</dt>
-            <dd><StorageNodeMountOptions storageID={storage.id} node={n} isAdmin={isAdmin} onChanged={onChanged} /></dd>
+            <dd><StorageNodeMountOptions storageID={storage.id} node={n} canManage={canManage} onChanged={onChanged} /></dd>
           </div>
         )}
         {(parts || detail || n.state === "offline" || n.needs_own_directory || n.low_space) && (

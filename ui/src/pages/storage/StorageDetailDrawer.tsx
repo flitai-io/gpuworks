@@ -5,7 +5,7 @@ import { Button } from "../../components/ui/button";
 import { Notice } from "../../ui-kit/Notice";
 import { Spinner } from "../../ui-kit/Spinner";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
-import { useIsAdmin } from "../../components/useIsAdmin";
+import { useConsoleActions } from "../../extensions/featureAccess";
 import DetailDrawer from "../../components/detail/DetailDrawer";
 import { api, usePolling, type Node } from "../../api";
 import type { Storage, StorageModelFile } from "../../storageTypes";
@@ -38,7 +38,7 @@ type Props = {
   nodes: Node[];
 };
 
-/** One storage in a drawer over the list: configuration and capacity, its nodes, the model files in it, and (for admins) its whole tree. */
+/** One storage in a drawer over the list: configuration and capacity, its nodes, the model files in it, and (with storages.files) its whole tree. */
 const SLIDE_OUT_MS = 400;
 
 export default function StorageDetailDrawer(props: Props) {
@@ -60,15 +60,22 @@ export default function StorageDetailDrawer(props: Props) {
 function OpenStorageDetail({ id, open, tab: requested, onTab, onClose, onDeleted, nodes }: Omit<Props, "id"> & { id: number; open: boolean }) {
   const { t } = useTranslation("storage");
   const { t: tCommon } = useTranslation("common");
-  const isAdmin = useIsAdmin();
+  const { actions } = useConsoleActions();
+  const canManage = actions.has("storages.manage");
+  const canBrowse = actions.has("storages.files");
   const storage = usePolling<Storage>(() => api.storage(id, true), 15000, [id]);
   const files = usePolling<{ storageID: number; items: StorageModelFile[] }>(async () => ({ storageID: id, items: (await api.storageModelFiles(id)).items }), 15000, [id]);
   const [editing, setEditing] = useState(false);
   const [scanning, setScanning] = useState(false);
   const refresh = () => { void storage.refresh(); void files.refresh(); };
   const runner = useStorageRunner(refresh);
-  // Browse is admin-only: for anyone else ?tab=browse opens the overview.
-  const tab: TabKey = tabKeys.find((key) => key === requested && (key !== "browse" || isAdmin)) ?? "overview";
+  useEffect(() => {
+    if (!canManage) {
+      setEditing(false);
+      setScanning(false);
+    }
+  }, [canManage]);
+  const tab: TabKey = tabKeys.find((key) => key === requested && (key !== "browse" || canBrowse)) ?? "overview";
 
   // Polling keeps the previous storage's data until the new one arrives.
   const current = storage.data?.id === id ? storage.data : null;
@@ -101,7 +108,7 @@ function OpenStorageDetail({ id, open, tab: requested, onTab, onClose, onDeleted
       onClose={onClose}
       title={current.name}
       subtitle={<span className="inline-flex flex-wrap items-center gap-1"><Badge size="sm" color="blue">{storageTypeLabel(t, current.type)}</Badge><StorageTags storage={current} /></span>}
-      extra={isAdmin ? <StorageDetailActions storage={current} runner={runner} onEdit={() => setEditing(true)} onScan={() => setScanning(true)} onDeleted={onDeleted} /> : undefined}
+      extra={canManage ? <StorageDetailActions storage={current} runner={runner} onEdit={() => setEditing(true)} onScan={() => setScanning(true)} onDeleted={onDeleted} /> : undefined}
       banner={
         <div className="flex flex-col gap-3 empty:hidden mb-3">
           {runner.error && (
@@ -142,8 +149,8 @@ function OpenStorageDetail({ id, open, tab: requested, onTab, onClose, onDeleted
           label: t("detail.tab.nodes"),
           count: current.nodes.total,
           children: current.type === "nfs_cache"
-            ? <StorageCacheNodes key={current.id} storage={current} nodes={nodes} files={files.error ? null : currentFiles} isAdmin={isAdmin} onChanged={refresh} onEditScope={() => setEditing(true)} />
-            : <StorageNodesTab storage={current} files={fileRows} isAdmin={isAdmin} onChanged={refresh} />,
+            ? <StorageCacheNodes key={current.id} storage={current} nodes={nodes} files={files.error ? null : currentFiles} canManage={canManage} onChanged={refresh} onEditScope={() => setEditing(true)} />
+            : <StorageNodesTab storage={current} files={fileRows} canManage={canManage} onChanged={refresh} />,
         },
         {
           key: "files",
@@ -155,21 +162,20 @@ function OpenStorageDetail({ id, open, tab: requested, onTab, onClose, onDeleted
               files={currentFiles}
               loading={files.loading || (!currentFiles && !files.error)}
               error={files.error}
-              isAdmin={isAdmin}
               onRefresh={() => void files.refetch()}
               onChanged={refresh}
-              onScan={() => setScanning(true)}
-              onBrowse={() => onTab("browse")}
+              onScan={canManage ? () => setScanning(true) : undefined}
+              onBrowse={canBrowse ? () => onTab("browse") : undefined}
             />
           ),
         },
-        // Browsing is admin-only on the server. It renders only while open:
+        // Render the browser only while open:
         // leaving the tab unmounts it, which cancels a running upload.
-        ...(isAdmin ? [{ key: "browse", label: t("detail.tab.browse"), children: tab === "browse" ? <StorageBrowseTab key={current.id} storage={current} files={currentFiles} onManage={() => { refresh(); onTab("files"); }} /> : null }] : []),
+        ...(canBrowse ? [{ key: "browse", label: t("detail.tab.browse"), children: tab === "browse" ? <StorageBrowseTab key={current.id} storage={current} files={currentFiles} onManage={() => { refresh(); onTab("files"); }} /> : null }] : []),
       ]}
     >
-      <StorageFormModal open={editing} storage={current} nodes={nodes} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); refresh(); }} />
-      {scanning && <StorageScanModal storage={current} onClose={() => setScanning(false)} onImported={refresh} />}
+      {canManage && <StorageFormModal open={editing} storage={current} nodes={nodes} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); refresh(); }} />}
+      {canManage && scanning && <StorageScanModal storage={current} onClose={() => setScanning(false)} onImported={refresh} />}
     </DetailDrawer>
   );
 }
