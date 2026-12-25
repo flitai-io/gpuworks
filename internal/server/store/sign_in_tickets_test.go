@@ -98,7 +98,7 @@ func TestSignInTicketsMigrationRollsBackItsStepAndMarker(t *testing.T) {
 
 func linkedUser(t *testing.T, st *Store, username, source, subject string) (*User, *UserIdentity) {
 	t.Helper()
-	u, link, err := st.CreateExternalUser(username, source, subject)
+	u, link, err := st.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), username, source, subject)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,19 +222,19 @@ func TestExternalAccountsAreCreatedLinkedAndPaged(t *testing.T) {
 	if _, err := st.AuthenticateUser("carol", ""); err == nil {
 		t.Fatal("an external account signed in with an empty password")
 	}
-	if _, _, err := st.CreateExternalUser("admin", "acme", "corp:2"); !errors.Is(err, ErrUsernameTaken) {
+	if _, _, err := st.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "acme", "corp:2"); !errors.Is(err, ErrUsernameTaken) {
 		t.Fatalf("a taken username = %v", err)
 	}
 	if _, _, err := st.InTenant(DefaultTenantID).LinkedAccount("acme", "corp:2"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a refused account left a link: %v", err)
 	}
-	if _, _, err := st.CreateExternalUser("carol2", "acme", "corp:1"); !errors.Is(err, ErrIdentityTaken) {
+	if _, _, err := st.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol2", "acme", "corp:1"); !errors.Is(err, ErrIdentityTaken) {
 		t.Fatalf("a taken identity = %v", err)
 	}
-	if _, err := st.InTenant(DefaultTenantID).RenameLinkedAccount("acme", "corp:1", "admin"); !errors.Is(err, ErrUsernameTaken) {
+	if _, err := st.InTenant(DefaultTenantID).RenameLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:1", "admin"); !errors.Is(err, ErrUsernameTaken) {
 		t.Fatalf("rename to a taken name = %v", err)
 	}
-	if got, err := st.InTenant(DefaultTenantID).RenameLinkedAccount("acme", "corp:1", "carol.c"); err != nil || got.Username != "carol.c" {
+	if got, err := st.InTenant(DefaultTenantID).RenameLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:1", "carol.c"); err != nil || got.Username != "carol.c" {
 		t.Fatalf("rename = %+v %v", got, err)
 	}
 	for i := 2; i <= 5; i++ {
@@ -281,7 +281,7 @@ func TestRevokeLinkedAccountSessionsEndsOnlyThatAccountsSessions(t *testing.T) {
 	if _, _, err := st.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), &admin, time.Hour, time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	got, n, err := st.InTenant(DefaultTenantID).RevokeLinkedAccountSessions("acme", "corp:9")
+	got, n, err := st.InTenant(DefaultTenantID).RevokeLinkedAccountSessions(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:9")
 	if err != nil || n != 1 || got.ID != u.ID {
 		t.Fatalf("revoked %d %v, want 1", n, err)
 	}
@@ -300,7 +300,7 @@ func TestConcurrentExternalCreatesAreRefusedWithTypedErrors(t *testing.T) {
 	errs := make(chan error, 8)
 	for i := 0; i < 8; i++ {
 		go func() {
-			_, _, err := st.CreateExternalUser("same", "acme", "corp:same")
+			_, _, err := st.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "same", "acme", "corp:same")
 			errs <- err
 		}()
 	}
@@ -353,23 +353,23 @@ func TestLinkedAccountWritesRefuseAnAccountPromotedMeanwhile(t *testing.T) {
 	if err := st.DB().Model(&User{}).Where("id = ?", u.ID).Update("role", "admin").Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.InTenant(DefaultTenantID).DisableLinkedAccount("acme", "corp:3"); !errors.Is(err, ErrProtectedAccount) {
+	if _, err := st.InTenant(DefaultTenantID).DisableLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:3"); !errors.Is(err, ErrProtectedAccount) {
 		t.Fatalf("disable = %v, want ErrProtectedAccount", err)
 	}
-	if _, err := st.InTenant(DefaultTenantID).EnableLinkedAccount("acme", "corp:3"); !errors.Is(err, ErrProtectedAccount) {
+	if _, err := st.InTenant(DefaultTenantID).EnableLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:3"); !errors.Is(err, ErrProtectedAccount) {
 		t.Fatalf("enable = %v, want ErrProtectedAccount", err)
 	}
-	if _, err := st.InTenant(DefaultTenantID).RenameLinkedAccount("acme", "corp:3", "erin.e"); !errors.Is(err, ErrProtectedAccount) {
+	if _, err := st.InTenant(DefaultTenantID).RenameLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:3", "erin.e"); !errors.Is(err, ErrProtectedAccount) {
 		t.Fatalf("rename = %v, want ErrProtectedAccount", err)
 	}
-	if _, _, err := st.InTenant(DefaultTenantID).RevokeLinkedAccountSessions("acme", "corp:3"); !errors.Is(err, ErrProtectedAccount) {
+	if _, _, err := st.InTenant(DefaultTenantID).RevokeLinkedAccountSessions(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:3"); !errors.Is(err, ErrProtectedAccount) {
 		t.Fatalf("revoke sessions = %v, want ErrProtectedAccount", err)
 	}
 	got, err := st.UserByID(u.ID)
 	if err != nil || got.DisabledAt != nil || got.Username != "erin" {
 		t.Fatalf("the promoted account was written: %+v %v", got, err)
 	}
-	if _, err := st.InTenant(DefaultTenantID).DisableLinkedAccount("acme", "corp:none"); !errors.Is(err, ErrNotFound) {
+	if _, err := st.InTenant(DefaultTenantID).DisableLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:none"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("disable without a link = %v, want ErrNotFound", err)
 	}
 }

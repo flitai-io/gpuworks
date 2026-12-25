@@ -23,6 +23,19 @@ func TestAuditRefusalsHaveClientText(t *testing.T) {
 		if used := placeholders(texts[ErrorAuditStorageUnsupported]); !slices.Equal(used, []string{"capability"}) {
 			t.Errorf("%s text of %s names %v, the server sends capability", locale, ErrorAuditStorageUnsupported, used)
 		}
+		for _, c := range []struct {
+			code string
+			sent map[string]any
+		}{
+			{ErrorAuditActionNotOwned, AuditActionNotOwned("acme", "other.save").Params()},
+			{ErrorAuditObjectKindNotOwned, AuditObjectKindNotOwned("acme", "other.item").Params()},
+		} {
+			used := placeholders(texts[c.code])
+			slices.Sort(used)
+			if sent := slices.Sorted(maps.Keys(c.sent)); !slices.Equal(used, sent) {
+				t.Errorf("%s text of %s names %v, the server sends %v", locale, c.code, used, sent)
+			}
+		}
 		for _, code := range []string{ErrorAuditNotEnabled, ErrorAuditChainBroken} {
 			if text := texts[code]; text == "" || len(placeholders(text)) != 0 {
 				t.Errorf("%s text of %s = %q, want one without params", locale, code, text)
