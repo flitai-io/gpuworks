@@ -72,7 +72,7 @@ func (a *apiHandlers) putNodeServerURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if serverURL != n.ServerURL {
-		if err := a.d.Store.SetNodeServerURL(uuid, serverURL); err != nil {
+		if err := a.d.Store.SetNodeServerURLAudited(r.Context(), a.audit(r), uuid, serverURL); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				writeErr(w, http.StatusNotFound, err)
 				return
@@ -81,6 +81,8 @@ func (a *apiHandlers) putNodeServerURL(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		n.ServerURL = serverURL
+	} else {
+		a.audit(r).Mark.NoteUnchanged()
 	}
 	views := []dto.Node{a.nodeView(n)}
 	a.fillNodeAgentServerURL(views)

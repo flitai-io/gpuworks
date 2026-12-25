@@ -8,6 +8,17 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
+// auditRouteExtraKinds lists object kinds a route's success event names when
+// its path carries no parameter for that kind (or names a parent resource for
+// refusals, as the terminal route names a node while its success names the
+// terminal session).
+var auditRouteExtraKinds = map[string][]string{
+	"GET /api/v1/nodes/{uuid}/terminal":        {"terminal_session"},
+	"POST /api/v1/diagnostics/bundles":         {"diagnostics_bundle"},
+	"POST /api/v1/diagnostics/debug-session":   {"debug_session"},
+	"DELETE /api/v1/diagnostics/debug-session": {"debug_session"},
+}
+
 // AuditRouteActions are the actions of the core routes that leave audit events,
 // each with the kinds of the objects its routes are about, sorted. It is read
 // from the route tables, so a new route is in it without another list.
@@ -27,6 +38,9 @@ func AuditRouteActions() map[string][]string {
 			return
 		}
 		addKind(action, auditVocabularyKind(method, pattern))
+		for _, kind := range auditRouteExtraKinds[route] {
+			addKind(action, kind)
+		}
 	}
 	for route, act := range coreRouteActions {
 		if auditRouteNames[route] != "" {

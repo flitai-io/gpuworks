@@ -43,6 +43,12 @@ func TestAuditObjectsAreFiledWhereTheyBelong(t *testing.T) {
 		{SettingAuditObject("auth_policy"), "setting", "auth_policy", "auth_policy", DefaultTenantID},
 		{PriorityClassAuditObject("gold"), "priority_class", "gold", "gold", DefaultTenantID},
 		{TenantAuditObject(&Tenant{ID: 2, Slug: "acme"}), "tenant", "2", "acme", DefaultTenantID},
+		{TerminalSessionAuditObject(&TerminalSession{ID: 9, NodeUUID: "n-1"}), "terminal_session", "9", "n-1", DefaultTenantID},
+		{AgentUpgradeAuditObject(&AgentUpgradeRun{ID: 11, TargetVersion: "v26.12.0"}), "agent_upgrade", "11", "v26.12.0", DefaultTenantID},
+		{DebugSessionAuditObject("20261225-000000-abcdef01"), "debug_session", "20261225-000000-abcdef01", "20261225-000000-abcdef01", DefaultTenantID},
+		{DiagnosticsBundleAuditObject("20261225-000000-12345678"), "diagnostics_bundle", "20261225-000000-12345678", "20261225-000000-12345678", DefaultTenantID},
+		{KubeClusterAuditObject(&KubeCluster{UUID: "k-1", Name: "prod-k8s"}), "kube_cluster", "k-1", "prod-k8s", DefaultTenantID},
+		{SlurmClusterAuditObject(&SlurmCluster{UUID: "s-1", Name: "prod-slurm"}), "slurm_cluster", "s-1", "prod-slurm", DefaultTenantID},
 	} {
 		tenant, err := c.obj.filedIn(caller)
 		if err != nil || tenant != c.tenant || c.obj.kind != c.kind || c.obj.id != c.id || c.obj.name != c.name {
@@ -102,13 +108,17 @@ var auditObjectEntities = map[string]string{
 	auditObjectInstance: "Instance", auditObjectBatch: "Batch", auditObjectBatchFile: "BatchFile", auditObjectBenchmark: "BenchmarkRun",
 	auditObjectNode: "Node", auditObjectModel: "Model", auditObjectSetting: "Setting", auditObjectPriorityClass: "PriorityClass",
 	auditObjectTenant: "Tenant", auditObjectIdentitySource: "UserIdentity",
+	auditObjectTerminalSession: "TerminalSession", auditObjectAgentUpgrade: "AgentUpgradeRun",
+	auditObjectDebugSession: "DebugSessionRecord", auditObjectKubeCluster: "KubeCluster", auditObjectSlurmCluster: "SlurmCluster",
 }
 
 // A kind belongs to whom its entity says it does.
 func TestAuditObjectOwnersMatchTheEntities(t *testing.T) {
 	owners := entityOwners(t)
 	for kind, owner := range auditObjectOwners {
-		if kind == auditObjectEvent {
+		if kind == auditObjectEvent || kind == auditObjectDiagnosticsBundle {
+			// audit_event is about the record itself; diagnostics bundles are
+			// member-local files on disk with no database entity.
 			continue
 		}
 		want := map[string]auditOwner{"tenant.": auditOwnerTenant, "platform.": auditOwnerPlatform}[owners[auditObjectEntities[kind]]]

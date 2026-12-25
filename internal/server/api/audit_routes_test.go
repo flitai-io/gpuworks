@@ -51,6 +51,13 @@ type auditCase struct {
 	// apiKey authenticates the request with an API key instead of a session
 	// (the /v1 batch and file routes, ADR 0104 decision 4).
 	apiKey func(t *testing.T, rig *tokenRig) auditAPIKey
+	// enrollment is set for cluster enrollment routes: authenticated by an
+	// enrollment token, naming the cluster as actor.
+	enrollment string
+	// send overrides the default httptest.ResponseRecorder dispatch (e.g. for
+	// WebSocket upgrades) and returns the response and the client address the
+	// server saw.
+	send func(t *testing.T, run auditCaseRun) (*httptest.ResponseRecorder, string)
 	// request prepares what the write needs, and returns its path and body
 	// and the object the event must name. It may sign the rig in as someone
 	// else.
@@ -88,6 +95,9 @@ type auditSignInCase struct {
 func (c auditCase) succeeded(rec *httptest.ResponseRecorder) bool {
 	if c.signIn != nil && c.signIn.done != nil {
 		return c.signIn.done(rec)
+	}
+	if c.send != nil && rec.Code == http.StatusSwitchingProtocols {
+		return true
 	}
 	return rec.Code >= 200 && rec.Code <= 299
 }
@@ -273,6 +283,9 @@ func newAuditCaseRunOn(t *testing.T, st *store.Store, route string, c auditCase)
 		req.Header.Del("Authorization")
 		req.Header.Set("Cookie", c.signIn.cookie)
 	}
+	if c.enrollment != "" {
+		req.Header.Del("Authorization")
+	}
 	return auditCaseRun{st: st, rig: rig, object: object, apiKey: key, req: req}
 }
 
@@ -280,6 +293,13 @@ func (r auditCaseRun) send() *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	r.rig.h.ServeHTTP(rec, r.req)
 	return rec
+}
+
+func (r auditCaseRun) dispatch(t *testing.T, c auditCase) (*httptest.ResponseRecorder, string) {
+	if c.send != nil {
+		return c.send(t, r)
+	}
+	return r.send(), ""
 }
 
 // auditRollbackProblems is what is wrong when the event of c cannot be stored:
@@ -294,7 +314,7 @@ func auditRollbackProblems(t *testing.T, route string, c auditCase) []string {
 		t.Fatal(err)
 	}
 	before := auditedTables(t, run.st)
-	rec := run.send()
+	rec, _ := run.dispatch(t, c)
 	succeeded := c.succeeded(rec)
 	var problems []string
 	if c.afterEffect {
@@ -342,12 +362,15 @@ func auditCaseProblems(t *testing.T, route string, c auditCase, change func(*sto
 		change(st)
 	}
 	had, missed := len(auditRows(t, st)), unreported(st)
-	rec := run.send()
+	rec, clientAddr := run.dispatch(t, c)
 	if !c.succeeded(rec) {
 		return []string{fmt.Sprintf("the write did not succeed: %d %s", rec.Code, rec.Body)}
 	}
 	if c.objectID != nil {
 		object.id = c.objectID(t, rec)
+		if object.name == "" {
+			object.name = object.id
+		}
 	}
 
 	claims, err := rig.signer.Verify(rig.session)
@@ -369,6 +392,9 @@ func auditCaseProblems(t *testing.T, route string, c auditCase, change func(*sto
 		"result": store.AuditResultOK, "code": "", "on_behalf_of": "", "client_addr": "192.0.2.1", "peer_addr": "",
 		"credential_ref": auth.SessionRef(claims.SessionID),
 	}
+	if clientAddr != "" {
+		want["client_addr"] = clientAddr
+	}
 	if c.signIn != nil {
 		want["actor_user_id"], want["actor_name"], want["credential_ref"] = object.id, object.name, ""
 		if !c.signIn.noSession {
@@ -380,6 +406,9 @@ func auditCaseProblems(t *testing.T, route string, c auditCase, change func(*sto
 		want["actor_user_id"] = fmt.Sprint(run.apiKey.userID)
 		want["actor_name"] = run.apiKey.username
 		want["credential_ref"] = run.apiKey.prefix
+	}
+	if c.enrollment != "" {
+		want["actor_kind"], want["actor_user_id"], want["actor_name"], want["credential_ref"] = store.AuditActorEnrollmentToken, "", c.enrollment, ""
 	}
 	also := slices.Clone(c.also)
 	if c.alsoIDs != nil {

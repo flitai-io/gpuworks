@@ -43,12 +43,18 @@ const (
 	auditObjectBatchFile     = "batch_file"
 	auditObjectBenchmark     = "benchmark"
 
-	auditObjectNode           = "node"
-	auditObjectModel          = "model"
-	auditObjectSetting        = "setting"
-	auditObjectPriorityClass  = "priority_class"
-	auditObjectTenant         = "tenant"
-	auditObjectIdentitySource = "identity_source"
+	auditObjectNode              = "node"
+	auditObjectModel             = "model"
+	auditObjectSetting           = "setting"
+	auditObjectPriorityClass     = "priority_class"
+	auditObjectTenant            = "tenant"
+	auditObjectIdentitySource    = "identity_source"
+	auditObjectTerminalSession   = "terminal_session"
+	auditObjectAgentUpgrade      = "agent_upgrade"
+	auditObjectDebugSession      = "debug_session"
+	auditObjectDiagnosticsBundle = "diagnostics_bundle"
+	auditObjectKubeCluster       = "kube_cluster"
+	auditObjectSlurmCluster      = "slurm_cluster"
 	// auditObjectEvent is an audit event itself. The events about the record
 	// belong to the platform, whoever's event is named.
 	auditObjectEvent = "audit_event"
@@ -62,21 +68,27 @@ const (
 )
 
 var auditObjectOwners = map[string]auditOwner{
-	auditObjectUser:           auditOwnerTenant,
-	auditObjectPlatformToken:  auditOwnerTenant,
-	auditObjectAPIKey:         auditOwnerTenant,
-	auditObjectDeployment:     auditOwnerTenant,
-	auditObjectInstance:       auditOwnerTenant,
-	auditObjectBatch:          auditOwnerTenant,
-	auditObjectBatchFile:      auditOwnerTenant,
-	auditObjectBenchmark:      auditOwnerTenant,
-	auditObjectNode:           auditOwnerPlatform,
-	auditObjectModel:          auditOwnerPlatform,
-	auditObjectSetting:        auditOwnerPlatform,
-	auditObjectPriorityClass:  auditOwnerPlatform,
-	auditObjectTenant:         auditOwnerPlatform,
-	auditObjectIdentitySource: auditOwnerTenant,
-	auditObjectEvent:          auditOwnerPlatform,
+	auditObjectUser:              auditOwnerTenant,
+	auditObjectPlatformToken:     auditOwnerTenant,
+	auditObjectAPIKey:            auditOwnerTenant,
+	auditObjectDeployment:        auditOwnerTenant,
+	auditObjectInstance:          auditOwnerTenant,
+	auditObjectBatch:             auditOwnerTenant,
+	auditObjectBatchFile:         auditOwnerTenant,
+	auditObjectBenchmark:         auditOwnerTenant,
+	auditObjectNode:              auditOwnerPlatform,
+	auditObjectModel:             auditOwnerPlatform,
+	auditObjectSetting:           auditOwnerPlatform,
+	auditObjectPriorityClass:     auditOwnerPlatform,
+	auditObjectTenant:            auditOwnerPlatform,
+	auditObjectIdentitySource:    auditOwnerTenant,
+	auditObjectTerminalSession:   auditOwnerPlatform,
+	auditObjectAgentUpgrade:      auditOwnerPlatform,
+	auditObjectDebugSession:      auditOwnerPlatform,
+	auditObjectDiagnosticsBundle: auditOwnerPlatform,
+	auditObjectKubeCluster:       auditOwnerPlatform,
+	auditObjectSlurmCluster:      auditOwnerPlatform,
+	auditObjectEvent:             auditOwnerPlatform,
 }
 
 // AuditObjectKinds lists the object kinds of the core's audit events, sorted.
@@ -236,6 +248,40 @@ func AuditEventObject(id uint64) AuditObject {
 	return AuditObject{kind: auditObjectEvent, id: strconv.FormatUint(id, 10)}
 }
 
+// TerminalSessionAuditObject is a web terminal session record, named by the
+// node it opened on.
+func TerminalSessionAuditObject(s *TerminalSession) AuditObject {
+	return AuditObject{kind: auditObjectTerminalSession, id: auditID(s.ID), name: s.NodeUUID}
+}
+
+// AgentUpgradeAuditObject is an agent upgrade batch, named by its target
+// version.
+func AgentUpgradeAuditObject(r *AgentUpgradeRun) AuditObject {
+	return AuditObject{kind: auditObjectAgentUpgrade, id: auditID(r.ID), name: r.TargetVersion}
+}
+
+// DebugSessionAuditObject is a diagnostics debug session by its id.
+func DebugSessionAuditObject(id string) AuditObject {
+	return AuditObject{kind: auditObjectDebugSession, id: id, name: id}
+}
+
+// DiagnosticsBundleAuditObject is a diagnostics collection by its id.
+func DiagnosticsBundleAuditObject(id string) AuditObject {
+	return AuditObject{kind: auditObjectDiagnosticsBundle, id: id, name: id}
+}
+
+// KubeClusterAuditObject is a Kubernetes cluster entry by its UUID, never its
+// enrollment token.
+func KubeClusterAuditObject(c *KubeCluster) AuditObject {
+	return AuditObject{kind: auditObjectKubeCluster, id: c.UUID, name: c.Name}
+}
+
+// SlurmClusterAuditObject is a Slurm cluster entry by its UUID, never its
+// enrollment token.
+func SlurmClusterAuditObject(c *SlurmCluster) AuditObject {
+	return AuditObject{kind: auditObjectSlurmCluster, id: c.UUID, name: c.Name}
+}
+
 // auditNodeID is a node's or instance's UUID as auth.NewUUID makes it.
 var (
 	auditNodeID      = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -252,10 +298,10 @@ var (
 func RequestedAuditObject(kind, id string) (AuditObject, bool) {
 	valid := false
 	switch kind {
-	case auditObjectUser, auditObjectPlatformToken, auditObjectDeployment, auditObjectBenchmark, auditObjectModel, auditObjectTenant:
+	case auditObjectUser, auditObjectPlatformToken, auditObjectDeployment, auditObjectBenchmark, auditObjectModel, auditObjectTenant, auditObjectAgentUpgrade:
 		n, err := strconv.ParseUint(id, 10, 64)
 		valid = err == nil && n != 0 && strconv.FormatUint(n, 10) == id // no "007", no "+7"
-	case auditObjectNode, auditObjectInstance:
+	case auditObjectNode, auditObjectInstance, auditObjectKubeCluster, auditObjectSlurmCluster:
 		valid = auditNodeID.MatchString(id)
 	case auditObjectBatch:
 		valid = auditBatchID.MatchString(id)

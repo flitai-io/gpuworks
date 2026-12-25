@@ -1,6 +1,7 @@
 package network
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -308,19 +309,19 @@ func applyOverrides(networkType string, att *store.NetworkAttachment, o Override
 // SetManagementRolesOff replaces the roles one node's management network may
 // not carry. netplan.ErrUnknownRole rejects an unknown role; store.ErrNotFound
 // an unknown node.
-func (s *Service) SetManagementRolesOff(uuid string, off []string) error {
+func (s *Service) SetManagementRolesOff(ctx context.Context, by store.Audit, uuid string, off []string) error {
 	clean, err := netplan.CanonicalRoles(off)
 	if err != nil {
 		return err
 	}
-	return s.store.SetNodeManagementRolesOff(uuid, clean)
+	return s.store.SetNodeManagementRolesOffAudited(ctx, by, uuid, clean)
 }
 
 // UpdateManagementRoles lets the management network of every listed node carry
 // the allowed roles and stops it carrying the denied ones, leaving each node's
 // other roles as they are; all nodes change or none does. It returns how many
 // nodes changed. A missing node is a *store.ManagementRolesNotFoundError.
-func (s *Service) UpdateManagementRoles(uuids, allow, deny []string) (int, error) {
+func (s *Service) UpdateManagementRoles(ctx context.Context, by store.Audit, uuids, allow, deny []string) (int, error) {
 	allowed, err := netplan.CanonicalRoles(allow)
 	if err != nil {
 		return 0, err
@@ -336,7 +337,7 @@ func (s *Service) UpdateManagementRoles(uuids, allow, deny []string) (int, error
 			}
 		}
 	}
-	return s.store.UpdateManagementRolesOff(uuids, func(current []string) []string {
+	return s.store.UpdateManagementRolesOffAudited(ctx, by, uuids, func(current []string) []string {
 		off := map[string]bool{}
 		for _, role := range current {
 			off[role] = true

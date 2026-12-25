@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"slices"
 
 	"gorm.io/gorm"
@@ -155,6 +156,16 @@ func (s *Store) DeleteNode(uuid string) error {
 // returns the deployments it deleted.
 func (s *Store) DeleteNodeAndDeployments(uuid string, withIdleDeployments bool, by Deleter) ([]DeploymentReference, error) {
 	results, err := s.deleteNodes([]string{uuid}, nodeDeleteOptions{withIdleDeployments: withIdleDeployments, by: by})
+	if err != nil {
+		return nil, err
+	}
+	return results[0].Deployments, results[0].Err
+}
+
+// DeleteNodeAndDeploymentsAudited is DeleteNodeAndDeployments recording the
+// node deletion audit event in the same transaction.
+func (s *Store) DeleteNodeAndDeploymentsAudited(ctx context.Context, audit Audit, uuid string, withIdleDeployments bool, by Deleter) ([]DeploymentReference, error) {
+	results, err := s.deleteNodesAudited(ctx, &audit, []string{uuid}, nodeDeleteOptions{withIdleDeployments: withIdleDeployments, by: by})
 	if err != nil {
 		return nil, err
 	}

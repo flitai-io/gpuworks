@@ -1,16 +1,34 @@
 package store
 
-import "gpuworks.ai/gpuworks/internal/server/webterm"
+import (
+	"context"
+
+	"gpuworks.ai/gpuworks/internal/server/webterm"
+)
 
 // WebTermRepo adapts *Store's terminal policy and audit table to webterm.Sessions
 // without leaking GORM entities into webterm.
 type WebTermRepo struct {
-	st *Store
+	st      *Store
+	ctx     context.Context
+	audit   Audit
+	audited bool
 }
 
 // WebTermRepo returns the store-backed session repository for webterm.
 func (s *Store) WebTermRepo() *WebTermRepo {
 	return &WebTermRepo{st: s}
+}
+
+// BindWebTermAudit binds a caller's audit context to a store-backed
+// webterm.Sessions for one terminal admission.
+func BindWebTermAudit(ctx context.Context, by Audit) func(webterm.Sessions) webterm.Sessions {
+	return func(s webterm.Sessions) webterm.Sessions {
+		if repo, ok := s.(*WebTermRepo); ok {
+			return &WebTermRepo{st: repo.st, ctx: ctx, audit: by, audited: true}
+		}
+		return s
+	}
 }
 
 func (r *WebTermRepo) TerminalSettings() webterm.Settings {
@@ -25,14 +43,23 @@ func (r *WebTermRepo) TerminalSettings() webterm.Settings {
 }
 
 func (r *WebTermRepo) CreateTerminalSession(rec *webterm.SessionRecord) (*webterm.SessionRecord, error) {
-	created, err := r.st.CreateTerminalSession(&TerminalSession{
+	row := &TerminalSession{
 		UserID:   rec.UserID,
 		Username: rec.Username,
 		NodeUUID: rec.NodeUUID,
 		Target:   rec.Target,
 		Ref:      rec.Ref,
 		ClientIP: rec.ClientIP,
-	})
+	}
+	var (
+		created *TerminalSession
+		err     error
+	)
+	if r.audited {
+		created, err = r.st.CreateTerminalSessionAudited(r.ctx, r.audit, row)
+	} else {
+		created, err = r.st.CreateTerminalSession(row)
+	}
 	if err != nil {
 		return nil, err
 	}

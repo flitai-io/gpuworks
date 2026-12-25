@@ -280,7 +280,7 @@ func TestTheEventHasTheCodeOfTheAnswer(t *testing.T) {
 			t.Fatalf("apply = %d %s", rec.Code, rec.Body)
 		}
 		_ = st.Close()
-		if got := memory.Events(); len(got) != 1 || got[0].Result != auditlog.ResultRefused || got[0].Code != ErrorKubeClusterOperationFailed {
+		if got := memory.Events(); len(got) != 2 || got[0].Result != auditlog.ResultOK || got[1].Result != auditlog.ResultRefused || got[1].Code != ErrorKubeClusterOperationFailed {
 			t.Errorf("events = %+v", got)
 		}
 	})

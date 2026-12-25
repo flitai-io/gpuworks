@@ -2,6 +2,7 @@ package store
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -309,15 +310,39 @@ func (s *Store) DeleteNodes(uuids []string) ([]NodeDeleteResult, error) {
 // deleteNodes runs deleteNodesTx in one transaction and announces what it
 // deleted once that commits.
 func (s *Store) deleteNodes(uuids []string, opt nodeDeleteOptions) ([]NodeDeleteResult, error) {
+	return s.deleteNodesAudited(context.Background(), nil, uuids, opt)
+}
+
+func (s *Store) deleteNodesAudited(ctx context.Context, audit *Audit, uuids []string, opt nodeDeleteOptions) ([]NodeDeleteResult, error) {
 	var gone nodeDeletion
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB, rec *auditTx) error {
 		var err error
 		gone, err = deleteNodesTx(tx, uuids, opt)
-		return err
-	}); err != nil {
+		if err != nil {
+			return err
+		}
+		if rec != nil && len(gone.nodes) > 0 {
+			objs := make([]AuditObject, len(gone.nodes))
+			for i := range gone.nodes {
+				objs[i] = NodeAuditObject(&gone.nodes[i])
+			}
+			rec.afterCommit(func() { s.publishNodeDeletion(gone) })
+			return rec.ok(objs...)
+		}
+		return nil
+	}
+	var err error
+	if audit != nil {
+		err = s.auditedTx(ctx, *audit, txOn(s.db), write)
+	} else {
+		err = s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
+		if err == nil {
+			s.publishNodeDeletion(gone)
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
-	s.publishNodeDeletion(gone)
 	return gone.results, nil
 }
 
