@@ -1,0 +1,128 @@
+model_id: baidu-aicapx/deepseek-v4.1-flash-1017-w4a8-int4-dynamic
+source: user
+display_title: DeepSeek-V4.1-Flash-1017 W4A8 INT4 Dynamic
+input_modalities: [text, image]
+context_length: 1048576
+specs:
+- name: w4a8-sglang-kunlun-oam-tp8-dspark-512k
+  display_name_zh_cn: P800 OAM · 单机 8 卡 · DSPARK · 512K 长文与前缀复用（试用）
+  display_name_en: P800 OAM · TP8 · DSPARK · 512K prefix reuse (trial)
+  scenario: balanced
+  engine: sglang
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.49.0.0-sglang0.5.22-r1
+  weights:
+    quantization: w4a8
+    sources:
+    - local: DeepSeek-V4.1-Flash-1017-W4A8-INT4-Dynamic
+  weight_bytes: 489626271744
+  gpus:
+    vendor: kunlunxin
+    name: ^(Kunlunxin )?P800 OAM$
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 8 or gpu.min_memory_gib < 95:
+              return reject("requires Docker and eight 96 GiB P800 OAM whole cards on one node")
+          if gpu.tensor_parallel not in [0, 8] or gpu.pipeline_parallel != 1 or gpu.data_parallel != 1:
+              return reject("requires TP8, PP1 and DP1")
+          return {}
+  shm_bytes: 68719476736
+  start_timeout_sec: 1800
+  entrypoint: [/opt/gpuworks/dsv41/sglang, serve]
+  args:
+  - --quantization
+  - compressed-tensors
+  - --trust-remote-code
+  - --tp
+  - '8'
+  - --max-running-requests
+  - '96'
+  - --cuda-graph-max-bs-decode
+  - '96'
+  - --swa-prefix-tails
+  - '64'
+  - --chunked-prefill-size
+  - '16384'
+  - --mem-fraction-static
+  - '0.78'
+  - --context-length
+  - '524288'
+  - --disable-overlap-schedule
+  - --enable-metrics
+  - --enable-cache-report
+  - --model-loader-extra-config
+  - '{"enable_multithread_load": "true","num_threads": 16}'
+  - --disable-shared-experts-fusion
+  - --attention-backend
+  - kunlun_compressed
+  - --mm-attention-backend
+  - kunlun
+  - --dtype
+  - bfloat16
+  - --kv-cache-dtype
+  - bfloat16
+  - --tokenizer-worker-num
+  - '8'
+  - --speculative-algorithm
+  - DSPARK
+  - --tool-call-parser
+  - deepseekv41
+  - --reasoning-parser
+  - deepseek-v41
+  - --watchdog-timeout
+  - '30000'
+  env:
+    MODEL_PATH: ${MODEL_PATH}
+    PYTHONUNBUFFERED: '1'
+    PYTHONPATH: /workspace/sglang-kunlun:/workspace/sglang/python
+    DSV4_ENGRAM_INT8: '1'
+    SGLANG_ENABLE_DSV41_ENGRAM_DROP_PAGE_CACHE: '0'
+    LD_LIBRARY_PATH: /opt/sglang_kunlun/xcudart/lib:/opt/sglang_kunlun/lib/python3.12/site-packages/torch_xmlir:/usr/local/xccl/so:/usr/local/lib:/usr/lib/x86_64-linux-gnu:/usr/lib64
+    XPU_USE_DEFAULT_CTX: '1'
+    SGLANG_PLATFORM: kunlun
+    SGLANG_USE_XPU: '1'
+    SGLANG_IS_FLASHINFER_AVAILABLE: 'False'
+    SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK: '1'
+    SGLANG_SET_CPU_AFFINITY: '0'
+    XMLIR_FORCE_USE_XPU_GRAPH: '1'
+    XPU_USE_FAST_SWIGLU: '1'
+    BKCL_INFERENCE: '1'
+    BKCL_TREE_THRESHOLD: '524289'
+    XMLIR_ENABLE_FAST_FC: '0'
+    XMLIR_CUDNN_ENABLED: '1'
+    CUDA_GRAPH_OPTIMIZE_STREAM: '1'
+    SGLANG_ENABLE_SPEC_V2: '0'
+    HYDRAX_SKIP_PROTEUS_BOOTSTRAP: '1'
+    SGLANG_TOOL_STRICT_LEVEL: '2'
+    SGLANG_KUNLUN_ENABLE_LOOSE_TOOLCALL: '1'
+    SGLANG_KUNLUN_DSV41_FUSED_PREFILL_TOPK: '1'
+    TVM_FFI_DISABLE_TORCH_C_DLPACK: '1'
+    FLASHINFER_DISABLE_VERSION_CHECK: '1'
+    SGLANG_HACK_FLASHMLA_BACKEND: kunlun
+    SGLANG_OPT_USE_TILELANG_MHC_PRE: '0'
+    SGLANG_OPT_DEEPGEMM_HC_PRENORM: '0'
+    SGLANG_OPT_USE_TILELANG_MHC_POST: '0'
+    SGLANG_OPT_USE_MULTI_STREAM_OVERLAP: '0'
+    SGLANG_OPT_USE_FUSED_LOW_RATIO_COMPRESS: '0'
+    USE_FAST_ALLOC_EXTEND_KUNLUN: 'False'
+    SGLANG_OPT_USE_JIT_NORM: 'True'
+    SGLANG_OPT_USE_FUSED_STORE_CACHE: '0'
+    SGLANG_OPT_FP8_WO_A_GEMM: 'False'
+    SGLANG_OPT_BF16_FP32_GEMM_ALGO: torch
+    SGLANG_TOPK_TRANSFORM_512_TORCH: 'False'
+    SGLANG_OPT_USE_TOPK_V2: '0'
+    SGLANG_FIX_DSV4_BASE_MODEL_LOAD: '1'
+    SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
+    SGLANG_DSV4_FP4_EXPERTS: '0'
+    SGLANG_PREP_IN_CUDA_GRAPH: 'False'
+    SGLANG_FP8_PAGED_MQA_LOGITS_TORCH: 'False'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: sglang
