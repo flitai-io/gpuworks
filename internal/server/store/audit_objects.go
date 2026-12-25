@@ -37,9 +37,9 @@ const (
 	auditObjectAPIKey        = "api_key"
 	auditObjectDeployment    = "deployment"
 
-	auditObjectNode          = "node"
-	auditObjectModel         = "model"
-	auditObjectSetting       = "setting"
+	auditObjectNode           = "node"
+	auditObjectModel          = "model"
+	auditObjectSetting        = "setting"
 	auditObjectPriorityClass  = "priority_class"
 	auditObjectTenant         = "tenant"
 	auditObjectIdentitySource = "identity_source"
@@ -56,13 +56,13 @@ const (
 )
 
 var auditObjectOwners = map[string]auditOwner{
-	auditObjectUser:          auditOwnerTenant,
-	auditObjectPlatformToken: auditOwnerTenant,
-	auditObjectAPIKey:        auditOwnerTenant,
-	auditObjectDeployment:    auditOwnerTenant,
-	auditObjectNode:          auditOwnerPlatform,
-	auditObjectModel:         auditOwnerPlatform,
-	auditObjectSetting:       auditOwnerPlatform,
+	auditObjectUser:           auditOwnerTenant,
+	auditObjectPlatformToken:  auditOwnerTenant,
+	auditObjectAPIKey:         auditOwnerTenant,
+	auditObjectDeployment:     auditOwnerTenant,
+	auditObjectNode:           auditOwnerPlatform,
+	auditObjectModel:          auditOwnerPlatform,
+	auditObjectSetting:        auditOwnerPlatform,
 	auditObjectPriorityClass:  auditOwnerPlatform,
 	auditObjectTenant:         auditOwnerPlatform,
 	auditObjectIdentitySource: auditOwnerTenant,
