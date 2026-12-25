@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"net"
 	"time"
 )
 
@@ -51,6 +52,16 @@ func RefusalFromAddr(t TenantID, group string) RefusalKey {
 // known cluster.
 func RefusalOfCluster(id uint) RefusalKey {
 	return RefusalKey{kind: refusalOfCluster, id: id}
+}
+
+// clientAddrGroup is the address group a client is limited by: an IPv4 address
+// itself, an IPv6 address its /64.
+func clientAddrGroup(ip string) string {
+	addr := net.ParseIP(ip)
+	if addr == nil || addr.To4() != nil {
+		return ip
+	}
+	return addr.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 // AppendPublicAudit records that a route nobody signs in to succeeded, as

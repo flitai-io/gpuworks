@@ -2,7 +2,7 @@
 
 A build that keeps audit events stores each event as one row of the table `audit_events` in the main database, and the rows form one hash chain ([ADR 0104](../adr/0104-audit-events.md)). This page is the exact description of the table, the encoding of the chain and the rules for verifying it, for tools that compute the hashes again elsewhere.
 
-Only a build that compiles in a module which enables audit has this table ([Extension Points](../dev/extensions.md)). Other builds do not have it and refuse to open a database that does (`AUDIT_REQUIRED`). The replicated database does not support audit events yet. So far the only successful writes that leave audit events are creating, changing and deleting request priority classes, choosing the default one, `PUT /api/v1/settings/{key}`, signing in and out ([see below](#登录与登出)), what users change of their own account ([see below](#用户对自己账号的改动)), what administrators change of accounts ([see below](#管理员对账号的改动)), what platform administrators change of tenants ([see below](#平台管理员对租户的改动)), changes of platform tokens and API keys ([see below](#平台令牌与-api-key)), and account or credential writes from system sources ([see below](#系统来源)); the routes of extensions are described [below](#扩展的路由), and refused and failed writes under [Refused and failed requests](#被拒绝与失败的请求). The core itself has no route or page that reads them: compiled modules read and show them through the Host ([Reading audit events](../dev/extensions.md#审计事件的读取)). Nothing prunes them on a schedule yet.
+Only a build that compiles in a module which enables audit has this table ([Extension Points](../dev/extensions.md)). Other builds do not have it and refuse to open a database that does (`AUDIT_REQUIRED`). The replicated database does not support audit events yet. So far the only successful writes that leave audit events are creating, changing and deleting request priority classes, choosing the default one, `PUT /api/v1/settings/{key}`, signing in and out ([see below](#登录与登出)), what users change of their own account ([see below](#用户对自己账号的改动)), what administrators change of accounts ([see below](#管理员对账号的改动)), changes and refused sign-ins from identity connectors through `host.accounts` ([see below](#外部身份与目录同步)), what platform administrators change of tenants ([see below](#平台管理员对租户的改动)), changes of platform tokens and API keys ([see below](#平台令牌与-api-key)), and account or credential writes from system sources ([see below](#系统来源)); the routes of extensions are described [below](#扩展的路由), and refused and failed writes under [Refused and failed requests](#被拒绝与失败的请求). The core itself has no route or page that reads them: compiled modules read and show them through the Host ([Reading audit events](../dev/extensions.md#审计事件的读取)). Nothing prunes them on a schedule yet.
 
 ## What a row holds
 
@@ -94,6 +94,28 @@ The actor is the administrator and the object is the account that was changed. T
 - Disabling, locking, resetting the password and removing the second factors end every session of the account. That is part of the same event; no sign-out is recorded.
 - Passwords, the text of the display name, API keys, the reason and the end of a lock, and the source and the subject of an external identity are not written to any column.
 - A refused or failed request has the same action name and is filed in the administrator's own tenant, as described [above](#被拒绝与失败的请求).
+
+## External identities and directory sync
+
+When an identity connector changes an account through `host.accounts` (`Host.Accounts` and `Host.AccountsFor`), the actor is the connector module (`actor_kind = extension`, `actor_name` set to the module name), the object is that account, and the event is filed in the account's tenant:
+
+| Operation | Action | When |
+|---|---|---|
+| Provision on sign-in, create in `Upsert` | `users.create` | A new external account was created |
+| Rename in `Upsert` | `users.rename` | The linked account's username changed. Nothing is recorded when it is the same |
+| Display name in `Upsert` | `users.set_display_name` | The linked account's display name changed. Nothing is recorded when it is the same; changing both username and display name in one `Upsert` leaves two events |
+| `Disable`, `Enable` | `users.disable`, `users.enable` | The account was disabled or enabled. Nothing is recorded when it already was |
+| `Lock`, `Unlock` | `users.lock`, `users.unlock` | The account was locked or unlocked. Nothing is recorded when nothing was written |
+| `RevokeSessions` | `auth.sign_out` | Active sessions of the account ended. Nothing is recorded when there were none |
+
+- Calls through `Host.AccountsFor(ctx)` carry the request's `request_id`, `client_addr` and `peer_addr` (resolved under trusted proxy rules) and count as the request's audit report, so the core does not add a route-level `ok` event beside them. `Host.CompleteSignIn` uses it automatically; a background directory sync without a request (`Host.Accounts()`) leaves the request id and addresses empty.
+- A directory sync that changes nothing leaves no event. When a write returns an unknown commit outcome (`CLUSTER_WRITE_OUTCOME_UNKNOWN`), the adapter appends one `failed` event directly, naming the account if known before the write or otherwise the identity source (`identity_source`).
+- **Refused connector sign-ins** (action `auth.sign_in`, result `refused`):
+  - A linked account that is disabled or locked (`USER_DISABLED`, `ACCOUNT_LOCKED`): the actor is the connector module, the object is the account, and the event is filed in the account's tenant.
+  - A linked account whose tenant is disabled (`TENANT_DISABLED`): recorded when the ticket is redeemed at `GET /api/v1/auth/complete`, with the account (`session`) as actor and object, in the account's tenant.
+  - An unlinked identity refused with `TENANT_DISABLED`, `IDENTITY_NOT_PROVISIONED` or `IDENTITY_USERNAME_TAKEN`: the actor is the connector module, the object is the identity source (`object_kind = identity_source`, `object_id` and `object_name` set to the source name), and the event is filed in the view's tenant; when the tenant does not exist (`TENANT_NOT_FOUND`, or a view of a missing tenant), it is filed in the default tenant. Unlinked refusals share the per-tenant and overall sign-in rate budgets, keyed by client address (or module and source name when there is no address).
+  - Refusals at the identity source (`IDENTITY_SIGN_IN_FAILED`, `RefuseSignIn`), invalid tickets or handles, and ordinary database errors (other than an unknown commit outcome) leave no event.
+- External identity subjects and proposed usernames for accounts that were not created are never written to any column.
 
 ## What platform administrators change of tenants
 
@@ -253,7 +275,7 @@ The chain detects changes made without computing the hashes again: a row in the 
 
 The first two are found with a chain head kept outside the database (the `id` and `hash` of the last row of a verification): in later verifications the `hash` of that `id` must be the same. The third is found only with a copy of the events kept outside the database. Restoring a backup also takes the chain back to its head at the time of the backup, and later rows use those `id`s again.
 
-<!-- translation-source-sha256: 6d316ca0a541806950830d00259c4721ec9db13e9305bbcb2700376ec7f105e1 # Audit Event Storage and Hash Chain -->
+<!-- translation-source-sha256: 74532f77f8a3c9886df0b5f02c7aecccfd1ad3f3393a9ced5cee478e439a424e # Audit Event Storage and Hash Chain -->
 
 <!-- translation-source-sha256: 618cb487a33f9c704d24f3c6641c725c0e9b2f08941544ee373ef6722877e5f9 ## What a row holds -->
 
@@ -264,6 +286,8 @@ The first two are found with a chain head kept outside the database (the `id` an
 <!-- translation-source-sha256: 46de8032dab8c5f2cea70a69c12bc0eedd5884cb5fe400c528ca394b0c572c55 ## What users change of their own account -->
 
 <!-- translation-source-sha256: c47fee0cddcd3c8e1b792997b8ad4d863277075d7fc8091265131eac9cae7ffd ## What administrators change of accounts -->
+
+<!-- translation-source-sha256: 8cd8f6f191cbda5231f4c4498b9f3aa0808e397263dffc80403de3a9889943fc ## External identities and directory sync -->
 
 <!-- translation-source-sha256: d464bd6ce5a4c5f3cddd5b295975d159ce1c499c5c624143cd757e166b61ab96 ## What platform administrators change of tenants -->
 

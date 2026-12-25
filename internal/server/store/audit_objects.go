@@ -36,8 +36,9 @@ const (
 	auditObjectNode          = "node"
 	auditObjectModel         = "model"
 	auditObjectSetting       = "setting"
-	auditObjectPriorityClass = "priority_class"
-	auditObjectTenant        = "tenant"
+	auditObjectPriorityClass  = "priority_class"
+	auditObjectTenant         = "tenant"
+	auditObjectIdentitySource = "identity_source"
 	// auditObjectEvent is an audit event itself. The events about the record
 	// belong to the platform, whoever's event is named.
 	auditObjectEvent = "audit_event"
@@ -58,9 +59,10 @@ var auditObjectOwners = map[string]auditOwner{
 	auditObjectNode:          auditOwnerPlatform,
 	auditObjectModel:         auditOwnerPlatform,
 	auditObjectSetting:       auditOwnerPlatform,
-	auditObjectPriorityClass: auditOwnerPlatform,
-	auditObjectTenant:        auditOwnerPlatform,
-	auditObjectEvent:         auditOwnerPlatform,
+	auditObjectPriorityClass:  auditOwnerPlatform,
+	auditObjectTenant:         auditOwnerPlatform,
+	auditObjectIdentitySource: auditOwnerTenant,
+	auditObjectEvent:          auditOwnerPlatform,
 }
 
 // AuditObjectKinds lists the object kinds of the core's audit events, sorted.
@@ -159,6 +161,12 @@ func PriorityClassAuditObject(name string) AuditObject {
 // TenantAuditObject is a tenant, named by its slug, which never changes.
 func TenantAuditObject(t *Tenant) AuditObject {
 	return AuditObject{kind: auditObjectTenant, id: auditID(t.ID), name: t.Slug}
+}
+
+// IdentitySourceAuditObject is an external identity source, filed in the
+// tenant the source signs in to (or the default tenant when unknown).
+func IdentitySourceAuditObject(source string, in TenantID) AuditObject {
+	return AuditObject{kind: auditObjectIdentitySource, id: source, name: source, tenant: in}
 }
 
 // auditNodeID is a node's UUID as auth.NewUUID makes it.

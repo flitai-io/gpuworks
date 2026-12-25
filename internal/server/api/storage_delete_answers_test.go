@@ -149,7 +149,7 @@ func TestStorageDeleteRefusalAnswers(t *testing.T) {
 			if err := f.st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 				f.t.Fatal(err)
 			}
-			carol, _, err := f.st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+			carol, _, err := f.st.InTenant(2).CreateExternalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 			if err != nil {
 				f.t.Fatal(err)
 			}
