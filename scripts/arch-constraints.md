@@ -921,7 +921,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `stats_query.go` `StatsRowCounts`（c）：数据保留状态接口统计复制库里服务质量与调度活动的总行数（ADR 0120 决策 4.3）。
 - `stats_writes.go` `deploymentTenantsForStats`（c）：回填、本地 `stats.db` 导入与调度活动写入时按部署 id 读所属租户（含 `deleted_deployments`），随后经该租户的句柄写回（ADR 0120 决策 4.3）。
 - `storage.go` `deploymentsUsingStorage`（c）：存储在用：读保存到它的部署。
-- `storage_delete.go` `DeleteStorage`（c）：删除存储前读引用它的部署。
+- `storage_delete.go` `deleteStorageTx`（c）：删除存储前读引用它的部署。
 - `storage_references.go` `StorageModelReferences`（c）：删除存储前读它上面的模型被哪些部署引用。
 - `storage_references.go` `StorageUsers`（c）：存储在用的拒绝。
 - `storage_references.go` `storageDirectUsers`（c）：删除存储前读引用它的部署。

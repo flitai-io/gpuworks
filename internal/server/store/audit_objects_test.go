@@ -39,6 +39,14 @@ func TestAuditObjectsAreFiledWhereTheyBelong(t *testing.T) {
 		{SettingAuditObject("auth_policy"), "setting", "auth_policy", "auth_policy", DefaultTenantID},
 		{PriorityClassAuditObject("gold"), "priority_class", "gold", "gold", DefaultTenantID},
 		{TenantAuditObject(&Tenant{ID: 2, Slug: "acme"}), "tenant", "2", "acme", DefaultTenantID},
+		{NetworkAuditObject(&Network{ID: 9, Name: "rdma-a"}), "network", "9", "rdma-a", DefaultTenantID},
+		{ManagementNetworkAuditObject(), "network", "0", "management", DefaultTenantID},
+		{ProviderAuditObject(&Provider{ID: 10, Name: "cloud-a", CredsCipher: "secret"}), "provider", "10", "cloud-a", DefaultTenantID},
+		{PullCredentialAuditObject(&SourceCredential{ID: 11, Host: "ghcr.io", Username: "bot", SecretCipher: "secret"}), "pull_credential", "11", "ghcr.io", DefaultTenantID},
+		{PullProxyAuditObject(&PullProxy{ID: 12, HTTPProxy: "http://user:pass@proxy.corp:3128", Username: "u", SecretCipher: "secret", Note: "note"}), "pull_proxy", "12", "http://proxy.corp:3128", DefaultTenantID},
+		{PullSourceRuleAuditObject(&PullSourceRule{ID: 13, Match: "docker.io/*", Note: "note"}), "pull_source_rule", "13", "docker.io/*", DefaultTenantID},
+		{SyncGroupAuditObject(&SyncGroup{ID: 14, Name: "rack-a"}), "sync_group", "14", "rack-a", DefaultTenantID},
+		{StorageAuditObject(&Storage{ID: 15, Name: "shared-nfs", MountOptions: "nfsvers=4"}), "storage", "15", "shared-nfs", DefaultTenantID},
 	} {
 		tenant, err := c.obj.filedIn(caller)
 		if err != nil || tenant != c.tenant || c.obj.kind != c.kind || c.obj.id != c.id || c.obj.name != c.name {
@@ -97,6 +105,9 @@ var auditObjectEntities = map[string]string{
 	auditObjectUser: "User", auditObjectPlatformToken: "PlatformToken", auditObjectAPIKey: "APIKey", auditObjectDeployment: "Deployment",
 	auditObjectNode: "Node", auditObjectModel: "Model", auditObjectSetting: "Setting", auditObjectPriorityClass: "PriorityClass",
 	auditObjectTenant: "Tenant", auditObjectIdentitySource: "UserIdentity",
+	auditObjectNetwork: "Network", auditObjectProvider: "Provider", auditObjectPullCredential: "SourceCredential",
+	auditObjectPullProxy: "PullProxy", auditObjectPullSourceRule: "PullSourceRule", auditObjectSyncGroup: "SyncGroup",
+	auditObjectStorage: "Storage",
 }
 
 // A kind belongs to whom its entity says it does.

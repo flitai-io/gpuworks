@@ -9,6 +9,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/provider"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // testProviderConnection tests explicit (unsaved) credentials, streaming each
@@ -34,7 +35,7 @@ func (a *apiHandlers) testProviderConnection(w http.ResponseWriter, r *http.Requ
 		writeProductError(w, http.StatusBadRequest, messages.ErrorProviderKindUnknown, "unknown provider kind", map[string]any{"kind": req.Kind})
 		return
 	}
-	a.streamConnectionTest(w, r, func(ctx context.Context, report provider.ReportFunc) (provider.Summary, error) {
+	a.streamConnectionTest(w, r, store.AuditObject{}, func(ctx context.Context, report provider.ReportFunc) (provider.Summary, error) {
 		return a.d.Providers.TestConnection(ctx, req.Kind, provider.Credentials{
 			Endpoint: req.Endpoint, APIKey: req.APIKey,
 			PublicKey: req.PublicKey, PrivateKey: req.PrivateKey, Extra: req.Extra,
@@ -52,7 +53,8 @@ func (a *apiHandlers) testSavedProviderConnection(w http.ResponseWriter, r *http
 		return
 	}
 	id := parseUint(chi.URLParam(r, "id"))
-	if _, err := a.d.Store.GetProvider(id); err != nil {
+	p, err := a.d.Store.GetProvider(id)
+	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
@@ -70,7 +72,7 @@ func (a *apiHandlers) testSavedProviderConnection(w http.ResponseWriter, r *http
 		Endpoint: req.Endpoint, APIKey: req.APIKey,
 		PublicKey: req.PublicKey, PrivateKey: req.PrivateKey, Extra: req.Extra,
 	}
-	a.streamConnectionTest(w, r, func(ctx context.Context, report provider.ReportFunc) (provider.Summary, error) {
+	a.streamConnectionTest(w, r, store.ProviderAuditObject(p), func(ctx context.Context, report provider.ReportFunc) (provider.Summary, error) {
 		return a.d.Providers.TestSavedConnection(ctx, id, overrides, report)
 	})
 }
@@ -78,7 +80,7 @@ func (a *apiHandlers) testSavedProviderConnection(w http.ResponseWriter, r *http
 // streamConnectionTest streams one run: a check frame per check, then one
 // done frame. A run that cannot finish ends with a coded done frame; its
 // cause may name stored configuration, so it goes to the server log only.
-func (a *apiHandlers) streamConnectionTest(w http.ResponseWriter, r *http.Request, run func(context.Context, provider.ReportFunc) (provider.Summary, error)) {
+func (a *apiHandlers) streamConnectionTest(w http.ResponseWriter, r *http.Request, obj store.AuditObject, run func(context.Context, provider.ReportFunc) (provider.Summary, error)) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
 		writeErr(w, http.StatusInternalServerError, errStreamingUnsupported)
@@ -102,6 +104,9 @@ func (a *apiHandlers) streamConnectionTest(w http.ResponseWriter, r *http.Reques
 	}
 	if err != nil {
 		slog.Default().Warn("provider connection test did not finish", "path", r.URL.Path, "err", err)
+		if a.d.Store != nil {
+			_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), obj, store.AuditResultFailed, messages.ErrorProviderTestUnavailable)
+		}
 		writeSSE(w, "done", struct {
 			OK   bool   `json:"ok"`
 			Code string `json:"code"`
@@ -109,6 +114,9 @@ func (a *apiHandlers) streamConnectionTest(w http.ResponseWriter, r *http.Reques
 		fl.Flush()
 		noteProductError(w, messages.ErrorProviderTestUnavailable, nil)
 		return
+	}
+	if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), obj, store.AuditResultOK, "")
 	}
 	writeSSE(w, "done", summary)
 	fl.Flush()
