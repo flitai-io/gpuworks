@@ -16,10 +16,32 @@ func (a *apiHandlers) templateLibrary() *inferencecatalog.Library {
 	return a.libraryForStore(a.d.Store)
 }
 
+// auditedTemplateStore binds the request's audit context to shared-catalog
+// writes (official catalog reconcile and online channel imports).
+type auditedTemplateStore struct {
+	*store.Store
+	ctx   context.Context
+	audit store.Audit
+}
+
+func (s auditedTemplateStore) ImportOnlineInferenceSpec(models []store.InferenceModel, overwrite bool, channel, version string) error {
+	return s.Store.ImportOnlineInferenceSpecAudited(s.ctx, s.audit, models, overwrite, channel, version)
+}
+
+func (s auditedTemplateStore) ReconcileInferenceCatalogKeeping(models []store.InferenceModel, keep []store.InferenceCatalogKeep) error {
+	return s.Store.ReconcileInferenceCatalogKeepingAudited(s.ctx, s.audit, models, keep)
+}
+
+func (a *apiHandlers) auditedTemplateLibrary(r *http.Request) *inferencecatalog.Library {
+	return a.libraryForStore(auditedTemplateStore{Store: a.d.Store, ctx: r.Context(), audit: a.audit(r)})
+}
+
 // Caller reads, writes and deletes must respect private ownership. Component
 // lookups, free model IDs and package collection always use the whole catalog.
 type callerTemplateStore struct {
 	inferencecatalog.LibraryStore
+	ctx          context.Context
+	audit        store.Audit
 	tenant       *store.TenantStore
 	account      uint
 	keepTemplate bool
@@ -30,24 +52,24 @@ func (s callerTemplateStore) InferenceModelByModelID(id string) (*store.Inferenc
 }
 
 func (s callerTemplateStore) DeleteUserInferenceSpec(id, name string) (bool, error) {
-	return s.tenant.DeleteUserSpec(s.account, id, name, s.keepTemplate)
+	return s.tenant.DeleteUserSpecAudited(s.ctx, s.audit, s.account, id, name, s.keepTemplate)
 }
 
 func (s callerTemplateStore) DeleteUserInferenceTemplate(id string) error {
-	return s.tenant.DeleteUserTemplate(s.account, id)
+	return s.tenant.DeleteUserTemplateAudited(s.ctx, s.audit, s.account, id)
 }
 
 func (s callerTemplateStore) ImportUserInferenceCatalog(models []store.InferenceModel, overwrite bool) error {
-	return s.tenant.ImportUserCatalog(s.account, models, overwrite)
+	return s.tenant.ImportUserCatalogAudited(s.ctx, s.audit, s.account, models, overwrite)
 }
 
 func (s callerTemplateStore) ImportTemplateCopy(ctx context.Context, source store.InferenceModel, models []store.InferenceModel) error {
-	return s.tenant.ImportUserCopy(ctx, s.account, source, models)
+	return s.tenant.ImportUserCopyAudited(ctx, s.audit, s.account, source, models)
 }
 
 func (a *apiHandlers) callerTemplateLibrary(r *http.Request, keepTemplate bool) *inferencecatalog.Library {
 	return a.libraryForStore(callerTemplateStore{
-		LibraryStore: a.d.Store, tenant: a.inTenant(r),
+		LibraryStore: a.d.Store, ctx: r.Context(), audit: a.audit(r), tenant: a.inTenant(r),
 		account: a.deploymentCaller(r).Account, keepTemplate: keepTemplate,
 	})
 }

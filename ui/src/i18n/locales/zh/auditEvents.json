@@ -136,8 +136,13 @@
   "objectKind": {
     "api_key": "推理令牌",
     "audit_event": "审计事件",
+    "community_copy": "社区模板副本",
+    "community_stage": "暂存模板导入",
     "deployment": "部署",
     "identity_source": "身份源",
+    "image": "镜像",
+    "image_series": "镜像系列",
+    "inference_template": "推理模板",
     "model": "模型",
     "node": "节点",
     "platform_token": "平台 API 令牌",

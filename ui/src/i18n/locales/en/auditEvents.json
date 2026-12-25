@@ -136,8 +136,13 @@
   "objectKind": {
     "api_key": "Inference token",
     "audit_event": "Audit event",
+    "community_copy": "Community template copy",
+    "community_stage": "Staged template import",
     "deployment": "Deployment",
     "identity_source": "Identity source",
+    "image": "Image",
+    "image_series": "Image series",
+    "inference_template": "Inference template",
     "model": "Model",
     "node": "Node",
     "platform_token": "Platform API token",

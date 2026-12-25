@@ -36,6 +36,12 @@ func TestAuditObjectsAreFiledWhereTheyBelong(t *testing.T) {
 		{NodeAuditObject(&Node{UUID: "n-1", Hostname: "host-a"}), "node", "n-1", "host-a", DefaultTenantID},
 		{ModelAuditObject(model), "model", "3", "qwen", DefaultTenantID},
 		{RegisteredModelAuditObject(model), "model", "3", "qwen", caller},
+		{ImageAuditObject(&Image{ID: 12, Name: "v0.10", ImageRef: "vllm/vllm-openai:v0.10"}), "image", "12", "vllm/vllm-openai:v0.10", DefaultTenantID},
+		{ImageSeriesAuditObject(&ImageSeries{ID: 13, Name: "vllm-cuda"}), "image_series", "13", "vllm-cuda", DefaultTenantID},
+		{InferenceTemplateAuditObject(&InferenceModel{ID: 14, ModelID: "qwen/qwen3-8b"}), "inference_template", "14", "qwen/qwen3-8b", DefaultTenantID},
+		{PrivateInferenceTemplateAuditObject(&InferenceModel{ID: 15, ModelID: "qwen/qwen3-8b-copy"}), "inference_template", "15", "qwen/qwen3-8b-copy", caller},
+		{CommunityCopyAuditObject(&CommunityCopy{CopyID: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", PlanID: "plan-1"}), "community_copy", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "plan-1", DefaultTenantID},
+		{CommunityStageAuditObject(2, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "plan-1"), "community_stage", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "plan-1", 2},
 		{SettingAuditObject("auth_policy"), "setting", "auth_policy", "auth_policy", DefaultTenantID},
 		{PriorityClassAuditObject("gold"), "priority_class", "gold", "gold", DefaultTenantID},
 		{TenantAuditObject(&Tenant{ID: 2, Slug: "acme"}), "tenant", "2", "acme", DefaultTenantID},
@@ -95,7 +101,9 @@ func TestSystemAuditSources(t *testing.T) {
 // the platform's.
 var auditObjectEntities = map[string]string{
 	auditObjectUser: "User", auditObjectPlatformToken: "PlatformToken", auditObjectAPIKey: "APIKey", auditObjectDeployment: "Deployment",
-	auditObjectNode: "Node", auditObjectModel: "Model", auditObjectSetting: "Setting", auditObjectPriorityClass: "PriorityClass",
+	auditObjectNode: "Node", auditObjectModel: "Model", auditObjectImage: "Image", auditObjectImageSeries: "ImageSeries",
+	auditObjectInferenceTemplate: "InferenceModel", auditObjectCommunityCopy: "CommunityCopy", auditObjectCommunityStage: "CommunityOperation",
+	auditObjectSetting: "Setting", auditObjectPriorityClass: "PriorityClass",
 	auditObjectTenant: "Tenant", auditObjectIdentitySource: "UserIdentity",
 }
 

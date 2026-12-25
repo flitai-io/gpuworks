@@ -45,6 +45,12 @@ type auditCase struct {
 	action string
 	// signIn is set for a sign-in: nobody is signed in when it is sent.
 	signIn *auditSignInCase
+	// noQuery omits the query sentinel for routes whose contract forbids any
+	// query string; the header sentinels are still sent.
+	noQuery bool
+	// customize adjusts the request headers (e.g. multipart Content-Type,
+	// Idempotency-Key, If-Match) before the request is dispatched.
+	customize func(*http.Request)
 	// request prepares what the write needs, and returns its path and body
 	// and the object the event must name. It may sign the rig in as someone
 	// else.
@@ -227,16 +233,23 @@ func newAuditCaseRunOn(t *testing.T, st *store.Store, route string, c auditCase)
 	rig := newTokenRigOn(t, st, with...)
 	path, body, object := c.request(t, rig)
 	method, _, _ := strings.Cut(route, " ")
-	query := "?"
-	if strings.Contains(path, "?") {
-		query = "&"
+	target := path
+	if !c.noQuery {
+		query := "?"
+		if strings.Contains(path, "?") {
+			query = "&"
+		}
+		target = path + query + "audit_sentinel=" + auditSentinel
 	}
-	req := httptest.NewRequest(method, path+query+"audit_sentinel="+auditSentinel, strings.NewReader(body))
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	for name, value := range map[string]string{
 		"Authorization": "Bearer " + rig.session, "Content-Type": "application/json",
 		"X-Audit-Sentinel": auditSentinel, "User-Agent": auditSentinel, "X-Forwarded-For": auditSentinel,
 	} {
 		req.Header.Set(name, value)
+	}
+	if c.customize != nil {
+		c.customize(req)
 	}
 	if c.signIn != nil {
 		req.Header.Del("Authorization")

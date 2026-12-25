@@ -44,6 +44,7 @@ func (a *apiHandlers) changeCommunityCopy(w http.ResponseWriter, r *http.Request
 	tenant := a.inTenant(r)
 	var result store.CopyResult
 	library := a.templateLibrary()
+	audit := a.audit(r)
 	err = library.Update(func(change *inferencecatalog.Change) error {
 		cached, rel, err := tenant.PrepareCommunityMutation(r.Context(), op)
 		if err != nil {
@@ -51,6 +52,7 @@ func (a *apiHandlers) changeCommunityCopy(w http.ResponseWriter, r *http.Request
 		}
 		if cached != nil {
 			result = *cached
+			audit.Mark.NoteUnchanged()
 			return nil
 		}
 		var clone *store.InferenceModel
@@ -60,7 +62,7 @@ func (a *apiHandlers) changeCommunityCopy(w http.ResponseWriter, r *http.Request
 				return err
 			}
 		}
-		result, err = tenant.CommitCommunityMutation(r.Context(), op, clone)
+		result, err = tenant.CommitCommunityMutationAudited(r.Context(), audit, op, clone)
 		return err
 	})
 	if err != nil {

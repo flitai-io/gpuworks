@@ -57,7 +57,7 @@ func (a *auditState) bound() *auditState {
 
 // keepsAudit reports whether s's database keeps audit events. A Store built
 // by hand without shared state keeps none.
-func (s *Store) keepsAudit() bool { return s.storeState != nil && s.audit.enabled() }
+func (s *Store) keepsAudit() bool { return s != nil && s.storeState != nil && s.audit.enabled() }
 
 // auditStorage is where s's audit events are.
 func (s *Store) auditStorage() (auditlog.Storage, error) {
