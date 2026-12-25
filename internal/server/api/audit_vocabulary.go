@@ -28,6 +28,9 @@ var auditRouteExtraKinds = map[string][]string{
 	"DELETE /api/v1/inference-templates":                  {"inference_template"},
 	"DELETE /api/v1/inference-templates/spec":             {"inference_template"},
 	"POST /api/v1/models/local/preview":                   {"node"},
+	"POST /api/v1/providers/{id}/install":                 {"node"},
+	"POST /api/v1/pull/source-rules/test":                 {"node"},
+	"PATCH /api/v1/storages/settings":                     {"setting"},
 }
 
 // AuditRouteActions are the actions of the core routes that leave audit events,

@@ -55,6 +55,14 @@ func TestAuditObjectsAreFiledWhereTheyBelong(t *testing.T) {
 		{DiagnosticsBundleAuditObject("20261225-000000-12345678"), "diagnostics_bundle", "20261225-000000-12345678", "20261225-000000-12345678", DefaultTenantID},
 		{KubeClusterAuditObject(&KubeCluster{UUID: "k-1", Name: "prod-k8s"}), "kube_cluster", "k-1", "prod-k8s", DefaultTenantID},
 		{SlurmClusterAuditObject(&SlurmCluster{UUID: "s-1", Name: "prod-slurm"}), "slurm_cluster", "s-1", "prod-slurm", DefaultTenantID},
+		{NetworkAuditObject(&Network{ID: 9, Name: "rdma-a"}), "network", "9", "rdma-a", DefaultTenantID},
+		{ManagementNetworkAuditObject(), "network", "0", "management", DefaultTenantID},
+		{ProviderAuditObject(&Provider{ID: 10, Name: "cloud-a", CredsCipher: "secret"}), "provider", "10", "cloud-a", DefaultTenantID},
+		{PullCredentialAuditObject(&SourceCredential{ID: 11, Host: "ghcr.io", Username: "bot", SecretCipher: "secret"}), "pull_credential", "11", "ghcr.io", DefaultTenantID},
+		{PullProxyAuditObject(&PullProxy{ID: 12, HTTPProxy: "http://user:pass@proxy.corp:3128", Username: "u", SecretCipher: "secret", Note: "note"}), "pull_proxy", "12", "http://proxy.corp:3128", DefaultTenantID},
+		{PullSourceRuleAuditObject(&PullSourceRule{ID: 13, Match: "docker.io/*", Note: "note"}), "pull_source_rule", "13", "docker.io/*", DefaultTenantID},
+		{SyncGroupAuditObject(&SyncGroup{ID: 14, Name: "rack-a"}), "sync_group", "14", "rack-a", DefaultTenantID},
+		{StorageAuditObject(&Storage{ID: 15, Name: "shared-nfs", MountOptions: "nfsvers=4"}), "storage", "15", "shared-nfs", DefaultTenantID},
 	} {
 		tenant, err := c.obj.filedIn(caller)
 		if err != nil || tenant != c.tenant || c.obj.kind != c.kind || c.obj.id != c.id || c.obj.name != c.name {
@@ -118,6 +126,9 @@ var auditObjectEntities = map[string]string{
 	auditObjectTenant: "Tenant", auditObjectIdentitySource: "UserIdentity",
 	auditObjectTerminalSession: "TerminalSession", auditObjectAgentUpgrade: "AgentUpgradeRun",
 	auditObjectDebugSession: "DebugSessionRecord", auditObjectKubeCluster: "KubeCluster", auditObjectSlurmCluster: "SlurmCluster",
+	auditObjectNetwork: "Network", auditObjectProvider: "Provider", auditObjectPullCredential: "SourceCredential",
+	auditObjectPullProxy: "PullProxy", auditObjectPullSourceRule: "PullSourceRule", auditObjectSyncGroup: "SyncGroup",
+	auditObjectStorage: "Storage",
 }
 
 // A kind belongs to whom its entity says it does.

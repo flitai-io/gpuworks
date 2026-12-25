@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -61,6 +62,13 @@ const (
 	auditObjectDiagnosticsBundle = "diagnostics_bundle"
 	auditObjectKubeCluster       = "kube_cluster"
 	auditObjectSlurmCluster      = "slurm_cluster"
+	auditObjectNetwork           = "network"
+	auditObjectProvider          = "provider"
+	auditObjectPullCredential    = "pull_credential"
+	auditObjectPullProxy         = "pull_proxy"
+	auditObjectPullSourceRule    = "pull_source_rule"
+	auditObjectSyncGroup         = "sync_group"
+	auditObjectStorage           = "storage"
 	// auditObjectEvent is an audit event itself. The events about the record
 	// belong to the platform, whoever's event is named.
 	auditObjectEvent = "audit_event"
@@ -99,6 +107,13 @@ var auditObjectOwners = map[string]auditOwner{
 	auditObjectDiagnosticsBundle: auditOwnerPlatform,
 	auditObjectKubeCluster:       auditOwnerPlatform,
 	auditObjectSlurmCluster:      auditOwnerPlatform,
+	auditObjectNetwork:           auditOwnerPlatform,
+	auditObjectProvider:          auditOwnerPlatform,
+	auditObjectPullCredential:    auditOwnerPlatform,
+	auditObjectPullProxy:         auditOwnerPlatform,
+	auditObjectPullSourceRule:    auditOwnerPlatform,
+	auditObjectSyncGroup:         auditOwnerPlatform,
+	auditObjectStorage:           auditOwnerPlatform,
 	auditObjectEvent:             auditOwnerPlatform,
 }
 
@@ -327,6 +342,69 @@ func SlurmClusterAuditObject(c *SlurmCluster) AuditObject {
 	return AuditObject{kind: auditObjectSlurmCluster, id: c.UUID, name: c.Name}
 }
 
+// NetworkAuditObject is a declared network by its id and name.
+func NetworkAuditObject(n *Network) AuditObject {
+	return AuditObject{kind: auditObjectNetwork, id: auditID(n.ID), name: n.Name}
+}
+
+// ManagementNetworkAuditObject is the built-in management network (id 0).
+func ManagementNetworkAuditObject() AuditObject {
+	return AuditObject{kind: auditObjectNetwork, id: "0", name: "management"}
+}
+
+// ProviderAuditObject is a cloud account by its id and label, never its
+// credentials.
+func ProviderAuditObject(p *Provider) AuditObject {
+	return AuditObject{kind: auditObjectProvider, id: auditID(p.ID), name: p.Name}
+}
+
+// PullCredentialAuditObject is a source credential by its id and host, never
+// its username or secret.
+func PullCredentialAuditObject(c *SourceCredential) AuditObject {
+	return AuditObject{kind: auditObjectPullCredential, id: auditID(c.ID), name: c.Host}
+}
+
+// PullProxyAuditObject is a pull proxy entry by its id and credential-free
+// proxy address, never its username, password or note.
+func PullProxyAuditObject(p *PullProxy) AuditObject {
+	return AuditObject{kind: auditObjectPullProxy, id: auditID(p.ID), name: pullProxyAuditName(p)}
+}
+
+func pullProxyAuditName(p *PullProxy) string {
+	raw := strings.TrimSpace(p.HTTPProxy)
+	if raw == "" {
+		raw = strings.TrimSpace(p.HTTPSProxy)
+	}
+	if raw == "" {
+		return ""
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	parsed.User = nil
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return parsed.String()
+}
+
+// PullSourceRuleAuditObject is a pull source rule by its id and match pattern,
+// never its free-text note.
+func PullSourceRuleAuditObject(r *PullSourceRule) AuditObject {
+	return AuditObject{kind: auditObjectPullSourceRule, id: auditID(r.ID), name: r.Match}
+}
+
+// SyncGroupAuditObject is a sync group by its id and name.
+func SyncGroupAuditObject(g *SyncGroup) AuditObject {
+	return AuditObject{kind: auditObjectSyncGroup, id: auditID(g.ID), name: g.Name}
+}
+
+// StorageAuditObject is a storage by its id and name, never its mount options
+// or file paths.
+func StorageAuditObject(s *Storage) AuditObject {
+	return AuditObject{kind: auditObjectStorage, id: auditID(s.ID), name: s.Name}
+}
+
 // auditNodeID is a node's or instance's UUID as auth.NewUUID makes it.
 var (
 	auditNodeID      = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -347,9 +425,17 @@ func RequestedAuditObject(kind, id string) (AuditObject, bool) {
 	valid := false
 	switch kind {
 	case auditObjectUser, auditObjectPlatformToken, auditObjectDeployment, auditObjectBenchmark, auditObjectModel,
-		auditObjectImage, auditObjectImageSeries, auditObjectInferenceTemplate, auditObjectTenant, auditObjectAgentUpgrade:
+		auditObjectImage, auditObjectImageSeries, auditObjectInferenceTemplate, auditObjectTenant, auditObjectAgentUpgrade,
+		auditObjectProvider, auditObjectPullCredential, auditObjectPullProxy, auditObjectPullSourceRule, auditObjectSyncGroup, auditObjectStorage:
 		n, err := strconv.ParseUint(id, 10, 64)
 		valid = err == nil && n != 0 && strconv.FormatUint(n, 10) == id // no "007", no "+7"
+	case auditObjectNetwork:
+		if id == "0" {
+			valid = true
+		} else {
+			n, err := strconv.ParseUint(id, 10, 64)
+			valid = err == nil && n != 0 && strconv.FormatUint(n, 10) == id
+		}
 	case auditObjectNode, auditObjectInstance, auditObjectKubeCluster, auditObjectSlurmCluster:
 		valid = auditNodeID.MatchString(id)
 	case auditObjectBatch:
