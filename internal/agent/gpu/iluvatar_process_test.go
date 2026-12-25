@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -170,17 +171,17 @@ fi
 	}
 }
 
-// A caller can leave before the process query runs. Only the vendor
-// timeout allows a later poll to consume that delayed observation.
+// A job can start after a slow listing finishes. The next poll must
+// observe that job, even if nobody consumed the previous listing.
 func TestIluvatarProcessListingAfterTheCallerLeft(t *testing.T) {
 	const current = "88, vllm, 0000:3d:00.0, 3138\n"
 	for _, tc := range []struct {
 		name, delayed  string
 		callerDeadline bool
-		wantPID        int
 	}{
-		{"caller cancelled", "", true, 88},
-		{"driver timed out", "77, vllm, 0000:3d:00.0, 3138\n", false, 77},
+		{"caller cancelled", "", true},
+		{"driver timed out with an empty list", "", false},
+		{"driver timed out with another job", "77, vllm, 0000:36:00.0, 3138\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			queryTimings(t, 250*time.Millisecond, 5*time.Second, time.Minute)
@@ -210,10 +211,10 @@ func TestIluvatarProcessListingAfterTheCallerLeft(t *testing.T) {
 			if err := os.WriteFile(listing, []byte(current), 0600); err != nil {
 				t.Fatal(err)
 			}
-			for _, pid := range []int{tc.wantPID, 88} {
+			for range 2 {
 				got, err := p.ComputeProcesses(t.Context())
-				if err != nil || len(got) != 1 || got[0].PID != pid {
-					t.Fatalf("next poll = %v, %v; want PID %d", got, err, pid)
+				if err != nil || len(got) != 1 || got[0].PID != 88 {
+					t.Fatalf("next poll = %v, %v; want the new job with PID 88", got, err)
 				}
 			}
 		})
@@ -243,14 +244,24 @@ func TestIluvatarProcessListingWaitsForOtherQueriesOfTheSameCLI(t *testing.T) {
 	}
 }
 
+// Release the in-flight answer when the poll starts waiting on it. A
+// pre-closed channel would exercise the discarded-listing path instead.
+type listingWaitContext struct {
+	context.Context
+	release func()
+}
+
+func (c listingWaitContext) Done() <-chan struct{} {
+	c.release()
+	return c.Context.Done()
+}
+
 func TestIluvatarOnlyAcceptsAFreshListingFromOnePoll(t *testing.T) {
 	useIxsmiCase(t, "#!/bin/sh\necho 7, python, 0000:3d:00.0, 1\n")
 	ready := make(chan struct{})
-	close(ready)
 	p := &IluvatarProber{pendingProcesses: &iluvatarProcessSample{
-		query:     &privateVendorQuery{done: ready},
-		outwaited: true,
-		at:        time.Now().Add(-2 * vendorQueryMaxAge),
+		query: &privateVendorQuery{done: ready},
+		at:    time.Now().Add(-2 * vendorQueryMaxAge),
 	}}
 	ctx, span := WithResultTime(t.Context())
 	cancelled, cancel := context.WithCancel(ctx)
@@ -258,7 +269,8 @@ func TestIluvatarOnlyAcceptsAFreshListingFromOnePoll(t *testing.T) {
 	if _, err := p.ComputeProcesses(cancelled); err != context.Canceled {
 		t.Fatalf("cancelled poll: %v", err)
 	}
-	procs, err := p.ComputeProcesses(ctx)
+	poll := listingWaitContext{Context: ctx, release: sync.OnceFunc(func() { close(ready) })}
+	procs, err := p.ComputeProcesses(poll)
 	if err != nil || len(procs) != 1 || procs[0].PID != 7 || !fresh(span.Oldest()) {
 		t.Fatalf("expected fresh listing after expired empty answer: %v %v", procs, err)
 	}
