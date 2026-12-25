@@ -461,8 +461,20 @@ func (c *nodeCards) applyForeignProcesses(ctx context.Context, gpus []proto.GPUI
 		}
 	}
 	for _, card := range c.occupancy.remember(gpus, !partial) {
-		slog.Info("card is in use outside the platform",
-			"card", accelerator.CardIdent(card.UUID, card.PCIeBDF), "processes", len(card.ForeignProcesses))
+		args := []any{
+			"card", accelerator.CardIdent(card.UUID, card.PCIeBDF),
+			"processes", len(card.ForeignProcesses),
+		}
+		if partial {
+			args = append(args, "partial", true)
+			if began := produced.Began(); !began.IsZero() {
+				args = append(args, "query_started_at", began)
+			}
+			if finished := produced.Oldest(); !finished.IsZero() {
+				args = append(args, "query_finished_at", finished)
+			}
+		}
+		slog.Info("card is in use outside the platform", args...)
 	}
 }
 

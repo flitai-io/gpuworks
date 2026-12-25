@@ -1,10 +1,13 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -23,9 +26,12 @@ type occupiedProber struct {
 	procs   []gpu.ComputeProcess
 	err     error
 	partial bool
+
+	began, at time.Time
 }
 
 func (p *occupiedProber) ComputeProcesses(ctx context.Context) ([]gpu.ComputeProcess, error) {
+	gpu.RecordResultSpan(ctx, p.began, p.at)
 	if p.partial {
 		gpu.MarkPartialResult(ctx)
 	}
@@ -212,6 +218,63 @@ func TestARoundThatCannotFindOutRestatesTheLastAnswer(t *testing.T) {
 	n.CardHealthFindings(context.Background(), cards, true)
 	if len(cards[1].ForeignProcesses) != 0 {
 		t.Fatalf("a later failed round brought back %+v", cards[1].ForeignProcesses)
+	}
+}
+
+// A slow process query can first be reported on a later poll. Its
+// collection times belong to that query, not to the reporting poll.
+func TestForeignProcessChangeLogIdentifiesPartialReadings(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	finished := time.Now().UTC().Add(-time.Minute)
+	started := finished.Add(-15 * time.Second)
+	for _, tc := range []struct {
+		name      string
+		partial   bool
+		began, at time.Time
+	}{
+		{"complete", false, started, finished},
+		{"delayed", true, started, finished},
+		{"only completion known", true, time.Time{}, finished},
+		{"only start known", true, started, time.Time{}},
+		{"no times known", true, time.Time{}, time.Time{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs.Reset()
+			n := occupancyNode(t, twoOwnedCards(), []gpu.ComputeProcess{
+				{PID: 4242, Name: "private-worker", PCIeBDF: "0000:40:00.0"},
+			}, nil)
+			p := n.prober.(*occupiedProber)
+			p.partial, p.began, p.at = tc.partial, tc.began, tc.at
+			// A repeated report of the same job must not log it twice.
+			readCards(n)
+			readCards(n)
+
+			var got map[string]any
+			if err := json.Unmarshal(logs.Bytes(), &got); err != nil {
+				t.Fatalf("want exactly one change log: %v", err)
+			}
+			delete(got, slog.TimeKey)
+			want := map[string]any{
+				slog.LevelKey: "INFO", slog.MessageKey: "card is in use outside the platform",
+				"card": "pci:0000:40:00.0", "processes": float64(1),
+			}
+			if tc.partial {
+				want["partial"] = true
+				if !tc.began.IsZero() {
+					want["query_started_at"] = tc.began.Format(time.RFC3339Nano)
+				}
+				if !tc.at.IsZero() {
+					want["query_finished_at"] = tc.at.Format(time.RFC3339Nano)
+				}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("occupancy log = %v, want %v", got, want)
+			}
+		})
 	}
 }
 
