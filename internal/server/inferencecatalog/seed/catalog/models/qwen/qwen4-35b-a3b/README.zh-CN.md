@@ -254,9 +254,9 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 双 64 GiB DFlash2 客户启动验证：客户反馈从启动参数中移除 `--chat-template` 后可以启动。当前模板入口在双 64 GiB DFlash2 和 MTP 上的启动与聊天仍待真机验证。
 - MTP 档的卡上权重按 0-day 镜像实测是每卡 14.13 GiB（含 MTP 头），DFlash2 是每卡 13.97 GiB（目标 + 草稿，草稿没有自己的 lm_head）。
 
-### 实测（昇腾 910B4 32 GiB × 2，vLLM-Ascend 0.34.0rc1 + CANN 9.3.0 生产档）
+### 实测（昇腾 910B4 32 GiB × 1 / × 2，vLLM-Ascend 0.34.0rc1 + CANN 9.3.0 生产档）
 
-2026-12-18，同一对 PHB 互联的 Ascend 910B4 32 GiB 卡（`gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1`、CANN 9.3.0、`torch_npu 2.10.0.post7`、`Eco-Tech/Qwen4-35B-A3B-w4a8@f754bbe1`、`RadixArk/Qwen4-35B-A3B-Dflash2@16015839`）。真实文本提示词（512 输出、`temperature=0`、`ignore_eos=True`）；冷预填与多轮共享前缀命中采用唯一加盐长文；重度混合负载为 `12×8K` 长预填与延迟 250 ms 到达的 `16×短对话` 并发：
+2026-12-18 基线压测，同一对 PHB 互联的 Ascend 910B4 32 GiB 卡（`gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1`、CANN 9.3.0、`torch_npu 2.10.0.post7`、`Eco-Tech/Qwen4-35B-A3B-w4a8@f754bbe1`、`RadixArk/Qwen4-35B-A3B-Dflash2@16015839`）。真实文本提示词（512 输出、`temperature=0`、`ignore_eos=True`）；冷预填与多轮共享前缀命中采用唯一加盐长文；重度混合负载为 `12×8K` 长预填与延迟 250 ms 到达的 `16×短对话` 并发：
 
 | 维度 | `tp1-dflash2-32g-v034`（**单卡** K=3） | `dflash2-32g-v034-balanced`（双卡 K=3，BF16 GDN） | `dflash2-32g-v034-latency`（双卡 K=7，FP32 GDN） | `mtp3-32g-v034`（双卡零补丁） |
 | --- | ---: | ---: | ---: | ---: |
@@ -272,6 +272,13 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | 重度混合负载（`12×8K + 16×短`）短 TTFT | 已启用 `ShortRequestFirst` | **1.26 s** vs 长 5.27 s（**4.2×** 防队头阻塞） | 3.51 s vs 长 7.66 s（2.18×） | 3.96 s（FCFS，`4×8K + 12×短`） |
 | 工具调用（`qwen3_coder`）与数学 | **通过** / **5/5** | **通过** / **8/8** | **通过** / **8/8** | **通过** |
 | 选型建议 | **单卡部署 / 多副本 DP 扩容**（零卡间通信） | **双卡生产默认首选**（全能+64并发+混合） | 双卡极致单路低延迟（128K） | 零补丁、免下载外部草稿 |
+
+2026-12-25 在 `gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2`（同款昇腾 910B4 32 GiB，CANN 9.3.0）完成全 4 档真机复验：14 项 DFlash2 覆盖补丁与 `r2` 运行时钩子全部无冲突幂等安装，启动、预热对话、`qwen3` 思考分离与 `qwen3_coder` 工具调用全通：
+
+- `tp1-dflash2-32g-v034`：加载 `24.33 GiB`，`186` KV 块（`72,557` token，`2.21×` 32K），热启关思考 `116.9 tok/s` / 开思考 `121.9 tok/s`，DFlash2 K=3 接受率 `64.1%`（平均接受长度 `2.92`）。
+- `tp2-dflash2-32g-v034-balanced`：每卡 `13.25 GiB`，`1,812–1,837` KV 块（`977,376` token，`7.46×` 128K），热启关思考 `119.1 tok/s` / 开思考 `125.2 tok/s`，DFlash2 K=3 接受率 `73.4%`（平均接受长度 `3.20`）。
+- `tp2-dflash2-32g-v034-latency`：每卡 `13.25 GiB`，`1,015–1,028` KV 块（`826,323` token，`6.30×` 128K），热启关思考 `184.1 tok/s` / 开思考 `207.4 tok/s`，DFlash2 K=7 接受率 `37.7%`（平均接受长度 `3.64`）。
+- `tp2-mtp3-32g-v034`：每卡 `13.41 GiB`，`1,674–1,700` KV 块（`970,860` token，`7.41×` 128K），热启关思考 `77.9 tok/s` / 开思考 `72.1 tok/s`，MTP3 接受率 `52.2%`（平均接受长度 `2.57`）。
 
 ## 实测（昇腾 910C 1 颗，W4A8，vLLM-Ascend TP2）
 

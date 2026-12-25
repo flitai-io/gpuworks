@@ -253,9 +253,9 @@ On 2026-12-05, after Ascend published 0-day support, we measured again: `w4a8-vl
 - A customer reported that the dual 64 GiB DFlash2 deployment started after removing `--chat-template` from its launch arguments. Startup and chat with the current template launcher remain to be verified on dual 64 GiB hardware for both DFlash2 and MTP.
 - Measured on the 0-day image, weights on the card are 14.13 GiB per card with MTP (the MTP head included) and 13.97 GiB per card with DFlash2 (target plus draft; the draft has no lm_head of its own).
 
-### Measured (2 × Ascend 910B4 32 GiB, vLLM-Ascend 0.34.0rc1 + CANN 9.3.0 production profiles)
+### Measured (Ascend 910B4 32 GiB × 1 / × 2, vLLM-Ascend 0.34.0rc1 + CANN 9.3.0 production profiles)
 
-2026-12-18, measured on a PHB-connected pair of Ascend 910B4 32 GiB cards (`gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1`, CANN 9.3.0, `torch_npu 2.10.0.post7`, `Eco-Tech/Qwen4-35B-A3B-w4a8@f754bbe1`, `RadixArk/Qwen4-35B-A3B-Dflash2@16015839`). Real-text prompts (`512` output tokens, `temperature=0`, `ignore_eos=True`); unique salted prompts for cold prefill and multi-turn shared-prefix HIT; heavy mixed workload (`12×8K` long prefills + `16×short` interactive chats arriving 250 ms later):
+2026-12-18 baseline sweep on a PHB-connected pair of Ascend 910B4 32 GiB cards (`gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1`, CANN 9.3.0, `torch_npu 2.10.0.post7`, `Eco-Tech/Qwen4-35B-A3B-w4a8@f754bbe1`, `RadixArk/Qwen4-35B-A3B-Dflash2@16015839`). Real-text prompts (`512` output tokens, `temperature=0`, `ignore_eos=True`); unique salted prompts for cold prefill and multi-turn shared-prefix HIT; heavy mixed workload (`12×8K` long prefills + `16×short` interactive chats arriving 250 ms later):
 
 | Metric | `tp1-dflash2-32g-v034` (**1 card**, `K=3`) | `dflash2-32g-v034-balanced` (`K=3`, BF16 GDN) | `dflash2-32g-v034-latency` (`K=7`, FP32 GDN) | `mtp3-32g-v034` (zero overlay) |
 | --- | ---: | ---: | ---: | ---: |
@@ -271,6 +271,13 @@ On 2026-12-05, after Ascend published 0-day support, we measured again: `w4a8-vl
 | Heavy mixed (`12×8K + 16×short`) short TTFT | `ShortRequestFirst` enabled | **1.26 s** vs 5.27 s long (**4.2×** anti-HOL) | 3.51 s vs 7.66 s long (2.18×) | 3.96 s (FCFS, `4×8K + 12×short`) |
 | Tool calling (`qwen3_coder`) & Math | **PASS** / **5/5** | **PASS** / **8/8** | **PASS** / **8/8** | **PASS** |
 | Recommended for | **Single-card / DP scaling** (zero AllReduce) | **Default 2-card production all-rounder** | Peak single-user latency (128K) | Zero overlay / no draft download |
+
+2026-12-25 live re-verification on `gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2` (same Ascend 910B4 32 GiB hardware, CANN 9.3.0): all 4 specs boot cleanly (all 14 DFlash2 overlay patches apply idempotently alongside the `r2` runtime hooks) and pass warm chat, `qwen3` reasoning separation, and `qwen3_coder` tool calling:
+
+- `tp1-dflash2-32g-v034`: `24.33 GiB` loaded, `186` KV blocks (`72,557` tokens, `2.21×` 32K), `116.9 tok/s` warm off-think / `121.9 tok/s` thinking, DFlash2 K=3 acceptance `64.1%` (`mean_acc_len=2.92`).
+- `tp2-dflash2-32g-v034-balanced`: `13.25 GiB`/card, `1,812–1,837` KV blocks (`977,376` tokens, `7.46×` 128K), `119.1 tok/s` warm off-think / `125.2 tok/s` thinking, DFlash2 K=3 acceptance `73.4%` (`mean_acc_len=3.20`).
+- `tp2-dflash2-32g-v034-latency`: `13.25 GiB`/card, `1,015–1,028` KV blocks (`826,323` tokens, `6.30×` 128K), `184.1 tok/s` warm off-think / `207.4 tok/s` thinking, DFlash2 K=7 acceptance `37.7%` (`mean_acc_len=3.64`).
+- `tp2-mtp3-32g-v034`: `13.41 GiB`/card, `1,674–1,700` KV blocks (`970,860` tokens, `7.41×` 128K), `77.9 tok/s` warm off-think / `72.1 tok/s` thinking, MTP3 acceptance `52.2%` (`mean_acc_len=2.57`).
 
 ## Measured (one Ascend 910C, W4A8, vLLM-Ascend TP2)
 
