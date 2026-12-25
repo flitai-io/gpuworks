@@ -220,7 +220,7 @@ func TestAnAdministratorReadsTheAuditEventsOfItsTenant(t *testing.T) {
 		}
 	}
 	wantHostReadRefused(t, mod.host, messages.ErrorHostReadCallerRequired)
-	if got := mod.host.AuditStorage(); !got.Kept || got.Capabilities != (auditlog.Capabilities{Transactional: true, Chain: true}) {
+	if got := mod.host.AuditStorage(); !got.Kept || got.Capabilities != (auditlog.Capabilities{Transactional: true, Chain: true, TrimBySize: true}) {
 		t.Errorf("storage = %+v", got)
 	}
 

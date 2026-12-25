@@ -51,6 +51,9 @@ type AuditChainCheck struct {
 // chainedAudit is what a storage that declares Chain must also be.
 type chainedAudit interface {
 	verifyAuditChain(ctx context.Context, after *AuditChainLink, limit int) (AuditChainCheck, error)
+	readAuditChainAfter(ctx context.Context, afterID uint64, limit int) ([]AuditChainRow, error)
+	resolveAuditExportRange(ctx context.Context, fromMS, toMS, nowMS int64) (fromID, toID uint64, err error)
+	readAuditChainRange(ctx context.Context, fromID, toID uint64, limit int) ([]AuditChainRow, uint64, error)
 }
 
 // VerifyAuditChain checks at most limit rows of the chain in the order of

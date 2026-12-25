@@ -106,6 +106,10 @@ func expiredAuditRowAfter(db *gorm.DB, id uint64, before, horizon int64) (bool, 
 // with them, so the anchor records a failure with AUDIT_CHAIN_BROKEN instead
 // of a success.
 func (s *Store) cutAuditRows(tx *gorm.DB, cut auditCut, now int64) (int, error) {
+	return s.cutAuditRowsWithAction(tx, cut, now, auditlog.ActionTrim)
+}
+
+func (s *Store) cutAuditRowsWithAction(tx *gorm.DB, cut auditCut, now int64, action string) (int, error) {
 	rows, err := readAuditRows(acrossTenants(tx).auditEvents().Where("id > 0 AND id <= ?", cut.last).Order("audit_events.id").Limit(auditPruneBatch + 1))
 	if err != nil || len(rows) == 0 {
 		return 0, err
@@ -123,11 +127,11 @@ func (s *Store) cutAuditRows(tx *gorm.DB, cut auditCut, now int64) (int, error) 
 	}
 	anchor := auditlog.Event{
 		At: now, TenantID: uint(DefaultTenantID), ActorKind: auditlog.ActorSystem, ActorName: AuditSourceRetention,
-		Action: auditlog.ActionTrim, ObjectKind: auditObjectEvent, ObjectID: strconv.FormatUint(at.ID, 10), Result: auditlog.ResultOK,
+		Action: action, ObjectKind: auditObjectEvent, ObjectID: strconv.FormatUint(at.ID, 10), Result: auditlog.ResultOK,
 	}
 	if broken != 0 {
 		anchor.Result, anchor.Code = auditlog.ResultFailed, messages.ErrorAuditChainBroken
-		slog.Warn("pruned audit events that do not link to the chain", "broken_id", broken, "first_id", rows[0].ID, "last_id", at.ID)
+		slog.Warn("pruned audit events that do not link to the chain", "action", action, "broken_id", broken, "first_id", rows[0].ID, "last_id", at.ID)
 	}
 	if err := anchor.Normalize(); err != nil {
 		return 0, err

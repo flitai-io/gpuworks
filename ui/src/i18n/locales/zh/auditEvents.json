@@ -10,9 +10,12 @@
       "manage": "管理推理令牌"
     },
     "audit": {
+      "read": "导出审计事件",
+      "restore": "从备份恢复数据库",
       "retention_set": "修改审计事件的保留天数",
       "trim": "删除过期的审计事件",
-      "trim_size": "删除最早的审计事件以腾出空间"
+      "trim_size": "删除最早的审计事件以腾出空间",
+      "verify": "校验审计哈希链"
     },
     "auth": {
       "display_name": "修改自己的显示名",

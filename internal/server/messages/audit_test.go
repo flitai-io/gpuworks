@@ -29,6 +29,9 @@ func TestAuditRefusalsHaveClientText(t *testing.T) {
 		}{
 			{ErrorAuditActionNotOwned, AuditActionNotOwned("acme", "other.save").Params()},
 			{ErrorAuditObjectKindNotOwned, AuditObjectKindNotOwned("acme", "other.item").Params()},
+			{ErrorAuditTrimPaused, AuditTrimPaused(7200).Params()},
+			{ErrorAuditSizeNearLimit, AuditSizeNearLimit(360000, 500000).Params()},
+			{ErrorAuditTrimmedEarly, AuditTrimmedEarly(180, 45, 1766000000000).Params()},
 		} {
 			used := placeholders(texts[c.code])
 			slices.Sort(used)

@@ -66,6 +66,7 @@ func TestTheAuditVocabularyCoversWhatIsRecorded(t *testing.T) {
 		t.Error("the action of the enrollment routes is not in the vocabulary")
 	}
 	recorded["audit.trim_size"], recorded["audit.retention_set"] = true, true // the storage's own
+	recorded["audit.read"], recorded["audit.verify"], recorded["audit.restore"] = true, true, true
 	for _, a := range v.Actions {
 		if !recorded[a.Name] {
 			t.Errorf("%s is in the vocabulary, but no route records it", a.Name)

@@ -182,6 +182,15 @@ func IdentitySourceAuditObject(source string, in TenantID) AuditObject {
 	return AuditObject{kind: auditObjectIdentitySource, id: source, name: source, tenant: in}
 }
 
+// AuditEventObject names one row of audit_events by its chain id (for
+// audit.verify and audit.restore).
+func AuditEventObject(id uint64) AuditObject {
+	if id == 0 {
+		return AuditObject{}
+	}
+	return AuditObject{kind: auditObjectEvent, id: strconv.FormatUint(id, 10)}
+}
+
 // auditNodeID is a node's UUID as auth.NewUUID makes it.
 var auditNodeID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
