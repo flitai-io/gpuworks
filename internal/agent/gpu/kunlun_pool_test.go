@@ -150,9 +150,9 @@ func TestKunlunVFPoolRefreshesProbeBaseline(t *testing.T) {
 	p, raw := kunlunFixture(t)
 	const pf = "0000:03:00.0"
 	files := map[string]string{
-		pf + "/sriov_numvfs":   "2",
-		pf + "/vendor":         "0x1d22",
-		pf + "/device":         "0x3688",
+		pf + "/sriov_numvfs":    "2",
+		pf + "/vendor":          "0x1d22",
+		pf + "/device":          "0x3688",
 		pf + "/kunlun/xpu0/dev": "195:0",
 	}
 	xml := "<xpu_smi_log><attached_xpus>3</attached_xpus>" +

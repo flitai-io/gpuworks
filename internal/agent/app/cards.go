@@ -60,13 +60,13 @@ type nodeCards struct {
 }
 
 type cardDeps struct {
-	log          func() *slog.Logger
-	prober       func() gpu.Prober
-	engine       func() *engine.Engine
-	driver       func() runtime.Driver
-	driverName   func() string
-	kubeNode     func() bool
-	stateDir     func() string
+	log           func() *slog.Logger
+	prober        func() gpu.Prober
+	engine        func() *engine.Engine
+	driver        func() runtime.Driver
+	driverName    func() string
+	kubeNode      func() bool
+	stateDir      func() string
 	host          func() *hostsim.Host
 	imageCatalog  func() []string
 	doctorRunning func() *atomic.Bool
