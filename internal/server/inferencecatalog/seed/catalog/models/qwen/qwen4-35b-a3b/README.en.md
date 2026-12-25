@@ -429,3 +429,16 @@ Measured on 2026-12-21 through GPUWorks on 4 × Tesla V100-SXM2-32GB (full NVLin
 | 4 | 302–831 | 1,771 | 16,636 / 15,854 | 99/100 | `nvfp4-onecat-v100-dflash2`; 1M context, INT8 KV pool of about 2.99M tokens |
 | 4 | 305–645 | 1,722 | 17,138 / 17,700 | 96/100 | `fp8-onecat-v100-dflash2`; FP8 decoded in software on Volta |
 | 2 | 245–416 | 1,341 | 6,596 / 6,280 | 99/100 | `nvfp4-onecat-v100`; native MTP-4, no draft repository |
+
+## MetaX MXC550 (64 GiB HBM, single card)
+
+Measured on 2026-12-25 on one MetaX MXC550 64 GiB (MACA 3.9.0.31, `torch 2.10.0+metax3.9.0.8`, `mcoplib 0.4.15`) with the `maca3.9.0-vllm0.32.0-r1` stack (`vLLM 0.32.0` + `vLLM-metax 0.32.0+g97189b` + MXC550 fast QSA dispatch + opt-in `METAX_W8A8_LMHEAD=1`). The 38.19 GiB PLE n-gram table is kept in host RAM via `--engram-config '{"cpu_offload":true}'`, GDN state uses `--mamba-ssm-cache-dtype bfloat16` (halving APC block size from 1,088 to 576 tokens), and native MTP-4 runs inside FULL CUDA graphs. Official BF16 weights (`Qwen/Qwen4-35B-A3B`) require `67.65 GiB` on GPU even with PLE offloaded and therefore need 2× MXC550 (`TP=2`); single-card deployments use W8A8 (`w8a8-vllm-metax-mxc550`) or W4A8 (`w4a8-vllm-metax-mxc550`).
+
+| Profile | GPU Weights | KV Pool (32K mult) | Single-Stream (`2K / 8K / 25K`) | Sustained `OSL=512` Peak | Engine 10s Peak | Full GSM8K (`N=1,319`, T=0) | Tool Calling + Reasoning |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `w8a8-vllm-metax-mxc550` (`util=0.93`) | 37.93 GiB | 495,516 (`15.12×`) | 138–179 tok/s | **1,468.8 tok/s** (C=48) | **1,591.2 tok/s** | **1,275 / 1,319 (96.66%)** | **4/4 PASS** (`qwen3_coder` + `qwen3`) |
+| `w4a8-vllm-metax-mxc550` (`util=0.88`) | 22.93 GiB | 874,346 (`26.68×`) | 163–197.5 tok/s (`5.06 ms` TPOT @ 25K) | **1,895.1 tok/s** (C=96) | **2,256.6 tok/s** (C=80) | **1,276 / 1,319 (96.74%)** | **4/4 PASS** (`qwen3_coder` + `qwen3`) |
+
+- **Cold context scaling (`256 → 28,672` tokens, C=1)**: Linear prefill at `5,450–6,000 tok/s` across a 112× length span (`28K` TTFT `5.18 s` W8A8 / `5.26 s` W4A8) with flat decode throughput.
+- **Prefix caching (APC) Cold vs Hot (`8K / 16K`)**: Single-stream hot TTFT drops `12.6×` at 8K (`1.4 s → 110–112 ms`) and `19.3×–20.3×` at 16K (`2.9 s → 143–148 ms`); concurrent aggregate throughput scales `7.0×–8.1×` at 8K C=16 (`516–593 tok/s`) and `10.1×–10.7×` at 16K C=8 (`387–407 tok/s`).
+- **Choosing W8A8 vs W4A8**: On MXC550, native `INT8×INT8` MoE prefill is `1.36×` faster than INT4-unpacked W4A8 (`34.7 ms` vs `47.1 ms` at 2,880 tokens), making W8A8 strong for prefill-heavy mid-concurrency (`C ≤ 48`, `1,382 tok/s` on async GSM8K C=48). W4A8 cuts VRAM by `15 GiB`, expands KV capacity `1.76×` (`874K` tokens), preserves full GSM8K accuracy (`96.74%` vs `96.66%`), and wins decisively at high concurrency (`C = 64..96`) and single-stream decode (`197.5 tok/s`).

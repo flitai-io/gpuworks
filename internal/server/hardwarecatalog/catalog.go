@@ -381,6 +381,7 @@ func apple(generation string, tiers ...string) []GPU {
 //   - Hygon: K100_AI (probe capture in seed/gpu_names_test.go:37), Z100 (accelerator/hygon.go:16),
 //     BW100 / BW105 / BW150 / BW200 (Hygon BW DCU series covered by ADR 0009 decision 10 & seed BW regex).
 //   - PPU: M890P from built-in M890P seed specs (seed/ppu_m890p_test.go).
+//   - MetaX: MXC550 from mx-smi/PCI probe (9999:4000, accelerator/metax.go:23) and built-in Qwen4 MXC550 specs.
 //
 // Listing a card here enables hypothetical template filtering only; it makes no
 // runtime support claim and never alters deployment scheduling.
@@ -464,6 +465,11 @@ var catalog = func() []GPU {
 			"PPU ZW810E": {"ZW810E", "810E", "Beethoven", "PPU-ZW810E"},
 			"PPU M890":   {"M890", "PPU-M890"},
 			"PPU M890P":  {"M890P", "ZW M890P", "PPU-M890P"},
+		})...)
+	result = append(result, withAliases(domestic(accelerator.VendorMetaX,
+		"MetaX MXC550"),
+		map[string][]string{
+			"MetaX MXC550": {"MXC550"},
 		})...)
 	result = append(result, finalizeGPU(GPU{
 		Vendor:       accelerator.VendorKunlunxin,
