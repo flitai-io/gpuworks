@@ -28,9 +28,10 @@ type memberReadiness struct {
 	reads *businessReadsProbe
 	now   func() time.Time
 	log   *slog.Logger
-	// lost is the node verdict readyz answered last, so a change is logged
-	// once.
-	lost atomic.Bool
+	// lost and catchingUp are the node verdicts readyz answered last, so a
+	// change is logged once.
+	lost       atomic.Bool
+	catchingUp atomic.Bool
 	// running says the business reads run; until they do readyz reads
 	// for itself, as a server that is no member does.
 	running atomic.Bool
@@ -72,7 +73,7 @@ func (m *memberReadiness) run(ctx context.Context) {
 // read. next answers a member that has no readiness of its own.
 func (f *memberForward) serveReadiness(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	m := f.readiness
-	if m.refuseWithoutNodeLeader(w, r, f.refusals) || f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
+	if m.refuseWithoutNodeLeader(w, r, f.refusals) || m.refuseWhileCatchingUp(w, r, f) || f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
 		return
 	}
 	if m == nil || m.reads == nil {
@@ -110,6 +111,9 @@ func (f *memberForward) readinessVerdict() (bool, string) {
 	if f.readiness.nodeLost() {
 		return false, refusalNoKnownLeader
 	}
+	if f.readiness.nodeCatchingUp() {
+		return false, refusalDatabaseCatchingUp
+	}
 	if f.routeDown() {
 		return false, refusalLeaderUnreachable
 	}
@@ -145,6 +149,10 @@ func (f *memberForward) readinessNodeLost() bool {
 	return f != nil && f.readiness.nodeLost()
 }
 
+func (f *memberForward) readinessNodeCatchingUp() bool {
+	return f != nil && f.readiness.nodeCatchingUp()
+}
+
 // nodeLost reports whether readyz answers no_known_leader now for this
 // member's database node; the member's own answers read it too, so they do
 // not say ready while readyz refuses (GWKS-674). Nil has no verdict.
@@ -153,6 +161,34 @@ func (m *memberReadiness) nodeLost() bool {
 		return false
 	}
 	return m.node().Lost(m.now(), m.hold)
+}
+
+func (m *memberReadiness) nodeCatchingUp() bool {
+	if m == nil || m.node == nil {
+		return false
+	}
+	return m.node().CatchingUp()
+}
+
+func (m *memberReadiness) refuseWhileCatchingUp(w http.ResponseWriter, r *http.Request, f *memberForward) bool {
+	if m == nil || m.node == nil {
+		return false
+	}
+	node := m.node()
+	catchingUp := node.CatchingUp()
+	if m.catchingUp.Swap(catchingUp) != catchingUp && m.log != nil {
+		if catchingUp {
+			m.log.Warn("this member's database node is catching up; readyz answers database_catching_up",
+				"last_error", node.CatchUpError)
+		} else {
+			m.log.Info("this member's database node has caught up; readyz no longer answers database_catching_up")
+		}
+	}
+	if !catchingUp {
+		return false
+	}
+	f.refusePublic(w, r, refusalDatabaseCatchingUp)
+	return true
 }
 
 func (m *memberReadiness) refuseWithoutNodeLeader(w http.ResponseWriter, r *http.Request, refusals *businessRefusals) bool {

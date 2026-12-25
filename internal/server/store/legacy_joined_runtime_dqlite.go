@@ -308,6 +308,21 @@ func observeEstablishedRuntimeSnapshot(ctx context.Context, db *gorm.DB, expecte
 	}
 }
 
+// DatabaseCatchUp reports whether this session's own database process has
+// caught up after starting (ADR 0109 decision 20) and its last catch-up error
+// while it has not. ok is false when no database process is running.
+func (s *LegacyJoinedRaftSession) DatabaseCatchUp() (caughtUp bool, lastErr string, ok bool) {
+	if s == nil {
+		return false, "", false
+	}
+	db := s.live.Load()
+	if db == nil {
+		return false, "", false
+	}
+	n := db.NodeLeader()
+	return !n.CatchingUp(), n.CatchUpError, true
+}
+
 func (s *LegacyJoinedRaftSession) Close() error {
 	if s == nil {
 		return nil

@@ -76,7 +76,7 @@ var tenantActionProofs = map[Action][]string{
 	},
 	ActionPlatformTokensManage: {"internal/server/api/credential_tenant_test.go:TestCredentialsOfASecondTenantActInThatTenant"},
 	ActionAuditRead: {
-		"internal/testenv/extmodule/contract_audit_reads_test.go:TestAnAdministratorReadsTheAuditEventsOfItsTenant",
+		"internal/testenv/extmodule/contract_audit_reads_sqlite_test.go:TestAnAdministratorReadsTheAuditEventsOfItsTenant",
 		"internal/server/auditaccess/reader_test.go:TestATenantReadsItsOwnEvents",
 	},
 	ActionLimitsRead:    {"internal/server/api/count_limits_test.go:TestCountLimitsRouteShowsTheTenantsLimits"},
