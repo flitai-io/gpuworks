@@ -83,3 +83,42 @@ dockerd has no `docker0` bridge; the recipe itself needs no network.
 5. The matrix entry stays `catalog: false` until step 3 has passed and an
    inference template references the tag. A tag nobody has run on real hardware
    must not reach the built-in catalog.
+
+## vLLM 0.32.0 MXC550-tuned recipe (`maca3.9.0-vllm0.32.0-r1`)
+
+`maca/Dockerfile.vllm-032` upgrades the same digest-pinned MACA 3.9.0 vendor base
+to `vllm==0.32.0` and the SHA-256-pinned `vllm_metax==0.32.0+g97189b` wheel while
+preserving the base's MACA 3.9 PyTorch 2.10, `mcoplib 0.4.15` and `flash_attn`
+stack:
+
+- Preserves the base's MXC550 fast QSA kernel as
+  `vllm_metax/models/qwen4_exp/metax/ops/qsa_mxc550_fast.py` before upgrade and
+  dispatches BF16 QSA (`num_tokens > 0`) to it plus `sigmoid(output_gate)`
+  (avoids v0.32.0's GB300-tuned Triton split-K regression on MXC550; verified
+  `cos=0.999994`, 5.6×–87.8× faster).
+- Applies two MACA 3.9 compatibility shims (`moe_align_block_size` 7-arg when
+  `scatter_idx is None` for `mcoplib 0.4.15`; `apply_rotary_emb` imported from
+  `flash_attn.layers.rotary`).
+- Installs an opt-in `.pth` hook (`gpuworks_maca_w8a8_lmhead.py`, activated only
+  when `METAX_W8A8_LMHEAD=1`) that quantizes large vocabulary heads
+  (`vocab >= 100000`) to per-channel INT8 via `cutlass_scaled_mm` (`cos=0.999918`,
+  `top1=100%`, CUDA-graph safe, 2.0× faster `lm_head`).
+
+Measured on one MXC550 (64 GiB HBM, MACA 3.9.0.31, `torch 2.10.0+metax3.9.0.8`,
+2026-12-25) with Qwen4-35B-A3B (`--engram-config '{"cpu_offload": true}'`,
+`--mamba-ssm-cache-dtype bfloat16`, `MTP=4`, `METAX_W8A8_LMHEAD=1`):
+
+- **W4A8 INT4 MoE** (22.93 GiB weights, 874,346 KV tokens): `163–197.5 tok/s`
+  single-stream (`5.06 ms` TPOT at 25K context), `699 tok/s` at C=8, `1,522 tok/s`
+  at C=64 (`OSL=128`), `1,895 tok/s` end-to-end / `2,257 tok/s` peak decode at
+  C=80–96 (`OSL=512`), 12.6×–20.3× APC hot TTFT reduction at 8K–16K.
+- **W8A8 INT8 MoE** (37.93 GiB weights, 394,015 KV tokens): `140–179 tok/s`
+  single-stream, `892 tok/s` at C=16, `1,221 tok/s` at C=32.
+
+Build & push from a host with `docker login cr.metax-tech.com` and buildx:
+
+```bash
+cd build/runner-images
+./build.sh --only maca3.9.0-vllm0.32.0
+./verify.sh registry.zstack.ai/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
+```

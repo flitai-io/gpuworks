@@ -1,0 +1,65 @@
+# vLLM 0.32.0 + vLLM-metax 0.32.0 on MACA 3.9.0 (MetaX MXC550 tuned).
+#
+# Built on top of the digest-pinned vendor MACA 3.9.0 + PyTorch 2.10 base image:
+#   1. Preserves the base's MXC550 fast QSA backend (ops/qsa.py -> ops/qsa_mxc550_fast.py)
+#      before upgrading vllm and vllm-metax to 0.32.0 (avoids the v0.32.0 GB300-tuned
+#      Triton split-K QSA regression on MXC550, 5.6x-87.8x faster, cos=0.999994).
+#   2. Upgrades vllm==0.32.0 and SHA-256-verified vllm_metax 0.32.0 (--no-deps, keeping
+#      the base's MACA torch 2.10, mcoplib 0.4.15 and flash_attn intact).
+#   3. Applies strict MACA 3.9 compat shims (7-arg moe_align_block_size, MACA
+#      flash_attn rotary import), wires qsa_mxc550_fast for BF16 QSA, and installs
+#      the opt-in METAX_W8A8_LMHEAD=1 .pth hook.
+#
+# Layering: vllm 0.32.0 and vllm_metax 0.32.0 are installed in separate layers with
+# --no-cache-dir so every added layer stays well below the 1 GB per-layer target.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+ARG ENGINE_VERSION
+ARG FRAMEWORK_VERSION
+ARG IMAGE_ID
+ARG IMAGE_REVISION
+ARG REQUIRES="engine engine_import"
+ARG PIP_INDEX_URL="https://mirrors.aliyun.com/pypi/simple/"
+ARG VLLM_METAX_WHEEL_URL
+ARG VLLM_METAX_WHEEL_SHA256
+
+ENV PATH="/opt/conda/bin:${PATH}"
+
+# Step 1: Preserve the vendor's MXC550 fast QSA backend from the pinned base, then
+# install vllm==0.32.0 (--no-deps) in its own bounded layer.
+RUN set -euo pipefail \
+    && SITE_PKGS="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
+    && cp "${SITE_PKGS}/vllm_metax/models/qwen4_exp/metax/ops/qsa.py" /tmp/qsa_mxc550_fast.py \
+    && pip install --no-cache-dir --no-deps --index-url "${PIP_INDEX_URL}" "vllm==${ENGINE_VERSION}"
+
+# Step 2: Download, SHA-256 verify, and install vllm_metax 0.32.0 (--no-deps), then
+# restore qsa_mxc550_fast.py alongside the upgraded ops/qsa.py.
+RUN set -euo pipefail \
+    && SITE_PKGS="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
+    && WHL="/tmp/$(basename "${VLLM_METAX_WHEEL_URL}")" \
+    && python3 -c 'import urllib.request, sys; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "${VLLM_METAX_WHEEL_URL}" "${WHL}" \
+    && echo "${VLLM_METAX_WHEEL_SHA256}  ${WHL}" | sha256sum -c - \
+    && pip install --no-cache-dir --no-deps --force-reinstall "${WHL}" \
+    && rm -f "${WHL}" \
+    && mv /tmp/qsa_mxc550_fast.py "${SITE_PKGS}/vllm_metax/models/qwen4_exp/metax/ops/qsa_mxc550_fast.py"
+
+# Step 3: Apply MACA 3.9 shims, fast QSA dispatch, opt-in W8A8 lm_head hook, manifest,
+# and build-time requires gate.
+COPY maca/write_manifest.py /opt/gpuworks/maca/write_manifest.py
+COPY maca/vllm-032-fixes /opt/gpuworks/maca/vllm-032-fixes
+COPY shared/assert_requires.sh /opt/gpuworks/shared/assert_requires.sh
+ENV GPUWORKS_EXPECT_ENGINE=vllm GPUWORKS_EXPECT_ENGINE_VERSION=${ENGINE_VERSION}
+RUN set -euo pipefail \
+    && python3 /opt/gpuworks/maca/vllm-032-fixes/install_maca_vllm032_fixes.py \
+    && ENGINE=vllm python3 /opt/gpuworks/maca/write_manifest.py \
+    && ENGINE=vllm bash /opt/gpuworks/shared/assert_requires.sh
+
+LABEL org.opencontainers.image.title="gpuworks-runner" \
+      org.opencontainers.image.vendor="gpuworks" \
+      org.opencontainers.image.revision="${IMAGE_REVISION}" \
+      io.gpuworks.image.id="${IMAGE_ID}" \
+      io.gpuworks.engine="vllm" \
+      io.gpuworks.engine.version="${ENGINE_VERSION}" \
+      io.gpuworks.framework="maca" \
+      io.gpuworks.framework.version="${FRAMEWORK_VERSION}" \
+      io.gpuworks.requires="${REQUIRES}"
