@@ -78,9 +78,6 @@ type auditCase struct {
 	// customRouter serves the request on an alternate router (such as
 	// ClusterEnrollmentRouter) instead of the core router.
 	customRouter func(*testing.T, *tokenRig) http.Handler
-	// noQuery omits the query sentinel when the router forbids query strings;
-	// the request headers still carry auditSentinel.
-	noQuery bool
 	// tls sets a completed TLS handshake on the request.
 	tls bool
 	// prepareReq adjusts the built request (for example replacing the bearer

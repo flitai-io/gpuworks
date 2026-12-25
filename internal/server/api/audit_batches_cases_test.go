@@ -3,12 +3,10 @@ package api
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -264,15 +262,4 @@ func seedAuditBatch(t *testing.T, st *store.Store, tenant store.TenantID, userID
 		t.Fatal(err)
 	}
 	return b
-}
-
-func jsonFieldID(field string) func(*testing.T, *httptest.ResponseRecorder) string {
-	return func(t *testing.T, rec *httptest.ResponseRecorder) string {
-		t.Helper()
-		var body map[string]any
-		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-			t.Fatalf("decode %s: %v", rec.Body, err)
-		}
-		return fmt.Sprint(body[field])
-	}
 }

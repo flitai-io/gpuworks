@@ -394,8 +394,10 @@ func withNodeSecretbox(t *testing.T, st *store.Store) {
 func jsonFieldID(keys ...string) func(*testing.T, *httptest.ResponseRecorder) string {
 	return func(t *testing.T, rec *httptest.ResponseRecorder) string {
 		t.Helper()
+		dec := json.NewDecoder(strings.NewReader(rec.Body.String()))
+		dec.UseNumber()
 		var cur any
-		if err := json.Unmarshal(rec.Body.Bytes(), &cur); err != nil {
+		if err := dec.Decode(&cur); err != nil {
 			t.Fatalf("decode response %s: %v", rec.Body, err)
 		}
 		for _, k := range keys {
@@ -405,11 +407,21 @@ func jsonFieldID(keys ...string) func(*testing.T, *httptest.ResponseRecorder) st
 			}
 			cur = m[k]
 		}
-		s, ok := cur.(string)
-		if !ok || s == "" {
-			t.Fatalf("non-string id at %v in %s", keys, rec.Body)
+		switch v := cur.(type) {
+		case string:
+			if v == "" {
+				t.Fatalf("empty id at %v in %s", keys, rec.Body)
+			}
+			return v
+		case json.Number:
+			if v.String() == "" {
+				t.Fatalf("empty numeric id at %v in %s", keys, rec.Body)
+			}
+			return v.String()
+		default:
+			t.Fatalf("non-id %T at %v in %s", cur, keys, rec.Body)
+			return ""
 		}
-		return s
 	}
 }
 
