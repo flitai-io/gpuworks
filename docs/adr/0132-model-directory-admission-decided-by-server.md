@@ -17,7 +17,7 @@ GWKS-199 遇到识别规则误判的目录：Qwen-Image 这类 pipeline 的组�
 3. **force 按拒绝清单放行。** 带 `force` 时，只有 `forceRefuses` 列出的检查仍然拒绝：空目录（`empty_model_directory`）、未完成的下载（`unfinished_download`）和已知属于另一模型的组件（`model_component`）。其余发现，包括这个版本还不认识的检查，都作为警告放行。一个检查只在满足下列条件之一时加入清单：运维不需要 GPUWorks 改动就能在目录里消除它（删掉残留的 `.part`），或者越过它登记永远没有意义（目录里没有字节），或者该目录已由另一个模型拥有。
 4. **越过的发现不落库。** 发现随登记响应返回（`registration_findings`），server 日志记一条 warn，写明节点、路径与越过的检查。越过了发现的登记不改写模型已有的元数据。目录本身完整时，带不带 `force` 结果相同。
 5. **删除登记或导入的目录前重新检查。** 两个删除入口（`DELETE /api/v1/models/{id}/nodes/{uuid}`、`DELETE /api/v1/models/{id}/storages/{storage_id}`）对登记或导入来的、仍在磁盘上的目录先调 `model.inspect_dir`：仍是一个完整模型时照旧删除；不是时只删记录、保留文件，响应带 `files_kept: true`；目录已不在时只删记录（agent 以 `PATH_NOT_FOUND` 回答）；检查失败时返回 409，什么都不删。GPUWorks 自己写下的目录（下载、复制、缓存）不检查。本地检查保留所选存储根下的父模型上下文。共享存储上的检查与删除经同一个能检查的在线写节点；不支持 `model.inspect_dir` 的老 agent 判断不了目录归谁，所以节点或共享存储的写节点都是老 agent 时返回 409 `AGENT_UPGRADE_REQUIRED`，什么都不删：共享存储的导入与删除可能经不同节点，agent 也可能被回滚，「老 agent 不可能接受过强制登记」并不成立。
-6. **升级提示。** 不支持 `model.inspect_dir` 的节点返回 `AGENT_UPGRADE_REQUIRED`，不会回退到 `model.register_path` 或逐个读取文件。旧 agent 支持检查但仅报告组件未验证或规则推测的文件缺失时，server 无法确认它是否查过索引。普通登记提示升级 agent 后重试（`agent_upgrade_recommended`），并保留强制登记。
+6. **升级提示。** 不支持 `model.inspect_dir` 的节点返回 `AGENT_UPGRADE_REQUIRED`，不会回退到 `model.register_path` 或逐个读取文件。支持声明检查的 agent 在有检查发现时标记 `checks_component_declarations`，即使清单解析失败也会标记。缺少这一能力时，若旧 agent 仅报告组件未验证、推测文件缺失，或因管线清单读取失败而未识别出入口，server 在可强制的普通拒绝中追加升级建议（`agent_upgrade_recommended`）。保留原始错误与强制入口。该标记本身不证明文件齐全。
 
 ### 宽松识别，谨慎拦截，允许人工兜底
 
@@ -33,7 +33,7 @@ GWKS-199 遇到识别规则误判的目录：Qwen-Image 这类 pipeline 的组�
 | 未识别出入口或同时识别出多个入口 | 提示检查所选目录，允许强制登记 |
 | 空目录、未完成下载、仅属于另一模型的组件 | 始终拒绝 |
 
-例如，Qwen-Image 的编码器类名可能尚无对应规则。即使如此，agent 仍须读取该组件的权重索引。旁边存在另一份权重也不能替代索引指定的分片。数值数组等管线配置不会成为组件。
+例如，Qwen-Image 的编码器类名可能尚无对应规则。即使如此，agent 仍须读取该组件的权重索引。旁边存在另一份权重也不能替代索引指定的分片。数值数组等管线配置不会成为组件。清单显式指定的本地 `subfolder` 同时决定组件归属和检查位置。当 `pretrained_model_name_or_path` 与当前目录的组织名和模型名或 Hub 缓存仓库标识一致时，仍检查本地子目录。其他仓库的依赖不能由同名本地目录满足。不同导出并存时优先选择所属库的标准索引。适用的变体索引优先于散放的权重，优化器和适配器索引不作为组件权重索引。
 
 **删除保持原有门槛。** 对只能确认声明文件齐全的模型，agent 仍报告 `incomplete`，并用 `declared_files_present` 表示已核对声明。缺少这一信息时不推断已检查。登记可以接受这类模型，删除时仍按 `Complete()` 重新检查。不能严格确认完整性时只删登记，保留目录及文件。
 
@@ -43,7 +43,7 @@ GWKS-199 遇到识别规则误判的目录：Qwen-Image 这类 pipeline 的组�
 - **登记成本与风险。** 登记成功后，引擎仍可能在加载时发现缺少未列明的词表或不支持该布局。接受这个代价，避免每个新组件都要等 GPUWorks 发版。server 统一执行登记策略。需要获取新的文件证据时也要升级 agent。
 - **发现不落库**：按「新增持久化事实必须谨慎」，越过的发现只在响应与日志里。需要在模型详情里长期显示时另行决定。
 - **删除前重新检查，而不是所有登记目录都只删记录**：普通登记的完整模型删除行为不变。代价是删除登记目录时多一次 RPC，强制登记的上级目录 GPUWorks 不会再删，要运维自己清理。边界：上级目录的根下直接放着一个模型的文件、子目录里还有别的模型时，检查结果是完整，删除时照旧删整个目录；这种目录不带 `force` 也能登记，是存量情形，目录之间的归属与重叠另行处理。只在子目录里放模型的上级目录（一个或多个）、HF cache 根目录都检查为不完整，删除时保留文件。检查与删除是两次 RPC，其间新放进目录的内容随目录一起删除。另一个代价：节点仍是老 agent 时，登记或导入来的目录要先升级 agent 才能删除文件。
-- **不按 [ADR 0122](0122-compat-code-support-window.md) 保留 `model.register_path`**：只有比 agent 老的 server 才会调用它。[升级与版本兼容](../how-to/upgrade-and-compatibility.md#版本不一致时会怎样)对「老 server + 新 agent」要求先升级 server，计算节点页把高于 server 的 agent 标为「待对齐」，控制台的 agent 升级以 server 的版本为目标。保留它就要在 agent 里留着旧的单入口判定，等于登记规则在 agent 里还有一份副本，正是决策 1、2 要去掉的。ADR 0122 仍是提议中，它的登记文件与检查还没有实施。代价是 server 回滚期间，老 server 对新 agent 的登记以「未知方法」失败，直到 agent 对齐。
+- **不按 [ADR 0122](0122-compat-code-support-window.md) 保留 `model.register_path`**：只有比 agent 老的 server 才会调用它。[升级与版本兼容](../how-to/upgrade-and-compatibility.md#版本不一致时会怎样)对「老 server + 新 agent」要求先升级 server，计算节点页把高于 server 的 agent 标为「待对齐」，控制台的 agent 升级以 server 的版本为目标。保留它就要在 agent 里留着旧的单入口判定，等于登记规则在 agent 里还有一份副本，正是决策 1、2 要去掉的。旧 agent 的兼容处理按已接受的 ADR 0122 登记并检查支持窗口。代价是 server 回滚期间，老 server 对新 agent 的登记以「未知方法」失败，直到 agent 对齐。
 
 ## 验证
 
@@ -51,6 +51,6 @@ GWKS-199 遇到识别规则误判的目录：Qwen-Image 这类 pipeline 的组�
 - `TestForceRefusesWhatItsListNames`：往 `forceRefuses` 加一项就足以让带 `force` 的登记拒绝它。
 - `TestEntryPointsAdmitThroughTheDirectoryCheck`：三个入口都只检查一次、按同一判定登记或拒绝，拒绝时不写记录。
 - `TestForcedRegistrationKeepsExistingMetadata`：越过发现的登记不改写已有元数据。
-- `TestInspectingWithAnOlderAgentAsksForAnUpgrade`：老 agent 返回 `AGENT_UPGRADE_REQUIRED`。
+- `TestInspectingWithAnOlderAgentAsksForAnUpgrade` 覆盖不支持检查 RPC 的节点。`TestAdmissionOldPipelineReport` 与 `TestInspectDirDeclarationWire` 核对旧响应、升级建议、强制登记和字段缺省值。
 - `TestManifestRegistrationAndRemoval`、`TestScanManifestDeclarations` 和 `TestDirectoryRemovalRechecksOperatorFilesBeforeDeleting` 覆盖普通登记、扫描、缺片诊断和删除保护。检查失败时保留登记和文件。
 - `TestForceRegistrationThroughRealAgent`（真实 agent）：强制登记与拒绝；强制登记一个装着两个模型的上级目录后删除，目录与其中文件都还在。

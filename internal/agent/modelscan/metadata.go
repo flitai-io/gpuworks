@@ -16,15 +16,23 @@ import (
 // (hubCacheRepository).
 func ParseMetadata(ctx context.Context, dir string) (modelmetadata.Report, error) {
 	scope, name := dir, "."
+	hint := repositoryHint(dir)
 	if repo, ok := hubCacheRepository(dir); ok {
 		scope, name = repo, path.Join("snapshots", filepath.Base(filepath.Clean(dir)))
+		hint = strings.Replace(strings.TrimPrefix(filepath.Base(repo), "models--"), "--", "/", 1)
 	}
 	v, err := OpenView(scope)
 	if err != nil {
 		return modelmetadata.Report{}, err
 	}
 	defer v.Close()
-	return modelmetadata.Parse(ctx, modelmetadata.Input{Path: name, BaseName: filepath.Base(filepath.Clean(dir))}, v)
+	return modelmetadata.Parse(ctx, modelmetadata.Input{Path: name, BaseName: filepath.Base(filepath.Clean(dir)), RepositoryHint: hint}, v)
+}
+
+// Keep the namespace so other/model cannot satisfy a reference to org/model.
+func repositoryHint(dir string) string {
+	dir = filepath.Clean(dir)
+	return path.Join(filepath.Base(filepath.Dir(dir)), filepath.Base(dir))
 }
 
 // hubCacheRepository is the huggingface_hub cache folder that the snapshot

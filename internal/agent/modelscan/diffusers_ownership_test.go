@@ -3,10 +3,79 @@ package modelscan
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 )
+
+func TestScanManifestSelfReference(t *testing.T) {
+	// Cosmos3-Nano records its own repository in the modular loading spec.
+	// A directory with the same leaf name under a different owner is not it.
+	root := t.TempDir()
+	const repo = "nvidia/Cosmos3-Nano"
+	const other = "other/Cosmos3-Nano"
+	const snapshot = "hub/models--nvidia--Cosmos3-Nano/snapshots/abc"
+	mkdir(t, p(root, "hub/models--nvidia--Cosmos3-Nano/blobs"))
+	for _, name := range []string{repo, other, snapshot} {
+		write(t, p(root, name+"/modular_model_index.json"), `{"_class_name":"Cosmos3OmniModularPipeline","transformer":["diffusers","Cosmos3OmniTransformer",{"pretrained_model_name_or_path":"nvidia/Cosmos3-Nano","subfolder":"transformer"}]}`)
+		write(t, p(root, name+"/transformer/diffusion_pytorch_model.safetensors.index.json"), `{"weight_map":{"x":"part"}}`)
+		write(t, p(root, name+"/transformer/part"), "weights")
+	}
+	scan, err := Scan(t.Context(), root, Options{MaxDepth: 8})
+	got := byRel(scan)
+	self, ok := got[repo]
+	if err != nil || !ok || self.Incomplete || !got[other].Incomplete {
+		t.Fatalf("local and external references: %+v %v", scan.Candidates, err)
+	}
+	for _, scope := range []string{"", root} {
+		in, err := InspectDir(t.Context(), scope, p(root, repo))
+		if err != nil || !in.HasDeclaredFiles() || in.Complete() || len(in.Report.Components) != 1 || in.Report.Components[0].Path != "transformer" {
+			t.Errorf("self reference: %+v %v", in, err)
+		}
+		in, err = InspectDir(t.Context(), scope, p(root, snapshot))
+		if err != nil || !in.HasDeclaredFiles() || in.Complete() {
+			t.Errorf("snapshot self reference: %+v %v", in, err)
+		}
+	}
+	write(t, p(root, repo+"/transformer/diffusion_pytorch_model.safetensors.index.json"), `{"weight_map":{"x":"absent"}}`)
+	in, err := InspectDir(t.Context(), root, p(root, repo))
+	if err != nil || in.HasDeclaredFiles() || !hasFinding(in, "declared_file_missing") || hasFinding(in, "external_component") {
+		t.Fatalf("self reference hid missing shard: %+v %v", in, err)
+	}
+}
+
+func TestScanManifestSubfolder(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"complete", "missing"} {
+		write(t, p(root, name+"/modular_model_index.json"), `{"_class_name":"Pipeline","encoder":["transformers","FutureEncoder",{"subfolder":"parts/encoder"}]}`)
+		dir := name + "/parts/encoder"
+		write(t, p(root, dir+"/config.json"), `{"model_type":"bert"}`)
+		write(t, p(root, dir+"/model.safetensors.index.json"), `{"weight_map":{"x":"part.safetensors"}}`)
+		if name == "complete" {
+			write(t, p(root, dir+"/part.safetensors"), "weights")
+		} else {
+			write(t, p(root, name+"/encoder/other"), "unrelated")
+		}
+	}
+	scan, err := Scan(t.Context(), root, Options{MaxDepth: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := byRel(scan)
+	complete, ok := got["complete"]
+	if len(got) != 2 || !ok || complete.Incomplete || !got["missing"].Incomplete ||
+		!strings.Contains(got["missing"].IncompleteReason, "parts/encoder/part.safetensors") {
+		t.Fatalf("scan followed the key instead of the declared directory: %+v", scan.Candidates)
+	}
+	for _, name := range []string{"complete", "missing"} {
+		child := name + "/parts/encoder"
+		in, err := InspectDir(t.Context(), root, p(root, child))
+		if err != nil || skippedMap(scan)[child] != proto.ScanSkipComponent || !in.Report.Component || len(in.Report.Entries) != 0 {
+			t.Errorf("%s lost its owner: %+v %v", child, in, err)
+		}
+	}
+}
 
 func TestScanDualDiffusersManifestsKeepComponentsAndIndependentEntries(t *testing.T) {
 	root := t.TempDir()

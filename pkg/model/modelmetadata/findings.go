@@ -108,6 +108,9 @@ type DirInspection struct {
 	Revision string    `json:"revision,omitempty"`
 	Report   Report    `json:"report"`
 	Findings []Finding `json:"findings,omitempty"`
+	// ChecksComponentDeclarations accompanies findings even when a malformed
+	// manifest yielded no entry. It never grants admission.
+	ChecksComponentDeclarations bool `json:"checks_component_declarations,omitempty"`
 }
 
 // HasRequiredFiles includes layouts where only GPUWorks' assumptions

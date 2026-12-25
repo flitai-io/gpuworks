@@ -19,6 +19,17 @@ const (
 )
 
 func readCheckpointIndex(ctx context.Context, files FileView, name string) ([]string, bool, error) {
+	// Multiple rules can share a large index in one Parse. Only cache its
+	// unique shard names. Callers resolve paths in place on their own copy.
+	cache, _ := files.(*cachedView)
+	if cache != nil {
+		if paths, ok := cache.indexes[name]; ok {
+			if err := ctx.Err(); err != nil {
+				return nil, false, err
+			}
+			return slices.Clone(paths), true, nil
+		}
+	}
 	info, err := files.Stat(ctx, name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
@@ -86,6 +97,12 @@ func readCheckpointIndex(ctx context.Context, files FileView, name string) ([]st
 		paths = append(paths, path)
 	}
 	slices.Sort(paths)
+	if cache != nil {
+		if cache.indexes == nil {
+			cache.indexes = make(map[string][]string)
+		}
+		cache.indexes[name] = slices.Clone(paths)
+	}
 	return paths, true, nil
 }
 

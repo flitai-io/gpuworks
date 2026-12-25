@@ -232,3 +232,31 @@ func TestPipelineSettingsDoNotGrantDeletion(t *testing.T) {
 		}
 	}
 }
+
+// A root Sentence Transformers module shares its index with the Transformers
+// rule. Repeated reads past the small document cache spend the next module's
+// read budget (LocalView), even when every shard exists.
+func TestManifestSharedIndexReadOnce(t *testing.T) {
+	const root = "repo/model.safetensors.index.json"
+	files := map[string]string{
+		"repo/config.json":                       `{"model_type":"bert"}`,
+		"repo/modules.json":                      `[{"path":"","type":"custom.Encoder"},{"path":"head","type":"custom.Head"}]`,
+		root:                                     `{"weight_map":{"x":"part"}}` + strings.Repeat(" ", 3<<20),
+		"repo/part":                              "weights",
+		"repo/head/model.safetensors.index.json": `{"weight_map":{"y":"part"}}`,
+		"repo/head/part":                         "weights",
+	}
+	view := memory(files)
+	report, err := Parse(t.Context(), Input{Path: "repo"}, view)
+	if err != nil || len(report.Entries) != 1 || !report.Entries[0].HasRequiredFiles() ||
+		!slices.Equal(report.Entries[0].Files, []string{"repo/part", "repo/head/part"}) {
+		t.Fatalf("shared index: %+v %v", report, err)
+	}
+	var size int64
+	for _, contents := range files {
+		size += int64(len(contents))
+	}
+	if view.readBytes > size {
+		t.Fatalf("read %d bytes from %d bytes of files", view.readBytes, size)
+	}
+}

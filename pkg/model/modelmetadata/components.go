@@ -10,54 +10,72 @@ import (
 	"strings"
 )
 
-// Component contracts describe saved files, not pipeline roles: a scheduler
-// needs configuration while a model needs weights. Unknown Python classes
-// cannot be verified by the presence of their directory alone.
+// The library chooses which export to check. Class-specific file
+// expectations are advisory for registration.
 type componentContract struct {
-	config  string
-	weights []string
+	config         string
+	weightNames    []string
+	requireWeights bool
 	// Any one complete set satisfies non-weight assets (e.g. fast/slow tokenizers).
 	fileSets [][]string
 }
 
+var (
+	transformersWeights = []string{"model.safetensors", "pytorch_model.bin"}
+	diffusersWeights    = []string{"diffusion_pytorch_model.safetensors", "diffusion_pytorch_model.bin"}
+)
+
 func sentenceTransformerContract(class string) (componentContract, bool) {
+	c := componentContract{weightNames: transformersWeights}
 	switch class {
 	case "Normalize":
 		return componentContract{}, true // save() writes no files.
 	case "Transformer", "Dense":
-		return componentContract{config: "config.json", weights: []string{"model.safetensors", "pytorch_model.bin"}}, true
+		c.config, c.requireWeights = "config.json", true
 	case "Pooling", "LogitScore":
-		return componentContract{config: "config.json"}, true
+		c.config = "config.json"
 	default:
-		return componentContract{}, false
+		return c, false
 	}
+	return c, true
 }
 
 func diffusersComponentContract(library, class string) (componentContract, bool) {
-	if library == "transformers" {
+	var c componentContract
+	switch library {
+	case "diffusers":
+		c.weightNames = diffusersWeights
+		switch {
+		case strings.HasSuffix(class, "Scheduler"):
+			c.config = "scheduler_config.json"
+		case strings.Contains(class, "Model") || strings.HasPrefix(class, "Autoencoder") || strings.HasPrefix(class, "UNet"):
+			c.config, c.requireWeights = "config.json", true
+		default:
+			return c, false
+		}
+	case "transformers":
+		c.weightNames = transformersWeights
 		switch class {
 		case "CLIPTokenizer":
-			return componentContract{fileSets: [][]string{{"vocab.json", "merges.txt"}}}, true
+			c.fileSets = [][]string{{"vocab.json", "merges.txt"}}
 		case "CLIPTokenizerFast":
-			return componentContract{fileSets: [][]string{{"tokenizer.json"}, {"vocab.json", "merges.txt"}}}, true
+			c.fileSets = [][]string{{"tokenizer.json"}, {"vocab.json", "merges.txt"}}
 		case "T5Tokenizer":
-			return componentContract{fileSets: [][]string{{"spiece.model"}}}, true
+			c.fileSets = [][]string{{"spiece.model"}}
 		case "T5TokenizerFast":
-			return componentContract{fileSets: [][]string{{"tokenizer.json"}, {"spiece.model"}}}, true
+			c.fileSets = [][]string{{"tokenizer.json"}, {"spiece.model"}}
 		case "CLIPImageProcessor", "CLIPFeatureExtractor":
-			return componentContract{config: "preprocessor_config.json"}, true
+			c.config = "preprocessor_config.json"
+		default:
+			if !strings.Contains(class, "Model") {
+				return c, false
+			}
+			c.config, c.requireWeights = "config.json", true
 		}
-	}
-	switch {
-	case library == "diffusers" && strings.HasSuffix(class, "Scheduler"):
-		return componentContract{config: "scheduler_config.json"}, true
-	case library == "diffusers" && (strings.Contains(class, "Model") || strings.HasPrefix(class, "Autoencoder") || strings.HasPrefix(class, "UNet")):
-		return componentContract{config: "config.json", weights: []string{"diffusion_pytorch_model.safetensors", "diffusion_pytorch_model.bin"}}, true
-	case library == "transformers" && strings.Contains(class, "Model"):
-		return componentContract{config: "config.json", weights: []string{"model.safetensors", "pytorch_model.bin"}}, true
 	default:
-		return componentContract{}, false
+		return c, false
 	}
+	return c, true
 }
 
 // Finish the entry after all components have been checked. Until here,
@@ -74,9 +92,9 @@ func (r *RuleResult) setCompositeEntry(e Entry, unfamiliarSettings bool) {
 func validateComponent(ctx context.Context, files FileView, dir, class string, contract componentContract, known bool, entry *Entry, result *RuleResult) error {
 	if !known {
 		result.Issues = append(result.Issues, Issue{Path: dir, Code: CheckUnverifiedComponent, Detail: "no local validation contract is available for component class " + class})
-		return checkComponentIndex(ctx, files, dir, entry, result)
+		return checkComponentWeights(ctx, files, dir, contract, entry, result)
 	}
-	if contract.config == "" && len(contract.weights) == 0 && len(contract.fileSets) == 0 {
+	if contract.config == "" && len(contract.weightNames) == 0 && len(contract.fileSets) == 0 {
 		return nil
 	}
 	info, err := files.Stat(ctx, dir)
@@ -103,32 +121,71 @@ func validateComponent(ctx context.Context, files FileView, dir, class string, c
 			return err
 		}
 	}
-	if len(contract.weights) == 0 {
-		return nil
-	}
-	weights, issues, err := checkpointWithNames(ctx, dir, entry.Format, files, contract.weights)
-	if err != nil {
-		return componentReadError(dir, err, entry, result)
-	}
-	if len(weights.Files) == 0 {
-		contractMissing(entry, path.Join(dir, "model weights"))
-		return checkComponentIndex(ctx, files, dir, entry, result)
-	}
-	mergeComponentWeights(entry, result, weights, issues)
-	return nil
+	return checkComponentWeights(ctx, files, dir, contract, entry, result)
 }
 
-// If the class does not identify a weight export, the component's own
-// index can still name required shards. Never infer filenames from the class.
-func checkComponentIndex(ctx context.Context, files FileView, dir string, entry *Entry, result *RuleResult) error {
+// Prefer the library's own export even if the Python class is unfamiliar.
+// A training checkpoint or an adapter is not a component weight index.
+func componentIndexes(dir string, items []FileInfo, names []string) ([]string, bool) {
+	for _, name := range names {
+		if hasName(items, name+".index.json") {
+			return []string{path.Join(dir, name+".index.json")}, true
+		}
+	}
+	var candidates []FileInfo
+	hasOwnExport := false
+	for _, item := range items {
+		if !item.IsDir && componentWeightName(item.Name, names) {
+			hasOwnExport = true
+		}
+		weight, ok := strings.CutSuffix(item.Name, ".index.json")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSuffix(weight, path.Ext(weight)) {
+		case "optimizer", "adapter_model":
+			continue
+		}
+		candidates = append(candidates, item)
+	}
+	// The other library's default index is unrelated when this export is
+	// present. With no such evidence, a new layout may use that very index.
+	if hasOwnExport {
+		candidates = slices.DeleteFunc(candidates, func(item FileInfo) bool {
+			weight := strings.TrimSuffix(item.Name, ".index.json")
+			return slices.Contains(transformersWeights, weight) || slices.Contains(diffusersWeights, weight)
+		})
+	}
+	return checkpointIndexes(dir, candidates), false
+}
+
+func checkComponentWeights(ctx context.Context, files FileView, dir string, contract componentContract, entry *Entry, result *RuleResult) error {
 	items, err := files.ReadDir(ctx, dir)
 	if err != nil {
 		return componentReadError(dir, err, entry, result)
 	}
-	if len(checkpointIndexes(dir, items)) == 0 {
+	indexes, standard := componentIndexes(dir, items, contract.weightNames)
+	if len(indexes) == 0 && !contract.requireWeights {
 		return nil
 	}
-	weights, issues, err := checkpoint(ctx, dir, entry.Format, files)
+	var weights Entry
+	var issues []Issue
+	if len(indexes) > 0 {
+		weights.Files, err = indexedCheckpointFiles(ctx, files, dir, indexes)
+		if err == nil {
+			issues, err = checkRequired(ctx, &weights, files)
+		}
+		if contract.requireWeights && !standard {
+			// A variant can satisfy registration without proving the
+			// standard layout required for deletion.
+			result.Issues = append(result.Issues, Issue{Path: dir, Code: CheckUnverifiedComponent, Detail: "non-standard component weight index"})
+		}
+	} else {
+		weights, issues, err = looseComponentCheckpoint(ctx, dir, files, contract.weightNames, items)
+		if err == nil && len(weights.Files) == 0 {
+			contractMissing(entry, path.Join(dir, "model weights"))
+		}
+	}
 	if err != nil {
 		var pe *fs.PathError
 		if errors.As(err, &pe) {

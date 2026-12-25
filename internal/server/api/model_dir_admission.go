@@ -98,9 +98,17 @@ var forceRefuses = map[string]bool{
 
 const checkAgentUpgradeRecommended = "agent_upgrade_recommended"
 
-// Older inspections stop at an unknown class before looking at its index.
-// Suggest an upgrade only when that lack of evidence explains the refusal.
+// Older inspectors may reject a pipeline setting before producing an entry,
+// or stop at an unfamiliar class before checking its index. Never infer the
+// cause from the node's English detail.
+// compat: until v26.12 move to v26.13 when that line is registered on master
 func missingDeclarationCheck(in modelmetadata.DirInspection) bool {
+	if in.ChecksComponentDeclarations {
+		return false
+	}
+	if len(in.Report.Entries) == 0 {
+		return slices.ContainsFunc(in.Findings, modelmetadata.Finding.UnreadablePipelineManifest)
+	}
 	if len(in.Report.Entries) != 1 || !in.Report.Entries[0].Incomplete {
 		return false
 	}

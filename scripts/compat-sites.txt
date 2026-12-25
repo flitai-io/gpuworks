@@ -5,6 +5,9 @@
 # change that removes its code; new compatibility code adds its line in the
 # same change. make check-compat-markers checks this file.
 
+# Model inspections before agents checked component declarations.
+internal/server/api/model_dir_admission.go missingDeclarationCheck
+
 # The server reads reports of agents that predate the check statuses and
 # UPPER_SNAKE codes (ADR 0067).
 internal/proto/check.go NormalizeCode

@@ -166,6 +166,46 @@ func TestInspectingWithAnOlderAgentAsksForAnUpgrade(t *testing.T) {
 	}
 }
 
+func TestAdmissionOldPipelineReport(t *testing.T) {
+	// Captured from the v26.13.0 parser on Qwen-Image-2.1-Turbo. Keep the
+	// literal wire shape independent of this server's DirInspection type.
+	const old = `{"path":"/review","size_bytes":123,"report":{"issues":[{"path":"model_index.json","code":"metadata_unreadable","detail":"sample_sigmas: component library and class must be non-empty strings"}]},"findings":[{"check":"no_model_entry"},{"check":"metadata_unreadable","path":"model_index.json","detail":"sample_sigmas: component library and class must be non-empty strings"}]}`
+	for _, tc := range []struct {
+		name, raw string
+		upgrade   bool
+	}{
+		{"old pipeline", old, true},
+		{"old modular", strings.ReplaceAll(old, "model_index.json", "modular_model_index.json"), true},
+		{"other metadata", strings.ReplaceAll(old, "model_index.json", "config.json"), false},
+		{"current pipeline", `{"checks_component_declarations":true,` + old[1:], false},
+		{"missing shard", `{"report":{"entries":[{"path":".","incomplete":true}]},"findings":[{"check":"declared_file_missing","path":"part"}]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var in modelmetadata.DirInspection
+			if err := json.Unmarshal([]byte(tc.raw), &in); err != nil {
+				t.Fatal(err)
+			}
+			_, err := admitModelDir(in, admitStrict)
+			findings := requireDirError(t, err, messages.ErrorModelDirectoryRejected)
+			for _, original := range in.Findings {
+				requireFailedFinding(t, findings, original.Check, original.Path, original.Detail)
+			}
+			last := findings[len(findings)-1]
+			if (last.Check == checkAgentUpgradeRecommended && last.Status == proto.CheckWarn) != tc.upgrade {
+				t.Errorf("upgrade=%v, got %+v", tc.upgrade, findings)
+			}
+			var refusal *messages.ProductError
+			if !errors.As(err, &refusal) || refusal.Params()["forceable"] != true {
+				t.Fatalf("lost force option: %v", err)
+			}
+			forced, err := admitModelDir(in, admitForced)
+			if err != nil || len(forced) != len(in.Findings) {
+				t.Fatalf("force changed: %+v %v", forced, err)
+			}
+		})
+	}
+}
+
 // Each manual entry point admits through the same check: force registers a
 // directory the check objects to, with its real size, and still refuses an
 // empty one.

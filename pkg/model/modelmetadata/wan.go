@@ -62,7 +62,7 @@ func parseWan(ctx context.Context, in Input, files FileView) (RuleResult, error)
 		dir := path.Join(in.Path, name)
 		config := path.Join(dir, "config.json")
 		result.Components = append(result.Components, Reference{Path: dir, Role: "component", Source: config})
-		contract := componentContract{config: "config.json", weights: []string{"diffusion_pytorch_model.safetensors"}}
+		contract := componentContract{config: "config.json", requireWeights: true, weightNames: []string{"diffusion_pytorch_model.safetensors"}}
 		if err := validateComponent(ctx, files, dir, "WanModel", contract, true, &entry, &result); err != nil {
 			return RuleResult{}, err
 		}

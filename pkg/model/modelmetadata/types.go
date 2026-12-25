@@ -30,8 +30,11 @@ type FileView interface {
 type Input struct {
 	// BaseName identifies a directory inspected as the root (".") of a confined view.
 	BaseName string
-	Path     string
-	Context  Context
+	// RepositoryHint is the local owner/name used to recognize a pipeline's
+	// self-reference. It never changes the file scope or the registered source.
+	RepositoryHint string
+	Path           string
+	Context        Context
 }
 
 // Context contains only evidence from an already identified repository. All
