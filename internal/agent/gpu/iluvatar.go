@@ -120,21 +120,26 @@ func (p *IluvatarProber) Metrics(ctx context.Context) ([]Metric, error) {
 }
 
 type iluvatarProcessSample struct {
+	outwaited bool // protected by processMu
 	query     *privateVendorQuery
 	processes []ComputeProcess
 	began, at time.Time
 	err       error
 }
 
-// ComputeProcesses gives the agent each process and the card it holds.
+// ComputeProcesses lists processes and the cards they hold. A slow or
+// shared query can confirm a process without confirming that another
+// card is free. Callers relying on absence must use WithResultTime and
+// check that the result is not Partial.
 func (p *IluvatarProber) ComputeProcesses(ctx context.Context) ([]ComputeProcess, error) {
+	asked := time.Now()
 	wait := time.NewTimer(vendorCLITimeout)
 	defer wait.Stop()
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		sample, err := p.processListing()
+		sample, prior, err := p.processListing()
 		if err != nil {
 			return nil, err
 		}
@@ -148,37 +153,57 @@ func (p *IluvatarProber) ComputeProcesses(ctx context.Context) ([]ComputeProcess
 			if !fresh(sample.at) {
 				continue
 			}
-			if sample.err != nil {
-				return nil, sample.err
-			}
-			RecordResultSpan(ctx, sample.began, sample.at)
-			return slices.Clone(sample.processes), nil
+			return sample.result(ctx, asked)
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-wait.C:
+			p.processMu.Lock()
+			sample.outwaited = true
+			p.processMu.Unlock()
 			sample.query.outwaited()
+			// A consistently slow driver may never answer during a
+			// poll. Keep evidence of work, never an old all-clear.
+			if prior != nil && prior.err == nil && len(prior.processes) > 0 && fresh(prior.at) {
+				return prior.result(ctx, asked)
+			}
 			return nil, ErrCLIUnresponsive
 		}
 	}
 }
 
-func (p *IluvatarProber) processListing() (*iluvatarProcessSample, error) {
+func (s *iluvatarProcessSample) result(ctx context.Context, asked time.Time) ([]ComputeProcess, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	// Even an in-flight query could have read the cards before
+	// this poll started. Preserve its evidence without freeing cards.
+	if s.began.Before(asked) {
+		MarkPartialResult(ctx)
+	}
+	RecordResultSpan(ctx, s.began, s.at)
+	return slices.Clone(s.processes), nil
+}
+
+// Share an in-flight query. A listing completed before this poll might
+// predate a new job, so always try a new read first. Only the first poll
+// after a driver timeout can fall back to that observation.
+func (p *IluvatarProber) processListing() (current, prior *iluvatarProcessSample, err error) {
 	p.processMu.Lock()
 	defer p.processMu.Unlock()
 	if sample := p.pendingProcesses; sample != nil {
 		select {
 		case <-sample.query.done:
-			// A job can start between this listing and the next poll.
-			// Only callers waiting on the same in-flight query can
-			// share its answer. A timeout preserves the last occupancy.
 			p.pendingProcesses = nil
+			if sample.outwaited {
+				prior = sample
+			}
 		default:
-			return sample, nil
+			return sample, nil, nil
 		}
 	}
 	cli, err := iluvatarCLI()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sample := &iluvatarProcessSample{}
 	args := []string{"--query-compute-apps=pid,process_name,gpu_bus_id,used_gpu_memory", "--format=csv,noheader,nounits"}
@@ -189,7 +214,7 @@ func (p *IluvatarProber) processListing() (*iluvatarProcessSample, error) {
 		}
 	})
 	p.pendingProcesses = sample
-	return sample, nil
+	return sample, prior, nil
 }
 
 // RuntimeInjection has no runtime to ask for: a caller that does not say which

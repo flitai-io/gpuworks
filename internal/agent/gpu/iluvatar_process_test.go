@@ -221,6 +221,54 @@ func TestIluvatarProcessListingAfterTheCallerLeft(t *testing.T) {
 	}
 }
 
+func TestIluvatarRepeatedDriverTimeout(t *testing.T) {
+	// A second slow read must not leave the agent permanently blind.
+	// Only a real timeout can supply a prior observation, once, and
+	// an old empty list cannot establish that a card is still free.
+	for _, tc := range []struct {
+		name, output string
+		wantBusy     bool
+	}{
+		{"busy", "77, vllm, 0000:36:00.0, 3138", true},
+		{"empty", "", false},
+		{"malformed", "77, vllm, 0000:36:00.0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			queryTimings(t, 120*time.Millisecond, 5*time.Second, time.Minute)
+			t.Setenv("IXSMI_ANSWER", tc.output)
+			useIxsmiCase(t, "#!/bin/sh\necho \"$IXSMI_ANSWER\"\n")
+			vendorQueries.Lock()
+			driver := vendorBinaryLocked("ixsmi")
+			vendorQueries.Unlock()
+			p := &IluvatarProber{}
+			driver.slot <- struct{}{}
+			_, err := p.ComputeProcesses(t.Context())
+			<-driver.slot
+			if !IsCLIUnresponsive(err) {
+				t.Fatalf("first timeout: %v", err)
+			}
+			waitIdle(t, "ixsmi")
+			asked := time.Now()
+			ctx, span := WithResultTime(t.Context())
+			driver.slot <- struct{}{}
+			got, err := p.ComputeProcesses(ctx)
+			again, againErr := p.ComputeProcesses(t.Context())
+			<-driver.slot
+			waitIdle(t, "ixsmi")
+			if tc.wantBusy {
+				if err != nil || len(got) != 1 || got[0].PID != 77 || !span.Partial() || span.Oldest().IsZero() || !span.Oldest().Before(asked) {
+					t.Fatalf("lost or redated a slow reading: %v %v %v", got, err, span.Oldest())
+				}
+			} else if !IsCLIUnresponsive(err) || got != nil {
+				t.Fatalf("reported a card free from a late listing: %v %v", got, err)
+			}
+			if !IsCLIUnresponsive(againErr) || again != nil {
+				t.Fatalf("replayed the same reading twice: %v %v", again, againErr)
+			}
+		})
+	}
+}
+
 func TestIluvatarProcessListingWaitsForOtherQueriesOfTheSameCLI(t *testing.T) {
 	queryTimings(t, 3*time.Second, 5*time.Second, time.Minute)
 	useIxsmiCase(t, "#!/bin/sh\necho 7, python, 0000:3d:00.0, 1\n")
@@ -256,6 +304,27 @@ func (c listingWaitContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
+// A driver can collect the rows before a new poll arrives and only
+// finish while that poll is waiting. The missing rows cannot free a card.
+func TestIluvatarProcessListingAlreadyInFlight(t *testing.T) {
+	ready := make(chan struct{})
+	started := time.Now().Add(-time.Second)
+	sample := &iluvatarProcessSample{
+		query: &privateVendorQuery{done: ready},
+		began: started,
+	}
+	p := &IluvatarProber{pendingProcesses: sample}
+	ctx, span := WithResultTime(t.Context())
+	poll := listingWaitContext{Context: ctx, release: sync.OnceFunc(func() {
+		sample.at = time.Now()
+		close(ready)
+	})}
+	got, err := p.ComputeProcesses(poll)
+	if err != nil || len(got) != 0 || !span.Partial() || !span.Began().Equal(started) {
+		t.Fatalf("shared listing = %v, %v, partial = %v, started = %v", got, err, span.Partial(), span.Began())
+	}
+}
+
 func TestIluvatarOnlyAcceptsAFreshListingFromOnePoll(t *testing.T) {
 	useIxsmiCase(t, "#!/bin/sh\necho 7, python, 0000:3d:00.0, 1\n")
 	ready := make(chan struct{})
@@ -284,12 +353,12 @@ func TestIluvatarConcurrentPollsCanWaitOrCancel(t *testing.T) {
 	vendorQueries.Unlock()
 	b.slot <- struct{}{}
 	p := &IluvatarProber{}
-	first, err := p.processListing()
+	first, _, err := p.processListing()
 	if err != nil {
 		<-b.slot
 		t.Fatal(err)
 	}
-	second, err := p.processListing()
+	second, _, err := p.processListing()
 	if second != first || err != nil {
 		<-b.slot
 		t.Fatal("competing reads started another listing")
