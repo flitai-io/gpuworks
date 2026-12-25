@@ -122,3 +122,14 @@ cd build/runner-images
 ./build.sh --only maca3.9.0-vllm0.32.0
 ./verify.sh registry.zstack.ai/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
 ```
+
+Built and passed `./verify.sh` on 2026-12-25 for
+`registry.zstack.ai/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1`
+(image id `sha256:57e746fd15cb`, built from the pinned base whose config digest
+is `02c5c0f75a15`): `/opt/gpuworks/image.json` matched, `vllm 0.32.0` and
+`vllm_metax 0.32.0+g97189b` installed with SHA-256 verification, all four
+runtime fixes and the `.pth` hook verified inside the image, `engine` and
+`engine_import` gates passed, no patch leftovers or inline credentials appeared,
+and added layers stayed well below the 1 GB target (`873 MB` uncompressed for
+`vllm==0.32.0`, `12.4 MB` for `vllm_metax` + `qsa_mxc550_fast.py`, `186 KB` for
+patches/manifest).

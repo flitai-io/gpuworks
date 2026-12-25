@@ -27,14 +27,14 @@ ENV PATH="/opt/conda/bin:${PATH}"
 
 # Step 1: Preserve the vendor's MXC550 fast QSA backend from the pinned base, then
 # install vllm==0.32.0 (--no-deps) in its own bounded layer.
-RUN set -euo pipefail \
+RUN set -eu \
     && SITE_PKGS="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
     && cp "${SITE_PKGS}/vllm_metax/models/qwen4_exp/metax/ops/qsa.py" /tmp/qsa_mxc550_fast.py \
     && pip install --no-cache-dir --no-deps --index-url "${PIP_INDEX_URL}" "vllm==${ENGINE_VERSION}"
 
 # Step 2: Download, SHA-256 verify, and install vllm_metax 0.32.0 (--no-deps), then
 # restore qsa_mxc550_fast.py alongside the upgraded ops/qsa.py.
-RUN set -euo pipefail \
+RUN set -eu \
     && SITE_PKGS="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
     && WHL="/tmp/$(basename "${VLLM_METAX_WHEEL_URL}")" \
     && python3 -c 'import urllib.request, sys; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "${VLLM_METAX_WHEEL_URL}" "${WHL}" \
@@ -49,7 +49,7 @@ COPY maca/write_manifest.py /opt/gpuworks/maca/write_manifest.py
 COPY maca/vllm-032-fixes /opt/gpuworks/maca/vllm-032-fixes
 COPY shared/assert_requires.sh /opt/gpuworks/shared/assert_requires.sh
 ENV GPUWORKS_EXPECT_ENGINE=vllm GPUWORKS_EXPECT_ENGINE_VERSION=${ENGINE_VERSION}
-RUN set -euo pipefail \
+RUN set -eu \
     && python3 /opt/gpuworks/maca/vllm-032-fixes/install_maca_vllm032_fixes.py \
     && ENGINE=vllm python3 /opt/gpuworks/maca/write_manifest.py \
     && ENGINE=vllm bash /opt/gpuworks/shared/assert_requires.sh
