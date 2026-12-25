@@ -64,6 +64,29 @@ func ChainRowsToDTO(rows []ChainRow) []dto.ChainedAuditEvent {
 	return out
 }
 
+// ChainEventsAfter reads chained audit rows via read and converts them to DTOs.
+func ChainEventsAfter(ctx context.Context, afterID uint64, limit int, read func(context.Context, uint64, int) ([]ChainRow, error)) ([]dto.ChainedAuditEvent, error) {
+	rows, err := read(ctx, afterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return ChainRowsToDTO(rows), nil
+}
+
+// ExportAndAudit runs Export and, once streaming starts, invokes record with
+// the self-audit result and product error code.
+func ExportAndAudit(ctx context.Context, src ExportSource, f ExportFilter, format ExportFormat, w io.Writer, now time.Time, record func(context.Context, string, string)) error {
+	started, err := Export(ctx, src, f, format, w, now)
+	if started && record != nil {
+		result, code := auditlog.ResultOK, ""
+		if err != nil {
+			result, code = auditlog.ResultFailed, messages.ErrorInternal
+		}
+		record(ctx, result, code)
+	}
+	return err
+}
+
 func derefStr(p *string) string {
 	if p == nil {
 		return ""

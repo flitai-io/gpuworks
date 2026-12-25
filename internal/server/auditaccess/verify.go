@@ -85,6 +85,28 @@ func Verify(
 	return BuildVerifyResult(in), in.StartID, len(in.Breaks) > 0 || len(in.FailedAnchors) > 0, nil
 }
 
+// VerifyAndAudit runs Verify and records the self-audit result via record.
+func VerifyAndAudit(
+	ctx context.Context,
+	cursor string,
+	limit, maxRows int,
+	run func(ctx context.Context, afterID uint64, afterHash []byte, limit int) (VerifyResultInput, error),
+	record func(ctx context.Context, startID uint64, result, code string),
+) (dto.AuditVerifyResult, error) {
+	res, startID, broken, err := Verify(ctx, cursor, limit, maxRows, run)
+	if err != nil {
+		return res, err
+	}
+	if record != nil {
+		result, code := auditlog.ResultOK, ""
+		if broken {
+			result, code = auditlog.ResultFailed, messages.ErrorAuditChainBroken
+		}
+		record(ctx, startID, result, code)
+	}
+	return res, nil
+}
+
 // BuildVerifyResult builds a dto.AuditVerifyResult from raw check output.
 func BuildVerifyResult(in VerifyResultInput) dto.AuditVerifyResult {
 	broken := make([]dto.AuditChainBreak, len(in.Breaks))

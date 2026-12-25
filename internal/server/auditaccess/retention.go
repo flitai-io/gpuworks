@@ -31,6 +31,46 @@ func BuildRetentionStatus(in auditlog.RetentionInfo) dto.AuditRetentionStatus {
 	return out
 }
 
+// RetentionOps supplies the optional clock-jump observation and trim trigger
+// from the opsstats service.
+type RetentionOps interface {
+	AuditClockJumpSeconds() int64
+	KickAuditRetention()
+}
+
+// RetentionStatusSource reads retention info given the observed clock jump.
+type RetentionStatusSource interface {
+	AuditRetentionStatus(ctx context.Context, clockJumpSeconds int64, now time.Time) (auditlog.RetentionInfo, error)
+}
+
+func readRetentionWithOps(ctx context.Context, src RetentionStatusSource, ops RetentionOps) (auditlog.RetentionInfo, error) {
+	var jump int64
+	if ops != nil {
+		jump = ops.AuditClockJumpSeconds()
+	}
+	return src.AuditRetentionStatus(ctx, jump, time.Time{})
+}
+
+// RetentionForOps authorizes a platform admin with audit.read and returns the
+// retention status DTO using ops for clock-jump observation.
+func RetentionForOps(ctx context.Context, src RetentionStatusSource, ops RetentionOps) (dto.AuditRetentionStatus, error) {
+	return Retention(ctx, func(ctx context.Context) (auditlog.RetentionInfo, error) {
+		return readRetentionWithOps(ctx, src, ops)
+	})
+}
+
+// SetRetentionForOps authorizes a platform admin with audit.retention_set,
+// updates retention via write, kicks ops on change, and returns the status DTO.
+func SetRetentionForOps(ctx context.Context, write func(context.Context) (bool, error), src RetentionStatusSource, ops RetentionOps) (dto.AuditRetentionStatus, error) {
+	var kick func()
+	if ops != nil {
+		kick = ops.KickAuditRetention
+	}
+	return SetRetention(ctx, write, kick, func(ctx context.Context) (auditlog.RetentionInfo, error) {
+		return readRetentionWithOps(ctx, src, ops)
+	})
+}
+
 // Retention authorizes a platform admin with audit.read and builds the status DTO.
 func Retention(ctx context.Context, read func(context.Context) (auditlog.RetentionInfo, error)) (dto.AuditRetentionStatus, error) {
 	if err := CheckPlatformCaller(ctx); err != nil {

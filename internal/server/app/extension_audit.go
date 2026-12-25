@@ -8,9 +8,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auditaccess"
-	"gpuworks.ai/gpuworks/internal/server/auditlog"
 	"gpuworks.ai/gpuworks/internal/server/auth"
-	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -89,65 +87,42 @@ func (h *Host) AppendAudit(ctx context.Context, e store.ModuleEvent) error {
 // AuditEventsAcrossTenants reads up to limit events across all tenants in
 // ascending id order after afterID with chain columns (ADR 0104 decision 7).
 func (h *Host) AuditEventsAcrossTenants(ctx context.Context, afterID uint64, limit int) ([]dto.ChainedAuditEvent, error) {
-	rows, err := h.st.ReadAuditChainAfter(ctx, afterID, limit)
-	if err != nil {
-		return nil, err
-	}
-	return auditaccess.ChainRowsToDTO(rows), nil
+	return auditaccess.ChainEventsAfter(ctx, afterID, limit, h.st.ReadAuditChainAfter)
 }
 
 // ExportAuditEvents streams audit events in NDJSON or CSV to w, enforcing
 // caller scope and recording an audit.read self-audit event (ADR 0104).
 func (h *Host) ExportAuditEvents(ctx context.Context, f auditaccess.ExportFilter, format auditaccess.ExportFormat, w io.Writer) error {
-	started, err := auditaccess.Export(ctx, h.st, f, format, w, time.Time{})
-	if started {
-		result, code := store.AuditResultOK, ""
-		if err != nil {
-			result, code = store.AuditResultFailed, messages.ErrorInternal
-		}
+	return auditaccess.ExportAndAudit(ctx, h.st, f, format, w, time.Time{}, func(ctx context.Context, result, code string) {
 		_ = h.st.AppendAudit(ctx, api.RequestAudit(ctx, auth.ActionAuditRead.Name()), store.AuditObject{}, result, code)
-	}
-	return err
+	})
 }
 
 // VerifyAuditChain checks up to limit rows of the hash chain on the read pool
 // for a platform admin with audit.verify, recording an audit.verify event.
 func (h *Host) VerifyAuditChain(ctx context.Context, cursor string, limit int) (dto.AuditVerifyResult, error) {
-	res, startID, broken, err := auditaccess.Verify(ctx, cursor, limit, store.AuditVerifyMaxRows, h.st.VerifyAuditChainPage)
-	if err != nil {
-		return res, err
-	}
-	result, code := store.AuditResultOK, ""
-	if broken {
-		result, code = store.AuditResultFailed, messages.ErrorAuditChainBroken
-	}
-	_ = h.st.AppendAudit(ctx, api.RequestAudit(ctx, auth.ActionAuditVerify.Name()), store.AuditEventObject(startID), result, code)
-	return res, nil
+	return auditaccess.VerifyAndAudit(ctx, cursor, limit, store.AuditVerifyMaxRows, h.st.VerifyAuditChainPage, func(ctx context.Context, startID uint64, result, code string) {
+		_ = h.st.AppendAudit(ctx, api.RequestAudit(ctx, auth.ActionAuditVerify.Name()), store.AuditEventObject(startID), result, code)
+	})
 }
 
 // AuditRetention returns audit retention settings, usage estimate and warnings.
 func (h *Host) AuditRetention(ctx context.Context) (dto.AuditRetentionStatus, error) {
-	return auditaccess.Retention(ctx, h.readAuditRetention)
+	return auditaccess.RetentionForOps(ctx, h.st, h.auditRetentionOps())
 }
 
 // SetAuditRetention updates audit retention days in the same tx as
 // audit.retention_set and kicks leader trimming when changed.
 func (h *Host) SetAuditRetention(ctx context.Context, days int) (dto.AuditRetentionStatus, error) {
-	write := func(ctx context.Context) (bool, error) {
+	return auditaccess.SetRetentionForOps(ctx, func(ctx context.Context) (bool, error) {
 		_, _, changed, err := h.st.SetAuditRetentionDays(ctx, api.RequestAudit(ctx, auth.ActionAuditRetentionSet.Name()), days)
 		return changed, err
-	}
-	return auditaccess.SetRetention(ctx, write, func() {
-		if h.app != nil && h.app.ops != nil {
-			h.app.ops.KickAuditRetention()
-		}
-	}, h.readAuditRetention)
+	}, h.st, h.auditRetentionOps())
 }
 
-func (h *Host) readAuditRetention(ctx context.Context) (auditlog.RetentionInfo, error) {
-	var jump int64
-	if h.app != nil && h.app.ops != nil {
-		jump = h.app.ops.AuditClockJumpSeconds()
+func (h *Host) auditRetentionOps() auditaccess.RetentionOps {
+	if h.app == nil || h.app.ops == nil {
+		return nil
 	}
-	return h.st.AuditRetentionStatus(ctx, jump, time.Time{})
+	return h.app.ops
 }
