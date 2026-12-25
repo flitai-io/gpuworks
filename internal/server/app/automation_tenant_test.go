@@ -32,7 +32,7 @@ func moveToDisabledTenant(t *testing.T, st *store.Store, dep *store.Deployment) 
 		}
 	}
 	dep.TenantID = 2
-	if _, err := st.DisableTenant(context.Background(), 2, store.LockReasonAdmin); err != nil {
+	if _, err := st.DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 }

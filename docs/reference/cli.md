@@ -168,7 +168,7 @@ gpuworks restarted (systemd)
 - 本地构建（`dev` 或 `-dirty`）不加 `--force` 会被拒绝。
 - 版本类型（edition）不变：发布通道只接受本版本类型的签名索引（索引不写版本类型即社区版）；下载或解出的新二进制在停服前用 `edition` 子命令问一遍版本类型（不认识该子命令的旧版本算社区版），与已安装的二进制不同就拒绝、不做任何修改，加 `--allow-edition-change` 才安装，并提示之后再跑一次新二进制的 `install` 补上它自己的安装步骤。控制台升级没有这个开关，遇到不同版本类型一律拒绝（`SERVER_EDITION_MISMATCH`）。
 - `--source`、`--base-url`、`--archive` 三者互斥；`--channel` 只能与发布通道（默认或 `--source`）一起用。
-- 渠道里的版本比当前构建旧时（例如从 nightly 切到 release）不降级，打印提示并以 0 退出；加 `--force` 才安装。迁移只向前：数据库里有目标版本不认识的核心版本标记（如账号带租户之后的 `tenancy`，账号可以锁定之后的 `account_states`：库里可能有被锁定的账号，不认识它的版本会让这些账号照常登录；租户可以停用之后它是版本 2，只认识版本 1 的版本同样拒绝；账号可以绑定两步验证之后的 `mfa`：不认识它的版本会让已绑定的账号只凭密码登录）时，目标版本以 `PLUGIN_STATE_TOO_NEW` 拒绝启动，探活失败后自动回滚；降级按[升级与兼容的回滚](../how-to/upgrade-and-compatibility.md#回滚)恢复快照。存在过第二个租户（`tenancy` 版本 2 及以上）之后，目标早于 v26.12.0 时（nightly 构建按构建时间，早于 2026-11-26）不读标记的旧版本会照常启动，所以在停服之前就拒绝（`SERVER_RELEASE_TOO_OLD_FOR_DATA`），`--force`、`--check` 同样；读不出数据库的标记时同样拒绝（单成员副本库在服务运行时读不出，先 `./gpuworks stop`），数据库不存在时不拒绝。带集群运行时的构建服务的是副本库，它升级仍在 SQLite 上的单机时，版本标记从这份 SQLite 文件只读读取，这份文件正是这次升级要转换的；这份文件 SQLite 读不了时按读不出标记处理，同样拒绝，不当作没有标记。
+- 渠道里的版本比当前构建旧时（例如从 nightly 切到 release）不降级，打印提示并以 0 退出；加 `--force` 才安装。迁移只向前：数据库里有目标版本不认识的核心版本标记（如账号带租户之后的 `tenancy`，账号可以锁定之后的 `account_states`：库里可能有被锁定的账号，不认识它的版本会让这些账号照常登录；租户可以停用之后它是版本 2，只认识版本 1 的版本同样拒绝；账号可以绑定两步验证之后的 `mfa`：不认识它的版本会让已绑定的账号只凭密码登录）时，目标版本以 `PLUGIN_STATE_TOO_NEW` 拒绝启动，探活失败后自动回滚；降级按[升级与兼容的回滚](../how-to/upgrade-and-compatibility.md#回滚)恢复快照。存在过第二个租户（`tenancy` 版本 2 及以上）之后，目标早于 v26.12.0 时（nightly 构建按构建时间，早于 2026-11-26）不读标记的旧版本会照常启动，所以在停服之前就拒绝（`SERVER_RELEASE_TOO_OLD_FOR_DATA`），`--force`、`--check` 同样；数据库保留审计事件（`audit` 标记）之后，不论有几个租户也这样拒绝；读不出数据库的标记时同样拒绝（单成员副本库在服务运行时读不出，先 `./gpuworks stop`），数据库不存在时不拒绝。带集群运行时的构建服务的是副本库，它升级仍在 SQLite 上的单机时，版本标记从这份 SQLite 文件只读读取，这份文件正是这次升级要转换的；这份文件 SQLite 读不了时按读不出标记处理，同样拒绝，不当作没有标记。
 - 发布通道：同时请求所有源的 `<channel>/index.json`，用第一个签名校验通过的（ed25519，公钥编在二进制里，源本身不需要可信）；压缩包先从该源下载，失败或 30 秒没有新数据就换下一个源并用 Range 续传，最后按索引里的大小与 sha256 校验。输出里写明来自哪个源。内置源是阿里云 OSS（`https://gpuworks-dl.oss-cn-shanghai.aliyuncs.com`）、华为云 OBS（`https://gpuworks-dl.obs.cn-east-3.myhuaweicloud.com`）与 Cloudflare R2（`https://dl.gpuworks.ai`）。社区版以外的版本类型没有配置自己的源时没有发布通道：不加 `--source` 的升级不请求任何源，报错并提示改用 `--archive` 或 `--source`。
 - `--base-url`：发布站的清单不签名，信任来自站点的 TLS，压缩包按清单里的 sha256 校验；用于内网发布站。
 - `--archive`：从包里解出 `gpuworks` 到 `<dir>/tmp/`，先执行一次它的 `version`，以输出里的 release id 作为目标版本，之后与在线路径相同。解不出、架构不对（先读 ELF 头比对，不靠试运行，装了 qemu binfmt 的主机也拦得住）、跑不起来或报不出 release id（本地构建）的包在停服前就被拒绝；发布包本身原样保留。完整性靠 gzip 自带校验，sha256 请拷到主机后用发布包的 `SHA256SUMS` 自行核对。
@@ -289,7 +289,7 @@ SQLite 主库的清单读的是一份私有副本，不碰安装目录里的库�
 | `--db PATH` | `<data>/gpuworks.db` | 主库路径；副本库是它旁边的 `<PATH>.dqlite` 目录 |
 
 - SQLite：库不存在时新建。副本库：库不存在时拒绝，不新建，副本库由 server 第一次启动时建。
-- 迁移之后与 server 启动做同样的检查：库里有本构建不认识的核心版本标记（较新的构建写下的）时以 `PLUGIN_STATE_TOO_NEW` 拒绝并退出。`reset-password`、`plugin` 子命令（`compat` 除外）、`support-bundle` 与扩展命令打开数据库（先补上缺的迁移）之后同样检查，拒绝时退出，命令要做的修改不会发生。
+- 迁移之后与 server 启动做同样的检查：库里有本构建不认识的核心版本标记（较新的构建写下的）时以 `PLUGIN_STATE_TOO_NEW` 拒绝并退出；库里保留审计事件而本构建不记录时以 `AUDIT_REQUIRED` 拒绝。`reset-password`、`plugin` 子命令（`compat` 除外）、`support-bundle` 与扩展命令打开数据库（先补上缺的迁移）之后同样检查，拒绝时退出，命令要做的修改不会发生。
 
 ## gpuworks reset-password
 
@@ -379,7 +379,7 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 | `--data DIR` | 同 `reset-password` | 数据目录 |
 | `--db PATH` | `<data>/gpuworks.db` | SQLite 路径 |
 | `--log-file PATH` | `<data>/logs/gpuworks-server.log`；集群成员见下 | server 日志文件（连同轮转的各代） |
-| `--since DURATION` | `1h` | 收集最近这么久；给了 `--from`/`--to` 时忽略 |
+| `--since DURATION` | `24h` | 收集最近这么久；给了 `--from`/`--to` 时忽略 |
 | `--from T`、`--to T` | 无 | 时间范围（RFC 3339），两者都要给 |
 | `--deployments IDS` | 无 | 逗号分隔的部署 ID：收集其记录与实例日志 |
 | `--instances UUIDS` | 无 | 逗号分隔的实例 UUID：收集其日志 |
@@ -470,7 +470,7 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 
 默认打印节点环境自检，可用 `--state DIR` 指定 Agent 目录：
 
-- 主机、CPU、内存、根分区容量及其文件系统类型（挂载标记：网络、noexec、只读、容器层）；节点详情里的「诊断」另含模型目录、udocker 目录、agent 目录等路径，并给出运行时初始化失败、`noexec` / 只读挂载、容器层数据的检查结果，见[排障](../how-to/troubleshooting.md#运行时初始化失败与容器节点的文件系统)；
+- 主机、CPU、内存、内存页大小与透明大页设置、`/dev/shm` 容量与挂载选项、根分区容量及其文件系统类型（挂载标记：网络、noexec、只读、容器层）；节点详情里的「诊断」另含模型目录、udocker 目录、agent 目录等路径，并给出运行时初始化失败、`noexec` / 只读挂载、容器层数据的检查结果，见[排障](../how-to/troubleshooting.md#运行时初始化失败与容器节点的文件系统)；
 - `docker`、`python3`、`dcgmi` 是否可用及版本；
 - GPU：厂商、驱动版本、每张卡的型号/显存/架构/NUMA/健康状态；
 - 运行时插件的检测结果、设备注入是否可规划；
@@ -594,8 +594,18 @@ gpuworks-agent doctor --connectivity --state /opt/gpuworks --json
 默认先要求处理活动负载和关键未知项，再确认并卸载；关键资源在确认后重新检查。GPU 观测未知会明确展示，不能据此承诺 GPU 已释放。二进制、模型和日志仍保留，卸载成功只表示所选组件移除完成。
 
 - Linux 上 unit 的 state 就是这个目录时先 `disable --now gpuworks-agent.service`，再停止相同二进制及显式 `--state` 目录的 `run` 进程（包括 nohup），等待进程退出；随后删除 `/etc/systemd/system/gpuworks-agent.service` 并 `daemon-reload`，最后删除 `<state>/identity.json`、PID 文件和 `<state>/gpuworks-agent.conf`（里面有 token）。unit 属于另一个 state 目录（同一主机上的另一个 agent）时不动它，只停这个目录的进程；unit 里读不出 state 时拒绝执行。
+- 在没有 `CAP_SYS_PTRACE` 等受限容器节点（如 Vast 容器）上，读取 `/proc/<pid>/exe` 可能返回权限错误；当候选进程的命令行匹配当前二进制与 `--state`、`/proc/<pid>/status` 中的进程名一致，且 `<state>/agent.lock` 正在由该 PID 独占持锁时，卸载会据此确认进程归属并正常完成停止与清理；`/proc/<pid>/fd` 权限受限时，`agent.listeners.observation` 降为 `warn` 而不阻塞卸载。
 - macOS 上移除 LaunchDaemon 与（执行者的，`sudo` 下是发起 sudo 的用户的）LaunchAgent，并删除各自 state 目录里的 `identity.json` 和 `gpuworks-agent.conf`；存在 LaunchDaemon 而没有 root 权限时报错并以 1 退出。
 - 停止、清理失败或超时以非零状态退出；保留二进制、模型、日志和 state 目录。
+
+Linux 上 `agent.safety.processes` 为 `unknown` 时带 `code`（与可选 `params.pid`），具体错误类别写在 `details` 里，并在 `action` 中给出手动停止与清理步骤；`--keep-resources` 不会绕过安装安全检查：
+
+| `code` | 含义 |
+|---|---|
+| `UNINSTALL_AGENT_PROC_DIR_UNREADABLE` | 无法列出 `/proc` 目录，无法清点运行中的 agent 进程 |
+| `UNINSTALL_AGENT_PROCESS_CMDLINE_UNREADABLE` | 无法读取进程 `params.pid` 的 `/proc/<pid>/cmdline`，且无法通过 `/proc/<pid>/status` 排除它是当前安装的 agent |
+| `UNINSTALL_AGENT_PROCESS_EXE_UNREADABLE` | 无法读取候选进程 `params.pid` 的 `/proc/<pid>/exe`，且无法通过活跃的 `<state>/agent.lock` 独占锁确认归属 |
+| `UNINSTALL_AGENT_EXECUTABLE_UNAVAILABLE` | 无法解析当前卸载二进制自身的可执行路径 |
 
 ## 节点安装脚本 install.sh
 
@@ -637,7 +647,7 @@ server 在 `/install.sh` 提供的引导脚本，添加节点时界面生成 `cu
 
 | 子命令 | 说明 |
 |---|---|
-| `assemble -channel C -dist DIR -out DIR [-commit SHA] [-built-at TIME] [-release-id ID]` | 读 `DIR` 里的 `gpuworks-<id>-<os>-<arch>.tar.gz`（所有包须是同一个 release id，不读两个构建 job 各自的 `release.json`），连同本次检出内嵌的镜像目录与推理模板目录包写成新目录树，用环境变量 `GPUWORKS_DIST_SIGNING_KEY`（`-key-env` 可改）里的 ed25519 种子签名 `<C>/index.json`，并写 `<C>/latest`、`<C>/manifest.json`（与镜像目录同一文件）与 `releases/<id>/SHA256SUMS`；`-out` 已存在时拒绝 |
+| `assemble -channel C -dist DIR -out DIR [-commit SHA] [-built-at TIME] [-release-id ID]` | 读 `DIR` 里的 `gpuworks-<id>-<os>-<arch>.tar.gz`（所有包须是同一个 release id，不读两个构建 job 各自的 `release.json`），连同本次检出内嵌的镜像目录与推理模板目录包写成新目录树，用环境变量 `GPUWORKS_DIST_SIGNING_KEY`（`-key-env` 可改）里的 ed25519 种子签名 `<C>/index.json`，并写 `<C>/latest`、`<C>/manifest.json`（与索引的 `image_catalog` 指向同一份 schema 3 兼容目录）与 `releases/<id>/SHA256SUMS`；`-out` 已存在时拒绝 |
 | `release-id -dist DIR` | 打印 `DIR` 里发布包的 release id（规则同 `assemble`） |
 | `adopt -dir DIR -release-id ID` | 核对从某个源拷回的 `releases/<id>/`：包与 `SHA256SUMS` 逐个一致、都属于 `ID`，打印包内 `INSTALL.txt` 记录的构建时间；不一致时非零退出 |
 | `verify -channel C -source URL … [-release-id ID] [-index FILE] [-full]` | 逐个源读取并验签索引，核对 release id，并对每个文件发 HEAD 核对大小；`-full` 改为下载并核对 sha256；`-index` 改用本地尚未发布的签名索引核对各源上的文件（不读源自己的索引），用于切换通道前。任一源失败即非零退出 |
@@ -646,20 +656,20 @@ server 在 `/install.sh` 提供的引导脚本，添加节点时界面生成 `cu
 
 ### gpuworks-image-manifest
 
-从 gpuworks-runner 构建矩阵（`build/runner-images/matrix.yaml`）生成系统镜像目录
-manifest（schema 3）。同一份输出既是 server 内嵌的种子 `internal/server/imagecatalog/catalog-seed.json`，也随每次发布进入
-[发布通道](#gpuworks-dist)。格式与导入规则见[镜像目录](image-families.md#manifest-格式)。
+从 `build/runner-images/matrix.yaml` 生成 schema 10 系统镜像目录，作为 server 的内嵌种子 `internal/server/imagecatalog/catalog-seed.json`。
+发布时，签名索引中的 `image_catalog_v10.path` 指向这份完整目录，包含已测版本的 `download_size_bytes`。旧服务按支持的 schema 读取 3、4、5、6、7、8 或 9 的兼容目录。格式与导入规则见[镜像目录](image-families.md#manifest-格式)。
 
 | flag | 默认值 | 说明 |
 |---|---|---|
 | `-in PATH` | 无（必填） | 构建矩阵 `matrix.yaml` |
 | `-out PATH` | `-`（stdout） | 输出 manifest JSON |
-| `-registry REPO` | `gpuworks/gpuworks-runner` | 写进 `image_ref` 的规范仓库 |
+| `-registry REPO` | `gpuworks/gpuworks-runner` | 生成主引用时使用的默认仓库。当前矩阵的公共镜像源校验只接受此默认值 |
 | `-date YYYY-MM-DD` | 当天（UTC） | `catalog_version` 的日期部分；`catalog_version` = `<日期>.<内容 hash 前 8 位>` |
 | `-verify PATH` | 无 | 不生成，改为检查该 manifest 里每个引用都能完整拉取，见下 |
 
-每个矩阵条目产出一个版本 `<registry>:<id>-<revision>`，`registry_sources` 为 quay.io、
-swr.cn-southwest-2.myhuaweicloud.com、registry.zstack.ai 三个镜像仓下的同名 tag；引擎、引擎版本、framework 与
+每个入目录版本的标签固定为 `<id>-<revision>`。默认主引用是 `gpuworks/gpuworks-runner:<标签>`，备用拉取源是 Quay 和华为 SWR 上的同名标签。
+对于 `builder: prebuilt` 条目，若显式填写 `registry_sources`，主引用改用 `artifact` 中摘要前的仓库加上该标签，备用源取自这份列表；
+`registry_sources: []` 表示只有主引用。省略该字段则沿用默认主引用及备用源。引擎、引擎版本、framework 与
 framework 版本从 id 解析，架构取自条目的 `platforms`（缺省用矩阵默认值）。id 不合文法、矩阵里声明的
 `ENGINE_VERSION`/`FRAMEWORK_VERSION` 与 id 不一致、或出现不支持的平台组合时报错退出。输出按系列名、再按
 `image_ref` 排序，可重复 diff；单测守护内嵌种子与矩阵生成结果逐字节一致。

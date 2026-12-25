@@ -7,7 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"gpuworks.ai/gpuworks/internal/server/materialdigest"
+	"gpuworks.ai/gpuworks/internal/server/materials"
 )
 
 // memberState is what an App holds as a member of a replicated control
@@ -30,59 +30,12 @@ type memberState struct {
 	admissionJournal admissionJournal
 
 	materialEligibilityMu     sync.Mutex
-	materialEligibility       *materialEligibility
+	materialEligibility       *materials.Eligibility
 	materialEligibilityCancel context.CancelFunc
 	materialEligibilityDone   chan struct{}
 	materialEligibilityClosed bool
-	// materialPending says for how long replication passes have ended
-	// without completing, so that the state is reported once and not on
-	// every pass.
-	materialPending materialPendingNotice
-	// materialReferencesPending says since when full passes have found
-	// database references this member has not received (ADR 0095).
-	materialReferencesPending materialReferencePendingNotice
-	// unmanagedTokenizerRuns says since when full passes have found
-	// server-origin benchmark runs whose tokenizer no member keeps.
-	unmanagedTokenizerRuns materialReferencePendingNotice
-	// materialRowFaults says since when full passes have left out
-	// replicated rows for what the row alone says (ADR 0095 decision 12).
-	materialRowFaults materialReferencePendingNotice
-	// materialWantedGaps says since when derivations have found files
-	// the rows name that resolve to no one content.
-	materialWantedGaps materialReferencePendingNotice
-	// materialConsumerDiffers says since when full passes have found other
-	// bytes at material paths than the rows name.
-	materialConsumerDiffers materialReferencePendingNotice
-	// materialStability remembers what the last self-check saw of the
-	// files that differed from this member's publication, so that only
-	// stable bytes are a finding (ADR 0148 decision 3).
-	materialStability materialScanStability
-	// materialUnstable says since when self-checks have found files that
-	// keep changing without settling.
-	materialUnstable materialReferencePendingNotice
-	// materialCompletion is the data-class completion's state: the last
-	// wanted set and the copies this process knows are indexed (ADR 0148
-	// decision 4).
-	materialCompletion materialCompletion
-	// materialHolders is the holder-route state of the material receiver
-	// the replication loop runs for; nil while none runs.
-	materialHolders atomic.Pointer[materialHolders]
-	// materialDigests is the digest cache of the long-lived material
-	// receiver's data directory, which the proof shares with the holder's
-	// HEAD probe (ADR 0109 decision 10, amendment of 2026-12-12); nil while
-	// there is none.
-	materialDigests atomic.Pointer[materialdigest.Cache]
-	// lentMaterial is, on a business generation, the closed member's
-	// materialHolders and materialDigests, lent read-only (ADR 0066): the
-	// generation serves the closed member's material receiver, so it reads
-	// whatever holder state and cache the closed member holds now,
-	// including after the closed member replaces its enrollment. Zero on
-	// every other App.
-	lentMaterial memberMaterialPointers
-	// batchFilesTakenOver says this process has given every batch file on
-	// its disk written before digests were recorded its digest (ADR 0120
-	// decision 1, existing rows).
-	batchFilesTakenOver atomic.Bool
+
+	materials materials.Service
 
 	// entryCheck observes whether this process may hold the cluster entry.
 	// Nil leaves a business-ready member in the candidate set.
@@ -95,11 +48,26 @@ type memberState struct {
 
 	closedBusinessMu sync.Mutex
 	closedBusiness   revocableBusiness
+	// singleMemberTrust enforces ADR 0148 decision 3 trust-root closure and
+	// automatic reopen on a single-member cluster runtime (including a seed
+	// freshly restored from backup); nil on standalone servers without
+	// enrollment and on closed multi-member runtimes (which use
+	// materialEligibility instead).
+	singleMemberTrust *singleMemberTrustClosure
 	// proofGrace keeps the installed generation through a proof that ran
 	// out with no verdict, refusing business and holding its controller
 	// stopped meanwhile (closed_business_grace.go). Each generation's
 	// runtime borrows it.
 	proofGrace proofGrace
+
+	// eventStreams closes open /api/v1/events SSE streams when this member
+	// loses leadership or its business generation ends; eventForward points to
+	// this generation's forwarder for pre-open leadership checks.
+	eventStreams eventStreamLeadership
+	eventForward atomic.Pointer[memberForward]
+	// leaderWake wakes runLeaderController immediately when memberForward
+	// observes leadership loss instead of waiting out the 1s poll interval.
+	leaderWake leaderSupervisorWake
 
 	// disaster is set when startup finds a restored data directory that
 	// still requires the old member to be isolated.
@@ -108,4 +76,14 @@ type memberState struct {
 	// inferenceRole remembers the last database leadership observation so a
 	// new inference request can see a role change without another lookup.
 	inferenceRole inferenceRoleObservation
+}
+
+type memberMaterialPointers = materials.MemberPointers
+
+func (a *App) materialPointers() memberMaterialPointers {
+	return a.materials.Pointers()
+}
+
+func (a *App) currentMaterialCompletion() *materials.Completion {
+	return a.materials.CurrentCompletion()
 }

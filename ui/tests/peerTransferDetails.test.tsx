@@ -6,12 +6,15 @@ import { createI18n } from "./helpers/dom.ts";
 import type { PeerTransferSnapshot } from "../src/peerTransferTypes.ts";
 import type { ImageCatalogEntry, ImageNode } from "../src/api.ts";
 
-const { i18n, locale } = await createI18n(["common", "images"]);
+const { i18n, locale } = await createI18n(["common", "images", "consoleBanners"]);
+const zhBundle = await createI18n(["common", "images", "consoleBanners"], "zh");
 const copy = locale.common.peerTransfer;
 const { cleanup, fireEvent, render, screen, within } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { api } = await import("../src/api.ts");
+const { formatClock } = await import("../src/i18n/datetime.ts");
 const { PeerTransferDetails } = await import("../src/components/peerTransfer/PeerTransferDetails.tsx");
+const { loadImageActions } = await import("./helpers/imageActions.ts");
 const { default: ImageNodeTable } = await import("../src/pages/images/ImageNodeTable.tsx");
 const original = api.peerTransfers;
 const originalFetch = globalThis.fetch;
@@ -73,7 +76,27 @@ test("missing evidence remains unknown and does not invent zero progress", async
   for (const value of [copy.relay, "0 B/s", copy.forwarded]) assert.equal(screen.queryByText(value), null);
 });
 
-test("the expanded image row queries a transfer only when the server identifies its source node", async () => {
+function renderImageNodes(version: ImageCatalogEntry) {
+  const noop = () => {};
+  render(<I18nextProvider i18n={i18n}><ImageNodeTable selectedVersion={version} inspecting={null}
+    availablePeer={() => false} modeFor={() => "auto"} setMode={noop} pullVersion={noop} probeImage={async () => {}}
+    syncFromPeer={async () => {}} pullFromURL={async () => {}} importFromPath={async () => {}}
+    inspectVersion={noop} cancelTransfer={noop} removeFromNode={noop} repullVersion={noop} /></I18nextProvider>);
+}
+
+test("an image reader without fleet.read sees the transfer ID without requesting peer observations", async t => {
+  await loadImageActions(t, ["images.read"]);
+  const observations = t.mock.method(api, "peerTransfers");
+  const nodes = [{ node_uuid: "n1", node_name: "target", source_node_uuid: "n2", transfer_id: "transfer-1", state: "syncing" }];
+  renderImageNodes({ id: 1, image_ref: "registry.example/image:v1", registry_sources: [], nodes } as ImageCatalogEntry);
+  fireEvent.click(screen.getByRole("button", { name: locale.common.resourceTable.expandRow }));
+  await screen.findByText("transfer-1", { exact: true });
+  assert.equal(screen.queryByRole("region", { name: copy.title }), null);
+  assert.equal(observations.mock.callCount(), 0);
+});
+
+test("the expanded image row queries a transfer only when the server identifies its source node", async t => {
+  await loadImageActions(t, ["images.read", "fleet.read"]);
   const calls: string[] = [];
   api.peerTransfers = async id => {
     calls.push(id!);
@@ -105,11 +128,7 @@ test("the expanded image row queries a transfer only when the server identifies 
     transfer_id: `attempt-${index}`, updated_at: "", ...node,
   }));
   const version = { id: 1, image_ref: "registry.example/image:v1", registry_sources: [], nodes } as ImageCatalogEntry;
-  const noop = () => {};
-  render(<I18nextProvider i18n={i18n}><ImageNodeTable selectedVersion={version} inspecting={null}
-    availablePeer={() => false} modeFor={() => "auto"} setMode={noop} pullVersion={noop} probeImage={async () => {}}
-    syncFromPeer={async () => {}} pullFromURL={async () => {}} importFromPath={async () => {}}
-    inspectVersion={noop} cancelTransfer={noop} removeFromNode={noop} repullVersion={noop} /></I18nextProvider>);
+  renderImageNodes(version);
   for (const [index, scenario] of cases.entries()) {
     const row = within(screen.getByText(nodes[index].node_name, { exact: true }).closest("tr")!);
     const id = nodes[index].transfer_id!;
@@ -192,4 +211,26 @@ test("persisted busy wait stays visible between attempts without inventing a tra
  assert.equal(screen.queryByText(copy.unknown), null);
  assert.equal(screen.queryByText(copy.relay), null);
  assert.equal(screen.queryByText(copy.forwarded), null);
+});
+
+test("leader-change origin is displayed on peer transfer observations in en and zh and omitted on single servers", async () => {
+  const since = new Date(Date.now() - 3 * 60_000).toISOString();
+
+  api.peerTransfers = async () => snapshot();
+  show();
+  await screen.findByText(copy.relay);
+  assert.equal(document.querySelector('[data-part="memory-since"]'), null);
+  cleanup();
+
+  api.peerTransfers = async () => ({ ...snapshot(), active: [], since, since_reason: "leader_change" });
+  show();
+  await screen.findByText(copy.unknown);
+  assert.equal(
+    document.querySelector('[data-part="memory-since"]')?.textContent,
+    `Since ${formatClock(since)} (leader change)`,
+  );
+  cleanup();
+
+  render(<I18nextProvider i18n={zhBundle.i18n}><PeerTransferDetails transferId="a/b" /></I18nextProvider>);
+  await screen.findByText(`自 ${formatClock(since)}（换主）起`);
 });

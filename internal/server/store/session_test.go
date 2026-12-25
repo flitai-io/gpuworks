@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"strconv"
@@ -31,7 +32,7 @@ func sessionTestStore(t *testing.T) (*Store, *User) {
 	if err := db.AutoMigrate(&User{}, &ManagementSession{}, &MFAChallenge{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := s.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := s.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	u, ok := s.VerifyUser("admin", "gpuworks-test-password-2026")
@@ -43,7 +44,7 @@ func sessionTestStore(t *testing.T) (*Store, *User) {
 
 func createTestManagementSession(t *testing.T, s *Store, u *User) (string, *ManagementSession) {
 	t.Helper()
-	raw, session, err := s.CreateManagementSession(u, 24*time.Hour, 30*24*time.Hour)
+	raw, session, err := s.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), u, 24*time.Hour, 30*24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +67,7 @@ func TestManagementSessionLogoutIsolationAndCurrentRole(t *testing.T) {
 	}
 	sub := s.Bus.Subscribe(4, "management-session")
 	defer sub.Close()
-	if err := s.DeleteManagementSession(first.TokenHash); err != nil {
+	if err := s.DeleteManagementSession(SystemAudit(AuditSourceSeed, "tests.prepare"), first.TokenHash); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.ManagementSessionByHash(first.TokenHash); !errors.Is(err, ErrNotFound) {
@@ -75,7 +76,7 @@ func TestManagementSessionLogoutIsolationAndCurrentRole(t *testing.T) {
 	if _, _, err := s.ManagementSessionByHash(second.TokenHash); err != nil {
 		t.Fatalf("other login invalidated: %v", err)
 	}
-	if err := s.DeleteManagementSession(first.TokenHash); err != nil {
+	if err := s.DeleteManagementSession(SystemAudit(AuditSourceSeed, "tests.prepare"), first.TokenHash); err != nil {
 		t.Fatalf("delete not idempotent: %v", err)
 	}
 	select {
@@ -94,7 +95,7 @@ func TestManagementSessionPasswordChangeRevokesAllAndRejectsOldSnapshot(t *testi
 	_, second := createTestManagementSession(t, s, u)
 	sub := s.Bus.Subscribe(4, "management-session")
 	defer sub.Close()
-	if err := s.SetUserPassword(u.Username, "gpuworks-new-test-password-2026"); err != nil {
+	if err := s.SetUserPassword(SystemAudit(AuditSourceSeed, "tests.prepare"), u.Username, "gpuworks-new-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	for _, hash := range []string{first.TokenHash, second.TokenHash} {
@@ -105,7 +106,7 @@ func TestManagementSessionPasswordChangeRevokesAllAndRejectsOldSnapshot(t *testi
 			t.Fatalf("renew revoked credential err=%v", err)
 		}
 	}
-	if _, _, err := s.CreateManagementSession(u, time.Hour, time.Hour); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), u, time.Hour, time.Hour); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stale password snapshot err=%v", err)
 	}
 	current, ok := s.VerifyUser(u.Username, "gpuworks-new-test-password-2026")
@@ -186,7 +187,7 @@ func TestManagementSessionPasswordChangeRollback(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetUserPassword(u.Username, "gpuworks-new-test-password-2026"); !errors.Is(err, want) {
+	if err := s.SetUserPassword(SystemAudit(AuditSourceSeed, "tests.prepare"), u.Username, "gpuworks-new-test-password-2026"); !errors.Is(err, want) {
 		t.Fatalf("err=%v", err)
 	}
 	if _, ok := s.VerifyUser(u.Username, "gpuworks-test-password-2026"); !ok {
@@ -208,7 +209,7 @@ func TestManagementSessionPersistsAcrossRestartAndExternalPasswordChange(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := s.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := s.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	u, ok := s.VerifyUser("admin", "gpuworks-test-password-2026")
@@ -232,7 +233,7 @@ func TestManagementSessionPersistsAcrossRestartAndExternalPasswordChange(t *test
 		t.Fatal(err)
 	}
 	defer external.Close()
-	if err := external.SetUserPassword("admin", "gpuworks-changed-by-cli-2026"); err != nil {
+	if err := external.SetUserPassword(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-changed-by-cli-2026"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.ManagementSessionByHash(session.TokenHash); !errors.Is(err, ErrNotFound) {
@@ -243,14 +244,14 @@ func TestManagementSessionPersistsAcrossRestartAndExternalPasswordChange(t *test
 func TestManagementSessionInvalidLifetimesAndInitialAbsoluteLimit(t *testing.T) {
 	s, u := sessionTestStore(t)
 	for _, tt := range []struct{ idle, max time.Duration }{{0, time.Hour}, {time.Hour, 0}, {-time.Second, time.Hour}, {time.Hour, -time.Second}} {
-		if raw, session, err := s.CreateManagementSession(u, tt.idle, tt.max); err == nil || raw != "" || session != nil {
+		if raw, session, err := s.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), u, tt.idle, tt.max); err == nil || raw != "" || session != nil {
 			t.Fatalf("invalid lifetimes created credential: %q %+v %v", raw, session, err)
 		}
 	}
-	if _, _, err := s.CreateManagementSession(nil, time.Hour, time.Hour); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), nil, time.Hour, time.Hour); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("nil account err=%v", err)
 	}
-	_, session, err := s.CreateManagementSession(u, 24*time.Hour, time.Hour)
+	_, session, err := s.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), u, 24*time.Hour, time.Hour)
 	if err != nil || !session.ExpiresAt.Equal(session.AbsoluteExpiresAt) {
 		t.Fatalf("initial absolute limit: %+v %v", session, err)
 	}
@@ -274,7 +275,7 @@ func TestManagementSessionCreateAndDeleteFailuresAreAtomic(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if raw, created, err := s.CreateManagementSession(u, time.Hour, time.Hour); !errors.Is(err, want) || raw != "" || created != nil {
+	if raw, created, err := s.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), u, time.Hour, time.Hour); !errors.Is(err, want) || raw != "" || created != nil {
 		t.Fatalf("create err=%v raw=%q session=%+v", err, raw, created)
 	}
 	var count int64
@@ -291,7 +292,7 @@ func TestManagementSessionCreateAndDeleteFailuresAreAtomic(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteManagementSession(session.TokenHash); !errors.Is(err, want) {
+	if err := s.DeleteManagementSession(SystemAudit(AuditSourceSeed, "tests.prepare"), session.TokenHash); !errors.Is(err, want) {
 		t.Fatalf("revoke err=%v", err)
 	}
 	select {
@@ -309,7 +310,7 @@ func TestManagementSessionLookupDoesNotWaitForTheWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if _, _, _, err := s.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := s.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	u, ok := s.VerifyUser("admin", "gpuworks-test-password-2026")
@@ -348,5 +349,45 @@ func TestManagementSessionLookupDoesNotWaitForTheWriter(t *testing.T) {
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestManagementSessionByHashAt(t *testing.T) {
+	s := newTestStore(t)
+	if _, _, _, err := s.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
+		t.Fatal(err)
+	}
+	u, ok := s.VerifyUser("admin", "gpuworks-test-password-2026")
+	if !ok {
+		t.Fatal("verify")
+	}
+	// Create a 95 s session, then simulate evaluating it from a follower whose
+	// local clock is +112 s ahead or -112 s behind the leader.
+	_, session, err := s.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), u, 300*time.Second, 95*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaderStart := session.CreatedAt
+	if got, _, err := s.ManagementSessionByHashAt(context.Background(), session.TokenHash, leaderStart.Add(37*time.Second)); err != nil || got.ID != u.ID {
+		t.Fatalf("valid at T+37s: got=(%v, %v)", got, err)
+	}
+	if _, _, err := s.ManagementSessionByHashAt(context.Background(), session.TokenHash, leaderStart.Add(95*time.Second)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("at absolute expiry T+95s: err=%v, want ErrNotFound", err)
+	}
+	if _, _, err := s.ManagementSessionByHashAt(context.Background(), session.TokenHash, leaderStart.Add(112*time.Second)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("past expiry T+112s: err=%v, want ErrNotFound", err)
+	}
+	// Zero now falls back to local time (session is currently live).
+	if _, _, err := s.ManagementSessionByHashAt(context.Background(), session.TokenHash, time.Time{}); err != nil {
+		t.Fatalf("zero now: err=%v, want nil", err)
+	}
+	// Account lock deadlines are also evaluated against the supplied clock.
+	lockUntil := leaderStart.Add(60 * time.Second)
+	lockRow(t, s, u.ID, leaderStart, &lockUntil, LockReasonPolicy)
+	if _, _, err := s.ManagementSessionByHashAt(context.Background(), session.TokenHash, leaderStart.Add(50*time.Second)); !errors.Is(err, ErrAccountLocked) {
+		t.Fatalf("locked at T+50s: err=%v, want ErrAccountLocked", err)
+	}
+	if _, _, err := s.ManagementSessionByHashAt(context.Background(), session.TokenHash, leaderStart.Add(61*time.Second)); err != nil {
+		t.Fatalf("unlocked at T+61s: err=%v, want nil", err)
 	}
 }

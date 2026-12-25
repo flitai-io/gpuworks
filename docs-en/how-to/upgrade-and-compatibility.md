@@ -31,7 +31,7 @@ If the page indicates that console upgrades are unsupported, follow its guidance
 
 ### Upgrade Through the Command Line
 
-Run commands in the control plane host's **actual installation directory**, using an account authorized to maintain the installation. For a systemd installation, obtain group permissions as described in the installation summary; stopping and starting the service still requires sudo. If the server is the main process of a container, first read [Container Limitations](install-server.md#在容器里运行); do not run upgrade commands inside the container.
+Run commands in the control plane host's **actual installation directory**, using an account authorized to maintain the installation. On default Linux systemd installations, the installation directory and binary belong to `root:root` (`0755`), so run upgrades with `sudo` (for example `sudo ./gpuworks upgrade`). If the server is the main process of a container, first read [Container Limitations](install-server.md#在容器里运行); do not run upgrade commands inside the container.
 
 1. Check for updates and verify the target installation and version:
 
@@ -49,7 +49,7 @@ Run commands in the control plane host's **actual installation directory**, usin
 
 To change the update channel, use an internal release site, or constrain the target version, set the [CLI Options](../reference/cli.md#gpuworks-upgrade) and use the same options for both checking and upgrading. To downgrade from a release channel or replace a local build, explicitly use `--force`. Before downgrading, check [Version Compatibility](#版本不一致时会怎样) below.
 
-If an older installer put the control plane directly in `/opt/gpuworks` (the directory owned by the service account, mode `2775`), run the command-line upgrade as root (`sudo ./gpuworks upgrade`): it first makes that directory root-owned and not writable by its group or others, then continues. Without root privileges the command refuses and prints the command to run. Such an install cannot upgrade from the console, whether or not the directory is writable at the moment: the update card in settings shows why and offers a copyable `sudo /opt/gpuworks/gpuworks upgrade`. See [Installation Layout](../reference/install-layout.md#控制面装在-agent-共享根目录时).
+If an older installer created the installation with the directory owned by the service account (mode `2775`, whether in `/opt/gpuworks/server` or the shared root `/opt/gpuworks`), run the command-line upgrade as root (`sudo ./gpuworks upgrade`): without ever executing a service-account-writable binary as root, the upgrade first changes the install directory to `root:root` `00755`, isolates the configuration directory, and replaces the binary via a fresh root-owned inode before continuing. Without root privileges the command refuses and prints the exact repair command. Because the install directory is root-owned, the console update card on default Linux systemd installs shows the command-line upgrade command (`shared_root` for `/opt/gpuworks`, `not_writable` for other root-owned install directories). See [Installation Layout](../reference/install-layout.md#权限模型).
 
 ### Upgrade With an Offline Package
 
@@ -188,12 +188,13 @@ Database migrations run automatically when the server starts; no separate comman
 | `account_states` (v2) | Once tenants can be disabled (migration 318) | Releases that know only v1 refuse to start with `PLUGIN_STATE_TOO_NEW`, preventing disabled tenants' accounts from signing in or starting new work | Written on every database, whether or not a tenant was ever disabled |
 | `mfa` (v1) | Once accounts can enroll a second factor (migration 319, [ADR 0143](../adr/0143-multi-factor-sign-in.md)) | Releases that do not know it refuse to start with `PLUGIN_STATE_TOO_NEW`; releases older than v26.12.0 read no marker and let enrolled accounts sign in with password alone | Written on every database regardless of enrollment, and never removed |
 | `metering` (v1) | Once metering facts are recorded ([ADR 0103](../adr/0103-metering-facts.md) decision 7) | Releases from v26.12.0 on that do not know it refuse to start with `PLUGIN_STATE_TOO_NEW`; releases older than v26.12.0 read no marker and add tokens to metering hours already closed | Written on every database, and never removed |
+| `audit` (v1) | Once a build with a compiled module that keeps audit events has opened the database (migration 340, [ADR 0104](../adr/0104-audit-events.md) decision 1) | Builds that know it but record no audit events refuse to start with `AUDIT_REQUIRED` (params `marker`, `stored_version`); releases from v26.12.0 on that do not know it refuse to start with `PLUGIN_STATE_TOO_NEW`; releases older than v26.12.0 are refused before stopping the service with `SERVER_RELEASE_TOO_OLD_FOR_DATA`, however many tenants there are | Prevents writes that go unrecorded; a build without such a module never writes it, and once written it is never removed |
 {.full-width}
 
 Diagnostics and auxiliary database compatibility rules:
 
 - **Identifying the refusal cause**: The refused release writes a `msg="server exited"` line to the server log with the code and parameters (`code=PLUGIN_STATE_TOO_NEW params.marker=tenancy params.needs=<release to run>`). On v26.12.0 and earlier that line has only the English text; run the read-only `gpuworks plugin compat` on that release to list the markers and parameters (see the [CLI Reference](../reference/cli.md)).
-- **Offline maintenance commands perform the same check**: `gpuworks migrate`, `reset-password`, `plugin` subcommands, and support bundles run the same core version marker check when opening the database; an unknown marker is refused with `PLUGIN_STATE_TOO_NEW` without making changes (except the read-only `gpuworks plugin compat`).
+- **Offline maintenance commands perform the same check**: `gpuworks migrate`, `reset-password`, `plugin` subcommands, and support bundles run the same core version marker check when opening the database; an unknown marker is refused with `PLUGIN_STATE_TOO_NEW`, and a database that keeps audit events with `AUDIT_REQUIRED` when the build records none, without making changes (except the read-only `gpuworks plugin compat`).
 - **Observability (`ux.db`) and statistics (`stats.db`) databases**: Neither is included in upgrade backups; handle them separately during [Rollback](#回滚) if incompatible with the older release.
   - Each records the main database's `tenancy` marker version it was written under. If the main database is restored to a snapshot from before that version, the server refuses to start with `DATA_FILE_AHEAD_OF_DATABASE` (parameters `file`, `version`, and `database_version`) so the restored database cannot reuse IDs belonging to another tenant.
   - Restoring a snapshot from after the second tenant was created keeps both sides on the same version and starts normally. On every startup, before recording requests or issuing IDs, the server reads the highest deployment, API key, and account IDs used in those two stores and raises the main database's next IDs above them automatically.
@@ -239,13 +240,17 @@ Run the following commands in the actual installation directory on the control p
 
 ## Import an Inference Template From Another Channel
 
-If you only need a model spec published on another channel, you can import it without switching the platform's update channel:
+You can reuse a model spec from another release channel without changing the platform’s update channel.
 
-On the **Inference templates** page, choose **Import Templates → Online templates**, select Release or Nightly and search by model, spec or engine. Choose **Details** to check the image, hardware requirements, API, monitoring, assets and documentation. An administrator can choose **Import** and continue browsing. Only the chosen user spec and dependencies are added. The installation keeps its update channel. Deploy from the local catalog to record the selected channel and version on the deployment. After importing, check that local nodes, available GPU memory and images meet deployment requirements.
+If the management node can reach the release source, open **Inference templates → My Templates** or **Built-in Catalog** and choose **Import Templates → Online templates**. Select Release or Nightly and search by model, spec or engine. Choose **Details** to check the image, hardware requirements, API, monitoring, assets and documentation, then choose **Import**. Only the chosen user spec and its dependencies are added, and the platform keeps its update channel. Deployment details record the channel and version used at creation.
 
-Opening **Online templates** can contact the publisher even when automatic update checks are off. Each channel's index is cached for one hour. After an index, download or parsing failure, wait five minutes before retrying. If the catalog changed during import, reload it and review the spec again.
+Opening **Online templates** can contact the release source even when automatic update checks are off. Each channel's index is cached for one hour. After an index, download or parsing failure, wait five minutes before retrying. If the catalog changed during import, reload it and review the spec again.
 
-Choose **Export** on a model row or **Export template** on the model details page to download all specs or one spec. If names overlap, select one by source. The package contains configurations, documentation, assets and component metadata. In the target installation choose **Import Templates → Local file** to import the package or a YAML file. Prepare runtime images and weights separately.
+If the release source is out of reach, open the model details in the source installation and choose **Export template** to download a package containing all specs or a single spec. If names overlap, select by source. The package includes configurations, documentation, assets and component model metadata.
+
+In the target installation, an administrator can open **Inference Templates → My Templates** or **Built-in Catalog**, choose **Import Templates → Import local template**, and upload the `.gpuworks-catalog.tar.gz` package or a YAML file.
+
+For a signed original from the marketplace, choose **Import offline package**. When marketplace access is enabled, you can also choose **Import from a marketplace link**, paste the import link and check the exact release. Prepare runtime images and model weights separately and check the node and GPU memory requirements before deploying.
 
 For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuworks-upgrade) and [Installation Layout](../reference/install-layout.md). For the connection mechanism, see [Architecture](../explanation/architecture.md#连接与流).
 
@@ -257,7 +262,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: 96c845eb42de685c28ce3bc5de13b6212c5866b95f21776d7805b05883cc5412 ### Upgrade Through the Console -->
 
-<!-- translation-source-sha256: de52b39146a57ad2b5fac8b3419c1ef24af4a29e5b182f6add0d7f6f8cb84fd7 ### Upgrade Through the Command Line -->
+<!-- translation-source-sha256: 339c018c525132db23cdfb29328c0c103b3cb202a0187f2e9111b00f81705053 ### Upgrade Through the Command Line -->
 
 <!-- translation-source-sha256: cf3b0d7c8b8d5435c83c056e86c28c334ef81e6ced530832cebe8414dc9020ac ### Upgrade With an Offline Package -->
 
@@ -275,13 +280,13 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: d50c098e8bd86b2f810ce3af5bb83c9ae3544718dab1e2e892996bc37ce51aa8 ## What Happens When Versions Differ -->
 
-<!-- translation-source-sha256: c323d982960214f2f1ca16eb0bc34ab2119885e1b6cc064338822c3f1c4fcaa5 ### Database Migrations and Core Version Markers -->
+<!-- translation-source-sha256: 81f80ac4778abf55d19074c8e60be3da264cd30f02b758ff07e7dfeb74949a49 ### Database Migrations and Core Version Markers -->
 
 <!-- translation-source-sha256: 570412a6e5299ba41f2cb3d2e18c0acfc3e666baa9aeb579b840a82bf7f397d7 ## If Problems Occur -->
 
 <!-- translation-source-sha256: 7c03f26b70c06db46693728108f4bcbd28a32584f98a42db728a005751222e07 ### Rollback -->
 
-<!-- translation-source-sha256: 90aaf0523a051c89d94cd271f1ecf600e1f11670e7c010ed39443aacb5e52439 ## Import an Inference Template From Another Channel -->
+<!-- translation-source-sha256: 474c51073c99722bc8e43e4dccd9720cf3e2cae8f7df759a9eeb51b3a808395f ## Import an Inference Template From Another Channel -->
 
 <!-- translation-localized-code-block: 3922c94b253dd971ff8ee6ae0ddcc7cfd4f7c28127fe2cdc7a322efe51808c1c 4afd6537a965876c65d49343fb5e1f684063bc8ac4f4c50eda0eac4ed077140b Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
 

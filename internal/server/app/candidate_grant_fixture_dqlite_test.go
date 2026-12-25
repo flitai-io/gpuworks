@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
@@ -195,30 +198,14 @@ func newCandidateGrantFixtureWithSourceID(t *testing.T, sourceID uint64) *candid
 			}
 		}
 	}
-	for {
-		members, err := f.databases[0].Members(ctx)
-		if err == nil && len(members) == 3 && slices.ContainsFunc(members, func(m cluster.Member) bool { return m.Role == "voter" }) {
-			voters := 0
-			for _, m := range members {
-				if m.Role == "voter" {
-					voters++
-				}
-			}
-			if voters == 3 {
-				break
-			}
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("the three members did not all become voters within %s (members %+v, last error %v): %v", candidateGrantFixtureSetupTimeout, members, err, ctx.Err())
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
+	waitForAllVoters(t, ctx, f.databases)
 	for i, db := range f.databases {
-		st, err := store.OpenJoinedMemberStore(ctx, db, bus.New())
-		if err != nil {
-			t.Fatal(err)
-		}
+		var st *store.Store
+		retryClusterSetup(t, ctx, fmt.Sprintf("open joined store %d", i), func() error {
+			var openErr error
+			st, openErr = store.OpenJoinedMemberStore(ctx, db, bus.New())
+			return openErr
+		})
 		f.stores = append(f.stores, st)
 		pair, err := tls.X509KeyPair(append(bytes.Clone(certificates[i]), ca...), privateKeys[i])
 		if err != nil {
@@ -283,13 +270,13 @@ func newCandidateGrantFixtureWithSourceID(t *testing.T, sourceID uint64) *candid
 		server.StartTLS()
 		t.Cleanup(server.Close)
 		bundle.info.PublicURL = server.URL
-		if err := st.SetClusterEnrollmentOriginForVerifiedKey(ctx, expected, f.keys[i], server.URL); err != nil {
-			t.Fatal(err)
-		}
+		retryClusterSetup(t, ctx, fmt.Sprintf("set enrollment origin %d", i), func() error {
+			return st.SetClusterEnrollmentOriginForVerifiedKey(ctx, expected, f.keys[i], server.URL)
+		})
 	}
 	master, override := []byte("shared tiny master"), []byte("tiny agent override")
 	for i, receiver := range f.receivers {
-		dataDir := filepath.Dir(receiver.root)
+		dataDir := filepath.Dir(receiver.Root())
 		if err := os.MkdirAll(filepath.Join(dataDir, "dl"), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -317,7 +304,7 @@ func (f *candidateGrantFixture) want(index int, digests ...string) {
 	for _, digest := range digests {
 		wanted.Items = append(wanted.Items, materialsync.Item{Class: MaterialModelLogo, Key: digest, Path: "model-logos/" + digest + ".png"})
 	}
-	f.receivers[index].holders.rememberWanted(wanted)
+	f.receivers[index].Holders().RememberWanted(wanted)
 }
 
 // openHolders opens every member's holder routes as its replication loop
@@ -344,7 +331,7 @@ func (f *candidateGrantFixture) publish(t *testing.T, ctx context.Context, sourc
 	t.Helper()
 	master, override := []byte("shared tiny master"), []byte("tiny agent override")
 	expected := f.expected()
-	manifest := materialManifest{Version: materialManifestVersion, ClusterID: expected.ClusterID, SourceMemberID: f.databases[source].ID, SourceKey: f.keys[source], Classes: slices.Clone(requiredMaterialClasses), Files: []materialManifestFile{
+	manifest := materialManifest{Version: materialManifestVersion, ClusterID: expected.ClusterID, SourceMemberID: f.databases[source].ID, SourceKey: f.keys[source], Classes: slices.Clone(manifestMaterialClasses), Files: []materialManifestFile{
 		{Class: MaterialAgentOverride, Path: "dl/tiny-agent", SHA256: materialTestDigest(override), Bytes: int64(len(override))},
 		{Class: MaterialMasterSecret, Path: "master.key", SHA256: materialTestDigest(master), Bytes: int64(len(master))},
 	}}
@@ -360,9 +347,16 @@ func (f *candidateGrantFixture) publish(t *testing.T, ctx context.Context, sourc
 		f.put(t, ctx, i, raw)
 	}
 	pointer := store.MaterialManifestRecord{SourceMemberID: int64(manifest.SourceMemberID), ClusterID: expected.ClusterID, SourceKey: f.keys[source], Digest: materialTestDigest(raw), Bytes: int64(len(raw)), RecordedAt: time.Now().UTC()}
-	if err := f.stores[0].DB().WithContext(ctx).Create(&pointer).Error; err != nil {
-		t.Fatal(err)
-	}
+	retryClusterSetup(t, ctx, fmt.Sprintf("publish manifest pointer %d", source), func() error {
+		existing, err := f.stores[0].MaterialManifestBySource(ctx, pointer.SourceMemberID)
+		if err == nil && existing.Digest == pointer.Digest {
+			return nil
+		}
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		return f.stores[0].DB().WithContext(ctx).Create(&pointer).Error
+	})
 	return pointer
 }
 
@@ -374,9 +368,10 @@ func (f *candidateGrantFixture) readPublications(t *testing.T) {
 	t.Helper()
 	clusterID := f.expected().ClusterID
 	for i, receiver := range f.receivers {
-		if _, err := receiver.holders.copiesKept(t.Context(), f.stores[i], clusterID, receiver.root); err != nil {
-			t.Fatal(err)
-		}
+		retryClusterSetup(t, t.Context(), fmt.Sprintf("read publications %d", i), func() error {
+			_, err := receiver.Holders().CopiesKept(t.Context(), f.stores[i].MaterialRepo(), clusterID, receiver.Root())
+			return err
+		})
 	}
 }
 
@@ -384,12 +379,12 @@ func (f *candidateGrantFixture) put(t *testing.T, ctx context.Context, index int
 	t.Helper()
 	receiver := f.receivers[index]
 	digest := materialTestDigest(body)
-	if _, err := receiver.receive(ctx, digest, bytes.NewReader(body)); err != nil {
+	if _, err := receiver.Receive(ctx, digest, bytes.NewReader(body)); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.stores[index].RecordLocalMaterialReplicaReference(ctx, digest, receiver.memberID, filepath.Join(receiver.root, digest[:2], digest)); err != nil {
-		t.Fatal(err)
-	}
+	retryClusterSetup(t, ctx, fmt.Sprintf("record replica reference %d", index), func() error {
+		return f.stores[index].RecordLocalMaterialReplicaReference(ctx, digest, receiver.MemberID(), filepath.Join(receiver.Root(), digest[:2], digest))
+	})
 }
 
 func (f *candidateGrantFixture) prove(ctx context.Context) (bool, CandidateProofMetrics, error) {
@@ -413,7 +408,7 @@ func (p recordedProof) String() string {
 
 func (f *candidateGrantFixture) proveRecorded(ctx context.Context) recordedProof {
 	recorder := &candidateProofRecorder{}
-	ready, err := checkJoinedStoreMaterialReadiness(context.WithValue(ctx, candidateProofMetricsKey{}, recorder), f.stores[0], f.bundles[0], f.databases[0].ID, Config{DataDir: filepath.Dir(f.receivers[0].root)})
-	stage, cause := recorder.failure()
-	return recordedProof{ready: ready, metrics: recorder.snapshot(), stage: stage, cause: cause, err: err}
+	ready, err := checkJoinedStoreMaterialReadiness(context.WithValue(ctx, candidateProofMetricsKey{}, recorder), f.stores[0], f.bundles[0], f.databases[0].ID, Config{DataDir: filepath.Dir(f.receivers[0].Root())})
+	stage, cause := recorder.Failure()
+	return recordedProof{ready: ready, metrics: recorder.Snapshot(), stage: stage, cause: cause, err: err}
 }

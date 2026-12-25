@@ -75,7 +75,7 @@ func newObservedProxy(t *testing.T, upstream http.Handler, buf *syncBuffer) (*Pr
 	}); err != nil {
 		t.Fatal(err)
 	}
-	apiKey, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("proxy-obs", 0)
+	apiKey, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "proxy-obs", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -51,7 +51,7 @@ func newDetailFixture(t *testing.T, capMB int) detailFixture {
 
 func (f detailFixture) sink(t *testing.T, root string) *agentBenchmarkDetailSink {
 	t.Helper()
-	return newAgentBenchmarkDetailSink(root, f.store, slog.New(slog.DiscardHandler))
+	return newAgentBenchmarkDetailSink(root, f.store, nil, slog.New(slog.DiscardHandler))
 }
 
 // agentChunks is a point's detail the way the agent sends it: one gzip JSONL
@@ -432,12 +432,12 @@ type failingCommits struct {
 	failures int
 }
 
-func (f *failingCommits) SetBenchmarkPointDetail(runID uint, seq int, path string) error {
+func (f *failingCommits) SetBenchmarkPointDetail(tenant store.TenantID, runID uint, seq int, path string) error {
 	if f.failures > 0 {
 		f.failures--
 		return errors.New("database is locked")
 	}
-	return f.Store.SetBenchmarkPointDetail(runID, seq, path)
+	return f.Store.SetBenchmarkPointDetail(tenant, runID, seq, path)
 }
 
 func (f detailFixture) end(t *testing.T, sink *agentBenchmarkDetailSink) {
@@ -454,7 +454,7 @@ func (f detailFixture) end(t *testing.T, sink *agentBenchmarkDetailSink) {
 func TestDetailSinkPublishesAWholeStreamWhenTheRunEndsAfterAFailedCommit(t *testing.T) {
 	f := newDetailFixture(t, 20)
 	root := t.TempDir()
-	sink := newAgentBenchmarkDetailSink(root, &failingCommits{Store: f.store, failures: 1}, slog.New(slog.DiscardHandler))
+	sink := newAgentBenchmarkDetailSink(root, &failingCommits{Store: f.store, failures: 1}, nil, slog.New(slog.DiscardHandler))
 	f.send(sink, f.agentChunks(t, 400)...)
 	if point := f.point(t); point.DetailPath != "" || len(dotFiles(t, root)) != 1 {
 		t.Fatalf("after the failed commit: path=%q staging=%v", point.DetailPath, dotFiles(t, root))
@@ -473,7 +473,7 @@ func TestDetailSinkPublishesAWholeStreamWhenTheRunEndsAfterAFailedCommit(t *test
 func TestDetailSinkPublishesAfterACrashBetweenLinkAndCommit(t *testing.T) {
 	f := newDetailFixture(t, 20)
 	root := t.TempDir()
-	crashed := newAgentBenchmarkDetailSink(root, &failingCommits{Store: f.store, failures: 1}, slog.New(slog.DiscardHandler))
+	crashed := newAgentBenchmarkDetailSink(root, &failingCommits{Store: f.store, failures: 1}, nil, slog.New(slog.DiscardHandler))
 	f.send(crashed, f.agentChunks(t, 400)...)
 	linked, _ := filepath.Glob(filepath.Join(root, "run-*.jsonl.gz"))
 	if len(linked) != 1 {
@@ -532,7 +532,7 @@ func TestDetailSinkReplacesAnOlderMembersFragment(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, fixed), chunks[2].DetailChunk, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.SetBenchmarkPointDetail(f.run.ID, 1, fragment); err != nil {
+	if err := f.store.SetBenchmarkPointDetail(f.run.TenantID, f.run.ID, 1, fragment); err != nil {
 		t.Fatal(err)
 	}
 	sink.NodeLeft(f.node)
@@ -543,7 +543,7 @@ func TestDetailSinkReplacesAnOlderMembersFragment(t *testing.T) {
 	}
 	// A published name is kept even when its bytes live on another member.
 	elsewhere := filepath.Join(old, fmt.Sprintf("run-%d-point-1-%s.jsonl.gz", f.run.ID, strings.Repeat("ab", 32)))
-	if err := f.store.SetBenchmarkPointDetail(f.run.ID, 1, elsewhere); err != nil {
+	if err := f.store.SetBenchmarkPointDetail(f.run.TenantID, f.run.ID, 1, elsewhere); err != nil {
 		t.Fatal(err)
 	}
 	f.send(sink, chunks[:2]...)

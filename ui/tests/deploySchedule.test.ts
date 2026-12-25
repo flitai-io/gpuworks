@@ -37,6 +37,27 @@ test("structured scheduler messages translate with interpolation params", () => 
   }]);
 });
 
+test("outside occupancy identifies the affected node and card when supplied", () => {
+  for (const language of ["en", "zh"]) {
+    const t = i18n.getFixedT(language, "deploy");
+    const code = "gpus_held_outside_platform";
+    const bare = scheduleText(t, { code });
+    const named = scheduleText(t, { code, params: { node: "p800-node", gpus: [1] } });
+    const zeroCard = scheduleText(t, { code, params: { node: "p800-node", gpus: [0] } });
+    const multiCard = scheduleText(t, { code, params: { node: "p800-node", gpus: [0, 2] } });
+    const emptyGPUs = scheduleText(t, { code, params: { node: "p800-node", gpus: [] } });
+    const blankNode = scheduleText(t, { code, params: { node: "   ", gpus: [0] } });
+    assert.doesNotMatch(bare, /\{\{/);
+    assert.match(named, /p800-node/);
+    assert.match(named, /\b1\b/);
+    assert.match(zeroCard, /p800-node/);
+    assert.match(zeroCard, /\b0\b/);
+    assert.match(multiCard, /0, 2/);
+    assert.equal(emptyGPUs, bare);
+    assert.equal(blankNode, bare);
+  }
+});
+
 test("historical scheduler strings remain unchanged", () => {
   const t = (() => "unexpected") as never;
   assert.equal(scheduleText(t, "历史调度说明"), "历史调度说明");
@@ -332,6 +353,16 @@ test("the Mooncake refusal identifies the image, PD mode and remedy in both lang
   for (const [lng, action] of [["en", "disable PD"], ["zh", "关闭 PD"]]) {
     const placement = scheduleText(i18n.getFixedT(lng, "deploy"), { code: "pd_mooncake_image_unsupported", params });
     const api = apiErrorText(i18n.getFixedT(lng, "common"), new APIError("PD_MOONCAKE_IMAGE_UNSUPPORTED", params, "fallback", 400));
+    assert.equal(placement, api);
+    assert.ok(api.includes(params.image) && api.includes(params.mode) && api.includes(action), api);
+  }
+});
+
+test("the PPU IPC refusal has the same remedy for scheduling and API errors", () => {
+  const params = { image: "registry.example/runner:1", mode: "sglang-ppu-mooncake-ipc" };
+  for (const [lng, action] of [["en", "Select an image"], ["zh", "切换到"]]) {
+    const placement = scheduleText(i18n.getFixedT(lng, "deploy"), { code: "pd_image_unsupported", params });
+    const api = apiErrorText(i18n.getFixedT(lng, "common"), new APIError("PD_IMAGE_UNSUPPORTED", params, "fallback", 400));
     assert.equal(placement, api);
     assert.ok(api.includes(params.image) && api.includes(params.mode) && api.includes(action), api);
   }

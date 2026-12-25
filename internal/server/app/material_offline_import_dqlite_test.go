@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -438,7 +439,7 @@ func TestNativeAnOfflineImageAddedAndRemovedWhileAMemberIsDownClosesNoMember(t *
 		if i == c.down {
 			continue
 		}
-		if last, ok := c.members.apps[i].materialCompletion.last(); !ok || len(last.Items) != 0 {
+		if last, ok := c.members.apps[i].materials.Completion.Last(); !ok || len(last.Items) != 0 {
 			t.Errorf("member %d still wants material after the row went: %+v (%v)", i, last.Items, ok)
 		}
 	}
@@ -460,12 +461,8 @@ func TestNativeAnUploadedTokenizerReachesTheMembersThatAreUpWhileOneIsDown(t *te
 	const uploader = 0
 	body := []byte(`{"model":{"vocab":{"uploaded while a member is down":0}}}`)
 	files := benchexec.TokenizerFiles{
-		Dir: filepath.Join(f.bundles[uploader].dataDir, "benchmark-artifacts"),
-		// As App.keepBenchmarkTokenizer: held before the copy is written.
-		Keep: func(ctx context.Context, digest string, raw []byte) error {
-			f.memberApp(&c.members, uploader).holdOwnMaterialCopy(digest)
-			return keepClusterBenchmarkTokenizer(ctx, f.bundles[uploader].dataDir, f.stores[uploader], digest, raw)
-		},
+		Dir:  filepath.Join(f.bundles[uploader].dataDir, "benchmark-artifacts"),
+		Keep: benchmarkTokenizerKeeper(memberdata.NewMaterials(clusterMaterialHolder{S: f.memberApp(&c.members, uploader).matSvc(), Bundle: f.bundles[uploader].materialBundle()})),
 	}
 	name, err := files.Store(ctx, body, ".json")
 	if err != nil {

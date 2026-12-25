@@ -18,11 +18,11 @@ func checkHistoricalBatchKeyIsolation(t *testing.T, env *testenv.Env, admin *tes
 	// These rows model existing keys whose creator cannot be recovered. New
 	// keys must go through HTTP instead; assigning them to user zero again
 	// would hide whether the creation fix works.
-	legacy, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("historical-a", 0)
+	legacy, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "historical-a", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("historical-b", 0)
+	other, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "historical-b", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

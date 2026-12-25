@@ -4,16 +4,19 @@ package app
 
 import (
 	"context"
+	"crypto/tls"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -28,7 +31,7 @@ func TestMemberReadyzAnswersFromMemory(t *testing.T) {
 	var at atomic.Int64
 	now := func() time.Time { return base.Add(time.Duration(at.Load())) }
 	var node atomic.Pointer[cluster.NodeLeader]
-	node.Store(&cluster.NodeLeader{Known: true})
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: true})
 	var fail, hang atomic.Bool
 	release := make(chan struct{})
 	var calls atomic.Int32
@@ -77,13 +80,18 @@ func TestMemberReadyzAnswersFromMemory(t *testing.T) {
 		t.Fatalf("ready member: %d %q", code, refusal)
 	}
 
-	// The node lost the majority: no_known_leader first, whatever the read.
+	// The node lost the majority: no_known_leader first, whatever the read or catch-up state.
 	node.Store(&cluster.NodeLeader{Since: now(), NoMajority: true})
 	if code, refusal, _ := readyz(); code != http.StatusServiceUnavailable || refusal != refusalNoKnownLeader {
 		t.Fatalf("node that lost the majority: %d %q", code, refusal)
 	}
-	// Without a leader within the hold it is not lost; past it, it is.
-	node.Store(&cluster.NodeLeader{Since: now()})
+	// A node that knows a leader but has not caught up answers database_catching_up.
+	node.Store(&cluster.NodeLeader{Known: true})
+	if code, refusal, _ := readyz(); code != http.StatusServiceUnavailable || refusal != refusalDatabaseCatchingUp {
+		t.Fatalf("node still catching up: %d %q", code, refusal)
+	}
+	// Without a leader within the hold and caught up it is not lost; past it, it is.
+	node.Store(&cluster.NodeLeader{Since: now(), CaughtUp: true})
 	if code, _, _ := readyz(); code != http.StatusOK {
 		t.Fatalf("node within the hold: %d", code)
 	}
@@ -91,7 +99,7 @@ func TestMemberReadyzAnswersFromMemory(t *testing.T) {
 	if code, refusal, _ := readyz(); code != http.StatusServiceUnavailable || refusal != refusalNoKnownLeader {
 		t.Fatalf("node past the hold: %d %q", code, refusal)
 	}
-	// A node that is no voter never decides: the read does.
+	// A node that is no voter never decides (neither lost nor catching up): the read does.
 	node.Store(&cluster.NodeLeader{Since: base, NonVoter: true})
 	if code, refusal, _ := readyz(); code != http.StatusOK || refusal != "" {
 		t.Fatalf("non-voter: %d %q", code, refusal)
@@ -99,7 +107,7 @@ func TestMemberReadyzAnswersFromMemory(t *testing.T) {
 
 	// A read hung on a majority: readyz answers at once, request_deadline
 	// once the read in progress is past its bound on readyz's clock.
-	node.Store(&cluster.NodeLeader{Known: true})
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: true})
 	hang.Store(true)
 	for start := calls.Load(); calls.Load() == start; time.Sleep(time.Millisecond) {
 	}
@@ -107,12 +115,17 @@ func TestMemberReadyzAnswersFromMemory(t *testing.T) {
 	if code, refusal, _ := readyz(); code != http.StatusServiceUnavailable || refusal != refusalRequestDeadline {
 		t.Fatalf("hung read past its bound: %d %q", code, refusal)
 	}
+	// database_catching_up comes before request_deadline.
+	node.Store(&cluster.NodeLeader{Known: true})
+	if code, refusal, _ := readyz(); code != http.StatusServiceUnavailable || refusal != refusalDatabaseCatchingUp {
+		t.Fatalf("catching up with hung read: %d %q", code, refusal)
+	}
 	// The lost node still comes first.
 	node.Store(&cluster.NodeLeader{Since: now(), NoMajority: true})
 	if code, refusal, _ := readyz(); code != http.StatusServiceUnavailable || refusal != refusalNoKnownLeader {
 		t.Fatalf("lost node with a hung read: %d %q", code, refusal)
 	}
-	node.Store(&cluster.NodeLeader{Known: true})
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: true})
 
 	// A failed read answers 503 with business_reads_unavailable and Retry-After (ADR 0153 decision 6).
 	fail.Store(true)
@@ -133,7 +146,7 @@ func TestMemberReadyzAnswersFromMemory(t *testing.T) {
 // never reads for itself: the handler behind is not reached.
 func TestMemberReadyzBeforeItsReadsRunIsNotReady(t *testing.T) {
 	f := &memberForward{refusals: newBusinessRefusals(), readiness: &memberReadiness{
-		node:  func() cluster.NodeLeader { return cluster.NodeLeader{Known: true} },
+		node:  func() cluster.NodeLeader { return cluster.NodeLeader{Known: true, CaughtUp: true} },
 		hold:  2 * time.Second,
 		reads: newBusinessReadsProbe(func(context.Context) error { return nil }, time.Second),
 		now:   time.Now,
@@ -231,5 +244,235 @@ func TestUnroutedServerReadyzAnswersAsAServerDoes(t *testing.T) {
 				t.Fatalf("unrouted readyz: %d, reached %t; want the handler behind", rec.Code, reached.Load())
 			}
 		})
+	}
+}
+
+// TestMemberReadinessVerdictMatchesServeReadiness verifies that readinessVerdict
+// (used by /api/v1/entry-proof) evaluates routeDown and standing clock_skew
+// identically to serveReadiness (/api/v1/readyz), including when the leader
+// observation has aged out while a clock_skew verdict stands.
+func TestMemberReadinessVerdictMatchesServeReadiness(t *testing.T) {
+	reads := newBusinessReadsProbe(func(context.Context) error { return nil }, time.Second)
+	reads.mu.Lock()
+	reads.finished, reads.verdict = true, businessReadsReady
+	reads.mu.Unlock()
+	var node atomic.Pointer[cluster.NodeLeader]
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: true})
+	mr := &memberReadiness{
+		node:  func() cluster.NodeLeader { return *node.Load() },
+		hold:  2 * time.Second,
+		reads: reads,
+		now:   time.Now,
+	}
+	mr.running.Store(true)
+
+	f := newMemberForward(nil, newBusinessRefusals(), nil, nil, nil)
+	f.readiness = mr
+	f.id = 2
+	f.server = &http.Server{}
+	f.peerTLS = func(context.Context, uint64, string) (*tls.Config, error) { return &tls.Config{}, nil }
+	f.observed.Store(&memberLeaderObservation{leader: 1, at: time.Now()})
+
+	checkMatch := func(label string, wantReady bool, wantCode string) {
+		t.Helper()
+		gotReady, gotCode := f.readinessVerdict()
+		rec := httptest.NewRecorder()
+		f.serveReadiness(rec, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil), http.NotFoundHandler())
+		serveReady := rec.Code == http.StatusOK
+		serveCode := rec.Header().Get(businessRefusalHeader)
+		if gotReady != wantReady || gotCode != wantCode {
+			t.Fatalf("%s: readinessVerdict = (%t, %q), want (%t, %q)", label, gotReady, gotCode, wantReady, wantCode)
+		}
+		if serveReady != wantReady || serveCode != wantCode {
+			t.Fatalf("%s: serveReadiness = (%d, %q), want ready=%t code=%q", label, rec.Code, serveCode, wantReady, wantCode)
+		}
+	}
+
+	checkMatch("healthy follower", true, "")
+
+	// Down route to observed leader.
+	f.reach.Store(&memberReach{leader: 1, failures: memberReachFailuresDown, down: true})
+	checkMatch("unreachable leader", false, refusalLeaderUnreachable)
+
+	// database_catching_up sits before leader_unreachable and after no_known_leader.
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: false})
+	checkMatch("catching up precedes unreachable leader", false, refusalDatabaseCatchingUp)
+	node.Store(&cluster.NodeLeader{Since: time.Now(), NoMajority: true, CaughtUp: false})
+	checkMatch("no_known_leader precedes catching up", false, refusalNoKnownLeader)
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: true})
+
+	// Unrouted forwarder does not refuse on reach verdict.
+	f.server = nil
+	checkMatch("unrouted ignores reach", true, "")
+	f.server = &http.Server{}
+	f.reach.Store(nil)
+
+	// Standing closed clock verdict still refuses even after leader observation ages out.
+	f.clock.Store(&memberClock{leader: 1, level: memberClockClosed, offset: time.Minute})
+	f.observed.Store(&memberLeaderObservation{leader: 1, at: time.Now().Add(-time.Hour)})
+	checkMatch("standing clock_skew with stale observation", false, refusalClockSkew)
+}
+
+// GWKS-951 regression: exercises the full cluster member readyz handler chain
+// (businessHandlerGate -> requestdrain -> memberServiceHandler -> memberForward
+// -> memberReadiness) at slow-storage@160ms timing while material proof renewal,
+// background business reads, and leader observation are all simultaneously
+// stalled in-flight. Verifies readyz answers strictly from memory (< 100 ms,
+// well below the 2 s entry check bound): 200 while a storage stall is inside
+// readBound (5 s), and 503 request_deadline immediately once past readBound.
+func TestFullMemberReadyzChainNeverBlocksOnSlowStorageOrNetwork(t *testing.T) {
+	tier, err := storagetier.Parse("slow-storage@160ms")
+	if err != nil {
+		t.Fatal(err)
+	}
+	timing := materialProofTimingFor(tier)
+	base := time.Now()
+	var offset atomic.Int64
+	clock := func() time.Time { return base.Add(time.Duration(offset.Load())) }
+
+	// Block the second material proof renewal in-flight (simulating slow storage).
+	var proofCalls atomic.Int32
+	proofBlocked := make(chan struct{})
+	releaseProof := make(chan struct{})
+	e := newMaterialEligibility(clock, func(ctx context.Context) (bool, error) {
+		if proofCalls.Add(1) == 2 {
+			close(proofBlocked)
+			select {
+			case <-releaseProof:
+			case <-ctx.Done():
+				return false, ctx.Err()
+			}
+		}
+		return true, nil
+	}, materialReproofInterval)
+	e.SetProofTiming(timing)
+	if ready, err := e.Reprove(t.Context()); !ready || err != nil {
+		t.Fatalf("initial proof: ready=%t err=%v", ready, err)
+	}
+	reproveDone := make(chan struct{})
+	go func() {
+		defer close(reproveDone)
+		_, _ = e.Reprove(t.Context())
+	}()
+	<-proofBlocked
+
+	// Block the background business read in-flight after the first success.
+	var readCalls atomic.Int32
+	readBlocked := make(chan struct{})
+	releaseRead := make(chan struct{})
+	reads := newBusinessReadsProbe(func(ctx context.Context) error {
+		if readCalls.Add(1) == 2 {
+			close(readBlocked)
+			<-releaseRead
+		}
+		return nil
+	}, timing.ReadBound())
+	reads.now = clock
+
+	// Block observeLeader in-flight on a slow leader query.
+	leaderBlocked := make(chan struct{})
+	releaseLeader := make(chan struct{})
+	var leaderOnce sync.Once
+	refusals := newBusinessRefusals()
+	f := newMemberForward(nil, refusals, func(ctx context.Context) (uint64, error) {
+		leaderOnce.Do(func() { close(leaderBlocked) })
+		select {
+		case <-releaseLeader:
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+		return 1, nil
+	}, nil, nil)
+	f.id = 2
+	f.server = &http.Server{}
+	f.peerTLS = func(context.Context, uint64, string) (*tls.Config, error) { return &tls.Config{}, nil }
+	f.observed.Store(&memberLeaderObservation{leader: 1, at: time.Now()})
+	f.readiness = &memberReadiness{
+		node:  func() cluster.NodeLeader { return cluster.NodeLeader{Known: true, CaughtUp: true} },
+		hold:  cluster.NodeLeaderHold(tier),
+		reads: reads,
+		now:   clock,
+	}
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "readyz-chain.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	st.NoteClusterSessionRoute(store.ClusterSessionRoute{ID: 2, Secure: true, Listen: "127.0.0.1:9102"})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	if !f.readiness.begin() {
+		t.Fatal("readiness.begin returned false")
+	}
+	var loops sync.WaitGroup
+	loops.Go(func() { f.readiness.run(ctx) })
+	loops.Go(func() { f.observeLeader(ctx) })
+	t.Cleanup(func() {
+		cancel()
+		close(releaseProof)
+		close(releaseRead)
+		close(releaseLeader)
+		<-reproveDone
+		loops.Wait()
+	})
+
+	// Wait until the first background read succeeds and the second blocks, and
+	// observeLeader is also blocked in-flight.
+	waitReadsVerdict(t, reads, businessReadsReady)
+	<-readBlocked
+	<-leaderBlocked
+
+	var fallbackReached atomic.Bool
+	fallback := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fallbackReached.Store(true)
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	member := &App{store: st, memberState: memberState{materialEligibility: e}}
+	requests := newGenerationRequests(refusals)
+	gate := newBusinessHandlerGate()
+	gate.refusals = refusals
+	gate.requireMaterialEligibility()
+	gate.setMaterialEligibility(e)
+	gate.setBusinessHandler(requests.Handler(memberServiceHandler(f.wrap(fallback), member, refusals)))
+
+	// Simulate a 1.9 s storage stall (within slow-storage@160ms tolerance and
+	// well under readBound = 5 s): concurrent readyz probes must all answer
+	// 200 immediately from memory without waiting on the blocked proof, read,
+	// or leader observation.
+	offset.Store(int64(1900 * time.Millisecond))
+	var burst sync.WaitGroup
+	for range 16 {
+		burst.Go(func() {
+			rec := httptest.NewRecorder()
+			started := time.Now()
+			gate.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil))
+			took := time.Since(started)
+			if rec.Code != http.StatusOK {
+				t.Errorf("readyz during 1.9s stall = %d %q, want 200", rec.Code, rec.Header().Get(businessRefusalHeader))
+			}
+			if took >= 100*time.Millisecond {
+				t.Errorf("readyz during 1.9s stall took %s, want < 100ms", took)
+			}
+		})
+	}
+	burst.Wait()
+
+	// Advance past readBound (5 s) while the background read is still hung:
+	// readyz must immediately answer 503 request_deadline from memory.
+	offset.Store(int64(timing.ReadBound() + 100*time.Millisecond))
+	rec := httptest.NewRecorder()
+	started := time.Now()
+	gate.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil))
+	took := time.Since(started)
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get(businessRefusalHeader) != refusalRequestDeadline || rec.Header().Get("Retry-After") != "2" {
+		t.Fatalf("readyz past readBound = %d refusal=%q Retry-After=%q, want 503 %q Retry-After=2",
+			rec.Code, rec.Header().Get(businessRefusalHeader), rec.Header().Get("Retry-After"), refusalRequestDeadline)
+	}
+	if took >= 100*time.Millisecond {
+		t.Fatalf("readyz past readBound took %s, want < 100ms", took)
+	}
+	if fallbackReached.Load() {
+		t.Fatal("readyz reached the synchronous fallback handler on a routed member")
 	}
 }

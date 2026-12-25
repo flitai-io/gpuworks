@@ -146,6 +146,10 @@ const (
 	// CapHealthProbeResponds: the agent reads a launch's HealthProbe, so a
 	// launch that takes any answer below 500 as ready is not held to 200.
 	CapHealthProbeResponds = "launch.health_probe_responds"
+	// CapSleepOrderGen: the agent echoes InstanceDesiredState.SleepGen in
+	// InstanceStatus.SleepGen so the server's ledger counts a sleep report as
+	// landed only when it answers the current sleep/wake command generation.
+	CapSleepOrderGen = "instance.sleep_order_gen"
 )
 
 // HealthProbeResponds is the ResolvedLaunch.HealthProbe that takes any HTTP
@@ -173,6 +177,12 @@ const (
 	// got only after asking for them; without this capability the agent
 	// returns cards other than the ones placed and fails the start.
 	CapInstanceCardRebind = "instance.card_rebind"
+	// CapCtrlLiveness: the server is a cluster member where dual-lane
+	// agent_dial control connections should run fast yamux ping liveness
+	// (1 s interval / 5 s timeout) to recover from silent VIP-drift blackholes
+	// within seconds (GWKS-980). Single servers omit it so WAN agents stay on
+	// standard yamux keepalive.
+	CapCtrlLiveness = "ctrl.liveness"
 )
 
 // StreamHeader is the first line written on every yamux stream.

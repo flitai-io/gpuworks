@@ -44,12 +44,31 @@ Each number is the end-to-end time of one request producing H.264 with an audio 
 - The Turbo and FastH3 profiles use `vllm/vllm-omni:minimax-h3-image` (vLLM 0.33.0 with vLLM-Omni), which upstream released with MiniMax-H3-Image. Neither the GPUWorks 0.30 runner nor upstream v0.32.0 accepts the FastH3 Omni checkpoint.
 - The offload profiles keep most weights in pinned host memory, and the template lifts the `memlock` limit for them. Container nodes without Docker (udocker/runveil) do not apply that setting and use the host process's existing limit; they also pass large results between processes slowly, so long videos can time out.
 
-## Moore Threads MTT S4000 profile
+## Moore Threads MTT S4000 profiles
 
-- Verified on 4 × MTT S4000 48 GiB (MUSA 5.1.0, host driver `5.2.0-server`, vLLM-Omni 0.30.0, image `gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r2`). Downloads only the `FL2VA` directory (144.05 GB).
-- Runs `TP=4` with module-level `--enable-cpu-offload` (blocking D2H without pinned host memory), tiled single-rank `VideoVAE` (`--vae-use-tiling`), CPU `AudioVAE` (avoiding `aten::_conv_depthwise2d`, which `torch_musa` does not implement), and `TORCH_SDPA`.
-- Measured (2026-12-09): cold start 252 s; generating a `640×360`, `16:9`, 4 s, 24 fps H.264 video with 32 kHz stereo AAC audio (107 frames, 1.9 MB) completed in **344 s** end-to-end (50 DiT steps at 3.32 s/step, 10 s VideoVAE decode, 0.66 s CPU AudioVAE decode) with **25,105 MiB / 49,152 MiB** peak VRAM per GPU across all four cards.
+| Profile | GPUs | Topology | Steps | Image |
+| --- | ---: | --- | ---: | --- |
+| `bf16-vllm-mthreads-s4000-4x` | 4 | TP4 + module CPU offload + `TORCH_SDPA` | 50 | `musa5.1.0-s4000-vllm-omni0.30.0-r2` |
+| `bf16-vllm-mthreads-s4000-fasth3-8x` | 8 | TP2 × Ulysses 4 × Ring 1, 50-layer DiT resident + pinned TE/VAE staging + `FLASH_ATTN` | 4 | `musa5.2.0-s4000-vllm-omni0.31.0-r1` |
+
+- **`bf16-vllm-mthreads-s4000-4x`**: verified on 4 × MTT S4000 48 GiB (MUSA 5.1.0, host driver `5.2.0-server`). Downloads only `FL2VA` (144.05 GB). Measured (2026-12-09): cold start 252 s; `640×360`, `16:9`, 4 s, 24 fps H.264 + 32 kHz stereo AAC (107 frames, 1.9 MB) completed in **344 s** (50 DiT steps at 3.32 s/step, 10 s VideoVAE, 0.66 s CPU AudioVAE) with **25,105 MiB** peak VRAM per GPU.
+- **`bf16-vllm-mthreads-s4000-fasth3-8x`**: verified on 8 × MTT S4000 48 GiB (4+4 PCIe switch topology, MUSA 5.2.0, host driver `5.2.0-server`). Mounts `MiniMax-H3/FL2VA` and `FastVideo/FastVideo-FastH3-4-step-Preview-v1-LoRA` (`dense-datafree`), runs offline LoRA fusion once into the managed `/var/cache/fasth3` directory, and reuses the fused shards on restart. The image ships 50-layer resident DiT with 4 GiB pinned slab staging, the 3.88× MUSA `flash_attn_varlen_func` fix, zero-spin P2P IPC DMA `TP=2` AllReduce (`39 GB/s`), single-pass `mp_22` `fused_qk_norm_rope`, and three-tier lossless VideoVAE acceleration (FP16+Triton, 8-GPU Ring P2P AllGather, and 2-chunk joint tiling `B=7`).
+  - Measured (2026-12-23, `1344×768`, 8 s, 24 fps, 4 dense BF16 steps): warm end-to-end **74.57 s** (**1.56× / -35.8%** vs the 116.19 s stock baseline on the same host; `encode_prompt` 0.67 s, 4-step DiT 63.18 s at `15.57 s/step`, `video_vae` 7.58 s, `audio_vae` 0.43 s, mux 1.15 s), peak VRAM **43.28 GiB / 47.90 GiB**; cold and warm MP4 outputs are byte-identical (SHA-256 matched).
 - Output frame rate is fixed at `24 fps`, duration must be `4–15 s`, and text-only requests require `aspect_ratio` (the Playground sends `16:9` by default).
+
+## T-Head PPU-ZW810E profiles
+
+With 96 GiB HBM3 per card (384 GiB on 4 cards, 768 GiB on 8 cards), PPU-ZW810E keeps the entire MiniMax-H3 FL2VA pipeline (33B DiT + Qwen3-VL-32B text encoder + Video/Audio VAEs) resident in HBM with zero CPU offload. All three profiles run SGLang 1.0.0 (`gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2`) with SM 8.0 native `flash_attn 2.8.2` fallback, SM 8.0 Triton VSA-H3 block-sparse attention (`VSA_sparsity=0.8`), and OpenAI `/v1/videos` Playground compatibility (both text-to-video `t2va` and first-frame `fl2va`):
+
+| Profile | GPUs | Topology | Steps | 1344×768 · 5 s | 1344×768 · 8 s | 1344×768 · 15 s | 864×480 · 15 s | Peak HBM / GPU |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bf16-sglang-ppu-810e-fasth3-8x` | 8 | TP1 × USP8, static-fused FastH3 + VSA-H3 0.8 | 4 | **16.58 s** | **30.38 s** | **67.19 s** | **20.66 s** | 83.4–86.8 GiB |
+| `bf16-sglang-ppu-810e-fasth3-4x` | 4 | TP2 × USP2, static-fused FastH3 + VSA-H3 0.8 | 4 | **30.94 s** | **63.64 s** | **136.53 s** | **42.13 s** | 57.9–65.7 GiB |
+| `bf16-sglang-ppu-810e-8x` | 8 | TP1 × USP8, native 50-step + VSA-H3 0.8 + Cache-DiT TaylorSeer | 50 | **58.61 s** | **106.91 s** | — | — | 82.7–84.6 GiB |
+
+- **`bf16-sglang-ppu-810e-fasth3-8x` / `bf16-sglang-ppu-810e-fasth3-4x`**: mount `MiniMax-H3/FL2VA` and `FastVideo/FastVideo-FastH3-4-step-Preview-v1-LoRA` (`dense-datafree`), fuse the 343 DiT tensors once into the persistent `/var/cache/fasth3` directory (~90 s on first launch, reused across restarts), and eliminate runtime LoRA overhead. The 4-GPU recipe leaves ~30 GiB headroom per card so an 8-card node can host two independent 4-GPU replicas.
+- **`bf16-sglang-ppu-810e-8x`**: serves the unmodified 50-step BF16 checkpoint with SM 8.0 VSA-H3 (`0.8`) and Cache-DiT TaylorSeer (order 2), bringing 50-step 768p 5 s generation under one minute (**58.61 s**).
+- **Topology note**: keep 4-GPU deployments inside a single 4-card full-mesh ICN clique and 8-GPU deployments inside a single CPU socket.
 
 ## Known boundaries
 

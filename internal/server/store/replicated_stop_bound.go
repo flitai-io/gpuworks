@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -129,7 +130,8 @@ func lostOnTheWay(err error) bool {
 	var network net.Error
 	return errors.Is(err, driver.ErrBadConn) || errors.Is(err, context.Canceled) ||
 		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF) ||
-		errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &network)
+		errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) ||
+		errors.As(err, &network)
 }
 
 // reportStop logs, once the Store closes after a stop, how many calls the
@@ -168,7 +170,7 @@ func (s *Store) BoundForStop(deadline, end time.Time) {
 		return
 	}
 	s.writerGuard.stopped.begun.Store(true)
-	pools, _ := rawPools(s.db, s.schedulingDB)
+	pools, _ := rawPools(s.db, s.readDB, s.schedulingDB)
 	for _, pool := range pools {
 		cluster.BoundConnectsForStop(pool, deadline, end)
 	}
@@ -189,6 +191,10 @@ type stopClassifiedTx struct {
 	write bool
 	// class is the class of the context the transaction began with.
 	class stopCallClass
+	// releaseConn returns a bounded-acquisition *sql.Conn to its pool once
+	// the transaction completes (Commit or Rollback).
+	releaseConn func()
+	releaseOnce sync.Once
 }
 
 // stopBoundTxPool is what a replicated pool's transaction is: a plain, a
@@ -200,7 +206,17 @@ type stopBoundTxPool interface {
 }
 
 func (t *stopClassifiedTx) Commit() error {
+	if t.releaseConn != nil {
+		defer t.releaseOnce.Do(t.releaseConn)
+	}
 	return clusterAnswer(t.phase(phaseCommit), t.guard.classify(t.stopBoundTxPool.Commit(), t.write, true, t.class, "COMMIT"))
+}
+
+func (t *stopClassifiedTx) Rollback() error {
+	if t.releaseConn != nil {
+		defer t.releaseOnce.Do(t.releaseConn)
+	}
+	return t.stopBoundTxPool.Rollback()
 }
 
 // ExecContext and QueryContext are statements inside the transaction: its

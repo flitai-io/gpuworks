@@ -80,6 +80,7 @@ export interface DiagnosticsBundle {
   // Why a failed collection failed, when the server knows; error is then
   // its English fallback.
   code?: string;
+  params?: Record<string, unknown>;
   error?: string;
   size_bytes: number;
   items: DiagnosticsBundleItem[];
@@ -97,11 +98,20 @@ export interface DiagnosticsBundlesLimits {
   keep_days: number;
 }
 
+export interface DiagnosticsSuggestedScope {
+  window_seconds: number;
+  deployment_ids: number[];
+  failed_deployment_ids: number[];
+  node_uuids: string[];
+}
+
 export interface DiagnosticsBundles {
   bundles: DiagnosticsBundle[];
   /** Control-plane members that did not answer; their collections are not listed. */
   unavailable_members?: string[];
   limits: DiagnosticsBundlesLimits;
+  /** Server-computed default selection covering recent failures or active deployments; only when asked for. */
+  suggested_scope?: DiagnosticsSuggestedScope;
 }
 
 export interface DiagnosticsBundleStart {
@@ -110,6 +120,8 @@ export interface DiagnosticsBundleStart {
   deployment_ids?: number[];
   instance_uuids?: string[];
   node_uuids?: string[];
+  /** The server chooses the window, instances and nodes that cover the deployments' startup. */
+  startup?: boolean;
   doctor?: boolean;
 }
 

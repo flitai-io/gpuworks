@@ -6,6 +6,7 @@ import { CLUSTER_UPGRADE_CODE, notifyClusterUpgrade } from "./clusterUpgrade";
 import { diagnosticReport, type DiagnosticReport } from "./diagnosticChecks";
 import type { TFunction } from "i18next";
 import { memoryContractHintNote, placementRefusalText } from "./pages/deploy/deploySchedule";
+import { startupRankLabel } from "./pages/deploy/startupRank";
 import { durationText } from "./pages/durationText";
 
 export interface APIErrorPayload {
@@ -86,6 +87,16 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
       ...params, sleepers: sleepers.join(t("deployments:wakeRefusalError.listSeparator", { defaultValue: ", " })), defaultValue: error.fallback || error.code,
     });
   }
+  if (error.code === "WAKE_YIELD_BLOCKED") {
+    const names = Array.isArray(params.occupants) ? params.occupants.map(String).filter(Boolean) : [];
+    const otherTenants = typeof params.other_tenants === "number" && params.other_tenants > 0 ? params.other_tenants : 0;
+    if (otherTenants > 0) {
+      names.push(t("deployments:sleep.otherTenantOccupants", { count: otherTenants, defaultValue: `${otherTenants} deployments of other tenants` }));
+    }
+    if (names.length > 0) {
+      params.occupants = names.join(t("deployments:wakeRefusalError.listSeparator", { defaultValue: ", " }));
+    }
+  }
   if (error.code === "IMAGE_ARCHIVE_LOAD_FAILED") {
     const reason = String(params.reason ?? "load_failed");
     const fallback = t("apiError.IMAGE_ARCHIVE_LOAD_FAILED", {});
@@ -95,6 +106,11 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (error.code === "IMAGE_ARCHIVE_PREVIEW_FAILED") {
     const fallback = t("apiError.IMAGE_ARCHIVE_PREVIEW_FAILED", {});
     return t(`images:archivePreviewReason.${String(params.reason ?? "unreadable")}`, { defaultValue: fallback });
+  }
+  if (error.code === "SERVER_RELEASE_TOO_OLD_FOR_DATA" && params.marker === "audit") {
+    // The code's own text speaks of tenants; marker says which record needs
+    // the newer release.
+    return t("settings:error.releaseTooOldForAudit", { ...params, defaultValue: error.fallback || error.code });
   }
   if (error.code === "SETTING_REMOVED") {
     const target = params.setting === "default_model_source" ? "modelSource"
@@ -166,6 +182,10 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   // gets its word.
   if (error.code === "LIMIT_EXCEEDED") params.dimension = countLimitDimensionText(t, params);
   if (error.code === "DISTRIBUTED_PARALLELISM_UNAVAILABLE") params.reason = distributedRefusal(t, params);
+  if (error.code === "DEPLOYMENT_RANK_NEVER_FITS") {
+    params.where = startupRankLabel(((key: string, options: Record<string, unknown> = {}) => t(key, { ns: "deploy", ...options })) as unknown as TFunction<"deploy">, params);
+    params.reason = distributedRefusal(t, params);
+  }
   if (error.code === "BENCHMARK_DATASET_TOO_LARGE") {
     // Sizes for a reader: the same formatter every byte count on the page uses.
     if (typeof params.bytes === "number") params.bytes = formatBytes(params.bytes, { maxUnit: "MiB" });
@@ -173,6 +193,11 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   }
   if (error.code === "SERVER_STORAGE_FULL" && typeof params.path === "string" && typeof params.available_bytes === "number" && typeof params.total_bytes === "number") {
     return t("serverStorageFull.at", { path: params.path, available: formatBytes(params.available_bytes), total: formatBytes(params.total_bytes), defaultValue: error.fallback || error.code });
+  }
+  if (error.code === "MEMBER_STORAGE_LOW" || error.code === "MEMBER_STORAGE_CRITICAL") {
+    if (typeof params.available_bytes === "number") params.available_bytes = formatBytes(params.available_bytes);
+    if (typeof params.total_bytes === "number") params.total_bytes = formatBytes(params.total_bytes);
+    if (typeof params.required_bytes === "number") params.required_bytes = formatBytes(params.required_bytes);
   }
   if (error.code === "SLEEP_WAKE_IN_FLIGHT" && (typeof params.waited_sec === "number" || typeof params.limit_sec === "number")) {
     // How long the wake has been in flight, when the server could tell, and

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -169,5 +170,45 @@ func TestOutcomeTracksMarksWithoutOpeningALedger(t *testing.T) {
 	MarkOutcomeUnknown(c2)
 	if !o2.Unknown() {
 		t.Fatal("MarkOutcomeUnknown did not mark Outcome unknown")
+	}
+}
+
+func TestWithoutWriteLedgerDetachesLedgerAndOutcomeWhileKeepingCancellation(t *testing.T) {
+	parent, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx, outcome := WithOutcome(parent)
+	ctx, ledger, end := OpenLedger(ctx)
+	defer end()
+
+	detached := WithoutWriteLedger(ctx)
+	if LedgerFrom(detached) != nil || OutcomeFrom(detached) != nil {
+		t.Fatal("WithoutWriteLedger still exposes ledger or outcome")
+	}
+	Mark(detached, CommitSend)
+	if !ledger.Empty() || outcome.Unknown() {
+		t.Fatal("Mark on detached context tainted parent ledger or outcome")
+	}
+	cancel()
+	if detached.Err() == nil {
+		t.Fatal("WithoutWriteLedger did not inherit parent cancellation")
+	}
+}
+
+// The observer hears of every request an outbound client sends, a read
+// included, for the routes that may send none.
+func TestTheObserverHearsOfReadsToo(t *testing.T) {
+	var asked []string
+	var sent int
+	stop := ObserveLedgers(LedgerObserver{
+		Requested: func(req *http.Request) { asked = append(asked, req.Method) },
+		Sent:      func(context.Context, Send) { sent++ },
+	})
+	defer stop()
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost} {
+		MarkRequest(httptest.NewRequest(method, "/", nil))
+	}
+	MarkRequest(nil)
+	if strings.Join(asked, " ") != "GET HEAD POST" || sent != 1 {
+		t.Fatalf("asked = %v, sent = %d; want all three, and one send", asked, sent)
 	}
 }

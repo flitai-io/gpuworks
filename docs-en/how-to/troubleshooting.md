@@ -567,11 +567,11 @@ a recheck whose result has not changed is not logged again.
 When the account is in a group that has the name of the socket's group but another gid (typically a `docker` group that a directory service such as NIS or LDAP also defines), the notice points it out:
 the socket belongs to the host's own group (for example gid 999), the directory service's group of the same name (for example gid 1002) does not open it, and the account still has to be added to the host's group with `gpasswd`.
 
-**Nodes with an explicitly selected runtime, or Ascend nodes**
+**Nodes with an explicitly selected runtime**
 
-When an explicitly selected runtime (or the runtime on an Ascend node) cannot provide accelerators to containers (`gpu_plugin_missing` / `gpu_runtime_unconfigured`),
+When an explicitly selected runtime requires a vendor container plugin and cannot provide accelerators to containers (`gpu_plugin_missing` / `gpu_runtime_unconfigured`),
 the platform automatically stops scheduling on the node: hover over “Scheduling stopped” in the node list to see the reason, and use the “Runtime plugin” row in node details to identify the missing plugin and copy its installation command.
-If you manually resume scheduling before resolving the cause, the UI warns you about it, and the platform stops scheduling again on the next report;
+If you manually resume scheduling before resolving the cause, the UI warns you about it, and the platform stops scheduling again on the next report. Ascend Docker nodes automatically fall back to plain `--runtime runc` direct device passthrough when `ascend-docker-runtime` is absent or unregistered, so they are not cordoned for a missing plugin.
 
 When the selected runtime did not come up at all (such as a Kubernetes node that cannot reach its API server), the agent reports `runtime_unreachable` or `runtime_setup_failed` and the platform likewise stops scheduling; see [Kubernetes Node Does Not Join or Does Not Come Online](#kubernetes-节点不加入或不上线).
 
@@ -1116,7 +1116,7 @@ Manual pulling on the images page may return `digest image refs are not supporte
 ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node
 
 **Creation behavior**: At creation, `POST /api/v1/deployments` does not schedule GPU memory based on current occupancy and returns 201 on success (exceptions: single-node creation evaluates the candidate pool as if idle;
-if no hardware can accommodate the workload, it returns 400 `DEPLOYMENT_NEVER_FITS`. Single-node creation with `placement_mode: "auto"` also reruns the placement plan from evaluation;
+if no hardware can accommodate the workload, it returns 400 `DEPLOYMENT_NEVER_FITS`. Multi-node and PD creation evaluates each rank as if its node were idle and returns 400 `DEPLOYMENT_RANK_NEVER_FITS` if any rank cannot fit. Single-node creation with `placement_mode: "auto"` also reruns the placement plan from evaluation;
 if it no longer fits, it returns 409 `AUTOMATIC_PLACEMENT_STALE`). GPU memory and placement conclusions appear in
 the `POST /api/v1/evaluate` response and in `DEPLOYMENT_UNSCHEDULABLE` deployment events after creation (`params.scheduler` contains the scheduler's reason).
 
@@ -1135,6 +1135,7 @@ the `POST /api/v1/evaluate` response and in `DEPLOYMENT_UNSCHEDULABLE` deploymen
 | `PLACEMENT_MODE_SHAPE` | 400 | `PUT /deployments/{id}/placement-mode` was used on a single-node deployment; its placement is in its node requirements, so edit those |
 | `NODE_SCHEDULABLE` | 409 | Force drain applies only to cordoned or draining nodes; cordon or drain first, or removed replicas are placed back on the same node |
 | `DEPLOYMENT_NEVER_FITS` | 400 | When creating a deployment or editing node requirements, no node in the candidate pool can accommodate one replica even when idle (too few cards, insufficient memory per card, unsupported precision, or inability to carry serving traffic). `params` gives the number of candidate nodes, the number of hardware configurations, and one node's reason (`node`, `reason`, `reason_params`): a node whose cards meet the template's GPU requirement when there is one, otherwise the first node, refused because its cards do not. Adjust parallelism, quantization, or node requirements according to the specific reason; do not always reduce TP. See the `no_fit` guidance below |
+| `DEPLOYMENT_RANK_NEVER_FITS` | 400 | When creating a multi-node or PD deployment, a rank cannot fit its node even when idle. `params` gives `node`, `rank` (from zero), `reason` and `reason_params`, plus `role` for PD and `unit` (from zero) when the role has several instances. Adjust parallelism, quantization or GPU memory utilization according to the reason, or choose another node. If only the weight estimate exceeds the budget and you know the engine uses less, manually selecting that rank's whole GPUs lets you proceed |
 | `NODE_REQUIREMENTS_INVALID` | 400 | The node requirements themselves are invalid (a misspelled system label key, two vendors, a conflict with `target_vendor`, or `gpuworks.ai/node` specified for a multi-node/PD deployment), or under automatic placement the stated vendor is not the vendor of the image entered (`params.detail` names both; state no vendor, or choose the node manually) |
 | `LAUNCH_CONFIG_CONFLICT` | 400 | The same key has different values in a form field and custom arguments; keep only one (parameters are `key`, `field_value`, `flag`, and `extra_value`) |
 | `ACQUISITION_CANDIDATE_STALE` | 400 / 409 | The storage specified in the request no longer exists or no longer contains the model, or the selected weight source is no longer in the template; evaluate again. The server does not substitute another option |
@@ -1206,7 +1207,17 @@ For estimation principles, see [Scheduling and GPU Memory Estimation](../explana
 
 2. View live logs in the instance details (`GET /api/v1/instances/{uuid}/logs`, SSE), or search for `CUDA out of memory` or `Error` on the logs page.
    If the container still exists, you can also use `docker logs` or `gpuworks-agent runveil logs` on the node. If the container has been cleaned up, use previously collected historical logs and events.
-3. Resolve the error as described below, then retry and confirm that the instance enters `running`.
+3. If the page does not show the cause, click **Export logs** at the instance's log (administrators) and choose **Since instance startup** to download the [diagnostics archive](#无法登录现场时调试采集与收集诊断信息), and read it by the step the startup reached:
+
+   | Stopped at | Look first at |
+   |---|---|
+   | No node or GPU chosen | The scheduling results in `db/events.json`, and `db/nodes.json` |
+   | Model download or copy | `State` and `Message` in `db/model_files.json`, and the related nodes' `agent.log` |
+   | Image pull, container creation | `db/image_nodes.json`, and the related nodes' `agent.log` and `doctor.json` |
+   | Engine startup, health check | `instances/<uuid>.log`; a multi-node replica has one per rank, removed instances included |
+
+   **Since instance startup** begins 10 minutes before the oldest instance the deployment has now was created and reaches until now (without an instance the choice is **Since deployment creation**, from 10 minutes before the deployment was created), at least 1 hour and at most 7 days. A restart replaces every instance: for a failure before it, choose the last day or week.
+4. Resolve the error as described below, then retry and confirm that the instance enters `running`.
 
 ### Insufficient GPU Memory or an Incorrect Startup Command
 
@@ -1564,6 +1575,7 @@ Not every write fails once the disk fills: SQLite first uses up the space it alr
    While the disk is full, the console's "Collect diagnostics" cannot write either, and the list shows the collection as failed (`no space left on device`). Run [`gpuworks support-bundle`](../reference/cli.md#gpuworks-support-bundle) on the server host instead, with `--out` on another disk that has room. `server/disk.json` in it records the size and free space of these directories' filesystems, and the size of each entry in every directory. `disk.json` lists only what these directories hold: when free space is 0 but their contents add up to far less than the size, the space is taken by another directory on the same filesystem (such as `/var/log` on the same root partition); keep looking with `du -xsh /*`.
 2. Retry once space is freed; the server does not need a restart. While writes fail, the server log file stops, and records still go to stderr (`journalctl -u gpuworks` under systemd). Within 30 seconds of space coming back the log file resumes, starting with a `log file writes resumed` line that carries the number of records dropped (`dropped`) and when writing stopped (`since`).
 3. Do not restart the server before freeing space: with 0 bytes free it cannot start, since SQLite cannot even create its shared-memory file. The exit reason, `msg="server exited"`, then adds to the original error how much the data directory's disk has left (`the disk holding the data directory … has 0 B free of …`). Start it again once there is room.
+4. **Control-plane cluster members**: each member samples its data directory headroom every 10 seconds (`low` below `16 MiB + 2 × S`, at least 144 MiB; `critical` below `8 MiB + S`, at least 72 MiB, where `S` is the newest snapshot size floored at 64 MiB). When the leader reaches `critical`, it hands leadership to a voter at level `ok` (with a 5-minute cooldown); if no `ok` voter is available, the leader refuses management-API writes with HTTP 507 `SERVER_STORAGE_FULL` (while inference, sign-in, agent connections and reads continue), drops and counts metrics, and keeps reading and drops logs while writing `warn` gap markers. After freeing space on that member's disk, two consecutive samples above the threshold recover automatically without manual cluster actions; if a member fills between samples and its database helper exits, freeing space lets systemd restart it and catch up.
 
 ## Forgotten Admin Password
 
@@ -1614,23 +1626,26 @@ When the server does not run under systemd, use the server process's own PID; se
 
 When you cannot log in to the customer's servers, have an administrator work in **Settings → Diagnostics** and send back the downloaded archive.
 
-**Collect diagnostics**: choose a time range (the last hour by default, at most 7 days) and the related deployments and nodes, then click **Start collecting**; when it finishes, download `gpuworks-diagnostics-<id>.tar.gz` from the list. The archive holds:
+**Collect diagnostics**: choose a time range (the last 24 hours by default, at most 7 days) and the related deployments and nodes (pre-selected: the deployments that failed in the last 24 hours, or the active ones when none failed, with the nodes they are on and other recently active nodes; with both cleared, only the server logs and platform records are collected, without node or instance logs), then click **Start collecting**; when it finishes, download `gpuworks-diagnostics-<id>.tar.gz` from the list. The archive holds:
 
 | Path | Content |
 |---|---|
 | `manifest.json` | The collection's scope, the server version, and each part's check result: `pass` collected whole, `warn` cut at its size limit, `skip` not read (node offline, agent version without support), `fail` the read failed (with its error text) |
+| `summary.md` | An overview made from the rest of the archive: the scope, the parts not collected whole, the chosen deployments, the nodes with their diagnosis, and the latest 100 failures and key events. Read it first |
 | `server/disk.json` | The server's data, log and backup directories and SQLite's temporary directory: their filesystems' size and free space, and the size of each entry in every directory (largest first) |
 | `server/host-identity.json` | The identity of the server's machine (system UUID, board serial, machine-id, root file system UUID), each only as a salted digest `h` and the raw value's last four characters `tail`, absent when unreadable; the salt is fixed, so one machine has the same digests in every collection; see [Extension points](../dev/extensions.md#管理-server-的主机身份) |
 | `server/gpuworks-server.log` | The server log in the time range (info included; the Logs page has warn and above only) |
 | `server/stalls/stall-<time>.txt` | The [stall reports](#server-卡住或偶发变慢时卡顿报告与现场堆栈) in the time range, as written |
 | `members/index.json` | Only on a [control-plane cluster](../explanation/control-plane-cluster.md): one entry per member. When a member's part did not arrive, `missing` says why; the field is absent when it did (`unreachable`, `timeout`, `refused` when the member does not accept this member's key, `unsupported` when the member's release does not have this yet (a member not yet upgraded during an upgrade), `busy` when it is reading for another collection, `failed` when it answered with an error, was not the member asked for, or the transfer broke off; the error's own text is in `evidence`), the fingerprint of the member key that answered (`answered_key`), what was cut (`truncated`), and how many milliseconds the member's clock differs from the collecting member's (`clock_offset_ms`, measured at the moment the request is sent). `complete` is `false` when a member's part is missing |
 | `members/<member>/` | One directory per member, named by the member's database address (`:` replaced by `_`). `server.log` is the member's server log in the time range, `role-events.log` the database role records in it, `leader-changes.log` the leader change summaries in it, `stalls/` its stall reports, `cluster-status.txt` the cluster status as it saw it (the first line, `Observed:`, is when it looked, at most 30 seconds before the collection), and `member.json` its version, the SHA-256 of its server and database helper, its storage tier and where its log file is. The log and stall reports of the member that made the collection (`self: true`) are under `server/` and are not repeated |
-| `nodes/<uuid>/agent.log`, `doctor.json` | The chosen nodes' (without a choice, the nodes of the chosen deployments' instances) agent logs and diagnosis reports |
-| `instances/<uuid>.log` | The chosen deployments' instance logs |
+| `nodes/<uuid>/agent.log`, `doctor.json` | The chosen nodes' (without a choice, the nodes of the chosen deployments' instances, those of instances removed in the time range included) agent logs and diagnosis reports |
+| `nodes/<uuid>/dmesg-hardware.log` | The latest 200 lines of the node's kernel log about accelerators, PCIe and running out of memory, whatever the time range. It says why when the log cannot be read, and is absent when there is no such line |
+| `nodes/<uuid>/accelerator-links.txt` | On Ascend nodes only: each card's link and TLS state as `hccn_tool` reports it |
+| `instances/<uuid>.log` | The chosen deployments' instance logs, those of instances removed in the time range included |
 | `debug/<session>/`, `nodes/<uuid>/debug/` | Debug collections that overlap the time range |
-| `db/*.json` | All nodes, the chosen deployments and instances, events in the time range, the chosen nodes' image states, the image catalog, storages, settings, and the chosen deployments' request records |
+| `db/*.json` | All nodes, the chosen deployments and instances, events in the time range (each deployment's latest 5000), the chosen nodes' image states, the model file states of the chosen nodes and of shared storages, the image catalog, storages, settings, and the chosen deployments' request records |
 
-Credentials (tokens, passwords, keys, hashes) keep only their first 8 characters, which match the API key prefixes the console shows. Archives are kept for 7 days under `diagnostics/bundles/` in the server's data directory.
+Credentials (tokens, passwords, keys, hashes) keep only their first 8 characters, which match the API key prefixes the console shows; in deployment and instance records a secret among the launch arguments, scripts or environment is written as `<redacted>` whole. Archives are kept for 7 days under `diagnostics/bundles/` in the server's data directory.
 When the server does not start, run [`gpuworks support-bundle`](../reference/cli.md#gpuworks-support-bundle) on the server host; it reads the database and log files directly (the nodes' part cannot be collected, and the manifest says so).
 
 ### Control-Plane Cluster: the Archive Holds All Three Members' Records
@@ -1731,7 +1746,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: da7a6e8eb97d9f08321f8f288b0ec7a45565fdf3f78935fef17ca97deb3abfd5 ### A Card Is Unusable by the Runtime or Fails Driver Initialization -->
 
-<!-- translation-source-sha256: 7ed424a7dc0e75e182ae301342d5f0624b2fd22eefbbb31f4fd7f98887631df7 ### Host Sees the Card but Container Does Not -->
+<!-- translation-source-sha256: c0ba583ad4e8a82e746b99e693378ebaf3d336faaa9cb3c79ef5eeaf13c48fb5 ### Host Sees the Card but Container Does Not -->
 
 <!-- translation-source-sha256: c82ecdd35a71817d12d7d211f000826eb7579542a79020dc17542ddaf09e7e33 ### Card Is Passed Through, Has an Unavailable Vendor Driver, or Is Held by Another Driver -->
 
@@ -1783,11 +1798,11 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 28cfb7773daaae60e9e0285d967cb43b45bf53b7839887598260df0fb59f32ed ### Additional Checks for Digest References -->
 
-<!-- translation-source-sha256: 19dfa8c59710d814121ba227cd83524b972d556f4d385413192d1d9a8545f795 ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
+<!-- translation-source-sha256: 47796ed6e6f8158399ce9792df252c37f0e3d68138d7045b8f0b6b1ccd120804 ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
 
 <!-- translation-source-sha256: b6d85798c7347370b799710bd36ca3bd36fc4830973089961d74d506bc75980b ## Instance Startup Failure, Repeated Restarts, or OOM -->
 
-<!-- translation-source-sha256: 71da95ca5ab9db8518ad2524787a82835f8ca14f9d5ce4d4724e240444103463 ### Find the Cause of This Failure -->
+<!-- translation-source-sha256: e2133f4f3df69dad8231f741dc9ee8db09c30120ea55b1f6a875218bc6bb4ed8 ### Find the Cause of This Failure -->
 
 <!-- translation-source-sha256: e1d5d8802656ff8ba1315b1c00583c96ddad43bc3cc3b74b55dc91d2379525db ### Insufficient GPU Memory or an Incorrect Startup Command -->
 
@@ -1815,13 +1830,13 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 3b9bd45c354e3073dc0f5409212c860a80f62f127a30e9819da2c6a8338d6430 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests -->
 
-<!-- translation-source-sha256: 81e18958b5bcfae45dda667e516faaf018d2cb221db969636794a3ff6ac384e8 ## An Operation Reports "The Server Host's Disk Is Full" -->
+<!-- translation-source-sha256: dfe9143f7badc36cca911e7978ae45f0f1fc7c61adf48041566546ecc9693e9f ## An Operation Reports "The Server Host's Disk Is Full" -->
 
 <!-- translation-source-sha256: b0834e1bb1b00d344ab133dd87553f7399555d48589d4f1005833f1b338f7d74 ## Forgotten Admin Password -->
 
 <!-- translation-source-sha256: 9666d90fa163370158e0f17f81f95d815c9d6cfc3f8d193d81cd91e32dcdeda0 ## When the Server Hangs or Is Slow Now and Then: Stall Reports and Live Stacks -->
 
-<!-- translation-source-sha256: a2e6617ef4ac80efceb4203cc78644c71e21c9a9e19c2fa1d9073ab3cd2e864f ## When You Cannot Log In On Site: Debug Collection and Collecting Diagnostics -->
+<!-- translation-source-sha256: bb2a67442508424c4214e78679e6b7128788669491f975d2ea5d8dcc63d14b24 ## When You Cannot Log In On Site: Debug Collection and Collecting Diagnostics -->
 
 <!-- translation-source-sha256: 97464b0cc0487dd092db58965cef5481789d52481daa8dd57eadb81ab61e0d42 ### Control-Plane Cluster: the Archive Holds All Three Members' Records -->
 

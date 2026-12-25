@@ -46,7 +46,7 @@ func (o Options) openMaintenanceStore(dbPath string, policy securefile.Policy, l
 	if err != nil {
 		return nil, err
 	}
-	if err := checkMaintenanceMarkers(st); err != nil {
+	if err := o.checkMaintenanceMarkers(st); err != nil {
 		return nil, errors.Join(err, st.Close())
 	}
 	return st, nil
@@ -85,21 +85,34 @@ func (o Options) releaseGuard(_ context.Context, dataDir, release, builtAt strin
 	return datafloor.CheckRelease(markers, target)
 }
 
-// checkMaintenanceMarkers refuses st when it holds a core marker newer than
-// this build reads, as serve's start does.
-func checkMaintenanceMarkers(st *store.Store) error {
+// checkMaintenanceMarkers refuses st when it holds a core marker this build
+// may not run on, as serve's start does.
+func (o Options) checkMaintenanceMarkers(st *store.Store) error {
 	markers, err := st.PluginMarkers()
 	if err != nil {
 		return fmt.Errorf("read plugin state markers: %w", err)
 	}
-	return compat.CheckStartup(markers)
+	return compat.CheckStartup(markers, app.AuditEnabled(o.Extensions))
 }
 
 func (o Options) maintenanceOptions(policy securefile.Policy) store.OpenOptions {
-	return store.OpenOptions{
-		Policies:   []securefile.Policy{policy},
-		Extensions: app.MigrationSets(o.Extensions),
-		Backend:    o.servingBackend(),
+	opts := app.BaseStoreOptions(o.Extensions, policy)
+	opts.Backend = o.servingBackend()
+	return opts
+}
+
+// warnDroppedAuditEvents logs a warning when an offline command committed its
+// write to the main database while a separate audit storage failed to keep its
+// event.
+func warnDroppedAuditEvents(log *slog.Logger, st *store.Store, username string) {
+	counters, ok := st.AuditCounters()
+	if !ok {
+		return
+	}
+	for reason, n := range counters.Dropped {
+		if n > 0 {
+			log.Warn("password was reset, but its audit event could not be stored", "user", username, "reason", reason)
+		}
 	}
 }
 
@@ -163,6 +176,31 @@ func logNamespaceVersions(log *slog.Logger, st *store.Store, ext app.Extensions)
 			return err
 		}
 		log.Info("extension schema migrated", "namespace", set.Namespace, "version", v)
+	}
+	return nil
+}
+
+// runMigratePostSteps runs the idempotent data steps that accompany an offline
+// `gpuworks migrate`: normalizing stored deployment launch configurations and
+// syncing the build's embedded catalogs when the build changed (ADR 0151).
+func runMigratePostSteps(st *store.Store, log *slog.Logger) error {
+	if err := app.NormalizeLaunchConfigs(st); err != nil {
+		return err
+	}
+	applyEmbedded, build, err := app.EmbeddedCatalogsDue(st, log)
+	if err != nil {
+		return err
+	}
+	if applyEmbedded {
+		if err := app.SyncInferenceCatalog(st); err != nil {
+			return err
+		}
+		if err := app.SyncImageCatalog(st, log); err != nil {
+			return err
+		}
+		if err := st.RecordEmbeddedCatalogsApplied(build); err != nil {
+			return err
+		}
 	}
 	return nil
 }

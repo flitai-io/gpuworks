@@ -28,7 +28,39 @@ const (
 	// whose COMMIT was not sent. A Refusal, retryable after 1 s (ADR 0147
 	// decision 3 A).
 	ErrorClusterLeaderChanging = "CLUSTER_LEADER_CHANGING"
+	// ErrorClusterDatabaseBusy is work the cluster database did not commit:
+	// waiting before work began (writer admission queue, pool connection,
+	// leader search, or BEGIN) reached its upper bound, a statement was
+	// refused while the leader rebuilt its WAL index, or the limit of a
+	// cluster transaction ran out before its COMMIT was sent. Earlier
+	// statements of the transaction may have run and were rolled back, so
+	// nothing was written. A Refusal, retryable after 2 s, with waited_ms in
+	// params (ADR 0147 decisions 3 A and 4).
+	ErrorClusterDatabaseBusy = "CLUSTER_DATABASE_BUSY"
+	// ErrorNodeSessionReconnecting is a refusal when a node is still recorded
+	// online in the store but its agent session has not yet re-registered on
+	// this control-plane member during a leadership-takeover or reconnect grace
+	// window. A Refusal, retryable after 1 s, with node in params (ADR 0067,
+	// ADR 0147).
+	ErrorNodeSessionReconnecting = "NODE_SESSION_RECONNECTING"
+	// ErrorNodeReconnecting is a node-scoped read RPC that could not complete
+	// within the request wait budget while the agent session is temporarily
+	// unreachable or reconnecting: nothing changed on the node. A Refusal,
+	// retryable after 2 s, with node in params (ADR 0147 decision 3 A, GWKS-908).
+	ErrorNodeReconnecting = "NODE_RECONNECTING"
 )
+
+// NodeSessionReconnectingRefusal returns the retryable 503 refusal for a node
+// that is still recorded online in the store while its agent session is
+// reconnecting to this control-plane member.
+func NodeSessionReconnectingRefusal(nodeUUID string) *Refusal {
+	return Retryable(
+		ErrorNodeSessionReconnecting,
+		time.Second,
+		map[string]any{"node": nodeUUID},
+		"node "+nodeUUID+" is reconnecting its agent session; try again",
+	).Because("node_session_reconnecting")
+}
 
 // Refusal is the one way to say that a request was not served here now and
 // that nothing of it ran (ADR 0147 decision 1). It is a product error: an

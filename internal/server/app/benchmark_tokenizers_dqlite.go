@@ -4,7 +4,7 @@ package app
 
 import (
 	"context"
-	"errors"
+	"gpuworks.ai/gpuworks/internal/server/materials"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -36,43 +36,11 @@ func (a *App) clusterMaterialBundle() (*enrollmentBundle, bool) {
 	return bundle, true
 }
 
-// keepBenchmarkTokenizer puts a tokenizer this member just stored into its
-// canonical material copies and indexes it, so another member that needs it
-// before this member's next material pass finds this member as its holder
-// (ADR 0120 decision 2.3). The upload does not wait for any other member
-// (product decision 7): the others bring the file once a run names it, and
-// the copy is held from before it is written (ADR 0148 decision 1).
-func (a *App) keepBenchmarkTokenizer(ctx context.Context, digest string, raw []byte) error {
-	if _, ok := a.clusterMaterialBundle(); !ok {
-		return nil
-	}
-	a.holdOwnMaterialCopy(digest)
-	err := keepClusterBenchmarkTokenizer(ctx, a.cfg.DataDir, a.store, digest, raw)
-	if err == nil {
-		a.currentMaterialCompletion().fetchGuard.Invalidate(digest)
-	}
-	return err
-}
-
 func (a *App) benchmarkTokenizerRetryInterval() time.Duration {
 	if _, ok := a.clusterMaterialBundle(); !ok {
 		return 0
 	}
-	return a.currentMaterialCompletion().fullInterval()
-}
-
-// keepClusterBenchmarkTokenizer is keepBenchmarkTokenizer on a member whose
-// data directory is dataDir.
-func keepClusterBenchmarkTokenizer(ctx context.Context, dataDir string, st *store.Store, digest string, raw []byte) error {
-	route, ok := st.ClusterSessionRoute()
-	if !ok {
-		return errors.New("this member has no live cluster route")
-	}
-	if err := os.Mkdir(filepath.Join(dataDir, "material-replicas"), 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		return err
-	}
-	_, err := persistLocalMaterialBytes(ctx, dataDir, st, route.ID, digest, raw)
-	return err
+	return a.currentMaterialCompletion().FullInterval()
 }
 
 // fetchBenchmarkTokenizer reads the bytes of the content-named tokenizer
@@ -86,15 +54,15 @@ func (a *App) fetchBenchmarkTokenizer(ctx context.Context, name string) ([]byte,
 	}
 	prefix, ok := benchexec.TokenizerDigestPrefix(name)
 	if !ok {
-		return nil, &memberdata.NotHeldError{Err: errMaterialNotHeld}
+		return nil, &memberdata.NotHeldError{Err: materials.ErrNotHeld}
 	}
-	guard := &a.currentMaterialCompletion().fetchGuard
+	guard := a.currentMaterialCompletion().FetchGuard()
 	guard.Prioritize(prefix)
 	var raw []byte
 	err := guard.Do(ctx, "tokenizer:"+name, func(flightCtx context.Context) error {
-		data, fetchErr := fetchClusterBenchmarkTokenizer(withMaterialFetchGuard(flightCtx, guard), a.store, bundle, name, a.log)
+		data, fetchErr := fetchClusterBenchmarkTokenizer(materials.WithFetchGuard(flightCtx, guard), a.store, bundle, name, a.log)
 		if fetchErr != nil {
-			return materialFetchError(fetchErr)
+			return materials.FetchError(fetchErr)
 		}
 		// Persist to the consumer path so any coalesced singleflight waiter
 		// reads the same verified bytes immediately.
@@ -121,13 +89,13 @@ func (a *App) fetchBenchmarkTokenizer(ctx context.Context, name string) ([]byte,
 func fetchClusterBenchmarkTokenizer(ctx context.Context, st *store.Store, bundle *enrollmentBundle, name string, log *slog.Logger) ([]byte, error) {
 	prefix, ok := benchexec.TokenizerDigestPrefix(name)
 	if !ok {
-		return nil, errMaterialNotHeld
+		return nil, materials.ErrNotHeld
 	}
 	holders, err := st.MaterialHoldersWithPrefix(ctx, prefix)
 	if err != nil {
 		return nil, err
 	}
-	raw, digest, tried, err := fetchMaterialFromHolders(ctx, st, bundle, holders, benchmarkTokenizerFetchLimit)
+	raw, digest, tried, err := materials.FetchFromHolders(ctx, st.MaterialRepo(), bundle.materialBundle(), holders, benchmarkTokenizerFetchLimit)
 	if err != nil {
 		if log != nil && ctx.Err() == nil {
 			log.WarnContext(ctx, "benchmark tokenizer is held by no reachable member", "name", name, "holders", len(holders), "tried", strings.Join(tried, "; "), "err", err)

@@ -569,11 +569,11 @@ socket 属于 root 组（不应让服务账号加入 root 组，应给 socket �
 账号所在的组里有一个与 socket 属组同名、gid 不同的组时（典型是 NIS / LDAP 等目录服务里也定义了 `docker` 组），提示会点明：
 socket 属于本机自己的组（如 gid 999），目录服务里的同名组（如 gid 1002）打不开它，仍要用 `gpasswd` 把账号加进本机的组。
 
-**指定运行时的节点，或昇腾节点**
+**指定运行时的节点**
 
-指定了运行时（或昇腾节点）而运行时给不了容器加速卡时（`gpu_plugin_missing` / `gpu_runtime_unconfigured`），
+指定了运行时而该运行时需要厂商容器插件、但给不了容器加速卡时（`gpu_plugin_missing` / `gpu_runtime_unconfigured`），
 平台会自动停止该节点的调度：节点列表里「已停止调度」标记悬停可看原因，节点详情的「运行时插件」一行标出缺失的插件并可复制安装命令；
-原因没解决就手动恢复调度时，界面会先警告该原因，下一次上报时平台还会再次停止调度；
+原因没解决就手动恢复调度时，界面会先警告该原因，下一次上报时平台还会再次停止调度。昇腾 Docker 节点在未安装或未注册 `ascend-docker-runtime` 时会自动回退到 `--runtime runc` 直接设备透传，不会因此停止调度。
 
 指定的运行时根本没起来时（如 Kubernetes 节点连不上 API server），agent 上报 `runtime_unreachable` 或 `runtime_setup_failed`，平台同样停止调度，处理见 [Kubernetes 节点不加入或不上线](#kubernetes-节点不加入或不上线)。
 
@@ -1118,7 +1118,7 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 ## 部署被拒、显存估算不足或无合适节点
 
 **前提**：`POST /api/v1/deployments` 创建时不按当前占用做显存调度，成功返回 201（例外：单机创建会按空载试算候选池，
-没有一种硬件放得下就返回 400 `DEPLOYMENT_NEVER_FITS`；`placement_mode: "auto"` 的单机创建还会把评估时的放置方案重跑一遍，
+没有一种硬件放得下就返回 400 `DEPLOYMENT_NEVER_FITS`；多机和 PD 创建按空载逐个 rank 试算，有 rank 放不下就返回 400 `DEPLOYMENT_RANK_NEVER_FITS`；`placement_mode: "auto"` 的单机创建还会把评估时的放置方案重跑一遍，
 不再容纳就返回 409 `AUTOMATIC_PLACEMENT_STALE`）；显存和放置结论出现在
 `POST /api/v1/evaluate` 的响应里，以及创建后部署事件的 `DEPLOYMENT_UNSCHEDULABLE`（`params.scheduler` 是调度器给出的原因）。
 
@@ -1137,6 +1137,7 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 | `PLACEMENT_MODE_SHAPE` | 400 | `PUT /deployments/{id}/placement-mode` 用在了单机部署上；它的放置写在节点条件里，改节点条件即可 |
 | `NODE_SCHEDULABLE` | 409 | 强制驱逐只用于已停止调度或驱逐中的节点；先停止调度或驱逐，否则撤下的副本会被放回原处 |
 | `DEPLOYMENT_NEVER_FITS` | 400 | 创建或编辑节点条件时，候选池里没有一台节点在空载时放得下一个副本（卡太少、单卡显存不够、精度不支持、不能承担服务流量）；`params` 给出候选节点数、硬件规格数与一台节点的原因（`node`、`reason`、`reason_params`）：优先取卡符合模板 GPU 要求的节点，没有这样的节点时取第一台，原因是卡不符合模板。按具体原因调整并行度、量化或节点条件；不要统一调小 TP，`no_fit` 的处理见下文 |
+| `DEPLOYMENT_RANK_NEVER_FITS` | 400 | 创建多机或 PD 部署时，某个 rank 在它的节点上空载也放不下；`params` 给出 `node`、`rank`（从 0 开始）、`reason`、`reason_params`，PD 还有 `role`，同一角色有多个实例时有 `unit`（从 0 开始）。按原因调整并行度、量化、显存利用率或换节点；只是权重估算超预算、确认引擎实际用得更少时，手选该 rank 的整卡可以继续部署 |
 | `NODE_REQUIREMENTS_INVALID` | 400 | 节点条件本身无效（拼错的系统标签键、两个厂商、与 `target_vendor` 冲突、多机/PD 部署写了 `gpuworks.ai/node`），或自动放置时写的厂商与所填镜像的厂商不同（`params.detail` 写明两个厂商；不写厂商，或改为手动选节点） |
 | `LAUNCH_CONFIG_CONFLICT` | 400 | 表单字段与自定义参数里同一个键取值不同；只保留一处（参数为 `key`、`field_value`、`flag`、`extra_value`） |
 | `ACQUISITION_CANDIDATE_STALE` | 400 / 409 | 请求指定的保存存储已不存在或不再存有模型，或所选权重来源已不在模板里；重新评估，服务端不会替换 |
@@ -1208,7 +1209,17 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 
 2. 在实例详情查看实时日志（`GET /api/v1/instances/{uuid}/logs`，SSE），或在日志页检索 `CUDA out of memory`、`Error`。
    容器还存在时，也可在节点用 `docker logs` 或 `gpuworks-agent runveil logs`；容器已清理时使用此前采集的历史日志和事件。
-3. 按下方错误处理，再重试并确认实例进入 `running`。
+3. 页面上看不出原因时，在实例日志处点**导出日志**（管理员），选「从实例启动开始」，下载[诊断信息压缩包](#无法登录现场时调试采集与收集诊断信息)，按启动进行到的阶段看：
+
+   | 停在哪一步 | 先看包里的 |
+   |---|---|
+   | 没有选到节点或 GPU | `db/events.json` 的调度结果、`db/nodes.json` |
+   | 模型下载或复制 | `db/model_files.json` 的 `State`、`Message`，相关节点的 `agent.log` |
+   | 镜像拉取、创建容器 | `db/image_nodes.json`、相关节点的 `agent.log` 与 `doctor.json` |
+   | 引擎启动、健康检查 | `instances/<uuid>.log`；多机时每个 rank 各一份，含已删除的实例 |
+
+   「从实例启动开始」是从最早一个现有实例创建前 10 分钟到现在（没有实例时这一项是「从部署创建开始」，从部署创建前 10 分钟算起），最短 1 小时，最长 7 天。重启会换掉全部实例，要看重启前的失败，选最近 1 天或 1 周。
+4. 按下方错误处理，再重试并确认实例进入 `running`。
 
 ### 显存不足或启动命令错误
 
@@ -1566,6 +1577,7 @@ leader 日志每 60 秒打印一行 `shm_broadcast.py … No available shared me
    磁盘满着时，控制台的「收集诊断信息」也写不进去，会在列表里显示为失败（`no space left on device`）。这时在 server 主机上执行 [`gpuworks support-bundle`](../reference/cli.md#gpuworks-support-bundle)，用 `--out` 指到另一块有空间的盘。包里的 `server/disk.json` 记录了这些目录所在文件系统的总量和剩余量，以及每个目录下各项的大小。`disk.json` 只列这些目录里的内容：剩余为 0、目录里的内容加起来却远小于总量时，占空间的是同一文件系统上的其他目录（例如同在根分区上的 `/var/log`），用 `du -xsh /*` 接着找。
 2. 清出空间后直接重试，不用重启 server。写失败期间 server 日志文件停写，记录仍写进 stderr（systemd 下即 `journalctl -u gpuworks`）。空间恢复后 30 秒内日志文件会续写，第一行是 `log file writes resumed`，带丢弃的条数（`dropped`）和停写的起点（`since`）。
 3. 不要在清出空间之前重启 server：剩余为 0 时 server 起不来，SQLite 连共享内存文件都建不了。这时退出原因 `msg="server exited"` 会在原错误后写明数据目录所在磁盘剩多少（`the disk holding the data directory … has 0 B free of …`）。清出空间后再启动即可。
+4. **控制面集群成员**：成员每 10 秒检查数据目录余量（低于 `16 MiB + 2 × S`、最小 144 MiB 为 `low`，低于 `8 MiB + S`、最小 72 MiB 为 `critical`，`S` 为最新快照大小且不低于 64 MiB）。leader 进入 `critical` 时会优先把领导权交给状态为 `ok` 的投票成员（5 分钟冷却）；若没有 `ok` 的投票成员可交，leader 会对管理接口写入返回 507 `SERVER_STORAGE_FULL`（推理、登录、agent 接入与读不受影响），并丢弃指标、读取并丢弃日志同时写入 `warn` 级缺口标记行。清理该成员的数据目录所在磁盘后，连续两次采样高于阈值即自动恢复，无需手动集群操作；若某个成员在两次采样之间写满导致数据库辅助程序退出，清理空间后由 systemd 服务单元拉起并自动追上。
 
 ## 忘记 admin 密码
 
@@ -1616,23 +1628,26 @@ curl -s 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=2' > goroutines.txt
 
 不能登录客户服务器时，让管理员在 **设置 → 诊断** 里操作，把下载的压缩包发回来。
 
-**收集诊断信息**：选时间范围（默认最近 1 小时，最长 7 天）、相关的部署和节点，点**开始收集**；完成后在列表里下载 `gpuworks-diagnostics-<id>.tar.gz`。包里有：
+**收集诊断信息**：选时间范围（默认最近 24 小时，最长 7 天）、相关的部署和节点（默认预选最近 24 小时有失败的部署，没有失败时为活跃的部署，以及它们所在的和其他近期活跃的节点；都清空则只收集 server 日志与平台记录，不含节点和实例日志），点**开始收集**；完成后在列表里下载 `gpuworks-diagnostics-<id>.tar.gz`。包里有：
 
 | 路径 | 内容 |
 |---|---|
 | `manifest.json` | 本次收集的范围、server 版本，以及每一项的检查结果：`pass` 完整收集、`warn` 达到大小上限只保留部分、`skip` 未读取（节点离线、agent 版本不支持）、`fail` 读取失败（附错误原文） |
+| `summary.md` | 从包内其他内容整理的概要：收集范围、没收全的项、所选部署、节点与诊断结果、最新 100 条失败与关键事件。先看它 |
 | `server/disk.json` | server 的数据、日志、备份目录与 SQLite 临时目录：所在文件系统的总量与剩余量，以及每个目录下各项的大小（从大到小） |
 | `server/host-identity.json` | server 所在机器的身份（系统 UUID、主板序列号、machine-id、根文件系统 UUID），每项只有加盐摘要 `h` 与原始值的最后 4 个字符 `tail`，读不到的项缺省；盐是固定的，同一台机器在每次收集里摘要相同，见[扩展点](../dev/extensions.md#管理-server-的主机身份) |
 | `server/gpuworks-server.log` | 时间范围内的 server 日志（含 info，日志页只有 warn 以上） |
 | `server/stalls/stall-<时间>.txt` | 时间范围内的[卡顿报告](#server-卡住或偶发变慢时卡顿报告与现场堆栈)，原样收入 |
 | `members/index.json` | 只在[控制面集群](../explanation/control-plane-cluster.md)上有：每个成员一项。成员的部分没收到时 `missing` 写明原因，收到了则没有这个字段（`unreachable` 连不上、`timeout` 超时、`refused` 对方不认本成员的密钥、`unsupported` 对方的版本还没有这个功能（升级过程中未升级的成员）、`busy` 对方正在为另一次收集读取、`failed` 对方报错、应答的不是要找的成员或传到一半断了，错误原文在 `evidence`），应答的成员密钥指纹（`answered_key`），被截断的内容（`truncated`），以及该成员的时钟与收集成员相差多少毫秒（`clock_offset_ms`，以请求发出的时刻为准）。有成员没收到时 `complete` 为 `false` |
 | `members/<成员>/` | 每个成员一个目录，名字是成员的数据库地址（`:` 换成 `_`）。`server.log` 是该成员时间范围内的 server 日志，`role-events.log` 是其中的数据库角色记录，`leader-changes.log` 是其中的 leader 变化汇总，`stalls/` 是它的卡顿报告，`cluster-status.txt` 是它看到的集群状态（第一行 `Observed:` 是观察的时刻，最多比收集早 30 秒），`member.json` 是它的版本、server 与数据库辅助程序的 SHA-256、存储档位和日志文件位置。发起收集的成员（`self: true`）的日志和卡顿报告在 `server/` 下，不重复放 |
-| `nodes/<uuid>/agent.log`、`doctor.json` | 所选节点（不选时为所选部署的实例所在节点）的 agent 日志与诊断报告 |
-| `instances/<uuid>.log` | 所选部署的实例日志 |
+| `nodes/<uuid>/agent.log`、`doctor.json` | 所选节点（不选时为所选部署的实例所在节点，含时间范围内已删除的实例原来所在的节点）的 agent 日志与诊断报告 |
+| `nodes/<uuid>/dmesg-hardware.log` | 该节点内核日志里与加速卡、PCIe、内存不足有关的最新 200 行；与所选时间范围无关。读不到时写明原因，没有相关记录时没有这个文件 |
+| `nodes/<uuid>/accelerator-links.txt` | 只在昇腾节点上有：`hccn_tool` 报告的每张卡的链路与 TLS 状态 |
+| `instances/<uuid>.log` | 所选部署的实例日志，含时间范围内已删除的实例 |
 | `debug/<会话>/`、`nodes/<uuid>/debug/` | 时间重叠的调试采集 |
-| `db/*.json` | 全部节点、所选部署与实例、时间范围内的事件、所选节点的镜像状态、镜像目录、存储、设置、所选部署的请求记录 |
+| `db/*.json` | 全部节点、所选部署与实例、时间范围内的事件（每个部署最新的 5000 条）、所选节点的镜像状态、所选节点与共享存储的模型文件状态、镜像目录、存储、设置、所选部署的请求记录 |
 
-凭据（token、密码、密钥、哈希）只保留前 8 个字符，和界面上的 API key 前缀对得上。压缩包在 server 数据目录的 `diagnostics/bundles/` 下保留 7 天。
+凭据（token、密码、密钥、哈希）只保留前 8 个字符，和界面上的 API key 前缀对得上；部署与实例记录里，启动参数、脚本与环境变量中的密钥整个写成 `<redacted>`。压缩包在 server 数据目录的 `diagnostics/bundles/` 下保留 7 天。
 server 起不来时，在 server 主机上执行 [`gpuworks support-bundle`](../reference/cli.md#gpuworks-support-bundle)，直接读数据库和日志文件（节点那部分收不到，manifest 会注明）。
 
 ### 控制面集群：诊断包里有三个成员的记录

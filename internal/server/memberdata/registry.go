@@ -66,6 +66,9 @@ const (
 	// ClassBatchFile is a batch input, output or error file (ADR 0120
 	// decision 1), read at batch-files/<file id>.
 	ClassBatchFile Class = "batch-file"
+	// ClassCatalogOriginal is a template file exactly as a marketplace
+	// publisher signed it, read at catalog-packages/received/<digest>.
+	ClassCatalogOriginal Class = "catalog-original"
 )
 
 // Receive is what a member does with a class's files when another member's
@@ -122,11 +125,9 @@ type classDef struct {
 	tier    Tier
 }
 
-// classes is every material class in the order the material manifest lists
-// them. The manifest carries the list and a receiver compares it with its
-// own element by element, so the order is part of the member protocol: a
-// new class is appended, never inserted. A new class registers its paths
-// below; most are ReceiveFile and need nothing else.
+// classes is every material class, the ones the material manifest names
+// (ManifestClasses) first. A new class registers its paths below; most are
+// ReceiveFile and need nothing else.
 var classes = []classDef{
 	{ClassMasterSecret, ReceiveCheckOnly, TierTrustRoot},
 	{ClassMemberIdentity, ReceiveOwnIdentity, TierTrustRoot},
@@ -139,9 +140,21 @@ var classes = []classDef{
 	{ClassSSHHostKeys, ReceiveFile, TierTrustRoot},
 	{ClassAgentOverride, ReceiveFile, TierTrustRoot},
 	{ClassBatchFile, ReceiveFile, TierData},
+	{ClassCatalogOriginal, ReceiveFile, TierData},
 }
 
-// MaterialClasses answers every material class, in manifest order.
+// manifestClassCount is how many of classes a material manifest names.
+const manifestClassCount = 11
+
+// ManifestClasses answers the classes a material manifest names, in order. A
+// receiver compares the list with its own element by element, so it is part
+// of the member protocol and changes only with the manifest version. A
+// manifest lists the files of trust-root classes alone (ADR 0148 decision
+// 2), so a new data class does not belong here: members before and after it
+// keep accepting each other's manifests.
+func ManifestClasses() []Class { return MaterialClasses()[:manifestClassCount] }
+
+// MaterialClasses answers every material class.
 func MaterialClasses() []Class {
 	out := make([]Class, len(classes))
 	for i, c := range classes {
@@ -259,6 +272,8 @@ var registry = []Path{
 		Reason: "installed catalog packages, by digest (ADR 0095)"},
 	{Name: "catalog-packages/**/assets/", Kind: KindMaterial, Class: ClassRuntimeAsset, Backup: BackupUnderData,
 		Reason: "the runtime assets inside a catalog package, at <digest>/models/<model>/assets/ (ADR 0095)"},
+	{Name: "catalog-packages/received/", Flat: true, Kind: KindMaterial, Class: ClassCatalogOriginal, Backup: BackupUnderData,
+		Reason: "template files as their marketplace publisher signed them, by digest: a copy is verified again from these bytes whenever it is deployed, exported or copied"},
 	{Name: "images/", Kind: KindMaterial, Class: ClassOfflineImage, Backup: BackupUnderData,
 		Reason: "imported offline image archives (ADR 0095)"},
 	{Name: "benchmark-artifacts/", Kind: KindMaterial, Class: ClassBenchmarkDetail, Backup: BackupUnderData,
@@ -270,8 +285,6 @@ var registry = []Path{
 		Reason: "uploaded model logos (ADR 0095)"},
 	{Name: "ssh-hostkeys.json", Kind: KindMaterial, Class: ClassSSHHostKeys, Backup: BackupUnderData,
 		Reason: "the SSH host keys installs and recovery trust on first use (ADR 0095)"},
-	{Name: "compshare-hostkeys.json", Kind: KindMaterial, Class: ClassSSHHostKeys, Backup: BackupUnderData,
-		Reason: "the SSH host keys CompShare installs trust on first use: a trust record a new leader must not rebuild silently (ADR 0120 decision 7)"},
 	{Name: "dl/", Kind: KindMaterial, Class: ClassAgentOverride, Backup: BackupUnderData,
 		Reason: "agent binaries an operator put in place of the embedded ones (ADR 0095)"},
 	{Name: "batch-files/", Flat: true, Kind: KindMaterial, Class: ClassBatchFile, Backup: BackupUnderData,
@@ -288,6 +301,8 @@ var registry = []Path{
 		Reason: "metric samples stay on the member that received them; queries ask every member (ADR 0120 decision 4)"},
 	{Name: "ux.db", Kind: KindMemberLocalFanOut,
 		Reason: "request records stay on the member that received them; pages ask every member (ADR 0120 decision 4)"},
+	{Name: "obs-replicas/", Kind: KindMemberLocalFanOut,
+		Reason: "per-origin shadow replicas of peer members' metrics.db, logs.db and ux.db (restored from cluster backups or replicated from peers); obsfan reads them only when the origin is not answering as a live member (ADR 0155)"},
 
 	// This member only.
 	{Name: "gpuworks.db", Kind: KindMemberLocalByDesign,
@@ -314,6 +329,8 @@ var registry = []Path{
 		Reason: "the lock of the server process serving this data directory"},
 	{Name: "admin-session.sock", Kind: KindMemberLocalByDesign,
 		Reason: "local root Unix socket for issuing short-lived admin sessions while business is closed (ADR 0109 decision 19)"},
+	{Name: "cluster-peer-origins.json", Kind: KindMemberLocalByDesign,
+		Reason: "local cache of active cluster peers' HTTPS enrollment origins so a restarted member can refresh a stale transport policy before replicated SQL opens"},
 	{Name: "baseline-exports/", Kind: KindMemberLocalByDesign,
 		Reason: "per-admission temporary baseline export session files removed on expiry and server startup (ADR 0137 decision 19)"},
 	{Name: "gpuworks.db.join.old/", Kind: KindMemberLocalByDesign,
@@ -328,8 +345,16 @@ var registry = []Path{
 		Reason: "a backup stays on the member that ran the command, and the operator copies it off the host (ADR 0120 decision 7.5)"},
 	{Name: "expose/", Kind: KindMemberLocalByDesign,
 		Reason: "the public entry point is configured per host, by that host's connector service (ADR 0120 decision 7.5)"},
+	{Name: "marketplace/", Kind: KindMemberLocalByDesign,
+		Reason: "operator-provisioned verification roots and input documents on this host. Accepted signed streams are stored in the catalog database"},
 	{Name: "initial-credentials", Kind: KindMemberLocalByDesign,
 		Reason: "the first administrator's password as the installation on this host printed it; it means nothing on another host (ADR 0120 decision 7.5)"},
+	{Name: "material-quarantine/", Kind: KindMemberLocalByDesign,
+		Reason: "mismatched data-tier consumer files moved aside before completion installs verified bytes from the canonical copy or a holder (ADR 0148 decision 8); bounded per member and never replicated"},
+	{Name: "compshare-hostkeys.json", Kind: KindMemberLocalByDesign,
+		Reason: "legacy CompShare SSH host-key file before GWKS-832: trusted pins now live in the replicated provider_ssh_host_keys table keyed by instance id; kept read-only for import and read-time promotion (ADR 0120 decision 9)"},
+	{Name: "compshare-hostkeys.json.imported", Kind: KindMemberLocalByDesign,
+		Reason: "legacy CompShare SSH host-key file renamed aside after all entries were imported into the replicated provider_ssh_host_keys table (ADR 0120 decision 9, ADR 0148 decision 1)"},
 
 	// Trust roots this member rebuilds from the replicated database
 	// (ADR 0148 decision 3).

@@ -55,7 +55,7 @@ func TestManagementSessionRevocationClosesSSE(t *testing.T) {
 				}
 				defer writer.Close()
 			}
-			if err := writer.SetUserPassword("admin", "gpuworks-new-test-password-2026"); err != nil {
+			if err := writer.SetUserPassword(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-new-test-password-2026"); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := io.Copy(io.Discard, reader); err != nil {
@@ -81,7 +81,7 @@ func TestPlatformTokenRevocationClosesSSEBeforeNextEvent(t *testing.T) {
 	if err := st.DB().Raw("SELECT id FROM users WHERE username = ?", "admin").Scan(&admin).Error; err != nil || admin.ID == 0 {
 		t.Fatalf("admin id=%d err=%v", admin.ID, err)
 	}
-	full, row, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(admin.ID, "stream", store.PlatformTokenRead, nil)
+	full, row, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin.ID, "stream", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestPlatformTokenRevocationClosesSSEBeforeNextEvent(t *testing.T) {
 		t.Fatalf("initial SSE data=%q err=%v", line, err)
 	}
 
-	if _, err := st.InTenant(store.DefaultTenantID).DeletePlatformToken(admin.ID, row.ID); err != nil {
+	if _, err := st.InTenant(store.DefaultTenantID).DeletePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin.ID, row.ID); err != nil {
 		t.Fatal(err)
 	}
 	st.Bus.PublishChange("node", "after-revoke", "registered")

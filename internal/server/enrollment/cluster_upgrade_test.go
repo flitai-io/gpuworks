@@ -59,4 +59,24 @@ func TestClusterUpgradeCommandReadsTheStepAnswer(t *testing.T) {
 	if old.StorageTier != "" || old.RecordedStorageTier != "" || strings.Contains(string(quiet), "storage_tier") {
 		t.Fatalf("an answer without the tier decoded as %q", old.StorageTier)
 	}
+	// database_caught_up distinguishes true, false (with optional last error),
+	// and absent (an older member or one without a running database process).
+	if old.DatabaseCaughtUp != nil || old.DatabaseCatchUpError != "" || strings.Contains(string(quiet), "database_caught_up") {
+		t.Fatalf("an answer without database_caught_up decoded as %v %q", old.DatabaseCaughtUp, old.DatabaseCatchUpError)
+	}
+	caughtUpTrue, caughtUpFalse := true, false
+	trueWire, err := json.Marshal(enrollment.ClusterUpgradeResponse{Action: "status", DatabaseCaughtUp: &caughtUpTrue})
+	wantTrue := `{"action":"status","leader":false,"phase":"","phase_revision":0,"applied":0,"known":0,"applied_extensions":0,"known_extensions":0,"base":0,"ready":false,"migrating":false,"members":null,"database_caught_up":true}`
+	if err != nil || string(trueWire) != wantTrue {
+		t.Fatalf("database_caught_up=true wire = %s, %v\nwant %s", trueWire, err, wantTrue)
+	}
+	falseWire, err := json.Marshal(enrollment.ClusterUpgradeResponse{Action: "status", DatabaseCaughtUp: &caughtUpFalse, DatabaseCatchUpError: "read raft progress: timeout"})
+	wantFalse := `{"action":"status","leader":false,"phase":"","phase_revision":0,"applied":0,"known":0,"applied_extensions":0,"known_extensions":0,"base":0,"ready":false,"migrating":false,"members":null,"database_caught_up":false,"database_catch_up_error":"read raft progress: timeout"}`
+	if err != nil || string(falseWire) != wantFalse {
+		t.Fatalf("database_caught_up=false wire = %s, %v\nwant %s", falseWire, err, wantFalse)
+	}
+	var decodedFalse enrollment.ClusterUpgradeResponse
+	if err := json.Unmarshal(falseWire, &decodedFalse); err != nil || decodedFalse.DatabaseCaughtUp == nil || *decodedFalse.DatabaseCaughtUp || decodedFalse.DatabaseCatchUpError != "read raft progress: timeout" {
+		t.Fatalf("decoded false = %+v, %v", decodedFalse, err)
+	}
 }

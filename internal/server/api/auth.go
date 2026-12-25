@@ -13,11 +13,18 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/rpccontext"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/usagereport"
 )
 
-const managementCookie = "gpuworks_session"
+const (
+	managementCookie = "gpuworks_session"
+	// sessionRenewWaitBudget caps best-effort session renewal in managementAuth
+	// so a saturated writer never blocks or fails read-only POST routes
+	// (ADR 0147 decision 10.1).
+	sessionRenewWaitBudget = 200 * time.Millisecond
+)
 
 // sessionCookie is the management session cookie's name (SessionPolicy.Cookie).
 func (a *apiHandlers) sessionCookie() string {
@@ -60,6 +67,7 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	finish, wait := a.loginThrottle.begin(time.Now().UTC(), a.loginClientIP(r), account)
 	if wait > 0 {
 		loginThrottled(w, wait)
+		a.auditThrottledSignIn(r, tenant.ID, username)
 		return
 	}
 	// A slug no tenant has is answered as a wrong password, after the same
@@ -81,11 +89,13 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, store.ErrNotFound) {
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
 		writeProductError(w, http.StatusUnauthorized, ErrorInvalidCredentials, "invalid username or password", nil)
+		a.auditRefusedAccount(r, auth.AuditSignIn, err)
 		return
 	}
 	if writeAccountRefusal(w, err) {
 		// Only someone who proved the account's password learns this.
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
+		a.auditRefusedAccount(r, auth.AuditSignIn, err)
 		return
 	}
 	if err != nil {
@@ -95,91 +105,21 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	// auth.local_password: local_admin keeps the password form for the
 	// administrators the platform cannot lose (ADR 0085 decision 8); checked
 	// after the password, so it tells nothing to anyone else.
-	if a.sessionPolicy.LocalPassword == auth.LocalPasswordLocalAdmin && !u.IsLocalAdmin() {
+	if a.currentSessionPolicy().LocalPassword == auth.LocalPasswordLocalAdmin && !u.IsLocalAdmin() {
 		finish(store.CheckAccepted, time.Now().UTC())
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
 		writeProductError(w, http.StatusForbidden, ErrorLocalPasswordDisabled,
 			"this server signs users in through an identity source; local passwords are limited to local administrators", nil)
+		a.auditRefusedSignIn(r, auth.AuditSignIn, u, ErrorLocalPasswordDisabled)
 		return
 	}
 	// The second step, after the password and the policy, so only
 	// someone who proved the password learns the account has factors.
-	if a.beginSecondStep(w, a.d.Store.InTenant(tenant.ID), u, finish) {
+	if a.beginSecondStep(w, r, a.d.Store.InTenant(tenant.ID), u, finish) {
 		return
 	}
 	finish(store.CheckAccepted, time.Now().UTC())
-	a.startSession(w, r, u)
-}
-
-// startSession makes the management session of u, whose sign-in is
-// complete, and answers it: the opaque cookie for the browser and a Bearer
-// token for other clients, bound to the same revocable session.
-func (a *apiHandlers) startSession(w http.ResponseWriter, r *http.Request, u *store.User) {
-	policy := a.sessionPolicy.Normalized()
-	credential, session, err := a.d.Store.CreateManagementSession(u, policy.IdleTimeout, policy.MaxLifetime)
-	if err != nil {
-		// Disabled or locked between the password check and the session.
-		if writeAccountRefusal(w, err) {
-			a.usageCounters().Inc(usagereport.KindLogin, "failed")
-			return
-		}
-		a.writeManagementAuthError(w, err)
-		return
-	}
-	// A refusal of an earlier sign-in through an identity source has
-	// nothing left to say once a session exists.
-	a.clearSignInRefusal(w, r)
-	// Preserve the Bearer response for non-browser clients, bound to the same
-	// revocable session. The browser receives only an opaque cookie.
-	token, err := a.d.AuthSigner.Sign(auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: session.TokenHash})
-	if err != nil {
-		_ = a.d.Store.DeleteManagementSession(session.TokenHash)
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	a.setManagementCookie(w, r, credential, session.AbsoluteExpiresAt)
-	noteCredential(w, auth.SessionRef(session.TokenHash), true)
-	a.usageCounters().Inc(usagereport.KindLogin, "ok")
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": map[string]any{
-		"id": u.ID, "username": u.Username, "role": u.Role,
-	}})
-}
-
-func (a *apiHandlers) logout(w http.ResponseWriter, r *http.Request) {
-	if !a.requireManagementOrigin(w, r) {
-		return
-	}
-	if a.d.Store == nil {
-		writeUnavailable(w, ErrorAuthNotConfigured, "management auth is not configured", nil)
-		return
-	}
-	// Revoke every presented credential, even if a stale Authorization header
-	// would otherwise hide the browser cookie under normal Bearer precedence.
-	hashes := []string{}
-	if cookie, err := r.Cookie(a.sessionCookie()); err == nil && len(cookie.Value) == 64 {
-		hashes = append(hashes, store.HashToken(cookie.Value))
-	}
-	if hash, err := a.managementSessionHash(r); err == nil && (len(hashes) == 0 || hashes[0] != hash) {
-		hashes = append(hashes, hash)
-	}
-	if len(hashes) > 0 {
-		noteCredential(w, auth.SessionRef(hashes[0]), false)
-	}
-	for _, hash := range hashes {
-		if a.d.Store == nil {
-			break
-		}
-		if err := a.d.Store.DeleteManagementSession(hash); err != nil {
-			// An earlier credential may already be revoked: not a 503
-			// (ADR 0147 decision 2).
-			writeErr(w, http.StatusInternalServerError, err)
-			return
-		}
-	}
-	http.SetCookie(w, &http.Cookie{Name: a.sessionCookie(), Value: "", Path: "/", HttpOnly: true, MaxAge: -1, SameSite: http.SameSiteLaxMode, Secure: a.managementCookieSecure(r)})
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]string{"status": "logged_out"})
+	a.startSession(w, r, u, auth.AuditSignIn)
 }
 
 func (a *apiHandlers) me(w http.ResponseWriter, r *http.Request) {
@@ -203,12 +143,25 @@ func (a *apiHandlers) activity(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (a *apiHandlers) credentialNow() time.Time {
+	if a.d.Health.ClusterClock != nil {
+		if now := a.d.Health.ClusterClock(); !now.IsZero() {
+			return now.UTC()
+		}
+	}
+	return time.Now().UTC()
+}
+
 func (a *apiHandlers) managementSessionHash(r *http.Request) (string, error) {
+	return a.managementSessionHashAt(r, a.credentialNow())
+}
+
+func (a *apiHandlers) managementSessionHashAt(r *http.Request, now time.Time) (string, error) {
 	if bearer := auth.BearerToken(r.Header.Get("Authorization")); bearer != "" {
 		if a.d.AuthSigner == nil {
 			return "", auth.ErrInvalidToken
 		}
-		claims, err := a.d.AuthSigner.Verify(bearer)
+		claims, err := a.d.AuthSigner.VerifyAt(bearer, now)
 		if err != nil {
 			return "", err
 		}
@@ -228,16 +181,17 @@ func (a *apiHandlers) authenticateManagement(r *http.Request) (auth.Claims, *sto
 	if a.d.Store == nil {
 		return auth.Claims{}, nil, auth.ErrInvalidToken
 	}
-	hash, err := a.managementSessionHash(r)
+	now := a.credentialNow()
+	hash, err := a.managementSessionHashAt(r, now)
 	if err != nil {
 		return auth.Claims{}, nil, err
 	}
-	u, session, err := a.d.Store.ManagementSessionByHashContext(r.Context(), hash)
+	u, session, err := a.d.Store.ManagementSessionByHashAt(r.Context(), hash, now)
 	if err != nil {
 		return auth.Claims{}, nil, err
 	}
 	if bearer := auth.BearerToken(r.Header.Get("Authorization")); bearer != "" {
-		claims, err := a.d.AuthSigner.Verify(bearer)
+		claims, err := a.d.AuthSigner.VerifyAt(bearer, now)
 		if err != nil {
 			return auth.Claims{}, nil, err
 		}
@@ -341,6 +295,7 @@ func (a *apiHandlers) writeManagementAuthError(w http.ResponseWriter, err error)
 }
 
 func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
+	next = auditOutcome(a.d.Store, a.audit, next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, err := a.authenticateIdentity(r)
 		if err != nil {
@@ -352,12 +307,18 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 			if !a.requireManagementOrigin(w, r) {
 				return
 			}
-			session, err := a.d.Store.RenewManagementSession(id.claims.SessionID, a.sessionPolicy.Normalized().IdleTimeout)
+			renewCtx := rpccontext.WithAdmissionWait(rpccontext.WithoutWriteLedger(r.Context()), sessionRenewWaitBudget)
+			session, err := a.d.Store.RenewManagementSessionContext(renewCtx, id.claims.SessionID, a.currentSessionPolicy().IdleTimeout)
 			if err != nil {
-				a.writeManagementAuthError(w, err)
-				return
-			}
-			if auth.BearerToken(r.Header.Get("Authorization")) == "" {
+				// Session renewal is best-effort: a cluster refusal must not
+				// fail the request (ADR 0147 decision 10.1), while a revoked,
+				// expired, disabled or locked session still answers 401.
+				var refusal *messages.Refusal
+				if !errors.As(err, &refusal) {
+					a.writeManagementAuthError(w, err)
+					return
+				}
+			} else if auth.BearerToken(r.Header.Get("Authorization")) == "" {
 				cookie, _ := r.Cookie(a.sessionCookie())
 				a.setManagementCookie(w, r, cookie.Value, session.AbsoluteExpiresAt)
 			}
@@ -421,11 +382,13 @@ func requestToken(r *http.Request) *store.PlatformToken {
 // authenticateIdentity revalidates login sessions and uses the platform-token
 // verifier, including on streams where a request's identity can be stale.
 func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
+	r, cancel := withHealthAuthBound(r)
+	defer cancel()
 	if bearer := auth.BearerToken(r.Header.Get("Authorization")); auth.IsPlatformToken(bearer) {
 		if a.d.Store == nil {
 			return identity{}, auth.ErrInvalidToken
 		}
-		token, user, err := a.d.Store.VerifyPlatformToken(bearer)
+		token, user, err := a.d.Store.VerifyPlatformTokenAt(r.Context(), bearer, a.credentialNow())
 		if errors.Is(err, store.ErrTenantDisabled) {
 			return identity{}, errPlatformTokenTenantDisabled
 		}

@@ -157,15 +157,16 @@ If an incorrect address prevents console access, edit `server.yaml` directly and
 
 On a member of a control plane cluster, saving and "Restart now" both answer 409 `SERVER_SETTING_PER_MEMBER`: the listen addresses and the restart are each member's own, so edit that member's `server.yaml` on its host and restart the members one at a time (see [Control Plane Cluster Behavior and Boundaries](../explanation/control-plane-cluster.md#边界)).
 
-### Update and Outbound Settings on a Control Plane Cluster
+### Cluster-Wide Settings on a Control Plane Cluster
 
-On a control plane cluster, `update_channel`, `auto_check_updates`, `usage_report`, `outbound_restrict_private_hosts` and `outbound_allow_private_hosts` are one set for the whole cluster, kept in the replicated database; the members' `server.yaml` values are not read for them:
+On a control plane cluster, `update_channel`, `auto_check_updates`, `usage_report`, `outbound_restrict_private_hosts`, `outbound_allow_private_hosts`, `auth` (stored under setting key `auth_policy`), and `session_idle_timeout` / `session_max_lifetime` (stored under setting key `session_policy`) are one set for the whole cluster, kept in the replicated database; the members' `server.yaml` values are not read for them:
 
 - When the cluster does not have one of them yet, the leader of the moment writes the value from its own `server.yaml` (a new cluster gets the values of the member that created it); a value the cluster has is never overwritten. Until then each member acts on its own `server.yaml`.
-- A change to them in Settings, saved through any member, is written to the replicated database and changes no member's `server.yaml`; the member that saved it applies it at once, the others within 5 seconds. A member that cannot read the database keeps the values in effect.
+- A change to them in Settings or through the management API (`PUT /api/v1/settings/auth_policy` and `PUT /api/v1/settings/session_policy` for sign-in policy and session durations), saved through any member, is written to the replicated database and changes no member's `server.yaml`; the member that saved it applies it at once, the others within 5 seconds. A member that cannot read the database keeps the values in effect.
 - When a member starts with `server.yaml` values that differ from the cluster's, it logs one `WARN` line `server.yaml settings differ from the cluster's`, whose `settings` lists the differing keys (not their values); the cluster's values apply.
 - The outbound policy is one for the whole cluster, so every member must be able to reach the network through the same proxy, and the private-host allow list must hold for every member.
 - The automatic check on a cluster only checks and announces new versions; it upgrades no member: a cluster is upgraded with `gpuworks cluster upgrade`.
+- `plugins` and `storage_denied_paths` refer to host-local files and directories on each member and remain per-member settings configured in each member's `server.yaml`.
 
 "Listen addresses" specifies only which addresses the server binds on the local host. Nodes, users, and clients choose which address they actually
 connect to: a domain, reverse proxy, or NAT can forward to a listen address, and the server neither tracks nor records that choice. Changing the node access listen address affects
@@ -266,7 +267,7 @@ Changes to `outbound_restrict_private_hosts` and additions or revocations in `ou
 
 Runtime configuration reads are limited to 1 MiB. Omitting `outbound_restrict_private_hosts` from a valid configuration uses its default value, `false`. This differs from an oversized, missing, unreadable, or invalid YAML configuration file, which temporarily denies ordinary private and local loopback destinations while public access retains the existing security policy. After the file is repaired, the next request uses its valid policy again. Platform administrators can manage these fields through that Settings page or the administrator-only `GET` / `PUT /api/v1/server/outbound-policy` endpoints; host administrators can still edit the file directly. Saving preserves other configuration and comments in the file, without creating a separate database policy. If another administrator or a file edit has changed the configuration, a stale page cannot save over it; reload, review the current policy, and save again. The page is read-only when the server started without `server.yaml`; follow the displayed error if the file cannot be read or written. Special metadata, link-local, and reserved addresses remain prohibited even when strict mode is disabled or an allowlist entry matches.
 
-HTTP/HTTPS proxies must support CONNECT to the destination port (including 80 for HTTP sources) to preserve the original Host / TLS SNI and pin the destination IP. If unsupported, access fails without falling back to an unsafe resolution path. This rule does not replace the dedicated management connection policies for cloud platforms, SSH, and registered agents.
+HTTP/HTTPS proxies must support CONNECT to the destination port (including 80 for HTTP sources) to preserve the original Host / TLS SNI. The server first resolves the hostname itself, checks every answer, and sends `CONNECT <IP>:<port>` so the proxy cannot re-resolve the target. Proxies that allow-list by domain often refuse CONNECT to a raw IP (a 4xx answer other than the 407 authentication failure); the server then retries once with `CONNECT <hostname>:<port>`, only for a hostname it already resolved with every answer passing the check, and remembers that proxy in memory (about 15 minutes) so later connections use the hostname directly. On that path the proxy resolves the name itself, so protection against DNS rebinding rests on the proxy the administrator configured as the egress point. URLs with an IP literal never fall back, and SOCKS proxies always get the IP. TLS always verifies the certificate against the original hostname. If the proxy refuses both the IP and the hostname, access fails without falling back to an unsafe resolution path. This rule does not replace the dedicated management connection policies for cloud platforms, SSH, and registered agents.
 
 The management node (server) uses the first proxy with "Used for management node outbound access" selected for its own outbound access: community image tag queries, model metadata and directory previews, model icon retrieval, release channel checks and downloads, catalog URL registration, image archive previews, size queries and relaying, and credential test logins. Agent downloads use the entry matched for that node.
 After configuration changes, new requests use the new proxy; transfers already in progress retain their original route. Successful community tag results continue to use their cache lifetime.
@@ -378,6 +379,7 @@ The server reads the environment variables listed below. Use `server.yaml` for i
 | `GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP` | `false` | Emergency startup. An agent preparation failure normally stops the server before database migration. Set to `true` in the server process environment to start with the available platforms. The error log gives the affected agent, cause, recovery path and expected SHA256. Place the complete executable from the same build at `<data>/dl/<agent-name>` using an atomic rename. Downloads and verified upgrades recover on the next request without restarting. If the release manifest itself is unreadable, provide the matching operator manifest for verified upgrades. Remove the switch and restart after recovery. | `gpuworks serve` |
 | `GPUWORKS_ADDR`, `GPUWORKS_DATA_DIR`, `GPUWORKS_TRUSTED_PROXIES` | None | No longer read. Units from before v26.11.0 passed the configuration in them; `serve` without `--config` refuses to start with `INSTALLATION_PREDATES_SERVER_YAML` when one is set (and its command-line flag is not given) | `gpuworks serve` |
 | `GPUWORKS_DQLITE_BIN` | `gpuworks-dqlite` beside the server executable | Read only in a Linux build with the `dqlite` tag: path of the database helper. A cluster installation puts the helper beside the server, so it does not need to be set. The cluster's storage tier is neither an environment variable nor a `server.yaml` key: it is settled at installation and recorded in the member's `cluster-enrollment/config.json`; see [Storage tiers](../explanation/control-plane-cluster.md#存储档位) | [Control-plane cluster behaviour and limits](../explanation/control-plane-cluster.md) |
+| `GPUWORKS_DQLITE_ALLOW_CORE` | Unset (disabled) | Read only in a Linux build with the `dqlite` tag: by default the server lowers both soft and hard `RLIMIT_CORE` to 0 before starting the `gpuworks-dqlite` database helper, and the service unit sets `LimitCORE=0`, so a helper crash does not write the in-memory replicated database to a file core dump. Set to `1` only temporarily when investigating a helper crash (under systemd, also raise `LimitCORE=` in an override drop-in), then remove it and restart | [Control-plane cluster behaviour and limits](../explanation/control-plane-cluster.md) |
 
 ### Agent Environment Variables
 
@@ -457,7 +459,7 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: de9fcabb98d71d021a236facc289586e42ca5ee4a06a069091b98ced03bdade3 ### Change Listen Addresses in the Console -->
 
-<!-- translation-source-sha256: 30c9a562f7e5b336297122b7a859aa320f9d3275a09b220b725d115f106f6b35 ### Update and Outbound Settings on a Control Plane Cluster -->
+<!-- translation-source-sha256: a597f7ac236a5e4622cabf6e3c58a5e103c9390ae01805bf47c10f03e275045f ### Cluster-Wide Settings on a Control Plane Cluster -->
 
 <!-- translation-source-sha256: 38f2a3eb63ce4f3d0029359496132cf591f711703a30563e7c76a9921613b690 ### Command-Line-Only Tuning Arguments -->
 
@@ -467,7 +469,7 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: a5f81e1550f85ae4c195c11b5a8641094a93167df7392d8029ac158b0881ad4e ## Pull Proxies and Outbound Access -->
 
-<!-- translation-source-sha256: 029d1154c2a040d18c5a665a30b58d21ec808eb7d706518befd6dd2871ae4cb5 ### Outbound HTTP Proxy Policy -->
+<!-- translation-source-sha256: 17d7e7d35916bebc1514d39ace9f4ce529ca348a948537e38a4f1c56231c5701 ### Outbound HTTP Proxy Policy -->
 
 <!-- translation-source-sha256: 9d7153a42bda0900943f83bd62cde43204a4d19b5c3baaa9d7f03b8cc3542cfb ## Image Catalog and Image Pulls -->
 
@@ -475,7 +477,7 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: dd1c8bdea1a1f23efe84c9a19f0895de256ca1f7e281acec08d9a61a2360d2f5 ## Environment Variables -->
 
-<!-- translation-source-sha256: d5e7057011f3853e48650d4cefad8be28ee368e43afe13704769c55da393c5b4 ### Variables Read by the Server -->
+<!-- translation-source-sha256: d72219224c318f9c1af2f0150a898cfcfc380af24c16c252805d4440c6b666fb ### Variables Read by the Server -->
 
 <!-- translation-source-sha256: 4f2f126bbf1cb3b480ad22f8383f9c389cb71bd49839b4d77d338b2ae1208a76 ### Agent Environment Variables -->
 

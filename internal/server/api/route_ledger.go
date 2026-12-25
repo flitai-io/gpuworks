@@ -20,6 +20,8 @@ package api
 // every kind they look up, and fails on any send; each route of effect read
 // is here or excluded there with its reason (read_route_exclusions_test.go).
 var readRoutes = map[string]bool{
+	"GET /api/v1/community/copies":                            true,
+	"POST /api/v1/community/imports/resolve-link":             true,
 	"GET /api/v1/accelerator-vendors":                         true,
 	"GET /api/v1/agent/rejects":                               true,
 	"GET /api/v1/agent/upgrade-errors":                        true,
@@ -46,7 +48,6 @@ var readRoutes = map[string]bool{
 	"GET /api/v1/deployments":                                 true,
 	"GET /api/v1/deployments/{id}":                            true,
 	"GET /api/v1/deployments/{id}/candidates":                 true,
-	"GET /api/v1/deployments/{id}/draft":                      true,
 	"GET /api/v1/deployments/{id}/events":                     true,
 	"GET /api/v1/deployments/{id}/example":                    true,
 	"GET /api/v1/deployments/{id}/schedule":                   true,
@@ -131,6 +132,7 @@ var readRoutes = map[string]bool{
 	"GET /api/v1/scheduling/yield-policies":                   true,
 	"GET /api/v1/security/settings":                           true,
 	"GET /api/v1/server/listen":                               true,
+	"GET /api/v1/server/template-repository":                  true,
 	"GET /api/v1/server/outbound-policy":                      true,
 	"GET /api/v1/settings":                                    true,
 	"GET /api/v1/slurm/clusters":                              true,
@@ -160,7 +162,7 @@ var readRoutes = map[string]bool{
 	"POST /api/v1/server/outbound-policy/check":               true,
 }
 
-// ledgerCompleteRoutes are the write routes whose every COMMIT, every node
+// ledgerCompleteRoutes are the other routes whose every COMMIT, every node
 // RPC that may change something and every outbound call that is not a read
 // reaches the place that marks it on the request's own context: an empty
 // ledger then proves that nothing was sent. A route whose store methods
@@ -168,10 +170,19 @@ var readRoutes = map[string]bool{
 // (a file on the server's own disk), cannot be listed.
 // TestLedgerCompleteRoutesMarkEverySend fails on a send whose context does
 // not carry the request's ledger.
+//
+// A deployment's edit draft is a GET, but its effect is not read
+// (credentialReads), so it is not a read route; it sends nothing at all,
+// which the same test holds it to.
 var ledgerCompleteRoutes = map[string]bool{
 	"DELETE /api/v1/deployments/{id}":     true,
 	"DELETE /api/v1/platform-tokens/{id}": true,
+	"GET /api/v1/deployments/{id}/draft":  true,
 	"POST /api/v1/benchmarks":             true,
+	"POST /api/v1/platform-tokens":        true,
+	// Served on the enrollment listener: one transaction, on the request's
+	// context.
+	"POST /api/v1/cluster/invitations": true,
 }
 
 // refusalsBeforeWork are (route, code) pairs a route answers before any
@@ -200,10 +211,11 @@ var refusalsBeforeWork = map[string]map[string]bool{
 	"POST /api/v1/auth/mfa/{method}/remove":                     {"MFA_UNAVAILABLE": true},
 	"POST /api/v1/auth/logout":                                  {"AUTH_NOT_CONFIGURED": true},
 	"GET /api/v1/batches/{id}/files/{kind}":                     {"BATCH_FILE_MEMBER_UNAVAILABLE": true},
-	"POST /api/v1/benchmarks/probe":                             {"BENCHMARK_AGENT_RPC_UNAVAILABLE": true},
+	"POST /api/v1/benchmarks/models":                            {"NODE_SESSION_RECONNECTING": true},
+	"POST /api/v1/benchmarks/probe":                             {"BENCHMARK_AGENT_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
 	"POST /api/v1/benchmarks/tokenizers/import":                 {"BENCHMARK_ARTIFACT_DIR_UNAVAILABLE": true},
-	"POST /api/v1/cluster/enrollment/certificate":               {"CLUSTER_UNAVAILABLE": true},
-	"POST /api/v1/cluster/enrollment/certificate/recover":       {"CLUSTER_UNAVAILABLE": true},
+	"POST /api/v1/cluster/enrollment/certificate":               {"CLUSTER_DATABASE_BUSY": true, "CLUSTER_UNAVAILABLE": true},
+	"POST /api/v1/cluster/enrollment/certificate/recover":       {"CLUSTER_DATABASE_BUSY": true, "CLUSTER_UNAVAILABLE": true},
 	"POST /api/v1/cluster/invitations":                          {"CLUSTER_UNAVAILABLE": true},
 	"GET /api/v1/cluster/members":                               {"CLUSTER_MEMBERSHIP_UNAVAILABLE": true},
 	"POST /api/v1/cluster/members/remove":                       {"CLUSTER_MEMBERSHIP_UNAVAILABLE": true},
@@ -211,40 +223,47 @@ var refusalsBeforeWork = map[string]map[string]bool{
 	"POST /api/v1/deployments":                                  {"MATERIAL_NOT_ON_THIS_MEMBER": true},
 	"POST /api/v1/deployments/preflight":                        {"NODE_RPC_UNAVAILABLE": true},
 	"POST /api/v1/deployments/{id}/catalog-template":            {"MATERIAL_NOT_ON_THIS_MEMBER": true},
+	"POST /api/v1/deployments/{id}/sleep":                       {"SLEEP_TERM_NOT_READY": true},
+	"POST /api/v1/deployments/{id}/wake":                        {"SLEEP_TERM_NOT_READY": true},
 	"POST /api/v1/diagnostics/bundles":                          {"DIAGNOSTICS_COLLECTION_TERM_ENDED": true},
 	"GET /api/v1/diagnostics/bundles/{id}":                      {"DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE": true},
 	"GET /api/v1/diagnostics/bundles/{id}/download":             {"DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE": true},
-	"GET /api/v1/images/nodes/{uuid}/runtime-images":            {"IMAGE_INSPECTION_UNAVAILABLE": true},
+	"GET /api/v1/images/nodes/{uuid}/runtime-images":            {"IMAGE_INSPECTION_UNAVAILABLE": true, "NODE_RECONNECTING": true},
+	"POST /api/v1/images/nodes/{uuid}/runtime-images/inspect":   {"NODE_RECONNECTING": true},
 	"DELETE /api/v1/images/{id}/nodes/{uuid}":                   {"IMAGE_SYNC_UNAVAILABLE": true},
 	"POST /api/v1/images/{id}/nodes/{uuid}/cancel":              {"IMAGE_SYNC_UNAVAILABLE": true},
-	"POST /api/v1/images/{id}/nodes/{uuid}/inspect":             {"IMAGE_INSPECTION_UNAVAILABLE": true},
-	"POST /api/v1/images/{id}/nodes/{uuid}/sync/probe":          {"IMAGE_SYNC_UNAVAILABLE": true},
+	"POST /api/v1/images/{id}/nodes/{uuid}/inspect":             {"IMAGE_INSPECTION_UNAVAILABLE": true, "NODE_RECONNECTING": true},
+	"POST /api/v1/images/{id}/nodes/{uuid}/sync/probe":          {"IMAGE_SYNC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
 	"POST /api/v1/images/{id}/nodes/{uuid}/sync":                {"IMAGE_SYNC_UNAVAILABLE": true},
 	"POST /api/v1/images/{id}/nodes/{uuid}/sync/retry":          {"IMAGE_RETRY_UNAVAILABLE": true, "IMAGE_SYNC_UNAVAILABLE": true},
 	"POST /api/v1/inference-templates/clone":                    {"MATERIAL_NOT_ON_THIS_MEMBER": true},
 	"POST /api/v1/inference-templates/import":                   {"MATERIAL_NOT_ON_THIS_MEMBER": true},
-	"GET /api/v1/instances/{uuid}/logs":                         {"SERVICE_UNAVAILABLE": true},
+	"GET /api/v1/instances/{uuid}/logs":                         {"NODE_SESSION_RECONNECTING": true, "SERVICE_UNAVAILABLE": true},
+	"POST /api/v1/instances/{uuid}/sleep":                       {"SLEEP_TERM_NOT_READY": true},
+	"POST /api/v1/instances/{uuid}/wake":                        {"SLEEP_TERM_NOT_READY": true},
 	"POST /api/v1/kube/clusters/{uuid}/apply":                   {"SERVICE_UNAVAILABLE": true},
 	"POST /api/v1/kube/clusters/{uuid}/remove":                  {"SERVICE_UNAVAILABLE": true},
 	"GET /api/v1/kube/clusters/{uuid}/rollout":                  {"SERVICE_UNAVAILABLE": true},
 	"GET /api/v1/metrics/plugins":                               {"PLUGINS_UNAVAILABLE": true},
-	"POST /api/v1/models/local":                                 {"NODE_RPC_UNAVAILABLE": true},
-	"POST /api/v1/models/local/preview":                         {"NODE_RPC_UNAVAILABLE": true},
+	"POST /api/v1/models/local":                                 {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true, "NODE_RECONNECTING": true},
+	"POST /api/v1/models/local/preview":                         {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true, "NODE_RECONNECTING": true},
 	"POST /api/v1/models/{id}/copy":                             {"MODEL_SYNC_UNAVAILABLE": true},
+	"DELETE /api/v1/models/{id}/nodes/{uuid}":                   {"NODE_RECONNECTING": true, "NODE_RPC_UNAVAILABLE": true},
 	"POST /api/v1/models/{id}/nodes/{uuid}/sync":                {"MODEL_SYNC_UNAVAILABLE": true},
 	"POST /api/v1/models/{id}/nodes/{uuid}/sync/cancel":         {"MODEL_SYNC_UNAVAILABLE": true},
-	"POST /api/v1/models/{id}/nodes/{uuid}/sync/probe":          {"MODEL_SYNC_UNAVAILABLE": true},
-	"POST /api/v1/models/{id}/register-path":                    {"NODE_RPC_UNAVAILABLE": true},
+	"POST /api/v1/models/{id}/nodes/{uuid}/sync/probe":          {"MODEL_SYNC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
+	"POST /api/v1/models/{id}/register-path":                    {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true, "NODE_RECONNECTING": true},
 	"POST /api/v1/nodes/install":                                {"NODE_INSTALLER_UNAVAILABLE": true},
 	"POST /api/v1/nodes/precheck":                               {"NODE_PRECHECK_UNAVAILABLE": true},
-	"PATCH /api/v1/nodes/{uuid}/accelerator":                    {"NODE_RPC_UNAVAILABLE": true},
-	"POST /api/v1/nodes/{uuid}/doctor":                          {"NODE_RPC_UNAVAILABLE": true},
-	"GET /api/v1/nodes/{uuid}/fs":                               {"NODE_RPC_UNAVAILABLE": true},
-	"POST /api/v1/nodes/{uuid}/gpus/recheck":                    {"NODE_RPC_UNAVAILABLE": true},
+	"PATCH /api/v1/nodes/{uuid}/accelerator":                    {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
+	"POST /api/v1/nodes/{uuid}/doctor":                          {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
+	"GET /api/v1/nodes/{uuid}/fs":                               {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true, "NODE_RECONNECTING": true},
+	"POST /api/v1/nodes/{uuid}/gpus/recheck":                    {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
+	"GET /api/v1/nodes/{uuid}/health-checks/detail":             {"NODE_SESSION_RECONNECTING": true},
 	"POST /api/v1/nodes/{uuid}/recovery/probe":                  {"NODE_RECOVERY_UNAVAILABLE": true},
-	"PATCH /api/v1/nodes/{uuid}/runtime":                        {"NODE_RPC_UNAVAILABLE": true},
-	"GET /api/v1/nodes/{uuid}/terminal":                         {"SERVICE_UNAVAILABLE": true},
-	"POST /api/v1/nodes/{uuid}/upgrade":                         {"NODE_RPC_UNAVAILABLE": true},
+	"PATCH /api/v1/nodes/{uuid}/runtime":                        {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
+	"GET /api/v1/nodes/{uuid}/terminal":                         {"NODE_SESSION_RECONNECTING": true, "SERVICE_UNAVAILABLE": true},
+	"POST /api/v1/nodes/{uuid}/upgrade":                         {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
 	"GET /api/v1/peer-transfers":                                {"PEER_TRANSFER_OBSERVATION_UNAVAILABLE": true},
 	"GET /api/v1/plugins":                                       {"PLUGINS_UNAVAILABLE": true},
 	"GET /api/v1/plugins/catalog":                               {"PLUGINS_UNAVAILABLE": true},
@@ -275,10 +294,16 @@ var refusalsBeforeWork = map[string]map[string]bool{
 	"POST /api/v1/providers/{id}/instances/{externalID}/resize": {"SERVICE_UNAVAILABLE": true},
 	"POST /api/v1/providers/{id}/sync":                          {"SERVICE_UNAVAILABLE": true},
 	"POST /api/v1/providers/{id}/test":                          {"SERVICE_UNAVAILABLE": true},
-	"GET /api/v1/storages/{id}/files":                           {"NODE_RPC_UNAVAILABLE": true, "STORAGE_FILE_DATA_LANE_UNAVAILABLE": true},
+	"POST /api/v1/storages":                                     {"NODE_SESSION_RECONNECTING": true},
+	"POST /api/v1/storages/probe":                               {"NODE_SESSION_RECONNECTING": true},
+	"DELETE /api/v1/storages/{id}/files":                        {"NODE_SESSION_RECONNECTING": true},
+	"GET /api/v1/storages/{id}/files":                           {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true, "STORAGE_FILE_DATA_LANE_UNAVAILABLE": true, "NODE_RECONNECTING": true},
 	"GET /api/v1/storages/{id}/files/download":                  {"NODE_RPC_UNAVAILABLE": true, "STORAGE_FILE_DATA_LANE_UNAVAILABLE": true},
+	"POST /api/v1/storages/{id}/files/mkdir":                    {"NODE_SESSION_RECONNECTING": true},
+	"POST /api/v1/storages/{id}/files/rename":                   {"NODE_SESSION_RECONNECTING": true},
 	"PUT /api/v1/storages/{id}/files/upload":                    {"STORAGE_FILE_DATA_LANE_UNAVAILABLE": true},
 	"POST /api/v1/storages/{id}/remount":                        {"NODE_RPC_UNAVAILABLE": true},
+	"POST /api/v1/storages/{id}/scan":                           {"NODE_SESSION_RECONNECTING": true},
 	"POST /api/v1/tenants":                                      {"TENANT_CAPACITY_NOT_READ": true},
 	// Every plugin route of a method (pluginLedgerRoute): the plugin host
 	// refuses before it marks and sends the call when the plugin is not

@@ -55,6 +55,12 @@ type ClusterEnrollmentDeps struct {
 	// beyond limit, member not admitted / revoked, or own trust-root negative
 	// verdict — ADR 0109 decision 19).
 	Closure func() *messages.Refusal
+	// ClusterClock, when non-nil, returns the leader-adjusted UTC wall clock
+	// used to check management session expiry on this member.
+	ClusterClock func() time.Time
+	// Proxies is whom the listener trusts to name a request's client in its
+	// audit event; nil trusts nobody.
+	Proxies *auth.ProxyTrust
 }
 
 // ClusterCertificateIssuer owns signing policy and private material. The
@@ -78,6 +84,7 @@ type clusterEnrollment struct {
 	releaseExpiredAtAddress func(ctx context.Context, address string, now time.Time) error
 	liveMembers             func(ctx context.Context) ([]store.ClusterLiveMember, error)
 	checkAdmissionInUse     func(ctx context.Context, key string, now time.Time) (bool, error)
+	clusterClock            func() time.Time
 }
 
 // ClusterEnrollmentRouter exposes enrollment's public-certificate operations.
@@ -113,6 +120,7 @@ func ClusterEnrollmentRouter(ctx context.Context, d ClusterEnrollmentDeps) (http
 		releaseExpiredAtAddress: d.ReleaseExpiredAtAddress,
 		liveMembers:             d.LiveMembers,
 		checkAdmissionInUse:     d.CheckAdmissionInUse,
+		clusterClock:            d.ClusterClock,
 	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.Recoverer)
@@ -144,12 +152,12 @@ func ClusterEnrollmentRouter(ctx context.Context, d ClusterEnrollmentDeps) (http
 		})
 	})
 	// Inviting a member configures the server (ADR 0101 decision 4).
-	route(r.With(enrollmentAction(d.Store, d.Signer, auth.ActionServerConfigure)), http.MethodPost, "/api/v1/cluster/invitations", a.invite)
+	configure := enrollmentActionWithClock(d.Store, d.Signer, auth.ActionServerConfigure, d.ClusterClock, d.Proxies)
+	route(r.With(configure), http.MethodPost, "/api/v1/cluster/invitations", a.invite)
 	if d.Membership != nil {
 		// Changing the membership configures the server, as inviting a
 		// member does (docs/adr/0137 decision 6).
 		members := &clusterMembers{membership: d.Membership}
-		configure := enrollmentAction(d.Store, d.Signer, auth.ActionServerConfigure)
 		route(r.With(configure), http.MethodGet, "/api/v1/cluster/members", members.list)
 		route(r.With(configure), http.MethodPost, "/api/v1/cluster/members/remove", members.remove)
 		route(r.With(configure), http.MethodPost, "/api/v1/cluster/members/replace", members.replace)
@@ -184,9 +192,9 @@ func (a *clusterEnrollment) invite(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 400, ErrorClusterRequestInvalid, "invitation lifetime must be between 1 and 3600 seconds", nil)
 		return
 	}
-	claims, unavailable, ok := claimsFromRequest(a.store, a.signer, r)
+	claims, unavailable, ok := claimsFromRequestWithClock(a.store, a.signer, a.clusterClock, r)
 	if unavailable {
-		messages.WriteRefusal(w, messages.Retryable(ErrorClusterUnavailable, clusterMembershipRetry, nil, "cluster database is unavailable"))
+		answerRefusal(w, messages.Retryable(ErrorClusterUnavailable, clusterMembershipRetry, nil, "cluster database is unavailable"))
 		return
 	}
 	if !ok {
@@ -205,7 +213,7 @@ func (a *clusterEnrollment) invite(w http.ResponseWriter, r *http.Request) {
 		if a.liveMembers != nil {
 			live, err = a.liveMembers(r.Context())
 			if err != nil {
-				messages.WriteRefusal(w, messages.Retryable(ErrorClusterUnavailable, clusterMembershipRetry, nil, "cluster membership is unavailable"))
+				answerRefusal(w, messages.Retryable(ErrorClusterUnavailable, clusterMembershipRetry, nil, "cluster membership is unavailable"))
 				return
 			}
 		}
@@ -248,17 +256,17 @@ func (a *clusterEnrollment) enroll(w http.ResponseWriter, r *http.Request) {
 					"previous expired admission was revoked; waiting for cluster members to confirm revocation"))
 				return
 			}
-			var pe *messages.ProductError
-			if errors.As(relErr, &pe) && pe.Code() != messages.ErrorClusterMembershipUnavailable && pe.Code() != ErrorClusterUnavailable {
+			// Only a verdict on an admission rejects this enrollment. A
+			// database that did not take the release, or whose answer was
+			// lost, says nothing about the invitation, and a 403 would make
+			// the joining member give up its identity.
+			var refusal *messages.Refusal
+			undecided := outcomeUnknown(relErr) || errors.As(relErr, &refusal)
+			if !undecided && (errors.Is(relErr, store.ErrClusterAdmissionRejected) || errors.Is(relErr, store.ErrClusterInvitationRejected)) {
 				writeProductError(w, http.StatusForbidden, ErrorClusterAdmissionRejected, "cluster invitation or member admission rejected", nil)
 				return
 			}
-			if errors.Is(relErr, store.ErrClusterAdmissionRejected) || errors.Is(relErr, store.ErrClusterInvitationRejected) {
-				writeProductError(w, http.StatusForbidden, ErrorClusterAdmissionRejected, "cluster invitation or member admission rejected", nil)
-				return
-			}
-			messages.WriteRefusal(w, messages.Retryable(ErrorClusterUnavailable, clusterMembershipRetry, nil,
-				"cluster membership is temporarily unavailable while releasing expired admissions"))
+			enrollmentUnavailable(w, relErr, "cluster membership is temporarily unavailable while releasing expired admissions")
 			return
 		}
 	}
@@ -270,8 +278,7 @@ func (a *clusterEnrollment) enroll(w http.ResponseWriter, r *http.Request) {
 	admission, err := a.store.ClaimClusterInvitationWithReplacement(r.Context(), req.ClusterID, strings.TrimPrefix(values[0], "Bearer "), key, address, req.EnrollmentOrigin, live, liveErr)
 	if err != nil {
 		if errors.Is(err, store.ErrClusterLiveMembersUnavailable) {
-			messages.WriteRefusal(w, messages.Retryable(ErrorClusterUnavailable, clusterMembershipRetry, nil,
-				"live cluster membership is temporarily unavailable to validate replacement binding"))
+			enrollmentUnavailable(w, err, "live cluster membership is temporarily unavailable to validate replacement binding")
 			return
 		}
 		clusterOperationError(w, err)
@@ -347,7 +354,13 @@ func (a *clusterEnrollment) requestIdentity(w http.ResponseWriter, r *http.Reque
 }
 
 func (a *clusterEnrollment) writeCertificate(ctx context.Context, w http.ResponseWriter, status int, admission store.ClusterAdmission, certificate []byte) {
-	replaces, _ := a.store.ClusterAdmissionReplacesKey(ctx, a.identity.ClusterID, admission.KeyFingerprint)
+	// Without it the joining member would not learn that it replaces another
+	// and would join beside it; the same CSR recovers the certificate later.
+	replaces, err := a.store.ClusterAdmissionReplacesKey(ctx, a.identity.ClusterID, admission.KeyFingerprint)
+	if err != nil {
+		clusterOperationError(w, err)
+		return
+	}
 	writeJSON(w, status, dto.ClusterCertificateResponse{ClusterID: a.identity.ClusterID, Protocol: a.identity.Protocol, Address: admission.Address, KeyFingerprint: admission.KeyFingerprint, CertificatePEM: string(certificate), CACertificatePEM: a.caPEM, StorageTier: a.storageTier, ReplacesKeyFingerprint: replaces})
 }
 
@@ -380,7 +393,28 @@ func invalidClusterCertificate(w http.ResponseWriter) {
 	writeProductError(w, http.StatusBadRequest, ErrorClusterRequestInvalid, "invalid cluster enrollment request", nil)
 }
 
+// enrollmentUnavailable answers a step of an enrollment that could not be
+// taken: a retryable 503 CLUSTER_UNAVAILABLE while the request has sent
+// nothing, and an unknown outcome once a revocation or a COMMIT went out
+// (writeErr reads the request's ledger, ADR 0147 decision 3 B).
+func enrollmentUnavailable(w http.ResponseWriter, cause error, text string) {
+	if outcomeUnknown(cause) {
+		writeErr(w, http.StatusInternalServerError, cause)
+		return
+	}
+	writeErr(w, http.StatusServiceUnavailable, messages.Retryable(ErrorClusterUnavailable, clusterMembershipRetry, nil, text).Wrapping(cause))
+}
+
 func clusterOperationError(w http.ResponseWriter, err error) {
+	// A refusal answers as one: nothing ran, or its outcome is unknown once
+	// the request may have changed something (ADR 0147 decisions 2 and 3 B).
+	// A COMMIT whose answer was lost is unknown already. Neither is a verdict
+	// on the invitation or the admission, whatever it wraps.
+	var refusal *messages.Refusal
+	if outcomeUnknown(err) || errors.As(err, &refusal) {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	switch {
 	case errors.Is(err, store.ErrClusterAdministratorRequired):
 		writeProductError(w, http.StatusForbidden, ErrorAdministratorRequired, "administrator role required", nil)
@@ -394,15 +428,8 @@ func clusterOperationError(w http.ResponseWriter, err error) {
 			writeProductError(w, http.StatusConflict, pe.Code(), pe.Error(), pe.Params())
 			return
 		}
-		// A refusal answers as one: nothing ran, or its outcome is unknown
-		// once the request may have changed something (ADR 0147 decisions
-		// 2 and 3 B). Anything else may have run, as the text says, so it is
-		// not a 503 an entry or a client would send again (decision 2).
-		var refusal *messages.Refusal
-		if errors.As(err, &refusal) {
-			writeErr(w, http.StatusInternalServerError, err)
-			return
-		}
+		// Anything else may have run, as the text says, so it is not a 503
+		// an entry or a client would send again (ADR 0147 decision 2).
 		writeProductError(w, http.StatusInternalServerError, ErrorClusterUnavailable, "cluster operation failed; query the existing admission before retrying", nil)
 	}
 }

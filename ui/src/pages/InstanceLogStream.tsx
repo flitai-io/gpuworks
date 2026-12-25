@@ -1,19 +1,21 @@
 import { logColors, logSurfaceStyle, logEventStyle } from "../theme/terminalTheme";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { api, useEventPayload, type InstanceEvent, type LogEntry } from "../api";
 import { ansiToSegments, decodeLogEvent, ReplayOverlap } from "./logStream";
-import { openLiveStream, type LiveStreamEnd, type LiveStreamState } from "../liveStream";
+import { LIVE_STREAM_NETWORK_RETRY_MS, openLiveStream, type LiveStreamEnd, type LiveStreamState } from "../liveStream";
+import { CHANGE_STREAM_IDLE_MS, CHANGE_STREAM_KEEPALIVE_EVENT } from "../events/keepalive";
 import { APIError, apiErrorText, apiResponseError, isGenericAPIErrorCode, productMessageText } from "../apiError";
 import { formatTimeShort } from "../i18n/datetime";
 import { instanceEventText, phaseSummaryText } from "./instanceEvents";
-import { mergeLiveSystemLines, mergeSystemLines, type TimelineLogInput } from "./instanceTimeline";
+import { mergeLiveSystemLines, mergeSystemLines, type TimelineLine, type TimelineLogInput } from "./instanceTimeline";
 import type { EventTimelineState } from "./useInstanceEvents";
 import type { TimeRangeValue } from "../components/TimeRangePicker";
 import { quickRange } from "../timeRange";
 import { createRefreshCoalescer } from "./evaluations/evaluationRefresh";
+import { useLogPlace } from "./useLogPlace";
 
 // The persisted viewer's window: 2000 lines matches the upstream tail the
 // instance drawer reads (upstream behavior kept through the console rewrite).
@@ -40,6 +42,7 @@ export function LogStream({
   uuid,
   live,
   follow,
+  wrap,
   range,
   timeline,
   runtimeLine,
@@ -47,6 +50,8 @@ export function LogStream({
   uuid: string;
   live: boolean;
   follow: boolean;
+  // wrap folds a long line into rows; without it the log scrolls sideways.
+  wrap?: boolean;
   range?: TimeRangeValue;
   timeline?: EventTimelineState;
   runtimeLine?: string;
@@ -79,9 +84,11 @@ export function LogStream({
   }), []);
   const [streamAttempt, setStreamAttempt] = useState(0);
   const preRef = useRef<HTMLPreElement>(null);
+  const recordPlace = useLogPlace(preRef, wrap);
   const uuidRef = useRef(uuid);
   const linesRef = useRef<TimelineLogInput[]>([]);
   linesRef.current = lines;
+  const nextLineRef = useRef(0);
   // historical is true whenever the view is not showing the live tail: an
   // explicit range always wins over a live instance (history replaces the
   // stream), and an instance that is not live has nothing else to show.
@@ -165,7 +172,8 @@ export function LogStream({
     const append = (texts: string[]) => {
       if (!texts.length) return;
       const now = Date.now();
-      setLines((prev) => [...prev, ...texts.map((text) => ({ timeMS: now, text }))].slice(-LOG_TAIL_LIMIT));
+      const added = texts.map((text) => ({ timeMS: now, text, id: nextLineRef.current++ }));
+      setLines((prev) => [...prev, ...added].slice(-LOG_TAIL_LIMIT));
     };
     const endReplay = () => {
       window.clearTimeout(quiet);
@@ -175,6 +183,12 @@ export function LogStream({
     };
     const stream = openLiveStream({
       url: `/api/v1/instances/${uuid}/logs`,
+      connectTimeoutMs: 10_000,
+      keepalive: { event: CHANGE_STREAM_KEEPALIVE_EVENT, idleMs: CHANGE_STREAM_IDLE_MS },
+      refusedDelay: (refusals, response) => {
+        if (!response || (response.status !== 502 && response.status !== 503 && response.status !== 504)) return null;
+        return Math.min(6_000, LIVE_STREAM_NETWORK_RETRY_MS * 2 ** (refusals - 1)) * (0.8 + 0.2 * Math.random());
+      },
       onOpen: () => {
         endReplay();
         // Every open replays the container's last lines (the agent decides
@@ -182,7 +196,8 @@ export function LogStream({
         // does not repeat them.
         overlap = new ReplayOverlap(linesRef.current.map((line) => line.text));
       },
-      onEvent: (_event, data) => {
+      onEvent: (event, data) => {
+        if (event === CHANGE_STREAM_KEEPALIVE_EVENT) return;
         const text = decodeLogEvent(data);
         if (!overlap?.comparing) {
           append([text]);
@@ -235,11 +250,12 @@ export function LogStream({
     return mergeLiveSystemLines(lines, events, receivedAtRef.current);
   }, [lines, events, historical]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // When follow is re-enabled, this also snaps the view forward to the
     // newest line instead of waiting for the next log event.
     if (follow && preRef.current) preRef.current.scrollTop = preRef.current.scrollHeight;
-  }, [merged, follow, currentOutput]);
+    recordPlace();
+  }, [merged, follow, currentOutput, recordPlace]);
 
   const showEventsUnavailable = !!timeline?.error;
   const showEarlierHidden = !!timeline?.hasMore && !showEventsUnavailable;
@@ -251,7 +267,7 @@ export function LogStream({
   const showTruncated = historical && truncated;
 
   return (
-    <div>
+    <div className="deployment-log-stream">
       {showHistoryHint && (
         <Typography.Text type="secondary" style={{ display: "block", fontSize: "var(--font-size-body)", margin: "4px 0" }}>
           {t("instance.logsHistoryHint")}
@@ -264,12 +280,14 @@ export function LogStream({
       )}
       <pre
         ref={preRef}
+        data-wrap={wrap || undefined}
         style={{
           ...logSurfaceStyle,
           padding: 12,
           borderRadius: "var(--radius-md)",
           margin: 0,
-          height: 320,
+          // Full screen gives the log the height that is left (styles.css).
+          height: "var(--log-height, max(320px, 60vh))",
           overflowY: "auto",
           fontFamily: "var(--font-mono, ui-monospace, monospace)",
           fontSize: "var(--font-size-body)",
@@ -321,7 +339,7 @@ export function LogStream({
           </>
         )}
         {merged.length ? merged.map((entry, index) => (
-          <Fragment key={entry.kind === "system" ? `system-${entry.event.id}` : `log-${index}`}>
+          <Fragment key={lineKey(entry, index)}>
             {entry.kind === "log" ? (
               <span style={levelStyle(entry.level)}>
                 {historical ? <span style={{ color: logColors.muted }}>[{formatTimeShort(entry.timeMS)}] </span> : null}
@@ -344,6 +362,13 @@ export function LogStream({
       </pre>
     </div>
   );
+}
+
+// lineKey keeps a live line's element while the lines before it leave a full
+// log, so that a new line does not rewrite every other one.
+function lineKey(entry: TimelineLine, index: number): string {
+  if (entry.kind === "system") return `system-${entry.event.id}`;
+  return entry.id === undefined ? `log-${index}` : `live-${entry.id}`;
 }
 
 // levelStyle mutes a persisted line by its classified severity - warn/error

@@ -2,5 +2,6 @@
   "acknowledge": "Acknowledge",
   "liveUpdatesDown": "Live updates are disconnected, so this page may be out of date. Reconnecting automatically.",
   "reconnectNow": "Reconnect now",
-  "reminders": "Platform reminders"
+  "reminders": "Platform reminders",
+  "sinceLeaderChange": "Since {{time}} (leader change)"
 }

@@ -34,8 +34,8 @@ Updated: 2026-11-13. This document distinguishes three things that are easy to c
 
 Checks on 2026-10-22 confirmed that a runner image carries operators for only one chip family: running `cann9.0-910b-*` on a 910C die fails in `AclOpKernelInit`, while the corresponding `cann9.0-a3-*` build succeeds. A template's predicate and pinned image must therefore describe the same family. Generational inheritance ([ADR 0009](../adr/0009-flat-spec-catalog.md), item 10) still applies, but the successor has its own spec and image instead of merely broadening the original predicate.
 
-- The catalog currently contains **88 inherited A3 specs** and **111 specs whose predicates match 910C**. Contract tests check the arguments, weights and image relationship between each 910B original and its A3 successor, and verify that every 910C-claiming spec resolves to an A3 image. These are catalog contract counts, **not per-spec real-hardware pass counts**; hardware results are recorded only for the individual rows below.
-- The 950 family does not use this inheritance. The only current 950 spec is the single-card 950PR profile of `qwen/qwen3.8-27b`, using the corresponding 950 image and based on measurements from 2026-10-07. There is no tested 950DT profile.
+- The catalog currently contains **88 inherited A3 specs** and **113 specs whose predicates match 910C**. Contract tests check the arguments, weights and image relationship between each 910B original and its A3 successor, and verify that every 910C-claiming spec resolves to an A3 image. These are catalog contract counts, **not per-spec real-hardware pass counts**; hardware results are recorded only for the individual rows below.
+- The 950 family does not use this inheritance. The catalog currently contains **12 Ascend 950 specs** across 10 models (6 matching `950PR` and 9 matching `950DT`, including 3 MXFP4/MXFP8 specs whose predicate matches both `950DT` and `950PR`), all using dedicated 950 images. Real-hardware measurements on 950PR cover the single-card int8 profile of `qwen/qwen3.8-27b` (2026-10-07) and the single-card 128 GB FP8 / DFlash2 SGLang profiles of `qwen/qwen4-35b-a3b` (2026-12-18); the remaining 950DT / 950PR catalog specs use `cann9.2-950-vllm0.30.0rc2-r1` and are not claimed here as individually hardware-verified.
 - MiniMax-H3's SGLang diffusion path still requires CUDA full-loop denoise, so it declares only 910B4 and does not claim 910C. The Gemma-3-4B-IT and Gemma-3-27B-IT A3 SGLang profiles use `--disable-cuda-graph` to avoid an NPU graph-capture hang; the 4B model also has a working A3 vLLM profile. Both sizes have passed text and real-image chat.
 
 ### Frontier Model Catalog and Real-Hardware Status
@@ -106,13 +106,17 @@ Every new Ascend template must pin a complete immutable weight snapshot. A per-f
 
 The GLM-5.3-Flash Docker result applies only to the pinned rc2 A3 image under native Docker. Under runveil/PRoot, CANN Fill/Transpose tiling registration failures or thread starvation remain even after bypassing the Python operator and group-initialization issues, so this spec does not claim runveil support. Docker does not inject the PRoot compatibility script. The MiniMax-M3 Docker result likewise does not extend to runveil.
 
-Shared Ascend container device nodes (`davinci_manager`, `devmm_svm`, `hisi_hdc`, `ummu` and `uburma`) are passed through only when present on the host; directory-shaped device trees (such as `/dev/uburma/*` and `/dev/ummu/tid` on 950DT) are recursively expanded to concrete device paths (empty directories are skipped and directory read errors are logged as warnings). Every selected `/dev/davinciN` must be passed to the container. When `/usr/lib64/urma` exists on the host, `nerdctl`, `kube` and `udocker` also bind-mount it read-only; hosts without it skip the mount, and Docker continues to delegate to `ascend-docker-runtime`. Multi-node specs do not hardcode interface names. The agent discovers the interface from the node's advertised IP and fills the collective-communication variables, while explicit settings retain precedence.
+Shared Ascend container device nodes (`davinci_manager`, `devmm_svm`, `hisi_hdc`, `ummu` and `uburma`) are passed through only when present on the host; directory-shaped device trees (such as `/dev/uburma/*` and `/dev/ummu/tid` on 950DT) are recursively expanded to concrete device paths (empty directories are skipped and directory read errors are logged as warnings). Every selected `/dev/davinciN` must be passed to the container. Docker uses layered runtime selection: when the Docker daemon registers the `ascend` runtime and it launches cleanly, Docker uses `ascend-docker-runtime`; when that runtime is absent, unregistered, or fails container creation due to an Ascend runtime/hook error, Docker is not blocked and automatically falls back to `--runtime runc` with direct device passthrough and read-only host driver/DCMI mounts. When `/usr/lib64/urma` exists on the host, the direct-passthrough paths (Docker `runc` fallback, `nerdctl` and `kube`) and `udocker` also bind-mount it read-only; hosts without it skip the mount, and Docker running on the `ascend` runtime continues to delegate to `ascend-docker-runtime`. Multi-node specs do not hardcode interface names. The agent discovers the interface from the node's advertised IP and fills the collective-communication variables, while explicit settings retain precedence.
 
 Ascend does not offer vLLM's CPU weight offload (`cpu_offload_gb` / `--cpu-offload-gb` above 0): vllm-ascend exits while loading the weights with `get_accelerator_view_from_cpu_tensor is currently not supported in: npu`. Evaluate and create judge the effective command, whether the value comes from a quick parameter, template arguments, extra arguments or a hand-written JSON argv, and answer `ACCELERATOR_FEATURE_UNSUPPORTED` (`feature` is `cpu_weight_offload`); the scheduler refuses Ascend cards with the same reason, and the agent refuses a launch that carries the feature. A hand-written command the platform cannot read still runs, and the engine reports its weight offload itself. Kunlunxin and Apple do not offer this feature either.
 
 Nodes with host CANN check each die by creating an ACL context and allocating 4 KiB. Only failure explicitly attributable to that die marks it `RUNTIME_UNUSABLE`. A driver-only node without `libascendcl.so` skips the check rather than treating a missing tool as a hardware fault. See [Runtime-Unusable Cards](../how-to/troubleshooting.md#某张卡运行时不可用或驱动初始化失败) for failure classification, backoff and diagnosis.
 
-Ascend does not offer the LMCache KV offload backend. Its connector is imported from the lmcache package in the inference image, no Ascend runner image ships that package, and an instance that selected it exits at start with `ModuleNotFoundError`. The deploy form does not list LMCache on Ascend cards, and evaluate, create and launch return `KV_OFFLOAD_BACKEND_UNSUPPORTED_ON_TARGET` (`backend` is `lmcache`). vLLM's native memory and disk tiers are not offered on Ascend either, so Ascend has no KV offload to choose today ([ADR 0069](../adr/0069-kv-offload-backends.md), "Amendment (2026-12-07)").
+Ascend does not offer the LMCache KV offload backend. Its connector is imported from the lmcache package in the inference image, no Ascend runner image ships that package, and an instance that selected it exits at start with `ModuleNotFoundError`. The deploy form does not list LMCache on Ascend cards, and evaluate, create and launch return `KV_OFFLOAD_BACKEND_UNSUPPORTED_ON_TARGET` (`backend` is `lmcache`, see [ADR 0069](../adr/0069-kv-offload-backends.md)).
+
+Native vLLM CPU KV offload requires a CANN vLLM image whose system catalog entry explicitly declares `memory_tier: supported`.
+The bundled catalog currently has no such Ascend declaration. Images without a declaration, custom images, the disk tier and offload combined with PD remain blocked.
+An image version alone cannot establish support. See [image declarations for native tiers](../dev/kv-offload-backends.md#镜像对原生层的声明).
 
 ## Coverage Levels
 
@@ -191,7 +195,7 @@ The basis for using Phy-ID consistently as the device number is read-only verifi
 
 | Use | Numbering |
 |---|---|
-| `/dev/davinciN`, `ASCEND_VISIBLE_DEVICES` (Ascend Docker Runtime), nerdctl `--device` | Phy-ID |
+| `/dev/davinciN`, `ASCEND_VISIBLE_DEVICES` (Ascend Docker Runtime), Docker `runc` / nerdctl `--device` | Phy-ID |
 | `npu-smi info -t topo` matrix | `Phy-ID<n>` rows and columns (`SIO` between chips and `HCCS_SW` between cards; both treated as high-speed interconnects) |
 | `hccn_tool -i` | Phy-ID (zstack-utility `fedf490a2` also switches to physical IDs) |
 | `npu-smi info -t health/board/device-share -i <npu> -c <chip>` | NPU ID + Chip ID, converted from the table by the agent |
@@ -205,11 +209,11 @@ For 910B, NPU ID equals Phy-ID, so single-chip cards continue to use NPU ID.
 
 <!-- translation-source-sha256: e18ba2883f619f142d11f897bacb8967c8e4591b6333e0f81c972fdb9b3d7f57 ## Current Tested Matrix -->
 
-<!-- translation-source-sha256: 83d1e244e13fbb288f180fc28f61a423e705e2fa051561081e6133ef42e938e2 ## 910C Catalog Contracts and Tested Boundaries -->
+<!-- translation-source-sha256: 0a53d2be9a7a96658b25210a97fa67d990a1f68b2740cf4a051d68dfb6607b37 ## 910C Catalog Contracts and Tested Boundaries -->
 
 <!-- translation-source-sha256: 1f41f0b04d1e8462b5e9a7d1ca5faa3fc3342f91148bc64ef93c7fda13694d6a ### Frontier Model Catalog and Real-Hardware Status -->
 
-<!-- translation-source-sha256: b0a06fbcea9f23fababd12005d0b1598b006db8d56aa1855c7b6ae1d77b3227b ### Startup and Runtime Boundaries -->
+<!-- translation-source-sha256: c5060cd1e4e81139316631c5a5206e98fc8b5e888b35cdcb52d1008ce67c60d5 ### Startup and Runtime Boundaries -->
 
 <!-- translation-source-sha256: 80af016178533396533c80c1b86f6b843bd8223c2b71de645111efe1e8fb2f8c ## Coverage Levels -->
 
@@ -225,4 +229,4 @@ For 910B, NPU ID equals Phy-ID, so single-chip cards continue to use NPU ID.
 
 <!-- translation-source-sha256: f103b2b35128a56370424727e085e07f492c64c50b2d7f4380b6ac02d2740039 ### `libvruntime.so` Is Distinguished Only by CPU Architecture -->
 
-<!-- translation-source-sha256: 901b3e502aa4599a7553190bab14138227a95f50045751c355885dcedcbb3bc0 ## Cards and Chips: Identification and Numbering -->
+<!-- translation-source-sha256: 2b78148ba5ae8547c9750da298b6da6e6370a7962be8de818b4ae5e55fc3d192 ## Cards and Chips: Identification and Numbering -->

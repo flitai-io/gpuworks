@@ -1,6 +1,8 @@
 package store
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -22,6 +24,7 @@ var ErrUnknownNamespace = errors.New("no migration set with this namespace was o
 // would wait on the connection it holds), and nothing is published on the
 // bus for these tables.
 type ExtensionTables struct {
+	s      *Store
 	set    MigrationSet
 	writer *gorm.DB
 	reader *gorm.DB
@@ -32,7 +35,7 @@ type ExtensionTables struct {
 func (s *Store) ExtensionTables(namespace string) (*ExtensionTables, error) {
 	for _, set := range s.extensions {
 		if set.Namespace == namespace {
-			return &ExtensionTables{set: set, writer: s.db, reader: s.reader()}, nil
+			return &ExtensionTables{s: s, set: set, writer: s.db, reader: s.reader()}, nil
 		}
 	}
 	return nil, fmt.Errorf("%w: %q", ErrUnknownNamespace, namespace)
@@ -50,9 +53,49 @@ func (t *ExtensionTables) Write(fn func(tx *gorm.DB) error) error {
 	return t.writer.Transaction(fn)
 }
 
+// WriteAudited runs fn in one transaction on the writer and records one ok
+// audit event for each ModuleObject fn returns (ADR 0104 decision 5): in the
+// same transaction on the main storage (so both commit or roll back together),
+// or in one attempt after the commit on a separate storage. Returning no
+// objects marks the request unchanged and leaves no event.
+//
+// Action and object-kind ownership (AUDIT_ACTION_NOT_OWNED,
+// AUDIT_OBJECT_KIND_NOT_OWNED) and named tenant existence (TENANT_NOT_FOUND)
+// are checked whether audit is enabled or not; an invalid action is refused
+// before fn runs, and an invalid object or unknown tenant rolls back fn's
+// transaction.
+func (t *ExtensionTables) WriteAudited(ctx context.Context, by ModuleAudit, fn func(tx *gorm.DB) ([]ModuleObject, error)) error {
+	if by.module != t.set.Namespace {
+		return messagesAuditActionNotOwned(t.set.Namespace, by.audit.Action)
+	}
+	if err := checkModuleAction(by.module, by.audit.Action); err != nil {
+		return err
+	}
+	return t.s.auditedTx(ctx, by.audit, txOn(t.writer), func(tx *gorm.DB, rec *auditTx) error {
+		objs, err := fn(tx)
+		if err != nil {
+			return err
+		}
+		if len(objs) == 0 {
+			rec.unchanged()
+			return nil
+		}
+		for _, mo := range objs {
+			obj, err := checkModuleObject(tx, by.module, mo)
+			if err != nil {
+				return err
+			}
+			if err := rec.ok(obj); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // Read runs fn in one read transaction on the read pool, so its queries see
 // one snapshot and never wait on a write in flight. An in-memory database
 // has no read pool and reads on the writer.
 func (t *ExtensionTables) Read(fn func(db *gorm.DB) error) error {
-	return t.reader.Transaction(fn)
+	return t.reader.Transaction(fn, &sql.TxOptions{ReadOnly: true})
 }

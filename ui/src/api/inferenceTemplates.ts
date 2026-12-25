@@ -4,6 +4,7 @@ import type { ProductWarning } from "./scheduling";
 
 export type InferenceTemplatePage = ListPage<InferenceTemplate>;
 export interface InferenceTemplateIndex {
+  model_key?: string;
   hardware?: DetectedTemplateChip[];
   items: InferenceTemplateIndexItem[];
 }
@@ -20,6 +21,8 @@ export interface InferenceTemplateIndexItem {
   profiles: InferenceProfileSummary[];
 }
 export interface InferenceProfileSummary {
+  context_length?: number;
+  weight_sources?: WeightSource[];
   detected_compatible?: boolean;
   source?: "upstream" | "user" | string;
   name: string;
@@ -35,6 +38,7 @@ export interface InferenceProfileSummary {
 }
 export interface InferenceTemplateDetail extends InferenceTemplate {
   can_delete: boolean;
+  can_delete_spec?: boolean;
 }
 export interface InferenceTemplate {
   can_export?: boolean;
@@ -138,7 +142,7 @@ export interface InferenceSpec {
   entrypoint?: string[];
   // Keys whose default this spec's launch leaves to the engine.
   engine_decides_param_keys?: string[];
-  placement?: { language: string; resolver: string; max_nodes?: number };
+  placement?: { language: string; resolver: string; max_nodes?: number; docker_bridge?: boolean };
   api?: import("../inferenceApi").InferenceAPIContract;
   components?: Array<{
     name: string;
@@ -262,6 +266,8 @@ export interface CatalogTemplateCheck {
 }
 
 export interface CatalogTemplateExport {
+  managed?: boolean;
+  save_token?: string;
   package_base64?: string;
   model_id: string;
   spec_name: string;
@@ -275,6 +281,7 @@ export interface CatalogTemplateExport {
 }
 
 export interface InferenceTemplateImportResult {
+  model_id?: string;
   models: number;
   package_digest?: string;
   warnings?: InferenceTemplateIssue[];

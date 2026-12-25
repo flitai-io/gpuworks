@@ -47,7 +47,7 @@ func singleMemberData(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := st.EnsureAdmin("admin", "old-admin-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "old-admin-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Close(); err != nil {

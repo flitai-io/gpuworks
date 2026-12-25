@@ -156,15 +156,16 @@ peer_relay:
 
 控制面集群的成员上，保存与「立即重启」都回 409 `SERVER_SETTING_PER_MEMBER`：监听地址和重启是每个成员自己的，要在该成员的主机上改它的 `server.yaml`，再逐台重启成员（见[控制面集群的行为与边界](../explanation/control-plane-cluster.md#边界)）。
 
-### 控制面集群上的更新与出站设置
+### 控制面集群上的集群级设置
 
-`update_channel`、`auto_check_updates`、`usage_report`、`outbound_restrict_private_hosts` 与 `outbound_allow_private_hosts` 在控制面集群上是全集群一份，存在复制数据库里，不读各成员的 `server.yaml`：
+`update_channel`、`auto_check_updates`、`usage_report`、`outbound_restrict_private_hosts`、`outbound_allow_private_hosts`、`auth`（对应设置键 `auth_policy`）以及 `session_idle_timeout` / `session_max_lifetime`（对应设置键 `session_policy`）在控制面集群上是全集群一份，存在复制数据库里，不读各成员的 `server.yaml`：
 
 - 集群里还没有某一项时，当时的 leader 用它自己 `server.yaml` 里的值写入（新建的集群由创建它的成员写入），已有的项不覆盖。写入之前，每个成员按自己的 `server.yaml` 生效。
-- 设置页对这几项的修改经任何成员保存都写进复制库，不改任何成员的 `server.yaml`；保存它的成员立即生效，其余成员最多 5 秒后跟上。读不到复制库时沿用正在生效的值。
+- 设置页或管理 API（其中登录策略与会话时长为 `PUT /api/v1/settings/auth_policy` 与 `PUT /api/v1/settings/session_policy`）对这几项的修改经任何成员保存都写进复制库，不改任何成员的 `server.yaml`；保存它的成员立即生效，其余成员最多 5 秒后跟上。读不到复制库时沿用正在生效的值。
 - 成员启动时，自己 `server.yaml` 里的值与集群的不同时，日志记一行 `WARN` 的 `server.yaml settings differ from the cluster's`，`settings` 列出不同的键（不含值）；这时生效的是集群的值。
 - 出站策略全集群一份，所以每个成员都要能经同一个代理出网，内网放行名单对每个成员都成立。
 - 自动检查在集群上只检查、只提示新版本，不升级任何成员：集群用 `gpuworks cluster upgrade` 升级。
+- `plugins` 与 `storage_denied_paths` 涉及各成员主机上的本地文件与目录，在集群上保持按成员在各自的 `server.yaml` 里配置。
 
 「监听地址」只表示 server 在本机绑定哪些地址；节点、用户和客户端实际用哪个地址连过来是他们自己的
 选择——域名、反代或 NAT 转发到监听地址都可以，server 不关心也不记录。改节点接入监听地址会影响
@@ -264,7 +265,7 @@ outbound_allow_private_hosts:
 
 热读取配置文件的大小上限为 1 MiB。正常配置中不写 `outbound_restrict_private_hosts` 就使用默认值 `false`；这与配置文件本身超限、缺失、无法读取或 YAML 无效不同：后者临时拒绝普通私网与本机回环，公网访问继续遵循原有安全策略。修复文件后，下次请求重新使用有效策略。平台管理员可通过上述设置页或管理员专用的 `GET` / `PUT /api/v1/server/outbound-policy` 管理这两个字段；主机管理员仍可直接编辑文件。保存保留文件中的其他配置和注释，不会创建另一份数据库策略。若其他管理员或文件编辑已改变配置，旧页面保存会被拒绝；先重新加载并核对当前策略，再保存。未使用 `server.yaml` 启动时页面只读；文件读写失败时按页面提示处理。特殊元数据、链路本地及保留地址始终禁止，关闭严格模式或添加白名单也不能放行。
 
-HTTP/HTTPS 代理需要支持向目标端口的 CONNECT（HTTP 来源也包括 80），以保留原始 Host / TLS SNI 并固定目标 IP；不支持时访问失败，不回退到不安全的解析路径。此规则不替代云平台、SSH 和已注册 agent 的专用管理连接策略。
+HTTP/HTTPS 代理需要支持向目标端口的 CONNECT（HTTP 来源也包括 80），以保留原始 Host / TLS SNI。server 先自己解析域名、校验全部解析结果，再向代理发 `CONNECT <IP>:<端口>`，让代理无法重新解析目标。按域名白名单放行的代理常常拒绝对裸 IP 的 CONNECT（返回 4xx，认证失败的 407 除外）；这时 server 只对已解析且全部通过校验的域名改发一次 `CONNECT <域名>:<端口>` 并在内存中记住该代理（约 15 分钟），后续连接直接用域名。此时目标域名由代理自己解析，防 DNS 重绑定的责任落在管理员配置为出口的代理上；IP 字面量的 URL 不会回退，SOCKS 代理始终使用 IP。TLS 始终按原始域名校验证书。代理对 IP 与域名都拒绝时访问失败，不回退到不安全的解析路径。此规则不替代云平台、SSH 和已注册 agent 的专用管理连接策略。
 
 管理节点（server）自己的出站访问使用第一条勾选了「用于管理节点出站访问」的代理：社区镜像 Tag 查询、模型元数据与目录预览、模型图标获取、发布通道检查和下载、目录 URL 登记，以及镜像归档的预览、大小查询和中转与凭据的测试登录。agent 的下载读取该节点自己匹配到的条目。
 修改配置后新请求使用新代理，已开始的传输保留原路线。社区 Tag 的成功结果仍沿用缓存期限。
@@ -376,6 +377,7 @@ Server 只读取下表列出的环境变量，常规配置通过 `server.yaml` �
 | `GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP` | `false` | 应急启动开关。默认在数据库迁移前因 Agent 准备失败退出。将 Server 进程环境变量设为 `true` 后，可用平台继续提供服务。错误日志给出失败平台、原因、恢复路径和预期 SHA256。将同一构建的完整 Agent 原子重命名为 `<data>/dl/<agent-name>`，下一次下载或升级读取即可恢复，无需重启。如果发布清单本身不可读，升级校验还需要配套的覆盖清单。修复后移除变量并重启。 | `gpuworks serve` |
 | `GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` | 无 | 不再读取。v26.11.0 之前的单元用它们传配置；不带 `--config` 的 `serve` 遇到其中有值（且没有对应的命令行参数）时以 `INSTALLATION_PREDATES_SERVER_YAML` 拒绝启动 | `gpuworks serve` |
 | `GPUWORKS_DQLITE_BIN` | server 可执行文件旁边的 `gpuworks-dqlite` | 只在带 `dqlite` 标签的 Linux 构建里读取：数据库辅助程序的路径。集群安装把辅助程序放在 server 旁边，不需要设置。集群的存储档位不是环境变量或 `server.yaml` 的键：它在安装时确定并记录在成员的 `cluster-enrollment/config.json` 里，见[存储档位](../explanation/control-plane-cluster.md#存储档位) | [控制面集群的行为与边界](../explanation/control-plane-cluster.md) |
+| `GPUWORKS_DQLITE_ALLOW_CORE` | 未设置（关闭） | 只在带 `dqlite` 标签的 Linux 构建里读取：默认 server 在启动数据库辅助程序 `gpuworks-dqlite` 前把 `RLIMIT_CORE` 的软硬上限都设为 0，服务单元也设 `LimitCORE=0`，避免辅助程序崩溃时把内存中的复制库写入 core 文件。仅在排查辅助程序崩溃时临时设为 `1`（在 systemd 下还须经 drop-in 放开 `LimitCORE=`），排查完成后移除并重启 | [控制面集群的行为与边界](../explanation/control-plane-cluster.md) |
 
 ### Agent 环境变量
 

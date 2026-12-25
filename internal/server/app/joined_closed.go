@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"gpuworks.ai/gpuworks/internal/server/materials"
 	"log/slog"
 	"net/http"
 	"os"
@@ -48,8 +49,12 @@ func newWaitingJoinedApp(runtime *memberRuntime) (*App, error) {
 		return nil, err
 	}
 	if candidate, ok := session.(interface{ AwaitingMembershipProof() bool }); ok && candidate.AwaitingMembershipProof() {
-		if notice := joinedDatabaseListenNotice(cfg.DBPath + ".dqlite"); notice != "" {
-			log.Warn("joined database will not listen", "reason", notice)
+		dbPath := cfg.DBPath
+		if dbPath == "" && cfg.DataDir != "" {
+			dbPath = filepath.Join(cfg.DataDir, "gpuworks.db")
+		}
+		if notice := joinedDatabaseListenNotice(dbPath + ".dqlite"); notice != "" {
+			log.Info("joined database awaiting live spare membership proof before starting", "reason", notice)
 		}
 	}
 	a := newWaitingClosedMemberApp(runtime, session)
@@ -65,7 +70,7 @@ func (a *App) prepareClosedFactsListener(bundle *enrollmentBundle) error {
 	if strings.TrimSpace(bundle.info.ListenAddress) == "" || strings.TrimSpace(bundle.info.PublicURL) == "" {
 		return nil
 	}
-	server, err := newClosedFactsEnrollmentServer(bundle, a.joinedRaft, a.cfg, a.log, a.businessHTTP.upgradeHold(), a.generationWatch())
+	server, err := newClosedFactsEnrollmentServerWithBuild(bundle, a.joinedRaft, a.cfg, a.log, a.businessHTTP.upgradeHold(), a.generationWatch(), a.headroomObservation(), a.memberBuildObservation, a.memberRouteObservation())
 	if err != nil {
 		return err
 	}
@@ -107,6 +112,7 @@ func newWaitingClosedMemberApp(runtime *memberRuntime, session joinedRaftSession
 	if responder := runtime.ensureEntryProofResponder(gate, proxies); responder != nil {
 		gate.entryProof = responder
 	}
+	wireClusterUpgradeLaunchConfigNormalization(session)
 	return a
 }
 
@@ -176,19 +182,20 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 	if err := os.MkdirAll(replicaDir, 0700); err != nil {
 		return err
 	}
-	if err := syncMaterialDir(root); err != nil {
+	if err := materials.SyncDir(root); err != nil {
 		return err
 	}
-	receiver, err := newMaterialReceiver(replicaDir, route.ID)
+	receiver, err := materials.NewReceiver(replicaDir, route.ID)
 	if err != nil {
 		return err
 	}
-	receiver.log = log
-	receiver.digests = newMaterialDigestCache(receiver, log)
+	receiver.SetLog(log)
+	receiver.SetDigests(materials.NewDigestCache(receiver, log, processMaterialProofTiming()))
+	receiver.SetRepairs(&a.materials.Replicas)
 	if runtime, ok := a.ha.(*memberRuntime); ok {
-		receiver.holders.setClosure(runtime.materialHolderClosure)
+		receiver.Holders().SetClosure(runtime.materialHolderClosure)
 	}
-	if err := recoverOrphanedMaterialTransfers(ctx, receiver); err != nil {
+	if err := materials.RecoverOrphanedTransfers(ctx, receiver); err != nil {
 		return err
 	}
 	router := chi.NewRouter()
@@ -199,22 +206,31 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 			next.ServeHTTP(w, r)
 		})
 	})
-	var requests *materialRequestTracker
+	var requests *materials.RequestTracker
 	if a.enrollment != nil && a.enrollment.materialRequests != nil {
 		requests = a.enrollment.materialRequests
 	} else {
-		requests = newMaterialRequestTracker()
+		requests = materials.NewRequestTracker()
 	}
 	if a.joinedRaft != nil {
 		materials := func() *enrollment.ClusterMemberMaterials { return a.memberMaterialsObservation(time.Now()) }
-		if err := registerMemberObservation(router, bundle, a.joinedRaft, requests, a.heldAgentConnections, a.cfg, log, a.generationWatch(), materials); err != nil {
+		var headroom func() *enrollment.ClusterStorageHeadroom
+		if rt, ok := a.ha.(*memberRuntime); ok && rt.headroom != nil {
+			headroom = rt.headroom.enrollmentAnswer
+		}
+		if err := registerMemberObservation(router, bundle, a.joinedRaft, requests, a.heldAgentConnections, a.cfg, log, a.generationWatch(), materials, a.memberBuildObservation, a.memberRouteObservation(), headroom); err != nil {
 			return err
 		}
 	} else {
+		var headroom func() *enrollment.ClusterStorageHeadroom
+		if rt, ok := a.ha.(*memberRuntime); ok && rt.headroom != nil {
+			headroom = rt.headroom.enrollmentAnswer
+		}
 		registerClusterDiagnostics(router, bundle, requests, a.cfg, log)
+		registerClusterObservabilitySnapshot(router, bundle, requests, a.cfg, log, headroom)
 		registerClosedMemberExtensions(router, bundle, requests, a.cfg, log)
 	}
-	registerEnrollmentMaterialReceiver(router, bundle, st, receiver, requests)
+	materials.RegisterEnrollmentReceiver(router, bundle.materialBundle(), st.MaterialRepo(), receiver, requests)
 	registerEnrollmentOriginWithChange(router, bundle, st, func(reqCtx context.Context, key string) {
 		if isKeyLiveClusterMember(reqCtx, st, bundle.info.ClusterID, key) {
 			a.invalidateCandidateMaterialEligibility(closeOriginRegistered)
@@ -238,7 +254,10 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 		return err
 	}
 	registerEnrollmentCatalog(router, bundle, st, catalogPackages)
-	registerEnrollmentTransportPolicy(router, bundle, st)
+	registerEnrollmentTransportPolicyWithGuard(router, bundle, st, func() bool {
+		watch := a.generationWatch()
+		return watch != nil && watch.Err() != nil
+	})
 	registerEnrollmentTransportAuthorization(router, bundle, st)
 	registerEnrollmentMembership(router, bundle, st)
 	memberSvc := clusterMembershipService(st, bundle)
@@ -257,6 +276,7 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 		if memberSvc != nil {
 			checkInUse = memberSvc.IsAdmissionInUse
 		}
+		proxies, _ := publicProxyTrust(a.cfg)
 		management, err := api.ClusterEnrollmentRouter(ctx, api.ClusterEnrollmentDeps{
 			Store:                   st,
 			Signer:                  signer,
@@ -268,6 +288,8 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 			LiveMembers:             liveMembers,
 			CheckAdmissionInUse:     checkInUse,
 			Closure:                 a.managementClosure,
+			ClusterClock:            a.memberClusterClock(),
+			Proxies:                 proxies,
 		})
 		if err != nil {
 			return err
@@ -367,7 +389,7 @@ func (a *App) startClosedMaterialEligibility(ctx context.Context) error {
 		return nil
 	}
 	if a.store != nil {
-		eligibility.setOnInvalidated(a.closeBusinessAdmission)
+		eligibility.SetOnInvalidatedVerdict(a.closeBusinessAdmissionVerdict)
 	}
 	workerCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -375,7 +397,7 @@ func (a *App) startClosedMaterialEligibility(ctx context.Context) error {
 	a.materialEligibilityCancel = cancel
 	a.materialEligibilityDone = done
 	if a.businessHTTP != nil {
-		eligibility.setUpgradeHold(a.businessHTTP.upgradeHold())
+		eligibility.SetUpgradeHold(a.businessHTTP.upgradeHold())
 		a.businessHTTP.setMaterialEligibility(eligibility)
 	}
 	go func() {
@@ -427,15 +449,23 @@ func (a *App) stopClosedMaterialEligibility(ctx context.Context) error {
 // immediately; the background worker will perform the next full proof. New
 // material arriving, installed or published is not a verdict (GWKS-800).
 func (a *App) invalidateCandidateMaterialEligibility(cause admissionCloseCause) {
+	a.invalidateCandidateMaterialEligibilityOutcome(cause, true)
+}
+
+// invalidateCandidateMaterialEligibilityOutcome closes admission immediately
+// and notifies the upgrade hold of a verdict only when isVerdict is true.
+// Unclassified safe-default closes still close admission without clearing an
+// active post-upgrade reopening hold (GWKS-763).
+func (a *App) invalidateCandidateMaterialEligibilityOutcome(cause admissionCloseCause, isVerdict bool) {
 	a.materialEligibilityMu.Lock()
 	eligibility := a.materialEligibility
 	a.materialEligibilityMu.Unlock()
 	if eligibility != nil {
 		// Latch ineligibility before BeginStop can wait on an activation phase.
 		// Its callback closes Store admission and withdraws the old routes.
-		eligibility.Invalidate(cause)
+		eligibility.InvalidateWithVerdict(cause, isVerdict)
 	}
-	a.closeBusinessAdmission(cause)
+	a.closeBusinessAdmissionVerdict(cause, isVerdict)
 }
 
 // installClosedBusinessWriteBarrier keeps ordinary target writes closed until
@@ -444,7 +474,7 @@ func (a *App) invalidateCandidateMaterialEligibility(cause admissionCloseCause) 
 func (a *App) installClosedBusinessWriteBarrier() error {
 	a.materialEligibilityMu.Lock()
 	if a.materialEligibility != nil {
-		a.materialEligibility.setOnInvalidated(a.closeBusinessAdmission)
+		a.materialEligibility.SetOnInvalidatedVerdict(a.closeBusinessAdmissionVerdict)
 	}
 	a.materialEligibilityMu.Unlock()
 	// A write the database refused because this member is no longer admitted
@@ -483,7 +513,7 @@ func (a *App) closedTransportAuthorizationRefresh(refresh func(context.Context) 
 		undecided := store.GrantUndecided.Unanswered(err)
 		closes := errors.Is(ctxErr, context.Canceled) || !undecided
 		if closes {
-			a.invalidateCandidateMaterialEligibility(closeTransportRefused)
+			a.invalidateCandidateMaterialEligibilityOutcome(closeTransportRefused, !errors.Is(ctxErr, context.Canceled))
 		}
 		if a.log != nil {
 			message := "closed transport refresh kept material eligibility after an undecided failure"

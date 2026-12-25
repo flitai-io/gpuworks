@@ -7,7 +7,7 @@
 **前置条件**：
 
 - 节点已接入并上报 GPU（见[接入节点](connect-nodes.md)）。
-- NVIDIA：x86_64、glibc ≥ 2.17，宿主机驱动提供动态库（`libcuda.so.1`、`libnvidia-ml.so.1`）。
+- NVIDIA：amd64 与 arm64、glibc ≥ 2.17，宿主机驱动提供动态库（`libcuda.so.1`、`libnvidia-ml.so.1`）；arm64 已在 GB10 实测限额生效。
 - 昇腾：宿主机的 device-share 权限满足 vcann-rt 的要求，所选推理镜像提供 glibc ≥ 2.33；能接入并整卡运行，不代表宿主机已允许 dGPU 设备共享。
 - PPU：配额语义是显存限额加繁忙时的加权 QoS。20/80 配置表示繁忙时的相对吞吐权重，不是硬 SM 分区。Docker 与 Kubernetes 节点都支持（Kubernetes 上已在 PPU-ZW810E 实测）。
 - AMD：x86_64、Docker、nerdctl、runveil 或 Kubernetes，rocm-slicing-shim（libvrocm.so）做硬显存限额，不支持算力（SM/CU）上限；已在 MI300X、MI325X（gfx942）上实测（MI325X 为 Kubernetes）。
@@ -81,7 +81,7 @@
 | `DGPU_QUOTA_NOT_EDITABLE` | 多机或 PD 部署逐 rank 放置，不在这里改 |
 | `DGPU_QUOTA_INVALID` | 上限不是正数 |
 
-对于由平台配置启动参数的 NVIDIA vLLM 部署，已知模型权重大小时，评估和创建会检查每卡启动估算是否超过「dGPU 显存上限 × GPU 显存利用率」。预算不足时会显示估算需求、切片大小和有效预算。缩小利用率会减少可用预算，模型权重和启动开销仍需放入切片。显式配置 KV cache 大小、将权重卸载到 CPU 或自定义启动命令时，继续按既有规则评估。
+对于由平台配置启动参数的 NVIDIA vLLM、SGLang 部署，已知模型权重大小时，评估和创建会检查每卡启动估算是否超过「dGPU 显存上限 × GPU 显存利用率」（配置 CPU 权重卸载时按每卡卸载量扣减 GPU 权重估算）。预算不足时会显示估算需求、切片大小和有效预算。缩小利用率会减少可用预算，模型权重和启动开销仍需放入切片。显式配置 KV cache 大小或自定义启动命令时，继续按既有规则评估。
 
 部署时间线会记一条「dGPU 显存上限 A → B」及立即生效与待重启的实例数。实例因为用量顶到上限而退出时，失败原因写作
 `dGPU memory limit reached on GPU N: the engine needed X GiB, its limit is Y GiB`。

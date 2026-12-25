@@ -59,13 +59,13 @@ func TestGatewayAnswersARequestOnALostRelayWithARetryable503(t *testing.T) {
 		t.Fatal("the request never reached the engine")
 	}
 
-	c.f.hole.cut.Store(true)
+	c.f.hole.setCut(true)
 	ctrl := func(k *livenessTick) bool { return k.s == old && k.checked == old.ysess }
 	c.clock.await(t, func(k *livenessTick) bool {
-		return ctrl(k) && k.d == time.Duration(livenessPingInterval.Load())
+		return ctrl(k) && k.wait == livenessWaitPing && k.d == time.Duration(livenessPingInterval.Load())
 	}, "the next ping after the cut").fire()
 	c.clock.await(t, func(k *livenessTick) bool {
-		return ctrl(k) && k.d == time.Duration(livenessPingTimeout.Load())
+		return ctrl(k) && k.wait == livenessWaitAnswer && k.d == time.Duration(livenessPingTimeout.Load())
 	}, "the unanswered ping's deadline").fire()
 	fired := time.Now()
 
@@ -110,7 +110,7 @@ func newTestGateway(t *testing.T, h *Hub, nodeUUID, name string, port int) *test
 	if _, err := st.CreateInstance(&store.Instance{UUID: name + "-instance", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: port}); err != nil {
 		t.Fatal(err)
 	}
-	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(name, 0)
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), name, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

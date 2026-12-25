@@ -177,7 +177,7 @@ func TestNativeMaterialReceiptHintsPreserveFreshGrantsAndRepair(t *testing.T) {
 				local[digest] = source
 				old := shape != "mixed" || i != 1
 				if old {
-					if _, err := f.receivers[1].receive(ctx, digest, bytes.NewReader(body)); err != nil {
+					if _, err := f.receivers[1].Receive(ctx, digest, bytes.NewReader(body)); err != nil {
 						t.Fatal(err)
 					}
 					if err := f.stores[0].RecordMaterialRemoteReceipt(ctx, digest, target.ID, int64(len(body))); err != nil {
@@ -198,7 +198,7 @@ func TestNativeMaterialReceiptHintsPreserveFreshGrantsAndRepair(t *testing.T) {
 			}
 			if shape == "missing" {
 				digest := files[2].SHA256
-				if err := os.Remove(filepath.Join(f.receivers[1].root, digest[:2], digest)); err != nil {
+				if err := os.Remove(filepath.Join(f.receivers[1].Root(), digest[:2], digest)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -208,7 +208,7 @@ func TestNativeMaterialReceiptHintsPreserveFreshGrantsAndRepair(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(f.receivers[1].root, digest[:2], digest), bytes.Repeat([]byte("x"), int(info.Size())), 0600); err != nil {
+				if err := os.WriteFile(filepath.Join(f.receivers[1].Root(), digest[:2], digest), bytes.Repeat([]byte("x"), int(info.Size())), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -230,7 +230,7 @@ func TestNativeMaterialReceiptHintsPreserveFreshGrantsAndRepair(t *testing.T) {
 			before := admission()
 			notices := 0
 			changed, err := replicateMaterialInventoryToPeer(workCtx, f.stores[0], client, target, expected, f.keys[0], files, local, func() { notices++ })
-			success := shape != "corrupt" && shape != "cancel" && shape != "deadline" && shape != "membership"
+			success := shape != "cancel" && shape != "deadline" && shape != "membership"
 			if (err == nil) != success {
 				t.Fatalf("changed=%v notices=%d success=%v err=%v", changed, notices, success, err)
 			}
@@ -267,13 +267,9 @@ func TestNativeMaterialReceiptHintsPreserveFreshGrantsAndRepair(t *testing.T) {
 				if !slices.Equal(gotBatches, []int{2, 1}) || gotHeads != 0 || gotUploads != 0 || changed {
 					t.Fatalf("byte-boundary batches=%v HEAD/POST=%d/%d", gotBatches, gotHeads, gotUploads)
 				}
-			case "missing":
+			case "missing", "corrupt":
 				if !slices.Equal(gotBatches, []int{4}) || gotHeads != 4 || gotUploads != 1 || gotGets != 1 || !changed || notices != 1 {
-					t.Fatalf("missing counts batches=%v HEAD/POST/GET=%d/%d/%d changed=%v", gotBatches, gotHeads, gotUploads, gotGets, changed)
-				}
-			case "corrupt":
-				if gotHeads != 3 || gotUploads != 1 {
-					t.Fatalf("corruption didn't use fail-closed canonical repair: HEAD=%d POST=%d", gotHeads, gotUploads)
+					t.Fatalf("%s counts batches=%v HEAD/POST/GET=%d/%d/%d notices=%d changed=%v", shape, gotBatches, gotHeads, gotUploads, gotGets, notices, changed)
 				}
 			case "partial", "badmeta", "unavailable":
 				if !slices.Equal(gotBatches, []int{4}) || gotHeads != 4 || gotUploads != 0 || changed || notices != 0 {
@@ -297,7 +293,7 @@ func TestNativeMaterialReceiptHintsPreserveFreshGrantsAndRepair(t *testing.T) {
 					if err != nil || !receipt {
 						t.Fatalf("receipt=%v err=%v", receipt, err)
 					}
-					remote, err := os.ReadFile(filepath.Join(f.receivers[1].root, file.SHA256[:2], file.SHA256))
+					remote, err := os.ReadFile(filepath.Join(f.receivers[1].Root(), file.SHA256[:2], file.SHA256))
 					if err != nil || materialTestDigest(remote) != file.SHA256 {
 						t.Fatalf("canonical receiver differs: %v", err)
 					}

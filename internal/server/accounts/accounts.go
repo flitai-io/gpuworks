@@ -13,12 +13,8 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
-	"gpuworks.ai/gpuworks/internal/server/displayname"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 )
@@ -74,7 +70,8 @@ type User struct {
 // ErrNotLinked: no account is linked to the external identity.
 var ErrNotLinked = errors.New("no account is linked to the external identity")
 
-// Store is what the rules read and write. LinkedAccount answers ErrNotLinked
+// Store is what the rules read and write, in one tenant: a source's subjects
+// and the usernames are that tenant's (ADR 0094). LinkedAccount answers ErrNotLinked
 // for an identity without a link; every other refusal is a
 // *messages.ProductError carrying the code a connector reads
 // (EXTERNAL_IDENTITY_NOT_FOUND, EXTERNAL_IDENTITY_TAKEN,
@@ -84,9 +81,24 @@ var ErrNotLinked = errors.New("no account is linked to the external identity")
 // transaction that writes, so an account promoted a moment earlier is never
 // written as an ordinary one.
 type Store interface {
+	// Tenant is the id of the tenant the store reads and writes in, and In
+	// the same store in another tenant. In reads nothing: a tenant that does
+	// not exist has no linked accounts, and CreateExternalUser refuses it.
+	Tenant() uint
+	In(tenant uint) Store
+	// As is the store acting for module with origin o, in the same tenant.
+	As(module string, o Origin) Store
+	// RecordRefusal records a refused connector sign-in (action auth.sign_in)
+	// through source with code. When target.ID is non-zero the object is that
+	// linked account in this store's tenant; otherwise the object is the
+	// identity source in this store's tenant (or the default tenant when the
+	// tenant does not exist).
+	RecordRefusal(target User, source, code string)
 	LinkedAccount(source, subject string) (u User, linkID uint, err error)
 	// CreateExternalUser creates the account with the display name, already
-	// through displayname.Clean.
+	// through displayname.Clean. A tenant that does not exist is
+	// TENANT_NOT_FOUND and a disabled one TENANT_DISABLED, both decided in
+	// the transaction that would create the account.
 	CreateExternalUser(username, displayName, source, subject string) (u User, linkID uint, err error)
 	RenameLinkedAccount(source, subject, username string) (User, error)
 	// SetLinkedAccountDisplayName writes the linked account's display name,
@@ -109,6 +121,8 @@ type Store interface {
 	// link order: those after the link id after, at most limit; next is the
 	// after of the next page, 0 after the last.
 	AccountsBySource(source string, after uint, limit int) (accounts []Account, next uint, err error)
+	// IssueSignInTicket records the store's tenant in the ticket: redeeming it
+	// signs in there.
 	IssueSignInTicket(userID, linkID uint, source, handle string, ttl time.Duration) (string, error)
 }
 
@@ -117,16 +131,20 @@ var sourceName = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
 // Registry records which extension owns each identity source
 // (user_identities.source) and hands each extension its Accounts. Sources are
 // declared while the extensions start, before any request; afterwards the
-// registry is only read.
+// registry is only read, except for the sign-in pages of the entries
+// (SetSignInTenants), which may change at any time.
 type Registry struct {
-	st        Store
-	provision string
-	owner     map[string]string
-	entries   []Offered
-	log       *slog.Logger
+	st          Store
+	provision   string
+	provisionFn func() string
+	owner       map[string]string
+	entries     []Offered
+	pages       signInPages
+	log         *slog.Logger
 }
 
-// NewRegistry is the registry of a server whose site policy for unlinked
+// NewRegistry is the registry of a server over st, which is in the tenant
+// every Accounts starts in (the default tenant), whose site policy for unlinked
 // identities is provision (server.yaml auth.external.provision; empty is
 // serverconfig.ProvisionAuto). Every account a connector changes is logged to
 // log (nil logs nothing).
@@ -135,6 +153,21 @@ func NewRegistry(st Store, provision string, log *slog.Logger) *Registry {
 		provision = serverconfig.ProvisionAuto
 	}
 	return &Registry{st: st, provision: provision, owner: map[string]string{}, log: log}
+}
+
+// SetProvisionReader supplies a live reader of auth.external.provision so a
+// cluster member follows the replicated auth_policy setting without restart.
+func (r *Registry) SetProvisionReader(read func() string) {
+	r.provisionFn = read
+}
+
+func (r *Registry) currentProvision() string {
+	if r.provisionFn != nil {
+		if p := r.provisionFn(); p != "" {
+			return p
+		}
+	}
+	return r.provision
 }
 
 // Declare claims sources for owner. A name belongs to one owner; claiming one
@@ -161,18 +194,47 @@ func (r *Registry) Declared() bool { return len(r.owner) > 0 }
 // Owns reports whether owner declared source.
 func (r *Registry) Owns(owner, source string) bool { return r.owner[source] == owner }
 
-// For is owner's view of the accounts of its sources.
-func (r *Registry) For(owner string) *Accounts { return &Accounts{owner: owner, r: r} }
+// For is owner's view of the accounts of its sources in the registry's
+// tenant, the default one; Accounts.In is the view in another.
+func (r *Registry) For(owner string) *Accounts {
+	st := r.st
+	if st != nil {
+		st = st.As(owner, Origin{})
+	}
+	return &Accounts{owner: owner, r: r, st: st}
+}
 
 // Accounts is one extension's view of the accounts linked through the identity
-// sources it declared. Every operation takes a source and refuses one the
+// sources it declared, in one tenant: the default tenant's from
+// app.Host.Accounts, another's from In. Every operation takes a source and refuses one the
 // extension does not own (IDENTITY_SOURCE_CONFLICT); none can make an
 // administrator, and none can disable, enable, lock, unlock, rename or sign
 // one out (IDENTITY_PROTECTED_USER). It is safe for concurrent use; its methods do I/O
 // and must not be called from a hook.
 type Accounts struct {
-	owner string
-	r     *Registry
+	owner  string
+	r      *Registry
+	st     Store
+	origin Origin
+}
+
+// In is a's view in the tenant whose id is tenant (app.Host.TenantBySlug
+// answers a tenant's id): every operation of the answer finds, creates and
+// changes accounts of that tenant only, and a sign-in through it ends in that
+// tenant, whichever tenant's page it began on (ADR 0136 decisions 4 and 6).
+// The same subject may be linked to a separate account in each tenant.
+//
+// In reads nothing and refuses nothing. Creating an account checks the
+// tenant in the transaction that writes it: TENANT_NOT_FOUND for an id no
+// tenant has, 0 included, and TENANT_DISABLED for a disabled tenant. The
+// other operations keep working in a disabled tenant, so a directory sync
+// can still disable who left; a sign-in to one is refused.
+func (a *Accounts) In(tenant uint) *Accounts {
+	st := a.st
+	if st != nil {
+		st = st.In(tenant)
+	}
+	return &Accounts{owner: a.owner, r: a.r, st: st, origin: a.origin}
 }
 
 // Actions an account change is logged with.
@@ -189,13 +251,13 @@ const (
 
 // changed logs a change a connector made to an account, as the account
 // administration logs an administrator's (api.logAccountChange): which
-// extension, through which source, to which account. The subject is never
+// extension, through which source, to which account of which tenant. The subject is never
 // logged: it is an identity source's id for a person.
 func (a *Accounts) changed(action, source string, target uint) {
 	if a.r.log == nil {
 		return
 	}
-	a.r.log.Info("account changed", "action", action, "actor_module", a.owner, "source", source, "target_user_id", target)
+	a.r.log.Info("account changed", "action", action, "actor_module", a.owner, "source", source, "target_user_id", target, "tenant_id", a.st.Tenant())
 }
 
 func (a *Accounts) owns(source string) error {
@@ -204,52 +266,6 @@ func (a *Accounts) owns(source string) error {
 			fmt.Sprintf("extension %s does not own identity source %s", a.owner, source), map[string]any{"source": source})
 	}
 	return nil
-}
-
-// validProfile checks p and answers it with its display name as it is
-// stored (displayname.Clean).
-func validProfile(p Profile) (Profile, error) {
-	if u := strings.TrimSpace(p.Username); u == "" || u != p.Username || utf8.RuneCountInString(u) > 64 {
-		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid, "a profile needs a username of 1-64 characters without surrounding spaces", nil)
-	}
-	if utf8.RuneCountInString(p.Email) > 254 {
-		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid, "the profile's email is too long", nil)
-	}
-	if !plainText(p.Username, true) {
-		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid,
-			"a profile's username must be valid text without control or invisible characters", nil)
-	}
-	if !plainText(p.Email, false) {
-		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid,
-			"a profile's email must be valid text without control characters", nil)
-	}
-	display, err := displayname.Clean(p.DisplayName)
-	if err != nil {
-		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid,
-			fmt.Sprintf("a profile's display name must be valid text of at most %d characters without control characters", displayname.MaxRunes), nil)
-	}
-	p.DisplayName = display
-	return p, nil
-}
-
-// plainText applies the character rules of every text field the console
-// accepts (deployment.TextFieldError: valid UTF-8, no control characters).
-// For a username it refuses invisible format characters too (zero-width
-// spaces and joiners, direction marks), so a connector cannot create an
-// account whose name looks like another's in the user list. A display name
-// keeps them (package displayname): they are how combined emoji and some
-// scripts (a Persian name's zero-width non-joiner) are written, and
-// refusing them would keep those people from ever signing in.
-func plainText(v string, username bool) bool {
-	if !utf8.ValidString(v) {
-		return false
-	}
-	for _, r := range v {
-		if unicode.IsControl(r) || (username && unicode.Is(unicode.Cf, r)) {
-			return false
-		}
-	}
-	return true
 }
 
 // Outcome is SignIn's answer as a SignInOutcome: a ticket, or the
@@ -296,7 +312,7 @@ func refused(source, label string, cause error) SignInOutcome {
 // An account is never found by username or email, and a sign-in never renames
 // one: the username changes only through Upsert.
 func (a *Accounts) SignIn(source, subject string, p Profile, handle string) (string, error) {
-	return a.signIn(source, subject, p, handle, a.r.provision != serverconfig.ProvisionExisting)
+	return a.signIn(source, subject, p, handle, a.r.currentProvision() != serverconfig.ProvisionExisting)
 }
 
 // SignInWithoutProvisioning is SignIn for an identity that is linked
@@ -322,33 +338,43 @@ func (a *Accounts) signIn(source, subject string, p Profile, handle string, prov
 	if err != nil {
 		return "", err
 	}
-	u, link, err := a.r.st.LinkedAccount(source, subject)
+	u, link, err := a.st.LinkedAccount(source, subject)
 	if errors.Is(err, ErrNotLinked) {
 		if !provision {
+			a.st.RecordRefusal(User{}, source, messages.ErrorIdentityNotProvisioned)
 			return "", messages.NewProductError(messages.ErrorIdentityNotProvisioned,
 				"no account is linked to this identity, and none is created for it now", map[string]any{"source": source})
 		}
-		if u, link, err = a.r.st.CreateExternalUser(p.Username, p.DisplayName, source, subject); err == nil {
+		if u, link, err = a.st.CreateExternalUser(p.Username, p.DisplayName, source, subject); err == nil {
 			a.changed(actionCreate, source, u.ID)
 		} else if raced(err) {
 			// A sign-in of the same person that arrived at the same time
 			// created the link first: sign in to the account it made.
 			// A read that fails is that failure, not the collision.
-			switch again, againLink, againErr := a.r.st.LinkedAccount(source, subject); {
+			switch again, againLink, againErr := a.st.LinkedAccount(source, subject); {
 			case againErr == nil:
 				u, link, err = again, againLink, nil
 			case !errors.Is(againErr, ErrNotLinked):
 				err = againErr
 			}
 		}
-	}
-	if err != nil {
+		if err != nil {
+			if code, ok := unlinkedSignInRefusalCode(err); ok {
+				a.st.RecordRefusal(User{}, source, code)
+			}
+			return "", err
+		}
+	} else if err != nil {
 		return "", err
 	}
 	if u.SignInRefusal != nil {
+		var pe *messages.ProductError
+		if errors.As(u.SignInRefusal, &pe) {
+			a.st.RecordRefusal(u, source, pe.Code())
+		}
 		return "", u.SignInRefusal
 	}
-	return a.r.st.IssueSignInTicket(u.ID, link, source, handle, TicketTTL)
+	return a.st.IssueSignInTicket(u.ID, link, source, handle, TicketTTL)
 }
 
 // Upsert is a directory sync of one member: it creates the account linked to
@@ -369,27 +395,35 @@ func (a *Accounts) Upsert(source, subject string, p Profile) (Account, error) {
 	if err != nil {
 		return Account{}, err
 	}
-	u, _, err := a.r.st.LinkedAccount(source, subject)
+	u, _, err := a.st.LinkedAccount(source, subject)
 	switch {
 	case errors.Is(err, ErrNotLinked):
-		if u, _, err = a.r.st.CreateExternalUser(p.Username, p.DisplayName, source, subject); err != nil {
+		if u, _, err = a.st.CreateExternalUser(p.Username, p.DisplayName, source, subject); err != nil {
 			return Account{}, err
 		}
 		a.changed(actionCreate, source, u.ID)
 	case err != nil:
 		return Account{}, err
 	default:
+		changed := false
 		if u.Username != p.Username {
-			if u, err = a.r.st.RenameLinkedAccount(source, subject, p.Username); err != nil {
+			if u, err = a.st.RenameLinkedAccount(source, subject, p.Username); err != nil {
 				return Account{}, err
 			}
 			a.changed(actionRename, source, u.ID)
+			changed = true
 		}
 		if u.DisplayName != p.DisplayName && !u.Admin {
-			if u, err = a.r.st.SetLinkedAccountDisplayName(source, subject, p.DisplayName); err != nil {
+			if u, err = a.st.SetLinkedAccountDisplayName(source, subject, p.DisplayName); err != nil {
 				return Account{}, err
 			}
 			a.changed(actionDisplayName, source, u.ID)
+			changed = true
+		}
+		if !changed {
+			if mark, ok := a.origin.Mark.(interface{ NoteUnchanged() }); ok {
+				mark.NoteUnchanged()
+			}
 		}
 	}
 	return Account{Subject: subject, UserID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Protected: u.Admin, Disabled: u.Disabled}, nil
@@ -400,7 +434,7 @@ func (a *Accounts) Disable(source, subject string) error {
 	if err := a.owns(source); err != nil {
 		return err
 	}
-	u, err := a.r.st.DisableLinkedAccount(source, subject)
+	u, err := a.st.DisableLinkedAccount(source, subject)
 	if err != nil {
 		return err
 	}
@@ -413,7 +447,7 @@ func (a *Accounts) Enable(source, subject string) error {
 	if err := a.owns(source); err != nil {
 		return err
 	}
-	u, err := a.r.st.EnableLinkedAccount(source, subject)
+	u, err := a.st.EnableLinkedAccount(source, subject)
 	if err != nil {
 		return err
 	}
@@ -432,7 +466,7 @@ func (a *Accounts) Lock(source, subject string, until *time.Time, reason string)
 	if err := a.owns(source); err != nil {
 		return err
 	}
-	u, err := a.r.st.LockLinkedAccount(source, subject, reason, until)
+	u, err := a.st.LockLinkedAccount(source, subject, reason, until)
 	if err != nil {
 		return err
 	}
@@ -447,7 +481,7 @@ func (a *Accounts) Unlock(source, subject string) error {
 	if err := a.owns(source); err != nil {
 		return err
 	}
-	u, err := a.r.st.UnlockLinkedAccount(source, subject)
+	u, err := a.st.UnlockLinkedAccount(source, subject)
 	if err != nil {
 		return err
 	}
@@ -462,7 +496,7 @@ func (a *Accounts) RevokeSessions(source, subject string) (int, error) {
 	if err := a.owns(source); err != nil {
 		return 0, err
 	}
-	u, n, err := a.r.st.RevokeLinkedAccountSessions(source, subject)
+	u, n, err := a.st.RevokeLinkedAccountSessions(source, subject)
 	if err != nil {
 		return 0, err
 	}
@@ -481,7 +515,7 @@ func (a *Accounts) List(source string, cursor uint, limit int) (accounts []Accou
 		return nil, 0, messages.NewProductError(messages.ErrorAccountsPageLimitInvalid,
 			fmt.Sprintf("a page of accounts holds 1 to %d accounts, not %d", MaxPage, limit), map[string]any{"limit": limit, "max": MaxPage})
 	}
-	return a.r.st.AccountsBySource(source, cursor, limit)
+	return a.st.AccountsBySource(source, cursor, limit)
 }
 
 // raced reports whether a create was refused because the link, or the

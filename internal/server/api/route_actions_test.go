@@ -82,12 +82,14 @@ func TestRouteInventoryPrintsCoreActions(t *testing.T) {
 }
 
 // handlerActions are named by no route: a handler asks for them on part of
-// a request (ADR 0101 decision 4). awaitingRoutes join the vocabulary ahead
+// a request (ADR 0101 decision 4). hostActions are asked for by a read of the
+// Host, which a module's route calls. awaitingRoutes join the vocabulary ahead
 // of their routes (ADR 0100, 0102, 0104, 0105); an action leaves this list
 // in the change that adds its route, or the test fails.
 var (
 	handlerActions = []auth.Action{auth.ActionBatchesReadAll, auth.ActionAPIKeysManageAll}
-	awaitingRoutes = []auth.Action{auth.ActionAuditRead,
+	hostActions    = []auth.Action{auth.ActionAuditRead} // Host.AuditEvents (ADR 0104 decision 7)
+	awaitingRoutes = []auth.Action{
 		auth.ActionHeldActionsRead, auth.ActionHeldActionsCancel, auth.ActionHeldActionsCollect, auth.ActionHeldActionsDecide, auth.ActionAuditVerify}
 )
 
@@ -106,6 +108,12 @@ func TestEveryActionIsUsed(t *testing.T) {
 			t.Errorf("%s is listed as a handler's, but %s names it", a, key)
 		}
 		used[a] = "a handler"
+	}
+	for _, a := range hostActions {
+		if key, ok := used[a]; ok {
+			t.Errorf("%s is listed as the Host's, but %s names it", a, key)
+		}
+		used[a] = "a read of the Host"
 	}
 	for _, a := range awaitingRoutes {
 		if key, ok := used[a]; ok {

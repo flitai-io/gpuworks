@@ -172,7 +172,7 @@ func TestAnalyticsNames(t *testing.T) {
 	if n, err := st.NodeNamesByUUID([]string{node.UUID, "nope"}); err != nil || len(n) != 1 || n[node.UUID].Name == "" {
 		t.Fatalf("nodes = %v %v", n, err)
 	}
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	// Usage does not carry a tenant yet (ADR 0094 step 2), so its names are

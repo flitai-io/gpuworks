@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/materials/materialmodel"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -28,7 +29,7 @@ func TestNativeAnEarlierVersionPublicationOfAStoppedMemberIsNoAnswer(t *testing.
 	defer cancel()
 	expected := f.expected()
 	master, override, logo := []byte("shared tiny master"), []byte("tiny agent override"), []byte("a logo an earlier manifest listed")
-	earlier := materialManifest{Version: materialManifestVersion - 1, ClusterID: expected.ClusterID, SourceMemberID: f.databases[2].ID, SourceKey: f.keys[2], Classes: slices.Clone(requiredMaterialClasses), Files: []materialManifestFile{
+	earlier := materialManifest{Version: materialManifestVersion - 1, ClusterID: expected.ClusterID, SourceMemberID: f.databases[2].ID, SourceKey: f.keys[2], Classes: slices.Clone(manifestMaterialClasses), Files: []materialManifestFile{
 		{Class: MaterialAgentOverride, Path: "dl/tiny-agent", SHA256: materialTestDigest(override), Bytes: int64(len(override))},
 		{Class: MaterialMasterSecret, Path: "master.key", SHA256: materialTestDigest(master), Bytes: int64(len(master))},
 		{Class: MaterialModelLogo, Path: "model-logos/" + materialTestDigest(logo) + ".png", SHA256: materialTestDigest(logo), Bytes: int64(len(logo))},
@@ -71,8 +72,8 @@ func TestNativeAnEarlierVersionPublicationOfAStoppedMemberIsNoAnswer(t *testing.
 	// Member 1's cleanup keeps the earlier manifest's agent override and
 	// refuses its master key; a data-class entry it listed is no longer a
 	// trust root anyone keeps for it.
-	listed := f.receivers[1].holders.manifestEntries(expected.ClusterID, f.receivers[1].root, store.MaterialManifestRecord{SourceMemberID: int64(earlier.SourceMemberID), SourceKey: f.keys[2], Digest: digest, Bytes: int64(len(raw))})
-	if !slices.Contains(listed.entries, materialTestDigest(override)) || slices.Contains(listed.entries, materialTestDigest(logo)) || !slices.Contains(listed.secrets, materialTestDigest(master)) {
-		t.Fatalf("an earlier-version publication lists entries %v and secrets %v, want only its agent override, with its master key refused", listed.entries, listed.secrets)
+	listed := f.receivers[1].Holders().ManifestEntries(expected.ClusterID, f.receivers[1].Root(), materialmodel.MaterialManifestRecord{SourceMemberID: int64(earlier.SourceMemberID), SourceKey: f.keys[2], Digest: digest, Bytes: int64(len(raw))})
+	if !slices.Contains(listed.Entries(), materialTestDigest(override)) || slices.Contains(listed.Entries(), materialTestDigest(logo)) || !slices.Contains(listed.Secrets(), materialTestDigest(master)) {
+		t.Fatalf("an earlier-version publication lists entries %v and secrets %v, want only its agent override, with its master key refused", listed.Entries(), listed.Secrets())
 	}
 }

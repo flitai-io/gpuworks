@@ -133,6 +133,17 @@ func LedgerFrom(ctx context.Context) *Ledger {
 	return l
 }
 
+// WithoutWriteLedger returns ctx without any inherited Ledger or Outcome so
+// best-effort housekeeping writes (such as platform token last_used_at or
+// management session renewal) do not taint a read request's write ledger or
+// outcome while still inheriting ctx's cancellation and deadline.
+func WithoutWriteLedger(ctx context.Context) context.Context {
+	if ctx == nil {
+		return nil
+	}
+	return context.WithValue(context.WithValue(ctx, ledgerKey{}, (*Ledger)(nil)), outcomeKey{}, (*Outcome)(nil))
+}
+
 // Mark records on ctx's ledger that s is about to be sent, and marks any
 // request Outcome on ctx as unknown. It is called before the send, never
 // after: a mark without its send is a conservative answer, a send without
@@ -184,11 +195,18 @@ func Sent(ctx context.Context, s Send) {
 }
 
 // MarkRequest is what an outbound client calls right before it sends req: a
-// request that is not a read is marked and counted (Sending). A read is GET,
-// HEAD or OPTIONS: HTTP says they change nothing, and any other method is
-// taken to change something, whatever the remote API calls it.
+// request that is not a read is marked and counted (Sending). The ledger
+// observer is told of every request (Requested). A read is GET, HEAD or
+// OPTIONS: HTTP says they change nothing, and any other method is taken to
+// change something, whatever the remote API calls it.
 func MarkRequest(req *http.Request) {
-	if req == nil || ReadMethod(req.Method) {
+	if req == nil {
+		return
+	}
+	if o := ledgerObserver.Load(); o != nil && o.Requested != nil {
+		o.Requested(req)
+	}
+	if ReadMethod(req.Method) {
 		return
 	}
 	Sending(req.Context(), CallSend)
@@ -222,6 +240,9 @@ type LedgerObserver struct {
 	Opened func(*Ledger)
 	Closed func(*Ledger)
 	Sent   func(context.Context, Send)
+	// Requested sees every outbound request, reads included, for a route that
+	// may send none at all.
+	Requested func(*http.Request)
 }
 
 var ledgerObserver atomic.Pointer[LedgerObserver]

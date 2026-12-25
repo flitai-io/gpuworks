@@ -128,7 +128,7 @@ func TestAJoinWaitsForAFileTheMaterialRouteHasNotIndexedYet(t *testing.T) {
 		}
 	}
 	overrideDigest := materialTestDigest(override)
-	raw, err := buildMaterialManifest(senderDir, MaterialInventory{Classes: slices.Clone(requiredMaterialClasses), Files: []MaterialFile{
+	raw, err := buildMaterialManifest(senderDir, MaterialInventory{Classes: slices.Clone(manifestMaterialClasses), Files: []MaterialFile{
 		{Class: MaterialAgentOverride, Path: overridePath, SHA256: overrideDigest, Bytes: int64(len(override))},
 		{Class: MaterialMasterSecret, Path: masterPath, SHA256: materialTestDigest(master), Bytes: int64(len(master))},
 	}}, map[string]string{overrideDigest: overridePath}, expected, 11, senderKey)
@@ -159,8 +159,8 @@ func TestAJoinWaitsForAFileTheMaterialRouteHasNotIndexedYet(t *testing.T) {
 	final := filepath.Join(replicaRoot, overrideDigest[:2], overrideDigest)
 	linked, release := make(chan struct{}), make(chan struct{})
 	var held, released sync.Once
-	syncDir := receiver.syncDir
-	receiver.syncDir = func(dir string) error {
+	syncDir := receiver.SyncDir()
+	receiver.SetSyncDir(func(dir string) error {
 		if dir == filepath.Dir(final) {
 			if _, err := os.Lstat(final); err == nil {
 				held.Do(func() {
@@ -170,7 +170,7 @@ func TestAJoinWaitsForAFileTheMaterialRouteHasNotIndexedYet(t *testing.T) {
 			}
 		}
 		return syncDir(dir)
-	}
+	})
 	letGo := func() { released.Do(func() { close(release) }) }
 	openMaterialHoldersForTest(receiver, materialWanted{}, store.ClusterTransportMember{ID: 11, KeyFingerprint: senderKey})
 	bundle := &enrollmentBundle{info: EnrollmentInfo{ClusterID: clusterID, CAFingerprint: pin, Protocol: store.ClusterProtocolVersion}, tls: joinerTLS, trust: trust}

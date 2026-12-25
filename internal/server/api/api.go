@@ -77,7 +77,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		// Every core route is bound to the check of its action
 		// (route_actions_table.go) as it is registered; the extensions
 		// mount on sub, below, with their own checks.
-		var r chi.Router = coreRoutes{Router: sub, prefix: "/api/v1"}
+		var r chi.Router = coreRoutes{Router: sub, prefix: "/api/v1", store: d.Store}
 		r.Get("/readyz", a.ready)
 		r.Get("/entry-proof", a.entryProof)
 		r.Post("/auth/login", a.login)
@@ -131,7 +131,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Delete("/platform-tokens/{id}", a.deletePlatformToken)
 		})
 		// MCP serves read-only tools, so a read token may POST to it.
-		r.With(a.managementAuth).Post("/mcp", a.mcp)
+		r.With(a.managementAuth, a.requireMCPEnabled).Post("/mcp", a.mcp)
 		r.Group(func(r chi.Router) {
 			r.Use(a.managementAuth, tokensWithinScope)
 			r.Use(compressJSON)
@@ -296,6 +296,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/inference-templates", a.listInferenceTemplates)
 			r.Get("/inference-templates/index", a.listInferenceTemplateIndex)
 			a.onlineTemplateRoutes(r)
+			a.communityRoutes(r)
 			r.Get("/inference-templates/organizations", a.listInferenceTemplateOrganizations)
 			r.Get("/inference-templates/chips", a.listTemplateChips)
 			r.Get("/inference-templates/chips/resolve", a.resolveTemplateChip)
@@ -511,6 +512,8 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/notices", a.getNotices)
 			r.Get("/console/manifest", a.consoleManifest)
 			r.Post("/notices/read", a.postNoticesRead)
+			r.Get("/server/template-repository", a.getTemplateRepository)
+			r.Put("/server/template-repository", a.putTemplateRepository)
 			r.Get("/server/outbound-policy", a.getServerOutboundPolicy)
 			r.Put("/server/outbound-policy", a.putServerOutboundPolicy)
 			r.Post("/server/outbound-policy/check", a.checkServerOutboundPolicy)

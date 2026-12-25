@@ -46,10 +46,29 @@ NVIDIA 档位按 vLLM-Omni 官方 MiniMax H3 recipe 配置，每档固定卡数�
 
 ## 摩尔线程 MTT S4000 档位
 
-- 经过 4 × MTT S4000 48 GiB（MUSA 5.1.0，驱动 `5.2.0-server`，vLLM-Omni 0.30.0，镜像 `gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r2`）真机验证，只下载 `FL2VA` 子目录（144.05 GB）。
-- 采用 `TP=4` + 模块级 `--enable-cpu-offload`（同步 D2H，不锁页）+ 单卡分块 `VideoVAE`（`--vae-use-tiling`）+ CPU `AudioVAE`（绕过 `torch_musa` 缺失 `aten::_conv_depthwise2d`）+ `TORCH_SDPA`。
-- 实测（2026-12-09）：服务冷启动 252 s；生成 `640×360`、`16:9`、4 s、24 fps 带 32 kHz 双声道 AAC 音轨的 H.264 视频（107 帧、1.9 MB）端到端耗时 **344 s**（50 步 DiT 仅 3.32 s/步、VideoVAE 解码 10 s、CPU AudioVAE 解码 0.66 s），4 卡峰值显存 **25,105 MiB / 49,152 MiB**。
+| 档位 | GPU 数 | 拓扑 | 步数 | 镜像 |
+| --- | ---: | --- | ---: | --- |
+| `bf16-vllm-mthreads-s4000-4x` | 4 | TP4 + 模块级 CPU offload + `TORCH_SDPA` | 50 | `musa5.1.0-s4000-vllm-omni0.30.0-r2` |
+| `bf16-vllm-mthreads-s4000-fasth3-8x` | 8 | TP2 × Ulysses 4 × Ring 1，50 层 DiT 全常驻 + TE/VAE 锁页秒切 + `FLASH_ATTN` | 4 | `musa5.2.0-s4000-vllm-omni0.31.0-r1` |
+
+- **`bf16-vllm-mthreads-s4000-4x`**：经过 4 × MTT S4000 48 GiB（MUSA 5.1.0，驱动 `5.2.0-server`）真机验证，只下载 `FL2VA` 子目录（144.05 GB）。实测（2026-12-09）：冷启动 252 s；生成 `640×360`、`16:9`、4 s、24 fps 带 32 kHz 双声道 AAC 音轨的 H.264 视频（107 帧、1.9 MB）端到端耗时 **344 s**（50 步 DiT 3.32 s/步、VideoVAE 10 s、CPU AudioVAE 0.66 s），4 卡峰值显存 **25,105 MiB**。
+- **`bf16-vllm-mthreads-s4000-fasth3-8x`**：经过 8 × MTT S4000 48 GiB（4+4 PCIe Switch 拓扑，MUSA 5.2.0，驱动 `5.2.0-server`）真机验证，挂载 `MiniMax-H3/FL2VA` 与 `FastVideo/FastVideo-FastH3-4-step-Preview-v1-LoRA`（`dense-datafree`），首次启动自动完成离线 LoRA 融合并缓存于托管目录 `/var/cache/fasth3`（之后重启直接复用）。镜像内置 50 层 DiT 全常驻与 4 GiB 锁页 Slab 驻留调度、MUSA `flash_attn_varlen_func` 3.88× 慢路径修复、零自旋异步 P2P IPC DMA `TP=2` AllReduce（`39 GB/s`）、单 Pass `mp_22` `fused_qk_norm_rope` 与三级无损 VideoVAE 加速（FP16+Triton、8 卡 Ring P2P AllGather 与 2-Chunk 联合 Tiling `B=7`）。
+  - 实测（2026-12-23，`1344×768`、8 s、24 fps、4 步稠密 BF16 严格无损）：热态端到端 **74.57 s**（较同机默认基线 `116.19 s` 提速 **1.56× / -35.8%**；其中 `encode_prompt` 0.67 s、4 步 DiT 63.18 s 即 `15.57 s/step`、`video_vae` 7.58 s、`audio_vae` 0.43 s、封装 1.15 s），8 卡最高峰值显存 **43.28 GiB / 47.90 GiB**；冷态与热态产物 SHA-256 逐字节一致。
 - 与其他 vLLM-Omni 档位一致，输出帧率固定 `24 fps`，时长需在 `4–15 s` 之间，纯文生视频请求需携带 `aspect_ratio`（试验场默认发送 `16:9`）。
+
+## 平头哥 PPU-ZW810E 档位
+
+依托单卡 96 GiB HBM3（4 卡 384 GiB / 8 卡 768 GiB），PPU-ZW810E 可将 MiniMax-H3 `FL2VA` 全套组件（33B DiT + Qwen3-VL-32B 文本编码器 + Video/Audio VAE）**全常驻显存、零 CPU Offload**。三档均基于 `gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2`（SGLang 1.0.0，PPU SDK 2.2.2），内置 SM 8.0 原生 `flash_attn 2.8.2` 回退、SM 8.0 Triton VSA-H3 块稀疏注意力（`VSA_sparsity=0.8`）及 OpenAI `/v1/videos` 试验场兼容层（同时支持文生音视频 `t2va` 与首帧图生音视频 `fl2va`）：
+
+| 档位 | GPU 数 | 拓扑与加速策略 | 步数 | 1344×768 · 5 s | 1344×768 · 8 s | 1344×768 · 15 s | 864×480 · 15 s | 单卡峰值显存 |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `bf16-sglang-ppu-810e-fasth3-8x` | 8 | TP1 × USP8，FastH3 静态融合 + VSA-H3 0.8 | 4 | **16.58 s** | **30.38 s** | **67.19 s** | **20.66 s** | 83.4–86.8 GiB |
+| `bf16-sglang-ppu-810e-fasth3-4x` | 4 | TP2 × USP2，FastH3 静态融合 + VSA-H3 0.8 | 4 | **30.94 s** | **63.64 s** | **136.53 s** | **42.13 s** | 57.9–65.7 GiB |
+| `bf16-sglang-ppu-810e-8x` | 8 | TP1 × USP8，原版 50 步 + VSA-H3 0.8 + Cache-DiT TaylorSeer | 50 | **58.61 s** | **106.91 s** | — | — | 82.7–84.6 GiB |
+
+- **`bf16-sglang-ppu-810e-fasth3-8x` / `bf16-sglang-ppu-810e-fasth3-4x`**：挂载 `MiniMax-H3/FL2VA` 与 `FastVideo/FastVideo-FastH3-4-step-Preview-v1-LoRA`（`dense-datafree`），首次启动自动将 343 个 DiT 张量离线静态融合至持久化目录 `/var/cache/fasth3`（约 90 s，后续重启秒级复用），消除运行时 LoRA 开销。4 卡档单卡仅占 `57.9–65.7 GiB`，8 卡节点可同时部署 2 个独立 4 卡副本提升并发产能。
+- **`bf16-sglang-ppu-810e-8x`**：无需蒸馏 LoRA，直接运行原版 50 步 BF16 权重，叠加 SM 8.0 VSA-H3（`0.8`）与 Cache-DiT TaylorSeer（2 阶），将 50 步 768p 5 s 生成压至 1 分钟以内（**58.61 s**）。
+- **拓扑建议**：4 卡部署请分配在同一 4 卡全互联 ICN 域内，8 卡部署请分配在同一 CPU Socket 内。
 
 ## 已知边界
 

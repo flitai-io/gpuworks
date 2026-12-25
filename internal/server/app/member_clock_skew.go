@@ -135,7 +135,9 @@ func (f *memberForward) refuseClockSkew(w http.ResponseWriter, r *http.Request) 
 	// The state passes once the clock is corrected; an agent comes back
 	// after the Retry-After, through the entry, to another member.
 	// A refusal: code, params, header and Retry-After as before, in the
-	// refusal's one shape (ADR 0147 decision 3 A).
+	// refusal's one shape (ADR 0147 decision 3 A). Close the connection so
+	// keep-alive clients behind a TCP entry reconnect to a ready member.
+	w.Header().Set("Connection", "close")
 	messages.WriteRefusal(w, messages.Retryable(api.ErrorClusterClockSkew, proto.ConnectRetryAfterSeconds*time.Second,
 		map[string]any{"offset_ms": clock.offset.Milliseconds(), "limit_ms": memberClockCloseAfter.Milliseconds()},
 		"this member's clock differs from the cluster leader's beyond the limit; the request was not processed").Because(w.Header().Get(businessRefusalHeader)))
@@ -177,4 +179,50 @@ func (f *memberForward) clockAnswer() *dto.MemberClockOffset {
 		State:         clock.level,
 		MeasuredAt:    clock.measuredAt,
 	}
+}
+
+// leaderNow returns this member's best estimate of the leader's UTC wall clock
+// for evaluating replicated credential lifetimes on local routes such as
+// authenticated /api/v1/healthz. The leader is the reference and always uses
+// its own wall clock; a follower with a standing verdict against its leader
+// adjusts its wall clock by the measured offset with a monotonic probe floor.
+func (f *memberForward) leaderNow() time.Time {
+	if f == nil {
+		return time.Now().UTC()
+	}
+	wall := f.wallNow()
+	if leader, known := f.observedLeader(); known {
+		if leader == f.memberID() {
+			return wall.UTC()
+		}
+		clock := f.clock.current()
+		if clock == nil || clock.level == "" || clock.leader != leader {
+			return wall.UTC()
+		}
+		return clock.leaderTime(wall, time.Now())
+	}
+	// No fresh leader observation right now (e.g. brief election): keep using
+	// the standing verdict for a remote leader, consistent with clockAnswer.
+	clock := f.clock.current()
+	if clock == nil || clock.level == "" || clock.leader == f.memberID() {
+		return wall.UTC()
+	}
+	return clock.leaderTime(wall, time.Now())
+}
+
+// clusterClock returns this member's best estimate of the leader's UTC wall
+// clock, whether a business generation is active or not.
+func (r *memberRuntime) clusterClock() time.Time {
+	if r == nil {
+		return time.Now().UTC()
+	}
+	if r.forward != nil {
+		return r.forward.leaderNow()
+	}
+	if r.route != nil {
+		if f := r.route.current.Load(); f != nil {
+			return f.leaderNow()
+		}
+	}
+	return r.clock.current().leaderTime(time.Now(), time.Now())
 }

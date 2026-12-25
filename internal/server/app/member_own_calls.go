@@ -7,7 +7,17 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/accessaddress"
+	"gpuworks.ai/gpuworks/internal/server/obsreplica"
 )
+
+// memberRoutePrefix starts every path the member route answers itself
+// rather than forwarding. A member's public listener answers none of them.
+const memberRoutePrefix = "/_member/"
+
+// memberRoutePath reports a path only the member route answers.
+func memberRoutePath(r *http.Request) bool {
+	return strings.HasPrefix(r.URL.Path, memberRoutePrefix)
+}
 
 // serveOwn answers a member's own call on the member route: whichever member
 // it reaches answers it, whether or not that member leads. Anything else on
@@ -25,6 +35,10 @@ func (f *memberForward) serveOwn(w http.ResponseWriter, r *http.Request) {
 		// A diagnostics collection kept here, streamed to the member a
 		// client asked (member_diagnostics_stream.go).
 		f.serveBundleStream(w, r)
+	case strings.HasPrefix(path, obsreplica.SyncPathPrefix):
+		// Incremental live observability replication and stats.db catch-up
+		// (ADR 0155, member_obs_sync_dqlite.go).
+		f.serveObsSync(w, r)
 	case path == memberReachPath:
 		// The probe of the route.
 		f.serveReach(w, r)

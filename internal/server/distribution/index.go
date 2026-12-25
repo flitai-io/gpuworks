@@ -59,6 +59,8 @@ type Index struct {
 	// catalog of that kind.
 	// Each versioned entry is the fullest catalog its readers understand.
 	// ImageCatalog is the legacy schema 3 channel entry.
+	ImageCatalogV10 *CatalogFile     `json:"image_catalog_v10,omitempty"`
+	ImageCatalogV9  *CatalogFile     `json:"image_catalog_v9,omitempty"`
 	ImageCatalogV8  *CatalogFile     `json:"image_catalog_v8,omitempty"`
 	ImageCatalogV7  *CatalogFile     `json:"image_catalog_v7,omitempty"`
 	ImageCatalogV6  *CatalogFile     `json:"image_catalog_v6,omitempty"`
@@ -101,6 +103,9 @@ type ReleaseFile struct {
 // is never ordered (ADR 0040).
 type CatalogFile struct {
 	Version string `json:"version"`
+	// CatalogDate is the source catalog's YYYY-MM-DD when this image
+	// catalog last changed. Display only, never part of version comparison.
+	CatalogDate string `json:"catalog_date,omitempty"`
 	File
 }
 
@@ -152,6 +157,12 @@ func ParseIndexFor(payload []byte, channel, edition string) (Index, error) {
 
 // CurrentImageCatalog prefers the newest catalog schema the channel publishes.
 func (x Index) CurrentImageCatalog() *CatalogFile {
+	if x.ImageCatalogV10 != nil {
+		return x.ImageCatalogV10
+	}
+	if x.ImageCatalogV9 != nil {
+		return x.ImageCatalogV9
+	}
 	if x.ImageCatalogV8 != nil {
 		return x.ImageCatalogV8
 	}
@@ -206,6 +217,16 @@ func (x Index) Validate() error {
 		}
 		seen[release.ReleaseID] = true
 		if err := release.validate(); err != nil {
+			return err
+		}
+	}
+	if x.ImageCatalogV10 != nil {
+		if err := x.ImageCatalogV10.validate("image catalog v10"); err != nil {
+			return err
+		}
+	}
+	if x.ImageCatalogV9 != nil {
+		if err := x.ImageCatalogV9.validate("image catalog v9"); err != nil {
 			return err
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/benchexec"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -38,12 +39,8 @@ func TestNativeAnImportedTiktokenReachesEveryMember(t *testing.T) {
 	publishSetupManifests(t, len(f.bundles), pass)
 	var members materialSyncMembers
 	imported := benchexec.TokenizerFiles{
-		Dir: filepath.Join(f.bundles[0].dataDir, "benchmark-artifacts"),
-		// As App.keepBenchmarkTokenizer: held before the copy is written.
-		Keep: func(ctx context.Context, digest string, raw []byte) error {
-			f.memberApp(&members, 0).holdOwnMaterialCopy(digest)
-			return keepClusterBenchmarkTokenizer(ctx, f.bundles[0].dataDir, f.stores[0], digest, raw)
-		},
+		Dir:  filepath.Join(f.bundles[0].dataDir, "benchmark-artifacts"),
+		Keep: benchmarkTokenizerKeeper(memberdata.NewMaterials(clusterMaterialHolder{S: f.memberApp(&members, 0).matSvc(), Bundle: f.bundles[0].materialBundle()})),
 	}
 	name, err := imported.Store(ctx, tiktokenVocabulary, ".tiktoken")
 	if err != nil {
@@ -90,12 +87,8 @@ func TestNativeAMemberFetchesATokenizerItHasNotReceived(t *testing.T) {
 	var members materialSyncMembers
 	files := func(i int) benchexec.TokenizerFiles {
 		return benchexec.TokenizerFiles{
-			Dir: filepath.Join(f.bundles[i].dataDir, "benchmark-artifacts"),
-			// As App.keepBenchmarkTokenizer: held before the copy is written.
-			Keep: func(ctx context.Context, digest string, raw []byte) error {
-				f.memberApp(&members, i).holdOwnMaterialCopy(digest)
-				return keepClusterBenchmarkTokenizer(ctx, f.bundles[i].dataDir, f.stores[i], digest, raw)
-			},
+			Dir:  filepath.Join(f.bundles[i].dataDir, "benchmark-artifacts"),
+			Keep: benchmarkTokenizerKeeper(memberdata.NewMaterials(clusterMaterialHolder{S: f.memberApp(&members, i).matSvc(), Bundle: f.bundles[i].materialBundle()})),
 			Fetch: func(ctx context.Context, name string) ([]byte, error) {
 				return fetchClusterBenchmarkTokenizer(ctx, f.stores[i], f.bundles[i], name, enrollmentNativeLog())
 			},

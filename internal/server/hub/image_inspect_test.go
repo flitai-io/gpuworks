@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -25,7 +26,7 @@ func imageInspectionTestSession(t *testing.T) (*store.Store, *auth.TokenSigner, 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	_, _, _, err = st.EnsureAdmin("admin", "gpuworks-test-password-2026")
+	_, _, _, err = st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +38,7 @@ func imageInspectionTestSession(t *testing.T) (*store.Store, *auth.TokenSigner, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, session, err := st.CreateManagementSession(user, time.Hour, 24*time.Hour)
+	_, session, err := st.CreateManagementSession(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), user, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

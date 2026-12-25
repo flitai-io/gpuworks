@@ -155,10 +155,14 @@ func (s *Session) DataLaneState() string {
 // not attached: the session's end policy applies to it (End).
 func (s *Session) attachData(data *yamux.Session) { s.attachDataVia(data, laneVia{}) }
 
-// laneVia is how a lane serveDataLane accepted reached this member: over the
-// member route or not, the id its ack gave the agent, and for a lane the
-// leader checks while current what its connection delivers.
+// laneVia is how a lane reached this member: dialed by the server, or accepted
+// by serveDataLane, over the member route or not, with the id its ack gave the
+// agent, and for a lane the leader checks while current what its connection
+// delivers.
 type laneVia struct {
+	// dialCtx is the server_dial attempt that made the lane, nil for one the
+	// agent opened. A canceled attempt attaches nothing (redialData).
+	dialCtx     context.Context
 	memberRoute bool
 	id          string
 	activity    *laneActivity
@@ -167,9 +171,11 @@ type laneVia struct {
 	checkedDirect bool
 }
 
-// attachDataVia is attachData for a lane serveDataLane accepted; the record
-// keeps whether another member forwarded it (laneRecord).
-func (s *Session) attachDataVia(data *yamux.Session, via laneVia) {
+// attachDataVia is attachData for a lane that came as via says; the record
+// keeps whether another member forwarded it (laneRecord). It is false, and the
+// lane the caller's to close, only when the attempt that dialed it was
+// canceled.
+func (s *Session) attachDataVia(data *yamux.Session, via laneVia) bool {
 	viaMemberRoute := via.memberRoute
 	s.hub.parked(waitSiteAttach)
 	s.dataMu.Lock()
@@ -177,7 +183,10 @@ func (s *Session) attachDataVia(data *yamux.Session, via laneVia) {
 		retire := endPolicies[reason].retire && s.retiresLanes()
 		if retire {
 			s.recordLaneLocked(data) // off the session: a stream the agent opens on it is reset
-			s.lanes[data].viaMemberRoute = viaMemberRoute
+			rec := s.lanes[data]
+			rec.viaMemberRoute = viaMemberRoute
+			rec.checkedDirect = via.checkedDirect
+			rec.activity = via.activity
 		}
 		s.dataMu.Unlock()
 		s.hub.log.Info("data lane attached after its session ended", "node", s.NodeUUID, "reason", reason)
@@ -185,7 +194,14 @@ func (s *Session) attachDataVia(data *yamux.Session, via laneVia) {
 			s.hub.trackSessionWork(func() { s.acceptDataStreams(data) })
 		}
 		s.endLane(data, reason)
-		return
+		return true
+	}
+	if via.dialCtx != nil {
+		if via.dialCtx.Err() != nil {
+			s.dataMu.Unlock()
+			return false
+		}
+		s.dataDialCancel = nil // attached: a changed address leaves it alone
 	}
 	old := s.data
 	if old != nil && old != data {
@@ -196,6 +212,8 @@ func (s *Session) attachDataVia(data *yamux.Session, via laneVia) {
 	s.recordLaneLocked(data)
 	rec := s.lanes[data]
 	rec.viaMemberRoute = viaMemberRoute
+	rec.checkedDirect = via.checkedDirect
+	rec.activity = via.activity
 	var current chan struct{}
 	if (viaMemberRoute || via.checkedDirect) && rec.current == nil {
 		current = make(chan struct{})
@@ -219,6 +237,7 @@ func (s *Session) attachDataVia(data *yamux.Session, via laneVia) {
 		}
 		s.hub.trackSessionWork(func() { s.watchCurrentLane(data, via.id, check, via.activity, current) })
 	}
+	return true
 }
 
 // watchData clears the data pointer once the lane closes, but only if it is

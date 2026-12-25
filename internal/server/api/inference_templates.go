@@ -1,11 +1,9 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
 	"net/http"
 	"sort"
 	"strconv"
@@ -15,15 +13,40 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
-	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
-	"gpuworks.ai/gpuworks/internal/server/hardwarecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
-	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
+
+// Chip previews and template lists must count the same caller-visible
+// catalog. Keep the read lazy so invalid chips need no catalog query.
+type visibleTemplates struct {
+	deployment.DetectedCards
+	tenant  *store.TenantStore
+	account uint
+}
+
+func (a *apiHandlers) visibleTemplates(r *http.Request) visibleTemplates {
+	return visibleTemplates{DetectedCards: a.d.Store, tenant: a.inTenant(r), account: a.deploymentCaller(r).Account}
+}
+
+func (c visibleTemplates) ListInferenceModels() ([]store.InferenceModel, error) {
+	return c.tenant.VisibleInferenceModels(c.account)
+}
+
+// templateFilter is the filter of a list of templates as the query states
+// it. The weight filter is the list's own (listInferenceTemplates): the
+// other lists do not take it.
+func templateFilter(r *http.Request) deployment.TemplateFilter {
+	query := r.URL.Query()
+	return deployment.TemplateFilter{
+		Query: query.Get("q"), Engine: query.Get("engine"), Source: query.Get("source"),
+		GPU: query.Get("gpu"), Vendor: query.Get("vendor"), CC: query.Get("cc"), ArchID: query.Get("arch_id"),
+	}
+}
 
 // listInferenceTemplates answers GET /inference-templates: always one page
 // (page and page_size as on every paged list, page 1 of 50 by default) of the
@@ -34,15 +57,11 @@ func (a *apiHandlers) listInferenceTemplates(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	models, err := a.d.Store.ListInferenceModels()
+	filter, params := templateFilter(r), r.URL.Query()
+	filter.Weight = deployment.TemplateWeight{Provider: params.Get("weight_provider"), Repo: params.Get("weight_repo"), Revision: params.Get("weight_revision")}
+	filtered, err := deployment.FilterTemplates(a.visibleTemplates(r), filter)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	models = templatesWithWeight(models, r.URL.Query().Get("weight_provider"), r.URL.Query().Get("weight_repo"), r.URL.Query().Get("weight_revision"))
-	filtered, err := filterInferenceModels(models, r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeUseCaseErr(w, err)
 		return
 	}
 	page, states, err := a.inferenceTemplatePage(filtered, query)
@@ -72,28 +91,50 @@ func (a *apiHandlers) listInferenceTemplateIndex(w http.ResponseWriter, r *http.
 	if strings.TrimSpace(r.URL.Query().Get("node_uuid")) != "" && !a.requireAction(w, r, auth.ActionNodesRead) {
 		return
 	}
-	models, err := a.d.Store.ListInferenceModels()
+	catalog, query := a.visibleTemplates(r), r.URL.Query()
+	var models []store.InferenceModel
+	var modelKey string
+	var err error
+	if query.Has("related_to") {
+		key := strings.TrimSpace(query.Get("related_to"))
+		if len(query["related_to"]) != 1 || inferencecatalog.ValidateModelID(key) != nil {
+			writeErr(w, http.StatusBadRequest, listFilterError("related_to", key))
+			return
+		}
+		modelKey, models, err = catalog.tenant.RelatedInferenceModels(catalog.account, key)
+	} else {
+		models, err = catalog.ListInferenceModels()
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	models, err = filterInferenceModels(models, r)
+	models, err = templateFilter(r).Apply(models)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeUseCaseErr(w, err)
 		return
 	}
-	hardware, projectCompatibility, status, err := a.templateCompatibilityGPUs(r)
+	cards, err := deployment.OnlineCardsIn(deployment.CardScope{
+		Compatibility: query.Get("compatibility"), Vendor: query.Get("vendor"), NodeUUID: query.Get("node_uuid"),
+	}, a.d.Store, a.d.Online)
 	if err != nil {
-		writeErr(w, status, err)
+		writeUseCaseErr(w, err)
 		return
+	}
+	if modelKey != "" && cards == nil && canRequest(r, auth.ActionNodesRead) {
+		cards, err = (deployment.CommunityInventory{Store: a.d.Store}).CatalogCards(r.Context())
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
 	items := make([]dto.InferenceTemplateIndexItem, 0, len(models))
 	for _, model := range models {
-		compatible := map[string]bool{}
-		if projectCompatibility {
-			compatible, err = compatibleTemplateProfiles(model, hardware)
+		var runs deployment.RunnableSpecs
+		if cards != nil {
+			runs, err = cards.Runs(model)
 			if err != nil {
-				writeErr(w, http.StatusInternalServerError, err)
+				writeUseCaseErr(w, err)
 				return
 			}
 		}
@@ -122,8 +163,8 @@ func (a *apiHandlers) listInferenceTemplateIndex(w http.ResponseWriter, r *http.
 				repoIDs = append(repoIDs, repoID)
 			}
 			var detectedCompatible *bool
-			if projectCompatibility {
-				value := compatible[spec.Source+"\x00"+spec.Name]
+			if cards != nil {
+				value := runs.Has(spec)
 				detectedCompatible = &value
 			}
 			profiles = append(profiles, dto.InferenceProfileSummary{
@@ -132,28 +173,33 @@ func (a *apiHandlers) listInferenceTemplateIndex(w http.ResponseWriter, r *http.
 				Engine: spec.Engine, Image: spec.Image, Quantization: spec.Quantization, WeightBytes: spec.WeightBytes,
 				WeightRepoIDs: repoIDs, GPUs: gpus,
 			})
+			if modelKey != "" {
+				profile := &profiles[len(profiles)-1]
+				if limit := inferencecatalog.ContextLimit(spec.Args); limit != "" {
+					if n, err := strconv.ParseInt(limit, 10, 64); err == nil && n > 0 {
+						profile.ContextLength = n
+					}
+				} else if spec.Source != store.CommunitySpecSource {
+					profile.ContextLength = model.ContextLength
+				}
+				for _, source := range sources {
+					profile.WeightSources = append(profile.WeightSources, dto.WeightSource(source))
+				}
+			}
 		}
 		items = append(items, dto.InferenceTemplateIndexItem{ID: model.ID, ModelID: model.ModelID, DisplayTitle: model.DisplayTitle, Source: model.Source, Engines: sortedKeys(engines), Scenarios: sortedKeys(scenarios), Profiles: profiles})
 	}
-	answer := dto.InferenceTemplateIndex{Items: items}
-	if projectCompatibility {
-		answer.Hardware = []dto.DetectedTemplateChip{}
-		for _, gpu := range hardware {
-			answer.Hardware = append(answer.Hardware, detectedTemplateChipDTO(gpu.Vendor, gpu.Name, hardwarecatalog.FormatCC(gpu.CC), gpu.ArchID))
-		}
+	answer := dto.InferenceTemplateIndex{Items: items, ModelKey: modelKey}
+	if cards != nil && modelKey == "" {
+		answer.Hardware = cards.Chips()
 	}
 	writeJSON(w, http.StatusOK, answer)
 }
 
 func (a *apiHandlers) listInferenceTemplateOrganizations(w http.ResponseWriter, r *http.Request) {
-	models, err := a.d.Store.ListInferenceModels()
+	models, err := deployment.FilterTemplates(a.visibleTemplates(r), templateFilter(r))
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	models, err = filterInferenceModels(models, r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeUseCaseErr(w, err)
 		return
 	}
 	counts := map[string]int64{}
@@ -178,32 +224,31 @@ func (a *apiHandlers) listInferenceTemplateOrganizations(w http.ResponseWriter, 
 
 func (a *apiHandlers) getInferenceTemplate(w http.ResponseWriter, r *http.Request) {
 	modelID := strings.Trim(strings.TrimSpace(chi.URLParam(r, "*")), "/")
-	model, err := a.d.Store.InferenceModelByModelID(modelID)
+	model, err := a.inTenant(r).VisibleInferenceModel(a.deploymentCaller(r).Account, modelID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
+	manage := canRequest(r, auth.ActionTemplatesManage)
 	view := dto.InferenceTemplateDetail{
 		InferenceTemplate: inferenceTemplateView(*model),
-		CanDelete:         model.Source == "user" && canRequest(r, auth.ActionTemplatesManage),
+		CanDelete:         model.Source == "user" && manage,
 	}
-	detected, err := a.d.Store.ListDistinctDetectedGPUs()
+	for _, spec := range model.Specs {
+		if spec.Source != "user" {
+			view.CanDelete = false
+		} else if manage && len(model.Specs) > 1 {
+			view.CanDeleteSpec = true
+		}
+	}
+	support, err := deployment.DetectedTemplateSupport(a.d.Store, *model)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	gpus := make([]chipmatch.GPU, 0, len(detected))
-	for _, gpu := range detected {
-		gpus = append(gpus, chipmatch.ReportedGPU(gpu.Name, gpu.Vendor, gpu.ArchID, gpu.CC))
-	}
-	support, err := detectedTemplateSupport(*model, gpus)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		writeUseCaseErr(w, err)
 		return
 	}
 	view.DetectedSupport = &support
 	view.CanExport = canRequest(r, auth.ActionTemplatesManage)
-	view.ExportSingleOnly = duplicateSpecNames(model.Specs)
+	view.ExportSingleOnly = inferencecatalog.DuplicateSpecNames(model.Specs)
 	view.ReadmeZHCNContent = a.readInferenceTemplateDocumentation(*model, model.ReadmeZHCN)
 	view.ReadmeENContent = a.readInferenceTemplateDocumentation(*model, model.ReadmeEN)
 	w.Header().Set("Cache-Control", "private, no-store")
@@ -211,14 +256,9 @@ func (a *apiHandlers) getInferenceTemplate(w http.ResponseWriter, r *http.Reques
 }
 
 func (a *apiHandlers) summarizeInferenceTemplates(w http.ResponseWriter, r *http.Request) {
-	models, err := a.d.Store.ListInferenceModels()
+	models, err := deployment.FilterTemplates(a.visibleTemplates(r), templateFilter(r))
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	models, err = filterInferenceModels(models, r)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeUseCaseErr(w, err)
 		return
 	}
 	var specs int64
@@ -228,192 +268,32 @@ func (a *apiHandlers) summarizeInferenceTemplates(w http.ResponseWriter, r *http
 	writeJSON(w, http.StatusOK, dto.InferenceTemplateSummary{Deployable: specs, Models: int64(len(models))})
 }
 
-func (a *apiHandlers) listTemplateChips(w http.ResponseWriter, _ *http.Request) {
-	rows := hardwarecatalog.List()
-	items := make([]dto.TemplateChip, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, templateChipDTO(row))
-	}
-	writeJSON(w, http.StatusOK, dto.NewList(items))
-}
-
-func (a *apiHandlers) listDetectedTemplateChips(w http.ResponseWriter, _ *http.Request) {
-	rows, err := a.d.Store.ListDistinctDetectedGPUs()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	items := make([]dto.DetectedTemplateChip, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, detectedTemplateChipDTO(row.Vendor, row.Name, row.CC, row.ArchID))
-	}
-	writeJSON(w, http.StatusOK, dto.NewList(items))
-}
-
 func (a *apiHandlers) importInferenceTemplates(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<20))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if r.URL.Query().Has("from_deployment") {
+		a.saveDeploymentCopy(w, r, raw)
+		return
+	}
 	overwrite, _ := strconv.ParseBool(r.URL.Query().Get("overwrite"))
-	catalog, files, err := a.decodeInferenceCatalog(raw)
+	// Without the app's fetcher an omitted weight size stays unknown.
+	var fetch inferencecatalog.FetchModelMeta
+	if a.d.FetchModelMeta != nil {
+		fetch = a.storeDeployments().FetchModelMeta
+	}
+	imported, err := a.callerTemplateLibrary(r, false).Import(r.Context(), raw, overwrite, fetch)
+	if errors.Is(err, inferencecatalog.ErrMarketEnvelope) {
+		a.requireCommunityPreview(w, r, raw)
+		return
+	}
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, catalogInvalid(err))
+		writeTemplateLibraryErr(w, err)
 		return
 	}
-	if files == nil {
-		// This may contact a remote registry. The write below revalidates
-		// component references against the current catalog under the lock.
-		a.backfillInferenceCatalogWeightBytes(r, &catalog)
-	}
-	needsFiles := files == nil && catalogRequiresLocalFiles(catalog)
-	if needsFiles && !overwrite {
-		writeProductError(w, http.StatusBadRequest, ErrorCatalogPackageRequiredForFiles, "catalog assets and documentation require a .gpuworks-catalog.tar.gz package, or overwrite of an existing packaged model", nil)
-		return
-	}
-	var result dto.InferenceTemplateImportResult
-	err = a.updateCatalog(func(change *catalogChange) error {
-		if files != nil {
-			if err := change.put(files); err != nil {
-				return catalogInvalid(err)
-			}
-		} else if needsFiles {
-			var err error
-			change.digest, change.created, err = a.materializeEditedInferenceCatalogPackage(catalog)
-			if err != nil {
-				return err
-			}
-			stored, err := a.d.CatalogPackages.Load(change.digest)
-			if err != nil {
-				return err
-			}
-			// The package includes dependencies. Write only the edited models.
-			catalog = modelsNamedIn(stored.Catalog, catalog)
-		}
-		models, err := a.importedStoreModels(catalog)
-		if err != nil {
-			return catalogInvalid(err)
-		}
-		change.attach(models)
-		result.Models, result.PackageDigest = len(models), change.digest
-		return a.d.Store.ImportUserInferenceCatalog(models, overwrite)
-	})
-	if err != nil {
-		writeErr(w, catalogImportErrorStatus(err), err)
-		return
-	}
-	result.Warnings = catalogWarningIssues(catalog)
-	writeJSON(w, http.StatusOK, result)
-}
-
-func catalogImportErrorStatus(err error) int {
-	if errors.Is(err, store.ErrInferenceCatalogConflict) {
-		return http.StatusConflict
-	}
-	return http.StatusBadRequest
-}
-
-func (a *apiHandlers) decodeInferenceCatalog(raw []byte) (inferencecatalog.FlatCatalog, fs.FS, error) {
-	if len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
-		if a.d.CatalogPackages == nil {
-			return inferencecatalog.FlatCatalog{}, nil, errors.New("catalog package storage is unavailable")
-		}
-		archive, err := inferencecatalog.ReadPackageArchive(bytes.NewReader(raw))
-		if err != nil {
-			return inferencecatalog.FlatCatalog{}, nil, err
-		}
-		return archive.Package.Catalog, archive.FS, nil
-	}
-	catalog, err := inferencecatalog.DecodeYAML(raw)
-	if err != nil {
-		return inferencecatalog.FlatCatalog{}, nil, err
-	}
-	err = a.validateWithComponentModels(&catalog)
-	return catalog, nil, err
-}
-
-// Each catalog write publishes at most one immutable package.
-type catalogChange struct {
-	packages *packages.Store
-	digest   string
-	created  bool
-}
-
-// updateCatalog serializes package publication, the database change and
-// cleanup. Do remote I/O before entering and write the HTTP response after.
-// apply must report the outcome of the write, not a later readback.
-func (a *apiHandlers) updateCatalog(apply func(*catalogChange) error) error {
-	a.catalogWrite.Lock()
-	defer a.catalogWrite.Unlock()
-	change := catalogChange{packages: a.d.CatalogPackages}
-	if err := apply(&change); err != nil {
-		a.removeCatalogPackageOnFailure(change.digest, change.created)
-		return err
-	}
-	a.pruneUnreferencedCatalogPackages()
-	return nil
-}
-
-func (c *catalogChange) put(files fs.FS) error {
-	var err error
-	c.digest, c.created, err = c.packages.Put(files)
-	return err
-}
-
-func (c *catalogChange) attach(models []store.InferenceModel) {
-	for i := range models {
-		models[i].PackageDigest = c.digest
-		for j := range models[i].Specs {
-			models[i].Specs[j].PackageDigest = c.digest
-		}
-	}
-}
-
-func (a *apiHandlers) removeCatalogPackageOnFailure(digest string, created bool) {
-	if created && digest != "" && a.d.CatalogPackages != nil {
-		// A concurrent request may have committed the same immutable digest after
-		// this request created it but before this request's DB transaction failed.
-		// Prefer a harmless orphan over deleting a package another deployment now
-		// references; the normal GC will remove it once it is truly unreachable.
-		referenced, err := a.d.Store.ReferencedCatalogPackageDigests()
-		if err != nil {
-			return
-		}
-		for _, reference := range referenced {
-			if reference == digest {
-				return
-			}
-		}
-		_ = a.d.CatalogPackages.Remove(digest)
-	}
-}
-
-// User YAML deliberately permits an omitted weight_bytes. The production
-// metadata fetcher resolves the first reachable source, with the configured
-// source preferred, and leaves the value unknown when every source fails.
-func (a *apiHandlers) backfillInferenceCatalogWeightBytes(r *http.Request, catalog *inferencecatalog.FlatCatalog) {
-	if catalog == nil || a.d.FetchModelMeta == nil {
-		return
-	}
-	for modelIndex := range catalog.Models {
-		for specIndex := range catalog.Models[modelIndex].Specs {
-			spec := &catalog.Models[modelIndex].Specs[specIndex]
-			if spec.WeightBytes > 0 {
-				continue
-			}
-			sources := append([]inferencecatalog.WeightSource(nil), spec.Weights.Sources...)
-			for _, source := range sources {
-				// A rank-scoped spec states one rank's size: rank 0's subfolder.
-				subfolder := deploy.ExpandRankSubfolder(source.Subfolder, 0)
-				meta, err := a.storeDeployments().FetchModelMeta(r.Context(), source.Provider, source.RepoID, source.Revision, subfolder, "")
-				if err == nil && meta != nil && meta.WeightBytes > 0 {
-					spec.WeightBytes = meta.WeightBytes
-					break
-				}
-			}
-		}
-	}
+	writeJSON(w, http.StatusOK, dto.InferenceTemplateImportResult{Models: imported.Models, PackageDigest: imported.PackageDigest, Warnings: imported.Warnings})
 }
 
 func inferenceTemplateView(model store.InferenceModel) dto.InferenceTemplate {
@@ -421,7 +301,7 @@ func inferenceTemplateView(model store.InferenceModel) dto.InferenceTemplate {
 	_ = json.Unmarshal([]byte(model.InputModalities), &out.InputModalities)
 	_ = json.Unmarshal([]byte(model.Unsupported), &out.Unsupported)
 	for _, spec := range model.Specs {
-		view := dto.InferenceSpecDTO{ID: spec.ID, Source: spec.Source, Name: spec.Name, DisplayNameZHCN: spec.DisplayNameZHCN, DisplayNameEN: spec.DisplayNameEN, Scenario: spec.Scenario, Engine: spec.Engine, Image: spec.Image, Quantization: spec.Quantization, WeightBytes: spec.WeightBytes, RuntimeWeightBytes: spec.RuntimeWeightBytes, ShmBytes: spec.ShmBytes, MemlockUnlimited: spec.MemlockUnlimited, StartTimeoutSec: spec.StartTimeoutSec, CPULimitMillis: spec.CPULimitMillis, MemoryLimitBytes: spec.MemoryLimitBytes, PreStartScript: spec.PreStartScript, PDMode: spec.PDMode, ManualCommand: spec.ManualCommand}
+		view := dto.InferenceSpecDTO{ID: spec.ID, Source: spec.Source, Name: spec.Name, DisplayNameZHCN: spec.DisplayNameZHCN, DisplayNameEN: spec.DisplayNameEN, Scenario: spec.Scenario, Engine: spec.Engine, Image: spec.Image, Quantization: spec.Quantization, WeightBytes: spec.WeightBytes, RuntimeWeightBytes: spec.RuntimeWeightBytes, ShmBytes: spec.ShmBytes, MemlockUnlimited: spec.MemlockUnlimited, StartTimeoutSec: spec.StartTimeoutSec, CPULimitMillis: spec.CPULimitMillis, MemoryLimitBytes: spec.MemoryLimitBytes, PreStartScript: spec.PreStartScript, PDMode: pdmode.CanonicalName(spec.PDMode), ManualCommand: spec.ManualCommand}
 		view.PDRoles = pdRoleShapesView(spec.PDRoles)
 		view.CatalogChannel, view.CatalogVersion = spec.CatalogChannel, spec.CatalogVersion
 		if policy := spec.PDPolicy; policy != nil {
@@ -492,6 +372,22 @@ func enrichTemplateAPIContract(contract *dto.APIContract, raw json.RawMessage) {
 		}
 		if example, err := inferenceapi.BuildExample(source, "<served-model>"); err == nil {
 			operation.Example = &example
+		}
+	}
+	for index := range contract.Routes {
+		route := &contract.Routes[index]
+		source := inferenceapi.Route{Name: route.Name, Path: route.Path, Upstream: route.Upstream, Methods: route.Methods}
+		for _, candidate := range declared.Routes {
+			if candidate.Name == route.Name {
+				source = candidate
+				break
+			}
+		}
+		if normalized, err := inferenceapi.NormalizeRoutes([]inferenceapi.Route{source}); err == nil && len(normalized) == 1 {
+			route.Methods = normalized[0].Methods
+		}
+		if example, err := inferenceapi.BuildRouteExample(source, "<served-model>", nil); err == nil {
+			route.Example = &example
 		}
 	}
 }

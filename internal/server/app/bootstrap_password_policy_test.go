@@ -29,7 +29,7 @@ func TestBootstrapPreservesExplicitTrustedServiceGroupMode(t *testing.T) {
 	t.Setenv(adminPasswordEnvVar, "")
 	st := bootstrapPolicyStore(t)
 	const password = "seven teal otters cross the meadow"
-	if _, _, _, err := st.EnsureAdmin("admin", password); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", password); err != nil {
 		t.Fatal(err)
 	}
 	cfg := Config{AdminUser: "admin", DataDir: t.TempDir()}

@@ -32,6 +32,8 @@ var routeEffects = map[string]aihelper.Effect{
 	"DELETE /api/v1/ai/configs/{id}":                             effectIrreversible,
 	"DELETE /api/v1/apikeys/{prefix}":                            effectIrreversible,
 	"DELETE /api/v1/benchmarks/{id}":                             effectIrreversible,
+	"DELETE /api/v1/community/copies/{id}":                       effectIrreversible,
+	"DELETE /api/v1/community/stages/{id}":                       effectRecoverable,
 	"DELETE /api/v1/deployments/{id}":                            effectIrreversible,
 	"DELETE /api/v1/deployments/{id}/schedule/{sid}":             effectIrreversible,
 	"DELETE /api/v1/deployments/{id}/wake-waiting":               effectRecoverable,
@@ -106,6 +108,10 @@ var routeEffects = map[string]aihelper.Effect{
 	"POST /api/v1/benchmarks/probe":                              effectRead,
 	"POST /api/v1/benchmarks/tokenizers/import":                  effectRecoverable,
 	"POST /api/v1/benchmarks/{id}/cancel":                        effectRecoverable,
+	"POST /api/v1/community/copies/{id}/clone":                   effectRecoverable,
+	"POST /api/v1/community/imports":                             effectRecoverable,
+	"POST /api/v1/community/imports/preview":                     effectRead,
+	"POST /api/v1/community/imports/resolve-link":                effectRead,
 	"POST /api/v1/deployments":                                   effectRecoverable,
 	"POST /api/v1/deployments/preflight":                         effectRead,
 	"POST /api/v1/deployments/{id}/catalog-template":             effectRead,
@@ -295,6 +301,7 @@ var routeEffects = map[string]aihelper.Effect{
 	"PUT /api/v1/pull/source-rules/{id}":                         effectIrreversible,
 	"PUT /api/v1/pull/sync-groups/{id}":                          effectRecoverable,
 	"PUT /api/v1/server/listen":                                  effectIrreversible,
+	"PUT /api/v1/server/template-repository":                     effectIrreversible,
 	"PUT /api/v1/server/outbound-policy":                         effectIrreversible,
 	"PUT /api/v1/settings/{key}":                                 effectIrreversible,
 	"PUT /api/v1/slurm/clusters/{uuid}":                          effectRecoverable,
@@ -309,18 +316,31 @@ var routeEffects = map[string]aihelper.Effect{
 }
 
 // credentialReads are the GET routes that answer with a credential, and
-// what handing it out does. Every other GET is a read. The two below answer
+// what handing it out does. Every other GET is a read. Two of them answer
 // with a cluster's enrollment token (the Kubernetes manifest, the Slurm
 // setup commands): whoever holds it brings machines into the platform as
 // agents, which no later request undoes, so they are irreversible and only
 // a write token or a login session reaches them (docs/adr/0133 decision 1,
 // "when in doubt, irreversible"). The Slurm setup script is not listed: it
-// carries a placeholder in place of the token (slurm_script.go).
+// carries a placeholder in place of the token (slurmcluster.RedactedToken).
+//
+// The third is a deployment's edit draft, which holds the environment and
+// the engine arguments as the deployer typed them, tokens included. Reading
+// it does what the edit it is sent back with does (PUT /deployments/{id}), so
+// it is recoverable: a scope that may edit reads the draft, a read token does
+// not (launch_secrets.go masks the same values in every other answer).
+//
+// The fourth is a diagnostics collection: it holds the records of its
+// deployments and instances, and one made before those were redacted holds
+// their launch secrets as stored, so it is recoverable like the draft.
+//
 // TestNoGETHandsANarrowTokenACredential asks every GET for the credentials,
 // so one that starts handing one out without a line here fails.
 var credentialReads = map[string]aihelper.Effect{
-	"GET /api/v1/kube/clusters/{uuid}/manifest": effectIrreversible,
-	"GET /api/v1/slurm/clusters/{uuid}/setup":   effectIrreversible,
+	"GET /api/v1/deployments/{id}/draft":            effectRecoverable,
+	"GET /api/v1/diagnostics/bundles/{id}/download": effectRecoverable,
+	"GET /api/v1/kube/clusters/{uuid}/manifest":     effectIrreversible,
+	"GET /api/v1/slurm/clusters/{uuid}/setup":       effectIrreversible,
 }
 
 // previewQueries are routes whose query makes a request a preview: an
@@ -417,6 +437,7 @@ var assistantKeptWrites = map[string]string{
 	"POST /api/v1/access-address/retry":                 "platform access address",
 	"PUT /api/v1/access-address":                        "platform access address",
 	"PUT /api/v1/server/listen":                         "the server's listeners",
+	"PUT /api/v1/server/template-repository":            "template repository",
 	"PUT /api/v1/server/outbound-policy":                "outbound access policy",
 	"POST /api/v1/server/restart":                       "restarts the control plane",
 	"POST /api/v1/updates/server":                       "upgrades the control plane",

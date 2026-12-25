@@ -14,6 +14,10 @@ import (
 	"gpuworks.ai/gpuworks/pkg/bench/metrics"
 )
 
+// detailKeepTimeout bounds how long publishing a server-origin detail waits
+// for this member to copy it into its canonical copies and index it.
+const detailKeepTimeout = 30 * time.Second
+
 // Execute drives a claimed server-origin run until it ends or ctx does.
 // Statuses, warnings and process samples are written through w, bound to the
 // term's context; per-request detail goes to the artifact directory. When
@@ -73,7 +77,19 @@ func (e *Executor) execute(ctx, termCtx context.Context, w store.BenchmarkExecut
 			if detailSeq != seq {
 				return ""
 			}
-			path, _ := detail.Close()
+			var keepCtx context.Context
+			var cancel context.CancelFunc
+			if termCtx != nil {
+				keepCtx, cancel = context.WithTimeout(termCtx, detailKeepTimeout)
+			} else {
+				keepCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), detailKeepTimeout)
+			}
+			defer cancel()
+			path, err := detail.CloseKept(keepCtx, e.d.Materials)
+			if err != nil {
+				e.d.Log.Warn("benchmark detail was not kept in canonical material copies", "run", run.ID, "point", seq, "err", err)
+				return ""
+			}
 			return path
 		},
 	})
@@ -87,7 +103,11 @@ func (e *Executor) writeSample(w store.BenchmarkExecutionWrites, runID uint, seq
 		return
 	}
 	now := time.Now().UTC()
-	if err := w.AppendCurveSample(runID, seq, now, sample); err != nil || e.d.MetricsIngest == nil {
+	curve := store.BenchmarkCurveSample{
+		OutputTput: sample.OutputTput, TotalTput: sample.TotalTput, RequestTput: sample.RequestTput,
+		TTFTP50: sample.TTFTP50, TPOTP50: sample.TPOTP50, LatencyP99: sample.LatencyP99,
+	}
+	if err := w.AppendCurveSample(runID, seq, now, curve); err != nil || e.d.MetricsIngest == nil {
 		// A sample the term could no longer record stays out of the TSDB
 		// too, so the curve and the metrics agree.
 		return

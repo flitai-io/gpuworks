@@ -73,7 +73,9 @@ func (s *Service) evaluatePlan(env evaluatePlanEnv) (evaluatePlanResult, bool) {
 		if env.selection.Spec != nil {
 			specWeightBytes = env.selection.Spec.WeightBytes
 		}
-		s.persistCatalogWeight(env.model, specWeightBytes)
+		if !s.target.Managed() {
+			s.persistCatalogWeight(env.model, specWeightBytes)
+		}
 		request := evaluationLaunchRequest(env, node)
 		request.RuntimeImageCached = out.nodeImageCached
 		request.ModelRules.SaveTo = s.previewSaveToStorageID(req.ModelSource, env.model, node)
@@ -108,7 +110,7 @@ func (s *Service) evaluatePlan(env evaluatePlanEnv) (evaluatePlanResult, bool) {
 		// launch would use: one input, one breakdown, one schedule.
 		out.placement = previewPlan.Output.Placement
 		out.modelWeightBytes = previewPlan.Output.Breakdown.WeightBytes
-		resp.Breakdown = previewPlan.Output.Breakdown
+		resp.Breakdown = evaluateBreakdown(&previewPlan)
 		result := previewPlan.Output.Result
 		if !result.OK {
 			if count := planning.CardCountOf(previewPlan.Input, &result.Message); count != nil {
