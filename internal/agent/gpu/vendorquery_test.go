@@ -1,8 +1,10 @@
 package gpu
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -358,5 +360,184 @@ func TestVendorCLISlowNamesABinaryByItsBaseName(t *testing.T) {
 	})
 	if !VendorCLISlow("gw-path-smi") {
 		t.Fatal("a slow CLI run by its full path is not slow by its name")
+	}
+}
+
+// A local query must run directly even with an empty PATH. Check the
+// actual executable as well as its output: an absolute env wrapper could
+// otherwise pass the test even when the host only has /bin/env.
+func TestQueryVendorCLIEnvAppliesToTheCommandOnly(t *testing.T) {
+	queryTimings(t, 2*time.Second, 10*time.Second, time.Minute)
+	const name = "gw-env-query-tool"
+	dir := fakeCLI(t, name, `printf '%s|%s|%s\n' "$GW_SPACES" "$GW_OVERRIDE" "$GW_KEEP"`)
+	t.Setenv("PATH", "")
+	t.Setenv("GW_SPACES", "")
+	t.Setenv("GW_OVERRIDE", "from agent")
+	t.Setenv("GW_KEEP", "kept")
+	cli := vendorCLI{name: filepath.Join(dir, name), env: []string{"GW_SPACES=hello world", "GW_OVERRIDE=from command"}}
+	if cmd := cliCommandEnv(t.Context(), cli.env, cli.name); cmd.Path != cli.name {
+		t.Fatalf("local query uses wrapper %q", cmd.Path)
+	}
+	out, err := cli.query(t.Context(), false)
+	if err != nil || out != "hello world|from command|kept\n" {
+		t.Fatalf("query out=%q err=%v", out, err)
+	}
+	if os.Getenv("GW_SPACES") != "" || os.Getenv("GW_OVERRIDE") != "from agent" {
+		t.Fatal("query changed the agent environment")
+	}
+}
+
+// A private query hands only stdout to its parser, never enters the public
+// cache, and never logs its output or stderr diagnostics.
+func TestPrivateQueryHandsOnlyStdoutToItsParserAndPublishesNothing(t *testing.T) {
+	queryTimings(t, 2*time.Second, 10*time.Second, time.Minute)
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	tool := filepath.Join(t.TempDir(), "gw-private-tool")
+	script := "#!/bin/sh\necho 'private stdout'\necho 'private diagnostic' >&2\nexit 3\n"
+	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	type parsed struct {
+		out       string
+		began, at time.Time
+		err       error
+	}
+	results := make(chan parsed, 1)
+	pending := vendorCLI{name: tool}.startPrivateQuery([]string{"--query"}, func(out string, began, at time.Time, err error) {
+		results <- parsed{out: out, began: began, at: at, err: err}
+	})
+	<-pending.done
+	got := <-results
+
+	if got.out != "private stdout\n" {
+		t.Fatalf("parser stdout = %q, want only stdout", got.out)
+	}
+	var exitErr interface{ ExitCode() int }
+	if !errors.As(got.err, &exitErr) || exitErr.ExitCode() != 3 {
+		t.Fatalf("parser err = %v, want the exit status", got.err)
+	}
+	if got.began.IsZero() || got.at.Before(got.began) {
+		t.Fatalf("parser times began=%s at=%s", got.began, got.at)
+	}
+	vendorQueries.Lock()
+	cached := len(vendorQueries.byKey)
+	b := vendorQueries.binaries[binaryKey(tool)]
+	pendingCount := 0
+	if b != nil {
+		pendingCount = b.pending
+	}
+	vendorQueries.Unlock()
+	if cached != 0 || pendingCount != 0 {
+		t.Fatalf("private query published: cached=%d pending=%d", cached, pendingCount)
+	}
+	if logs.Len() != 0 {
+		t.Fatalf("private query wrote logs: %s", logs.String())
+	}
+}
+
+func waitForPath(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not appear", path)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// A private query and a public query of one binary share its slot: while the
+// private query holds it, the public caller waits, and the private answer
+// never shows up in the public cache.
+func TestPrivateQuerySerializesWithPublicQueriesOfTheSameBinary(t *testing.T) {
+	queryTimings(t, time.Second, 10*time.Second, time.Minute)
+	dir := t.TempDir()
+	tool := filepath.Join(dir, "gw-serial-tool")
+	script := `#!/bin/sh
+d="$(dirname "$0")"
+mkdir "$d/lock" 2>/dev/null || echo "overlap $1" >> "$d/overlap"
+echo "start $1" >> "$d/log"
+if [ "$1" = hold ]; then
+  : > "$d/entered"
+  while [ ! -e "$d/release" ]; do sleep 0.005; done
+fi
+echo "end $1" >> "$d/log"
+rmdir "$d/lock" 2>/dev/null
+echo "answer $1"
+`
+	if err := os.WriteFile(tool, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	type parsed struct {
+		out string
+		err error
+	}
+	parsedCh := make(chan parsed, 1)
+	pending := vendorCLI{name: tool}.startPrivateQuery([]string{"hold"}, func(out string, _ time.Time, _ time.Time, err error) {
+		parsedCh <- parsed{out: out, err: err}
+	})
+	defer os.WriteFile(filepath.Join(dir, "release"), nil, 0o600)
+	waitForPath(t, filepath.Join(dir, "entered"))
+
+	vendorQueries.Lock()
+	b := vendorQueries.binaries[binaryKey(tool)]
+	pendingBefore := 0
+	if b != nil {
+		pendingBefore = b.pending
+	}
+	vendorQueries.Unlock()
+	if b == nil || pending.binary != b || pendingBefore != 1 {
+		t.Fatalf("private query did not take the binary slot: sameBinary=%t pending=%d", pending.binary == b, pendingBefore)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	defer cancel()
+	if out, err := QueryVendorCLI(ctx, tool, "public"); !errors.Is(err, context.DeadlineExceeded) || out != "" {
+		t.Fatalf("public query while private holds the slot: out=%q err=%v, want context.DeadlineExceeded", out, err)
+	}
+	vendorQueries.Lock()
+	pendingAfter := b.pending
+	byKey := len(vendorQueries.byKey)
+	vendorQueries.Unlock()
+	if pendingAfter != 2 || byKey != 1 {
+		t.Fatalf("public query queued pending=%d cache=%d, want 2 and 1", pendingAfter, byKey)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	<-pending.done
+	got := <-parsedCh
+	if got.err != nil || got.out != "answer hold\n" {
+		t.Fatalf("private query result out=%q err=%v", got.out, got.err)
+	}
+	waitIdle(t, tool)
+
+	rawLog, err := os.ReadFile(filepath.Join(dir, "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLog := "start hold\nend hold\nstart public\nend public\n"
+	if string(rawLog) != wantLog {
+		t.Fatalf("commands were not serialized:\n%s\nwant:\n%s", rawLog, wantLog)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "overlap")); err == nil {
+		t.Fatal("private and public queries ran at the same time")
+	}
+	vendorQueries.Lock()
+	defer vendorQueries.Unlock()
+	for key, q := range vendorQueries.byKey {
+		if strings.Contains(q.out, "answer hold") || strings.Contains(q.okOut, "answer hold") {
+			t.Fatalf("private output entered public cache entry %q", key)
+		}
 	}
 }

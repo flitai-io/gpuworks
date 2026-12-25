@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -260,12 +259,7 @@ func (cli vendorCLI) runQuery(q *vendorQuery, b *vendorBinary, done chan struct{
 	ctx, cancel := context.WithTimeout(context.Background(), vendorQueryLimit)
 	defer cancel()
 	var buf bytes.Buffer
-	executable, argv := name, args
-	if len(cli.env) != 0 {
-		executable = "/usr/bin/env"
-		argv = append(append(slices.Clone(cli.env), name), args...)
-	}
-	cmd := cliCommand(ctx, executable, argv...)
+	cmd := cliCommandEnv(ctx, cli.env, name, args...)
 	killGroupOnCancel(cmd)
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
