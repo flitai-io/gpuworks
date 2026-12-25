@@ -23,10 +23,18 @@ var tenantActions = [len(actionVocabulary)]bool{
 	ActionBenchmarksDelete:     true,
 	ActionBatchesRead:          true,
 	ActionBatchesSubmit:        true,
+	ActionBatchesCreate:        true,
+	ActionAPIKeysRead:          true,
+	ActionAPIKeysManage:        true,
+	ActionAPIKeysManageAll:     true,
+	ActionUsageReadKeys:        true,
 	ActionUsersRead:            true,
 	ActionUsersManage:          true,
 	ActionPlatformTokensManage: true,
 	ActionLimitsRead:           true,
+	ActionTemplatesRead:        true,
+	ActionModelsRead:           true,
+	ActionImagesRead:           true,
 }
 
 // OpenToTenants reports whether a caller outside the default tenant may take

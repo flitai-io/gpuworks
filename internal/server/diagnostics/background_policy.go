@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -48,6 +49,7 @@ func (p BackgroundPolicy) validated() (BackgroundPolicy, error) {
 
 type backgroundSettings struct {
 	setting     *replicated.Setting[BackgroundPolicy]
+	saveMu      sync.Mutex
 	applyFailed atomic.Bool
 }
 
@@ -135,9 +137,13 @@ func (m *Manager) AgentDebugPolicy() (proto.AgentDebugPolicy, bool) {
 	return p.agentPolicy(), true
 }
 
-func (m *Manager) UpdateBackgroundPolicy(ctx context.Context, p BackgroundPolicy) (BackgroundPolicy, error) {
+func (m *Manager) UpdateBackgroundPolicy(ctx context.Context, p BackgroundPolicy, write replicated.Write) (BackgroundPolicy, error) {
 	if m.background.setting == nil {
 		return p, errors.New("background diagnostics storage is unavailable")
 	}
-	return p, m.background.setting.Save(ctx, p)
+	// Serialize the row writes with their post-commit callbacks so that an older
+	// save cannot apply after a newer one has already reached the agents.
+	m.background.saveMu.Lock()
+	defer m.background.saveMu.Unlock()
+	return p, m.background.setting.SaveThrough(ctx, p, write)
 }

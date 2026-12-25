@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Button, Card, DatePicker, Form, Popconfirm, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, DatePicker, Form, Popconfirm, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { useTranslation } from "react-i18next";
@@ -13,6 +13,7 @@ import { diagnosticsBundleDownloadURL, type DiagnosticsBundle, type DiagnosticsB
 import { HelpTip } from "../../ui-kit/HelpTip";
 import { Notice } from "../../ui-kit/Notice";
 import { Checkbox } from "../../components/ui/checkbox";
+import SettingsSection from "./SettingsSection";
 
 const { Paragraph } = Typography;
 
@@ -92,14 +93,14 @@ export default function DiagnosticsBundleCard() {
     }
   };
 
-  const failure = (b: DiagnosticsBundle) => (b.code ? productMessageText(tCommon, { code: b.code, message: b.error ?? "" }) : b.error || "—");
+  const failure = (b: DiagnosticsBundle) => (b.code ? productMessageText(tCommon, { code: b.code, params: b.params, message: b.error ?? "" }) : b.error || "—");
   const itemNote = (item: DiagnosticsBundleItem) => item.code ? <>
     {productMessageText(tCommon, { code: item.code, params: item.params, message: item.message ?? "" })}
     {item.evidence && <>{" "}<Typography.Text code>{item.evidence}</Typography.Text></>}
   </> : null;
 
   return (
-    <Card title={t("diagnostics.bundle.title")}>
+    <SettingsSection id="diagnostics-bundle" title={t("diagnostics.bundle.title")}>
       <Paragraph type="secondary">{t("diagnostics.bundle.description", { days: limits?.keep_days ?? 7 })}</Paragraph>
       {bundles.error && <Alert type="error" showIcon message={apiErrorText(tCommon, bundles.error)} style={{ marginBottom: 12 }} />}
       {silent.length > 0 && <div style={{ marginBottom: 12 }}><Notice tone="warning" title={t("diagnostics.bundle.unavailableMembers", { members: silent.join(", ") })} /></div>}
@@ -212,6 +213,6 @@ export default function DiagnosticsBundleCard() {
           },
         ]}
       />
-    </Card>
+    </SettingsSection>
   );
 }

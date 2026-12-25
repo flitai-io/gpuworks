@@ -75,10 +75,13 @@ Republishing the same version preserves the original documentation bytes. Histor
 
 ## Version Numbers
 
-Releases use calendar versions `YY.M.PATCH`, tagged as `vYY.M.PATCH`, for example `v26.11.0`.
+Release versions are written `YY.M.PATCH`, tagged as `vYY.M.PATCH`, for example `v26.11.0`.
 
-- `YY.M` is the year and month the release branch is cut from master, with no zero padding on the month (`26.1.0`, not `26.01.0`). The first version of a release line has `PATCH` 0;
-  each later bug-fix-only patch version increments it by one.
+- `YY.M` is the release line: `YY` is the two-digit year the release branch is cut from master, and `M` is the line's sequence number in that year. The year's first line takes
+  the month of the cut; each later line in the same year takes the previous line's `M` plus one, so `M` may exceed 12 and need not equal the month (2026's first line,
+  `26.11`, was cut in November, and `26.12` and `26.13` follow it one by one); a new year starts again at the month of its cut. Release lines compare by `(YY, M)`: `26.13` comes after
+  `26.12` and before `27.1`. `M` is at least 1 with no zero padding (`26.1.0`, not `26.01.0`); see the 2026-12-11 revision of [ADR 0122](../adr/0122-compat-code-support-window.md).
+  The first version of a release line has `PATCH` 0; each later bug-fix-only patch version increments it by one.
 - Each release line has one branch, `release/YY.M`, cut from a chosen commit on master. Only bug fixes go onto the branch: a fix is merged into master first, then
   applied to the release branch with `git cherry-pick -x`.
 - Register the release line when cutting the branch ([ADR 0122](../adr/0122-compat-code-support-window.md)). First run
@@ -118,7 +121,7 @@ and `<sha256>` is the content digest of the corresponding catalog file:
 |---|---|
 | `<channel>/index.json` | An ed25519 signature envelope containing the signed release index; the body lists server archives for each platform, the image catalog, and the inference template catalog package, with a path, size, and sha256 for each file |
 | `<channel>/latest` | The release id as plain text, used to locate the version for the initial download |
-| `<channel>/manifest.json` | Offline schema 3 catalog matching the signed `image_catalog` entry. Current servers use `image_catalog_v7.path`; schema 6 servers use `image_catalog_v6.path`; schema 5 servers use `image_catalog_v5.path`; servers of v26.12.0 and earlier use `image_catalog_v4.path` (the schema 4 projection) |
+| `<channel>/manifest.json` | Offline schema 3 catalog matching the signed `image_catalog` entry. Current servers use `image_catalog_v10.path`; schema 9 servers use `image_catalog_v9.path`; schema 8 servers use `image_catalog_v8.path`; schema 7 servers use `image_catalog_v7.path`; schema 6 servers use `image_catalog_v6.path`; schema 5 servers use `image_catalog_v5.path`; servers that support up to schema 4, such as v26.12.0, use `image_catalog_v4.path`; servers that support up to schema 3, such as v26.11.4, use this fixed URL |
 | `releases/<release_id>/` | Server archives and `SHA256SUMS` |
 | `catalog/images/<sha256>.json` | The image catalog identified by its content digest |
 | `catalog/templates/<sha256>.tar.gz` | The inference template catalog package identified by its content digest |
@@ -160,6 +163,9 @@ Credentials and the signing private key are protected, masked CI variables: `GPU
 objects in `gpuworks-dl` (Alibaba Cloud RAM user and Huawei Cloud IAM user `gpuworks-dist-ci`, with policy `gpuworks-dist-publish`,
 and R2 account token `gpuworks-dist-ci`). These identities cannot create buckets, so both publishing scripts set `no_check_bucket` for rclone.
 
+Before uploading, the script checks runner image digests against the image registries, including Docker Hub. When the CI network cannot reach Docker Hub directly, set the CI variable `GPUWORKS_DIST_REGISTRY_PROXY`
+to an HTTP proxy. Only this check uses it; quay.io, Huawei Cloud SWR, and the uploads to the three sources still connect directly.
+
 To publish manually from a local machine, use `make dist-publish CHANNEL=nightly`,
 with credentials in `secrets/dist-publish.env`. To publish a release, run `make release-packages CHANNEL=release GPUWORKS_RELEASE_ID=v26.11.0`, then
 `make dist-publish CHANNEL=release`.
@@ -199,8 +205,10 @@ rules: every push to master builds `nightly` (the release id is the 8-character 
 3. Four build jobs package one archive each by OS and architecture, embedding the UI the gates built;
 4. A version tag also calls `docs.yml` to build the docs site, then prints the handbooks in both languages;
 5. The `publish` job merges the four outputs (plus the PDFs for a tag) and runs `scripts/publish_dist.sh`;
-6. A version tag also gets a GitHub release carrying the four archives, a `SHA256SUMS` covering all of them
-   and the PDFs, with notes from `docs-en/releases/<tag>.md` minus its translation review markers.
+6. A version tag also gets a GitHub release titled `GPUWorks <tag>`, carrying the four archives, a `SHA256SUMS` covering all of them
+   and the PDFs. Its notes are the download page `scripts/github_release_body.sh` prints:
+   the archive table for GitHub, Alibaba Cloud OSS and Huawei Cloud OBS, verify and install steps, the PDF handbooks and the release commit, summarized by the intro paragraph of `docs-en/releases/<tag>.md` (the intro must not hold relative links; the script fails on one).
+   While GitLab is the publisher, the archives attached here are GitHub's own builds, whose bytes (build time included) differ from those on the distribution sources; after publishing, replace these assets by hand with the four archives and `SHA256SUMS` from the sources.
 
 GitLab remains the only publisher to the distribution sources. The `publish` job runs only when the
 repository variable `GPUWORKS_DIST_PUBLISH` is `true`; at the switch, turn off GitLab's `release-publish`
@@ -234,7 +242,7 @@ so rebuilding only the server does not incorporate updates to them. Validate or 
 
 | Asset | File | Platform | Validation/Rebuild |
 |---|---|---|---|
-| NVIDIA HAMi | `internal/assets/bin/libvgpu.so` | One copy, compiled against the oldest supported glibc baseline | `make check-libvgpu` (`scripts/check_libvgpu_compat.sh`) |
+| NVIDIA HAMi | `internal/assets/bin/libvgpu.so` (amd64) and `internal/assets/bin/libvgpu-arm64.so` (arm64) | Two builds on the GLIBC_2.17 baseline; arm64 comes from the official HAMi v2.11.0 arm64 image, with provenance and extraction in `build/runtime-assets/libvgpu/README.md` | `make check-libvgpu` (`scripts/check_libvgpu_compat.sh`, once per file; also run in CI) |
 | RDMA bandwidth test tool | `internal/assets/bin/ib_write_bw-{x86_64,arm64}` | x86_64 + arm64; uses the host's RDMA userspace libraries at runtime | `make check-perftest` (`scripts/check_perftest_compat.sh`); see `build/runtime-assets/perftest/README.md` for build instructions |
 | Ascend vcann-rt | `internal/assets/bin/runtime-assets/ascend/linux-{amd64,arm64}/libvruntime.so` | One copy each for amd64 + arm64 | `make runtime-assets-verify`; rebuild with `make runtime-assets` |
 | PPU ppu-slicing-shim | `internal/assets/bin/runtime-assets/ppu/linux-amd64/hggc-13.0/{hggc_quota.so,hgml_dlsym_hook.so}` | Currently amd64 only | Same as above |
@@ -256,6 +264,18 @@ The built-in inference catalog is a content-addressed package, meaning it is ide
 embedded seed is generated from the gpuworks-runner build matrix by `make image-manifest` and enters the [distribution channel](#发布通道) with every release; see the
 [CLI Reference](../reference/cli.md#gpuworks-image-manifest). Unit tests fail if the embedded seed differs from the matrix.
 
+### Official Single-Spec Proof
+
+Run `gpuworks-dist official-spec` offline on the signing host. Prepare a read-only mirror containing `release.json` or `nightly.json` and the template archive named `<sha256>.tar.gz` using the SHA-256 in that index. Check the market, release ID, market version, original model, spec and channel version against the approval. Supply the exact compact UTF-8 JSON payload awaiting platform signature without a trailing newline.
+
+```sh
+gpuworks-dist official-spec -dir "$MIRROR" -channel "$CHANNEL" -channel-version "$CATALOG_VERSION" \
+  -model "$MODEL_ID" -spec "$SPEC_NAME" -hub "$HUB_ID" -release-id "$RELEASE_ID" -version "$VERSION" \
+  -manifest "$PAYLOAD" -key-id "$PROOF_KEY_ID" -key-file "$PROOF_KEY_FILE" > proof.json
+```
+
+The tool checks the index against the embedded public keys, verifies the version, length, archive hash, native package digest and schema, then recomputes the configuration digest, risks and file list for one spec. It emits an `official-spec-v1` proof only on an exact byte match. Discard output on any failure. Use a dedicated Ed25519 PKCS8 PEM private key file accessible only to its owner. Share the proof and verification public key with the market. Keep the private key on the signing host. This command leaves whole-package indexes, catalog synchronization and release activation unchanged.
+
 ## Upgrade and Rollback
 
 - Server: `gpuworks upgrade` automatically stops the service, creates a backup (database + `master.key` + old binary), performs an atomic replacement,
@@ -272,17 +292,19 @@ embedded seed is generated from the gpuworks-runner build matrix by `make image-
 
 <!-- translation-source-sha256: 42932b93632fa7546204b34d9107d978394aecabb5dea1d91d77f4aecd28097e ## Release Documentation PDFs -->
 
-<!-- translation-source-sha256: 92e171b2b7db164d9097cb626f7f3648a3ba23ea977b4e37d5ba644f4dd8ae81 ## Version Numbers -->
+<!-- translation-source-sha256: fc2dff203b35d4781733d06702a4eea5c1e4ac20d039d4796bb3f544a0ee9715 ## Version Numbers -->
 
-<!-- translation-source-sha256: 82af2d603d048bfee201f0c54fce2137ce21e6d9d2900929182385e7510224b0 ## Distribution Channel -->
+<!-- translation-source-sha256: b9081fc916bd5bcca8e9941bd834a9f10ad5e984f257ef333f449ac22e74d94f ## Distribution Channel -->
 
-<!-- translation-source-sha256: 43e6e82a406f6474f33b1436024c8e7d2e9a8f5167bc8d4a1ed73cfd15fea161 ### GitHub Actions Releases -->
+<!-- translation-source-sha256: a2bb79fc83b34947f15daf5e4ab69f3fcbbee29e61de817826cedb8f961a7ef9 ### GitHub Actions Releases -->
 
 <!-- translation-source-sha256: 32a0c93ed7537847e5c6869de4228919ff01e969e898cef1f5f3a268150adfcd ### Kubernetes Agent Image -->
 
-<!-- translation-source-sha256: 28162a8691fe3e14460cdf3b97b977de5713069ca949be433af79bd0c0473b36 ## Embedded Native Assets -->
+<!-- translation-source-sha256: 282ebf6cfe0516eb27941c59209e0b6d7483a13413b553f80f67e2623f2a351f ## Embedded Native Assets -->
 
 <!-- translation-source-sha256: a6733565856202d23003d644b735bd8ce7dce418fb278199d5e2dd49c202561d ## Database and Catalog Packages -->
+
+<!-- translation-source-sha256: 7f5485b3bf7e625da2b388312285191c16a1ce81d03f93c399295ef3eb06895a ### Official Single-Spec Proof -->
 
 <!-- translation-source-sha256: 3027f836a7754e1a3e7900b93c5102a75164ef89c3a9c1e20e9bcc2541175d09 ## Upgrade and Rollback -->
 

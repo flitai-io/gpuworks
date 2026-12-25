@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+
+	enginenames "gpuworks.ai/gpuworks/internal/engines"
 )
 
 // ReverseArgs separates an already-tokenized engine argv into dictionary values
@@ -22,13 +25,10 @@ func ReverseArgs(engine string, args []string) (map[string]any, []string, error)
 	return params, residual, err
 }
 
-// TemplateParamKeys lists the dictionary keys of the flags a template's argv
-// keeps whole: a flag several keys share, such as vLLM's --speculative-config,
-// is never read into values, so it stays in the argv while the launch runs
-// with each key it carries - including a key its value does not set. A flag of
-// a single key is left out, even one whose value the reader cannot decode: a
-// key of its own is cleared and kept like any other key.
-func TemplateParamKeys(engine string, args []string) ([]string, error) {
+// SharedFlagParamKeys lists every dictionary key of a flag kept whole in
+// the given argv. For example, vLLM's --speculative-config also owns the draft
+// model key when its JSON omits the model. Single-key flags are excluded.
+func SharedFlagParamKeys(engine string, args []string) ([]string, error) {
 	if len(args) == 0 {
 		return nil, nil
 	}
@@ -44,7 +44,7 @@ func TemplateParamKeys(engine string, args []string) ([]string, error) {
 	keys := map[string]struct{}{}
 	for _, token := range residual {
 		flag, _, _ := splitInlineFlag(token)
-		if entries := byFlag[flag]; len(entries) > 1 {
+		if entries := byFlag[normalizeLongFlag(flag)]; len(entries) > 1 {
 			for _, entry := range entries {
 				keys[entry.spec.Key] = struct{}{}
 			}
@@ -139,7 +139,21 @@ type flagEntry struct {
 	on   bool
 }
 
+// Flag spellings come from the static dialect dictionaries. Callers only
+// read this index; registry-dependent selectors have no flag of their own.
+var dialectFlagIndexes = sync.OnceValue(func() map[string]map[string][]flagEntry {
+	indexes := make(map[string]map[string][]flagEntry)
+	for _, engine := range enginenames.DialectNames() {
+		indexes[engine] = buildFlagIndex(engine)
+	}
+	return indexes
+})
+
 func flagIndex(engine string) map[string][]flagEntry {
+	return dialectFlagIndexes()[engine]
+}
+
+func buildFlagIndex(engine string) map[string][]flagEntry {
 	params := engineParams(engine)
 	index := make(map[string][]flagEntry, len(params)*2)
 	for _, spec := range params {

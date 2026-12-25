@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { consoleManifestApi, type ConsoleBanner, type ConsoleFeature, type ConsolePlatform, type FeatureAccess } from "../consoleManifest";
+import { consoleManifestApi, type ConsoleBanner, type ConsoleFeature, type ConsolePlatform, type DefaultAddresses, type FeatureAccess } from "../consoleManifest";
 import { subscribeSessionChanges } from "../session";
 
 /**
@@ -28,6 +28,27 @@ interface Snapshot {
    * granting none.
    */
   actionsListed?: boolean;
+  /** True when the server offers the experience environment (manifest.experience_available). */
+  experienceAvailable?: boolean;
+  /** The pages the server offers the viewer (manifest.tenants_available is "tenants"). */
+  offers?: ReadonlySet<ConsoleOffer>;
+  /** True when the server has the console name the viewer's tenant (manifest.tenant_shown). */
+  tenantShown?: boolean;
+  /** True while the server has the console raise a leader change (manifest.leader_change_notice). */
+  leaderChangeNotice?: boolean;
+  /** Server-computed prefill addresses by listener function when access_address is set. */
+  defaultAddresses?: DefaultAddresses;
+}
+
+/**
+ * ConsoleOffer names a page the console manifest offers the viewer by a
+ * flag of its own: "tenants" is tenants_available.
+ */
+export type ConsoleOffer = "tenants";
+
+/** offersOf are the pages manifest offers. */
+function offersOf(manifest: { tenants_available?: boolean }): ReadonlySet<ConsoleOffer> {
+  return manifest.tenants_available === true ? TENANTS_OFFERED : NO_OFFERS;
 }
 
 const knownAccess: ReadonlySet<string> = new Set<FeatureAccess>(["full", "read_only", "locked", "hidden"]);
@@ -37,6 +58,8 @@ const HIDDEN: Availability = { access: "hidden" };
 
 const NO_BANNERS: readonly ConsoleBanner[] = [];
 const NO_ACTIONS: ReadonlySet<string> = new Set();
+const NO_OFFERS: ReadonlySet<ConsoleOffer> = new Set();
+const TENANTS_OFFERED: ReadonlySet<ConsoleOffer> = new Set<ConsoleOffer>(["tenants"]);
 let snapshot: Snapshot = { status: "idle", features: new Map(), banners: NO_BANNERS, actions: NO_ACTIONS };
 let generation = 0;
 const listeners = new Set<() => void>();
@@ -70,7 +93,6 @@ function subscribe(listener: () => void) {
  * rejects.
  */
 export function loadConsoleManifest(): Promise<boolean> {
-  watchManifest();
   const mine = ++generation;
   // Only a first read is "loading": a reread keeps the last answer, or the
   // failure, until it answers, so nothing it shows flickers while it reads.
@@ -95,6 +117,11 @@ export function loadConsoleManifest(): Promise<boolean> {
         platform: knownPlatform(manifest.platform),
         actions: new Set(manifest.actions ?? []),
         actionsListed: Array.isArray(manifest.actions),
+        experienceAvailable: Boolean(manifest.experience_available),
+        offers: offersOf(manifest),
+        tenantShown: manifest.tenant_shown === true,
+        leaderChangeNotice: manifest.leader_change_notice === true,
+        defaultAddresses: manifest.default_addresses,
       });
       return true;
     },
@@ -147,7 +174,25 @@ function pageVisible(): boolean {
 }
 
 /**
- * watchManifest keeps the manifest fresh once something has read it: a read
+ * The browser root owns refresh across page changes. Wait for the first
+ * read and stop on sign-out. A reader on its own starts no background work.
+ */
+export function startConsoleManifestRefresh() {
+  const syncWatch = () => {
+    if (snapshot.status === "idle") stopWatching?.();
+    else watchManifest();
+  };
+  const unsubscribe = subscribe(syncWatch);
+  syncWatch();
+  return () => {
+    unsubscribe();
+    stopWatching?.();
+    forgetConsoleManifest();
+  };
+}
+
+/**
+ * watchManifest keeps the manifest fresh while the console is open: a read
  * when the page shows again, a read every MANIFEST_REFRESH_MS while it shows,
  * a read when another page of this browser says it changed what the server
  * makes available (refreshConsoleManifest), and a read when someone signs in,
@@ -180,7 +225,15 @@ function watchManifest() {
  */
 export function refreshConsoleManifest(): Promise<boolean> {
   return loadConsoleManifest().then((shown) => {
-    if (shown) channel?.postMessage("changed");
+    if (shown && typeof document !== "undefined" && typeof BroadcastChannel !== "undefined") {
+      // A one-off refresh outside the browser root still notifies other tabs.
+      const sender = channel ?? new BroadcastChannel(MANIFEST_CHANNEL);
+      try {
+        sender.postMessage("changed");
+      } finally {
+        if (!channel) sender.close();
+      }
+    }
     return shown;
   });
 }
@@ -276,11 +329,12 @@ export interface ConsoleActions {
 
 /**
  * ManifestActions is what the console manifest says the viewer may do:
- * "answered" with the actions it lists, "pending" until it answers, and
- * "unread" when it could not be read.
+ * "answered" with the actions it lists and the pages it offers (none when
+ * absent), "pending" until it answers, and "unread" when it could not be
+ * read.
  */
 export type ManifestActions =
-  | { state: "answered"; actions: ReadonlySet<string> }
+  | { state: "answered"; actions: ReadonlySet<string>; offers?: ReadonlySet<ConsoleOffer> }
   | { state: "pending" }
   | { state: "unread" };
 
@@ -294,10 +348,21 @@ function manifestActionsOf(current: Snapshot): ManifestActions {
   if (!current.actionsListed) return UNREAD_ACTIONS;
   let answered = answeredActions.get(current.actions);
   if (!answered) {
-    answered = { state: "answered", actions: current.actions };
+    answered = { state: "answered", actions: current.actions, offers: current.offers ?? NO_OFFERS };
     answeredActions.set(current.actions, answered);
   }
   return answered;
+}
+
+/**
+ * manifestGrants is whether a part of a page that needs action shows: when
+ * the manifest lists it, and when the manifest could not be read (the page
+ * then says what the server refused). Nothing shows while it is pending, so
+ * nothing appears and then vanishes. The server decides the actions; this
+ * only reads its answer.
+ */
+export function manifestGrants(manifest: ManifestActions, action: string): boolean {
+  return manifest.state === "unread" || (manifest.state === "answered" && manifest.actions.has(action));
 }
 
 /** useConsoleActions returns the viewer's core actions, reading the manifest if nothing has asked yet. */
@@ -307,6 +372,74 @@ export function useConsoleActions(): ConsoleActions {
     if (snapshot.status === "idle") void loadConsoleManifest();
   }, []);
   return { actions: current.actions, settled: current.status === "ready" || current.status === "failed", manifest: manifestActionsOf(current) };
+}
+
+
+/**
+ * useExperienceAvailable reports whether the server offers the experience
+ * environment, reading the console manifest if nothing has asked yet. False
+ * while the manifest loads or when it cannot be read, so cluster members and
+ * builds without an experience launcher never probe /api/v1/experience.
+ */
+export function useExperienceAvailable(): boolean {
+  const current = useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+  useEffect(() => {
+    if (snapshot.status === "idle") void loadConsoleManifest();
+  }, []);
+  return current.status === "ready" && Boolean(current.experienceAvailable);
+}
+
+/**
+ * useTenantShown reports whether the server has the console name the
+ * viewer's tenant, reading the console manifest if nothing has asked yet.
+ * False while the manifest loads or when it cannot be read, so an
+ * installation with only the default tenant never shows one.
+ */
+export function useTenantShown(): boolean {
+  const current = useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+  useEffect(() => {
+    if (snapshot.status === "idle") void loadConsoleManifest();
+  }, []);
+  return current.status === "ready" && Boolean(current.tenantShown);
+}
+
+/**
+ * useLeaderChangeRaised reports whether the server has the console raise the
+ * latest control-plane leader change now, reading the console manifest if
+ * nothing has asked yet. The manifest's refresh takes it back once the server
+ * no longer does, on a console left open too. Always false on a single server.
+ */
+export function useLeaderChangeRaised(): boolean {
+  const current = useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+  useEffect(() => {
+    if (snapshot.status === "idle") void loadConsoleManifest();
+  }, []);
+  return current.status === "ready" && Boolean(current.leaderChangeNotice);
+}
+
+/**
+ * getDefaultAddress returns the server's prefill address for a listener
+ * function ("agent", "console", or "gateway") when access_address is set and
+ * that function shares the agent listener, falling back to browser origin.
+ */
+export function getDefaultAddress(fn: keyof DefaultAddresses, fallback?: string): string {
+  const value = snapshot.defaultAddresses?.[fn]?.trim();
+  if (value) return value;
+  if (fallback !== undefined) return fallback;
+  return typeof window !== "undefined" ? window.location.origin : "";
+}
+
+/**
+ * useDefaultAddress subscribes to the server's prefill address for one
+ * listener function, falling back to window.location.origin when unset or
+ * split onto a separate listener (ADR 0153 decision 7).
+ */
+export function useDefaultAddress(fn: keyof DefaultAddresses, fallback?: string): string {
+  const current = useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+  const value = current.defaultAddresses?.[fn]?.trim();
+  if (value) return value;
+  if (fallback !== undefined) return fallback;
+  return typeof window !== "undefined" ? window.location.origin : "";
 }
 
 /**

@@ -1,6 +1,7 @@
 package accelerator
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -14,6 +15,7 @@ import (
 // Each vendor's definition is in the file of its name (nvidia.go, ...) and
 // is listed once in vendorSpecs.
 type vendorSpec struct {
+	crossHost *CrossHostTransport
 	// Identity.
 
 	// id is the canonical name used on the wire.
@@ -32,9 +34,21 @@ type vendorSpec struct {
 	// namePrefixes are the brand words its probes put in front of a model
 	// name, which say nothing the vendor field does not (NormalizeGPUName).
 	namePrefixes []string
+	// displaySubBrands are secondary product-line prefixes stripped for concise
+	// UI chip labels after NormalizeGPUName (StripDisplaySubBrand).
+	displaySubBrands []string
 	// domestic: the vendor has its own runtime ABI, so its nodes cannot
 	// inherit a CUDA/ROCm engine default image (IsDomestic).
 	domestic bool
+	// modelNameHint reports whether a raw GPU model name (without needing the
+	// vendor's own brand word) strongly identifies this vendor for planning
+	// hints (SuggestVendorByModelName). Unlike InferVendor, an unrecognized
+	// name yields "" rather than NVIDIA.
+	modelNameHint func(string) bool
+	// templateMatchField names the extra hardware fact beyond vendor and model
+	// name that inference-template predicates require for this vendor ("cc",
+	// "arch_id", or "").
+	templateMatchField string
 
 	// Finding its cards on a host.
 
@@ -91,10 +105,16 @@ type vendorSpec struct {
 	// workloads; nil for a vendor whose cards are given out whole.
 	partition Backend
 	// gpuPlugins names, per runtime driver, the plugin that driver needs to
-	// give a container this vendor's cards (RuntimeGPUPlugin). gpuFallback:
-	// a node may fall back to a runtime that needs none (RuntimeGPUFallback).
-	gpuPlugins  map[string]string
-	gpuFallback bool
+	// give a container this vendor's cards (RuntimeGPUPlugin).
+	// optionalGPUPlugins names a plugin the agent prefers when configured on
+	// the host while falling back to direct device passthrough when absent
+	// (OptionalRuntimeGPUPlugin), so the runtime is not blocked without it.
+	// gpuFallback: a node may fall back to a runtime that needs none
+	// (RuntimeGPUFallback).
+	gpuPlugins         map[string]string
+	optionalGPUPlugins map[string]string
+	gpuFallback        bool
+	runtimeFeatures    map[RuntimeFeature][]string
 	// collectiveInterface: its collective runtime needs a real host
 	// interface once more than one device or node takes part.
 	collectiveInterface bool
@@ -107,6 +127,8 @@ type vendorSpec struct {
 	// sleepPoolOnHostMemory and sharedByMemory: see the functions of the
 	// same names.
 	sleepPoolOnHostMemory bool
+	// engramInHostByDefault: see EngramInHostByDefault.
+	engramInHostByDefault bool
 	sharedByMemory        bool
 	// runtimeEnv are the environment keys its container runtime or runtime
 	// library reads to pick devices or change what it mounts (RuntimeEnvOf,
@@ -173,6 +195,11 @@ func exactly(names ...string) func(string) bool {
 	}
 }
 
+func matchesPattern(pattern string) func(string) bool {
+	re := regexp.MustCompile(pattern)
+	return re.MatchString
+}
+
 // vendorSpecs lists every vendor, in the order KnownVendors reports them.
 // Adding a vendor's definition here is what makes it one of the platform's.
 var vendorSpecs = []vendorSpec{
@@ -181,8 +208,11 @@ var vendorSpecs = []vendorSpec{
 	ascendVendor,
 	ppuVendor,
 	hygonVendor,
+	metaxVendor,
 	appleVendor,
 	kunlunVendor,
+	iluvatarVendor,
+	mthreadsVendor,
 }
 
 // vendorsByPrecedence is vendorSpecs in the order names are tried.
@@ -201,6 +231,16 @@ func vendorSpecOf(vendor string) (vendorSpec, bool) {
 		}
 	}
 	return vendorSpec{}, false
+}
+
+// WorkloadRuntimeDeclared reports whether a vendor's definition declares a
+// runtime a workload can be given its cards on, and whether the vendor is one
+// this build knows at all. It describes the definition, not what a host has:
+// a vendor that lists none carries no workload, so its cards are found and
+// monitored only.
+func WorkloadRuntimeDeclared(vendor string) (declared, known bool) {
+	spec, known := vendorSpecOf(vendor)
+	return len(spec.runtimes) != 0, known
 }
 
 // vendorSpecByID finds a vendor's entry by its canonical name alone.
@@ -246,4 +286,20 @@ func PCIModels() []PCIModel {
 		}
 	}
 	return models
+}
+
+// CrossHostTransport declares host resources used by a distributed collective.
+type CrossHostTransport struct {
+	Device        string
+	NICsEnv       string
+	NeedsHostRDMA bool
+}
+
+// CrossHostTransportOf returns the vendor's additional cross-host requirements.
+func CrossHostTransportOf(vendor string) (CrossHostTransport, bool) {
+	spec, ok := vendorSpecOf(vendor)
+	if !ok || spec.crossHost == nil {
+		return CrossHostTransport{}, false
+	}
+	return *spec.crossHost, true
 }

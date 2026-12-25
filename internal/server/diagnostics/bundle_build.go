@@ -40,8 +40,9 @@ func (m *Manager) buildBundle(ctx, archiveCtx context.Context, b Bundle) (Bundle
 		return b, err
 	}
 	work := filepath.Join(m.BundleDir(), b.ID+".work")
-	if err := os.MkdirAll(work, 0o700); err != nil {
-		return b, err
+	if err := m.mkdirAll(work, 0o700); err != nil {
+		b.Items = stageFailedItems(b, err)
+		return b, m.classifyBundleError(err)
 	}
 	defer os.RemoveAll(work)
 	var debugBudget atomic.Int64
@@ -66,11 +67,11 @@ func (m *Manager) buildBundle(ctx, archiveCtx context.Context, b Bundle) (Bundle
 			return
 		}
 		local := filepath.Join(work, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(local), 0o700); err != nil {
+		if err := m.mkdirAll(filepath.Dir(local), 0o700); err != nil {
 			add(failedItem(name, messages.CheckDiagnosticsItemStageFailed, err, 0), nil)
 			return
 		}
-		f, err := os.Create(local)
+		f, err := m.createFile(local)
 		if err != nil {
 			add(failedItem(name, messages.CheckDiagnosticsItemStageFailed, err, 0), nil)
 			return
@@ -95,6 +96,10 @@ func (m *Manager) buildBundle(ctx, archiveCtx context.Context, b Bundle) (Bundle
 			return
 		}
 		if err != nil {
+			if isStorageFullError(err) {
+				add(failedItem(name, messages.CheckDiagnosticsItemStageFailed, err, n), nil)
+				return
+			}
 			add(failedItem(name, messages.CheckDiagnosticsItemReadFailed, err, n), &stagedEntry{name: name, path: local})
 			return
 		}
@@ -258,7 +263,8 @@ func (m *Manager) buildBundle(ctx, archiveCtx context.Context, b Bundle) (Bundle
 		return b, err
 	}
 
-	// The related records, credentials cut to their prefix.
+	// The related records, credentials cut to their prefix and the secrets
+	// of a launch configuration left out.
 	docs, err := m.sources.Snapshot(ctx, SnapshotScope{From: b.From, To: b.To, DeploymentIDs: b.Deployments, InstanceUUIDs: b.Instances, NodeUUIDs: b.Nodes})
 	if err != nil {
 		add(failedItem("db", messages.CheckDiagnosticsItemReadFailed, err, 0), nil)
@@ -271,7 +277,11 @@ func (m *Manager) buildBundle(ctx, archiveCtx context.Context, b Bundle) (Bundle
 	for _, name := range names {
 		doc := docs[name]
 		stage("db/"+name+".json", func(w io.Writer) (int64, bool, error) {
-			redacted, err := Redact(doc)
+			redact := Redact
+			if launchRecords[name] {
+				redact = redactLaunchRecords
+			}
+			redacted, err := redact(doc)
 			if err != nil {
 				return 0, false, err
 			}
@@ -286,7 +296,10 @@ func (m *Manager) buildBundle(ctx, archiveCtx context.Context, b Bundle) (Bundle
 
 	sort.Slice(b.Items, func(i, j int) bool { return b.Items[i].Path < b.Items[j].Path })
 	sort.Slice(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
-	return b, m.pack(archiveCtx, b, entries)
+	if err := m.pack(archiveCtx, b, entries); err != nil {
+		return b, m.classifyBundleError(err)
+	}
+	return b, nil
 }
 
 type stagedEntry struct {
@@ -300,7 +313,7 @@ func (m *Manager) pack(ctx context.Context, b Bundle, entries []stagedEntry) err
 		return err
 	}
 	tmp := m.bundleArchive(b.ID) + ".tmp"
-	f, err := os.Create(tmp)
+	f, err := m.createFile(tmp)
 	if err != nil {
 		return err
 	}
@@ -445,43 +458,8 @@ func (m *Manager) collectNode(ctx context.Context, uuid string, sessions []strin
 				continue
 			}
 			local := filepath.Join(work, "nodes", uuid, filepath.FromSlash(clean))
-			_ = os.MkdirAll(filepath.Dir(local), 0o700)
-			f, err := os.Create(local)
-			if err != nil {
-				add(failedItem(name+"/"+clean, messages.CheckDiagnosticsItemStageFailed, err, 0), nil)
-				if sessionOnly {
-					return
-				}
-				continue
-			}
-			var n int64
-			var truncated bool
-			out := &budgetWriter{w: f, budget: &partBudget{member: NodeDebugBytes, bundle: debugBudget}}
-			if sessionOnly {
-				n, err = io.Copy(out, io.LimitReader(tr, NodeDebugBytes))
-				truncated = h.Size > NodeDebugBytes
-			} else {
-				n, truncated, err = filterLogWindow(ctxReader{callCtx, io.LimitReader(tr, NodeDebugBytes)}, out, from, to, NodeDebugBytes)
-			}
-			if errors.Is(err, errPartBudget) {
-				truncated, err = true, nil
-			}
-			if closeErr := f.Close(); err == nil {
-				err = closeErr
-			}
-			if n == 0 && truncated && err == nil {
-				_ = os.Remove(local)
-				add(skippedItem(name+"/"+clean, messages.CheckDiagnosticsExportLimit), nil)
-				if sessionOnly {
-					return
-				}
-				continue
-			}
-			item := collectedItem(name+"/"+clean, n, truncated)
-			if err != nil {
-				item = failedItem(name+"/"+clean, messages.CheckDiagnosticsItemReadFailed, err, n)
-			}
-			add(item, &stagedEntry{name: name + "/" + clean, path: local})
+			item, entry := m.stageNodeDebug(callCtx, tr, h.Size, name+"/"+clean, local, sessionOnly, from, to, debugBudget)
+			add(item, entry)
 			if sessionOnly {
 				return
 			}
@@ -497,21 +475,73 @@ func (m *Manager) collectNode(ctx context.Context, uuid string, sessions []strin
 		return
 	}
 	local := filepath.Join(work, "nodes", uuid, "agent.log")
-	_ = os.MkdirAll(filepath.Dir(local), 0o700)
-	f, err := os.Create(local)
+	if err := m.mkdirAll(filepath.Dir(local), 0o700); err != nil {
+		add(failedItem(name+"/agent.log", messages.CheckDiagnosticsItemStageFailed, err, 0), nil)
+		return
+	}
+	f, err := m.createFile(local)
 	if err != nil {
 		add(failedItem(name+"/agent.log", messages.CheckDiagnosticsItemStageFailed, err, 0), nil)
 		return
 	}
 	var written int64
 	truncated := false
+	var writeErr error
 	for _, raw := range logs {
-		n, cut, _ := filterLogWindow(bytes.NewReader(raw), f, from, to, agentLogBytes-written)
+		n, cut, err := filterLogWindow(bytes.NewReader(raw), f, from, to, agentLogBytes-written)
 		written += n
 		truncated = truncated || cut
+		if err != nil {
+			writeErr = err
+			break
+		}
 	}
-	_ = f.Close()
+	if closeErr := f.Close(); closeErr != nil && writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr != nil {
+		add(failedItem(name+"/agent.log", messages.CheckDiagnosticsItemStageFailed, writeErr, written), nil)
+		return
+	}
 	add(collectedItem(name+"/agent.log", written, truncated), &stagedEntry{name: name + "/agent.log", path: local})
+}
+
+func (m *Manager) stageNodeDebug(ctx context.Context, r io.Reader, size int64, name, local string, sessionOnly bool, from, to time.Time, debugBudget *atomic.Int64) (BundleItem, *stagedEntry) {
+	if err := m.mkdirAll(filepath.Dir(local), 0o700); err != nil {
+		return failedItem(name, messages.CheckDiagnosticsItemStageFailed, err, 0), nil
+	}
+	f, err := m.createFile(local)
+	if err != nil {
+		return failedItem(name, messages.CheckDiagnosticsItemStageFailed, err, 0), nil
+	}
+	var n int64
+	var truncated bool
+	out := &budgetWriter{w: f, budget: &partBudget{member: NodeDebugBytes, bundle: debugBudget}}
+	input := ctxReader{ctx, io.LimitReader(r, NodeDebugBytes)}
+	if sessionOnly {
+		n, err = io.Copy(out, input)
+		truncated = size > NodeDebugBytes
+	} else {
+		n, truncated, err = filterLogWindow(input, out, from, to, NodeDebugBytes)
+	}
+	if errors.Is(err, errPartBudget) {
+		truncated, err = true, nil
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		code := messages.CheckDiagnosticsItemReadFailed
+		if isStorageFullError(err) {
+			code = messages.CheckDiagnosticsItemStageFailed
+		}
+		return failedItem(name, code, err, n), nil
+	}
+	if n == 0 && truncated {
+		_ = os.Remove(local)
+		return skippedItem(name, messages.CheckDiagnosticsExportLimit), nil
+	}
+	return collectedItem(name, n, truncated), &stagedEntry{name: name, path: local}
 }
 
 // Closing a stream unblocks an in-progress Read when its term or client ends.

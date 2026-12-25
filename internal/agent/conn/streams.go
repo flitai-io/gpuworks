@@ -429,14 +429,11 @@ func readLine(r io.Reader) ([]byte, error) {
 }
 
 func (c *Conn) handleRollingDebug(ctx context.Context, hdr proto.StreamHeader, stream *yamux.Stream) {
-	h, ok := c.handlers.(interface {
-		StreamRollingDebug(context.Context, time.Time, time.Time, io.Writer) error
-	})
-	if !ok || hdr.FromUnixNano <= 0 || hdr.ToUnixNano < hdr.FromUnixNano {
+	if c.rollingDebug == nil || hdr.FromUnixNano <= 0 || hdr.ToUnixNano < hdr.FromUnixNano {
 		_ = stream.Reset()
 		return
 	}
-	if err := h.StreamRollingDebug(ctx, time.Unix(0, hdr.FromUnixNano), time.Unix(0, hdr.ToUnixNano), stream); err != nil {
+	if err := c.rollingDebug.WriteLogs(ctx, time.Unix(0, hdr.FromUnixNano), time.Unix(0, hdr.ToUnixNano), stream); err != nil {
 		_ = stream.Reset()
 		return
 	}

@@ -12,9 +12,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/replicated"
 )
 
 func (a *apiHandlers) diagnosticsRoutes(r chi.Router) {
@@ -36,7 +38,7 @@ func (a *apiHandlers) diagnosticsRoutes(r chi.Router) {
 type Diagnostics interface {
 	BackgroundPolicy() (diagnostics.BackgroundPolicy, bool)
 	BackgroundPolicyApplyFailed() bool
-	UpdateBackgroundPolicy(context.Context, diagnostics.BackgroundPolicy) (diagnostics.BackgroundPolicy, error)
+	UpdateBackgroundPolicy(context.Context, diagnostics.BackgroundPolicy, replicated.Write) (diagnostics.BackgroundPolicy, error)
 	StartDebug(ctx context.Context, req diagnostics.DebugRequest) (diagnostics.DebugSession, error)
 	StopDebug() (diagnostics.DebugSession, bool)
 	DebugStatus() (diagnostics.DebugSession, bool)
@@ -126,6 +128,8 @@ func (a *apiHandlers) postDebugSession(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.As(err, &pe) && pe.Code() == ErrorDebugSessionOpen:
 		writeErr(w, http.StatusConflict, err)
+	case errors.As(err, &pe) && pe.Code() == messages.ErrorDiagnosticsCollectionStorageFull:
+		writeErr(w, http.StatusInsufficientStorage, err)
 	case errors.As(err, &pe):
 		writeErr(w, http.StatusBadRequest, err)
 	case err != nil:
@@ -175,6 +179,14 @@ func bundleDTO(b diagnostics.Bundle) dto.DiagnosticsBundle {
 		From: b.From.UTC().Format(time.RFC3339), To: b.To.UTC().Format(time.RFC3339), DeploymentIDs: b.Deployments,
 		InstanceUUIDs: b.Instances, NodeUUIDs: b.Nodes, Doctor: b.Doctor, IncludeRequestBodies: b.IncludeRequestBodies, State: b.State, Code: b.Code, Error: b.Error, SizeBytes: b.SizeBytes,
 		Items: []dto.DiagnosticsBundleItem{}}
+	if b.Params != nil {
+		out.Params = &dto.DiagnosticsBundleErrorParams{
+			Path:           b.Params.Path,
+			AvailableBytes: b.Params.AvailableBytes,
+			TotalBytes:     b.Params.TotalBytes,
+			Member:         b.Params.Member,
+		}
+	}
 	if b.FinishedAt != nil {
 		out.FinishedAt = b.FinishedAt.UTC().Format(time.RFC3339)
 	}
@@ -220,6 +232,9 @@ func (a *apiHandlers) getDiagnosticsBundles(w http.ResponseWriter, r *http.Reque
 func keptBundleDTO(b diagnostics.KeptBundle) dto.DiagnosticsBundle {
 	out := bundleDTO(b.Bundle)
 	out.Member, out.ItemsOmitted = b.Member, b.ItemsOmitted
+	if out.Params != nil && out.Params.Member == "" && b.Member != "" {
+		out.Params.Member = b.Member
+	}
 	return out
 }
 
@@ -228,7 +243,7 @@ func keptBundleDTO(b diagnostics.KeptBundle) dto.DiagnosticsBundle {
 func writeBundleNotKept(w http.ResponseWriter, id string, err error, notFound string) {
 	var silent *diagnostics.BundleMemberUnavailableError
 	if errors.As(err, &silent) {
-		writeProductError(w, http.StatusServiceUnavailable, ErrorDiagnosticsBundleMemberUnavailable,
+		writeUnavailable(w, ErrorDiagnosticsBundleMemberUnavailable,
 			"the collection is kept on a control-plane member that did not answer", map[string]any{"bundle": id, "member": strings.Join(silent.Members, ", ")})
 		return
 	}
@@ -267,14 +282,20 @@ func (a *apiHandlers) postDiagnosticsBundle(w http.ResponseWriter, r *http.Reque
 	}
 	doctor := req.Doctor == nil || *req.Doctor
 	b, err := a.d.Diagnostics.StartBundle(r.Context(), diagnostics.BundleRequest{From: from, To: to, DeploymentIDs: req.DeploymentIDs,
-		InstanceUUIDs: req.InstanceUUIDs, NodeUUIDs: req.NodeUUIDs, RequestedBy: a.agentUpgradeActor(r), Doctor: doctor, IncludeRequestBodies: req.IncludeRequestBodies})
+		InstanceUUIDs: req.InstanceUUIDs, NodeUUIDs: req.NodeUUIDs, Startup: req.Startup, RequestedBy: a.agentUpgradeActor(r), Doctor: doctor, IncludeRequestBodies: req.IncludeRequestBodies})
 	var pe *messages.ProductError
 	switch {
 	case errors.As(err, &pe) && pe.Code() == ErrorDiagnosticsBundleRunning:
 		writeErr(w, http.StatusConflict, err)
 	case errors.As(err, &pe) && pe.Code() == messages.ErrorDiagnosticsCollectionTermEnded:
-		// This member does not lead now: the one that does takes it.
-		writeErr(w, http.StatusServiceUnavailable, err)
+		// This member does not lead now, so the collection was not begun:
+		// StartBundle answers this before it records anything, and a
+		// collection whose term ends once begun fails in its own record.
+		// A refusal before work, which passes with the leader change (ADR
+		// 0147 decision 2).
+		writeErr(w, http.StatusServiceUnavailable, messages.Retryable(pe.Code(), proto.ConnectRetryAfterSeconds*time.Second, pe.Params(), pe.Error()).Wrapping(err))
+	case errors.As(err, &pe) && pe.Code() == messages.ErrorDiagnosticsCollectionStorageFull:
+		writeErr(w, http.StatusInsufficientStorage, err)
 	case errors.As(err, &pe):
 		writeErr(w, http.StatusBadRequest, err)
 	case err != nil:

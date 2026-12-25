@@ -4,7 +4,7 @@ import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { createI18n } from "./helpers/dom.ts";
 
-const { i18n } = await createI18n(["nodes"], "zh");
+const { i18n } = await createI18n(["nodes", "gpuHealth"], "zh");
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const { default: GPUHealthTag, gpuHealthStatus } = await import("../src/components/GPUHealth.tsx");
 const { default: NodeDoctorReport } = await import("../src/components/NodeDoctorReport.tsx");
@@ -61,6 +61,29 @@ test("a failed replacement stops scheduling and names no command to run", async 
   await waitFor(() => assert.ok(screen.getByText("已停止调度。")));
   assert.ok(screen.getByText("请联系硬件厂商。"));
   assert.equal(screen.queryByText(/ppu-smi -r/) === null, true);
+});
+
+test("a vendor-reported unavailable card shows its evidence without claiming a runtime attempt", async () => {
+  const gpu = {
+    schedulable: false, health_status: "Error", health_code: "VENDOR_HEALTH_FAULT",
+    health_evidence: [{ name: "state", value: "Unavailable" }, { name: "reason", value: "ECC fault" }],
+    health_guide: { recheck: "mx-smi -L" },
+  };
+  wrap(<GPUHealthTag gpu={gpu} />);
+  fireEvent.click(screen.getByRole("button", { name: "查看健康详情" }));
+  await screen.findByText("ECC fault");
+  assert.ok(screen.getByText("厂商工具报告该卡处于重要告警（Alarm）或紧急告警（Critical）状态，原因见错误码与错误信息。"));
+  assert.ok(screen.getByText("mx-smi -L"));
+  assert.equal(screen.queryByText(/创建上下文失败/), null);
+  cleanup();
+
+  const en = (await createI18n(["nodes"], "en")).i18n;
+  render(<I18nextProvider i18n={en}><GPUHealthTag gpu={gpu} /></I18nextProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Show health details" }));
+  await screen.findByText("ECC fault");
+  assert.ok(screen.getByText("The vendor tool reports this card at Alarm or Critical; the error code and information state the cause."));
+  assert.ok(screen.getByText("mx-smi -L"));
+  assert.equal(screen.queryByText(/creating a context on it failed/), null);
 });
 
 test("a row from an older agent falls back to its level and raw sentence", async () => {
@@ -156,6 +179,16 @@ test("the structured report is rendered in the reader's locale with evidence and
   assert.ok(screen.getByText("未安装"));
 });
 
+test("a card finding shows its recheck even when there is no probe command", () => {
+  wrap(<NodeDoctorReport report={{
+    ...structured,
+    findings: [{ code: "VENDOR_HEALTH_FAULT", status: "fail", targets: [{ index: 0, pcie_bdf: "0000:0f:00.0", recheck: "mx-smi -L" }] }],
+  }} />);
+  const findings = screen.getByRole("region", { name: "需要处理" });
+  assert.ok(within(findings).getByText("mx-smi -L"));
+  assert.equal(within(findings).queryByText(/mx-smi.* -i /), null);
+});
+
 test("a report with nothing to act on says so", () => {
   wrap(<NodeDoctorReport report={{ ...structured, findings: [] }} />);
   assert.ok(screen.getByText("未发现需要处理的问题。"));
@@ -241,6 +274,47 @@ test("incomplete driver inventory is visible without disabling verified cards", 
  fireEvent.click(screen.getByRole("button", { name: "查看健康详情" }));
  await waitFor(() => assert.equal(screen.queryByText(/驱动报告的卡数与设备清单行数不一致/) !== null, true));
  assert.equal(screen.queryByText("已停止调度。") === null, true);
+});
+
+test("a healthy card its runtime does not carry explains the host refusal", async () => {
+  wrap(<GPUHealthTag gpu={{
+    schedulable: false, health_status: "OK",
+    runtime_refusal: {
+      code: "runtime_unsupported",
+      params: { vendor: "MetaX", os: "linux", arch: "amd64", runtime: "nerdctl", required_os: "linux", required_arch: "amd64", required_runtime: "docker" },
+    },
+  }} />);
+  assert.ok(screen.getByText("正常"));
+  fireEvent.click(screen.getByRole("button", { name: "查看健康详情" }));
+  await waitFor(() => assert.ok(screen.getAllByText("MetaX 需要 linux/amd64 · docker；此节点报告 linux/amd64 · nerdctl。").length > 0));
+  assert.ok(screen.getByText("已停止调度。"));
+});
+
+test("a runtime refusal without reported facts renders a dash", async () => {
+  wrap(<GPUHealthTag gpu={{
+    schedulable: false, health_status: "OK",
+    runtime_refusal: {
+      code: "runtime_unsupported",
+      params: { vendor: "MetaX", required_os: "linux", required_arch: "amd64", required_runtime: "docker" },
+    },
+  }} />);
+  fireEvent.click(screen.getByRole("button", { name: "查看健康详情" }));
+  await waitFor(() => assert.ok(screen.getAllByText("MetaX 需要 linux/amd64 · docker；此节点报告 —。").length > 0));
+});
+
+test("a card's own fault stays the summary when its host runtime also refuses it", async () => {
+  wrap(<GPUHealthTag gpu={{
+    schedulable: false, health_status: "Error", health_code: "MEMORY_REMAP_FAILED",
+    health_evidence: [{ name: "remapped_rows.failure", value: "Yes" }],
+    runtime_refusal: {
+      code: "runtime_unsupported",
+      params: { vendor: "MetaX", os: "linux", arch: "amd64", runtime: "nerdctl", required_os: "linux", required_arch: "amd64", required_runtime: "docker" },
+    },
+  }} />);
+  fireEvent.click(screen.getByRole("button", { name: "查看健康详情" }));
+  await waitFor(() => assert.ok(screen.getByText("该卡的显存行替换失败。")));
+  assert.ok(screen.getByText("请联系硬件厂商。"));
+  assert.ok(screen.getByText("MetaX 需要 linux/amd64 · docker；此节点报告 linux/amd64 · nerdctl。"));
 });
 
 test("a known card with an inventory timeout shows a schedulable warning", async () => {

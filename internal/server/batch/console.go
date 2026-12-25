@@ -62,6 +62,10 @@ func (s *Service) CreateFromUpload(ctx context.Context, owner Owner, mr *multipa
 	if saved == nil {
 		return Batch{}, invalid("missing_required_parameter", "file", "file is required")
 	}
+	if class != "" && !owner.ChoosesPriorityClass {
+		s.discard(owner, saved)
+		return Batch{}, priorityClassRefused
+	}
 	if endpoint == "" {
 		if stats.MixedLine > 0 {
 			s.discard(owner, saved)
@@ -96,7 +100,7 @@ func (s *Service) OpenBatchFile(ctx context.Context, owner Owner, batchID, kind 
 // FileOf reads a file of tenant without checking who in it asks; for a
 // caller that has checked access through the batch that names it.
 func (s *Service) FileOf(tenant uint, id string) (File, error) {
-	f, err := s.repo.GetFile(tenant, id)
+	f, err := s.apiRepo.GetFile(tenant, id)
 	if errors.Is(err, ErrNotFound) {
 		return File{}, notFound(CodeFileNotFound, "No such File object: "+id)
 	}

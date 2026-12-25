@@ -1,9 +1,15 @@
-import type { EngineProfile } from "../../api";
+import type { DeploymentDraft, EngineProfile } from "../../api";
 import { paramsOfValue } from "../yieldPolicy/model";
 import { visibleParamSpecs } from "./deployParamApplicability";
 
 const NODE_KEY = "gpuworks.ai/node";
 const SYSTEM_PREFIX = "gpuworks.ai/";
+
+// Form-only list of dictionary keys the loaded deployment draft omitted (absent
+// from quick_params and shared template/extra_args flags). While left blank they
+// serialize as quick_params_no_inherit instead of quick_params_unset so newly
+// added extra_args can supply them without tripping LAUNCH_CONFIG_UNSET_CONFLICT.
+export const draftOmittedParamKeysField = "draft_omitted_param_keys";
 
 type Obj = Record<string, unknown>;
 
@@ -103,15 +109,14 @@ function draftYieldPolicy(policy: unknown): Obj | undefined {
 // The deployment's image is put in explicit mode so it is submitted as it is
 // stored. A dictionary key the engine profile publishes and the deployment
 // does not state is set to "" - the form's cleared-means-unset position - so
-// the server adds no default the stored deployment never had. A key the
-// template supplies (the draft's template_param_keys) stays unstated instead:
-// the deployment runs with the template's value although quick_params does
-// not state it.
+// the server adds no default the stored deployment never had. A key supplied
+// by a flag in the template or custom arguments stays unstated in the form.
 export function draftToFormValues(
   request: Obj,
   profile?: EngineProfile,
   modalities: string[] = [],
-  templateKeys: readonly string[] = [],
+  sources: Pick<DeploymentDraft, "template_param_keys" | "extra_arg_param_keys" | "gpu_selection"> = {},
+  cloning = false,
 ): Obj {
   const placement = isObject(request.placement) ? request.placement : {};
   const pd = isObject(placement.pd) ? placement.pd : undefined;
@@ -177,9 +182,13 @@ export function draftToFormValues(
   if (!pd) {
     if (placement.tp != null) values.tp = placement.tp;
     if (placement.pp != null) values.pp = placement.pp;
-    // An automatic draft names no GPUs: the scheduler picks them again.
-    if (Array.isArray(placement.gpus) && placement.gpus.length && (multi || manual))
+    const selection = sources.gpu_selection;
+    if (selection) {
+      if (selection.indexes?.length && (!cloning || selection.cloneable)) values.gpu_indexes = selection.indexes;
+    } else if ((multi || manual) && Array.isArray(placement.gpus) && placement.gpus.length) {
+      // Compatibility with drafts from servers predating gpu_selection.
       values.gpu_indexes = placement.gpus;
+    }
   }
   Object.assign(
     values,
@@ -192,9 +201,15 @@ export function draftToFormValues(
   for (const [key, value] of Object.entries(quick)) values[key] = value;
   if (profile) {
     const engine = String(request.engine || profile.name || "");
-    const fromTemplate = new Set(templateKeys);
-    for (const spec of visibleParamSpecs(profile, engine, modalities))
-      if (!(spec.key in quick) && !fromTemplate.has(spec.key)) values[spec.key] = "";
+    const fromArgs = new Set([...(sources.template_param_keys ?? []), ...(sources.extra_arg_param_keys ?? [])]);
+    const omitted: string[] = [];
+    for (const spec of visibleParamSpecs(profile, engine, modalities)) {
+      if (!(spec.key in quick) && !fromArgs.has(spec.key)) {
+        values[spec.key] = "";
+        omitted.push(spec.key);
+      }
+    }
+    if (omitted.length) values[draftOmittedParamKeysField] = omitted;
   }
   return values;
 }

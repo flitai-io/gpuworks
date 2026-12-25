@@ -66,7 +66,8 @@ func TestMembersApplyBackgroundPolicyToTheirOwnAgents(t *testing.T) {
 	expect(first.AgentDebugPolicy())
 	p, _ := first.BackgroundPolicy()
 	p.Enabled = false
-	if _, err := first.UpdateBackgroundPolicy(t.Context(), p); err != nil {
+	by := store.SystemAudit(store.AuditSourceSeed, "tests.prepare")
+	if _, err := first.UpdateBackgroundPolicy(t.Context(), p, a.SettingRowWriter(by)); err != nil {
 		t.Fatal(err)
 	}
 	expect(first.AgentDebugPolicy())
@@ -76,7 +77,7 @@ func TestMembersApplyBackgroundPolicyToTheirOwnAgents(t *testing.T) {
 	}
 	p.Enabled = true
 	p.AgentMaxMiB = 77
-	if _, err := second.UpdateBackgroundPolicy(t.Context(), p); err != nil {
+	if _, err := second.UpdateBackgroundPolicy(t.Context(), p, b.SettingRowWriter(by)); err != nil {
 		t.Fatal(err)
 	}
 	expect(second.AgentDebugPolicy())
@@ -99,7 +100,7 @@ func TestCorruptDebugPolicyDoesNotBlockServerStartup(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "gpuworks.db")
 	st := followMemberStore(t, dbPath)
-	if err := st.SetBusinessSetting(t.Context(), store.SettingBackgroundDebugPolicy, "{"); err != nil {
+	if err := st.SetBusinessSetting(t.Context(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.SettingBackgroundDebugPolicy, "{"); err != nil {
 		t.Fatal(err)
 	}
 	a, err := New(Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: dbPath, AdminUser: "admin", AdminPassword: "gpuworks-test-password-2026", DebugLog: debuglog.New(slog.DiscardHandler)}, slog.New(slog.DiscardHandler))

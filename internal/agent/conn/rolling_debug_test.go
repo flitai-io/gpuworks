@@ -16,15 +16,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
-type rollingReader struct {
-	Handlers
-	r *debuglog.Rolling
-}
-
-func (h rollingReader) StreamRollingDebug(ctx context.Context, from, to time.Time, w io.Writer) error {
-	return h.r.WriteLogs(ctx, from, to, w)
-}
-
 func TestRollingDebugWindowAcrossYamux(t *testing.T) {
 	rig := newStorageStreamRig(t)
 	r, err := debuglog.NewRolling(t.TempDir(), true, debuglog.AgentMaxBytes)
@@ -35,7 +26,7 @@ func TestRollingDebugWindowAcrossYamux(t *testing.T) {
 	tee := debuglog.New(slog.DiscardHandler)
 	tee.SetRolling(r)
 	log := slog.New(tee)
-	rig.conn.handlers = rollingReader{rig.handler, r}
+	rig.conn.SetRollingDebug(r)
 	log.Debug("outside query")
 	from := time.Now()
 	log.Debug("node error detail")

@@ -5,11 +5,11 @@ import { apiErrorText } from "../../apiError";
 import { useIsAdmin } from "../../components/useIsAdmin";
 import type { BackgroundDebugPolicy, BackgroundDebugState } from "../../diagnosticsApi";
 import { Button } from "../../components/ui/button";
-import { Card, CardHeader, CardTitle, CardAction, CardContent } from "../../components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "../../components/ui/input-group";
 import { Switch } from "../../components/ui/switch";
 import { Notice } from "../../ui-kit/Notice";
+import SettingsSection from "./SettingsSection";
 
 function withinLimit(value: number, min: number, max: number) {
   return Number.isInteger(value) && value >= min && value <= max;
@@ -85,24 +85,20 @@ export default function BackgroundDebugSettings({ policy, onSaved }: {
     void apply(draft);
   }
   const status = !policy ? tc("consoleExtension.loading") : t(policy.enabled ? "diagnostics.background.enabled" : "diagnostics.background.disabled");
-  return <Card id="background-debug-settings" className="border border-border">
-    <CardHeader>
-      <CardTitle>{t("diagnostics.background.title")}</CardTitle>
-      <CardAction className="flex items-center gap-2">
-        <span className="text-label text-fg-muted">{status}</span>
-        {policy && <Switch label={t("diagnostics.background.title")} labelVisibility="sr-only" className="p-0" checked={policy.enabled}
-          disabled={!isAdmin || saving} onCheckedChange={next => { if (next) configure(); else disable(); }} />}
-      </CardAction>
-    </CardHeader>
-    <CardContent>
-      <div className="text-body text-fg-muted">{t("diagnostics.background.description")}</div>
-      {policy?.enabled && <div aria-live="polite" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-label text-fg-muted">
-        <span>{t("diagnostics.background.summary", { minutes: policy.retention_minutes, server: policy.server_max_mib, agent: policy.agent_max_mib })}</span>
-        {isAdmin && <Button type="button" size="sm" variant="ghost" onClick={configure} disabled={saving}>{t("diagnostics.background.edit")}</Button>}
-      </div>}
-      {policy?.local_apply_failed && <Notice tone="warning" title={t("diagnostics.background.localApplyFailed")} />}
-      {!!error && !draft && <Notice tone="danger" title={apiErrorText(tc, error)} />}
-    </CardContent>
+  return <SettingsSection id="background-debug-settings" title={t("diagnostics.background.title")} extra={
+    <>
+      <span className="text-label text-fg-muted">{status}</span>
+      {policy && <Switch label={t("diagnostics.background.title")} labelVisibility="sr-only" className="p-0" checked={policy.enabled}
+        disabled={!isAdmin || saving} onCheckedChange={next => { if (next) configure(); else disable(); }} />}
+    </>
+  }>
+    <div className="text-body text-fg-muted">{t("diagnostics.background.description")}</div>
+    {policy?.enabled && <div aria-live="polite" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-label text-fg-muted">
+      <span>{t("diagnostics.background.summary", { minutes: policy.retention_minutes, server: policy.server_max_mib, agent: policy.agent_max_mib })}</span>
+      {isAdmin && <Button type="button" size="sm" variant="ghost" onClick={configure} disabled={saving}>{t("diagnostics.background.edit")}</Button>}
+    </div>}
+    {policy?.local_apply_failed && <Notice tone="warning" title={t("diagnostics.background.localApplyFailed")} />}
+    {!!error && !draft && <Notice tone="danger" title={apiErrorText(tc, error)} />}
     <Dialog open={!!draft} onOpenChange={next => { if (!saving && !next) { setDraft(null); setError(null); } }}>
       {draft && policy && <DialogContent size="lg" closeButtonLabel={tc("actions.close")} closeButtonDisabled={saving}
         className="flex max-h-[calc(100dvh-32px)] w-[min(520px,calc(100vw-32px))] max-w-[calc(100vw-32px)] flex-col">
@@ -133,5 +129,5 @@ export default function BackgroundDebugSettings({ policy, onSaved }: {
         </form>
       </DialogContent>}
     </Dialog>
-  </Card>;
+  </SettingsSection>;
 }

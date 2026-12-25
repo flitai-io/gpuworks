@@ -176,6 +176,8 @@ type Manager struct {
 	hostFacts func() hostidentity.Facts
 	// bundleDir, when set, holds the collections instead of <dir>/bundles.
 	bundleDir string
+	// fs lets tests inject filesystem errors (e.g., ENOSPC); nil uses os.
+	fs *bundleFS
 
 	mu      sync.Mutex
 	current *runningSession
@@ -183,8 +185,9 @@ type Manager struct {
 	// bundle is the collection being built, nil when none.
 	bundle *runningBundle
 	// finishing are the collections whose outcome is decided and not yet
-	// written: no longer in the slot, still owned here (finishBundle).
-	finishing map[string]bool
+	// written: no longer in the slot, still owned here (finishBundle), and
+	// waited for as the term ends (RunTerm).
+	finishing map[string]*runningBundle
 	// outcomeHook, set only by same-package tests, is told each outcome
 	// finishBundle writes, after the slot is free and before the manifest
 	// says how the collection ended.
@@ -312,13 +315,13 @@ func (m *Manager) StartDebug(ctx context.Context, req DebugRequest) (DebugSessio
 
 	rs.recorded.Store(true)
 	reports := m.startNodes(rs.term, id, rs.session.Until, nodes)
-	m.log.Warn("debug session started", "session", id, "by", req.StartedBy, "until", rs.session.Until.UTC().Format(time.RFC3339),
-		"max_bytes", req.MaxBytes, "deployments", fmt.Sprint(req.DeploymentIDs), "nodes", strings.Join(nodes, ","))
 	m.mu.Lock()
 	rs.session.Nodes = reports
 	rs.timer = time.AfterFunc(rs.session.Until.Sub(m.now()), func() { m.endWithin(rs, EndedDeadline) })
 	out := m.snapshotLocked(rs)
 	m.mu.Unlock()
+	m.log.Warn("debug session started", "session", id, "by", req.StartedBy, "until", rs.session.Until.UTC().Format(time.RFC3339),
+		"max_bytes", req.MaxBytes, "deployments", fmt.Sprint(req.DeploymentIDs), "nodes", strings.Join(nodes, ","))
 	m.writeManifest(rs.dir, out)
 	close(rs.started)
 	switch rs.term.Err() {
@@ -331,7 +334,9 @@ func (m *Manager) StartDebug(ctx context.Context, req DebugRequest) (DebugSessio
 	return out, nil
 }
 
-// startNodes asks each node to open its side, a few at a time.
+// startNodes asks each node to open its side, a few at a time. When term is
+// set, ending the leadership term cancels in-flight RPCs immediately so member
+// shutdown is never stalled by an unresponsive node.
 func (m *Manager) startNodes(ctx context.Context, id string, until time.Time, uuids []string) []NodeDebug {
 	out := make([]NodeDebug, len(uuids))
 	sem := make(chan struct{}, 16)
@@ -422,8 +427,13 @@ func (m *Manager) end(ctx context.Context, rs *runningSession, reason EndReason)
 		}
 	}
 	rs.cancel()
-	if rs.timer != nil {
-		rs.timer.Stop()
+	m.mu.Lock()
+	timer := rs.timer
+	rs.timer = nil
+	nodes := slices.Clone(rs.session.Nodes)
+	m.mu.Unlock()
+	if timer != nil {
+		timer.Stop()
 	}
 	m.tee.Stop(rs.session.ID)
 	ended := m.now()
@@ -437,7 +447,7 @@ func (m *Manager) end(ctx context.Context, rs *runningSession, reason EndReason)
 		}
 	}
 	var wg sync.WaitGroup
-	for _, node := range rs.session.Nodes {
+	for _, node := range nodes {
 		if node.State != "collecting" {
 			continue
 		}

@@ -28,12 +28,15 @@ func (h *helloInventoryHandlers) HelloInventory() Inventory {
 		ResourceLimitsKnown: h.limitsKnown, ResourceLimitsUnavailable: h.limitsUnavailable}
 }
 
-func helloFrom(t *testing.T, handlers Handlers) proto.Hello {
+func helloFrom(t *testing.T, handlers Handlers, configure ...func(*Conn)) proto.Hello {
 	t.Helper()
 	s := &laneTestServer{sessionID: "sess-1"}
 	srv := httptest.NewServer(http.HandlerFunc(s.handle))
 	t.Cleanup(srv.Close)
 	c := New(Credentials{ServerURL: srv.URL, NodeUUID: "node-1", NodeToken: "secret"}, nil, handlers, capabilityProber{}, slog.Default())
+	for _, setup := range configure {
+		setup(c)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()

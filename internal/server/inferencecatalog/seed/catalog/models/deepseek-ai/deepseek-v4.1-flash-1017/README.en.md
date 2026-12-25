@@ -12,6 +12,7 @@ The mixed FP8/FP4 checkpoint is about 510.3 GB. This template carries recipes fo
 
 | Profile | Hardware | Notes |
 | --- | --- | --- |
+| `fp4-callable-h20-1p1d` | 8 × H20-3e | Single-host 1P1D, four GPUs per role. The final launcher passed the eight-GPU hardware rerun on December 20. |
 | `fp4-sglang-nvidia-h200-tp8` | 8× H200/H20 | Upstream H200 low-latency command, 1M context, no speculation |
 | `fp4-sglang-nvidia-h200-tp8-throughput` | 8× H200/H20 | Upstream H200 high-throughput command: up to 256 running requests |
 | `fp4-sglang-nvidia-h200-tp4-engram-host` | 4× H200/H20 (141 GB) | `SGLANG_ENABLE_DSV41_ENGRAM_HOST_TABLE=1` moves the ~196 GB Engram tables to host memory, leaving ~73 GB of backbone per GPU; needs ~250 GB of host RAM; 1M context |
@@ -33,7 +34,7 @@ The mixed FP8/FP4 checkpoint is about 510.3 GB. This template carries recipes fo
 
 The two 4× H200 SGLang profiles are platform additions; every switch they use comes from the upstream documentation.
 
-H20 reuses these profiles without changing their spec names. Under the default parameters, the 96 GB variant uses either SGLang 8-GPU profile; the three 4-GPU profiles still fail memory admission, while the 141 GB variant can be evaluated with them. Matching the model name does not bypass GPU-count or reported-memory checks. The H200 measurements below do not validate H20; H20 inference has not been tested on hardware.
+H20 reuses these profiles without changing their spec names. Under the default parameters, the 96 GB variant uses either SGLang 8-GPU profile; the three 4-GPU profiles still fail memory admission, while the 141 GB variant can be evaluated with them. Matching the model name does not bypass GPU-count or reported-memory checks. The H200 measurements below do not validate H20; these shared H200 profiles have not been tested on H20 hardware.
 
 ## Ascend A3 prerequisites and measurements
 
@@ -95,6 +96,49 @@ deployment has not been measured yet.
 - **PCIe host settings**: before running TP4 over PCIe Flare checks the host's NVIDIA driver parameters (`flare doctor`: relaxed ordering, resizable BAR, forced P2P and so on) and refuses to start without them. Rented machines rarely allow changing them, so the template passes `--bypass-performance-check`; the measurements below are on a host with default driver parameters. On your own machine, enable them in `/etc/modprobe.d/` as `flare doctor` describes for faster collectives.
 - **Sampling**: the core fixes temperature 1.0 and top-p 1.0 (DeepSeek's recommendation); a request's `temperature` and the like are ignored, only `repetition_penalty` (1.0–1.1) and `seed` apply. Thinking is on (high) by default; `chat_template_kwargs: {"enable_thinking": false}` turns it off, and `reasoning_effort` takes 1–100.
 - **Monitoring**: the template maps Helios' Prometheus metrics onto the platform vocabulary: running and waiting requests, computed input and output tokens, completed requests, KV pool capacity and free tokens, and the speculative draft and accepted tokens.
+
+## H20-3e 1P1D prerequisites
+
+The **H20 r2** recipe runs one prefill server and one decode server on eight H20-3e GPUs (at least 140 GiB per GPU). Each server uses TP4. Prefill uses interleaved CP4 and 32,768-token chunks, decode uses attention DP4. Both use DSPARK block 5 and a 1,000,000-token context. The router allows eight active requests and exports prefill KV metrics. The template pulls the GPUWorks image by manifest digest.
+
+This callable template starts prefill, decode, and a local router inside one container to retain the validated H20 configuration with SGLang and Mooncake. The prefill worker requires a custom SGLang overlay. The local router coordinates both workers and combines their usage reports. The launcher checks both workers and the router exports prefill KV metrics. GPUWorks sees one instance, so the UI has no separate P/D health or per-request P/D phase timing, and native PD fallback policies do not apply.
+
+The [Docker Hub tag](https://hub.docker.com/r/gpuworks/gpuworks-runner/tags?name=cuda13.0-sglang0.5.23.dsv41.h20-r2),
+[Quay repository](https://quay.io/repository/gpuworks/gpuworks-runner?tab=tags)
+and the SWR source in [model.yaml](model.yaml) publish the same image.
+To stage it on a connected Docker host, pull the immutable manifest and
+export the standard tag. Transfer the archive and its checksum to the node.
+
+```sh
+set -eu
+image='gpuworks/gpuworks-runner:cuda13.0-sglang0.5.23.dsv41.h20-r2'
+digest='sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6'
+docker pull "$image@$digest"
+docker tag "$image@$digest" "$image"
+docker save -o h20-r2.tar "$image"
+gzip h20-r2.tar
+sha256sum h20-r2.tar.gz > h20-r2.tar.gz.sha256
+```
+
+On the offline node, verify the archive and the loaded image ID before assigning the standard tag.
+
+```sh
+set -eu
+image='gpuworks/gpuworks-runner:cuda13.0-sglang0.5.23.dsv41.h20-r2'
+digest='sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6'
+config='sha256:257f5c28493fac98dc275230e43fbcbf5d629e49fc64b8b136fefc363fc2c391'
+sha256sum -c h20-r2.tar.gz.sha256
+docker load -i h20-r2.tar.gz
+test "$(docker image inspect --format '{{.Id}}' "$config")" = "$config"
+docker tag "$config" "$image"
+```
+
+The template uses the manifest digest by default. Check whether Docker can
+resolve `docker image inspect "$image@$digest"` locally. A classic Docker
+save/load can restore only a tag and an image ID. In that case, select the
+verified local tag as the image override when deploying this template.
+The checksum of the previously distributed 16.24 GiB amd64 archive is
+`7ba13d0444c5ebe505e6a5a9671594d0ba401d0484dad5df9f3147961398a9ec`.
 
 ## Measured
 
@@ -163,6 +207,49 @@ Random data, ~4.2k input tokens (chat template included) and exactly 1024 output
 
 Every request succeeded. On this mixed prefill/decode load the cross-node prefill of the multi-node profile has a much lower per-GPU throughput than a single node, so the single-node profile is the better fit; the multi-node profile raises the concurrency ceiling (1024 per node).
 
+### H20-3e 1P1D (2026-12-06, one node with 8 × NVIDIA H20-3e, Docker)
+
+The run used the four-GPU prefill and four-GPU decode configuration above, DeepSeek-V4.1-Flash-1017, and SGLang 0.5.23 H20 r2. The image manifest digest was `sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6` and the launcher asset SHA256 was `9a04cdb8ae9a03da8c6b67e59351511931a3cb1858eda9f7bcf550812ad56cc5`. The table reports measurements for that launcher version.
+
+The historical benchmark sent streaming random-text requests to the same-node router at `/v1/chat/completions` and calibrated the input with the prefill tokenizer. Each point used one warm-up round and two measured rounds, with `ignore_eos` enabled. Every measured request produced 220 tokens and reported zero cached prefix tokens. Concurrency counts simultaneous client submissions per round.
+
+To repeat the workload with [GPUWorks Benchmark](../../../../../../../../docs-en/how-to/benchmark.md), select random fixed-length inputs and the model tokenizer. Set input length to 140,000 or 200,000 tokens, output length to 220 tokens, concurrency to 1, 4, or 8, and measured requests per point to twice the concurrency. Enable warm-up and fixed output length. Check the actual input, output, and cache hits in server usage before comparing with the historical results.
+
+TTFT runs from request send to the first nonempty SSE output, whether reasoning or text, and includes queueing after send. Per-request TPOT is `(last output chunk time − first output chunk time) / (output tokens from server usage − 1)`. TPOT requires a successful streaming request with at least two observed output chunks and more than one output token. Failed, non-streaming, and untimed requests are excluded. The TTFT sample count equals the valid request count at every point. End-to-end output throughput divides valid output tokens by the sum of the two measured round durations, including prefill and decode.
+
+| Input tokens | Output tokens | Concurrency | Valid requests | Failures | TPOT samples | TPOT exclusions | Mean TTFT (s) | Mean TPOT (ms/token) | End-to-end output throughput (tokens/s) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 140,000 | 220 | 1 | 2 | 0 | 2 | 0 | 4.438 | 7.985 | 35.548 |
+| 140,000 | 220 | 4 | 8 | 0 | 8 | 0 | 11.902 | 5.223 | 48.303 |
+| 140,000 | 220 | 8 | 16 | 0 | 16 | 0 | 20.202 | 4.310 | 51.614 |
+| 200,000 | 220 | 1 | 2 | 0 | 2 | 0 | 6.186 | 9.247 | 26.789 |
+| 200,000 | 220 | 4 | 8 | 0 | 8 | 0 | 16.852 | 5.005 | 34.379 |
+| 200,000 | 220 | 8 | 16 | 0 | 16 | 0 | 28.660 | 4.794 | 35.895 |
+
+The input generator seeds in table order were `10483301079515111411`, `8419794837435448011`, `16476040811539452517`, `8592445610252282368`, `9087471084356544699`, `5189527874117034462`. The sampling seed was `20261021`.
+
+### Final H20-3e 1P1D hardware rerun (2026-12-20)
+
+GPUWorks deployed `gpuworks/gpuworks-runner:cuda13.0-sglang0.5.23.dsv41.h20-r2@sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6` on one node with eight H20-3e GPUs. The launcher asset SHA256 was `fb72f10475e0c7e8ebd9619244453f268a049c842edece2636c70ab6dc781d2a`. Both roles used TP4 and DSPARK block 5 with a 1,000,000-token context. Prefill used interleaved CP4 and 32K chunks, and decode used Attention DP4. With a verified local NVMe checkpoint copy and the template's default 64 GiB managed cache, the replica became ready 21 minutes 27 seconds after container startup.
+
+The router returned HTTP 200 for `/health`, `/metrics`, and `/v1/models`. The standard GPUWorks API, authenticated by a temporary deployment-scoped key, passed model listing and both streaming and non-streaming chat and text completions. The repeated-prefix requests reported 1792/1989 cached tokens (90.10%); the router's `sglang:token_usage` and `sglang:cache_hit_rate` series matched prefill, and the platform monitoring chart displayed an 89.2% hit rate. The console Playground exposes the operations configured on the registered model, so an explicitly chat-only model configuration still shows chat only.
+
+Checkpoint shard loading took 55 seconds for prefill and 37 seconds for decode. Engram host tables reached 100% huge-page residency. In a four-way concurrent 64 KiB random direct-read probe against the same shard, measured mean latency was 16.14 ms on NFS and 0.12 ms on local NVMe. The local copy resolved the prolonged startup wait previously encountered with NFS.
+
+This rerun used the same random fixed-length methodology as the historical table, with one warm-up and two measured rounds per point. All 52 measured requests succeeded, produced 220 tokens, and reported zero cached prefix tokens.
+
+| Input tokens | Output tokens | Concurrency | Valid requests | Failures | TPOT samples | TPOT exclusions | Mean TTFT (s) | Mean TPOT (ms/token) | End-to-end output throughput (tokens/s) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 140,000 | 220 | 1 | 2 | 0 | 2 | 0 | 4.349 | 8.295 | 35.677 |
+| 140,000 | 220 | 4 | 8 | 0 | 8 | 0 | 11.888 | 4.765 | 48.823 |
+| 140,000 | 220 | 8 | 16 | 0 | 16 | 0 | 20.147 | 4.439 | 51.852 |
+| 200,000 | 220 | 1 | 2 | 0 | 2 | 0 | 6.236 | 7.827 | 27.666 |
+| 200,000 | 220 | 4 | 8 | 0 | 8 | 0 | 16.788 | 5.609 | 34.230 |
+| 200,000 | 220 | 8 | 16 | 0 | 16 | 0 | 28.614 | 4.581 | 36.158 |
+
+Compared with the December 6 results, mean TTFT differed by at most 2.1% and end-to-end output throughput by at most 3.3%. Mean TPOT at 200K C4 increased by 12.1%.
+
+
 ## Notes
 
 - With a host driver older than 580 the SGLang engine reports `No accelerator`: put the image's `/usr/local/cuda-13.0/compat` first in the container's `LD_LIBRARY_PATH` and set `TRITON_LIBCUDA_PATH` to it (`/usr/local/cuda/compat` is too old).
@@ -170,3 +257,22 @@ Every request succeeded. On this mixed prefill/decode load the cross-node prefil
 - vLLM tunes kernels on its first start, which can take more than 10 minutes; the recipes set `VLLM_ENGINE_READY_TIMEOUT_S` to 3600.
 
 Undeclared AMD, Hygon, PPU and Apple combinations are outside this template's coverage; Ascend is limited to the 910C Docker profile above.
+
+## Hygon BW1000 (8-card W4A8 + Engram offload + DSPARK)
+
+`w4a8-sglang-hygon-bw-dp8-dspark` targets a single node with 8 × 64 GiB Hygon BW1000 (`gfx936`, full-mesh HSW, >= 384 GiB host RAM recommended). The `hygon/DeepSeek-V4.1-Flash-1017-Channel-INT4-w4a8` checkpoint totals 458.77 GiB, offloading 189.13 GiB of Engram tables to host RAM while placing 48.34 GiB target + 1.68 GiB DSPARK draft weights per card under DP8+EP8 (50.02 GiB/card, so 4 × 64 GiB cards cannot fit the 269.61 GiB backbone). The `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3` image ships the compiled `gfx936` `_dsv41_int8_ops.so` hipBLASLt INT8 projection operators, DSPARK `mhc_stream_mean` fix, and LightOp sparse-prefill compatibility guard.
+
+Capping `--max-total-tokens 524288` per rank (4.2M total KV tokens across 8 cards) and `--cuda-graph-max-bs-decode 8` (8 per DP rank, covering 64 concurrent requests in full CUDA graphs under DP8 while preventing bs=16 capture OOM with `--max-running-requests 128`) leaves ~**1.65 GiB** free headroom per card after both target and DSPARK draft CUDA graphs are captured. Raising `--chunked-prefill-size` to `8192` (1024 tokens/rank under DP8, inside the `gfx936` LightOp sparse-prefill sweet spot) pairs with Radix prefix caching for higher prefill and concurrent throughput.
+
+Measured on 2026-12-11 / 2026-12-12 (8 × Hygon BW1000 64 GiB, driver `6.3.31-V1.5.3.beta`, 503 GiB host RAM):
+
+| Configuration | Single chat | Single code | Single math_long | 16-conc agg | 32-conc agg | 64-conc agg | GSM8K first 100 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Non-DSPARK baseline (DP8+EP8, 256 out) | 32.6 tok/s | 32.6 tok/s | 32.6 tok/s | 416.3 tok/s | 726.4 tok/s | 1,262.9 tok/s | — |
+| DSPARK block 5 + Draft Graph (`chunk=4096`, 256 out) | 67.2 tok/s | 91.5 tok/s | 105.7 tok/s | 680.7 tok/s | 1,239.9 tok/s | 1,713.8 tok/s | 99.00% (99/100) |
+| **This recipe `r3` (`chunk=8192`, `graph-bs=8`, single 512 / conc 256 out)** | **66.7 tok/s** | **100.6 tok/s** | **110.3 tok/s** | **611.8 tok/s** | **1,106.8 tok/s** | **1,563.1 tok/s** | — |
+
+- Direct A/B on `r3` (`graph-bs=8`), increasing `--chunked-prefill-size` from `4096` to `8192`: 32-concurrency aggregate rises from 941.0 to **1,106.8 tok/s** (**+17.6%**, TTFT p50 -15.4%) and 64-concurrency aggregate rises from 1,283.1 to **1,563.1 tok/s** (**+21.8%**, per-user median 23.4 → **29.0 tok/s**, TTFT p50 -18.2%, 0 errors).
+- **Zero-cache cold Prefill (4K–64K, `chunk=8192`)**: single-stream reaches **2,295 / 2,631 / 2,779 / 2,845 / 2,782 tok/s** across 4K / 8K / 16K / 32K / 64K (**+31%–+37%** vs `chunk=4096`, cutting 68K TTFT from 32.82 s to **24.60 s**); concurrent DP8 prefill reaches **15,432 tok/s** (8K×8, +19.9%) and **17,264 tok/s** (16K×8, +23.6%, 0 errors).
+- DSPARK mean accept length **4.25–5.05 tokens/step**; NIAH 4K–30K cold **5/5 exact match** (math 3/3 + 16K NIAH re-verified on `r3` + `chunk=8192`) and 30K same-rank hot reuse **99.6% cached** (15,038 ms -> **643 ms**, **23.4x** speedup); executable Python code **3/3**, thinking mode (`chat_template_kwargs.thinking=true`), and single/parallel tool calling all verified.
+- **Container runtime note**: loading 458.8 GiB of safetensors shards plus 189.1 GiB of host Engram tables across 8 ranks saturates single-threaded PRoot ptrace under `runveil`; standard Docker or containerd is recommended for production (~8.5 min cold start).

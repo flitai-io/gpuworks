@@ -12,6 +12,9 @@ import "errors"
 type SettingKey string
 
 const (
+	// SettingTemplateRepository selects the controller's signed template source.
+	SettingTemplateRepository SettingKey = "template_repository"
+
 	// SettingNetwork is the global network/acceleration preset (URL rewrites
 	// plus HTTP proxy) applied to every node without an override.
 	SettingNetwork SettingKey = "network"
@@ -100,7 +103,14 @@ const (
 	SettingDataRetention SettingKey = "data_retention"
 
 	// SettingBackgroundDebugPolicy holds the rolling DEBUG policy shared by servers and agents.
+	// Ownership: platform.
 	SettingBackgroundDebugPolicy SettingKey = "background_debug_policy"
+
+	// SettingAccessAddress holds the platform access address as one JSON value
+	// (store.AccessAddress). Only its own route reads and writes it; the
+	// generic settings routes neither list nor accept it.
+	// Ownership: platform.
+	SettingAccessAddress SettingKey = "access_address"
 )
 
 // SettingKeys returns every setting key this server writes on its own. The
@@ -116,6 +126,7 @@ func SettingKeys() []SettingKey {
 		SettingTelemetryExport,
 		SettingDataRetention,
 		SettingBackgroundDebugPolicy,
+		SettingAccessAddress,
 	}
 }
 

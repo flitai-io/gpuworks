@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
 	"gpuworks.ai/gpuworks/internal/agent/terminal"
+	"gpuworks.ai/gpuworks/internal/debuglog"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -37,7 +38,7 @@ func TestHelloCapabilitiesReflectVendor(t *testing.T) {
 		if terminal.Supported() {
 			want = append(want, proto.CapWebterm)
 		}
-		want = append(want, "state.update.network", proto.CapBench, proto.CapBenchWarmup, proto.CapBenchArrival, proto.CapBenchInteractivity, proto.CapBenchEvidence, proto.CapBenchRequestTimeout, proto.CapImagePullCandidates, "storage.files", proto.CapCardChecks, "launch.name_verbatim", "launch.peers_file", proto.CapStorageRemount, "launch.health_probe_responds")
+		want = append(want, "state.update.network", proto.CapBench, proto.CapBenchWarmup, proto.CapBenchArrival, proto.CapBenchInteractivity, proto.CapBenchEvidence, proto.CapBenchRequestTimeout, proto.CapImagePullCandidates, "storage.files", "storage.remove.bound", "storage.remove.target-bound", "storage.node-file-removal.observe-bound-root", "storage.node-file-removal.verify-bound-root", "storage.node-file-removal.retry-bound-root", proto.CapCardChecks, "launch.name_verbatim", "launch.peers_file", proto.CapStorageRemount, "launch.health_probe_responds", proto.CapAccessAddress, proto.CapSleepOrderGen)
 		if upgradeSupported() {
 			want = append(want, proto.CapUpgradePush)
 		}
@@ -60,7 +61,7 @@ func TestHelloCapabilitiesNilProber(t *testing.T) {
 	if terminal.Supported() {
 		want = append(want, proto.CapWebterm)
 	}
-	want = append(want, "state.update.network", proto.CapBench, proto.CapBenchWarmup, proto.CapBenchArrival, proto.CapBenchInteractivity, proto.CapBenchEvidence, proto.CapBenchRequestTimeout, proto.CapImagePullCandidates, "storage.files", proto.CapCardChecks, "launch.name_verbatim", "launch.peers_file", proto.CapStorageRemount, "launch.health_probe_responds")
+	want = append(want, "state.update.network", proto.CapBench, proto.CapBenchWarmup, proto.CapBenchArrival, proto.CapBenchInteractivity, proto.CapBenchEvidence, proto.CapBenchRequestTimeout, proto.CapImagePullCandidates, "storage.files", "storage.remove.bound", "storage.remove.target-bound", "storage.node-file-removal.observe-bound-root", "storage.node-file-removal.verify-bound-root", "storage.node-file-removal.retry-bound-root", proto.CapCardChecks, "launch.name_verbatim", "launch.peers_file", proto.CapStorageRemount, "launch.health_probe_responds", proto.CapAccessAddress, proto.CapSleepOrderGen)
 	if upgradeSupported() {
 		want = append(want, proto.CapUpgradePush)
 	}
@@ -93,18 +94,16 @@ func TestValidatedContainerCapsAreRuntimeSpecific(t *testing.T) {
 	}
 }
 
-type debugStorageHandlers struct {
-	streamTestHandlers
-	available bool
-}
-
-func (h *debugStorageHandlers) RollingDebugAvailable() bool { return h.available }
-
 func TestHelloAdvertisesOnlyAvailableRollingStorage(t *testing.T) {
-	for _, available := range []bool{false, true} {
-		hello := helloFrom(t, &debugStorageHandlers{available: available})
-		if got := slices.Contains(hello.Caps, proto.CapRollingDebug); got != available {
-			t.Fatalf("storage available=%v, hello caps=%v", available, hello.Caps)
+	r, err := debuglog.NewRolling(t.TempDir(), false, debuglog.AgentMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	for _, storage := range []*debuglog.Rolling{nil, r} {
+		hello := helloFrom(t, &streamTestHandlers{}, func(c *Conn) { c.SetRollingDebug(storage) })
+		if got := slices.Contains(hello.Caps, proto.CapRollingDebug); got != (storage != nil) {
+			t.Fatalf("storage available=%v, hello caps=%v", storage != nil, hello.Caps)
 		}
 	}
 }

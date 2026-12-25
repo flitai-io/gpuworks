@@ -16,12 +16,12 @@ func backgroundPolicyDTO(p diagnostics.BackgroundPolicy, localApplyFailed bool) 
 
 func (a *apiHandlers) getBackgroundPolicy(w http.ResponseWriter, _ *http.Request) {
 	if a.d.Diagnostics == nil {
-		writeProductError(w, http.StatusServiceUnavailable, ErrorDiagnosticsUnavailable, "background diagnostics are unavailable", nil)
+		writeUnavailable(w, ErrorDiagnosticsUnavailable, "background diagnostics are unavailable", nil)
 		return
 	}
 	policy, known := a.d.Diagnostics.BackgroundPolicy()
 	if !known {
-		writeProductError(w, http.StatusServiceUnavailable, ErrorDiagnosticsUnavailable, "background policy could not be read", nil)
+		writeUnavailable(w, ErrorDiagnosticsUnavailable, "background policy could not be read", nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, backgroundPolicyDTO(policy, a.d.Diagnostics.BackgroundPolicyApplyFailed()))
@@ -29,7 +29,7 @@ func (a *apiHandlers) getBackgroundPolicy(w http.ResponseWriter, _ *http.Request
 
 func (a *apiHandlers) putBackgroundPolicy(w http.ResponseWriter, r *http.Request) {
 	if a.d.Diagnostics == nil {
-		writeProductError(w, http.StatusServiceUnavailable, ErrorDiagnosticsUnavailable, "background diagnostics are unavailable", nil)
+		writeUnavailable(w, ErrorDiagnosticsUnavailable, "background diagnostics are unavailable", nil)
 		return
 	}
 	var req dto.BackgroundDebugPolicyUpdate
@@ -43,14 +43,16 @@ func (a *apiHandlers) putBackgroundPolicy(w http.ResponseWriter, r *http.Request
 		invalid(w, nil)
 		return
 	}
-	p, err := a.d.Diagnostics.UpdateBackgroundPolicy(r.Context(), diagnostics.BackgroundPolicy{Enabled: *req.Enabled, RetentionMinutes: req.RetentionMinutes, ServerMaxMiB: req.ServerMaxMiB, AgentMaxMiB: req.AgentMaxMiB})
+	p, err := a.d.Diagnostics.UpdateBackgroundPolicy(r.Context(), diagnostics.BackgroundPolicy{
+		Enabled: *req.Enabled, RetentionMinutes: req.RetentionMinutes, ServerMaxMiB: req.ServerMaxMiB, AgentMaxMiB: req.AgentMaxMiB,
+	}, a.d.Store.SettingRowWriter(a.audit(r)))
 	if err != nil {
 		var pe *messages.ProductError
 		if errors.As(err, &pe) && pe.Code() == messages.ErrorBackgroundDebugPolicyInvalid {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
-		writeErr(w, settingsStoreErrorStatus(a.d.Store.RuntimeBackend(), err), err)
+		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, backgroundPolicyDTO(p, a.d.Diagnostics.BackgroundPolicyApplyFailed()))

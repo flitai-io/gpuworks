@@ -80,7 +80,7 @@ type Controller struct {
 	// listeners to report, so it is atomic.
 	enginePorts atomic.Pointer[proto.PortRange]
 	// startTimeout is the harness override of the instance health budget
-	// (SetStartTimeout); zero leaves it to the deployment and the policy.
+	// (WithStartTimeout); zero leaves it to the deployment and the policy.
 	startTimeout int
 	// syncs are the peer model syncs this controller runs (model_sync_runs.go).
 	syncs modelSyncRuns
@@ -108,7 +108,7 @@ type Controller struct {
 	// flushEventRoutes tick (event_routes.go).
 	routes eventRoutes
 	// gates are what a launch must pass besides the placement
-	// (SetLaunchGates).
+	// (WithLaunchGates).
 	gates LaunchGates
 	// observation coalesces catalog changes into in-place refreshes of the
 	// instances' observation (observation.go).
@@ -136,21 +136,8 @@ type LaunchGates struct {
 	Counts CountLimiter
 }
 
-// SetLaunchGates sets the launch gates; called before Run.
-func (c *Controller) SetLaunchGates(g LaunchGates) { c.gates = g }
-
 // defaultEnginePorts is the production engine host-port range.
 var defaultEnginePorts = proto.PortRange{Start: 30000, End: 32767}
-
-// SetEnginePorts gives hermetic harnesses disjoint engine-port ranges when
-// several `go test` package processes run concurrently. Production keeps the
-// historical 30000–32767 range.
-func (c *Controller) SetEnginePorts(start, end int) {
-	if start < 1 || end < start || end > 65535 {
-		return
-	}
-	c.enginePorts.Store(&proto.PortRange{Start: start, End: end})
-}
 
 // EnginePorts is the host-port range engine instances are allocated from.
 func (c *Controller) EnginePorts() proto.PortRange { return *c.enginePorts.Load() }
@@ -165,7 +152,7 @@ var modelSyncConfirmationTimeout = 2 * time.Minute
 const quotaChangeRemovalPending = "quota change removal pending"
 
 // New builds a Controller.
-func New(st *store.Store, hub HubPusher, log *slog.Logger) *Controller {
+func New(st *store.Store, hub HubPusher, log *slog.Logger, opts ...Option) *Controller {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -176,7 +163,8 @@ func New(st *store.Store, hub HubPusher, log *slog.Logger) *Controller {
 		waits: placewait.New(), imageRefsNotify: make(chan struct{}, 1), orders: &lifecycle.Orders{},
 	}
 	c.maxAttempts.Store(planning.UnitAttempts)
-	c.SetEnginePorts(defaultEnginePorts.Start, defaultEnginePorts.End)
+	c.enginePorts.Store(&proto.PortRange{Start: defaultEnginePorts.Start, End: defaultEnginePorts.End})
+	c.Configure(opts...)
 	return c
 }
 
@@ -185,31 +173,17 @@ func New(st *store.Store, hub HubPusher, log *slog.Logger) *Controller {
 // automation, so every order and hint goes through one.
 func (c *Controller) Orders() *lifecycle.Orders { return c.orders }
 
-// SetOfflineGrace overrides how long a distributed rank may remain
-// disconnected before its whole collective is reset. It is primarily used by
-// hermetic tests; production allows normal agent reconnect backoff to finish.
-func (c *Controller) SetOfflineGrace(grace time.Duration) {
-	if grace >= 0 {
-		c.offlineGrace = grace
-	}
-}
-
-// SetStartTimeout overrides the instance startup health budget for every
-// deployment, ahead of a deployment's own value and the cluster default. It
-// exists for hermetic harnesses that exercise timeout/failure paths without
-// waiting for the production budget.
-func (c *Controller) SetStartTimeout(seconds int) {
-	if seconds > 0 {
-		c.startTimeout = seconds
-	}
-}
-
 // Run subscribes to change events and processes the reconcile queue until ctx
 // is cancelled.
 func (c *Controller) Run(ctx context.Context) {
 	// Each Run is a leadership term: it starts from the store, not from
 	// what an earlier term kept in memory (term_state.go).
 	c.beginTerm()
+	// Open the orders term gate once beginTerm has cleared wake sightings,
+	// and close it (and clear sightings again) when this term ends so a
+	// regained leader's API never acts on pre-term sightings (GWKS-1097).
+	c.orders.BeginTerm()
+	defer c.orders.EndTerm()
 	c.watchingSince = c.now()
 	// A server App may be stopped and started again in-process (and embedders
 	// commonly do this during graceful restarts). The previous worker closes its
@@ -242,7 +216,7 @@ func (c *Controller) Run(ctx context.Context) {
 			}
 		}
 	}
-	sub := c.store.Bus.Subscribe(256, "storage", store.StorageCacheTopic, "deployment", "instance", "modelfile", "node", "image", "network_test", store.InferenceTemplateTopic, store.PullSettingsTopic)
+	sub := c.store.Bus.Subscribe(256, "storage", store.StorageCacheTopic, "deployment", "instance", "modelfile", "node", "image", "network_test", store.InferenceTemplateTopic, store.PullSettingsTopic, store.TenantStateTopic)
 	defer sub.Close()
 	// Tests started by a previous process died with it.
 	if err := c.store.InterruptRunningNetworkTests(); err != nil {
@@ -406,6 +380,13 @@ func (c *Controller) reconcileDeployment(ctx context.Context, id uint) error {
 			if (spec.VRAMLimitBytes > 0) != (dep.VRAMLimitBytes > 0) || spec.SMLimitPct != dep.SMLimitPct || spec.PartitionBackend != dep.PartitionBackend {
 				replace = append(replace, inst.UUID)
 			}
+		}
+		// A disabled tenant's new generation could not be placed, so its old
+		// one is not torn down: it keeps running until the tenant is enabled
+		// again (ADR 0100 decision 5). The rest of the pass goes on, so a
+		// scale-down still frees its cards.
+		if len(replace) > 0 && c.tenantHolds(dep) {
+			replace = nil
 		}
 		if len(replace) > 0 {
 			var waiting []string

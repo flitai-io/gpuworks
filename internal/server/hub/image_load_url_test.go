@@ -35,6 +35,11 @@ type archiveURLHub struct {
 
 func newArchiveURLHub(t *testing.T, dsn string, reply func(env proto.Envelope) string) *archiveURLHub {
 	t.Helper()
+	return newArchiveURLHubWithLog(t, dsn, reply, slog.Default())
+}
+
+func newArchiveURLHubWithLog(t *testing.T, dsn string, reply func(env proto.Envelope) string, log *slog.Logger) *archiveURLHub {
+	t.Helper()
 	st, err := store.Open(dsn, bus.New())
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +65,7 @@ func newArchiveURLHub(t *testing.T, dsn string, reply func(env proto.Envelope) s
 		t.Fatal(err)
 	}
 
-	h := New(st, slog.Default())
+	h := New(st, log)
 	t.Cleanup(h.StopSessions)
 	h.SetOutboundAllowPrivateHosts([]string{"127.0.0.1"})
 	server, client := net.Pipe()
@@ -155,9 +160,9 @@ func TestPullImageFromURLSendsTheArchiveAndRecordsTheURLSource(t *testing.T) {
 }
 
 func TestArchiveSizeProbeLogsHostWithoutSignedURL(t *testing.T) {
-	h := newArchiveURLHub(t, memdb.DSN(t, "archive_probe_logs"), nil)
 	logs := &syncBuffer{}
-	h.hub.log = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	log := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	h := newArchiveURLHubWithLog(t, memdb.DSN(t, "archive_probe_logs"), nil, log)
 	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))

@@ -74,8 +74,17 @@ type preflightListener struct {
 }
 
 func (a *apiHandlers) distributedPreflight(w http.ResponseWriter, r *http.Request) {
+	// The preflight reads the platform's nodes and has them probe each
+	// other, and the nodes are no tenant's (ADR 0136): a caller outside the
+	// default tenant is refused before anything in the request is read, so
+	// the answer is the same for a node that exists, one that does not and
+	// one that is offline, and no node is called.
+	if requestTenant(r) != store.DefaultTenantID {
+		writeProductError(w, http.StatusForbidden, ErrorPreflightNodesNotVisible, "the network preflight reads the platform's nodes, which this account may not", nil)
+		return
+	}
 	if a.d.CallNode == nil {
-		writeProductError(w, http.StatusServiceUnavailable, ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
+		writeUnavailable(w, ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
 		return
 	}
 	var req deployment.DistributedPreflightRequest
@@ -136,7 +145,7 @@ func (a *apiHandlers) distributedPreflight(w http.ResponseWriter, r *http.Reques
 		})
 		cancel()
 		if callErr != nil {
-			a.stopPreflightListeners(map[string]preflightListener{targetUUID: {Token: token}})
+			a.stopPreflightListeners(r.Context(), map[string]preflightListener{targetUUID: {Token: token}})
 			listenerErrors[targetUUID] = callErr.Error()
 			out.OK = false
 			continue
@@ -145,7 +154,7 @@ func (a *apiHandlers) distributedPreflight(w http.ResponseWriter, r *http.Reques
 			Port int `json:"port"`
 		}
 		if err := json.Unmarshal(raw, &started); err != nil || started.Port != req.Port {
-			a.stopPreflightListeners(map[string]preflightListener{targetUUID: {Token: token}})
+			a.stopPreflightListeners(r.Context(), map[string]preflightListener{targetUUID: {Token: token}})
 			if err != nil {
 				listenerErrors[targetUUID] = "decode listener response: " + err.Error()
 			} else {
@@ -156,7 +165,7 @@ func (a *apiHandlers) distributedPreflight(w http.ResponseWriter, r *http.Reques
 		}
 		listeners[targetUUID] = preflightListener{Token: token, Target: net.JoinHostPort(hosts[targetUUID], strconv.Itoa(started.Port))}
 	}
-	defer a.stopPreflightListeners(listeners)
+	defer a.stopPreflightListeners(r.Context(), listeners)
 
 	for _, sourceUUID := range req.NodeUUIDs {
 		for _, targetUUID := range req.NodeUUIDs {
@@ -237,9 +246,12 @@ func randomNetBenchToken() (string, error) {
 	return hex.EncodeToString(token[:]), nil
 }
 
-func (a *apiHandlers) stopPreflightListeners(listeners map[string]preflightListener) {
+// stopPreflightListeners tells each node to stop the listener it was asked to
+// open. The stops outlive a canceled request, five seconds each, and the
+// handler waits for them; a stop that fails is left to the listener's TTL.
+func (a *apiHandlers) stopPreflightListeners(requestCtx context.Context, listeners map[string]preflightListener) {
 	for nodeUUID, listener := range listeners {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(requestCtx), 5*time.Second)
 		_, _ = a.d.CallNode(ctx, nodeUUID, proto.RPCNetBenchStop, map[string]string{"token": listener.Token})
 		cancel()
 	}

@@ -4,9 +4,20 @@ server 的 `/v1/*` 默认要求 API key 鉴权，规则见下文[认证](#认证
 
 ## 认证
 
+```mermaid
+flowchart LR
+    Req["推理请求\n/v1/* 或 /serve/<服务名>/*"] --> Auth{"鉴权与状态校验\n(gw-... / 租户 / 范围)"}
+    Auth -->|无效或缺失 key| E401["401 INVALID_API_KEY"]
+    Auth -->|账号或租户停用| E403["403 USER / TENANT_DISABLED"]
+    Auth -->|通过| Route["路由表选副本\n(least_request / prefix_affinity / failover)"]
+    Route -->|副本休眠中| Wake["触发自动唤醒（可重试 503）"]
+    Route -->|副本就绪| Tunnel["经 Agent 数据通道隧道转发至引擎端口"]
+    Tunnel -->|连接级失败且可重放| Route
+```
+
 `/v1` 默认要求 API key：请求不带 `Authorization: Bearer <key>`，或带的 key 不存在、已吊销，都返回 401。
 
-唯一例外由管理员显式打开，开关是安全设置里的 `inference_open_access`（默认 `false`），在控制台**设置 → 安全**的「安全」卡片里改，也可以用 `PATCH /api/v1/security/settings` 修改，见 [REST API 全量路由](api.md#settings--network-presets)。
+唯一例外由管理员显式打开，开关是安全设置里的 `inference_open_access`（默认 `false`），在控制台**设置 → 网络与安全 → 安全**的「安全」卡片里改，也可以用 `PATCH /api/v1/security/settings` 修改，见 [REST API 全量路由](api.md#settings--network-presets)。
 
 - 关闭（默认）：每个请求都要带有效 key。库里没有任何 key 时也一样：新装的 server 不再自动创建 `default` 令牌，在操作员创建第一个 key 之前，`/v1` 拒绝所有请求。
 - 打开：不带 key 的请求被匿名接受，能访问全部已部署模型；带了 key 的请求仍照常校验，key 无效照样返回 401。此时任何能访问这个监听地址的人都能调用已部署模型、占用它们的 GPU。
@@ -15,7 +26,7 @@ server 的 `/v1/*` 默认要求 API key 鉴权，规则见下文[认证](#认证
 
 这条规则覆盖全部 `/v1` 路由，包括 `/v1/models`、`/v1/key`、`/v1/files`、`/v1/batches`、`/v1/tokenize` 与 `/v1/detokenize`。401 的码按入口不同：网关路由返回 `INVALID_API_KEY`（`type` 为 `authentication_error`，见[错误](#错误)），Files 与 Batches 返回 OpenAI 格式的 `invalid_api_key`。
 
-key 本身有效、但它所属的账号已被停用时，返回 403 而不是 401：网关路由的码是 `USER_DISABLED`（`type` 为 `permission_error`），Files 与 Batches 是 `user_disabled`。key 不用换，由管理员重新启用账号后照常可用（见 [API 参考的账号](api.md#accounts账号与外部身份)）。只有带了完整、正确 key 的请求才会得到这个码；key 不对时仍是 401。Files 与 Batches 还按 key 所属账号检查路由的动作：扩展推的动作收紧不放行时回 403 `ACTION_NOT_ALLOWED`（`params.action` 为 `batches.read` 或 `batches.submit`，见 [API 参考的路由的动作](api.md#路由的动作)）。
+key 本身有效、但它所属的账号已被停用时，返回 403 而不是 401：网关路由的码是 `USER_DISABLED`（`type` 为 `permission_error`），Files 与 Batches 是 `user_disabled`。key 不用换，由管理员重新启用账号后照常可用（见 [API 参考的账号](api.md#accounts账号与外部身份)）。key 所属的账号的租户已停用时同样是 403：网关路由的码是 `TENANT_DISABLED`，Files 与 Batches 是 `tenant_disabled`，平台管理员重新启用租户后照常可用（见 [API 参考的停用与启用租户](api.md#停用与启用租户)）；集群里经别的成员写的停用在一分钟之内到达。只有带了完整、正确 key 的请求才会得到这些码；key 不对时仍是 401。Files 与 Batches 还按 key 所属账号检查路由的动作：扩展推的动作收紧不放行时回 403 `ACTION_NOT_ALLOWED`（`params.action` 为 `batches.read` 或 `batches.submit`，见 [API 参考的路由的动作](api.md#路由的动作)）。
 
 带了 key、但 server 此刻读不到 key 的记录（例如控制面数据库正在换 leader）时，不能判断 key 是否有效，不返回 401，而是返回 503，带 `Retry-After: 2`：网关路由的码是 `SERVICE_UNAVAILABLE`，Files 与 Batches 是 `service_unavailable`。key 不用换，稍后重发即可；原因记在 server 日志里（`proxy could not check the API key`，同一段故障约 10 秒记一行）。
 
@@ -65,6 +76,41 @@ key 本身有效、但它所属的账号已被停用时，返回 403 而不是 4
 | 路由不接受该方法 | 405，带 `Allow` 头 | `METHOD_NOT_ALLOWED` |
 
 `/serve/` 与 `/v1` 一样属于网关功能：按功能分开监听时，它只在网关地址上应答（见[配置](configuration.md)的 `listen.gateway`）。
+
+```bash {tab="curl" group="gateway-sdk" value="curl"}
+curl -sS "http://192.0.2.10:8800/v1/chat/completions" \
+  -H "Authorization: Bearer $GPUWORKS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"qwen3","messages":[{"role":"user","content":"Hello!"}]}'
+```
+
+```python {tab="Python (OpenAI SDK)" value="python"}
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://192.0.2.10:8800/v1",  # 或 http://192.0.2.10:8800/serve/qwen3/v1
+    api_key="gw-...",
+)
+resp = client.chat.completions.create(
+    model="qwen3",
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+print(resp.choices[0].message.content)
+```
+
+```javascript {tab="Node.js (OpenAI SDK)" value="node"}
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "http://192.0.2.10:8800/v1", // 或 http://192.0.2.10:8800/serve/qwen3/v1
+  apiKey: "gw-...",
+});
+const resp = await client.chat.completions.create({
+  model: "qwen3",
+  messages: [{ role: "user", content: "Hello!" }],
+});
+console.log(resp.choices[0].message.content);
+```
 
 ## 副本选择与重试
 
@@ -257,7 +303,7 @@ Messages 流式的输入取自 `message_start`，输出取自最后的 `message_
 
 PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序交接成功时，prefill 实例先计算提示词，再把计算结果（KV）交给 decode 实例继续生成内容。decode 把收到的 KV 全部算作缓存命中，因此它报告的 `cached_tokens` 等于整个提示词长度，不能用来判断 prefill 阶段实际复用了多少缓存。
 
-**顺序交接模式 `vllm-nixl`、`vllm-ascend-mooncake`、`vllm-mooncake` 使用 prefill 实例报告的缓存命中数。** 例如，输入有 1,036 个 token，prefill 实际命中缓存 512 个；即使 decode 报告命中 1,036 个，网关返回的 `cached_tokens` 仍为 512，表示有 512 个输入 token 直接复用了 prefill 的缓存结果。
+**顺序交接模式 `vllm-nixl-ucx`、`vllm-ascend-mooncake-hccl`、`vllm-mooncake` 使用 prefill 实例报告的缓存命中数。** 例如，输入有 1,036 个 token，prefill 实际命中缓存 512 个；即使 decode 报告命中 1,036 个，网关返回的 `cached_tokens` 仍为 512，表示有 512 个输入 token 直接复用了 prefill 的缓存结果。
 
 | 情况 | 返回的 `cached_tokens` |
 |---|---|
@@ -290,6 +336,7 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 |---|---|---|---|---|
 | `INVALID_API_KEY` | 401 | `authentication_error` | — | 缺少 API key 或 key 无效 |
 | `USER_DISABLED` | 403 | `permission_error` | — | key 有效，但它所属的账号已停用；管理员重新启用后照常可用 |
+| `TENANT_DISABLED` | 403 | `permission_error` | — | key 有效，但它所属的账号的租户已停用；平台管理员重新启用租户后照常可用 |
 | `MODEL_ACCESS_DENIED` | 403 | `permission_error` | `model` | 这个 API key 无权调用该模型（`params.model`）：key 所在租户的部署提供它，但都在 key 的范围之外 |
 | `MODEL_REQUIRED` | 400 | `invalid_request_error` | `model` | 请求没有指定 `model` |
 | `PRIORITY_CLASS_UNKNOWN` | 400 | `invalid_request_error` | — | 请求头 `params.header`（`X-GPUWorks-Priority-Class`）里的名称不是任何优先级类；令牌的每种策略都拒绝，不转发、不唤醒休眠的部署 |
@@ -316,6 +363,7 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 | `DISTRIBUTED_LEADER_OFFLINE` | 503 | `server_error` | — | 多机部署的 rank 0 所在节点离线 |
 | `PD_PLACEMENT_UNREADABLE` | 503 | `server_error` | — | PD 部署的放置信息无法读取 |
 | `PD_PREFILL_UNAVAILABLE` | 503 | `server_error` | — | 没有 prefill 实例能接收请求（`params.reason`），带 `Retry-After: 2` |
+| `PD_DECODE_UNAVAILABLE` | 503 | `server_error` | — | PD 部署有 prefill 实例能接收请求（运行中、未休眠、所在节点已连接，且不在两种排空之中：放置里已没有它的单元、等待移除的排空，以及休眠前网关的排空），而 decode 单元都已用完重试次数、没有实例：不会再有 decode 实例启动，查看该部署的 decode 实例并重试。decode 实例还没创建（如节点仍在接收模型）、处在两次重试之间或正在启动时回 `MODEL_NOT_READY`，在休眠或唤醒中回 `MODEL_ASLEEP`。有多个 prefill 实例时，只要有一个能接收请求就按上面判断，其余的离线不影响；没有 prefill 实例在已连接的节点上时回 `MODEL_NODE_OFFLINE`；唯一的 prefill 实例在排空时回 `MODEL_NOT_READY` |
 | `WAKE_REQUEST_ENDED` | 503 | `server_error` | — | 等待唤醒期间客户端断开 |
 | `SERVER_RESTARTING` | 503 | `server_error` | — | server 正在停止，带 `Retry-After: 10`，重发即可 |
 | `SERVICE_UNAVAILABLE` | 503 | `server_error` | — | 请求带了 key，但 server 此刻读不到 key 的记录（如控制面数据库正在换 leader），无法校验；key 可能有效，带 `Retry-After: 2`，重发即可，见[认证](#认证) |
@@ -342,6 +390,7 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 |---|---|
 | 401 `INVALID_API_KEY` | 先检查 `Authorization: Bearer <key>`。完全不带 key 时，确认是否真的需要匿名访问（见[认证](#认证)）；`/v1` 默认拒绝一切不带 key 的请求 |
 | 403 `USER_DISABLED` | key 所属的账号已停用；请管理员在账号管理里重新启用，key 不用换 |
+| 403 `TENANT_DISABLED` | key 所属的账号的租户已停用；请平台管理员在租户页重新启用，key 不用换 |
 | 404 `MODEL_NOT_FOUND` / `MODEL_ROUTE_NOT_EXPOSED` | 检查 `model` 名称；试验场还要看 contract |
 | 503 | 按 `code` 看[错误](#错误)：睡眠、启动中、节点离线或数据通道重连 |
 | 502 `UPSTREAM_UNAVAILABLE` | 查看 tunnel 和引擎日志 |

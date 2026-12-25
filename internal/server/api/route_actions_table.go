@@ -15,10 +15,12 @@ import "gpuworks.ai/gpuworks/internal/server/auth"
 var coreRouteActions = map[string]auth.Action{
 
 	// Tenants (ADR 0136 decision 11).
-	"GET /api/v1/tenants":        auth.ActionTenantsManage,
-	"POST /api/v1/tenants":       auth.ActionTenantsManage,
-	"GET /api/v1/tenants/{id}":   auth.ActionTenantsManage,
-	"PATCH /api/v1/tenants/{id}": auth.ActionTenantsManage,
+	"GET /api/v1/tenants":               auth.ActionTenantsManage,
+	"POST /api/v1/tenants":              auth.ActionTenantsManage,
+	"GET /api/v1/tenants/{id}":          auth.ActionTenantsManage,
+	"PATCH /api/v1/tenants/{id}":        auth.ActionTenantsManage,
+	"POST /api/v1/tenants/{id}/disable": auth.ActionTenantsManage,
+	"POST /api/v1/tenants/{id}/enable":  auth.ActionTenantsManage,
 
 	// Users.
 	"GET /api/v1/users":                                 auth.ActionUsersRead,
@@ -28,6 +30,7 @@ var coreRouteActions = map[string]auth.Action{
 	"POST /api/v1/users/{id}/enable":                    auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/lock":                      auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/unlock":                    auth.ActionUsersManage,
+	"POST /api/v1/users/{id}/mfa/reset":                 auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/revoke-api-keys":           auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/grant-admin":               auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/revoke-admin":              auth.ActionUsersManage,
@@ -224,15 +227,26 @@ var coreRouteActions = map[string]auth.Action{
 	"POST /api/v1/storages/{id}/files/rename":    auth.ActionStoragesFiles,
 
 	// Templates.
+	"DELETE /api/v1/community/copies/{id}":                auth.ActionTemplatesManage,
+	"DELETE /api/v1/community/stages/{id}":                auth.ActionTemplatesManage,
+	"GET /api/v1/community/copies":                        auth.ActionTemplatesRead,
+	"GET /api/v1/community/plans":                         auth.ActionTemplatesRead,
+	"GET /api/v1/community/plans/{plan_id}":               auth.ActionTemplatesRead,
+	"POST /api/v1/community/copies/{id}/clone":            auth.ActionTemplatesManage,
+	"POST /api/v1/community/imports":                      auth.ActionTemplatesManage,
+	"POST /api/v1/community/imports/preview":              auth.ActionTemplatesManage,
+	"POST /api/v1/community/imports/resolve-link":         auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates":                     auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/index":               auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/organizations":       auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/chips":               auth.ActionTemplatesRead,
+	"GET /api/v1/inference-templates/chips/resolve":       auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/my-chips":            auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/schema":              auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/summary":             auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/weight-models":       auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/weight-source-probe": auth.ActionTemplatesRead,
+	"GET /api/v1/inference-templates/export":              auth.ActionTemplatesManage,
 	"GET /api/v1/inference-templates/export/{digest}":     auth.ActionTemplatesManage,
 	"GET /api/v1/inference-templates/model/*":             auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/yaml":                auth.ActionTemplatesRead,
@@ -244,6 +258,12 @@ var coreRouteActions = map[string]auth.Action{
 	"POST /api/v1/inference-templates/sync":               auth.ActionTemplatesManage,
 	"POST /api/v1/inference-templates/official":           auth.ActionTemplatesManage,
 
+	// Online catalogs.
+	"GET /api/v1/inference-templates/channels":                auth.ActionTemplatesRead,
+	"GET /api/v1/inference-templates/channels/{channel}":      auth.ActionTemplatesRead,
+	"GET /api/v1/inference-templates/channels/{channel}/spec": auth.ActionTemplatesRead,
+	"POST /api/v1/inference-templates/channels/{channel}":     auth.ActionTemplatesManage,
+
 	// Deployments.
 	"GET /api/v1/deployments":                        auth.ActionDeploymentsRead,
 	"GET /api/v1/routing-policies":                   auth.ActionDeploymentsRead,
@@ -251,7 +271,7 @@ var coreRouteActions = map[string]auth.Action{
 	"POST /api/v1/deployments":                       auth.ActionDeploymentsCreate,
 	"GET /api/v1/deployments/{id}":                   auth.ActionDeploymentsRead,
 	"GET /api/v1/deployments/{id}/candidates":        auth.ActionDeploymentsRead,
-	"GET /api/v1/deployments/{id}/draft":             auth.ActionDeploymentsRead,
+	"GET /api/v1/deployments/{id}/draft":             auth.ActionDeploymentsUpdate,
 	"GET /api/v1/deployments/{id}/example":           auth.ActionDeploymentsRead,
 	"PUT /api/v1/deployments/{id}":                   auth.ActionDeploymentsUpdate,
 	"PUT /api/v1/deployments/{id}/requirements":      auth.ActionDeploymentsUpdate,
@@ -426,12 +446,19 @@ var coreRouteActions = map[string]auth.Action{
 	"PUT /api/v1/experience/enabled":            auth.ActionServerConfigure,
 	"POST /api/v1/experience/reset":             auth.ActionServerConfigure,
 	"POST /api/v1/experience/password":          auth.ActionServerConfigure,
+	"GET /api/v1/server/template-repository":    auth.ActionServerConfigure,
 	"GET /api/v1/server/outbound-policy":        auth.ActionServerConfigure,
+	"PUT /api/v1/server/template-repository":    auth.ActionServerConfigure,
 	"PUT /api/v1/server/outbound-policy":        auth.ActionServerConfigure,
 	"POST /api/v1/server/outbound-policy/check": auth.ActionServerConfigure,
 	"GET /api/v1/server/listen":                 auth.ActionServerConfigure,
 	"PUT /api/v1/server/listen":                 auth.ActionServerConfigure,
 	"POST /api/v1/server/restart":               auth.ActionServerConfigure,
+	"GET /api/v1/access-address":                auth.ActionServerConfigure,
+	"POST /api/v1/access-address/check":         auth.ActionServerConfigure,
+	"PUT /api/v1/access-address":                auth.ActionServerConfigure,
+	"DELETE /api/v1/access-address":             auth.ActionServerConfigure,
+	"POST /api/v1/access-address/retry":         auth.ActionServerConfigure,
 
 	// Diagnostics.
 	"GET /api/v1/diagnostics/background-policy":           auth.ActionDiagnosticsManage,

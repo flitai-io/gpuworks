@@ -106,9 +106,18 @@ seed-manifest:
 		$(SEED_BUILD) manifest > "$$tmp"; mv "$$tmp" bin/seed-catalog/manifest.yaml
 
 .PHONY: test-seed-catalog-build
-test-seed-catalog-build:
+test-seed-catalog-build: test-translategemma-ppu-chat test-translategemma-chat
 	python3 -B -m unittest discover -s scripts -p test_seed_catalog.py
 	$(SEED_BUILD) test -count=1 -run '^TestPublishedSeedMatchesServerPackage$$' ./internal/server/inferencecatalog/seed
+
+CATALOG_PYTHON ?= python3
+.PHONY: test-translategemma-ppu-chat
+test-translategemma-ppu-chat:
+	$(CATALOG_PYTHON) -B -m unittest discover -v -s scripts -p test_translategemma_ppu_chat.py
+
+.PHONY: test-translategemma-chat
+test-translategemma-chat:
+	$(CATALOG_PYTHON) -B -m unittest discover -v -s scripts -p test_translategemma_chat.py
 
 .PHONY: server
 ## server: build the control-plane binary (embeds UI + cross-compiled agents)
@@ -296,14 +305,41 @@ test-host-env-adapters:
 test-runner-image-scripts:
 	python3 -B build/runner-images/test_prebuilt.py
 	python3 -B build/runner-images/test_tag_check.py
+	python3 -B build/runner-images/test_build_selection.py
+	python3 -B build/runner-images/test_layer_check.py
 	python3 -B build/runner-images/test_ascend_reload_patch.py
+	python3 -B build/runner-images/test_cann_vllm_ascend_fixes.py
+	python3 -B build/runner-images/test_hggc_sglang_fixes.py
 	python3 -B build/runner-images/test_assert_requires.py
+	python3 -B build/maya-runner/test_adapter.py
+	python3 -B -m unittest discover -s build/runner-images/strata-deepseek -p 'test_*.py'
 
 .PHONY: test-inference-template-assets
 test-inference-template-assets:
 	python3 -B build/inference-templates/test_layout.py
-	python3 -B -m unittest discover -s build/inference-templates/glm53-910c -p 'test_*.py'
-	python3 -B -m unittest discover -s build/inference-templates/glm53-910b -p 'test_*.py'
+	python3 -B build/test_inference_template_assets.py
+	python3 -B build/inference-templates/deepseek-v41-ppu-810e/build.py --check
+	python3 -B build/inference-templates/deepseek-v41-ascend-910b/build.py --check
+	python3 -B build/inference-templates/muse-glimmer-1.5-ppu-810e/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/glm54-ppu-810e -p 'test_*.py'
+	python3 -B build/inference-templates/glm54-ppu-810e/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/glm54-bw1000 -p 'test_*.py'
+	python3 -B build/inference-templates/glm54-bw1000/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/hy4-flash-bw1000 -p 'test_*.py'
+	python3 -B build/inference-templates/hy4-flash-bw1000/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/glm54-910b -p 'test_*.py'
+	python3 -B build/inference-templates/glm54-910b/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/hy41-flash-ppu-810e -p 'test_*.py'
+	python3 -B build/inference-templates/hy41-flash-ppu-810e/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/hy41-flash-bw1000 -p 'test_*.py'
+	python3 -B build/inference-templates/hy41-flash-bw1000/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/hy41-flash-k100 -p 'test_*.py'
+	python3 -B build/inference-templates/hy41-flash-k100/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/deepseek-v41-k100ai -p 'test_*.py'
+	python3 -B build/inference-templates/deepseek-v41-k100ai/build.py --check
+	python3 -B build/inference-templates/ovis2.5-tokenizer-overlay/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/yolox-s -p 'test_*.py'
+	python3 -B build/inference-templates/yolox-s/build.py --check
 	python3 -B -m unittest discover -s test/runtime-wrapper-assets -p '*_test.py'
 
 .PHONY: test-strata-queue-assets
@@ -402,6 +438,7 @@ check-tagged-build:
 	CGO_ENABLED=0 $(GO) vet -tags='dqlite,nosqlite3,hamatrix' ./internal/server/cli
 	CGO_ENABLED=0 $(GO) test -tags='docker' ./test/l3 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='kind' ./test/l3kind -run '^$$'
+	CGO_ENABLED=0 $(GO) test -tags='l4' ./test/l4 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='cloudgpu,runpod' ./test/l4 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='cloudgpu,compshare' ./test/l4 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='cloudgpu,aliyun' ./test/l4 -run '^$$'
@@ -550,6 +587,14 @@ test-fleet-log-scale-processes:
 ## budgets: GPUWORKS_BENCH_* (see the test's doc comment).
 test-fleet-benchmark-processes:
 	GPUWORKS_TEST_PERF=1 CGO_ENABLED=0 $(GO) test -count=1 -v -tags=multiproc -timeout 60m ./test/l2/ -run '^TestFleetServerOriginBenchmarkAcrossProcesses$$'
+
+.PHONY: test-residency-overlap-scale
+## test-residency-overlap-scale: the residency arbiter's look at the cards
+## charged more than they hold, every tick over 1000 nodes and 3000 instances
+## of deployments that share cards, in process: asserts what a tick reads and
+## its CPU, allocation and peak RSS budgets (see the test's doc comment).
+test-residency-overlap-scale:
+	GPUWORKS_TEST_PERF=1 CGO_ENABLED=0 $(GO) test -count=1 -v -timeout 20m ./internal/server/app/ -run '^TestTheOverlapLookOfASharingFleetAtScale$$'
 
 ## test-fleet-gateway-load-processes: the /v1 data plane under load - the
 ## server, a fleet of real agents with streaming fake engines, and a client
@@ -851,6 +896,11 @@ test-l3-kind:
 	$(MAKE) fake-engine-image
 	GPUWORKS_KIND_AGENT_IMAGE=$(KIND_AGENT_IMAGE) CGO_ENABLED=0 $(GO) test -count=1 -v -tags=kind -timeout=30m ./test/l3kind/
 
+.PHONY: test-l4-metax-pool-inventory-processes
+## test-l4-metax-pool-inventory-processes: read-only MetaX inventory, processes and metrics; requires GPUWORKS_REAL_METAX=1 on an authorized host
+test-l4-metax-pool-inventory-processes:
+	GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 $(GO) test $(GO_TEST_FLAGS) -v -count=1 -tags=l4 -run '^TestL4MetaXPoolInventoryProcesses$$' -timeout=5m ./test/l4
+
 .PHONY: test-l4-runpod-node-onboarding
 test-l4-runpod-node-onboarding: cross-agents
 	GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 $(GO) test $(GO_TEST_FLAGS) -v -tags=cloudgpu,runpod -run '^TestRunpodNodeOnboarding$$' -timeout=25m ./test/l4
@@ -1063,9 +1113,10 @@ test-l4-cleanup-leaked:
 	CGO_ENABLED=0 $(GO) run ./test/l4/cmd/cleanup-leaked --run-id "$(GPUWORKS_CLOUD_TEST_RUN_ID)"
 
 .PHONY: check-libvgpu
-## check-libvgpu: enforce the glibc baseline of the embedded HAMi asset
+## check-libvgpu: enforce the glibc baseline of the embedded HAMi assets
 check-libvgpu:
 	./scripts/check_libvgpu_compat.sh
+	./scripts/check_libvgpu_compat.sh internal/assets/bin/libvgpu-arm64.so
 
 .PHONY: check-perftest
 ## check-perftest: enforce the library and symbol baseline of the embedded ib_write_bw

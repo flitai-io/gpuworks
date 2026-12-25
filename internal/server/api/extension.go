@@ -11,7 +11,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"gpuworks.ai/gpuworks/internal/server/aihelper"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
@@ -46,8 +45,12 @@ type ExtensionDeps struct {
 	// SignIns are the sign-in entries the extensions offer
 	// (sign_in.go), and Accounts redeems their tickets; without them the
 	// sign-in page has the password form only.
-	SignIns  []SignInOption
-	Accounts SignInRedeemer
+	SignIns []SignInOption
+	// SignInOnPage reports whether source's entry is on the sign-in page of
+	// the tenant with slug (app.Host.SetSignInTenants), read for each page;
+	// nil puts every entry on every page.
+	SignInOnPage func(source, slug string) bool
+	Accounts     SignInRedeemer
 	// Finish, when set, receives the router's SignInFinisher once the router
 	// is built, for app.Host to hand the modules (CompleteSignIn,
 	// RefuseSignIn).
@@ -64,11 +67,14 @@ type ExtensionDeps struct {
 	// 0102): the deployment writes that ask for more are judged against
 	// them and GET /api/v1/limits shows them; nil limits nothing.
 	CountLimits CountLimits
-	// TenantCapacity is the tenant capacity the compiled modules push
-	// (tenant_capacity@1, ADR 0136 decision 11.4), read with one atomic
-	// load: creating a tenant is judged against it in the creating
-	// transaction, and the tenant list's create refusal shows it. Nil, or
-	// a nil answer, limits nothing.
+	// TenantCapacity is the tenant capacity in force (tenant_capacity@1,
+	// ADR 0136 decision 11.4), as pushed state answers it: creating a
+	// tenant is judged against it in the creating transaction, and the
+	// tenant list's create refusal and the console manifest's tenants entry
+	// show it. A nil answer limits nothing
+	// (a table in force sets no capacity). Nil (no pushed state) holds the
+	// installation to its default tenant, as pushed state does while no
+	// extension's table is in force.
 	TenantCapacity func() *store.TenantLimit
 }
 
@@ -252,7 +258,7 @@ func (a *apiHandlers) mountExtensions(r chi.Router) {
 		return
 	}
 	m := &extensionMounter{a: a, r: r, seen: map[string]bool{}, actions: map[string][]string{}}
-	a.extensionEffects = map[string]aihelper.Effect{}
+	a.extensionRules = &extensionRules{actions: map[extensionActionKey]extensionRule{}}
 	names := map[string]bool{}
 	for _, e := range ext.Extensions {
 		name := e.Name()
@@ -327,8 +333,8 @@ func (m *extensionMounter) Handle(spec RouteSpec, h http.Handler) {
 		if act := extensionRouteAction(m.name, spec); !slices.Contains(m.actions[m.name], act) {
 			m.actions[m.name] = append(m.actions[m.name], act)
 		}
-		noteExtensionEffect(m.a.extensionEffects, m.name, spec)
 	}
+	m.a.extensionRules.note(m.name, spec)
 	m.r.Method(spec.Method, spec.Pattern, &extensionEndpoint{spec: spec, next: m.a.extensionChain(m.name, spec, h)})
 }
 
@@ -371,6 +377,9 @@ func (m *extensionMounter) checkNav(n dto.NavContribution) dto.NavContribution {
 // the action restrictions of the extension's namespace. A hidden feature's
 // 404 so stays ahead of every 403 an action earns (ADR 0101 decision 7).
 func (a *apiHandlers) extensionChain(name string, spec RouteSpec, h http.Handler) http.Handler {
+	// The request's write ledger opens immediately before the handler, as
+	// on a core route (ADR 0147 decision 3 B).
+	h = openLedger(spec.Method, "/api/v1"+spec.Pattern, h)
 	if spec.Access == AccessPublic {
 		// No session is read, so there are no claims, no restriction and
 		// no assistant read; the limiter stands where authentication

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Button, Card, Descriptions, Form, InputNumber, Popconfirm, Select, Table, Tag, message } from "antd";
+import { Alert, Button, Descriptions, Form, InputNumber, Popconfirm, Select, Table, Tag, message } from "antd";
 import { buttonVariants } from "../../components/ui/button";
 import dayjs from "dayjs";
 import { useTranslation } from "react-i18next";
@@ -10,6 +10,7 @@ import { formatBytes } from "../../format";
 import { nodeDisplayName } from "../../nodeDisplay";
 import { debugSessionDownloadURL, type DebugSession, type DebugSessionNode } from "../../diagnosticsApi";
 import { HelpTip } from "../../ui-kit/HelpTip";
+import SettingsSection from "./SettingsSection";
 
 const GiB = 1 << 30;
 
@@ -98,7 +99,7 @@ export default function DebugSessionCard() {
   );
 
   return (
-    <Card title={t("diagnostics.debug.title")} extra={open ? <Tag color="processing">{t("diagnostics.debug.collecting")}</Tag> : null}>
+    <SettingsSection id="timed-debug" title={t("diagnostics.debug.title")} extra={open ? <Tag color="processing">{t("diagnostics.debug.collecting")}</Tag> : null}>
       <p className="mb-4 text-body text-fg-muted">{t("diagnostics.debug.description")} <HelpTip content={t("diagnostics.debug.descriptionHelp")} /></p>
       {state.error && <Alert type="error" showIcon message={apiErrorText(tCommon, state.error)} style={{ marginBottom: 12 }} />}
       {!isAdmin && <Alert type="info" showIcon message={t("diagnostics.adminOnly")} style={{ marginBottom: 12 }} />}
@@ -190,6 +191,6 @@ export default function DebugSessionCard() {
           <Button danger loading={busy}>{t("diagnostics.debug.stop")}</Button>
         </Popconfirm>
       )}
-    </Card>
+    </SettingsSection>
   );
 }

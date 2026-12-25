@@ -49,6 +49,12 @@ export interface ConsolePlatform {
   message: ProductMessage;
 }
 
+export interface DefaultAddresses {
+  agent: string;
+  console: string;
+  gateway: string;
+}
+
 export interface ConsoleManifest {
   edition: string;
   features: ConsoleFeature[];
@@ -59,8 +65,25 @@ export interface ConsoleManifest {
   // The core actions ("deployments.create", ...) the viewer may take now,
   // computed by the server (its role ceiling less the action restrictions),
   // for hiding the entries it may not use (a nav item's action, through
-  // useConsoleActions: the tenants page reads tenants.manage).
+  // useConsoleActions: the tenants entry and page read tenants.manage, besides
+  // tenants_available).
   actions: string[];
+  // Present (true) when this server offers the experience environment.
+  experience_available?: boolean;
+  // Present (true) when the server offers the viewer the tenants page: they
+  // manage tenants and a tenant can be created now or one besides the
+  // default exists. Absent hides the menu entry and the page.
+  tenants_available?: boolean;
+  // Present (true) when the server has the console name the viewer's
+  // tenant (the account menu): they are outside the default tenant, or a
+  // tenant can be created now, or one besides the default exists.
+  tenant_shown?: boolean;
+  // Present (true) while the server has the console raise the latest
+  // control-plane leader change (LeaderChangeNotice); never on a single server.
+  leader_change_notice?: boolean;
+  // Server-computed prefill addresses by listener function when access_address
+  // is set (ADR 0153 decision 7); absent when unset.
+  default_addresses?: DefaultAddresses;
 }
 
 // An object rather than bare functions, so tests can replace the request.

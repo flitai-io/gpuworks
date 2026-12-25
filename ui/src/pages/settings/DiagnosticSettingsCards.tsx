@@ -23,11 +23,11 @@ export default function DiagnosticSettingsCards() {
     );
     return () => { active = false; };
   }, [attempt]);
-  return <div id="diagnostics" className="flex w-full flex-col gap-4">
+  return <>
     {error
-      ? <Notice tone="danger" title={t("settings:diagnostics.background.loadFailed")} action={<Button onClick={() => setAttempt(attempt + 1)}>{t("actions.retry")}</Button>}>{apiErrorText(t, error)}</Notice>
+      ? <div id="background-debug-settings"><Notice tone="danger" title={t("settings:diagnostics.background.loadFailed")} action={<Button onClick={() => setAttempt(attempt + 1)}>{t("actions.retry")}</Button>}>{apiErrorText(t, error)}</Notice></div>
       : <BackgroundDebugSettings policy={policy} onSaved={setPolicy} />}
     <DiagnosticsBundleCard />
-    <div id="timed-debug"><DebugSessionCard /></div>
-  </div>;
+    <DebugSessionCard />
+  </>;
 }

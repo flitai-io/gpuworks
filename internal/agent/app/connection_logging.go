@@ -84,25 +84,50 @@ func (h *connectionEventHandler) WithGroup(name string) slog.Handler {
 
 // connectionFailureReason is the controlled reason a connection ended for.
 func connectionFailureReason(c *conn.Conn) string {
-	if reason := proto.ConnectionValue(c.ConnectionReport(), "connection.reason"); reason != "" {
-		return reason
+	if c != nil {
+		if reason := proto.ConnectionValue(c.ConnectionReport(), "connection.reason"); reason != "" {
+			return reason
+		}
 	}
 	return "transport"
 }
 
 // Log only controlled facts: the original error may echo a token, URL or an
 // untrusted server rejection detail. Classification remains in conn.
-func logConnectionFailure(log *slog.Logger, c *conn.Conn, rejected bool) {
+// rejected is the server's refusal of the handshake, nil for a connection
+// that ended otherwise; its code, when it gave one, is logged.
+func logConnectionFailure(log *slog.Logger, c *conn.Conn, rejected *conn.RejectError) {
 	reason := connectionFailureReason(c)
-	if rejected {
-		if next := rejectionNextStep(reason); next != "" {
-			log.Error("server rejected connection", "reason", reason, "next", next)
-		} else {
-			log.Error("server rejected connection", "reason", reason)
-		}
-	} else {
+	if rejected == nil {
 		log.Warn("connection ended", "reason", reason)
+		return
 	}
+	attrs := []any{"reason", reason}
+	if code := safeProductCode(rejected.Code); code != "" {
+		attrs = append(attrs, "code", code)
+	}
+	if next := rejectionNextStep(reason); next != "" {
+		attrs = append(attrs, "next", next)
+	}
+	log.Error("server rejected connection", attrs...)
+}
+
+// safeProductCode is a refusal's product error code fit for the log: the
+// server's codes are upper-case words joined by underscores, and anything
+// else is "other".
+func safeProductCode(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	if len(raw) > 64 {
+		return "other"
+	}
+	for _, r := range raw {
+		if (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' {
+			return "other"
+		}
+	}
+	return raw
 }
 
 // rejectionNextStep tells whoever reads the log on this host what to do about
@@ -110,21 +135,33 @@ func logConnectionFailure(log *slog.Logger, c *conn.Conn, rejected bool) {
 // node token the server learns again later still connects; until then the
 // server refuses every attempt.
 func rejectionNextStep(reason string) string {
-	if reason == proto.RejectBadToken {
+	switch reason {
+	case proto.RejectBadToken:
 		return "the server does not know this agent's node token: if the node was removed or added again, uninstall this agent (gpuworks-agent uninstall) or reinstall it with the node's current install command; if another agent already serves this host, stop this one"
+	case proto.RejectGrowthRefused:
+		return "the server currently refuses new nodes, and this node has never joined: nothing needs to change on this host; the agent keeps trying and joins once an administrator lifts the limit on the server"
 	}
 	return ""
 }
 
-// logReconnect says when the agent connects again; when the server said when
-// (conn.RetryLaterError), also that it did, with its status and refusal code.
-func logReconnect(log *slog.Logger, d time.Duration, err error) {
+// logReconnect says when the agent connects again, together with the
+// controlled failure reason and stage of the attempt that just ended so every
+// retry in a failure run records why it failed even while repeatedFailureLog
+// rate-limits Warn records. When the server said when (conn.RetryLaterError),
+// it also records that it did, with its status and refusal code.
+func logReconnect(log *slog.Logger, d time.Duration, c *conn.Conn, err error) {
+	attrs := []any{"in", d.String()}
+	if err != nil {
+		attrs = append(attrs, "reason", connectionFailureReason(c))
+		if stage := c.ConnectionFailureStage(); stage != "" {
+			attrs = append(attrs, "stage", stage)
+		}
+	}
 	var later *conn.RetryLaterError
 	if errors.As(err, &later) {
-		log.Info("reconnecting", "in", d.String(), "server_asked", true, "status", later.Status, "refusal", later.Refusal)
-		return
+		attrs = append(attrs, "server_asked", true, "status", later.Status, "refusal", later.Refusal)
 	}
-	log.Info("reconnecting", "in", d.String())
+	log.Info("reconnecting", attrs...)
 }
 
 // repeatedFailureLogEvery is how often a run of failed connects writes its

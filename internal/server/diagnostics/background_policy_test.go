@@ -24,11 +24,12 @@ type memoryDebugPolicy struct {
 func (s *memoryDebugPolicy) LookupSettingRow(string) (string, bool, error) {
 	return s.raw, s.raw != "", s.loadErr
 }
-func (s *memoryDebugPolicy) SaveSettingRow(_ context.Context, _, raw string) error {
+func (s *memoryDebugPolicy) write(_ context.Context, _, raw string, committed func()) error {
 	if s.saveErr != nil {
 		return s.saveErr
 	}
 	s.raw = raw
+	committed()
 	return nil
 }
 
@@ -54,7 +55,7 @@ func TestBackgroundPolicyDeclaresDefaultsWithoutRecordingRequests(t *testing.T) 
 	if !ok || p.RetentionMinutes != 22 {
 		t.Fatalf("legacy retention setting lost: %+v", p)
 	}
-	if _, err := m.UpdateBackgroundPolicy(t.Context(), p); err != nil {
+	if _, err := m.UpdateBackgroundPolicy(t.Context(), p, st.write); err != nil {
 		t.Fatal(err)
 	}
 	var fields map[string]any
@@ -62,7 +63,7 @@ func TestBackgroundPolicyDeclaresDefaultsWithoutRecordingRequests(t *testing.T) 
 		t.Fatal(err)
 	}
 	p.Enabled = false
-	if _, err := m.UpdateBackgroundPolicy(t.Context(), p); err != nil || m.BackgroundPolicyApplyFailed() {
+	if _, err := m.UpdateBackgroundPolicy(t.Context(), p, st.write); err != nil || m.BackgroundPolicyApplyFailed() {
 		t.Fatalf("disabled policy requires no local writer: %v", err)
 	}
 	if len(fields) != 4 {
@@ -120,14 +121,14 @@ func TestCommittedBackgroundPolicySurvivesLocalPersistenceFailure(t *testing.T) 
 	for _, mutate := range []func(*BackgroundPolicy){func(p *BackgroundPolicy) { p.RetentionMinutes = 61 }, func(p *BackgroundPolicy) { p.ServerMaxMiB = 4097 }, func(p *BackgroundPolicy) { p.AgentMaxMiB = 1025 }} {
 		bad := p
 		mutate(&bad)
-		if _, err := m.UpdateBackgroundPolicy(t.Context(), bad); productCode(err) != messages.ErrorBackgroundDebugPolicyInvalid {
+		if _, err := m.UpdateBackgroundPolicy(t.Context(), bad, st.write); productCode(err) != messages.ErrorBackgroundDebugPolicyInvalid {
 			t.Fatalf("invalid %+v: %v", bad, err)
 		}
 	}
 	p.AgentMaxMiB = 47
 	p.RetentionMinutes = 33
 	st.saveErr = errors.New("database unavailable")
-	if _, err := m.UpdateBackgroundPolicy(t.Context(), p); !errors.Is(err, st.saveErr) {
+	if _, err := m.UpdateBackgroundPolicy(t.Context(), p, st.write); !errors.Is(err, st.saveErr) {
 		t.Fatal(err)
 	}
 	if prev, _ := m.BackgroundPolicy(); prev != DefaultBackgroundPolicy() {
@@ -138,7 +139,7 @@ func TestCommittedBackgroundPolicySurvivesLocalPersistenceFailure(t *testing.T) 
 	if err := os.Mkdir(block, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.UpdateBackgroundPolicy(t.Context(), p); err != nil {
+	if _, err := m.UpdateBackgroundPolicy(t.Context(), p, st.write); err != nil {
 		t.Fatalf("committed update reported failure: %v", err)
 	}
 	if got, ok := m.BackgroundPolicy(); !ok || got != p || !m.BackgroundPolicyApplyFailed() {

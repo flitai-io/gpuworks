@@ -96,11 +96,14 @@ const (
 // platformRecoveryRoutes are served under any limit, by method and route
 // pattern.
 var platformRecoveryRoutes = map[string]bool{
-	"GET /healthz":             true,
-	"GET /api/v1/readyz":       true,
-	"GET /api/v1/healthz":      true,
-	"POST /api/v1/auth/login":  true,
-	"POST /api/v1/auth/logout": true,
+	"GET /healthz":            true,
+	"GET /api/v1/readyz":      true,
+	"GET /api/v1/entry-proof": true,
+	"GET /api/v1/healthz":     true,
+	"POST /api/v1/auth/login": true,
+	// The second step of a password sign-in is signing in.
+	"POST /api/v1/auth/login/mfa": true,
+	"POST /api/v1/auth/logout":    true,
 	// Signing in through an identity connector (ADR 0085) is signing in.
 	"GET /api/v1/auth/sign-in-options": true,
 	"GET /api/v1/auth/sign-in/start":   true,
@@ -116,7 +119,10 @@ var platformRecoveryRoutes = map[string]bool{
 	"POST /api/v1/updates/prefetch": true,
 	"GET /api/v1/console/manifest":  true,
 	// Machines that already joined keep their connection and their
-	// health check; a limit never interrupts running work.
+	// health check; a limit never interrupts running work. A node that
+	// never joined is named only inside the handshake (and a server_dial
+	// one never calls this route), so the hub, not this guard, refuses its
+	// first connection while the limit refuses (hub.SetJoinRefusal).
 	"GET /api/v1/agent/connect":    true,
 	"POST /api/v1/slurm/gpu-nodes": true,
 	// A machine of a cluster that already joined asks for its identity
@@ -133,16 +139,17 @@ var platformRecoveryRoutes = map[string]bool{
 	// Writes that only take access away (ADR 0071: a limit never stops an
 	// administrator from tightening): disabling or locking an account,
 	// revoking all of its API keys, removing one of its links to an
-	// external identity, which removes a way to sign in (ADR 0100 decision
-	// 6), and revoking a tenant administrator's role (ADR 0136 decision 1).
-	// Enabling or unlocking an account, adding a link and granting the
-	// administrator role give access, so they stay refused like any other
-	// change.
+	// external identity, which removes a way to sign in, and disabling a
+	// tenant (ADR 0100 decision 6), and revoking a tenant administrator's
+	// role (ADR 0136 decision 1). Enabling or unlocking an account,
+	// enabling a tenant, adding a link and granting the administrator role
+	// give access, so they stay refused like any other change.
 	"POST /api/v1/users/{id}/disable":                   true,
 	"POST /api/v1/users/{id}/revoke-admin":              true,
 	"POST /api/v1/users/{id}/lock":                      true,
 	"POST /api/v1/users/{id}/revoke-api-keys":           true,
 	"DELETE /api/v1/users/{id}/identities/{identityID}": true,
+	"POST /api/v1/tenants/{id}/disable":                 true,
 }
 
 // platformRecoveryPrefixes are subtrees served under any limit: the
@@ -181,6 +188,10 @@ var platformChangingReads = map[string]bool{
 // every other; they are named so that serving them is a decision, and so
 // that one which starts to change something is moved, not overlooked.
 var platformReachingReads = map[string]bool{
+	// Read public material from the configured Hub. The cluster may refresh
+	// verifier state, but these calls cannot acquire or install a template.
+	"GET /api/v1/community/plans":           true,
+	"GET /api/v1/community/plans/{plan_id}": true,
 	// A joined machine answers: its files, its images, an instance's log.
 	"GET /api/v1/nodes/{uuid}/fs":                    true,
 	"GET /api/v1/images/nodes/{uuid}/runtime-images": true,

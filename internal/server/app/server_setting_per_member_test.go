@@ -44,13 +44,21 @@ func settingsApp(t *testing.T, ha haRuntime, extra string) (*App, string, string
 	host := serverconfig.Host{Interfaces: func() ([]serverconfig.Interface, error) {
 		return []serverconfig.Interface{{Name: "lo", Up: true, Addrs: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("127.0.0.2"), net.ParseIP("127.0.0.3")}}}, nil
 	}}
-	cfg := normalizeRuntimeConfig(Config{
+	cfg := Config{
 		Listen: serverconfig.Listen{Console: []string{"127.0.0.2:" + port}}, ConfigPath: path, Host: host, SelfRestart: true,
 		DataDir: dir, DBPath: filepath.Join(dir, "gpuworks.db"), AdminUser: "admin", AdminPassword: "gpuworks-test-password-2026",
 		UpdateChannel: file.UpdateChannel, ManualUpdateChecks: file.AutoCheckUpdates != nil && !*file.AutoCheckUpdates,
 		UsageReportOff:               file.UsageReport != nil && !*file.UsageReport,
 		OutboundRestrictPrivateHosts: file.OutboundRestrictPrivateHosts, OutboundAllowPrivateHosts: file.OutboundAllowPrivateHosts,
-	})
+		AuthLocalPassword: file.Auth.LocalPassword, AuthExternalProvision: file.Auth.External.Provision,
+	}
+	if d, err := time.ParseDuration(file.SessionIdleTimeout); err == nil && d > 0 {
+		cfg.SessionIdleTimeout = d
+	}
+	if d, err := time.ParseDuration(file.SessionMaxLifetime); err == nil && d > 0 {
+		cfg.SessionMaxLifetime = d
+	}
+	cfg = normalizeRuntimeConfig(cfg)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	events := bus.New()
 	st, master, err := openCredentialStore(cfg, events, log)
@@ -170,4 +178,48 @@ func containsCode(body []byte, code string) bool {
 		Code string `json:"code"`
 	}
 	return json.Unmarshal(body, &got) == nil && got.Code == code
+}
+
+// On a cluster member, GET /api/v1/server/listen must advertise editable:false,
+// per_member:true and non-self restart_mode so the console disables edits
+// instead of letting the operator submit a PUT that always fails with 409
+// SERVER_SETTING_PER_MEMBER.
+func TestAClusterMemberReportsListenAsPerMemberReadOnly(t *testing.T) {
+	base, _ := perMemberApp(t, &recordingRuntime{member: true})
+	token := login(t, base)
+	code, body := status(t, http.MethodGet, base+"/api/v1/server/listen", token, nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/v1/server/listen = %d %s", code, body)
+	}
+	var got struct {
+		Editable       bool   `json:"editable"`
+		PerMember      bool   `json:"per_member"`
+		RestartPending bool   `json:"restart_pending"`
+		RestartMode    string `json:"restart_mode"`
+	}
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("decode %s: %v", body, err)
+	}
+	if got.Editable || !got.PerMember || got.RestartPending || got.RestartMode != "command" {
+		t.Fatalf("cluster member listen = %+v (raw: %s), want editable=false per_member=true restart_pending=false restart_mode=command", got, body)
+	}
+
+	// Single server keeps editable=true, per_member=false and self restart.
+	singleBase, _ := perMemberApp(t, nil)
+	singleToken := login(t, singleBase)
+	code, body = status(t, http.MethodGet, singleBase+"/api/v1/server/listen", singleToken, nil)
+	if code != http.StatusOK {
+		t.Fatalf("single GET /api/v1/server/listen = %d %s", code, body)
+	}
+	var singleGot struct {
+		Editable    bool   `json:"editable"`
+		PerMember   bool   `json:"per_member"`
+		RestartMode string `json:"restart_mode"`
+	}
+	if err := json.Unmarshal(body, &singleGot); err != nil {
+		t.Fatalf("decode %s: %v", body, err)
+	}
+	if !singleGot.Editable || singleGot.PerMember || singleGot.RestartMode != "self" {
+		t.Fatalf("single server listen = %+v (raw: %s), want editable=true per_member=false restart_mode=self", singleGot, body)
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"path"
 	"strings"
 
 	"gpuworks.ai/gpuworks/pkg/localization"
@@ -32,6 +33,37 @@ type InputField struct {
 	Options         []string          `yaml:"options,omitempty" json:"options,omitempty"`
 	Default         any               `yaml:"default,omitempty" json:"default,omitempty"`
 	DefaultsByCount [][]string        `yaml:"defaults_by_count,omitempty" json:"defaults_by_count,omitempty"`
+}
+
+// UserTurnKwargs declares the chat_template_kwargs list containing one record
+// per user message on the wire. Fields name the string-valued kwargs to snapshot.
+type UserTurnKwargs struct {
+	List   string   `yaml:"list" json:"list"`
+	Fields []string `yaml:"fields" json:"fields"`
+}
+
+func normalizeUserTurnKwargs(operation *Operation) error {
+	declaration := operation.UserTurnKwargs
+	if declaration == nil {
+		return nil
+	}
+	list := strings.TrimSpace(declaration.List)
+	if operation.Type != OperationChat || list == "" || len(declaration.Fields) == 0 {
+		return fmt.Errorf("user_turn_kwargs requires openai.chat, a list name and nonempty fields")
+	}
+	defaults, _ := operation.RequestDefaults["chat_template_kwargs"].(map[string]any)
+	if _, exists := defaults[list]; exists {
+		return fmt.Errorf("user_turn_kwargs.list %q conflicts with a default", list)
+	}
+	seen := map[string]bool{}
+	for _, key := range declaration.Fields {
+		if _, ok := defaults[key].(string); !ok || strings.TrimSpace(key) == "" || seen[key] {
+			return fmt.Errorf("user_turn_kwargs.fields requires unique names with string defaults in chat_template_kwargs: %q", key)
+		}
+		seen[key] = true
+	}
+	operation.UserTurnKwargs = &UserTurnKwargs{List: list, Fields: append([]string(nil), declaration.Fields...)}
+	return nil
 }
 
 func normalizeRequestDeclaration(operation *Operation, definition Definition) error {
@@ -194,7 +226,9 @@ func normalizeRequestDeclaration(operation *Operation, definition Definition) er
 		example := make(map[string]string, len(operation.ExampleInput))
 		for name, value := range operation.ExampleInput {
 			if !exampleInputKey(definition, name) {
-				return fmt.Errorf("example_input.%s is not a text primary input of this operation", name)
+				if err := validateDeclaredExample(*operation, name, value); err != nil {
+					return fmt.Errorf("example_input.%s: %w", name, err)
+				}
 			}
 			if strings.TrimSpace(value) == "" {
 				return fmt.Errorf("example_input.%s must not be empty", name)
@@ -215,7 +249,7 @@ func normalizeRequestDeclaration(operation *Operation, definition Definition) er
 		}
 		operation.RequestDefaults = value.(map[string]any)
 	}
-	return nil
+	return normalizeUserTurnKwargs(operation)
 }
 
 func validMediaMIME(mime, kind string) bool {
@@ -254,6 +288,40 @@ func validMediaExtension(ext string) bool {
 		}
 	}
 	return true
+}
+
+func validateDeclaredExample(operation Operation, name, value string) error {
+	if operation.Type != OperationAudioSpeech {
+		return fmt.Errorf("must name a text primary input of this operation")
+	}
+	for _, field := range operation.Inputs {
+		if field.Name != name {
+			continue
+		}
+		if field.Multiple {
+			return fmt.Errorf("must name a single-valued input")
+		}
+		switch field.Kind {
+		case "text", "select":
+			return validateInputValue(field, value)
+		case "audio":
+			if field.Encoding == "data_url" && exampleWAVFile(value) != "" {
+				return nil
+			}
+			return fmt.Errorf("must name a local WAV file as @filename.wav for data_url encoding")
+		}
+	}
+	return fmt.Errorf("must name a text primary input or a declared text, select or audio input")
+}
+
+// exampleWAVFile recognizes file placeholders in catalog examples. Limit
+// them to filenames so an imported template cannot name an arbitrary path.
+func exampleWAVFile(value string) string {
+	name, ok := strings.CutPrefix(value, "@")
+	if !ok || path.Base(name) != name || strings.ContainsAny(name, "\\\r\n") || strings.ToLower(path.Ext(name)) != ".wav" || len(name) <= 4 {
+		return ""
+	}
+	return name
 }
 
 func hasInputDiscovery(definition Definition, name string) bool {

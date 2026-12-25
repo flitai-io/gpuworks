@@ -21,7 +21,8 @@ type WakeRecord struct {
 // instance back for as long as that entry says it may still land
 // (planning.WakesHeldBack), so the order is never written without it. A
 // failure to write either rolls both back and is returned. An empty Code
-// writes the order alone.
+// writes the order alone. A deployment of a disabled tenant is not woken
+// (ErrTenantDisabled).
 func (s *Store) OrderWake(dep *Deployment, uuids []string, whole bool, rec WakeRecord) error {
 	var ev InstanceEvent
 	var cards []EventCard
@@ -34,12 +35,19 @@ func (s *Store) OrderWake(dep *Deployment, uuids []string, whole bool, rec WakeR
 		params["instances"] = uuids
 		params, cards = s.schedulingPlacement(rec.Code, "", params)
 	}
+	var tenant TenantID
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		// Waking takes cards again: new work, refused while the tenant is
+		// disabled (ADR 0100 decision 5), an operator's and a schedule's
+		// wake alike.
+		if err := deploymentTenantRefusalTx(tx, dep.ID); err != nil {
+			return err
+		}
 		var err error
 		if whole {
-			err = orderDeploymentSleep(tx, dep.ID, 0, "")
+			tenant, err = orderDeploymentSleep(tx, dep.ID, 0, "")
 		} else {
-			err = orderInstancesSleep(tx, dep.ID, uuids, 0, "", false)
+			tenant, err = orderInstancesSleep(tx, dep.ID, uuids, 0, "", false, false)
 		}
 		if err != nil || rec.Code == "" {
 			return err
@@ -55,9 +63,9 @@ func (s *Store) OrderWake(dep *Deployment, uuids []string, whole bool, rec WakeR
 		return err
 	}
 	if whole {
-		s.Bus.PublishChange("deployment", uintKey(dep.ID), "sleep")
+		s.publishDeployment(tenant, dep.ID, "sleep")
 	} else {
-		s.publishInstancesSleep(dep.ID, uuids)
+		s.publishInstancesSleep(tenant, dep.ID, uuids)
 	}
 	if rec.Code != "" {
 		if ev.Kind == EventKindSchedule {

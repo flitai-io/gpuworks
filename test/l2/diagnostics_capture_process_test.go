@@ -146,7 +146,25 @@ func TestDiagnosticsRollingAndManualCaptureAcrossProcesses(t *testing.T) {
 		}
 		return archive(call(http.MethodGet, url+"/download", nil, 200))
 	}
-	doctor := func() { call(http.MethodPost, "/api/v1/nodes/"+h.node.UUID+"/doctor", map[string]any{}, 200) }
+	doctor := func() {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, h.base+"/api/v1/nodes/"+h.node.UUID+"/doctor", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+h.adminToken)
+		req.Header.Set("Content-Type", "application/json")
+		// Let the server's two-minute doctor RPC finish before the client times out.
+		resp, err := (&http.Client{Timeout: 2*time.Minute + 10*time.Second}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			data, _ := io.ReadAll(resp.Body)
+			t.Fatalf("node doctor HTTP %d: %.300s", resp.StatusCode, data)
+		}
+	}
 	doctor()
 	selected := bundle(map[string]any{"node_uuids": []string{h.node.UUID}})
 	agentDebug := "nodes/" + h.node.UUID + "/debug/rolling.log"

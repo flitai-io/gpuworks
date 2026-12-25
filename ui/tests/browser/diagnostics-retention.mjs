@@ -40,7 +40,8 @@ try {
   }
   async function confirm(root, label, path, method) {
     await root.getByRole('button', { name: label, exact: true }).click();
-    const [response] = await Promise.all([responseFor(path, method), page.locator('.ant-popconfirm-buttons .ant-btn-primary').click()]);
+    const confirmButton = page.getByRole('button', { name: locale === 'zh' ? '确定' : 'OK', exact: true });
+    const [response] = await Promise.all([responseFor(path, method), confirmButton.click()]);
     assert.ok(response.ok(), `${method} ${path} returned ${response.status()}`);
     return response;
   }

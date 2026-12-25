@@ -193,7 +193,7 @@ test("card occupancy shows all six states in two columns with zero greyed", asyn
   stub(); renderPage();
   const usage = await waitFor(() => { const element = panel("Usage"); ok(element?.querySelector(".dashboard-ring-legend")); return element; });
   const rows = [...usage.querySelectorAll(".dashboard-ring-row")].map((row) => [row.querySelector("span")?.textContent, row.querySelector("b")?.textContent, row.classList.contains("is-zero")]);
-  assert.deepEqual(rows, [["Serving", "13", false], ["Asleep", "4", false], ["Free", "5", false], ["Held outside the platform", "1", false], ["Faulty", "1", false], ["Node offline", "0", true]]);
+  assert.deepEqual(rows, [["In use", "13", false], ["Asleep", "4", false], ["Free", "5", false], ["Held outside the platform", "1", false], ["Faulty", "1", false], ["Node offline", "0", true]]);
   assert.equal(usage.querySelector(".dashboard-ring-center strong")?.textContent, "24");
   assert.equal(usage.querySelectorAll(".dashboard-ring-arc").length, 5);
   assert.equal(usage.querySelector(".dashboard-ring svg")?.getAttribute("aria-label"), "24 cards by state");
@@ -603,10 +603,22 @@ test("three vendors are all listed without a fold; a vendor without a logo is na
   const rows = [...models.querySelectorAll(".dashboard-model-row")];
   assert.equal(rows.length, 3);
   ok(!rows.some((row) => row.classList.contains("is-more")), "no fold at three vendors");
-  assert.deepEqual(rows.map((row) => row.querySelector("img")?.getAttribute("alt") ?? row.querySelector(".dashboard-vendor-mark")?.textContent), ["AMD", "Kunlunxin", "Unknown Vendor"]);
+  assert.deepEqual(rows.map((row) => row.querySelector("img")?.getAttribute("alt") ?? row.querySelector(".dashboard-vendor-mark")?.textContent), ["AMD", "Kunlunxin", "MetaX"]);
   assert.deepEqual(rows.slice(0, 2).map((row) => row.querySelector("img")?.parentElement?.className), ["vendor-mark vendor-mark-ink-dark", "vendor-mark vendor-mark-ink-light"], "dashboard marks carry the ink class for the original artwork");
-  assert.equal(rows[2].querySelector("img"), null, "an unknown vendor has no logo, only its name");
+  assert.equal(rows[2].querySelector("img"), null, "MetaX has no artwork, so its localized name is shown");
   assert.equal(rows[2].querySelector(".dashboard-model-name")?.textContent, "Unidentified", "a card without a name is grouped as unidentified");
+});
+
+test("an unregistered vendor uses the unknown-vendor fallback while MetaX keeps its registered name", async () => {
+  stub();
+  api.gpus = async () => ({ items: [card("mx", "MXC550", "metax", 64), card("future", "F1", "acme", 8)], overview: { total: 2, allocation: {} } }) as never;
+  renderPage();
+  const models = await waitFor(() => { const element = panel("Hardware")?.querySelector(".dashboard-models"); ok(element?.querySelector(".dashboard-model-row")); return element!; });
+  const rows = [...models.querySelectorAll(".dashboard-model-row")];
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].querySelector(".dashboard-vendor-mark")?.textContent, "MetaX");
+  assert.equal(rows[1].querySelector(".dashboard-vendor-mark")?.textContent, "Unknown Vendor");
+  assert.equal(rows[1].querySelector(".dashboard-model-name")?.textContent, "F1");
 });
 
 test("four vendors fold the last two into one counted row", async () => {

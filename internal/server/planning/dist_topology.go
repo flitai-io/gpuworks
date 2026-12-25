@@ -6,6 +6,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/nodeaddr"
@@ -31,6 +32,9 @@ type DistTopology struct {
 	// it; 0 with a NetworkName is the management network.
 	NetworkID   uint
 	NetworkName string
+	// PDCrossHost covers the entire PD placement. NNodes counts only the
+	// ranks of this unit, which may be one even when KV crosses hosts.
+	PDCrossHost bool
 	// Peers is every rank of the group (GroupPeers), which the launch writes
 	// to the rank's peers file; nil for a single rank. PlanLaunch drops it
 	// for an agent that does not write one (peersForAgent).
@@ -94,7 +98,12 @@ func RankTopology(node *store.Node, compute *netplan.Resolved, rank GroupRank) (
 		topology.NetworkID, topology.NetworkName, topology.Network = rankNetwork(*compute)
 	}
 	if topology.NNodes > 1 && (compute == nil || compute.IP == "") {
-		return DistTopology{}, fmt.Errorf("node %s has no address on the network the group shares", node.DisplayName())
+		params := map[string]any{"node": node.DisplayName()}
+		if compute != nil && compute.Network.Name != "" {
+			params["network"] = compute.Network.Name
+		}
+		return DistTopology{}, messages.NewProductError(messages.ErrorComputeNetworkNoAddress,
+			fmt.Sprintf("node %s has no address on the network the group shares", node.DisplayName()), params)
 	}
 	return topology, nil
 }

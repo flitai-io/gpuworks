@@ -73,10 +73,13 @@ MR 和 nightly 不生成 PDF，MR 仍运行文档站构建及相关检查。重�
 
 ## 版本号
 
-正式版本用日历版本号 `YY.M.PATCH`，tag 写作 `vYY.M.PATCH`，例如 `v26.11.0`。
+正式版本号写作 `YY.M.PATCH`，tag 写作 `vYY.M.PATCH`，例如 `v26.11.0`。
 
-- `YY.M` 是从 master 切出发布分支的年月，月份不补零（`26.1.0`，不写 `26.01.0`）。一条发布线的首个版本 `PATCH` 为 0，
-  之后只修缺陷的补丁版本依次加一。
+- `YY.M` 是发布线：`YY` 是从 master 切出发布分支那一年的两位年份，`M` 是这条线在当年的序号。当年第一条线的 `M`
+  取切分支的月份；同一年之后的每条线取上一条线的 `M` 加一，所以 `M` 可以超过 12，不一定等于月份（2026 年的第一条线
+  `26.11` 在 11 月切出，之后的 `26.12`、`26.13` 依次加一）；新的一年重新从切分支的月份开始。发布线按 `(YY, M)` 比较：`26.13` 在
+  `26.12` 之后、`27.1` 之前。`M` 不小于 1、不补零（`26.1.0`，不写 `26.01.0`），见 [ADR 0122](../adr/0122-compat-code-support-window.md) 的 2026-12-11 修订。
+  一条发布线的首个版本 `PATCH` 为 0，之后只修缺陷的补丁版本依次加一。
 - 每条发布线一个分支 `release/YY.M`，从 master 上选定的提交切出。分支上只合缺陷修复：修复先合进 master，再
   `git cherry-pick -x` 到发布分支。
 - 切分支时登记发布线（[ADR 0122](../adr/0122-compat-code-support-window.md)）。先运行
@@ -116,7 +119,7 @@ server 版本、系统镜像目录与内置推理模板目录通过同一个发�
 |---|---|
 | `<channel>/index.json` | ed25519 签名信封，即带签名的发布索引；正文列出 server 各平台压缩包、镜像目录与推理模板目录包，每个文件带路径、大小与 sha256 |
 | `<channel>/latest` | release id 纯文本，供首次下载定位版本 |
-| `<channel>/manifest.json` | schema 3 离线目录，匹配签名索引中的 `image_catalog`。新版 server 使用 `image_catalog_v7.path`，读 schema 6 的服务使用 `image_catalog_v6.path`，读 schema 5 的服务使用 `image_catalog_v5.path`，v26.12.0 及之前的 server 使用 `image_catalog_v4.path`（schema 4 投影） |
+| `<channel>/manifest.json` | schema 3 离线目录，匹配签名索引中的 `image_catalog`。新版 server 使用 `image_catalog_v10.path`，读 schema 9 的服务使用 `image_catalog_v9.path`，读 schema 8 的服务使用 `image_catalog_v8.path`，读 schema 7 的服务使用 `image_catalog_v7.path`，读 schema 6 的服务使用 `image_catalog_v6.path`，读 schema 5 的服务使用 `image_catalog_v5.path`，最高支持 schema 4 的服务（如 v26.12.0）使用 `image_catalog_v4.path`，最高支持 schema 3 的服务（如 v26.11.4）使用此固定地址 |
 | `releases/<release_id>/` | server 压缩包与 `SHA256SUMS` |
 | `catalog/images/<sha256>.json` | 按内容摘要标识的镜像目录 |
 | `catalog/templates/<sha256>.tar.gz` | 按内容摘要标识的推理模板目录包 |
@@ -158,6 +161,9 @@ CI 的 `release-publish` 在 master 或版本 tag 的四个构建 job 全部成�
 `gpuworks-dl` 里对象的专用身份（阿里云 RAM 用户与华为云 IAM 用户 `gpuworks-dist-ci`、策略 `gpuworks-dist-publish`，
 R2 账户令牌 `gpuworks-dist-ci`），不能建桶，所以两个发布脚本给 rclone 设了 `no_check_bucket`。
 
+上传前，脚本会到镜像仓库核对 runner 镜像摘要，其中包括 Docker Hub。CI 网络不能直连 Docker Hub 时，用 CI 变量 `GPUWORKS_DIST_REGISTRY_PROXY`
+指定一个 HTTP 代理；只有这一步核对使用它，quay.io、华为云 SWR 和三个源的上传仍然直连。
+
 本地手工补发用 `make dist-publish CHANNEL=nightly`，
 凭据放 `secrets/dist-publish.env`。发布 release：`make release-packages CHANNEL=release GPUWORKS_RELEASE_ID=v26.11.0` 后
 `make dist-publish CHANNEL=release`。
@@ -194,7 +200,9 @@ Cloudflare 区域 `gpuworks.ai` 上为 `dl.gpuworks.ai` 配了两条缓存规则
 3. 四个构建 job 按 OS 与架构各打一个包，直接嵌入门禁构建的 UI；
 4. 版本 tag 另外调用 `docs.yml` 构建文档站，再打印两种语言的 PDF 手册；
 5. `publish` job 合并四份产物（tag 时加上 PDF）运行 `scripts/publish_dist.sh`；
-6. 版本 tag 再建一个 GitHub release，附四个压缩包、覆盖全部压缩包的 `SHA256SUMS` 与 PDF，说明取 `docs-en/releases/<tag>.md` 去掉翻译复核标记后的正文。
+6. 版本 tag 再建一个 GitHub release，标题为 `GPUWorks <tag>`，附四个压缩包、覆盖全部压缩包的 `SHA256SUMS` 与 PDF。说明是 `scripts/github_release_body.sh` 生成的下载页：
+   GitHub、阿里云 OSS 与华为云 OBS 三处的压缩包表、校验与安装步骤、PDF 手册和发布提交，摘要取 `docs-en/releases/<tag>.md` 的引言段落（引言里不能有相对链接，脚本遇到即失败）。
+   GitLab 仍是发布者时，这里附的是 GitHub 自己构建的压缩包，字节（含构建时间）与发布源上的不同；发布后要用发布源上的四个压缩包与 `SHA256SUMS` 手工替换这些附件。
 
 GitLab 仍是发布源的唯一发布者。`publish` job 只在仓库变量 `GPUWORKS_DIST_PUBLISH` 为 `true` 时运行，切换时先关掉 GitLab
 的 `release-publish`，再打开这个变量，两边不会同时往同一渠道发布。发布凭据与签名私钥是 `distribution` environment 的
@@ -226,7 +234,7 @@ tag 是运行环境版本（`build/agent-image/REVISION`，如 `r1`），也就�
 
 | 资产 | 文件 | 平台 | 校验/重建 |
 |---|---|---|---|
-| NVIDIA HAMi | `internal/assets/bin/libvgpu.so` | 单份，最老受支持 glibc 基线编译 | `make check-libvgpu`（`scripts/check_libvgpu_compat.sh`） |
+| NVIDIA HAMi | `internal/assets/bin/libvgpu.so`（amd64）与 `internal/assets/bin/libvgpu-arm64.so`（arm64） | 两份，GLIBC_2.17 基线；arm64 取自 HAMi v2.11.0 官方 arm64 镜像，出处与提取方式见 `build/runtime-assets/libvgpu/README.md` | `make check-libvgpu`（`scripts/check_libvgpu_compat.sh` 逐个校验，CI 同步执行） |
 | RDMA 带宽测试工具 | `internal/assets/bin/ib_write_bw-{x86_64,arm64}` | x86_64 + arm64，运行时使用宿主机 RDMA 用户态库 | `make check-perftest`（`scripts/check_perftest_compat.sh`）；构建说明见 `build/runtime-assets/perftest/README.md` |
 | 昇腾 vcann-rt | `internal/assets/bin/runtime-assets/ascend/linux-{amd64,arm64}/libvruntime.so` | amd64 + arm64 各一份 | `make runtime-assets-verify`；重建用 `make runtime-assets` |
 | PPU ppu-slicing-shim | `internal/assets/bin/runtime-assets/ppu/linux-amd64/hggc-13.0/{hggc_quota.so,hgml_dlsym_hook.so}` | 目前仅 amd64 | 同上 |
@@ -247,6 +255,18 @@ server 启动会执行版本化迁移；发布前必须验证 migration marker�
 内置推理目录是内容寻址包，即以内容摘要标识包；发布构建应对包做同一套 schema、路径和摘要校验。系统镜像目录
 由 `make image-manifest` 从 gpuworks-runner 构建矩阵生成内嵌种子，随每次发布进入[发布通道](#发布通道)，见
 [CLI 参考](../reference/cli.md#gpuworks-image-manifest)；内嵌种子与矩阵不一致时单测失败。
+
+### 官方单方案证明
+
+`gpuworks-dist official-spec` 是签发端的离线命令。准备只读渠道镜像，目录含 `release.json` 或 `nightly.json` 和索引中模板包 SHA-256 命名的 `<sha256>.tar.gz`。从批准记录核对市场、发布 ID、市场版本、原始模型、档位和渠道版本。输入清单是平台待签名的紧凑 UTF-8 JSON 原字节，末尾无换行。
+
+```sh
+gpuworks-dist official-spec -dir "$MIRROR" -channel "$CHANNEL" -channel-version "$CATALOG_VERSION" \
+  -model "$MODEL_ID" -spec "$SPEC_NAME" -hub "$HUB_ID" -release-id "$RELEASE_ID" -version "$VERSION" \
+  -manifest "$PAYLOAD" -key-id "$PROOF_KEY_ID" -key-file "$PROOF_KEY_FILE" > proof.json
+```
+
+工具用内置公钥验证索引，核对版本、长度、整包哈希、原生包摘要与 schema，再按单档位重算运行摘要、风险和逐文件清单。仅在载荷逐字节一致时输出 `official-spec-v1` 证明。任一步失败时丢弃输出。使用独立的 Ed25519 PKCS8 PEM 私钥文件，仅允许所有者访问。与市场交换证明和验证公钥，私钥留在签发端。此命令不会修改整包索引、同步目录或激活发布。
 
 ## 升级与回滚
 

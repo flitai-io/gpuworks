@@ -7,13 +7,16 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -43,6 +46,9 @@ type BatchCaller struct {
 	UserID uint
 	// All: the caller sees every user's batches of its tenant.
 	All bool
+	// ChoosesPriorityClass: the caller may name a request priority class
+	// for a batch it uploads (priority_classes.assign).
+	ChoosesPriorityClass bool
 }
 
 // BatchDownload is a batch file ready to be sent.
@@ -69,7 +75,7 @@ var batchStates = []string{"validating", "in_progress", "finalizing", "completed
 
 func (a *apiHandlers) batchCaller(r *http.Request) BatchCaller {
 	claims, _ := a.claimsFromRequest(r)
-	return BatchCaller{Tenant: requestTenant(r), UserID: claims.UserID, All: claims.May(auth.ActionBatchesReadAll)}
+	return BatchCaller{Tenant: requestTenant(r), UserID: claims.UserID, All: claims.May(auth.ActionBatchesReadAll), ChoosesPriorityClass: claims.May(auth.ActionPriorityClassesAssign)}
 }
 
 func (a *apiHandlers) writeBatchError(w http.ResponseWriter, err error) {
@@ -79,6 +85,31 @@ func (a *apiHandlers) writeBatchError(w http.ResponseWriter, err error) {
 		return
 	}
 	writeErr(w, http.StatusInternalServerError, err)
+}
+
+// batchFileMemberRetry is when to ask again for a file whose holders do not
+// answer: as soon as a member that went away may be back.
+const batchFileMemberRetry = proto.ConnectRetryAfterSeconds * time.Second
+
+// batchRefusal is the refusal a batch error from the members stands for, or
+// nil. An upload no majority of the members holds was refused after this
+// member wrote the file and sent its bytes to the others: not "nothing ran",
+// so it is answered as an unknown outcome with the refused code, whatever
+// the ledger holds (ADR 0120, amendment of 2026-12-11; ADR 0147 decision
+// 2). A file whose holders do not answer was only read before: a retryable
+// refusal.
+func batchRefusal(err error) (status int, answer error) {
+	var be *BatchError
+	if !errors.As(err, &be) {
+		return 0, nil
+	}
+	switch be.Code {
+	case messages.ErrorBatchFileNotReplicated:
+		return http.StatusInternalServerError, outcomeUnknownAfter(messages.Retryable(be.Code, batchFileMemberRetry, be.Params, be.Fallback))
+	case messages.ErrorBatchFileMemberUnavailable:
+		return http.StatusServiceUnavailable, messages.Retryable(be.Code, batchFileMemberRetry, be.Params, be.Fallback)
+	}
+	return 0, nil
 }
 
 // listBatches serves GET /api/v1/batches?page=&page_size=&state=, newest first.
@@ -174,6 +205,10 @@ func (a *apiHandlers) createBatch(w http.ResponseWriter, r *http.Request) {
 	b, err := a.d.Batches.CreateFromUpload(r.Context(), a.batchCaller(r), form)
 	if err != nil {
 		finishRejectedBatchUpload(w, r)
+		if status, answer := batchRefusal(err); answer != nil {
+			writeErr(w, status, answer)
+			return
+		}
 		a.writeBatchError(w, err)
 		return
 	}
@@ -194,6 +229,10 @@ func (a *apiHandlers) downloadBatchFile(w http.ResponseWriter, r *http.Request) 
 	}
 	file, err := a.d.Batches.Download(r.Context(), a.batchCaller(r), chi.URLParam(r, "id"), kind)
 	if err != nil {
+		if status, answer := batchRefusal(err); answer != nil {
+			writeErr(w, status, answer)
+			return
+		}
 		a.writeBatchError(w, err)
 		return
 	}
@@ -222,6 +261,12 @@ func finishRejectedBatchUpload(w http.ResponseWriter, r *http.Request) {
 	if err == io.EOF {
 		_ = controller.SetReadDeadline(time.Time{})
 		return
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		// The deadline above ended the read and net/http canceled the
+		// request's context with it; the client is still there to read
+		// the refusal.
+		noteServerEndedRead(w)
 	}
 	w.Header().Set("Connection", "close")
 	// net/http closes (and may read) the body after the handler returns.

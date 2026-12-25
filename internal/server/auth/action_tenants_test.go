@@ -46,6 +46,26 @@ var tenantActionProofs = map[Action][]string{
 		"internal/server/app/batch_tenant_http_test.go:TestBatchAPIStaysInTheKeysTenant",
 		"internal/server/store/tenant_store_batches_test.go:TestTenantBatchesStayInTheirTenant",
 	},
+	ActionBatchesCreate: {
+		"internal/server/app/batch_tenant_http_test.go:TestConsoleBatchCreateStaysInTheSessionsTenant",
+		"internal/server/batch/window_test.go:TestConsoleFormPriorityClass",
+	},
+	ActionAPIKeysRead: {
+		"internal/server/api/apikey_tenant_test.go:TestAPIKeyRoutesActInTheCallersTenant",
+		"internal/server/store/tenant_store_apikeys_test.go:TestTenantAPIKeysStayInTheirTenant",
+	},
+	ActionAPIKeysManage: {
+		"internal/server/api/apikey_tenant_test.go:TestAPIKeyRoutesActInTheCallersTenant",
+		"internal/server/api/apikey_tenant_test.go:TestOnlyAPlatformAdministratorBindsAKeysPriority",
+		"internal/server/app/apikey_tenant_http_test.go:TestAKeyATenantMakesCallsOnlyItsTenantsModels",
+		"internal/server/proxy/tenant_routing_test.go:TestGatewayRoutesAKeyOnlyToItsTenant",
+		"internal/server/proxy/tenant_routing_test.go:TestGatewayDeniesOnlyWithinTheKeysTenant",
+	},
+	ActionAPIKeysManageAll: {"internal/server/api/apikey_tenant_test.go:TestAPIKeyRoutesActInTheCallersTenant"},
+	ActionUsageReadKeys: {
+		"internal/server/analytics/key_usage_tenant_test.go:TestKeyUsageIsTheCallersTenant",
+		"internal/server/api/apikey_tenant_test.go:TestKeyUsageRouteAsksForTheCallersTenant",
+	},
 	ActionUsersRead: {
 		"internal/server/api/users_tenant_test.go:TestAccountRoutesActInTheCallersTenant",
 		"internal/server/api/users_tenant_test.go:TestAccountRoutesTakeTheTenantFromAPlatformAdministratorOnly",
@@ -56,6 +76,12 @@ var tenantActionProofs = map[Action][]string{
 	},
 	ActionPlatformTokensManage: {"internal/server/api/credential_tenant_test.go:TestCredentialsOfASecondTenantActInThatTenant"},
 	ActionLimitsRead:           {"internal/server/api/count_limits_test.go:TestCountLimitsRouteShowsTheTenantsLimits"},
+	ActionTemplatesRead:        {"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogTemplatesAreReadWithoutANodeScope"},
+	ActionModelsRead:           {"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogModelsAreReadWithoutTheirFleetPresence"},
+	ActionImagesRead: {
+		"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogImagesCountOnlyTheTenantsReferences",
+		"internal/server/store/image_references_test.go:TestTenantImageReferenceCountsHoldOnlyTheTenantsOwn",
+	},
 }
 
 // pendingTenantActions are the actions of tenant or catalog scope that are
@@ -63,13 +89,11 @@ var tenantActionProofs = map[Action][]string{
 // them. An action leaves this list only by joining the allowlist with its
 // proofs; none is ever added back.
 var pendingTenantActions = []Action{
-	ActionBatchesReadAll, ActionBatchesCreate, ActionBatchesCancel,
-	ActionAPIKeysRead, ActionAPIKeysManage, ActionAPIKeysManageAll,
-	ActionUsageRead, ActionUsageReadKeys,
+	ActionBatchesReadAll, ActionBatchesCancel,
+	ActionUsageRead,
 	ActionMonitorRead, ActionLogsRead, ActionPlaygroundUse, ActionAIAsk, ActionMCPCall,
 	ActionAuditRead,
 	ActionHeldActionsRead, ActionHeldActionsCancel, ActionHeldActionsCollect, ActionHeldActionsDecide,
-	ActionModelsRead, ActionImagesRead, ActionTemplatesRead,
 }
 
 // Every action on the allowlist names its proofs, and each proof is a test

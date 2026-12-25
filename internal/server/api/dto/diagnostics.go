@@ -61,13 +61,15 @@ type DebugSessionNode struct {
 
 // DiagnosticsBundleStart begins a diagnostics collection. From and To are
 // RFC 3339; both empty is the last hour. Doctor (default true) runs each
-// explicitly selected node's diagnosis.
+// explicitly selected node's diagnosis. Startup lets the server choose the
+// window, instances and omitted nodes to cover a deployment's startup.
 type DiagnosticsBundleStart struct {
 	From                 string   `json:"from,omitempty"`
 	To                   string   `json:"to,omitempty"`
 	DeploymentIDs        []uint   `json:"deployment_ids,omitempty"`
 	InstanceUUIDs        []string `json:"instance_uuids,omitempty"`
 	NodeUUIDs            []string `json:"node_uuids,omitempty"`
+	Startup              bool     `json:"startup,omitempty"`
 	IncludeRequestBodies bool     `json:"include_request_bodies,omitempty"`
 	Doctor               *bool    `json:"doctor,omitempty"`
 }
@@ -95,25 +97,28 @@ type DiagnosticsBundlesLimits struct {
 
 // DiagnosticsBundle is a collection: running, ready (downloadable) or
 // failed. Code says why a failed one failed when the server knows
-// (DIAGNOSTICS_COLLECTION_TERM_ENDED, DIAGNOSTICS_COLLECTION_INTERRUPTED);
-// Error is its English fallback, or the failure's own text without a code.
+// (DIAGNOSTICS_COLLECTION_TERM_ENDED, DIAGNOSTICS_COLLECTION_INTERRUPTED,
+// DIAGNOSTICS_COLLECTION_STORAGE_FULL); Params carries structured parameters
+// for Code when applicable; Error is its English fallback, or the failure's
+// own text without a code.
 type DiagnosticsBundle struct {
-	ID                   string                  `json:"id"`
-	RequestedBy          string                  `json:"requested_by"`
-	CreatedAt            string                  `json:"created_at"`
-	FinishedAt           string                  `json:"finished_at,omitempty"`
-	From                 string                  `json:"from"`
-	To                   string                  `json:"to"`
-	DeploymentIDs        []uint                  `json:"deployment_ids"`
-	InstanceUUIDs        []string                `json:"instance_uuids"`
-	NodeUUIDs            []string                `json:"node_uuids"`
-	IncludeRequestBodies bool                    `json:"include_request_bodies"`
-	Doctor               bool                    `json:"doctor"`
-	State                string                  `json:"state"`
-	Code                 string                  `json:"code,omitempty"`
-	Error                string                  `json:"error,omitempty"`
-	SizeBytes            int64                   `json:"size_bytes"`
-	Items                []DiagnosticsBundleItem `json:"items"`
+	ID                   string                        `json:"id"`
+	RequestedBy          string                        `json:"requested_by"`
+	CreatedAt            string                        `json:"created_at"`
+	FinishedAt           string                        `json:"finished_at,omitempty"`
+	From                 string                        `json:"from"`
+	To                   string                        `json:"to"`
+	DeploymentIDs        []uint                        `json:"deployment_ids"`
+	InstanceUUIDs        []string                      `json:"instance_uuids"`
+	NodeUUIDs            []string                      `json:"node_uuids"`
+	IncludeRequestBodies bool                          `json:"include_request_bodies"`
+	Doctor               bool                          `json:"doctor"`
+	State                string                        `json:"state"`
+	Code                 string                        `json:"code,omitempty"`
+	Params               *DiagnosticsBundleErrorParams `json:"params,omitempty"`
+	Error                string                        `json:"error,omitempty"`
+	SizeBytes            int64                         `json:"size_bytes"`
+	Items                []DiagnosticsBundleItem       `json:"items"`
 	// Member names the control-plane cluster member that keeps the
 	// collection, by its database address; absent on a single server.
 	Member string `json:"member,omitempty"`
@@ -139,6 +144,15 @@ type DiagnosticsBundleItem struct {
 	Message  string                       `json:"message,omitempty"`
 	Evidence string                       `json:"evidence,omitempty"`
 	Bytes    int64                        `json:"bytes"`
+}
+
+// DiagnosticsBundleErrorParams carries structured parameters for a failed
+// collection's Code (ADR 0067).
+type DiagnosticsBundleErrorParams struct {
+	Path           string `json:"path,omitempty"`
+	AvailableBytes *int64 `json:"available_bytes,omitempty"`
+	TotalBytes     *int64 `json:"total_bytes,omitempty"`
+	Member         string `json:"member,omitempty"`
 }
 
 // DiagnosticsBundleItemParams are the values the text of an item's code

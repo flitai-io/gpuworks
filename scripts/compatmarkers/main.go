@@ -3,7 +3,7 @@
 // with the marker prefix is well formed and names a registered release line
 // inside the support window, scripts/release-lines.txt is well formed, every
 // declaration listed in scripts/compat-sites.txt exists and carries a marker,
-// and, against the merge base with origin/master, neither list lost a line it
+// and, against the merge base with the remote's master, neither list lost a line it
 // may not lose.
 //
 //	go run ./scripts/compatmarkers               # the check (make check-compat-markers)
@@ -87,7 +87,7 @@ func run(o options, stdout, stderr io.Writer) int {
 	for _, m := range markers {
 		switch {
 		case !m.ok:
-			problems = append(problems, problem{m.file, m.line, m.text, "not a well-formed marker: write `compat: until vYY.M` (two-digit year, month 1 to 12 without a leading zero), optionally followed by a note; there is no permanent form"})
+			problems = append(problems, problem{m.file, m.line, m.text, "not a well-formed marker: write `compat: until vYY.M` (two-digit year, then the line's sequence number in that year, 1 or more without a leading zero), optionally followed by a note; there is no permanent form"})
 		case !regExists:
 		case !reg.registered(m.until):
 			problems = append(problems, problem{m.file, m.line, m.text, m.until.String() + " is not a release line registered in " + linesFile})
@@ -106,9 +106,9 @@ func run(o options, stdout, stderr io.Writer) int {
 
 	if base, ok := resolveBaseline(o.root, o.baseline); !ok {
 		if o.strict {
-			problems = append(problems, problem{sitesFile, 0, "", "no baseline commit (shallow clone or no origin/master) to compare the lists with, and GPUWORKS_TEST_STRICT=1"})
+			problems = append(problems, problem{sitesFile, 0, "", "no baseline commit (shallow clone, or no remote master that shares history with HEAD) to compare the lists with, and GPUWORKS_TEST_STRICT=1"})
 		} else {
-			fmt.Fprintf(stdout, "NOTE: no baseline commit (shallow clone or no origin/master): the comparison of %s and %s with the baseline is skipped\n", sitesFile, linesFile)
+			fmt.Fprintf(stdout, "NOTE: no baseline commit (shallow clone, or no remote master that shares history with HEAD): the comparison of %s and %s with the baseline is skipped\n", sitesFile, linesFile)
 		}
 	} else {
 		if data, ok := fileAt(o.root, base, sitesFile); ok {

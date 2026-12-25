@@ -1,4 +1,6 @@
-// Package provision contains node onboarding helpers used by the access wizard.
+// Package provision contains node onboarding helpers used by the access wizard:
+// the prechecks and the install over SSH, the commands an operator runs
+// instead, and the rules for what a caller gives an install (install_input.go).
 package provision
 
 import (
@@ -433,6 +435,8 @@ var remoteCleanupWait = 15 * time.Second
 // clean-up runs even when the install was cancelled) and bounded by
 // remoteCleanupWait; a clean-up that fails or times out is given up, and
 // what it would have removed stays on the host.
+// The command log records it: one
+// warning with the command (so the path left behind) and the reason.
 func cleanUpRemote(ctx context.Context, client *ssh.Client, cmd string) {
 	cleanupCtx, cancel := boundedDetached(ctx, remoteCleanupWait)
 	defer cancel()
@@ -509,6 +513,8 @@ elif command -v ppu-smi >/dev/null 2>&1 && out="$(ppu-smi -L 2>&1)"; then
 elif command -v hy-smi >/dev/null 2>&1 && out="$(hy-smi -L 2>&1 || hy-smi 2>&1)"; then
   printf '%s\n' "$out" | head -20
 elif command -v amd-smi >/dev/null 2>&1 && out="$(amd-smi list 2>&1 || amd-smi 2>&1)"; then
+  printf '%s\n' "$out" | head -20
+elif command -v mthreads-gmi >/dev/null 2>&1 && out="$(mthreads-gmi -L 2>&1)"; then
   printf '%s\n' "$out" | head -20
 elif out="$(` + accelerator.KunlunPrecheckCommand + `)"; then
   printf '%s\n' "$out" | head -20

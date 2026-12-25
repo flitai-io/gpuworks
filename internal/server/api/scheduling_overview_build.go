@@ -87,6 +87,15 @@ func (a *apiHandlers) buildOverview(now time.Time) (*dto.SchedulingOverview, err
 			item.Cards = append(item.Cards, wire)
 			count(summary, state)
 		}
+		// Owned GPUs with Index < 0 are omitted from item.Cards so heatmaps
+		// never collide on index -1, but they still belong to fleet capacity
+		// and use the same FleetCard state rule in the summary.
+		for _, gpu := range node.OwnedGPUs() {
+			if gpu.Index >= 0 {
+				continue
+			}
+			count(summary, planning.UnindexedCard(node, gpu).State(isOnline))
+		}
 		item.Contention = pressure.waitingOn[node.ID]
 		for id := range asleepOnNode {
 			item.Contention += pressure.held[id]
@@ -170,8 +179,8 @@ func (a *apiHandlers) overviewPressure(now time.Time) (overviewPressure, error) 
 		p.waiting[in.DeploymentID] = true
 		p.waitingOn[in.NodeID]++
 	}
-	if a.d.WakeHeld != nil {
-		for id, n := range a.d.WakeHeld() {
+	if a.d.Gateway.WakeHeld != nil {
+		for id, n := range a.d.Gateway.WakeHeld() {
 			if n > 0 {
 				p.held[id] = n
 				p.heldTotal += n

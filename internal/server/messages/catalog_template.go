@@ -12,6 +12,28 @@ const (
 	ErrorLaunchNotExportable = "LAUNCH_NOT_EXPORTABLE"
 )
 
+// ErrorTemplateExportSelection: a template's export or clone takes one spec
+// and its source together, and has to when a built-in and a user spec share a
+// name.
+const ErrorTemplateExportSelection = "TEMPLATE_EXPORT_SELECTION_REQUIRED"
+
+// Refusals of importing into the template library.
+const (
+	// ErrorCatalogPackageRequiredForFiles: a YAML document names documentation
+	// or assets, whose content only a package or the template it overwrites
+	// has.
+	ErrorCatalogPackageRequiredForFiles = "CATALOG_PACKAGE_REQUIRED_FOR_FILES"
+	// ErrorOfficialCatalogPackageRequired: an official catalog is not a package
+	// archive.
+	ErrorOfficialCatalogPackageRequired = "OFFICIAL_CATALOG_PACKAGE_REQUIRED"
+	// ErrorOnlineSpecConflict: a user spec has the name of the spec chosen from
+	// a channel, and overwriting it was not asked for.
+	ErrorOnlineSpecConflict = "ONLINE_TEMPLATE_CONFLICT"
+	// ErrorOnlineModelIDTaken: a template that is not in the shared library has
+	// the model ID of the spec chosen from a channel; overwriting cannot help.
+	ErrorOnlineModelIDTaken = "ONLINE_TEMPLATE_MODEL_ID_TAKEN"
+)
+
 // Operation checks of a template export (ADR 0067). Each names the operation
 // ({operation}) and, when the request was answered, {http_status}; the
 // gateway's own error text travels as the check's evidence.
@@ -35,4 +57,17 @@ const (
 	// CheckTemplateOperationNoEndpoint (skip): the operation declares no
 	// endpoint a request could be sent to.
 	CheckTemplateOperationNoEndpoint = "TEMPLATE_OPERATION_NO_ENDPOINT"
+)
+
+// Field validation codes returned by GET /api/v1/inference-templates/chips/resolve
+// (ADR 0067). Each code is rendered by the console under
+// inferenceTemplates:chips.errors.<CODE>.
+const (
+	ChipFieldErrorNameRequired   = "NAME_REQUIRED"
+	ChipFieldErrorNameTooLong    = "NAME_TOO_LONG"
+	ChipFieldErrorVendorInvalid  = "VENDOR_INVALID"
+	ChipFieldErrorCCRequired     = "CC_REQUIRED"
+	ChipFieldErrorCCInvalid      = "CC_INVALID"
+	ChipFieldErrorArchIDRequired = "ARCH_ID_REQUIRED"
+	ChipFieldErrorArchIDInvalid  = "ARCH_ID_INVALID"
 )
