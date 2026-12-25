@@ -129,14 +129,14 @@ type clusterUpgrader struct {
 }
 
 func (s *Store) clusterUpgrader() clusterUpgrader {
-	return clusterUpgrader{s: s, list: coreMigrations(false), sets: s.extensions}
+	return clusterUpgrader{s: s, list: coreMigrations(s.keepsAudit()), sets: s.extensions}
 }
 
 // ClusterUpgradeFor is the Store's upgrade steps for an executable that
 // includes these extension migration sets. A Store bound before its
 // extension schemas were adopted does not know them otherwise.
 func (s *Store) ClusterUpgradeFor(sets []MigrationSet) ClusterUpgradeSteps {
-	return ClusterUpgradeSteps{u: clusterUpgrader{s: s, list: coreMigrations(false), sets: sets}}
+	return ClusterUpgradeSteps{u: clusterUpgrader{s: s, list: coreMigrations(s.keepsAudit()), sets: sets}}
 }
 
 // ClusterUpgradeSteps are the upgrade steps bound to one executable's schema.
@@ -171,8 +171,8 @@ func (c ClusterUpgradeSteps) Abort(ctx context.Context) (ClusterUpgradeStatus, e
 	return c.u.abort(ctx)
 }
 
-func pendingSchemaMigrations(db *gorm.DB) (int, error) {
-	return pendingMigrationsOf(db, coreMigrations(false))
+func pendingSchemaMigrations(db *gorm.DB, audit bool) (int, error) {
+	return pendingMigrationsOf(db, coreMigrations(audit))
 }
 
 // pendingMigrationsOf counts list's migrations the database has not applied.

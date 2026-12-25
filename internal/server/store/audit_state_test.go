@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -129,20 +128,12 @@ func TestAuditOptionsAreValidated(t *testing.T) {
 	}
 }
 
-// The replicated database keeps no audit events yet: every runtime open says
-// so before it touches a file.
-func TestAuditIsRefusedOnTheReplicatedDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "gpuworks.db")
+// ValidateRuntime accepts Audit: true on a replicated backend now that
+// replicated databases support audit events (ADR 0104 revision 2).
+func TestAuditIsAcceptedOnTheReplicatedDatabase(t *testing.T) {
 	o := OpenOptions{Audit: true, Backend: RuntimeBackend{database: sqliteRuntimeDatabase{}}}
-	for name, open := range map[string]func(context.Context, string, *bus.Bus, OpenOptions) (*Store, error){
-		"runtime": OpenRuntimeWith, "expanded runtime": OpenExpandedRuntimeWith, "maintenance": OpenMaintenance,
-	} {
-		if _, err := open(t.Context(), path, bus.New(), o); err == nil || !strings.Contains(err.Error(), "not supported on the replicated database") {
-			t.Errorf("%s open = %v, want the refusal", name, err)
-		}
-	}
-	if left, err := filepath.Glob(filepath.Dir(path) + "/*"); err != nil || len(left) != 0 {
-		t.Errorf("a refused open left %v (%v)", left, err)
+	if err := o.ValidateRuntime(); err != nil {
+		t.Fatalf("ValidateRuntime with replicated backend and Audit: true = %v", err)
 	}
 }
 
@@ -165,8 +156,6 @@ var storesWithoutAudit = map[string]struct {
 	"legacy_expanded_compatibility.go: classifyJoinedSchemaClass":        {2, "reads the phase and the cluster identity"},
 	"remote_cluster_materials.go: readClosedClusterMaterials":            {1, "reads the maintenance phase"},
 	"remote_material_progress.go: readClosedClusterMaterialProgress":     {1, "reads the maintenance phase"},
-	"replicated.go: OpenReplicated":                                      {1, "opens the replicated database, which keeps no audit events"},
-	"runtime_sqlite.go: openForMigration":                                {1, "applies schema migrations only"},
 	"zz_ha_dqlite_only.go: checkLegacyExpandedCompatibility":             {1, "reads the cluster identity"},
 	"zz_ha_dqlite_only.go: readClosedClusterFactsDB":                     {1, "reads the maintenance phase"},
 }
@@ -193,7 +182,15 @@ func TestEveryStoreStateNamesItsAuditState(t *testing.T) {
 			t.Errorf("%s makes no store state without audit; drop it from the list", place)
 		}
 	}
-	want := []string{"database_open.go: OpenWith", "maintenance_migrate.go: migrateSchemaOffline", "maintenance_read.go: openSQLiteMaintenanceRead", "replicated.go: InitializeSchema", "scheduling.go: WithSchedulingTx"}
+	want := []string{
+		"database_open.go: OpenWith",
+		"maintenance_migrate.go: migrateSchemaOffline",
+		"maintenance_read.go: openSQLiteMaintenanceRead",
+		"replicated.go: InitializeSchema",
+		"replicated.go: OpenReplicatedWith",
+		"runtime_sqlite.go: openForMigrationWith",
+		"scheduling.go: WithSchedulingTx",
+	}
 	if got := storeStates(files, true); !slices.Equal(got, want) {
 		t.Errorf("states with an audit state are made by %v, want %v", got, want)
 	}

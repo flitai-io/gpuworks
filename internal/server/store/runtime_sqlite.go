@@ -45,7 +45,18 @@ func (sqliteRuntimeDatabase) openWith(ctx context.Context, path string, b *bus.B
 	return OpenWith(path, b, o)
 }
 
-func (sqliteRuntimeDatabase) openForMigration(ctx context.Context, path string, b *bus.Bus, existing bool) (_ *Store, resultErr error) {
+func (d sqliteRuntimeDatabase) openExistingWith(ctx context.Context, path string, b *bus.Bus, existing bool, o OpenOptions) (*Store, error) {
+	if existing {
+		return nil, errors.New("offline cluster metadata operations require native Linux dqlite")
+	}
+	return d.openWith(ctx, path, b, o)
+}
+
+func (d sqliteRuntimeDatabase) openForMigration(ctx context.Context, path string, b *bus.Bus, existing bool) (*Store, error) {
+	return d.openForMigrationWith(ctx, path, b, existing, OpenOptions{})
+}
+
+func (sqliteRuntimeDatabase) openForMigrationWith(ctx context.Context, path string, b *bus.Bus, existing bool, o OpenOptions) (_ *Store, resultErr error) {
 	if !existing || path == "" || path == ":memory:" || strings.HasPrefix(path, "file:") {
 		return nil, errors.New("offline migration requires an existing filesystem database")
 	}
@@ -69,7 +80,7 @@ func (sqliteRuntimeDatabase) openForMigration(ctx context.Context, path string, 
 		return nil, err
 	}
 	watchDatabase(db)
-	st := &Store{db: db, Bus: b, storeState: &storeState{}}
+	st := &Store{db: db, Bus: b, storeState: &storeState{audit: newAuditState(o)}}
 	defer func() {
 		if resultErr != nil {
 			resultErr = errors.Join(resultErr, st.Close())
@@ -82,6 +93,10 @@ func (sqliteRuntimeDatabase) openForMigration(ctx context.Context, path string, 
 }
 
 func (sqliteRuntimeDatabase) openEstablishedCluster(context.Context, string, *bus.Bus, bool) (*Store, error) {
+	return nil, errors.New("established cluster runtime requires native Linux dqlite")
+}
+
+func (sqliteRuntimeDatabase) openEstablishedClusterWith(context.Context, string, *bus.Bus, bool, OpenOptions) (*Store, error) {
 	return nil, errors.New("established cluster runtime requires native Linux dqlite")
 }
 

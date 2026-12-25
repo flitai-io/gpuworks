@@ -42,6 +42,21 @@ func (s *LegacyJoinedRaftSession) SetClusterUpgradeExtensions(sets []MigrationSe
 	return nil
 }
 
+// SetClusterUpgradeAudit tells the session whether this executable keeps audit
+// events, so classification and cluster upgrades use the build's core
+// migration list and enable audit on the classified Store (ADR 0104 rev 2).
+func (s *LegacyJoinedRaftSession) SetClusterUpgradeAudit(audit bool) {
+	s.upgradeMu.Lock()
+	s.upgradeAudit = audit
+	s.upgradeMu.Unlock()
+}
+
+func (s *LegacyJoinedRaftSession) clusterAudit() bool {
+	s.upgradeMu.Lock()
+	defer s.upgradeMu.Unlock()
+	return s.upgradeAudit
+}
+
 // SetClusterUpgradePostMigrate registers the idempotent leader-only rewrite
 // run right after schema migrations in the upgrading window and the read-only
 // check Finish verifies before reopening serving (ADR 0151 decision 6).
@@ -209,7 +224,7 @@ func (s *LegacyJoinedRaftSession) clusterUpgradeStore(ctx context.Context) (*Sto
 	if db == nil || db.ID == 0 || db.SQL == nil || db.Scheduling == nil {
 		return nil, "", false, errors.New("native session is unavailable")
 	}
-	st, err := OpenReplicated(ctx, db.SQL, db.Scheduling, nil, ReplicatedBackend())
+	st, err := OpenReplicatedWith(ctx, db.SQL, db.Scheduling, nil, ReplicatedBackend(), OpenOptions{Audit: s.clusterAudit()})
 	if err != nil {
 		return nil, "", false, err
 	}

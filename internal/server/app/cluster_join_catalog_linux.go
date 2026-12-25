@@ -20,7 +20,7 @@ import (
 )
 
 func (s *ClusterRaftSession) installJoinedCatalog(ctx context.Context, cfg Config) error {
-	st, err := store.OpenJoinedMemberStore(ctx, s.Database(), bus.New())
+	st, err := store.OpenJoinedMemberStoreWith(ctx, s.Database(), bus.New(), store.OpenOptions{Audit: s.audit})
 	if err != nil {
 		return err
 	}

@@ -130,13 +130,10 @@ func (o OpenOptions) validateAudit() error {
 }
 
 // ValidateRuntime refuses options no runtime open can honour, before anything
-// is opened. The replicated database does not keep audit events yet.
+// is opened.
 func (o OpenOptions) ValidateRuntime() error {
 	if err := validateMigrationSets(o.Extensions); err != nil {
 		return err
-	}
-	if o.Audit && o.Backend.Replicated() {
-		return errors.New("audit events are not supported on the replicated database yet")
 	}
 	return o.validateAudit()
 }

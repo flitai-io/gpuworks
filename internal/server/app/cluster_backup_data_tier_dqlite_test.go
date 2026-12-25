@@ -586,6 +586,7 @@ func TestRestoreClusterImageRefusesMissingTrustRoot(t *testing.T) {
 		member.cfg.DataDir,
 		map[string]string{},
 		1,
+		false,
 	)
 	if !errors.Is(err, ErrClusterRestoreRefused) || !strings.Contains(err.Error(), "master.key") {
 		t.Fatalf("restoreClusterImage without master.key = %v, want %v naming master.key", err, ErrClusterRestoreRefused)
