@@ -1,0 +1,13 @@
+        [4mGPU0[0m    [4mGPU1[0m    [4mCPU Affinity[0m     [4mNUMA Affinity[0m
+GPU0     X      INTE    32-63,96-127     1
+GPU1    INTE     X      32-63,96-127     1
+
+Legend:
+  X    = Self
+  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)
+  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node
+  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)
+  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)
+  PIX  = Connection traversing at most a single PCIe bridge
+  INTE = Connection traversing at most a single on-board PCIe bridge
+  IX#  = Connection traversing a bonded set of # IXLinks

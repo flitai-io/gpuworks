@@ -10,7 +10,7 @@
 | MetaX / MACA | mx-smi, PCI/sysfs | Linux amd64, Docker (explicit card selection; grants `/dev/mxcd` and that card's single DRM render node, so the container sees only that card) | Unsupported | Single-node single-card whole-card deployment (one card's isolation and one real chat verified on an eight-card MXC550 host); no multi-card, multi-node, PD, sleep, KV disk tier or CPU weight offload; requires matching MACA images |
 | Apple / Metal | sysctl, ioreg (macOS 15+, Apple silicon) | host (the engine is a host process; the image is a darwin environment package) | None; a Mac runs multiple instances concurrently using unified memory | One unified-memory card; GPU memory is the Metal working set; engine sleep, multi-node operation, the KV disk tier and other platform features are unsupported (the full list is under "Support Declared in the Definitions" below); see [ADR 0044](../adr/0044-mac-engines-as-host-processes.md) |
 | Kunlunxin / XRE | xpu-smi XML, PCI/sysfs device identity | Linux amd64, Docker/nerdctl/Kubernetes, P800 PCIe / KL3, whole-card TP / PP / DP | Unsupported | TP, PP and engine DP; cross-node communication prerequisites apply; no PD, sleep or runveil; explicit image/model catalog specs |
-| Iluvatar / CoreX | `ixsmi`, `/dev/itrctl`, PCI/sysfs | Linux amd64, Docker (explicit card selection; mounts host `libcuda`/`libixml`, e.g., MR-V100) | Unsupported | Single-node whole-card deployment; no multi-node, PD, PP, DP, sleep, KV disk tier, or CPU weight offload; requires matching CoreX catalog images |
+| Iluvatar / CoreX | `ixsmi`, `/dev/itrctl`, PCI/sysfs | Linux amd64, Docker (explicit card selection; mounts host `libcuda`/`libixml`, e.g., MR-V100) | Unsupported | Single-node whole-card deployment; no multi-node, PD, PP, DP, sleep, KV disk tier, or CPU weight offload; requires matching CoreX catalog images. The agent reads topology and compute processes through `ixsmi` and reports memory held by external processes per card. Import the optional MR-V100 templates separately and check image and weight sources before deployment. |
 | Moore Threads / MUSA | `mthreads-gmi -q --json`, PCI/sysfs (`mtgpu`), per-card runtime check | Linux amd64, Docker / nerdctl / runveil (explicit render nodes and `/dev/mtgpu.*` injection) | Unsupported | Supports `mthreads-gmi topo -m` topology (MT# and intra-card INT high-speed links); verified on MTT S4000 (`mp_22`) for single-node whole-card, sleep/wake, PP, and PD disaggregation (MooncakeConnector); no multi-node, DP, KV disk tier, or CPU weight offload |
 {.matrix .full-width}
 
@@ -127,7 +127,7 @@ The agent reports the vendor tool's topology output with each node status (every
 | Hygon | The Link Type table and per-card NUMA lines of `hy-smi --showtopo` | Link matrix: XGMI and HSW (through the HSL switches, as on 8-card BW hosts) are high-speed; `PCIE` does not say the path, so it is classed by the two cards' NUMA nodes as within one NUMA node (NODE) or across CPUs (SYS). An hy-smi without `--showtopo` gives NUMA groups only |
 | Moore Threads | `mthreads-gmi topo -m` | Link matrix (MT# and intra-card INT are high-speed; also SPB/MPB/HPB/NODE/SYS) and CPU affinity; falls back to NUMA groups when `topo -m` is unavailable |
 | MetaX | `mx-smi topo -m` | Link matrix (falls back to the cards' NUMA groups when unparseable) |
-| Iluvatar | No link matrix | The cards' NUMA groups only |
+| Iluvatar | `ixsmi topo -m` | Link matrix, CPU and NUMA affinity |
 | AMD | No link matrix | The cards' NUMA groups only |
 | Apple | Not collected | One unified-memory card, no inter-card topology |
 
@@ -170,7 +170,7 @@ Single-node device injection does not require XDR or RDMA. Multi-node TP require
 
 Container options follow the common administrator template contract. Scheduled device injection is not a security sandbox for arbitrary privileged options, images or host mounts. The agent injects container-logical `XPU_VISIBLE_DEVICES`, and `CUDA_VISIBLE_DEVICES` in the image entrypoint also uses container-logical indexes. Import suitable image and model specs explicitly; see [Kunlun P800 deployment](../how-to/kunlun-p800.md).
 
-<!-- translation-source-sha256: 50be473e79f12042bfd5251879ef23abcd49cc819f2a57cbcfb7cb81295f7fea # Vendor Support Matrix -->
+<!-- translation-source-sha256: 29a2e4837c5b3df685542f5d5dbf869ea09e4e51cbbaa93915760f4de5e24c4a # Vendor Support Matrix -->
 
 <!-- translation-source-sha256: d747eca07a640918cc00a37b915f4bbac679413a063e36fa63b4c4cafb8c24fd ## Support Declared in the Definitions -->
 
@@ -186,6 +186,6 @@ Container options follow the common administrator template contract. Scheduled d
 
 <!-- translation-source-sha256: 45e159980f43519e0abbff2fb0d9651a4e73ef52267f717ca5a35c657ce152aa ## Hygon Z100 / K100_AI / BW dGPU -->
 
-<!-- translation-source-sha256: 1fb5930c5410cf88656d7ef433a56b2bf599a3ef15fee9b1417cb698e139e5d5 ## Inter-card Topology -->
+<!-- translation-source-sha256: 7d71a3945bbe02a19cd0f910fb7725442d20234b3b55055018f96e6e2ea9573c ## Inter-card Topology -->
 
 <!-- translation-source-sha256: bb9ee6904f113a0f6673575da15e12148e6fca9f472b11775badb97eb769b01a ## GPU Models and Architectures -->

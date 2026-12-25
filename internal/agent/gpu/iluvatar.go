@@ -5,25 +5,32 @@ import (
 	"encoding/csv"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
+	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	agentruntime "gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
-const iluvatarDriverLibrary = "/usr/local/corex/lib64/libcuda.so.1"
-
-// iluvatarPlatformLibrary is the host's libixml, which ixformer's extension
-// modules load. The image ships Corex user space without it, so importing
-// ixformer fails and vLLM's Iluvatar platform plugin never registers: the
-// engine then stops with "Failed to infer device type".
-const iluvatarPlatformLibrary = "/usr/local/corex/lib64/libixml.so"
+const (
+	iluvatarSDKDir        = "/usr/local/corex"
+	iluvatarSDKCLI        = iluvatarSDKDir + "/bin/ixsmi"
+	iluvatarDriverLibrary = iluvatarSDKDir + "/lib64/libcuda.so.1"
+	// The image's ixformer modules need the host's libixml to register
+	// vLLM's Iluvatar platform plugin.
+	iluvatarPlatformLibrary = iluvatarSDKDir + "/lib64/libixml.so"
+)
 
 // iluvatarDriverLibraries are the host driver libraries every workload gets.
 var iluvatarDriverLibraries = []string{iluvatarDriverLibrary, iluvatarPlatformLibrary}
@@ -38,6 +45,11 @@ type IluvatarProber struct {
 	// seen is what each card was when ixsmi last listed it.
 	seen cardBaseline
 
+	// Concurrent callers share a single driver read. Each subsequent
+	// poll needs a new observation, even if the last listing was empty.
+	processMu        sync.Mutex
+	pendingProcesses *iluvatarProcessSample
+
 	// hostRoot is where the host's /sys is read for the PCI roster; empty
 	// means "/". A test sets it so the roster describes its fixture
 	// rather than whatever is in the machine running the test.
@@ -51,13 +63,11 @@ type IluvatarProber struct {
 }
 
 var _ DriverAwareInjector = (*IluvatarProber)(nil)
+var _ ComputeProcessLister = (*IluvatarProber)(nil)
 
 func (p *IluvatarProber) Vendor() string { return accelerator.VendorIluvatar }
 
 func (p *IluvatarProber) Available() bool {
-	if _, err := lookCLI("ixsmi"); err != nil {
-		return false
-	}
 	_, err := queryIluvatar(context.Background(), "--query-gpu=index", "--format=csv,noheader,nounits")
 	return err == nil
 }
@@ -65,7 +75,7 @@ func (p *IluvatarProber) Available() bool {
 const iluvatarInfoFields = "index,name,uuid,pci.bus_id,memory.total,gpu.current.power.limit,driver_version,ecc.errors.uncorrected.volatile,ecc.errors.uncorrected.aggregate"
 
 func (p *IluvatarProber) Probe(ctx context.Context) ([]proto.GPUInfo, error) {
-	_, err := lookCLI("ixsmi")
+	_, err := iluvatarCLI()
 	return probeCards(ctx, accelerator.VendorIluvatar, p.hostRoot, err == nil, p.list, &p.seen)
 }
 
@@ -91,7 +101,14 @@ func (p *IluvatarProber) DriverVersion(ctx context.Context) string {
 	return ""
 }
 
-func (p *IluvatarProber) Topology(context.Context) string { return "" }
+// Topology reports the link matrix and CPU and NUMA affinity from ixsmi.
+func (p *IluvatarProber) Topology(ctx context.Context) string {
+	out, err := queryIluvatar(ctx, "topo", "-m")
+	if err != nil {
+		return ""
+	}
+	return out
+}
 
 func (p *IluvatarProber) Metrics(ctx context.Context) ([]Metric, error) {
 	const fields = "index,uuid,memory.used,memory.total,utilization.gpu,temperature.gpu,gpu.power.draw"
@@ -100,6 +117,104 @@ func (p *IluvatarProber) Metrics(ctx context.Context) ([]Metric, error) {
 		return nil, err
 	}
 	return parseIluvatarMetrics(out)
+}
+
+type iluvatarProcessSample struct {
+	outwaited bool // protected by processMu
+	query     *privateVendorQuery
+	processes []ComputeProcess
+	began, at time.Time
+	err       error
+}
+
+// ComputeProcesses lists processes and the cards they hold. A slow or
+// shared query can confirm a process without confirming that another
+// card is free. Callers relying on absence must use WithResultTime and
+// check that the result is not Partial.
+func (p *IluvatarProber) ComputeProcesses(ctx context.Context) ([]ComputeProcess, error) {
+	asked := time.Now()
+	wait := time.NewTimer(vendorCLITimeout)
+	defer wait.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		sample, prior, err := p.processListing()
+		if err != nil {
+			return nil, err
+		}
+		select {
+		case <-sample.query.done:
+			p.processMu.Lock()
+			if p.pendingProcesses == sample {
+				p.pendingProcesses = nil
+			}
+			p.processMu.Unlock()
+			if !fresh(sample.at) {
+				continue
+			}
+			return sample.result(ctx, asked)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-wait.C:
+			p.processMu.Lock()
+			sample.outwaited = true
+			p.processMu.Unlock()
+			sample.query.outwaited()
+			// A consistently slow driver may never answer during a
+			// poll. Keep evidence of work, never an old all-clear.
+			if prior != nil && prior.err == nil && len(prior.processes) > 0 && fresh(prior.at) {
+				return prior.result(ctx, asked)
+			}
+			return nil, ErrCLIUnresponsive
+		}
+	}
+}
+
+func (s *iluvatarProcessSample) result(ctx context.Context, asked time.Time) ([]ComputeProcess, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	// Even an in-flight query could have read the cards before
+	// this poll started. Preserve its evidence without freeing cards.
+	if s.began.Before(asked) {
+		MarkPartialResult(ctx)
+	}
+	RecordResultSpan(ctx, s.began, s.at)
+	return slices.Clone(s.processes), nil
+}
+
+// Share an in-flight query. A listing completed before this poll might
+// predate a new job, so always try a new read first. Only the first poll
+// after a driver timeout can fall back to that observation.
+func (p *IluvatarProber) processListing() (current, prior *iluvatarProcessSample, err error) {
+	p.processMu.Lock()
+	defer p.processMu.Unlock()
+	if sample := p.pendingProcesses; sample != nil {
+		select {
+		case <-sample.query.done:
+			p.pendingProcesses = nil
+			if sample.outwaited {
+				prior = sample
+			}
+		default:
+			return sample, nil, nil
+		}
+	}
+	cli, err := iluvatarCLI()
+	if err != nil {
+		return nil, nil, err
+	}
+	sample := &iluvatarProcessSample{}
+	args := []string{"--query-compute-apps=pid,process_name,gpu_bus_id,used_gpu_memory", "--format=csv,noheader,nounits"}
+	sample.query = cli.startPrivateQuery(args, func(out string, began, at time.Time, err error) {
+		sample.began, sample.at, sample.err = began, at, err
+		if err == nil {
+			sample.processes, sample.err = parseIluvatarComputeProcesses(out)
+		}
+	})
+	p.pendingProcesses = sample
+	return sample, prior, nil
 }
 
 // RuntimeInjection has no runtime to ask for: a caller that does not say which
@@ -269,8 +384,42 @@ func (p *IluvatarProber) inspect(path string) (os.FileInfo, error) {
 	return statTool(path)
 }
 
+// Prefer the operator's CLI. An agent started without a shell profile
+// may have neither the CoreX bin directory nor its libraries on its path.
+func iluvatarCLI() (vendorCLI, error) {
+	if _, err := lookCLI("ixsmi"); err == nil {
+		return vendorCLI{name: "ixsmi"}, nil
+	}
+	path, err := lookCLI(iluvatarSDKCLI)
+	if err != nil {
+		return vendorCLI{}, err
+	}
+	libraries := iluvatarSDKDir + "/lib64:" + iluvatarSDKDir + "/lib"
+	if existing := os.Getenv("LD_LIBRARY_PATH"); !CLIsOnHost() && existing != "" {
+		libraries += ":" + existing
+	}
+	return vendorCLI{name: path, env: []string{"LD_LIBRARY_PATH=" + libraries}}, nil
+}
+
 func queryIluvatar(ctx context.Context, args ...string) (string, error) {
-	return queryLogged(ctx, accelerator.VendorIluvatar, "ixsmi", args...)
+	cli, err := iluvatarCLI()
+	if err != nil {
+		return "", err
+	}
+	return cli.query(ctx, true, args...)
+}
+
+// ixsmi prints a full PCI address with a four to eight digit domain.
+// Normalize only after checking it: a partial address could miss the
+// matching card and make it appear idle.
+var iluvatarBDF = regexp.MustCompile(`^[[:xdigit:]]{4,8}:[[:xdigit:]]{2}:[01][[:xdigit:]]\.[0-7]$`)
+
+func iluvatarMemoryBytes(raw string) (int64, error) {
+	mib, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || mib < 0 || mib > math.MaxInt64>>20 {
+		return 0, fmt.Errorf("invalid MiB value")
+	}
+	return mib << 20, nil
 }
 
 // parseIluvatarInfo reads the rows of iluvatarInfoFields. A row with the
@@ -284,21 +433,24 @@ func parseIluvatarInfo(out string) ([]proto.GPUInfo, error) {
 	seenIndex := make(map[int]bool, len(rows))
 	seenBDF := make(map[string]bool, len(rows))
 	gpus := make([]proto.GPUInfo, 0, len(rows))
-	for _, f := range rows {
+	for row, f := range rows {
 		idx, err := strconv.Atoi(f[0])
-		if err != nil {
-			return nil, fmt.Errorf("ixsmi index %q: %w", f[0], err)
+		if err != nil || idx < 0 || f[1] == "" || f[2] == "" || !iluvatarBDF.MatchString(f[3]) {
+			return nil, fmt.Errorf("ixsmi inventory row %d has an invalid index, name, UUID or PCI address", row+1)
 		}
 		bdf := accelerator.NormalizeBDF(f[3])
 		if seenIndex[idx] || seenBDF[bdf] {
 			return nil, fmt.Errorf("ixsmi listed index %d or PCI %s twice", idx, bdf)
 		}
 		seenIndex[idx], seenBDF[bdf] = true, true
-		memMiB, _ := strconv.ParseInt(f[4], 10, 64)
+		memory, err := iluvatarMemoryBytes(f[4])
+		if err != nil || memory == 0 {
+			return nil, fmt.Errorf("ixsmi card %d has invalid total memory", idx)
+		}
 		name := accelerator.NormalizeGPUName(f[1])
 		gpu := proto.GPUInfo{
 			Index: idx, UUID: f[2], Name: name, ArchID: name,
-			MemoryTotalBytes: memMiB * 1024 * 1024, Vendor: accelerator.VendorIluvatar,
+			MemoryTotalBytes: memory, Vendor: accelerator.VendorIluvatar,
 			PCIeBDF: bdf, NUMANode: numaForBDF(bdf), DriverVersion: f[6],
 			PowerLimitWatts: iluvatarNumber(f[5]),
 		}
@@ -348,6 +500,55 @@ func parseIluvatarMetrics(out string) ([]Metric, error) {
 		metrics = append(metrics, m)
 	}
 	return metrics, nil
+}
+
+// ixsmi 5.0.0 prints an unquoted command line, including commas and
+// quotes. Read the PID from the left and PCI address and memory from
+// the right. A partial list must never release a previously held card.
+func parseIluvatarComputeProcesses(out string) ([]ComputeProcess, error) {
+	var procs []ComputeProcess
+	for i, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		proc, err := iluvatarProcess(line)
+		if err != nil {
+			return nil, fmt.Errorf("ixsmi compute-apps row %d: %w", i+1, err)
+		}
+		procs = append(procs, proc)
+	}
+	return procs, nil
+}
+
+func iluvatarProcess(row string) (ComputeProcess, error) {
+	fields := strings.Split(row, ",")
+	n := len(fields)
+	if n < 4 {
+		return ComputeProcess{}, fmt.Errorf("incomplete row")
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(fields[0]))
+	if err != nil || pid <= 0 {
+		return ComputeProcess{}, fmt.Errorf("invalid PID")
+	}
+	bdf := strings.TrimSpace(fields[n-2])
+	if !iluvatarBDF.MatchString(bdf) {
+		return ComputeProcess{}, fmt.Errorf("invalid PCI address")
+	}
+	value := strings.TrimSpace(fields[n-1])
+	if value == "N/A" || value == "[N/A]" {
+		value = "0"
+	}
+	memory, err := iluvatarMemoryBytes(value)
+	if err != nil {
+		return ComputeProcess{}, err
+	}
+	// Doctor and node reports display Name. Keep command arguments
+	// (which can contain credentials) out of both reports and errors.
+	words := strings.Fields(strings.Join(fields[1:n-2], ","))
+	if len(words) == 0 {
+		return ComputeProcess{}, fmt.Errorf("missing executable")
+	}
+	return ComputeProcess{PID: pid, Name: strings.Clone(filepath.Base(words[0])), PCIeBDF: accelerator.NormalizeBDF(bdf), MemoryBytes: memory}, nil
 }
 
 // parseIluvatarCSV splits ixsmi's csv output into rows of exactly width

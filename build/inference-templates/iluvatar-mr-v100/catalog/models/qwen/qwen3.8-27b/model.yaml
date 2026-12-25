@@ -1,0 +1,197 @@
+model_id: qwen/qwen3.8-27b
+source: user
+display_title: Qwen3.8-27B
+parameter_count: 27B
+architecture: dense
+input_modalities:
+- text
+- image
+model_config:
+  model_type: qwen3_5
+  num_hidden_layers: 64
+  hidden_size: 5120
+  num_attention_heads: 24
+  num_key_value_heads: 4
+  head_dim: 256
+  max_position_embeddings: 262144
+  layer_types:
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  - linear_attention
+  - linear_attention
+  - linear_attention
+  - full_attention
+  vision_config:
+    patch_size: 16
+    max_position_embeddings: 2304
+kv_bytes_per_token:
+  vllm: 65536
+  sglang: 65536
+context_length: 262144
+release_date: '2026-08-05'
+specs:
+- name: bf16-vllm-iluvatar-mr-v100-tp4
+  display_name_zh_cn: MR-V100 · BF16 · 四卡 TP=4
+  display_name_en: MR-V100 · BF16 · four cards TP=4
+  scenario: balanced
+  engine: vllm
+  image: registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: 1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
+    - modelscope:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: e823e888ae179eb3be02c1a48899c4f828371376
+  weight_bytes: 55586106920
+  gpus:
+    vendor: iluvatar
+    name: ^MR-V100$
+  entrypoint:
+  - /usr/local/bin/vllm
+  - serve
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '2048'
+  - --max-num-seqs
+  - '1'
+  - --max-num-batched-tokens
+  - '256'
+  - --gpu-memory-utilization
+  - '0.7'
+  - --enforce-eager
+  env:
+    LD_LIBRARY_PATH: /usr/local/corex/lib64:/usr/local/openmpi/lib:/usr/local/lib
+    LIBRARY_PATH: /usr/local/corex/lib64
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 4 or gpu.nnodes != 1:
+              return reject("requires exactly 4 whole MR-V100 GPUs on one node")
+          if gpu.min_memory_gib < 32:
+              return reject("requires at least 32 GiB per GPU")
+          return {"TP_SIZE": gpu.count}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-iluvatar-mr-v100-tp2
+  display_name_zh_cn: MR-V100 / MR-V100 DUO · BF16 · 双卡 TP=2
+  display_name_en: MR-V100 / MR-V100 DUO · BF16 · two cards TP=2
+  scenario: balanced
+  engine: vllm
+  image: registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: 1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
+    - modelscope:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: e823e888ae179eb3be02c1a48899c4f828371376
+  weight_bytes: 55586106920
+  gpus:
+    vendor: iluvatar
+    name: '^MR-V100( DUO)?$'
+  entrypoint:
+  - /usr/local/bin/vllm
+  - serve
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '2048'
+  - --max-num-seqs
+  - '1'
+  - --max-num-batched-tokens
+  - '256'
+  - --gpu-memory-utilization
+  - '0.95'
+  - --enforce-eager
+  env:
+    LD_LIBRARY_PATH: /usr/local/corex/lib64:/usr/local/openmpi/lib:/usr/local/lib
+    LIBRARY_PATH: /usr/local/corex/lib64
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 2 or gpu.nnodes != 1:
+              return reject("requires exactly two whole MR-V100 or MR-V100 DUO GPUs on one node")
+          if gpu.min_memory_gib < 32:
+              return reject("requires at least 32 GiB per GPU")
+          return {"TP_SIZE": gpu.count}
+  api:
+    health_endpoint: /health
+    operations:
+    - request_encoding: json
+      type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream

@@ -270,9 +270,29 @@ func cliCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 	if name == "nvidia-smi" {
 		return nvidiaSMICommand(ctx, args...)
 	}
-	path := name
-	if found, err := lookCLI(name); err == nil {
-		path = found
+	return exec.CommandContext(ctx, "nsenter", append([]string{"-t", "1", "-m", "--", hostCLIPath(name)}, args...)...)
+}
+
+func hostCLIPath(name string) string {
+	if path, err := lookCLI(name); err == nil {
+		return path
 	}
-	return exec.CommandContext(ctx, "nsenter", append([]string{"-t", "1", "-m", "--", path}, args...)...)
+	return name
+}
+
+// Apply library paths to the tool only. When entering the host, nsenter
+// must load its own libraries before env sets the host tool's overrides.
+func cliCommandEnv(ctx context.Context, env []string, name string, args ...string) *exec.Cmd {
+	if len(env) == 0 {
+		return cliCommand(ctx, name, args...)
+	}
+	if !cliOnHost.Load() {
+		cmd := cliCommand(ctx, name, args...)
+		cmd.Env = append(cmd.Environ(), env...)
+		return cmd
+	}
+	argv := make([]string, 0, len(env)+1+len(args))
+	argv = append(argv, env...)
+	argv = append(argv, hostCLIPath(name))
+	return cliCommand(ctx, "env", append(argv, args...)...)
 }

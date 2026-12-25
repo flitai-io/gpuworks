@@ -138,7 +138,7 @@ func ClassOf(token string) (LinkClass, int) {
 		return LinkNODE, 0
 	case "PXB", "MPB":
 		return LinkPXB, 0
-	case "PIX", "SPB":
+	case "PIX", "SPB", "INTE":
 		return LinkPIX, 0
 	}
 	if strings.HasPrefix(t, "NV") {
@@ -159,6 +159,14 @@ func ClassOf(token string) (LinkClass, int) {
 	// 8-card BW host every card has seven 8X HSL links, one to each switch.
 	if t == "HSW" {
 		return LinkNVLink, 0
+	}
+	// ixsmi reports the bond count for IXLinks. Its INTE token above
+	// denotes a single on-board PCIe bridge.
+	if strings.HasPrefix(t, "IX") && isDigits(t[2:]) {
+		bonds, err := strconv.Atoi(t[2:])
+		if err == nil && bonds > 0 {
+			return LinkNVLink, bonds
+		}
 	}
 	// XL is Kunlun's XPULink (xpu-smi topo -m).
 	if t == "XL" || (strings.HasPrefix(t, "XL") && isDigits(t[2:])) {

@@ -11,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	agentruntime "gpuworks.ai/gpuworks/internal/agent/runtime"
+	"gpuworks.ai/gpuworks/pkg/topoparse"
 )
 
 func readIluvatarFixture(t *testing.T, name string) string {
@@ -47,10 +48,16 @@ func TestParseIluvatarInfoRefusesAnIncompleteListing(t *testing.T) {
 	good := readIluvatarFixture(t, "iluvatar-query-gpu-info.csv")
 	lines := strings.Split(strings.TrimRight(good, "\n"), "\n")
 	cases := map[string]string{
-		"a truncated row":        strings.Join(lines[:1], "\n") + "\n1, Iluvatar MR-V100\n",
-		"a repeated index":       strings.Join([]string{lines[0], strings.Replace(lines[1], "\n", "", 1)}, "\n") + "\n" + strings.Replace(lines[1], "1,", "0,", 1),
-		"a repeated PCI address": lines[0] + "\n" + strings.Replace(lines[1], "00000000:1C:00.0", "00000000:1B:00.0", 1),
-		"a non-numeric index":    strings.Replace(lines[0], "0, Iluvatar", "x, Iluvatar", 1),
+		"a truncated row":          strings.Join(lines[:1], "\n") + "\n1, Iluvatar MR-V100\n",
+		"a repeated index":         strings.Join([]string{lines[0], strings.Replace(lines[1], "\n", "", 1)}, "\n") + "\n" + strings.Replace(lines[1], "1,", "0,", 1),
+		"a repeated PCI address":   lines[0] + "\n" + strings.Replace(lines[1], "00000000:1C:00.0", "00000000:1B:00.0", 1),
+		"a non-numeric index":      strings.Replace(lines[0], "0, Iluvatar", "x, Iluvatar", 1),
+		"negative index":           strings.Replace(lines[0], "0, Iluvatar", "-1, Iluvatar", 1),
+		"missing UUID":             strings.Replace(lines[0], strings.Split(lines[0], ",")[2], "", 1),
+		"missing name":             strings.Replace(lines[0], "Iluvatar MR-V100", "", 1),
+		"invalid total memory":     strings.Replace(lines[0], "32768", "N/A", 1),
+		"overflowing total memory": strings.Replace(lines[0], "32768", "8796093022208", 1),
+		"a malformed PCI address":  strings.Replace(lines[0], "00000000:1B:00.0", "00000000:1B:00.8", 1),
 	}
 	for name, out := range cases {
 		if gpus, err := parseIluvatarInfo(out); err == nil {
@@ -92,6 +99,56 @@ func TestParseIluvatarMetricsReadsMemoryInBytes(t *testing.T) {
 	}
 	if m.Values["gpuworks_gpu_memory_used_bytes"] != 30826*1024*1024 {
 		t.Fatalf("used memory = %v", m.Values["gpuworks_gpu_memory_used_bytes"])
+	}
+}
+
+func TestIluvatarTopologyReadsTheRecordedMatrix(t *testing.T) {
+	t.Setenv("IXSMI_FIXTURE", filepath.Join(wd(t), "testdata", "ixsmi-mr-v100-topo-m.txt"))
+	useIxsmiCase(t, `#!/bin/sh
+[ "$*" = 'topo -m' ] || exit 2
+exec /bin/cat "$IXSMI_FIXTURE"
+`)
+	matrix, err := topoparse.ParseAuto((&IluvatarProber{}).Topology(t.Context()))
+	if err != nil || len(matrix.GPUs) != 4 || len(matrix.NUMAGroups[3]) != 4 || matrix.Matrix[0][1].Raw != "PXB" || matrix.GPUs[0].CPUAffinity != "24-31,88-95" {
+		t.Fatalf("recorded topology = %+v, %v", matrix, err)
+	}
+}
+
+func TestIluvatarTopologyIsEmptyWhenTheCLIFails(t *testing.T) {
+	useIxsmiCase(t, "#!/bin/sh\necho partial\nexit 2\n")
+	if got := (&IluvatarProber{}).Topology(t.Context()); got != "" {
+		t.Fatalf("Topology() = %q, want empty", got)
+	}
+}
+
+func TestIluvatarDriverVersionIgnoresDiagnostics(t *testing.T) {
+	useIxsmiCase(t, "#!/bin/sh\necho diagnostic >&2\necho 5.0.0\n")
+	ctx, span := WithResultTime(t.Context())
+	if got := (&IluvatarProber{}).DriverVersion(ctx); got != "5.0.0" {
+		t.Fatalf("DriverVersion() = %q", got)
+	}
+	if span.Began().IsZero() || span.Oldest().Before(span.Began()) {
+		t.Fatal("lost the query duration")
+	}
+}
+
+func TestIluvatarFindsTheHostSDKWithoutAShellProfile(t *testing.T) {
+	withHostRoot(t, "/usr/local/corex/bin/ixsmi", "/usr/bin/env")
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("LD_LIBRARY_PATH", "/agent-only")
+	const script = `#!/bin/sh
+[ "$*" = '-t 1 -m -- /usr/bin/env LD_LIBRARY_PATH=/usr/local/corex/lib64:/usr/local/corex/lib /usr/local/corex/bin/ixsmi --query-gpu=driver_version --format=csv,noheader,nounits' ] || exit 2
+echo 5.0.0
+`
+	if err := os.WriteFile(filepath.Join(dir, "nsenter"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := (&IluvatarProber{}).DriverVersion(t.Context()); got != "5.0.0" {
+		t.Fatalf("version from host SDK = %q", got)
+	}
+	if os.Getenv("LD_LIBRARY_PATH") != "/agent-only" {
+		t.Fatal("agent library path changed")
 	}
 }
 
@@ -182,8 +239,21 @@ func useIxsmi(t *testing.T) {
 // can change what the driver reports between probe and grant.
 func useIxsmiListing(t *testing.T, listing string) {
 	t.Helper()
+	t.Setenv("IXSMI_FIXTURE", listing)
+	script := `#!/bin/sh
+case "$1" in
+--query-gpu=index,name,uuid*) exec /bin/cat "$IXSMI_FIXTURE" ;;
+*) exit 2 ;;
+esac
+`
+	useIxsmiCase(t, script)
+}
+
+// useIxsmiCase points PATH at a script that answers only the ixsmi queries it
+// names, so the test sees exactly what the prober ran.
+func useIxsmiCase(t *testing.T, script string) {
+	t.Helper()
 	bin := t.TempDir()
-	script := "#!/bin/sh\ncase \"$1\" in\n--query-gpu=index,name,uuid*) /bin/cat " + listing + " ;;\n*) exit 2 ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(bin, "ixsmi"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

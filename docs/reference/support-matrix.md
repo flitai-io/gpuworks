@@ -10,7 +10,7 @@
 | 沐曦 / MACA | mx-smi、PCI/sysfs | Linux amd64、Docker（显式选卡；授予 `/dev/mxcd` 与该卡唯一的 DRM render 节点，容器只看到这一张卡） | 不支持 | 单机单卡整卡部署（已在八卡 MXC550 主机上验证单卡隔离与一次真实对话）；不开放多卡、多机、PD、sleep、KV 磁盘层与 CPU 权重卸载；需配套 MACA 镜像 |
 | Apple / Metal | sysctl、ioreg（macOS 15+，Apple silicon） | host（引擎为宿主机进程，镜像是 darwin 环境包） | 无；一台 Mac 按统一内存同时跑多个实例 | 1 张统一内存卡，显存为 Metal 工作集；不支持引擎休眠、多机、KV 磁盘层等平台功能（完整列表见下文「定义里声明的支持范围」）；见 [ADR 0044](../adr/0044-mac-engines-as-host-processes.md) |
 | 昆仑芯 / XRE | xpu-smi XML、PCI/sysfs 设备身份 | Linux amd64、Docker/nerdctl/Kubernetes、P800 PCIe / KL3、整卡 TP / PP / DP | 不支持 | TP、PP、引擎 DP；跨节点须满足通信前提；不开放 PD、sleep、runveil；镜像和模型使用显式目录 spec |
-| 天数智芯 / CoreX | `ixsmi`、`/dev/itrctl`、PCI/sysfs | Linux amd64、Docker（显式选卡并挂载宿主 `libcuda`/`libixml`，如 MR-V100） | 不支持 | 单机整卡部署；不开放多机、PD、PP、DP、sleep、KV 磁盘层与 CPU 权重卸载；需配套 CoreX 目录镜像 |
+| 天数智芯 / CoreX | `ixsmi`、`/dev/itrctl`、PCI/sysfs | Linux amd64、Docker（显式选卡并挂载宿主 `libcuda`/`libixml`，如 MR-V100） | 不支持 | 单机整卡部署；不开放多机、PD、PP、DP、sleep、KV 磁盘层与 CPU 权重卸载；需配套 CoreX 目录镜像。Agent 通过 `ixsmi` 读取拓扑和计算进程，按卡上报平台外进程的显存占用。MR-V100 模板需单独导入，部署前请核对镜像和权重来源 |
 | 摩尔线程 / MUSA | `mthreads-gmi -q --json`、PCI/sysfs（`mtgpu`）与逐卡运行时检查 | Linux amd64、Docker / nerdctl / runveil（显式注入 render 节点与 `/dev/mtgpu.*`） | 不支持 | 支持 `mthreads-gmi topo -m` 拓扑（MT# 与同卡双芯 INT 为高速互联）；已在 MTT S4000（`mp_22`）验证单机整卡、sleep/wake、PP 与 PD 分离（MooncakeConnector）；不开放多机、DP、KV 磁盘层与 CPU 权重卸载 |
 {.matrix .full-width}
 
@@ -126,7 +126,7 @@ agent 随节点状态（每 60 秒）上报厂商工具的拓扑输出，server 
 | 海光 | `hy-smi --showtopo` 的 Link Type 表与各卡 NUMA 行 | 链路矩阵：XGMI 与 HSW（经 HSL 交换芯片，如 8 卡 BW）为高速互联；`PCIE` 不说明路径，按两卡 NUMA 归为同一 NUMA（NODE）或跨 CPU（SYS）。不支持 `--showtopo` 的 hy-smi 只有 NUMA 分组 |
 | 摩尔线程 | `mthreads-gmi topo -m` | 链路矩阵（MT# 与同卡双芯 INT 为高速互联，另有 SPB/MPB/HPB/NODE/SYS）与 CPU 亲和性；不支持 `topo -m` 时回退为各卡的 NUMA 分组 |
 | 沐曦 | `mx-smi topo -m` | 链路矩阵（解析失败时回退为各卡的 NUMA 分组） |
-| 天数智芯 | 无链路矩阵 | 只有各卡的 NUMA 分组 |
+| 天数智芯 | `ixsmi topo -m` | 链路矩阵、CPU 与 NUMA 亲和性 |
 | AMD | 无链路矩阵 | 只有各卡的 NUMA 分组 |
 | Apple | 不采集 | 一张统一内存卡，无卡间拓扑 |
 
