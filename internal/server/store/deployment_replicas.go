@@ -19,20 +19,26 @@ const replicaRemovedMessage = "replica removed"
 // are conditional: ErrStateChanged when the count or a named instance moved
 // on since the caller read them (nothing is written). The events are
 // published after the commit.
-func (s *Store) ScaleDeploymentReplicas(id uint, from, replicas int, drain []string) error {
-	var tenant TenantID
-	var drained []Instance
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var err error
-		tenant, drained, err = scaleDeploymentReplicas(tx, id, from, replicas, drain)
-		return err
+func (s *Store) ScaleDeploymentReplicas(a Audit, id uint, from, replicas int, drain []string) error {
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		obj, objErr := deploymentAuditObjectTx(tx, id)
+		tenant, drained, err := scaleDeploymentReplicas(tx, id, from, replicas, drain)
+		if err != nil {
+			return err
+		}
+		if objErr != nil {
+			return objErr
+		}
+		rec.afterCommit(func() {
+			s.announceTransition(drained, proto.InstDraining, replicaRemovedMessage)
+			s.publishDeployment(tenant, id, "replicas")
+		})
+		if from == replicas && len(drained) == 0 {
+			rec.unchanged()
+			return nil
+		}
+		return rec.ok(obj)
 	})
-	if err != nil {
-		return err
-	}
-	s.announceTransition(drained, proto.InstDraining, replicaRemovedMessage)
-	s.publishDeployment(tenant, id, "replicas")
-	return nil
 }
 
 // ScheduleDeploymentReplicas is ScaleDeploymentReplicas for the scheduling
@@ -41,18 +47,23 @@ func (s *Store) ScaleDeploymentReplicas(id uint, from, replicas int, drain []str
 // is current (commitPlacement, ADR 0109 decision 2), like the nodes a
 // multi-node deployment's order picks. A term another member's has
 // superseded gets ErrStaleSchedulingGeneration and changes nothing.
-func (s *Store) ScheduleDeploymentReplicas(ctx context.Context, id uint, from, replicas int) error {
-	var tenant TenantID
-	err := s.commitPlacement(ctx, func(tx *gorm.DB) error {
-		var err error
-		tenant, _, err = scaleDeploymentReplicas(tx, id, from, replicas, nil)
-		return err
+func (s *Store) ScheduleDeploymentReplicas(ctx context.Context, a Audit, id uint, from, replicas int) error {
+	return s.auditedTx(ctx, a, s.commitPlacement, func(tx *gorm.DB, rec *auditTx) error {
+		obj, objErr := deploymentAuditObjectTx(tx, id)
+		tenant, _, err := scaleDeploymentReplicas(tx, id, from, replicas, nil)
+		if err != nil {
+			return err
+		}
+		if objErr != nil {
+			return objErr
+		}
+		rec.afterCommit(func() { s.publishDeployment(tenant, id, "replicas") })
+		if from == replicas {
+			rec.unchanged()
+			return nil
+		}
+		return rec.ok(obj)
 	})
-	if err != nil {
-		return err
-	}
-	s.publishDeployment(tenant, id, "replicas")
-	return nil
 }
 
 // scaleDeploymentReplicas is ScaleDeploymentReplicas' write in tx; it answers
@@ -105,17 +116,19 @@ type ReplicaUnitsPatch struct {
 // A replica left out of the list drains by the controller's hand. A placement
 // another write changed since patch.From was read is ErrStateChanged and
 // writes nothing.
-func (s *Store) SetDeploymentReplicaUnits(id uint, patch ReplicaUnitsPatch) error {
-	var tenant TenantID
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var err error
-		tenant, err = setDeploymentReplicaUnits(tx, id, patch)
-		return err
+func (s *Store) SetDeploymentReplicaUnits(a Audit, id uint, patch ReplicaUnitsPatch) error {
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		obj, objErr := deploymentAuditObjectTx(tx, id)
+		tenant, err := setDeploymentReplicaUnits(tx, id, patch)
+		if err != nil {
+			return err
+		}
+		if objErr != nil {
+			return objErr
+		}
+		rec.afterCommit(func() { s.publishDeployment(tenant, id, "replicas") })
+		return rec.ok(obj)
 	})
-	if err == nil {
-		s.publishDeployment(tenant, id, "replicas")
-	}
-	return err
 }
 
 // setDeploymentReplicaUnits is SetDeploymentReplicaUnits' write in tx; it

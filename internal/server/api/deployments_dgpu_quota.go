@@ -25,7 +25,7 @@ func (a *apiHandlers) setDeploymentDGPUQuota(w http.ResponseWriter, r *http.Requ
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	change, err := quota.Change(r.Context(), req)
+	change, err := quota.Change(r.Context(), a.audit(r), req)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

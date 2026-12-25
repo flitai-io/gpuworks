@@ -22,7 +22,7 @@ func TestApplyBenchmarkStatusPersistsVerdictFromRegisteredFunc(t *testing.T) {
 		return BenchmarkVerdict{Kind: "grid_done", BestPointSeq: len(points)}, true
 	})
 
-	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid", Search: `{"concurrency":1}`}, BenchmarkConflictStart)
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit(), &BenchmarkRun{LoadOrigin: "server", Mode: "grid", Search: `{"concurrency":1}`}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestApplyBenchmarkStatusPersistsVerdictFromRegisteredFunc(t *testing.T) {
 		t.Fatalf("verdict=%q parsed=%+v err=%v", got.Verdict, verdict, err)
 	}
 
-	legacy, _ := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart)
+	legacy, _ := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit(), &BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart)
 	if err := st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: legacy.ID, State: "done"}); err != nil {
 		t.Fatal(err)
 	}

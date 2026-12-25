@@ -19,7 +19,9 @@ import (
 const (
 	AuditActorSession       = auditlog.ActorSession
 	AuditActorPlatformToken = auditlog.ActorPlatformToken
+	AuditActorAPIKey        = auditlog.ActorAPIKey
 	AuditActorExtension     = auditlog.ActorExtension
+	AuditActorSystem        = auditlog.ActorSystem
 
 	AuditResultOK      = auditlog.ResultOK
 	AuditResultRefused = auditlog.ResultRefused

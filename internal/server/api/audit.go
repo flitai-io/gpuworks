@@ -21,6 +21,15 @@ func (a *apiHandlers) audit(r *http.Request) store.Audit {
 	return auditOf(r, id, a.requestOrigin(r), routeActionName(r))
 }
 
+// appendAudit records an after-effect OK audit event for r (logged and
+// counted by the store on failure).
+func (a *apiHandlers) appendAudit(r *http.Request, obj store.AuditObject) {
+	if a.d.Store == nil {
+		return
+	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), obj, store.AuditResultOK, "")
+}
+
 // enrollmentAudit is audit for the administrator routes of the enrollment
 // listener, which all take act and only a login session (enrollmentAction).
 func enrollmentAudit(proxies *auth.ProxyTrust, act auth.Action) func(*http.Request) store.Audit {

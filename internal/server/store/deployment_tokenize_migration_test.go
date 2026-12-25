@@ -117,7 +117,7 @@ func TestSetDeploymentTokenize(t *testing.T) {
 	}
 	sub := st.Bus.Subscribe(4, "deployment")
 	defer sub.Close()
-	if err := st.SetDeploymentTokenize(dep.ID, false); err != nil {
+	if err := st.SetDeploymentTokenize(testAudit(), dep.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if row, _ := st.GetDeployment(dep.ID); !row.TokenizeDisabled {
@@ -135,7 +135,7 @@ func TestSetDeploymentTokenize(t *testing.T) {
 	if err != nil || len(routed) != 1 || !routed[0].TokenizeDisabled {
 		t.Fatalf("the route table's read does not carry the switch: %+v err=%v", routed, err)
 	}
-	if err := st.SetDeploymentTokenize(dep.ID, true); err != nil {
+	if err := st.SetDeploymentTokenize(testAudit(), dep.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if row, _ := st.GetDeployment(dep.ID); row.TokenizeDisabled {

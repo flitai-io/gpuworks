@@ -32,14 +32,14 @@ func TestBatchRepoHandsOnADisabledTenantsRefusal(t *testing.T) {
 	}
 	repo := st.BatchRepo()
 	now := time.Now().UTC()
-	if err := repo.CreateFile(batch.File{ID: "file-in", TenantID: 2, UserID: tess.ID, Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Lines: 1, CreatedAt: now}); err != nil {
+	if err := repo.CreateFile(batch.Audit{}, batch.File{ID: "file-in", TenantID: 2, UserID: tess.ID, Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Lines: 1, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 	b := batch.Batch{ID: "batch_x", TenantID: 2, UserID: tess.ID, Endpoint: "/v1/chat/completions", InputFileID: "file-in", CompletionWindow: "24h", Status: batch.StatusValidating, Total: 1, CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour)}
-	if err := repo.CreateBatch(b); !errors.Is(err, batch.ErrTenantDisabled) {
+	if err := repo.CreateBatch(batch.Audit{}, b); !errors.Is(err, batch.ErrTenantDisabled) {
 		t.Fatalf("a disabled tenant's batch = %v, want batch.ErrTenantDisabled", err)
 	}
 	if _, err := repo.GetBatch(2, "batch_x"); !errors.Is(err, batch.ErrNotFound) {

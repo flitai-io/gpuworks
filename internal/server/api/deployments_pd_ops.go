@@ -24,7 +24,7 @@ type pdUpdateRequest struct {
 // updatePD answers PUT /deployments/{id}/pd with the deployment as it is once
 // its roles and fallback are changed (deployment.PDChanges).
 func (a *apiHandlers) updatePD(w http.ResponseWriter, r *http.Request) {
-	change, err := deployment.NewPDChanges(a.inTenant(r), a.d.Store, a.scaling()).Of(parseUint(chi.URLParam(r, "id")))
+	change, err := deployment.NewPDChanges(a.inTenant(r), a.d.Store, a.scalingFor(r)).Of(parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

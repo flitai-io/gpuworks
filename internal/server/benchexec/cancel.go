@@ -15,7 +15,7 @@ import (
 // *store.TenantStore is one.
 type CancelRuns interface {
 	GetBenchmarkRun(id uint) (*store.BenchmarkRun, error)
-	CancelBenchmarkRun(id uint, reason string) error
+	CancelBenchmarkRun(a store.Audit, id uint, reason string) error
 }
 
 // Executions stops the run id if this member executes it, and waits;
@@ -60,15 +60,16 @@ func NewCanceler(runs CancelRuns, executions Executions, call CallNode, sync Des
 // canceled, so it is not a refusal to send again (ADR 0147 decision 2), even
 // when the call was refused with one; the cause is told in the text and not
 // wrapped.
-func (c *Canceler) Cancel(ctx context.Context, id uint) (*store.BenchmarkRun, error) {
+func (c *Canceler) Cancel(ctx context.Context, a store.Audit, id uint) (*store.BenchmarkRun, error) {
 	run, err := c.runs.GetBenchmarkRun(id)
 	if err != nil {
 		return nil, notFound(err)
 	}
 	if run.State == "done" || run.State == "failed" || run.State == "canceled" {
+		a.Mark.NoteUnchanged()
 		return run, nil
 	}
-	if err := c.runs.CancelBenchmarkRun(id, "canceled by user"); err != nil {
+	if err := c.runs.CancelBenchmarkRun(a, id, "canceled by user"); err != nil {
 		return nil, internal(err)
 	}
 	stopErr := c.stop(ctx, run)

@@ -355,7 +355,7 @@ func TestExportPinnedTP8Launch(t *testing.T) {
 		mustCreateRow(t, f.st.DB().Create(&store.GPU{NodeID: f.instance.NodeID, Index: i, Ident: ident, UUID: ident, Name: "NVIDIA H20", Vendor: "nvidia", MemoryTotal: 96 << 30, ComputeCapability: "9.0"}).Error)
 	}
 	f.update(t, "placement", `{"gpus":[0,1,2,3,4,5,6,7],"tp":8}`)
-	mustCreateRow(t, f.st.SetDeploymentRequirements(f.deployment.ID, map[string][]string{"gpuworks.ai/node": {"node-1"}}, store.PlacementSpread))
+	mustCreateRow(t, f.st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), f.deployment.ID, map[string][]string{"gpuworks.ai/node": {"node-1"}}, store.PlacementSpread))
 	f.update(t, "template_snapshot", `{"placement":{"resolver":"def resolve(gpu):\n  if gpu.automatic or gpu.tensor_parallel != 8:\n    return reject('select eight cards')\n  return {}"}}`)
 	f.persistAllocatedRuntimeLaunch(t, 8000, indexes, parallelism.Spec{TP: 8, NNodes: 1})
 	source, err := deployment.New(deployment.Deps{Store: f.st}).TemplateSource(f.deployment.ID, nil)

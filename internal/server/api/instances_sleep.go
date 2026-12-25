@@ -31,7 +31,7 @@ func (a *apiHandlers) sleepInstance(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	dep, members, ok := a.instanceSleepTarget(w, r, true)
+	dep, inst, members, ok := a.instanceSleepTarget(w, r, true)
 	if !ok {
 		return
 	}
@@ -40,7 +40,7 @@ func (a *apiHandlers) sleepInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	want := deployment.SleepWanted{Level: level, Mode: mode, WakeOnRequest: wakes}
-	slept, err := turn.SleepReplica(dep, members, want, a.operatorName(r))
+	slept, err := turn.SleepReplica(dep, inst, members, want, a.operatorName(r))
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return
@@ -61,11 +61,11 @@ func (a *apiHandlers) wakeInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer turn.Unlock()
-	dep, members, ok := a.instanceSleepTarget(w, r, false)
+	dep, inst, members, ok := a.instanceSleepTarget(w, r, false)
 	if !ok {
 		return
 	}
-	woken, err := turn.WakeReplica(dep, members, how, a.operatorName(r))
+	woken, err := turn.WakeReplica(dep, inst, members, how, a.operatorName(r))
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return
@@ -83,27 +83,27 @@ func (a *apiHandlers) wakeInstance(w http.ResponseWriter, r *http.Request) {
 // (400), an instance that fills no replica or the last awake replica of a role
 // the mode needs (409, the deployment's state). It writes the response on
 // refusal.
-func (a *apiHandlers) instanceSleepTarget(w http.ResponseWriter, r *http.Request, sleeping bool) (*store.Deployment, []store.Instance, bool) {
+func (a *apiHandlers) instanceSleepTarget(w http.ResponseWriter, r *http.Request, sleeping bool) (*store.Deployment, *store.Instance, []store.Instance, bool) {
 	tenant := a.inTenant(r)
 	inst, err := tenant.InstanceByUUID(chi.URLParam(r, "uuid"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	dep, err := tenant.Deployment(inst.DeploymentID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	insts, err := tenant.InstancesForDeployment(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	match, err := a.deploymentUnitMatch(dep, insts)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	if refusal := planning.InstanceSleepRefusal(dep, match, inst, sleeping); refusal != nil {
 		status := http.StatusBadRequest
@@ -111,9 +111,9 @@ func (a *apiHandlers) instanceSleepTarget(w http.ResponseWriter, r *http.Request
 			status = http.StatusConflict
 		}
 		writeSleepRefusal(w, status, refusal)
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
-	return dep, planning.ReplicaMembers(match.SlotOf(inst.UUID)), true
+	return dep, inst, planning.ReplicaMembers(match.SlotOf(inst.UUID)), true
 }
 
 // writeSleepRefusal answers a refused sleep or wake order with its code and

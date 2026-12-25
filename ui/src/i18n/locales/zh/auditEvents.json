@@ -31,7 +31,8 @@
     },
     "batches": {
       "cancel": "取消批处理任务",
-      "create": "创建批处理任务"
+      "create": "创建批处理任务",
+      "submit": "提交批处理任务"
     },
     "benchmarks": {
       "delete": "删除评测",
@@ -139,8 +140,12 @@
   "objectKind": {
     "api_key": "推理令牌",
     "audit_event": "审计事件",
+    "batch": "批处理任务",
+    "batch_file": "批处理文件",
+    "benchmark": "评测",
     "deployment": "部署",
     "identity_source": "身份源",
+    "instance": "实例",
     "model": "模型",
     "node": "节点",
     "platform_token": "平台 API 令牌",

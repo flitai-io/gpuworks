@@ -152,7 +152,7 @@ func TestAPartlyOverlappingLaunchWaitsForEveryHolderOnItsCards(t *testing.T) {
 	// B awake and never yielding: card 1 is out of reach, so a one-card
 	// launch still waits for A on card 0, and a two-card one for nothing.
 	replaceB(0)
-	if err := c.st.SetDeploymentYieldPolicy(b.ID, yieldpolicy.Policy{Yield: yieldpolicy.Never}); err != nil {
+	if err := c.st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), b.ID, yieldpolicy.Policy{Yield: yieldpolicy.Never}); err != nil {
 		t.Fatal(err)
 	}
 	if one := c.launch(t, 0, yieldpolicy.Idle, 1); one == nil || !slices.Equal(one.GPUIndexes, []int{0}) || !slices.Equal(holderNames(one), []string{"a-1"}) {

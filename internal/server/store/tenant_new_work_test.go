@@ -33,11 +33,11 @@ func newNewWorkRig(t *testing.T) *newWorkRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	active, err := tenant.CreateDeploymentWithRequirements(&Deployment{OwnerAccountID: owner.ID, ModelID: 1, NodeID: node.ID, Name: "awake", ServedName: "awake", Engine: "vllm", Sleepable: true, Replicas: 2, Placement: `{"tp":1,"units":[{},{}]}`, State: DeployActive}, nil)
+	active, err := tenant.CreateDeploymentWithRequirements(testAudit(), &Deployment{OwnerAccountID: owner.ID, ModelID: 1, NodeID: node.ID, Name: "awake", ServedName: "awake", Engine: "vllm", Sleepable: true, Replicas: 2, Placement: `{"tp":1,"units":[{},{}]}`, State: DeployActive}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stopped, err := tenant.CreateDeploymentWithRequirements(&Deployment{OwnerAccountID: owner.ID, ModelID: 1, NodeID: node.ID, Name: "idle", ServedName: "idle", Engine: "vllm", Replicas: 1, State: DeployStopped}, nil)
+	stopped, err := tenant.CreateDeploymentWithRequirements(testAudit(), &Deployment{OwnerAccountID: owner.ID, ModelID: 1, NodeID: node.ID, Name: "idle", ServedName: "idle", Engine: "vllm", Replicas: 1, State: DeployStopped}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func newNewWorkRig(t *testing.T) *newWorkRig {
 			t.Fatal(err)
 		}
 	}
-	if err := tenant.CreateBatchFile(&BatchFile{ID: "file-in", UserID: owner.ID, Purpose: BatchFilePurposeInput, Filename: "in.jsonl", Lines: 1, CreatedAt: time.Now().UTC()}); err != nil {
+	if err := tenant.CreateBatchFile(testAudit(), &BatchFile{ID: "file-in", UserID: owner.ID, Purpose: BatchFilePurposeInput, Filename: "in.jsonl", Lines: 1, CreatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
 	return &newWorkRig{st: st, tenant: tenant, owner: owner, active: active, stopped: stopped}
@@ -69,7 +69,7 @@ func (r *newWorkRig) batch(id string) *Batch {
 func TestADisabledTenantStartsNoNewWork(t *testing.T) {
 	r := newNewWorkRig(t)
 	st, tenant := r.st, r.tenant
-	if err := tenant.CreateBatch(r.batch("batch_before"), nil); err != nil {
+	if err := tenant.CreateBatch(testAudit(), r.batch("batch_before"), nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.OrderDeploymentSleep(r.active.ID, 1, proto.SleepModeWait); err != nil {
@@ -85,21 +85,21 @@ func TestADisabledTenantStartsNoNewWork(t *testing.T) {
 			t.Fatalf("%s = %v, want ErrTenantDisabled", what, err)
 		}
 	}
-	_, err := tenant.CreateDeploymentWithRequirements(&Deployment{OwnerAccountID: r.owner.ID, ModelID: 1, Name: "new", ServedName: "new", Engine: "vllm", Replicas: 1}, nil)
+	_, err := tenant.CreateDeploymentWithRequirements(testAudit(), &Deployment{OwnerAccountID: r.owner.ID, ModelID: 1, Name: "new", ServedName: "new", Engine: "vllm", Replicas: 1}, nil)
 	refused("create", err)
 	clone := *r.active
 	clone.ID, clone.Name, clone.ServedName = 0, "awake-clone", "awake-clone"
-	_, err = tenant.CreateDeploymentWithRequirements(&clone, nil)
+	_, err = tenant.CreateDeploymentWithRequirements(testAudit(), &clone, nil)
 	refused("clone", err)
-	_, err = st.StartDeployment(r.stopped.ID)
+	_, err = st.StartDeployment(testAudit(), r.stopped.ID)
 	refused("start", err)
-	refused("more replicas", st.ScaleDeploymentReplicas(r.active.ID, 2, 3, nil))
-	refused("more scheduled replicas", st.ScheduleDeploymentReplicas(context.Background(), r.active.ID, 2, 3))
-	refused("more listed replicas", st.SetDeploymentReplicaUnits(r.active.ID, ReplicaUnitsPatch{From: r.active.Placement, Placement: `{"tp":1,"units":[{},{},{}]}`, NodeIDs: "[]", Replicas: 3}))
-	refused("a wake", st.OrderWake(r.active, []string{"awake-a"}, false, WakeRecord{Code: EventWakeOrdered}))
-	refused("a whole wake", st.OrderWake(r.active, []string{"awake-a", "awake-b"}, true, WakeRecord{Code: "AUTO_WAKE"}))
-	refused("a batch", tenant.CreateBatch(r.batch("batch_after"), nil))
-	_, err = tenant.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart)
+	refused("more replicas", st.ScaleDeploymentReplicas(testAudit(), r.active.ID, 2, 3, nil))
+	refused("more scheduled replicas", st.ScheduleDeploymentReplicas(context.Background(), testAudit(), r.active.ID, 2, 3))
+	refused("more listed replicas", st.SetDeploymentReplicaUnits(testAudit(), r.active.ID, ReplicaUnitsPatch{From: r.active.Placement, Placement: `{"tp":1,"units":[{},{},{}]}`, NodeIDs: "[]", Replicas: 3}))
+	refused("a wake", st.OrderWake(testAudit(), AuditObject{}, r.active, []string{"awake-a"}, false, WakeRecord{Code: EventWakeOrdered}))
+	refused("a whole wake", st.OrderWake(testAudit(), AuditObject{}, r.active, []string{"awake-a", "awake-b"}, true, WakeRecord{Code: "AUTO_WAKE"}))
+	refused("a batch", tenant.CreateBatch(testAudit(), r.batch("batch_after"), nil))
+	_, err = tenant.CreateBenchmarkRun(testAudit(), &BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart)
 	refused("a benchmark run", err)
 
 	deps, err := tenant.ListDeployments()
@@ -121,10 +121,10 @@ func TestADisabledTenantStartsNoNewWork(t *testing.T) {
 	}
 
 	// Reducing writes are served.
-	if err := st.ScaleDeploymentReplicas(r.active.ID, 2, 1, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(testAudit(), r.active.ID, 2, 1, nil); err != nil {
 		t.Fatalf("fewer replicas = %v", err)
 	}
-	if err := st.SetDeploymentReplicaUnits(r.active.ID, ReplicaUnitsPatch{From: r.active.Placement, Placement: `{"tp":1,"units":[{}]}`, NodeIDs: "[]", Replicas: 1}); err != nil {
+	if err := st.SetDeploymentReplicaUnits(testAudit(), r.active.ID, ReplicaUnitsPatch{From: r.active.Placement, Placement: `{"tp":1,"units":[{}]}`, NodeIDs: "[]", Replicas: 1}); err != nil {
 		t.Fatalf("a list of as many units = %v", err)
 	}
 	if err := st.OrderDeploymentSleep(r.active.ID, 1, proto.SleepModeWait); err != nil {
@@ -134,22 +134,22 @@ func TestADisabledTenantStartsNoNewWork(t *testing.T) {
 	if _, err := st.EnableTenant(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), 2); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.StartDeployment(r.stopped.ID); err != nil {
+	if _, err := st.StartDeployment(testAudit(), r.stopped.ID); err != nil {
 		t.Fatalf("start after the enable = %v", err)
 	}
-	if err := st.ScaleDeploymentReplicas(r.active.ID, 1, 2, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(testAudit(), r.active.ID, 1, 2, nil); err != nil {
 		t.Fatalf("more replicas after the enable = %v", err)
 	}
-	if err := st.OrderWake(r.active, []string{"awake-a"}, false, WakeRecord{Code: EventWakeOrdered}); err != nil {
+	if err := st.OrderWake(testAudit(), AuditObject{}, r.active, []string{"awake-a"}, false, WakeRecord{Code: EventWakeOrdered}); err != nil {
 		t.Fatalf("a wake after the enable = %v", err)
 	}
-	if err := tenant.CreateBatch(r.batch("batch_after"), nil); err != nil {
+	if err := tenant.CreateBatch(testAudit(), r.batch("batch_after"), nil); err != nil {
 		t.Fatalf("a batch after the enable = %v", err)
 	}
-	if _, err := tenant.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart); err != nil {
+	if _, err := tenant.CreateBenchmarkRun(testAudit(), &BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart); err != nil {
 		t.Fatalf("a benchmark run after the enable = %v", err)
 	}
-	if _, err := tenant.CreateDeploymentWithRequirements(&Deployment{OwnerAccountID: r.owner.ID, ModelID: 1, Name: "new", ServedName: "new", Engine: "vllm", Replicas: 1}, nil); err != nil {
+	if _, err := tenant.CreateDeploymentWithRequirements(testAudit(), &Deployment{OwnerAccountID: r.owner.ID, ModelID: 1, Name: "new", ServedName: "new", Engine: "vllm", Replicas: 1}, nil); err != nil {
 		t.Fatalf("create after the enable = %v", err)
 	}
 }
@@ -168,10 +168,10 @@ func TestNewWorkReadsTheTenantsRowNotTheSnapshot(t *testing.T) {
 	if r.st.TenantRefusal(2) != nil {
 		t.Fatal("the snapshot already saw the disable; the test proves nothing")
 	}
-	if _, err := r.st.StartDeployment(r.stopped.ID); !errors.Is(err, ErrTenantDisabled) {
+	if _, err := r.st.StartDeployment(testAudit(), r.stopped.ID); !errors.Is(err, ErrTenantDisabled) {
 		t.Fatalf("start = %v, want ErrTenantDisabled", err)
 	}
-	if err := r.tenant.CreateBatch(r.batch("batch_after"), nil); !errors.Is(err, ErrTenantDisabled) {
+	if err := r.tenant.CreateBatch(testAudit(), r.batch("batch_after"), nil); !errors.Is(err, ErrTenantDisabled) {
 		t.Fatalf("batch = %v, want ErrTenantDisabled", err)
 	}
 }
@@ -188,10 +188,10 @@ func TestTheDefaultTenantsNewWorkNeverReadsATenantState(t *testing.T) {
 	if err := st.DB().Exec(`ALTER TABLE tenants RENAME TO tenants_away`).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.StartDeployment(dep.ID); err != nil {
+	if _, err := st.StartDeployment(testAudit(), dep.ID); err != nil {
 		t.Fatalf("start in the default tenant = %v", err)
 	}
-	if err := st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(testAudit(), dep.ID, 1, 2, nil); err != nil {
 		t.Fatalf("more replicas in the default tenant = %v", err)
 	}
 }
@@ -218,7 +218,7 @@ func TestADisabledTenantsEditsStartNoNewWork(t *testing.T) {
 		next := *read
 		e := DeploymentEdit{Next: &next, Apply: EditApplyNone}
 		change(&next, &e)
-		_, err = st.EditDeployment(read, readReqs(t, st, id), e)
+		_, err = st.EditDeployment(testAudit(), read, readReqs(t, st, id), e)
 		return err
 	}
 	for name, c := range map[string]struct {
@@ -236,13 +236,13 @@ func TestADisabledTenantsEditsStartNoNewWork(t *testing.T) {
 			t.Errorf("%s = %v, want ErrTenantDisabled", name, err)
 		}
 	}
-	if err := st.RestartReplica(r.active.ID, []string{"awake-a"}, proto.InstDraining); !errors.Is(err, ErrTenantDisabled) {
+	if err := st.RestartReplica(testAudit(), r.active.ID, []string{"awake-a"}, proto.InstDraining, nil); !errors.Is(err, ErrTenantDisabled) {
 		t.Errorf("a replica's restart = %v, want ErrTenantDisabled", err)
 	}
-	if _, err := st.RestartDeploymentNow(r.active.ID); !errors.Is(err, ErrTenantDisabled) {
+	if _, err := st.RestartDeploymentNow(testAudit(), r.active.ID); !errors.Is(err, ErrTenantDisabled) {
 		t.Errorf("a restart = %v, want ErrTenantDisabled", err)
 	}
-	if err := st.RequestRollingRestart(r.active.ID, time.Now().UTC()); !errors.Is(err, ErrTenantDisabled) {
+	if err := st.RequestRollingRestart(testAudit(), r.active.ID, time.Now().UTC()); !errors.Is(err, ErrTenantDisabled) {
 		t.Errorf("a rolling restart = %v, want ErrTenantDisabled", err)
 	}
 	for _, id := range []uint{r.active.ID, r.stopped.ID} {
@@ -269,7 +269,7 @@ func TestADisabledTenantsEditsStartNoNewWork(t *testing.T) {
 	if err := edit(r.active.ID, func(d *Deployment, _ *DeploymentEdit) { d.Placement = moved }); !errors.Is(err, ErrTenantDisabled) {
 		t.Fatalf("an edit moving the PD units = %v, want ErrTenantDisabled", err)
 	}
-	if err := st.SetDeploymentReplicaUnits(r.active.ID, ReplicaUnitsPatch{From: pdUnits(1, 1), Placement: moved, NodeIDs: "[]", Replicas: 1}); !errors.Is(err, ErrTenantDisabled) {
+	if err := st.SetDeploymentReplicaUnits(testAudit(), r.active.ID, ReplicaUnitsPatch{From: pdUnits(1, 1), Placement: moved, NodeIDs: "[]", Replicas: 1}); !errors.Is(err, ErrTenantDisabled) {
 		t.Fatalf("a list of moved units = %v, want ErrTenantDisabled", err)
 	}
 	if err := st.RollReplica(r.active.ID, "awake-a"); !errors.Is(err, ErrTenantDisabled) {
@@ -328,7 +328,7 @@ func TestADisabledTenantsRankEditsUseEffectiveCards(t *testing.T) {
 			}
 			next := *read
 			next.Placement = after
-			retired, err := st.EditDeployment(read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyNone})
+			retired, err := st.EditDeployment(testAudit(), read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyNone})
 			wantPlacement := after
 			if tc.wantRefused {
 				wantPlacement = before

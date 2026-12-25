@@ -117,7 +117,7 @@ func TestNativeDataTierWritersKeepFilesForImmediateFetchByAnotherMember(t *testi
 	})
 
 	t.Run("server-driven benchmark detail", func(t *testing.T) {
-		run, err := b.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+		run, err := b.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 			Name: "server-kept-detail", LoadOrigin: "server", KeepDetail: true, State: "running",
 		}, store.BenchmarkConflictStart)
 		if err != nil {
@@ -170,7 +170,7 @@ func TestNativeDataTierWritersKeepFilesForImmediateFetchByAnotherMember(t *testi
 
 	t.Run("agent-driven benchmark detail", func(t *testing.T) {
 		const agentUUID = "node-agent-kept-detail"
-		run, err := b.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+		run, err := b.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 			Name: "agent-kept-detail", LoadOrigin: agentUUID, KeepDetail: true, State: "running",
 		}, store.BenchmarkConflictStart)
 		if err != nil {

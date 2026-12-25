@@ -31,7 +31,8 @@
     },
     "batches": {
       "cancel": "Cancel batches",
-      "create": "Create batches"
+      "create": "Create batches",
+      "submit": "Submit batches"
     },
     "benchmarks": {
       "delete": "Delete benchmarks",
@@ -139,8 +140,12 @@
   "objectKind": {
     "api_key": "Inference token",
     "audit_event": "Audit event",
+    "batch": "Batch",
+    "batch_file": "Batch file",
+    "benchmark": "Benchmark",
     "deployment": "Deployment",
     "identity_source": "Identity source",
+    "instance": "Instance",
     "model": "Model",
     "node": "Node",
     "platform_token": "Platform API token",

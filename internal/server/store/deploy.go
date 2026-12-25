@@ -192,12 +192,22 @@ func (s *Store) DeploymentsByServedName(tenant TenantID, name string) ([]Deploym
 	return s.InTenant(tenant).DeploymentsByServedName(name)
 }
 
-func (s *Store) SetDeploymentRoutingPolicy(id uint, policy string) error {
-	tenant, result := updateReturningTenant[Deployment](acrossTenants(s.db).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{"routing_policy": policy})
-	if result.Error == nil {
-		s.publishDeployment(tenant, id, "routing")
-	}
-	return result.Error
+func (s *Store) SetDeploymentRoutingPolicy(a Audit, id uint, policy string) error {
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		tenant, result := updateReturningTenant[Deployment](acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{"routing_policy": policy})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		obj, err := deploymentAuditObjectTx(tx, id)
+		if err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.publishDeployment(tenant, id, "routing") })
+		return rec.ok(obj)
+	})
 }
 
 // A deployment's health check threshold: how long a check waits for its
@@ -216,23 +226,43 @@ func ValidHealthCheckThresholdSec(seconds int) bool {
 
 // SetDeploymentHealthCheck turns a deployment's health check on or off and
 // sets how long a check waits.
-func (s *Store) SetDeploymentHealthCheck(id uint, enabled bool, thresholdSec int) error {
-	tenant, result := updateReturningTenant[Deployment](acrossTenants(s.db).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{"health_check": enabled, "health_check_threshold_sec": thresholdSec})
-	if result.Error == nil {
-		s.publishDeployment(tenant, id, "health_check")
-	}
-	return result.Error
+func (s *Store) SetDeploymentHealthCheck(a Audit, id uint, enabled bool, thresholdSec int) error {
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		tenant, result := updateReturningTenant[Deployment](acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{"health_check": enabled, "health_check_threshold_sec": thresholdSec})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		obj, err := deploymentAuditObjectTx(tx, id)
+		if err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.publishDeployment(tenant, id, "health_check") })
+		return rec.ok(obj)
+	})
 }
 
 // SetDeploymentTokenize opens or closes the gateway's tokenize routes for a
 // deployment. The change reaches the gateway's route table through the
 // published change; nothing restarts.
-func (s *Store) SetDeploymentTokenize(id uint, enabled bool) error {
-	tenant, result := updateReturningTenant[Deployment](acrossTenants(s.db).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{"tokenize_disabled": !enabled})
-	if result.Error == nil {
-		s.publishDeployment(tenant, id, "tokenize")
-	}
-	return result.Error
+func (s *Store) SetDeploymentTokenize(a Audit, id uint, enabled bool) error {
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		tenant, result := updateReturningTenant[Deployment](acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{"tokenize_disabled": !enabled})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		obj, err := deploymentAuditObjectTx(tx, id)
+		if err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.publishDeployment(tenant, id, "tokenize") })
+		return rec.ok(obj)
+	})
 }
 
 // HealthCheckedDeployments are the deployments with the health check on,
@@ -250,13 +280,19 @@ func (s *Store) HealthCheckedDeployments() ([]Deployment, error) {
 // and judged the change against (ADR 0131 decision 3): a placement another
 // write changed meanwhile is ErrStateChanged and writes nothing, and a
 // deployment deleted meanwhile is ErrNotFound.
-func (s *Store) SetDeploymentPlacement(id uint, from, placement, nodeIDs string, nodeID uint) error {
-	tenant, err := setDeploymentPlacement(s.db, id, from, placement, nodeIDs, nodeID)
-	if err != nil {
-		return err
-	}
-	s.publishDeployment(tenant, id, "placement")
-	return nil
+func (s *Store) SetDeploymentPlacement(a Audit, id uint, from, placement, nodeIDs string, nodeID uint) error {
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		tenant, err := setDeploymentPlacement(tx, id, from, placement, nodeIDs, nodeID)
+		if err != nil {
+			return err
+		}
+		obj, err := deploymentAuditObjectTx(tx, id)
+		if err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.publishDeployment(tenant, id, "placement") })
+		return rec.ok(obj)
+	})
 }
 
 // UpdateInstanceDesiredState replaces the serialized desired state for an
@@ -276,8 +312,8 @@ func (s *Store) UpdateInstanceDesiredState(uuid, desiredStateJSON string) error 
 // keeps new string literals from reaching the column. Leaving active ends a
 // rolling restart in progress: its instances are removed anyway. A deletion
 // cannot be withdrawn by a later state write (ErrStateChanged).
-func (s *Store) SetDeploymentState(id uint, state DeploymentState) error {
-	return s.SetDeploymentStateContext(context.Background(), id, state)
+func (s *Store) SetDeploymentState(a Audit, id uint, state DeploymentState) error {
+	return s.SetDeploymentStateContext(context.Background(), a, id, state)
 }
 
 // DeleteDeployment removes a deployment after its instances have been torn
@@ -285,7 +321,16 @@ func (s *Store) SetDeploymentState(id uint, state DeploymentState) error {
 // retention removes (deleteInstancesTx); its names stay behind in
 // DeletedDeployment for the usage and statistics it leaves.
 func (s *Store) DeleteDeployment(id uint) error {
-	return s.DeleteDeploymentContext(context.Background(), id)
+	var gone deletedDeployment
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		gone, err = deleteDeploymentTx(tx, id)
+		return err
+	})
+	if err == nil {
+		s.publishDeletedDeployment(id, gone)
+	}
+	return err
 }
 
 // deletedDeployment is what deleting a deployment's rows leaves to announce

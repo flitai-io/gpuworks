@@ -47,7 +47,7 @@ func TestNativeAnImportedTiktokenReachesEveryMember(t *testing.T) {
 		t.Fatalf("import on member 0: %v", err)
 	}
 	run := store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "imported tiktoken", LoadOrigin: "server", TokenizerRef: "artifact://" + name, State: "pending"}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&run, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &run, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 	everyMember := func() bool {
@@ -121,7 +121,7 @@ func TestNativeAMemberFetchesATokenizerItHasNotReceived(t *testing.T) {
 	// A run names the file: every member's full sync puts it into its
 	// canonical copies and indexes it.
 	run := store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "imported tokenizer", LoadOrigin: "server", TokenizerRef: ref, State: "pending"}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&run, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &run, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 	digest := tokenizerDigestOf(tiktokenVocabulary)

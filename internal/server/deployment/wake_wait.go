@@ -40,8 +40,8 @@ type WakeWaited struct {
 // waiting for room; with a yield, it first puts the awake occupants of the
 // GPUs they need to sleep. A yield whose occupants cannot all sleep puts none
 // to sleep and is KindConflict.
-func (t *OrderTurn) wakeAndWait(dep *store.Deployment, match planning.UnitMatch, named []store.Instance, whole bool, how WakeWait, actor string) (Woken, error) {
-	woken, refused, err := planning.OrderWake(t.d.Store, dep, match, named, true, whole, WakeOrdered(actor))
+func (t *OrderTurn) wakeAndWait(dep *store.Deployment, obj store.AuditObject, match planning.UnitMatch, named []store.Instance, whole bool, how WakeWait, actor string) (Woken, error) {
+	woken, refused, err := planning.OrderWake(t.d.Store, t.d.Audit, obj, dep, match, named, true, whole, WakeOrdered(actor))
 	if err != nil {
 		return Woken{}, wakeFailed(err, internal)
 	}
@@ -57,8 +57,14 @@ func (t *OrderTurn) wakeAndWait(dep *store.Deployment, match planning.UnitMatch,
 	for _, r := range refused {
 		result.Waiting = append(result.Waiting, InstanceUUIDs(r.Instances)...)
 	}
-	if err := t.d.Store.MarkWakeWaiting(dep.ID, result.Waiting, time.Now().UTC()); err != nil {
-		return Woken{}, internal(err)
+	var markErr error
+	if len(woken) == 0 {
+		markErr = t.d.Store.MarkWakeWaitingAudited(t.d.Audit, obj, dep, result.Waiting, time.Now().UTC())
+	} else {
+		markErr = t.d.Store.MarkWakeWaiting(dep.ID, result.Waiting, time.Now().UTC())
+	}
+	if markErr != nil {
+		return Woken{}, internal(markErr)
 	}
 	t.d.Store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindAutomation, automation.EventWakeWaiting,
 		map[string]any{"trigger": automation.TriggerOperator, "instances": result.Waiting, "yielded": result.Yielded})

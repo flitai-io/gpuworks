@@ -409,7 +409,7 @@ func TestRecoveryCountsCountAgainOnlyWhatMoved(t *testing.T) {
 	}
 
 	// A deployment that stops is no longer read, and its count is dropped.
-	if err := s.SetDeploymentState(quiet.ID, DeployStopped); err != nil {
+	if err := s.SetDeploymentState(testAudit(), quiet.ID, DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	if got := read("a deployment stopped"); got[peer.ID] != 0 {

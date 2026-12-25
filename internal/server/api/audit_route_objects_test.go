@@ -17,15 +17,12 @@ var auditRoutesWithoutObject = map[string]string{
 	"/api/v1/agent-upgrades/{id}":                    "an upgrade batch",
 	"/api/v1/ai/configs/{id}":                        "a model connection of the assistant",
 	"/api/v1/auth/mfa/{method}":                      "a second factor of the caller's own account",
-	"/api/v1/batches/{id}":                           "a batch",
-	"/api/v1/benchmarks/{id}":                        "a benchmark run",
 	"/api/v1/community/copies/{id}":                  "a copy of a community template",
 	"/api/v1/community/stages/{id}":                  "a staged import",
 	"/api/v1/image-series/{id}":                      "an image series",
 	"/api/v1/images/versions/{id}":                   "an image version",
 	"/api/v1/images/{id}":                            "an image",
 	"/api/v1/inference-templates/channels/{channel}": "a template channel",
-	"/api/v1/instances/{uuid}":                       "an instance",
 	"/api/v1/kube/clusters/{uuid}":                   "a Kubernetes cluster",
 	"/api/v1/networks/{id}":                          "a network",
 	"/api/v1/plugins/overrides/{oid}":                "an override of a plugin",
@@ -116,7 +113,8 @@ func TestAuditRouteTablesNameRegisteredRoutes(t *testing.T) {
 		}
 	}
 	samples := map[string]string{
-		"api_key": "gw-0123456789"[:auth.APIKeyPrefixLen], "deployment": "4", "node": "0123456789abcdef0123456789abcdef", "model": "4",
+		"api_key": "gw-0123456789"[:auth.APIKeyPrefixLen], "batch": "batch_0123456789abcdef01234567", "benchmark": "4",
+		"deployment": "4", "instance": "0123456789abcdef0123456789abcdef", "node": "0123456789abcdef0123456789abcdef", "model": "4",
 		"platform_token": "4", "priority_class": "gold", "setting": "network", "tenant": "4", "user": "4",
 	}
 	for start, kind := range auditRouteObjects {

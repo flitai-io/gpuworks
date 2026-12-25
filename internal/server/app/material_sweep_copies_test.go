@@ -276,7 +276,7 @@ func TestMaterialCleanupRemovesASecretABatchRowNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.RecordPushedHold(f.invitedKey, identity, time.Now())
-	if err := f.st.InTenant(store.DefaultTenantID).CreateBatchFile(&store.BatchFile{ID: "file-000000000000000000001107", Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Bytes: int64(len(body)), Lines: 1, SHA256: identity}); err != nil {
+	if err := f.st.InTenant(store.DefaultTenantID).CreateBatchFile(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BatchFile{ID: "file-000000000000000000001107", Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Bytes: int64(len(body)), Lines: 1, SHA256: identity}); err != nil {
 		t.Fatal(err)
 	}
 	wanted := materialWanted{Items: []materialsync.Item{{Class: MaterialBatchFile, Key: identity, Path: "batch/file-000000000000000000001107"}}}

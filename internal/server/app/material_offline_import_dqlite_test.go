@@ -468,7 +468,7 @@ func TestNativeAnUploadedTokenizerReachesTheMembersThatAreUpWhileOneIsDown(t *te
 	if err != nil {
 		t.Fatalf("upload on member %d: %v", uploader, err)
 	}
-	if _, err := f.stores[uploader].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "uploaded while a member is down", LoadOrigin: "server", TokenizerRef: "artifact://" + name, State: "completed"}, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[uploader].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{Name: "uploaded while a member is down", LoadOrigin: "server", TokenizerRef: "artifact://" + name, State: "completed"}, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 	held := func(i int) error {

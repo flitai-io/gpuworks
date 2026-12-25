@@ -199,7 +199,7 @@ func TestAHeldRequestTimesOutWithRetryAfter(t *testing.T) {
 func TestAHeldRequestWaitsForTheDeploymentsHoldMaxSec(t *testing.T) {
 	p, st, key, depID, front := newSleepingProxy(t, false)
 	p.SetWakeDemand(func(uint) {})
-	if err := st.SetDeploymentYieldPolicy(depID, yieldpolicy.Policy{Yield: yieldpolicy.Anytime, SleepLevel: yieldpolicy.LevelAuto, Unfinished: yieldpolicy.UnfinishedAbort, HoldMaxSec: 1}); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), depID, yieldpolicy.Policy{Yield: yieldpolicy.Anytime, SleepLevel: yieldpolicy.LevelAuto, Unfinished: yieldpolicy.UnfinishedAbort, HoldMaxSec: 1}); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()

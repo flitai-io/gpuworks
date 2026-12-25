@@ -68,7 +68,7 @@ func TestARefusalAfterAPlacementIsNotARepeatOfTheWaitBeforeIt(t *testing.T) {
 
 	// A minute on: past refusalChangeFloor, well inside the pending window.
 	c.now = func() time.Time { return time.Now().Add(time.Minute) }
-	if err := st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 1, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	reconcile(dep.ID)

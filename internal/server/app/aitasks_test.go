@@ -20,7 +20,7 @@ import (
 // the closest nodes - not with a recomputation.
 func TestDeploymentContextCarriesTheSchedulersRefusal(t *testing.T) {
 	f := newAIFixture(t, "app_ai_deployment_context")
-	if err := f.st.SetDeploymentRequirements(f.dep.ID, nodelabel.Requirements{"gpuworks.ai/gpu-model": {"H100"}}, store.PlacementBinpack); err != nil {
+	if err := f.st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), f.dep.ID, nodelabel.Requirements{"gpuworks.ai/gpu-model": {"H100"}}, store.PlacementBinpack); err != nil {
 		t.Fatal(err)
 	}
 	f.instance(t, "ai-dep-running", proto.InstRunning, "", nil)

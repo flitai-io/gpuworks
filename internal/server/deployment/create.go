@@ -155,6 +155,7 @@ func (s *Service) create(ctx context.Context, caller Caller, req dto.DeployReque
 			return nil, launchRefusal(err, internal)
 		}
 		if cached != nil {
+			caller.Audit.Mark.NoteUnchanged()
 			return &CreatedDeployment{Deployment: cached}, nil
 		}
 		confirmation = &confirmedLaunch{request: cloneRequest(req), attempt: attempt}
@@ -379,21 +380,97 @@ func (c *createState) persist() error {
 		if err != nil {
 			return err
 		}
-		c.created, err = tenant.CreateReviewedDeployment(dep, c.reqs, c.templateConfig.modelID, c.templateConfig.operations, c.templateConfig.inputModalities, review)
+		c.created, err = tenant.CreateReviewedDeployment(c.caller.Audit, dep, c.reqs, c.templateDeploymentSpec(), review)
 		if err != nil {
 			return launchRefusal(err, rowError)
 		}
 		return nil
 	}
 	if c.selection.Model == nil {
-		c.created, err = tenant.CreateDeploymentWithRequirements(dep, c.reqs)
+		c.created, err = tenant.CreateDeploymentWithRequirements(c.caller.Audit, dep, c.reqs)
 	} else {
-		c.created, err = tenant.CreateDeploymentFromTemplate(dep, c.reqs, c.templateConfig.modelID, c.templateConfig.operations, c.templateConfig.inputModalities)
+		c.created, err = tenant.CreateDeploymentFromTemplate(c.caller.Audit, dep, c.reqs, c.templateDeploymentSpec())
 	}
 	if err != nil {
 		return rowError(err)
 	}
 	return nil
+}
+
+// templateDeploymentSpec bundles the unregistered template models, metadata
+// backfills and snapshot rebinding that the deployment create transaction
+// applies atomically with the deployment row and its audit events.
+func (c *createState) templateDeploymentSpec() store.TemplateDeploymentSpec {
+	spec := store.TemplateDeploymentSpec{
+		PrimaryModel:    c.model,
+		ModelID:         c.templateConfig.modelID,
+		Operations:      c.templateConfig.operations,
+		InputModalities: c.templateConfig.inputModalities,
+	}
+	if c.selection.Model != nil {
+		spec.BackfillMeta = strings.TrimSpace(c.selection.Model.ModelConfig)
+	}
+	if c.selection.Spec != nil && !c.s.target.Managed() {
+		spec.BackfillWeightBytes = c.selection.Spec.WeightBytes
+	}
+	seen := map[*store.Model]bool{c.model: true}
+	addExtra := func(m *store.Model) {
+		if m != nil && m.ID == 0 && !seen[m] {
+			seen[m] = true
+			spec.ExtraModels = append(spec.ExtraModels, m)
+		}
+	}
+	for _, weight := range c.selection.RankWeights {
+		if weight.Rank != 0 {
+			addExtra(c.selection.pendingRankModels[weight.Rank])
+		}
+	}
+	for _, component := range c.selection.Components {
+		if component.Role == "primary" {
+			continue
+		}
+		byRank := c.selection.pendingComponentModels[component.Name]
+		if byRank == nil {
+			continue
+		}
+		if component.RankScoped() {
+			for _, weight := range component.RankWeights {
+				addExtra(byRank[weight.Rank])
+			}
+		} else {
+			addExtra(byRank[0])
+		}
+	}
+	spec.BindSnapshot = func() (string, error) {
+		for i := range c.selection.RankWeights {
+			if c.selection.RankWeights[i].Rank == 0 {
+				c.selection.RankWeights[i].StoreModelID = c.model.ID
+			} else if m := c.selection.pendingRankModels[c.selection.RankWeights[i].Rank]; m != nil {
+				c.selection.RankWeights[i].StoreModelID = m.ID
+			}
+		}
+		for i := range c.selection.Components {
+			comp := &c.selection.Components[i]
+			if comp.Role == "primary" {
+				comp.StoreModelID = c.model.ID
+				continue
+			}
+			byRank := c.selection.pendingComponentModels[comp.Name]
+			if byRank == nil {
+				continue
+			}
+			if m := byRank[0]; m != nil {
+				comp.StoreModelID = m.ID
+			}
+			for j := range comp.RankWeights {
+				if m := byRank[comp.RankWeights[j].Rank]; m != nil {
+					comp.RankWeights[j].StoreModelID = m.ID
+				}
+			}
+		}
+		return catalogSelectionDocument(c.selection, c.req.Image)
+	}
+	return spec
 }
 
 // startDownloads starts the transfers the deployment owns. A transfer that

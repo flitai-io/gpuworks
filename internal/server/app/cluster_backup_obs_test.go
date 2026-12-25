@@ -169,7 +169,7 @@ func TestReadyDataFilesChecksReplicaUXTenancyAndIDSequences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := mainDB.InTenant(created.Tenant.ID).CreateDeploymentWithRequirements(&store.Deployment{
+	dep, err := mainDB.InTenant(created.Tenant.ID).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{
 		Name: "post-restore-dep", ServedName: "post-restore-dep", OwnerAccountID: created.Admin.ID,
 	}, nil)
 	if err != nil {
