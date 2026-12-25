@@ -52,6 +52,17 @@ for (const lng of ["zh", "en"] as const) {
     assert.equal(storageImportErrorText(t, detail, "fallback"), rendered, "a storage import's refusal reads the same");
   });
 
+  test(`${lng} recommends upgrading an older agent without losing the force option`, async () => {
+    const { i18n, locale } = await createI18n(["models", "storage"], lng);
+    const t = i18n.getFixedT(lng, "models");
+    const params = { findings: [findings[0], { check: "agent_upgrade_recommended", status: "warn" }], forceable: true };
+    const refusal = new APIError("MODEL_DIRECTORY_REJECTED", params, "fallback", 400);
+    const rendered = localRegistrationErrorText(t, refusal);
+    assert.ok(forceableRefusal(refusal));
+    assert.equal(rendered.split("\n").at(-1), `- ${locale.models.register.finding.agent_upgrade_recommended}`);
+    assert.equal(storageImportErrorText(t, { code: refusal.code, params, message: "fallback" }, undefined), rendered);
+  });
+
   test(`${lng} shows refused previews and registrations in the dialog without an error toast`, async (testContext) => {
     const { i18n, locale } = await createI18n(["models", "storage"], lng);
     const text = locale.models;

@@ -50,49 +50,22 @@ func parseTransformers(ctx context.Context, in Input, files FileView) (RuleResul
 	return RuleResult{Entries: []Entry{entry}, Issues: issues}, nil
 }
 
-// Checkpoint indices are authoritative: an unrelated weight file cannot mask
-// a missing shard. Unindexed weights must be directly in this directory.
-func checkpointWithNames(ctx context.Context, dir, format string, files FileView, names []string) (Entry, []Issue, error) {
-	e := Entry{Path: dir, Format: format}
-	items, err := files.ReadDir(ctx, dir)
-	if err != nil {
-		return e, nil, err
-	}
+func componentWeightName(filename string, names []string) bool {
 	for _, name := range names {
-		indexPath := path.Join(dir, name+".index.json")
-		shards, ok, err := readCheckpointIndex(ctx, files, indexPath)
-		if err != nil {
-			return e, nil, &fs.PathError{Op: "read checkpoint index", Path: indexPath, Err: err}
+		ext := path.Ext(name)
+		if filename == name || (strings.HasPrefix(filename, strings.TrimSuffix(name, ext)+"-") && strings.HasSuffix(filename, ext)) {
+			return true
 		}
-		if !ok {
-			continue
-		}
-		if len(shards) == 0 {
-			return e, nil, &fs.PathError{Op: "read checkpoint index", Path: indexPath, Err: errors.New("empty weight_map")}
-		}
-		for _, target := range shards {
-			p, err := childPath(dir, target)
-			if err != nil {
-				return e, nil, &fs.PathError{Op: "resolve checkpoint shard", Path: indexPath, Err: err}
-			}
-			if !slices.Contains(e.Files, p) {
-				e.Files = append(e.Files, p)
-			}
-		}
-		slices.Sort(e.Files)
-		issues, err := checkRequired(ctx, &e, files)
-		return e, issues, err
 	}
+	return false
+}
+
+// A loose weight file is only evidence when the component has no index.
+func looseComponentCheckpoint(ctx context.Context, dir string, files FileView, names []string, items []FileInfo) (Entry, []Issue, error) {
+	var e Entry
 	for _, f := range items {
-		if f.IsDir {
-			continue
-		}
-		for _, name := range names {
-			ext := path.Ext(name)
-			if f.Name == name || (strings.HasPrefix(f.Name, strings.TrimSuffix(name, ext)+"-") && strings.HasSuffix(f.Name, ext)) {
-				e.Files = append(e.Files, path.Join(dir, f.Name))
-				break
-			}
+		if !f.IsDir && componentWeightName(f.Name, names) {
+			e.Files = append(e.Files, path.Join(dir, f.Name))
 		}
 	}
 	// Some manually copied checkpoints have lost their index; the standard

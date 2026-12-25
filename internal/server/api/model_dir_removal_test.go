@@ -37,6 +37,7 @@ func TestDirectoryRemovalRechecksOperatorFilesBeforeDeleting(t *testing.T) {
 			code string
 		}{
 			{name: "incomplete registered directory keeps files", acquisition: proto.ModelAcquireRegistered, state: proto.MFRegistered, inspect: true},
+			{name: "ordinary registration with unverified layout keeps files", acquisition: proto.ModelAcquireImported, state: proto.MFPresent, inspect: true},
 			{name: "historical component keeps files", acquisition: proto.ModelAcquireRegistered, state: proto.MFRegistered, inspect: true},
 			{name: "incomplete imported directory keeps files", acquisition: proto.ModelAcquireImported, state: proto.MFPresent, inspect: true},
 			{name: "complete directory is removed", acquisition: proto.ModelAcquireRegistered, state: proto.MFRegistered, inspect: true, remove: true},
@@ -130,6 +131,9 @@ func TestDirectoryRemovalRechecksOperatorFilesBeforeDeleting(t *testing.T) {
 							return nil, tc.inspectErr
 						}
 						report := unverifiedReport
+						if tc.name == "ordinary registration with unverified layout keeps files" {
+							report = checkedReport
+						}
 						if tc.name == "historical component keeps files" {
 							report = modelmetadata.Report{Component: true}
 						}

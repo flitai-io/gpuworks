@@ -214,6 +214,7 @@
       "multiple_model_entries": "More than one model was recognized; select one model's directory",
       "declared_file_missing": "A file the model's own files list is missing",
       "contract_file_missing": "A file GPUWorks' rules expect was not found",
+      "agent_upgrade_recommended": "Upgrade the node agent to check the files declared by the model, then retry.",
       "incomplete_entry": "The model's files are incomplete",
       "unfinished_download": "The directory holds an unfinished download; if it is a leftover, delete the .part file and retry",
       "empty_model_directory": "The directory holds no model files",

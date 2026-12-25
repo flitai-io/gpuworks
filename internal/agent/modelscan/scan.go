@@ -357,7 +357,7 @@ func (s *scanner) addCandidate(dir string, n node, report modelmetadata.Report) 
 
 	e := report.Entries[0]
 	c.Format, c.Tasks, c.Issues = e.Format, e.Tasks, report.Issues
-	if e.Incomplete {
+	if !e.HasRequiredFiles() {
 		c.Incomplete = true
 		c.IncompleteReason = "model metadata could not be verified"
 		if len(e.Missing) > 0 {
@@ -391,7 +391,10 @@ func (s *scanner) parseNode(ctx context.Context, n node) (modelmetadata.Report, 
 	if scope != n.rel {
 		name = strings.TrimPrefix(n.rel, scope+"/")
 	}
-	return modelmetadata.Parse(ctx, modelmetadata.Input{Path: name, BaseName: filepath.Base(n.rel), Context: n.context}, v)
+	return modelmetadata.Parse(ctx, modelmetadata.Input{
+		Path: name, BaseName: filepath.Base(n.rel), Context: n.context,
+		RepositoryHint: repositoryHint(filepath.Join(s.root, filepath.FromSlash(n.rel))),
+	}, v)
 }
 
 // allMetadata reports whether every file is documentation or repo bookkeeping.

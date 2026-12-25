@@ -17,6 +17,35 @@ func modularOwnershipFiles() map[string]string {
 	}
 }
 
+func TestDiffusersSelectedComponentLocation(t *testing.T) {
+	for _, manifest := range []string{"model_index.json", "modular_model_index.json"} {
+		for _, tc := range []struct {
+			name, location, check string
+		}{
+			{"local", `{"subfolder":"parts/encoder"}`, ""},
+			{"remote", `{"pretrained_model_name_or_path":"org/other","subfolder":"parts/encoder"}`, "external_component"},
+			{"outside", `{"subfolder":"../elsewhere"}`, "metadata_unreadable"},
+			{"root", `{"subfolder":"."}`, "metadata_unreadable"},
+		} {
+			t.Run(manifest+"/"+tc.name, func(t *testing.T) {
+				report, findings := parsedFindings(t, map[string]string{
+					manifest:                          `{"_class_name":"Pipeline","encoder":["transformers","BertModel",` + tc.location + `]}`,
+					"parts/encoder/config.json":       "{}",
+					"parts/encoder/model.safetensors": "weights",
+				})
+				in := DirInspection{Report: report, Findings: findings}
+				if tc.check == "" {
+					if !in.HasDeclaredFiles() || in.Complete() || len(report.Components) != 1 || report.Components[0].Path != "parts/encoder" {
+						t.Fatalf("wrong location or deletion permission: %+v", in)
+					}
+				} else if _, ok := findingOf(findings, tc.check); !ok || in.HasDeclaredFiles() {
+					t.Fatalf("expected %s: %+v", tc.check, in)
+				}
+			})
+		}
+	}
+}
+
 func TestDiffusersSupplementalOwnershipPreservesSelectedEntry(t *testing.T) {
 	files := modularOwnershipFiles()
 	before, err := Parse(context.Background(), Input{}, memory(files))

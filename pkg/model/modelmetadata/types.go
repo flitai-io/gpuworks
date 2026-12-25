@@ -30,8 +30,11 @@ type FileView interface {
 type Input struct {
 	// BaseName identifies a directory inspected as the root (".") of a confined view.
 	BaseName string
-	Path     string
-	Context  Context
+	// RepositoryHint is the local owner/name used to recognize a pipeline's
+	// self-reference. It never changes the file scope or the registered source.
+	RepositoryHint string
+	Path           string
+	Context        Context
 }
 
 // Context contains only evidence from an already identified repository. All
@@ -53,6 +56,10 @@ type Entry struct {
 	// ContractMissing is the part of Missing that only a GPUWorks component
 	// contract requires; the model's own files do not name it.
 	ContractMissing []string `json:"contract_missing,omitempty"`
+	// DeclaredFilesPresent distinguishes a checked manifest with an unfamiliar
+	// layout from an unchecked or broken one. Incomplete stays set for strict
+	// consumers such as directory removal.
+	DeclaredFilesPresent bool `json:"declared_files_present,omitempty"`
 	// A manifest can establish an entry even inside another pipeline.
 	Independent bool `json:"-"`
 	// A specific rule may replace a generic interpretation of the same path.

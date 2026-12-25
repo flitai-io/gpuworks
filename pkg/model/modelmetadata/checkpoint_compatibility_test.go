@@ -69,3 +69,72 @@ func TestCheckpointPreservesFormatOwnedFileSelection(t *testing.T) {
 		})
 	}
 }
+
+func TestComponentIndexPrecedesLooseWeights(t *testing.T) {
+	for _, tc := range []struct{ file, spec, loose string }{
+		{"model_index.json", `{"_class_name":"Pipeline","encoder":["transformers","BertModel"]}`, "model.safetensors"},
+		{"modular_model_index.json", `{"_class_name":"Pipeline","encoder":["diffusers","FutureModel"]}`, "diffusion_pytorch_model.bin"},
+		{"modules.json", `[{"path":"encoder","type":"sentence_transformers.models.Dense"}]`, "model.safetensors"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			files := map[string]string{
+				tc.file:                                        tc.spec,
+				"encoder/" + tc.loose:                          "loose weights",
+				"encoder/variant.safetensors.index.json":       `{"weight_map":{"a":"chunk"}}`,
+				"encoder/optimizer.safetensors.index.json":     "{}",
+				"encoder/adapter_model.safetensors.index.json": "{}",
+			}
+			report, findings := parsedFindings(t, files)
+			missing, ok := findingOf(findings, CheckDeclaredFileMissing)
+			if !ok || missing.Path != "encoder/chunk" || (DirInspection{Report: report, Findings: findings}).HasDeclaredFiles() {
+				t.Fatalf("loose weights hid missing shard: %+v", findings)
+			}
+			files["encoder/chunk"] = "weights"
+			report, findings = parsedFindings(t, files)
+			in := DirInspection{Report: report, Findings: findings}
+			if !in.HasDeclaredFiles() || in.Complete() {
+				t.Fatalf("restored shard, unverified configuration: %+v", in)
+			}
+		})
+	}
+}
+
+func TestComponentIndexFollowsLibraryAcrossClassNames(t *testing.T) {
+	for _, class := range []string{"FutureEncoder", "FutureModel", "FutureScheduler"} {
+		t.Run(class, func(t *testing.T) {
+			files := map[string]string{
+				"model_index.json":                                       `{"_class_name":"Pipeline","encoder":["diffusers","` + class + `"]}`,
+				"encoder/config.json":                                    "{}",
+				"encoder/model.safetensors.index.json":                   `{"weight_map":{"x":"other"}}`,
+				"encoder/diffusion_pytorch_model.safetensors.index.json": `{"weight_map":{"x":"part"}}`,
+				"encoder/other":                                          "weights",
+			}
+			report, findings := parsedFindings(t, files)
+			missing, ok := findingOf(findings, CheckDeclaredFileMissing)
+			if !ok || missing.Path != "encoder/part" || (DirInspection{Report: report, Findings: findings}).HasDeclaredFiles() {
+				t.Fatalf("wrong export selected: %+v", findings)
+			}
+			delete(files, "encoder/other")
+			files["encoder/part"] = "weights"
+			report, findings = parsedFindings(t, files)
+			if !(DirInspection{Report: report, Findings: findings}).HasDeclaredFiles() {
+				t.Fatalf("unrelated export required: %+v", findings)
+			}
+		})
+	}
+}
+
+func TestComponentOnlyIndexIsNotLostToAClassHint(t *testing.T) {
+	for _, class := range []string{"FutureEncoder", "AutoencoderKL", "FutureScheduler"} {
+		t.Run(class, func(t *testing.T) {
+			report, findings := parsedFindings(t, map[string]string{
+				"model_index.json":                     `{"_class_name":"Pipeline","encoder":["diffusers","` + class + `"]}`,
+				"encoder/model.safetensors.index.json": `{"weight_map":{"x":"part"}}`,
+			})
+			missing, ok := findingOf(findings, CheckDeclaredFileMissing)
+			if !ok || missing.Path != "encoder/part" || (DirInspection{Report: report, Findings: findings}).HasDeclaredFiles() {
+				t.Fatalf("the only index was not checked: %+v", findings)
+			}
+		})
+	}
+}

@@ -66,8 +66,7 @@ func (a *apiHandlers) inspectDir(ctx context.Context, nodeUUID, dir string, stor
 type admissionMode int
 
 const (
-	// admitStrict admits only a complete directory: one complete model entry
-	// and whole bytes.
+	// admitStrict requires one entry, its declared files and a finished download.
 	admitStrict admissionMode = iota
 	// admitForced admits any directory whose findings are all off
 	// forceRefuses: the operator's way past the recognizer being wrong.
@@ -97,13 +96,44 @@ var forceRefuses = map[string]bool{
 	modelmetadata.CheckModelComponent: true,
 }
 
+const checkAgentUpgradeRecommended = "agent_upgrade_recommended"
+
+// Older inspectors may reject a pipeline setting before producing an entry,
+// or stop at an unfamiliar class before checking its index. Never infer the
+// cause from the node's English detail.
+// compat: until v26.12 move to v26.13 when that line is registered on master
+func missingDeclarationCheck(in modelmetadata.DirInspection) bool {
+	if in.ChecksComponentDeclarations {
+		return false
+	}
+	if len(in.Report.Entries) == 0 {
+		return slices.ContainsFunc(in.Findings, modelmetadata.Finding.UnreadablePipelineManifest)
+	}
+	if len(in.Report.Entries) != 1 || !in.Report.Entries[0].Incomplete {
+		return false
+	}
+	unverified := false
+	for _, finding := range in.Findings {
+		switch finding.Check {
+		case modelmetadata.CheckUnverifiedComponent, modelmetadata.CheckContractFileMissing:
+			unverified = true
+		case "unknown_task":
+		default:
+			return false
+		}
+	}
+	return unverified
+}
+
 // admitModelDir decides whether an inspected directory may be registered in
 // mode. It returns the findings a forced registration went past, to be shown
 // beside it - none when the directory is complete - or a
 // MODEL_DIRECTORY_REJECTED error whose params list every finding, those that
 // refused it with status fail, and say whether forcing would admit it.
 func admitModelDir(in modelmetadata.DirInspection, mode admissionMode) ([]dto.ModelDirFinding, error) {
-	if in.Complete() {
+	// An explicit force past findings retains the warnings and preserves
+	// existing metadata, even if the directory now qualifies for ordinary use.
+	if in.HasDeclaredFiles() && (mode == admitStrict || in.Report.Recognized() || len(in.Findings) == 0) {
 		return nil, nil
 	}
 	forced := modelDirFindings(in.Findings, func(f modelmetadata.Finding) string {
@@ -119,11 +149,17 @@ func admitModelDir(in modelmetadata.DirInspection, mode admissionMode) ([]dto.Mo
 		return forced, nil
 	}
 	findings := forced
+	detail := modelmetadata.FindingsText(in.Findings)
 	if mode == admitStrict {
 		findings = modelDirFindings(in.Findings, func(modelmetadata.Finding) string { return proto.CheckFail })
+		if forceable && missingDeclarationCheck(in) {
+			const hint = "Upgrade the node agent to check the files declared by the model, then retry."
+			findings = append(findings, dto.ModelDirFinding{Check: checkAgentUpgradeRecommended, Status: proto.CheckWarn, Detail: hint})
+			detail += "\n" + hint
+		}
 	}
 	return nil, messages.NewProductError(messages.ErrorModelDirectoryRejected,
-		"the directory cannot be registered as a model:\n"+modelmetadata.FindingsText(in.Findings),
+		"the directory cannot be registered as a model:\n"+detail,
 		map[string]any{"findings": findings, "forceable": mode == admitStrict && forceable})
 }
 

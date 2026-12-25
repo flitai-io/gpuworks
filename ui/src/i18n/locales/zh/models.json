@@ -214,6 +214,7 @@
       "multiple_model_entries": "识别出多个模型，请选择其中一个模型的目录",
       "declared_file_missing": "模型自身文件列出的文件缺失",
       "contract_file_missing": "未找到 GPUWorks 识别规则要求的文件",
+      "agent_upgrade_recommended": "请升级节点 Agent 后重试，以便按模型声明检查文件。",
       "incomplete_entry": "模型文件不完整",
       "unfinished_download": "目录中有未完成的下载；确认是残留文件的话，删除 .part 文件后重试",
       "empty_model_directory": "目录中没有模型文件",
