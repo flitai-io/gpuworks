@@ -58,3 +58,25 @@ func (h *Host) AuditStorage() auditaccess.StorageInfo {
 func (h *Host) AuditVocabulary() dto.AuditVocabulary {
 	return auditaccess.Vocabulary(api.AuditRouteActions(), store.AuditObjectKinds())
 }
+
+// ModuleAudit builds the audit context of action ("<module>.<verb>") for
+// Tables().WriteAudited (ADR 0104 decision 5). The module never states the
+// actor: in a signed-in request it is the caller (with OnBehalfOf set to the
+// module unless an agent already acts for the user), and without one it is the
+// module in the default tenant. A compiled module may name any existing tenant
+// on its ModuleObject and answers itself for who may cause the event; never
+// place secrets in object IDs or names.
+func (h *Host) ModuleAudit(ctx context.Context, action string) store.ModuleAudit {
+	return api.ModuleAudit(ctx, h.name, action)
+}
+
+// AppendAudit records one event of this module outside a main-database
+// transaction (ADR 0104 decision 5), in one attempt of at most 2 seconds.
+// Action and object-kind prefixes and named tenant existence are checked
+// whether audit is enabled or not. An error returned after validation means
+// the event was lost and counted; the module must not undo its work for it.
+// On a public route, events a module writes itself are not rate-limited by the
+// core; never place secrets in object IDs or names.
+func (h *Host) AppendAudit(ctx context.Context, e store.ModuleEvent) error {
+	return h.st.AppendModuleAudit(ctx, h.ModuleAudit(ctx, e.Action), e)
+}
