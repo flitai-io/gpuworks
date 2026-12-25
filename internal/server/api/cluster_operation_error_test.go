@@ -49,6 +49,12 @@ func TestClusterOperationErrorAnswersOnlyARefusalAs503(t *testing.T) {
 			body:    `{"code":"CLUSTER_WRITE_OUTCOME_UNKNOWN","error":"the request may have taken effect before the cluster refused it (CLUSTER_LEADER_CHANGING); read the result back before doing it again","params":{"refused_code":"CLUSTER_LEADER_CHANGING"}}` + "\n",
 		},
 		{
+			name:   "a COMMIT whose answer was lost",
+			err:    fmt.Errorf("create invitation: %w", storeOutcomeUnknown()),
+			status: http.StatusInternalServerError,
+			body:   `{"code":"CLUSTER_WRITE_OUTCOME_UNKNOWN","error":"create invitation: the answer was lost"}` + "\n",
+		},
+		{
 			name:   "administrator required is unchanged",
 			err:    store.ErrClusterAdministratorRequired,
 			status: http.StatusForbidden,

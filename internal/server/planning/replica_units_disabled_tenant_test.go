@@ -14,7 +14,7 @@ import (
 
 func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 	st := foreignStore(t)
-	created, err := st.CreateTenant(t.Context(), store.NewTenant{
+	created, err := st.CreateTenant(t.Context(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.NewTenant{
 		Slug: "second", Name: "Second",
 		Admin: &store.NewTenantAdmin{Username: "owner", Password: "second-owner-password-2026"},
 	}, func() *store.TenantLimit { return nil })
@@ -77,7 +77,7 @@ func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.DisableTenant(t.Context(), created.Tenant.ID, store.LockReasonAdmin); err != nil {
+	if _, err := st.DisableTenant(t.Context(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), created.Tenant.ID, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 	kept := []PDUnit{{NodeUUID: "a", Followers: []PDRank{{NodeUUID: "b"}}}}

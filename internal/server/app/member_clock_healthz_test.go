@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"io"
@@ -41,7 +42,7 @@ func TestClockSkewFollowerHealthzAuthenticatesAgainstLeaderClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	admin, ok := st.VerifyUser("admin", "gpuworks-test-password-2026")
@@ -98,7 +99,7 @@ func TestClockSkewFollowerHealthzAuthenticatesAgainstLeaderClock(t *testing.T) {
 	// Session with 95 s absolute TTL issued 37 s ago at leader time:
 	// 58 s remain at leader time, yet it is 54 s in the past on follower's
 	// local wall clock (time.Now()).
-	cookieVal, session, err := st.CreateManagementSession(admin, 300*time.Second, 95*time.Second)
+	cookieVal, session, err := st.CreateManagementSession(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin, 300*time.Second, 95*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func TestClockSkewFollowerHealthzAuthenticatesAgainstLeaderClock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ptFull, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(admin.ID, "ha-n31", store.PlatformTokenRead, &liveExpiry)
+	ptFull, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin.ID, "ha-n31", store.PlatformTokenRead, &liveExpiry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +260,7 @@ func TestClockSkewFollowerHealthzAuthenticatesAgainstLeaderClock(t *testing.T) {
 func TestExpandedSeedEnrollmentServerUsesClusterClock(t *testing.T) {
 	bundle, st, signer, _ := newEnrollmentFixture(t)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	admin, ok := st.VerifyUser("admin", "gpuworks-test-password-2026")
@@ -278,12 +279,12 @@ func TestExpandedSeedEnrollmentServerUsesClusterClock(t *testing.T) {
 	// plane stays open (<= 30 s hard limit), and leaderNow = localNow - 20 s.
 	rt.clock.Store(feedMemberClock(t, nil, 2, repeatOffset(20*time.Second, 3)...))
 
-	srv, err := prepareEnrollmentServerWithClosure(bundle, st, signer, log, nil, nil, nil, rt.managementClosure, rt.clusterClock)
+	srv, err := prepareEnrollmentServerWithClosure(bundle, st, signer, log, nil, nil, nil, rt.managementClosure, rt.clusterClock, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, session, err := st.CreateManagementSession(admin, 300*time.Second, 95*time.Second)
+	_, session, err := st.CreateManagementSession(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin, 300*time.Second, 95*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

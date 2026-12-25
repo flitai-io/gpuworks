@@ -321,9 +321,10 @@ func TestStopDeadlineDoesNotCutACheckpointWait(t *testing.T) {
 	assertContentionRows(t, db.SQL, 1)
 }
 
-// Only the gateway's refusal before running a statement is sent again. A
-// busy answer from a statement that ran (the writer held past the node's
-// busy timeout, a stale snapshot, SQLite's own WAL recovery) is returned as
+// Only an answer that proves the statement did not run is sent again: the
+// gateway's refusal, and SQLite's WAL recovery
+// (TestNativeStatementsWaitOutAWALRecovery). Any other busy answer (the
+// writer held past the node's busy timeout, a stale snapshot) is returned as
 // it is, after one send.
 func TestOtherBusyAnswersAreNotSentAgain(t *testing.T) {
 	requireDatabaseHelper(t)
@@ -335,7 +336,6 @@ func TestOtherBusyAnswersAreNotSentAgain(t *testing.T) {
 		message string
 	}{
 		{dqlitedriver.ErrBusy, "database is locked"},
-		{dqlitedriver.ErrBusyRecovery, checkpointRefusalMessage},
 		{dqlitedriver.ErrBusySnapshot, "database is locked"},
 	} {
 		refusals.armWith(sqlPrefix("INSERT"), -1, answer.code, answer.message)

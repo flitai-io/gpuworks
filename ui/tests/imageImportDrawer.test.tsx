@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { afterEach, test, beforeEach } from "node:test";
+import { loadImageActions } from "./helpers/imageActions.ts";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { createI18n } from "./helpers/dom.ts";
@@ -9,6 +10,7 @@ const { i18n } = await createI18n(["images"]);
 const { cleanup, render, screen } = await import("@testing-library/react");
 const { useForm } = await import("react-hook-form");
 const { default: ImageImportDrawer, imageImportDefaults } = await import("../src/pages/images/ImageImportDrawer.tsx");
+beforeEach(loadImageActions);
 afterEach(cleanup);
 
 function Harness() {
@@ -59,13 +61,15 @@ test("the image reference uses a human-readable label instead of its wire key", 
   assert.ok(screen.getByPlaceholderText("Leave blank to group automatically by the image repository"));
 });
 
-test("the custom image form can select Kunlun XRE without losing existing frameworks", async () => {
+test("the custom image form can select Kunlun XRE and MetaX MACA without losing existing frameworks", async () => {
   render(React.createElement(I18nextProvider, { i18n }, React.createElement(Harness)));
 
   const field = screen.getByRole("combobox", { name: "Framework", exact: true });
-  assert.deepEqual(await openSelect(field), ["CUDA", "CANN", "ROCm", "HGGC", "DTK", "Metal", "XRE"]);
+  assert.deepEqual(await openSelect(field), ["CUDA", "CANN", "ROCm", "HGGC", "DTK", "Metal", "XRE", "MACA"]);
   const user = (await import("@testing-library/user-event")).default.setup();
   await user.keyboard("{Escape}");
   await chooseOption(field, "XRE");
   assert.equal(field.textContent, "XRE");
+  await chooseOption(field, "MACA");
+  assert.equal(field.textContent, "MACA");
 });

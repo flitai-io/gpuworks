@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"time"
@@ -33,8 +34,9 @@ var ErrMFAChallengeInvalid = errors.New("the sign-in ticket is invalid or expire
 // account of the tenant whose password was just checked: the raw ticket,
 // when it expires, and the account's methods, in the order of mfa.Methods.
 // An account without factors has no second step: no ticket and no methods.
-// Expired challenges of the tenant are swept on the way.
-func (t *TenantStore) BeginMFAChallenge(u *User, now time.Time) (string, time.Time, []mfa.Method, error) {
+// Expired challenges of the tenant are swept on the way. a is who gave the
+// password; the event is recorded with the challenge.
+func (t *TenantStore) BeginMFAChallenge(a Audit, u *User, now time.Time) (string, time.Time, []mfa.Method, error) {
 	methods, err := t.MFAMethods(u.ID)
 	if err != nil || len(methods) == 0 {
 		return "", time.Time{}, nil, err
@@ -45,11 +47,14 @@ func (t *TenantStore) BeginMFAChallenge(u *User, now time.Time) (string, time.Ti
 	}
 	now = now.UTC()
 	c := MFAChallenge{TenantID: t.id, UserID: u.ID, TokenHash: HashToken(raw), CreatedAt: now, ExpiresAt: now.Add(MFAChallengeTTL)}
-	err = t.db().Transaction(func(tx *gorm.DB) error {
+	err = t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		if err := t.mfaChallenges(tx).Where("expires_at <= ?", now).Delete(&MFAChallenge{}).Error; err != nil {
 			return err
 		}
-		return t.mark(tx).Create(&c).Error
+		if err := t.mark(tx).Create(&c).Error; err != nil {
+			return err
+		}
+		return rec.ok(UserAuditObject(u))
 	})
 	if err != nil {
 		return "", time.Time{}, nil, err

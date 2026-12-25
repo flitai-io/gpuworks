@@ -41,7 +41,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/analytics/usage": "Token 用量。筛选：`deployment`（部署 id）、`key`（API key id，`none` 为没有 key 的请求）、`source`（`api` / `playground` / `batch` / `evaluation`，`batch` 是批处理任务发出的请求，`evaluation` 是从 server 发压的评测）。`totals` 与 `series[]` 是计数：`requests`、`no_usage`（没拿到 usage 的请求）、`prompt_tokens`（总输入）、`completion_tokens`、`reasoning_tokens`（`reasoning_reported` 个请求报了）、`cached_tokens`（`cache_reported` 个请求报了缓存命中，命中率 = `cached_tokens` ÷ `cache_reported_prompt`）；`rows[]` 每个「key × 用户 × 部署 × 来源」一行，带 `api_key_name`/`api_key_prefix`/`api_key_revoked`/`api_key_deleted`（吊销改为保留前就删掉的 key）、`user_name`、`deployment_name`/`served_name`/`deployment_deleted`、`source`、`first_ms`/`last_ms`（用到的第一个、最后一个桶）",
 
-	"/api/v1/apikeys": "API key 列表（管理员可见全部，普通用户仅自己拥有的 key），每项含只读数字 `id`，供用量筛选关联；不含明文、secret 或 hash，含已吊销的 key：已吊销的带 `revoked_at`（UTC 时间），未吊销的不出现该字段。`all_deployments` 为 true 时可调用全部模型服务；为 false 时只能调用 `deployments`（`[{id,name,served_name}]`）中的部署，这些部署全被删除后列表为空、key 什么都调用不了。`priority` 是 key 的请求优先级绑定 `{class, ceiling, policy}`：`class` 为空表示使用默认优先级，`ceiling` 为空表示上限等于自身优先级，`policy` 为 `within_ceiling`（默认）、`fixed` 或 `down_only`，见[请求优先级](../explanation/request-priority.md)",
+	"/api/v1/apikeys": "API key 列表（管理员可见本租户的全部 key，普通用户仅自己拥有的 key；别的租户的 key 在这组接口里都不存在，按前缀访问回 404），每项含只读数字 `id`，供用量筛选关联；不含明文、secret 或 hash，含已吊销的 key：已吊销的带 `revoked_at`（UTC 时间），未吊销的不出现该字段。`all_deployments` 为 true 时可调用全部模型服务；为 false 时只能调用 `deployments`（`[{id,name,served_name}]`）中的部署，这些部署全被删除后列表为空、key 什么都调用不了。`priority` 是 key 的请求优先级绑定 `{class, ceiling, policy}`：`class` 为空表示使用默认优先级，`ceiling` 为空表示上限等于自身优先级，`policy` 为 `within_ceiling`（默认）、`fixed` 或 `down_only`，见[请求优先级](../explanation/request-priority.md)",
 
 	"/api/v1/auth/complete": "在开始登录的浏览器里兑换登录票据，建会话后 302 到控制台",
 
@@ -49,7 +49,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/auth/mfa": "当前账号的两步验证：server 支持的每种方法，各带是否已绑定、绑定与最近使用时刻和可做的动作",
 
-	"/api/v1/auth/sign-in-options": "登录页的登录方式：`{local_password, password_form, entries:[{source,label,icon,url}], refusal?, notice?, tenant?}`；`?tenant=<slug>` 是租户登录页 `/t/<slug>/login` 的方式",
+	"/api/v1/auth/sign-in-options": "登录页的登录方式：`{local_password, password_form, entries:[{source,label,icon,url}], refusal?, return_path?, notice?, tenant?}`；`?tenant=<slug>` 是租户登录页 `/t/<slug>/login` 的方式",
 
 	"/api/v1/auth/sign-in/start": "通过身份连接器登录的起点：设浏览器绑定 Cookie，302 到连接器的起始路由",
 
@@ -63,7 +63,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/benchmarks": "评测任务列表，最新优先，总是返回分页结构 `{items,page,page_size,total}`：不带 `page`、`page_size` 时是第 1 页、每页 50 条（`page_size` 为 1–200），`total` 是符合筛选的全部任务数，读全部历史要逐页读。`state` 为评测字典 `statuses` 里的状态之一，多个值以逗号分隔；非法值返回 400 `LIST_FILTER_INVALID`，分页参数不合法返回 400 `LIST_PAGE_INVALID`；不支持 `q`，带 `q` 同样返回 400 `LIST_FILTER_INVALID`。列表项不含 `points`。排队、准入与可执行的操作见[评测冲突与排队](#评测冲突与排队)",
 
-	"/api/v1/benchmarks/meta": "评测字典（数据集/指标元信息）；另含 `queue_max_wait_s`（站点允许的最长排队秒数）与 `conflict_kinds`（冲突种类及各语言的名称与说明），`statuses` 含 `queued`",
+	"/api/v1/benchmarks/meta": "评测字典（数据集/指标元信息）；另含 `queue_max_wait_s`（站点允许的最长排队秒数）与 `conflict_kinds`（冲突种类及各语言的名称与说明），`statuses` 含 `queued`；调用方只能从服务端发起评测时带 `server_origin_only: true`",
 
 	"/api/v1/benchmarks/{}": "评测任务详情",
 
@@ -76,6 +76,12 @@ var routeDocs = map[string]string{
 	"/api/v1/benchmarks/{}/report": "下载评测报告",
 
 	"/api/v1/branding": "品牌外观：`product_name`、`console_title`、`login_description`、`logo`（base64 `data:` URL，PNG/JPEG/WebP/SVG），四个字段总是出现，空串表示用内置默认值（默认文案由客户端按界面语言渲染）。读不出已存的品牌外观时回 503 `BRANDING_UNAVAILABLE`（不带原因），不回空值，登录页这时用默认外观。登录页在登录前就要显示，所以不需登录",
+
+	"/api/v1/community/copies": "返回 `items, total`。每个只读副本提供 `copy_id, revision`、原档位名、发布者和当前发布版本。`template_id, local_spec_name` 对应当前版本的本地目录父记录和受管档位",
+
+	"/api/v1/community/plans": "检索已核验的本地索引，关联当前副本。离线配置返回 403 `COMMUNITY_OFFLINE`",
+
+	"/api/v1/community/plans/{}": "必传 `hub` 和 `release_id`，只读同版签名详情、可选展示资料、本地差异和适配检查。此接口不发票据或下载原件",
 
 	"/api/v1/console/manifest": "控制台外壳在自身页面之外显示的内容 `{edition, features, nav, banners, actions}`，全部由 server 决定，控制台只负责渲染，见[控制台清单与扩展路由](#控制台清单与扩展路由)。社区版服务端返回 `{\"edition\":\"community\",\"features\":[],\"nav\":[],\"banners\":[],\"actions\":[...]}`，`actions` 是调用方的角色上限",
 
@@ -103,7 +109,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/dgpus": "dGPU 实例清单",
 
-	"/api/v1/diagnostics/bundles": "保留中的诊断信息收集 `{bundles, limits}`，新的在前；每项为 `{id, requested_by, created_at, finished_at?, from, to, deployment_ids, instance_uuids, node_uuids, doctor, state, code?, error?, size_bytes, items: [{id, path, status, code?, params?, message?, evidence?, bytes}]}`，`state` 为 `running`、`ready` 或 `failed`。失败的收集在已知原因时带 `code`，`error` 是它的英文原文：`DIAGNOSTICS_COLLECTION_TERM_ENDED`（收集所在的领导任期结束了，换主或服务器停止，收集被停下，需重新发起），`DIAGNOSTICS_COLLECTION_INTERRUPTED`（运行它的服务器进程在完成前停止了）；没有 `code` 的失败只有 `error` 原文。每个 item 是一项检查：`path` 是它在压缩包里的位置，`id` 是内容类别（`server_log`、`server_host_identity`、`node_agent_log`、`node`、`records`，控制面集群上还有 `member`、`member_file`、`member_index`、`members`，以及成员表读不出来时放在 `server/` 下的 `server_member`、`server_role_events`、`server_leader_changes`、`server_cluster_status` 等）；`status` 为 `pass`（完整收集）、`warn`（达到大小上限只保留部分，`DIAGNOSTICS_ITEM_TRUNCATED`）、`skip`（未读取：节点离线 `DIAGNOSTICS_NODE_OFFLINE`，或 agent 版本不支持 `DIAGNOSTICS_AGENT_UNSUPPORTED`）或 `fail`（`DIAGNOSTICS_ITEM_READ_FAILED`、`DIAGNOSTICS_ITEM_STAGE_FAILED`，读取的错误原文在 `evidence`；控制面集群的某个成员没交出它的部分为 `DIAGNOSTICS_MEMBER_UNAVAILABLE`，`path` 是 `members/<成员>`，`evidence` 以 `unreachable`、`timeout`、`refused`、`unsupported`、`busy` 或 `failed` 开头，收集本身仍为 `ready`：有这样一项的收集缺了那个成员的部分；`path` 为 `members` 的 `DIAGNOSTICS_ITEM_READ_FAILED` 表示本成员的集群成员表读不出来，其他成员都没有被询问）；旧版 server 写下的收集照常列出。控制面集群上每个成员保存自己发起的收集，不复制给其他成员（ADR 0120 决策 3）：列表经成员通道询问每个成员后合并，每项多一个 `member`（保存它的成员，以数据库地址命名）；没有应答的成员列在 `unavailable_members` 并带 `partial: true`，它上面的收集不在列表里（每个成员都应答时、以及单机上没有这两个字段）；成员的应答放不下全部内容清单时，最早的收集带 `items_omitted: true`、`items` 为空，压缩包里内容齐全",
+	"/api/v1/diagnostics/bundles": "保留中的诊断信息收集 `{bundles, limits, suggested_scope?}`，新的在前；`suggested_scope` 只在带 `include=suggested_scope` 时返回，是新收集的建议范围 `{window_seconds, deployment_ids, failed_deployment_ids, node_uuids}`：最近 24 小时有失败的部署，没有失败时为活跃的部署，加上它们所在的节点和其他近期活跃的节点，`deployment_ids` 的实例合计不超过 `limits.max_instances`，`failed_deployment_ids` 是全部有失败的部署，含放不下的；每项为 `{id, requested_by, created_at, finished_at?, from, to, deployment_ids, instance_uuids, node_uuids, doctor, state, code?, error?, size_bytes, items: [{id, path, status, code?, params?, message?, evidence?, bytes}]}`，`state` 为 `running`、`ready` 或 `failed`。失败的收集在已知原因时带 `code`，`error` 是它的英文原文：`DIAGNOSTICS_COLLECTION_TERM_ENDED`（收集所在的领导任期结束了，换主或服务器停止，收集被停下，需重新发起），`DIAGNOSTICS_COLLECTION_INTERRUPTED`（运行它的服务器进程在完成前停止了）；没有 `code` 的失败只有 `error` 原文。每个 item 是一项检查：`path` 是它在压缩包里的位置，`id` 是内容类别（`server_log`、`server_host_identity`、`node_agent_log`、`node_dmesg_hardware`、`node_accelerator_links`、`node`、`records`、`summary`，控制面集群上还有 `member`、`member_file`、`member_index`、`members`，以及成员表读不出来时放在 `server/` 下的 `server_member`、`server_role_events`、`server_leader_changes`、`server_cluster_status` 等）；`status` 为 `pass`（完整收集）、`warn`（达到大小上限只保留部分，`DIAGNOSTICS_ITEM_TRUNCATED`；`path` 为 `nodes` 时表示已删除实例所在的节点超过 64 个的上限，只收集了一部分）、`skip`（未读取：节点离线 `DIAGNOSTICS_NODE_OFFLINE`，或 agent 版本不支持 `DIAGNOSTICS_AGENT_UNSUPPORTED`）或 `fail`（`DIAGNOSTICS_ITEM_READ_FAILED`、`DIAGNOSTICS_ITEM_STAGE_FAILED`，读取的错误原文在 `evidence`；控制面集群的某个成员没交出它的部分为 `DIAGNOSTICS_MEMBER_UNAVAILABLE`，`path` 是 `members/<成员>`，`evidence` 以 `unreachable`、`timeout`、`refused`、`unsupported`、`busy` 或 `failed` 开头，收集本身仍为 `ready`：有这样一项的收集缺了那个成员的部分；`path` 为 `members` 的 `DIAGNOSTICS_ITEM_READ_FAILED` 表示本成员的集群成员表读不出来，其他成员都没有被询问）；旧版 server 写下的收集照常列出。控制面集群上每个成员保存自己发起的收集，不复制给其他成员（ADR 0120 决策 3）：列表经成员通道询问每个成员后合并，每项多一个 `member`（保存它的成员，以数据库地址命名）；没有应答的成员列在 `unavailable_members` 并带 `partial: true`，它上面的收集不在列表里（每个成员都应答时、以及单机上没有这两个字段）；成员的应答放不下全部内容清单时，最早的收集带 `items_omitted: true`、`items` 为空，压缩包里内容齐全",
 
 	"/api/v1/diagnostics/bundles/{}": "一次收集的状态（控制面集群上带 `member`，可以是其他成员保存的）；不存在时 404 `DIAGNOSTICS_BUNDLE_NOT_FOUND`；本成员没有、且有成员没有应答时 503 `DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE`（`params.member` 为没有应答的成员，多个时以 `, ` 连接），可以等它恢复后重试",
 
@@ -111,7 +117,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/diagnostics/debug-session": "当前调试采集（或上一次）`{session, limits}`：`session` 为 `{id, started_by, started_at, until, max_bytes, deployment_ids, nodes: [{uuid, name, state, reason?}], open, ended?, ended_at?, server_log_bytes, request_bytes, requests}`，从未开过时为 `null`；`limits` 是时长与大小的默认值和上限。节点 `state` 为 `collecting`、`skipped`（`reason` 为 `offline` 或 `unsupported`）或 `failed`；`ended` 为 `deadline`、`size_limit`、`stopped`、`leader_change`（随它所在的 leader 任期结束，集群换主时）或 `server_stopped`（单机服务停止）；集群上换主后，新 leader 显示上一次采集的记录，采集的文件留在原成员",
 
-	"/api/v1/engines": "面向指定厂商的引擎参数字典（省略 `target_vendor` 时使用通用 profile，未知厂商返回 400）。指定厂商时只发布该厂商上能用的 KV 卸载参数：引擎自带的内存层、磁盘层在不支持它们的厂商上（如昇腾上的 vLLM）不出现在 `param_specs`、`quick_form_keys` 与 `param_dict` 里，`kv_offload_backend` 的选项与 `kv_backends` 一致、没有可选后端时不发布；AMD profile 只表示实现准入范围，不证明特定 GPU/ROCm 版本已通过真机验收",
+	"/api/v1/engines": "面向指定厂商的引擎参数字典。省略 `target_vendor` 时使用通用画像，未知厂商返回 400。当引擎返回 `image_dependent: true` 时，可传入解析出的 `image` 镜像引用，P/D 部署同时传 `pd=true`。只有参数依赖镜像时才读取目录，读取需要 `images.read`，无权限返回 403 `ACTION_NOT_ALLOWED`。昇腾仅在非 P/D 且系统目录中的 CANN vLLM 镜像明确支持内存层时发布 `kv_offloading_size`。不支持的层及其依赖键从 `param_specs`、`quick_form_keys` 与 `param_dict` 移除。`kv_offload_backend` 的选项与 `kv_backends` 一致，没有可选后端时不发布。AMD 画像只表示实现准入范围，不证明特定 GPU/ROCm 版本已通过真机验收",
 
 	"/api/v1/entry-proof": "入口证明（无需登录，每个监听器均回答，成员业务关闭时亦回答）：校验 `nonce`（16–64 位十六进制，非法回 400 `ENTRY_PROOF_NONCE_INVALID`）；集群成员返回 ed25519 公钥 SPKI、集群代际、就绪状态与签名（不含证书），单机返回本进程启动随机密钥的 HMAC；按来源 50 次/秒（突发 100）与进程 500 次/秒限速，超限回 429 与 `Retry-After: 1`，经成员通道预登记的核对随机数免限速",
 
@@ -155,7 +161,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/inference-templates/index": "模板索引（轻量列表，用于选择器）",
 
-	"/api/v1/inference-templates/model/{}": "按模型路径获取模板详情。`can_delete` 表示当前调用方有权请求删除整个模板，引用检查在删除时执行。",
+	"/api/v1/inference-templates/model/{}": "按模型路径获取模板详情。`can_delete` 表示当前调用方有权请求删除整个模板。多方案模板中，`can_delete_spec` 为真表示允许删除其中的自定义方案。引用检查在删除时执行。",
 
 	"/api/v1/inference-templates/my-chips": "当前集群实际探测到的加速卡列表，含 `key`、`vendor`、`name`、`display_name`、可选 `cc` 和已报告的 `arch_id`；未报告架构时省略 `arch_id`",
 
@@ -169,7 +175,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/inference-templates/weight-source-probe": "部署表单在登记前测试某个 spec 声明的一个权重来源（`template_id`、`spec_source`、`spec_name`、`provider`、`repo_id` 必填，缺一 400 `WEIGHT_SOURCE_PROBE_QUERY_INVALID`；`revision`、`subfolder` 按声明原样带上，spec 没有声明这个来源时 400 `WEIGHT_SOURCE_NOT_DECLARED`，spec 不存在 404）。由管理节点按登记时的规则读取来源，返回 `{proceed, present?, host?, reason?}`：读到仓库时 `proceed: true`、`host` 为应答的地址；否则 `proceed: false`，`reason` 的码与登记的 `metadata_notice` 相同（`MODEL_REPO_NOT_FOUND`、`MODEL_REVISION_NOT_FOUND`、`MODEL_REPO_ACCESS_DENIED`、`MODEL_METADATA_UNREACHABLE`、`MODEL_METADATA_FORBIDDEN`）。选择该来源会复用的已登记模型在节点或共享存储上已有就位文件时不访问站点，直接返回 `proceed: true, present: true`",
 
-	"/api/v1/inference-templates/yaml": "模板编辑器里的平铺 YAML：server 用导入同一套目录类型写出，可加 `spec_source=user`（或 `upstream`）只留该来源的 spec，`readme_*` 字段只在 spec 全部列出或模板本身归用户时写出；原样保存（`import?overwrite=true`）不丢字段",
+	"/api/v1/inference-templates/yaml": "按导入格式返回平铺 YAML。编辑器可传 `spec_source=user` 或 `upstream` 读取指定来源的全部方案，原样保存时保留所有字段。详情预览同时传 `spec_source` 和 `spec_name`，仅返回所选方案。仅在未指定来源或模板归用户时写出 `readme_*` 字段。",
 
 	"/api/v1/instances": "实例列表，新的在前；带 `page`/`page_size` 时分页返回（`{items,page,page_size,total}`，见“错误与响应约定”），不带时返回全部命中（`{items,total}`）；分页与否都可按 `q`（实例 UUID、所属部署名或节点名的子串，不区分大小写）与 `state`（实例自身状态，逗号分隔：`pending`、`pulling`、`starting`、`optimizing`、`running`、`draining`、`removing`、`stopped`、`failed`、`pending-removal`，其他值 400 `LIST_FILTER_INVALID`）筛选；页码超过末页（无论多大）返回空 `items` 与真实 `total`",
 
@@ -231,9 +237,9 @@ var routeDocs = map[string]string{
 
 	"/api/v1/monitor/series": "指标浏览器（`metric` 必填，`range` ∈ `15m|1h|6h|24h|168h`，默认 `1h`，或 `from`+`to`（`step` 默认约 240 个点、取 10 秒整数倍）；`by` ∈ `node|deployment|instance|gpu`，`fn` ∈ `avg|sum|max|rate`，默认 `avg`；`step` 默认按 `range` 推导，且不会低于该推导值；窗口内没有数据点的序列（如已删除或早已停报的部署、实例）不返回，也不计入上限；结果超过序列/点数上限时返回 400；成员全部应答时，没有数据且不在当前指标目录中的指标返回 400 `MONITOR_METRIC_INVALID`，`params.metric` 为请求值，`params.allowed` 为目录名排序去重后以逗号分隔的可选值；已登记但无数据返回空列表；实际存在的序列即使不在目录中也可查询）。带 `node` 标签的序列另带只用于显示的 `node_name`，带 `deployment` 标签的另带 `deployment_name`；节点或部署已删除时取删除时的名字，并带 `node_deleted` / `deployment_deleted` 为 `\"true\"`，两边都不认识的保持原样",
 
-	"/api/v1/networks": "网络列表（含加载关系、解析节点数、有提示的节点数）与角色/类型字典（`types`：`host_ethernet` / `host_rdma` / `accelerator_rdma` / `accelerator_hccs` / `accelerator_ub`；`type_roles`：每种类型可承担的角色）；第一项是管理网（`id` 0、`builtin: true`）",
+	"/api/v1/networks": "网络列表（含加载关系、解析节点数、有提示的节点数）与角色/类型字典（`types`：`host_ethernet` / `host_rdma` / `accelerator_rdma` / `accelerator_hccs` / `accelerator_ub`；`type_roles`：每种类型可承担的角色）；第一项是管理网（`id` 0、`builtin: true`），其 `carried_roles` 列出至少一个节点由管理网承担的角色，没有时为 `[]`",
 
-	"/api/v1/networks/{}": "网络详情：加载关系、解析到的节点（网卡/IP/HCA/提示，以及节点的用户标签 `labels`）、最近一次内部测试；`id` 0 是管理网，节点带 `roles_off`；不能修改、删除、加载（返回 404），可以发起内部测试",
+	"/api/v1/networks/{}": "网络详情：加载关系、解析到的节点（网卡/IP/HCA/提示，以及节点的用户标签 `labels`）、最近一次内部测试；`id` 0 是管理网，`carried_roles` 与列表一致，节点带 `roles_off`；不能修改、删除、加载（返回 404），可以发起内部测试",
 
 	"/api/v1/networks/{}/search": "搜索当前网络解析到的节点（`kind=nodes`）或配置的加载对象（`kind=attachments`）。可选的 `q` 按子串匹配，忽略大小写。查询节点时，可重复传入 `role` 和 `source`。同类条件匹配任一值，角色、来源和关键词同时生效。返回 `{\"ids\":[...]}`，元素分别为节点 UUID 或字符串形式的加载项 ID。未设置关键词和筛选条件时返回所选范围内全部 ID。",
 
@@ -334,6 +340,8 @@ var routeDocs = map[string]string{
 	"/api/v1/server/listen": "server 的监听地址：已保存的 `console`/`agent`/`gateway` 地址、当前实际打开的 `running` 套接字、`restart_pending`（保存的地址要重启才生效）、`config_path`，以及 `editable`/`overridden`（未用 server.yaml 启动或被 `--addr` 覆盖时不可编辑）",
 
 	"/api/v1/server/outbound-policy": "出站私网访问策略：原始 `restrict_private_hosts`（默认 false）、`allow_private_hosts`、`editable` 与仅基于策略值的 `revision`；不返回配置文件其他字段",
+
+	"/api/v1/server/template-repository": "读取模板市场来源、受信 Hub 标识、离线目录和设置版本。仅返回配置摘要",
 
 	"/api/v1/settings": "全部设置项当前值（不含 `telemetry_export` 与 `branding`，它们只经各自的专用接口读写；也不含调度围栏的三个内部键）。某项存的值读不出（不是 JSON，或不是该键的类型、超出该键的取值范围；来自旧版本、恢复的备份或直接改库）时，该键的值换成 `{\"error\":{\"code\":\"SETTING_JSON_INVALID\",\"params\":{\"setting\":\"<键>\"},\"message\":\"…\"}}`，其余设置照常列出；经 `PUT` 写入合法值即修复（`security` 经 `PATCH /api/v1/security/settings`）",
 

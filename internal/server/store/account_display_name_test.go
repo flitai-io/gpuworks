@@ -22,7 +22,7 @@ func TestAnAdministratorSetsADisplayName(t *testing.T) {
 		t.Fatalf("a new account's display name = %q, want none", carol.DisplayName)
 	}
 
-	u, err := first.SetUserDisplayName(carol.ID, "  Carol Zhang \t")
+	u, err := first.SetUserDisplayName(SystemAudit(AuditSourceSeed, "tests.prepare"), carol.ID, "  Carol Zhang \t")
 	if err != nil || u.DisplayName != "Carol Zhang" {
 		t.Fatalf("set = %+v, %v; want Carol Zhang", u, err)
 	}
@@ -34,7 +34,7 @@ func TestAnAdministratorSetsADisplayName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u, err := first.SetUserDisplayName(admin.ID, "Site Admin"); err != nil || u.DisplayName != "Site Admin" {
+	if u, err := first.SetUserDisplayName(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID, "Site Admin"); err != nil || u.DisplayName != "Site Admin" {
 		t.Fatalf("naming the administrator = %+v, %v", u, err)
 	}
 
@@ -43,7 +43,7 @@ func TestAnAdministratorSetsADisplayName(t *testing.T) {
 		"control inside": "Carol\nAdmin",
 		"invalid UTF-8":  "Car\xffol",
 	} {
-		if _, err := first.SetUserDisplayName(carol.ID, bad); !errors.Is(err, ErrDisplayNameInvalid) {
+		if _, err := first.SetUserDisplayName(SystemAudit(AuditSourceSeed, "tests.prepare"), carol.ID, bad); !errors.Is(err, ErrDisplayNameInvalid) {
 			t.Fatalf("%s = %v, want ErrDisplayNameInvalid", name, err)
 		}
 	}
@@ -51,7 +51,7 @@ func TestAnAdministratorSetsADisplayName(t *testing.T) {
 		t.Fatalf("a refused value changed the display name to %q", got.DisplayName)
 	}
 
-	if u, err := first.SetUserDisplayName(carol.ID, "   "); err != nil || u.DisplayName != "" {
+	if u, err := first.SetUserDisplayName(SystemAudit(AuditSourceSeed, "tests.prepare"), carol.ID, "   "); err != nil || u.DisplayName != "" {
 		t.Fatalf("clearing = %+v, %v", u, err)
 	}
 
@@ -60,10 +60,10 @@ func TestAnAdministratorSetsADisplayName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.SetUserDisplayName(dave.ID, "Dave"); !errors.Is(err, ErrNotFound) {
+	if _, err := first.SetUserDisplayName(SystemAudit(AuditSourceSeed, "tests.prepare"), dave.ID, "Dave"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("naming another tenant's account = %v, want ErrNotFound", err)
 	}
-	if _, err := first.SetUserDisplayName(9999, "Nobody"); !errors.Is(err, ErrNotFound) {
+	if _, err := first.SetUserDisplayName(SystemAudit(AuditSourceSeed, "tests.prepare"), 9999, "Nobody"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("naming a missing account = %v, want ErrNotFound", err)
 	}
 	if got, _ := second.UserByID(dave.ID); got.DisplayName != "" {
@@ -88,28 +88,28 @@ func TestAnAccountNamesItselfOnlyWhileUnlinked(t *testing.T) {
 	if may, err := first.MaySetOwnDisplayName(local.ID); err != nil || !may {
 		t.Fatalf("an unlinked account may = %v, %v; want true", may, err)
 	}
-	if u, err := first.SetOwnDisplayName(local.ID, " Lucy "); err != nil || u.DisplayName != "Lucy" {
+	if u, err := first.SetOwnDisplayName(SystemAudit(AuditSourceSeed, "tests.prepare"), local.ID, " Lucy "); err != nil || u.DisplayName != "Lucy" {
 		t.Fatalf("own set = %+v, %v", u, err)
 	}
 
 	if may, err := first.MaySetOwnDisplayName(carol.ID); err != nil || may {
 		t.Fatalf("a linked account may = %v, %v; want false", may, err)
 	}
-	if _, err := first.SetOwnDisplayName(carol.ID, "Carol"); !errors.Is(err, ErrDisplayNameFromIdentitySource) {
+	if _, err := first.SetOwnDisplayName(SystemAudit(AuditSourceSeed, "tests.prepare"), carol.ID, "Carol"); !errors.Is(err, ErrDisplayNameFromIdentitySource) {
 		t.Fatalf("a linked account naming itself = %v, want ErrDisplayNameFromIdentitySource", err)
 	}
 
-	if _, err := first.LinkIdentity(local.ID, "acme", "corp:11"); err != nil {
+	if _, err := first.LinkIdentity(SystemAudit(AuditSourceSeed, "tests.prepare"), local.ID, "acme", "corp:11"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.SetOwnDisplayName(local.ID, "Lucy L"); !errors.Is(err, ErrDisplayNameFromIdentitySource) {
+	if _, err := first.SetOwnDisplayName(SystemAudit(AuditSourceSeed, "tests.prepare"), local.ID, "Lucy L"); !errors.Is(err, ErrDisplayNameFromIdentitySource) {
 		t.Fatalf("after a link = %v, want ErrDisplayNameFromIdentitySource", err)
 	}
 	if got, _ := first.UserByID(local.ID); got.DisplayName != "Lucy" {
 		t.Fatalf("display name after the refusal = %q, want Lucy", got.DisplayName)
 	}
 	// The rule is checked first: an invalid value is that, linked or not.
-	if _, err := first.SetOwnDisplayName(carol.ID, "C\x00"); !errors.Is(err, ErrDisplayNameInvalid) {
+	if _, err := first.SetOwnDisplayName(SystemAudit(AuditSourceSeed, "tests.prepare"), carol.ID, "C\x00"); !errors.Is(err, ErrDisplayNameInvalid) {
 		t.Fatalf("invalid own value = %v, want ErrDisplayNameInvalid", err)
 	}
 }
@@ -151,7 +151,7 @@ func TestAConnectorNamesItsLinkedAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.LinkIdentity(admin.ID, "acme", "corp:1"); err != nil {
+	if _, err := first.LinkIdentity(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID, "acme", "corp:1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := first.SetLinkedAccountDisplayName("acme", "corp:1", "Not the admin"); !errors.Is(err, ErrProtectedAccount) {

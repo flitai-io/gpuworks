@@ -326,7 +326,7 @@ func TestCreateBenchmarkCredential(t *testing.T) {
 	if got := key(own + `,"instance_uuid":"decode"`); got != "request-key" {
 		t.Fatal("a direct run of a keyless engine is not sent with the request's key")
 	}
-	platform, _, err := f.store.InTenant(store.DefaultTenantID).CreatePlatformToken(caller.UserID, "benchmark", store.PlatformTokenWrite, nil)
+	platform, _, err := f.store.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), caller.UserID, "benchmark", store.PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

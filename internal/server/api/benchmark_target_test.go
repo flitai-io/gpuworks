@@ -146,7 +146,7 @@ func TestBenchmarkGatewayCredentialsRemainRevocable(t *testing.T) {
 				cookie, _ := sessionLogin(t, router, "password")
 				request.AddCookie(cookie)
 				revoke = func() {
-					if err := fixture.store.SetUserPassword("admin", "gpuworks-new-test-password-2026"); err != nil {
+					if err := fixture.store.SetUserPassword(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-new-test-password-2026"); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -155,13 +155,13 @@ func TestBenchmarkGatewayCredentialsRemainRevocable(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				token, row, err := fixture.store.InTenant(store.DefaultTenantID).CreatePlatformToken(claims.UserID, "benchmark", store.PlatformTokenWrite, nil)
+				token, row, err := fixture.store.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), claims.UserID, "benchmark", store.PlatformTokenWrite, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
 				request.Header.Set("Authorization", "Bearer "+token)
 				revoke = func() {
-					if _, err := fixture.store.InTenant(store.DefaultTenantID).DeletePlatformToken(claims.UserID, row.ID); err != nil {
+					if _, err := fixture.store.InTenant(store.DefaultTenantID).DeletePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), claims.UserID, row.ID); err != nil {
 						t.Fatal(err)
 					}
 				}

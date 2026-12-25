@@ -176,6 +176,12 @@ func TestLedgerCompleteRoutesMarkEverySend(t *testing.T) {
 				{"delete", http.MethodDelete, "/api/v1/platform-tokens/{id}", fmt.Sprintf("/api/v1/platform-tokens/%d", id), "", true, false},
 			}
 		}},
+		{"cluster invitation", func(t *testing.T, rig *tokenRig, _ string) []row {
+			// Served on the enrollment listener, over the same store and
+			// sessions.
+			rig.h = newEnrollmentRig(t, rig.st, rig.signer, nil).h
+			return []row{{"invite", http.MethodPost, "/api/v1/cluster/invitations", "/api/v1/cluster/invitations", `{}`, true, false}}
+		}},
 		{"deployment draft", func(t *testing.T, rig *tokenRig, _ string) []row {
 			w := addLaunchSecrets(t, rig)
 			return []row{{"draft", http.MethodGet, "/api/v1/deployments/{id}/draft", fmt.Sprintf("/api/v1/deployments/%d/draft", w.deployment), "", false, false}}
@@ -246,6 +252,12 @@ func TestLedgerCompleteRoutesMarkEverySend(t *testing.T) {
 						if sessionOnlyRoute(key) && a.cookie == nil {
 							if rec.Code != http.StatusForbidden || opened != 0 {
 								t.Errorf("%s (%s) with a %s: status %d, ledgers opened %d; a login-session route refuses a token before its handler", key, r.name, a.name, rec.Code, opened)
+							}
+							continue
+						}
+						if enrollmentRoute(key) && a.cookie == nil {
+							if rec.Code != http.StatusUnauthorized || opened != 0 {
+								t.Errorf("%s (%s) with a %s: status %d, ledgers opened %d; the enrollment listener knows only login sessions", key, r.name, a.name, rec.Code, opened)
 							}
 							continue
 						}

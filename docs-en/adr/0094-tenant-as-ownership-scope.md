@@ -6,6 +6,7 @@ Date: 2026-12-01 · Status: Accepted; step 1 implemented, step 2 as recorded in 
 - 2026-12-02 (accepted 2026-12-09): decision 9.4 is revised by [ADR 0103](0103-metering-facts.md) (extension reads are bounded by the calling request).
 - 2026-12-08: step 3 is refined by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) (account management, where a sign-in lands, tenants disabled but never deleted, how the three checks of 7.4 are made), which also revises the row on answering feature availability per tenant in decision 8, the item on splitting `settings` in decision 9, and the bus isolation of 9.4.
 - 2026-12-13: whether a second tenant can be created is decided by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) decision 11.4: while no extension sets a tenant capacity only the default tenant is allowed, none can be created, and existing tenants are unaffected.
+- 2026-12-23: decision 9.4 is revised by [ADR 0104](0104-audit-events.md) decision 5: a compiled module appending an audit event may name the tenant its object belongs to.
 
 ## Background
 
@@ -89,7 +90,7 @@ No installation has a second tenant today, and no code can create one. Until one
    | One database per tenant | Not done, unless physical isolation is a hard requirement | Platform-owned data must span tenants, so it could only be a hybrid of "tenant-owned data in separate databases, platform-owned data shared", decided at installation time, not switched at runtime; with isolation at the Store boundary it is just an implementation behind the handle |
 
 9. **The constraints apply to all new code from this ADR on**, regardless of implementation progress. Every existing core entity type (87 in `internal/server/store`, plus `Tenant` from step 1; 2 in `store/zstack/cloud`; plus the pushed-state tables of `store/pstate`) is in exactly one of the three lists below, and the lists are closed ([ADR 0099](0099-resource-ownership-classified.md) decision 1 has classified the types "classified in step 2": `APIKeyDeployment` and 7 other types became child tables that take their tenant from the parent row, 18 became platform-owned data, and `ClientRequestClaim` was deleted; the current lists by type are in `scripts/check_architecture.sh`, 88 types in `store` today; the lists below are kept as this ADR wrote them):
-   - **Tenant-owned data, step decided**: `User`, `UserIdentity` (step 1); `APIKey`, `APIKeyDeployment` (step 2); `ManagementSession`, `PlatformToken`, `SignInTicket` (step 3); `MFAFactor`, `TOTPFactor`, `MFAChallenge` ([ADR 0143](0143-multi-factor-sign-in.md), tenant-owned from their creation); `CardTimeHourly`, `CardTimeDaily` ([ADR 0103](0103-metering-facts.md), tenant-owned from their creation); `QualityHourly`, `QualityDaily`, `SchedDeploymentHourly`, `SchedDeploymentDaily` ([ADR 0120](0120-member-local-data-in-a-cluster.md) decision 4.3, tenant-owned from their creation).
+   - **Tenant-owned data, step decided**: `User`, `UserIdentity` (step 1); `APIKey`, `APIKeyDeployment` (step 2); `ManagementSession`, `PlatformToken`, `SignInTicket` (step 3); `MFAFactor`, `TOTPFactor`, `MFAChallenge` ([ADR 0143](0143-multi-factor-sign-in.md), tenant-owned from their creation); `CardTimeHourly`, `CardTimeDaily` ([ADR 0103](0103-metering-facts.md), tenant-owned from their creation); `QualityHourly`, `QualityDaily`, `SchedDeploymentHourly`, `SchedDeploymentDaily` ([ADR 0120](0120-member-local-data-in-a-cluster.md) decision 4.3, tenant-owned from their creation); `AuditEvent` ([ADR 0104](0104-audit-events.md) decision 1, tenant-owned from its creation).
    - **Platform-owned data**:
      - Nodes, hardware and access to nodes: `Node`, `GPU`, `CardHealthEpisode`, `DeletedNode`, `AgentUpgradeRun`, `AgentUpgradeItem`, `NodeSSHCredential`, `PlatformSSHKey`.
      - The clusters nodes live in and cloud provider onboarding: `KubeCluster`, `KubeClusterPool`, `SlurmCluster`, `SlurmGPUNode`, `Provider`, `ProviderInstance`, `ProviderBootstrapToken`, `ProviderSSHHostKey`, and `CloudHost` and `CloudResourceLease` of `store/zstack/cloud` (the discovered snapshot of a ZStack Cloud host and the reservations of resources on it, shared like nodes by deployments of several tenants).
@@ -126,11 +127,11 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
 - Step 3 is partly implemented (credentials carry a tenant and the three checks of 7.4, 2026-12-08; creating and renaming tenants with ADR 0136 decision 11, 2026-12-10, amended 2026-12-13); the rest is in [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md); while no extension sets a tenant capacity no tenant can be created, and existing tenants are unaffected.
 - The implementation of step 2 is recorded in the implementation status of [ADR 0099](0099-resource-ownership-classified.md).
 
-<!-- translation-source-sha256: fc3e2afd8a73a93e5a1b4dccb13125508a3e7345062222ed98d30198506b6bab # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
+<!-- translation-source-sha256: 5255318a026d86d82cd36553e1dcff0f230028f155f0e227aa66ed490acedc0f # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
 
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
 
-<!-- translation-source-sha256: 0a2de5fadacf4a5933b5e574845fde809872fdad8b51bd9811aa020e5ef4b834 ## Decision -->
+<!-- translation-source-sha256: 90c0fc3472259d140dcbc4b29e2879e2aa158d6c3e39c1fca1af15820e4b2293 ## Decision -->
 
 <!-- translation-source-sha256: ed449f82a8e05298faa42cedfe63d9ba3490e869c94883e02eba9f9ed34cef8c ## Extension level -->
 

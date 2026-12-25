@@ -40,7 +40,7 @@ func TestManagementHealthUsesClusterClockForCredentials(t *testing.T) {
 	if !ok {
 		t.Fatal("verify admin")
 	}
-	cookieVal, session, err := r.st.CreateManagementSession(admin, 300*time.Second, 95*time.Second)
+	cookieVal, session, err := r.st.CreateManagementSession(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin, 300*time.Second, 95*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestManagementHealthUsesClusterClockForCredentials(t *testing.T) {
 	}
 
 	// Platform token with the same leader-frame expiry.
-	ptFull, _, err := r.st.InTenant(store.DefaultTenantID).CreatePlatformToken(admin.ID, "health-skew", store.PlatformTokenRead, &sessionExpiry)
+	ptFull, _, err := r.st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin.ID, "health-skew", store.PlatformTokenRead, &sessionExpiry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestManagementHealthUsesClusterClockForCredentials(t *testing.T) {
 	}
 	guard := enrollmentActionWithClock(r.st, r.signer, auth.ActionServerConfigure, func() time.Time {
 		return time.Unix(0, leaderNow.Load()).UTC()
-	})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	}, nil)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 
 	rec := httptest.NewRecorder()
 	guard.ServeHTTP(rec, bearerReq(bearer))

@@ -46,6 +46,7 @@ func readAnswer(err error) answerOf {
 var (
 	leaderChangingAnswer = answerOf{code: messages.ErrorClusterLeaderChanging, refusal: true, retry: time.Second}
 	memberNotReadyAnswer = answerOf{code: messages.ErrorClusterMemberNotReady, refusal: true, retry: 2 * time.Second, reason: "business_writes_closed"}
+	databaseBusyAnswer   = answerOf{code: messages.ErrorClusterDatabaseBusy, refusal: true, retry: 2 * time.Second}
 	outcomeUnknownAnswer = answerOf{code: messages.ErrorClusterWriteOutcomeUnknown}
 )
 
@@ -137,6 +138,31 @@ func TestClusterAnswerByPhase(t *testing.T) {
 		}
 		if strings.Contains(answered.Error(), "192.0.2.7") {
 			t.Errorf("phase %d: database busy refusal leaked cause text: %s", phase, answered.Error())
+		}
+	}
+
+	// A WAL recovery the connection layer did not send again: nothing was
+	// committed before COMMIT, and a statement that commits on its own may
+	// have been one of several.
+	for _, err := range []error{
+		dqlitedriver.Error{Code: dqlitedriver.ErrBusyRecovery, Message: "database is locked"},
+		fmt.Errorf("save setting: %w", dqlitedriver.Error{Code: dqlitedriver.ErrBusyRecovery, Message: "database is locked"}),
+	} {
+		for _, phase := range []statementPhase{phaseRead, phaseBegin, phaseStatement} {
+			answered := clusterAnswer(phase, err)
+			if got := readAnswer(answered); got != databaseBusyAnswer {
+				t.Errorf("phase %d, %v: %+v, want CLUSTER_DATABASE_BUSY", phase, err, got)
+			}
+			var refusal *messages.Refusal
+			if !errors.As(answered, &refusal) || refusal.Params()["waited_ms"] != int64(1) {
+				t.Errorf("phase %d, %v: waited_ms is not 1: %v", phase, err, answered)
+			}
+			if Causes(answered, CauseWriterBusy) == 0 || strings.Contains(answered.Error(), "locked") {
+				t.Errorf("phase %d: %v lost its cause or carries the database's text", phase, answered)
+			}
+		}
+		if got := readAnswer(clusterAnswer(phaseCommit, err)); got != outcomeUnknownAnswer {
+			t.Errorf("after COMMIT, %v: %+v, want CLUSTER_WRITE_OUTCOME_UNKNOWN", err, got)
 		}
 	}
 

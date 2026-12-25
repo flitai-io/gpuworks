@@ -79,7 +79,7 @@ func newRenewalCluster(t *testing.T) *renewalCluster {
 		t.Fatal(err)
 	}
 	// The administrator memberAdminSession signs in as.
-	if _, _, _, err := c.store.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := c.store.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	admin, err := c.store.AuthenticateUser("admin", "gpuworks-test-password-2026")

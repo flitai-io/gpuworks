@@ -98,12 +98,12 @@ var endPolicies = map[string]endPolicy{
 // End ends the session for reason; see the file comment. A connection that
 // ends while the server stops ends it as stopping (stopTakes), and one this
 // member's relay closed to move the agent to the member that leads now, as
-// leader_changed (session_path.go). In order: under
-// dataMu it records the reason, takes the current data lane off (dataLaneRoute
-// no longer sees it) and closes closed, waking what waits on the session; then
-// it closes the ctrl yamux and the ctrl stream, and ends the lane it took off
-// as the reason's policy says. A lane that attaches afterwards finds the
-// reason (attachData).
+// leader_changed (session_path.go). In order: under dataMu it records the
+// reason, cancels a server_dial data attempt in progress, takes the current
+// data lane off (dataLaneRoute no longer sees it) and closes closed, waking
+// what waits on the session; then it closes the ctrl yamux and the ctrl
+// stream, and ends the lane it took off as the reason's policy says. A lane
+// that attaches afterwards finds the reason (attachData).
 //
 // The yamux closes before the stream: on a connection that no longer carries,
 // closing the stream alone can wait on a full send queue (go-yamux puts no
@@ -126,6 +126,9 @@ func (s *Session) End(reason string) {
 		return
 	}
 	s.endReason = reason
+	if s.dataDialCancel != nil {
+		s.dataDialCancel()
+	}
 	lane := s.data
 	if lane != nil {
 		s.data = nil

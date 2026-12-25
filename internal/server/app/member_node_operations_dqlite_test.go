@@ -347,7 +347,7 @@ func opsDeployment(t *testing.T, st *store.Store, nodeID uint, enginePort int) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("gwks-460", 0)
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "gwks-460", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

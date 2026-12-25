@@ -36,8 +36,8 @@ func explainMaterialPlan(t *testing.T, db *gorm.DB, sql string, vars ...any) str
 // non-empty material predicate.
 func TestMaterialWantedIndexesMigration(t *testing.T) {
 	m := migrationByName(t, "material_wanted_indexes")
-	if m.Version != 328 || LatestMigration() < m.Version {
-		t.Fatalf("material_wanted_indexes is migration %d, want 328 at or before head (%d)", m.Version, LatestMigration())
+	if m.Version != 328 || LatestMigration(false) < m.Version {
+		t.Fatalf("material_wanted_indexes is migration %d, want 328 at or before head (%d)", m.Version, LatestMigration(false))
 	}
 
 	open := func(suffix string) *gorm.DB {
@@ -242,7 +242,7 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 	st := newTestStore(t)
 	ctx := t.Context()
 
-	tenant2, err := st.CreateTenant(ctx, NewTenant{Slug: "t2-inc", Name: "Tenant 2"}, func() *TenantLimit { return nil })
+	tenant2, err := st.CreateTenant(ctx, SystemAudit(AuditSourceSeed, "tests.prepare"), NewTenant{Slug: "t2-inc", Name: "Tenant 2"}, func() *TenantLimit { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

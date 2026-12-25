@@ -85,6 +85,7 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 	// One time for the write: the configuration change and the rolling
 	// restart it asks for are the same moment.
 	now := time.Now().UTC()
+	var tenant TenantID
 	var retired []Instance
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		var current Deployment
@@ -94,6 +95,7 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 			}
 			return err
 		}
+		tenant = current.TenantID
 		if !sameEditBasis(&current, read) {
 			return ErrStateChanged
 		}
@@ -163,9 +165,9 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 		}
 		switch edit.Apply {
 		case EditApplyRolling:
-			retired, err = requestRollingRestartTx(tx, id, now)
+			_, retired, err = requestRollingRestartTx(tx, id, now)
 		case EditApplyAll:
-			retired, err = restartDeploymentNowTx(tx, id)
+			_, retired, err = restartDeploymentNowTx(tx, id)
 		case EditApplyNone, "":
 		default:
 			err = errors.New("edit deployment: unknown apply " + string(edit.Apply))
@@ -182,9 +184,9 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 		}
 		s.observe(wake.ev, wake.cards)
 	}
-	s.Bus.PublishChange("deployment", uintKey(id), "edit")
+	s.publishDeployment(tenant, id, "edit")
 	if edit.Requirements != nil {
-		s.Bus.PublishChange("deployment", uintKey(id), DeploymentChangeRequirements)
+		s.publishDeployment(tenant, id, DeploymentChangeRequirements)
 	}
 	return len(retired), nil
 }
@@ -241,7 +243,7 @@ func (s *Store) editWakeEntry(id uint, edit DeploymentEdit) (editWake, error) {
 func editColumnValues(next *Deployment) map[string]any {
 	return map[string]any{
 		"name":         next.Name,
-		"quick_params": next.QuickParams, "extra_args": next.ExtraArgs, "container_overrides": next.ContainerOverrides,
+		"quick_params": next.QuickParams, "extra_args": next.ExtraArgs, "generated_task_args": next.GeneratedTaskArgs, "container_overrides": next.ContainerOverrides,
 		"image": next.Image, "template_snapshot": next.CatalogSelectionSnapshot, "template_deviated": next.TemplateDeviated,
 		"sleepable": next.Sleepable, "VRAMLimitBytes": next.VRAMLimitBytes, "partition_backend": next.PartitionBackend,
 		"placement": next.Placement, "node_id": next.NodeID,

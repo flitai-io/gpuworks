@@ -28,7 +28,7 @@ func TestKeyUsageIsTheCallersTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.CreateAPIKey("theirs", carol.ID); err != nil {
+	if _, err := second.CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "theirs", carol.ID); err != nil {
 		t.Fatal(err)
 	}
 	theirKeys, err := second.ListAPIKeys()

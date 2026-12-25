@@ -63,10 +63,10 @@ func newTenantRoutingRig(t *testing.T) *tenantRoutingRig {
 			rig.gamma = dep.ID
 		}
 	}
-	if rig.mineKey, err = st.InTenant(store.DefaultTenantID).CreateAPIKey("mine", 0); err != nil {
+	if rig.mineKey, err = st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "mine", 0); err != nil {
 		t.Fatal(err)
 	}
-	if rig.theirKey, err = second.CreateAPIKey("theirs", carol.ID); err != nil {
+	if rig.theirKey, err = second.CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "theirs", carol.ID); err != nil {
 		t.Fatal(err)
 	}
 	rig.p.routes.rebuild()
@@ -138,7 +138,7 @@ func TestGatewayRoutesAKeyOnlyToItsTenant(t *testing.T) {
 // gamma is denied, while asking for the default tenant's beta is not found.
 func TestGatewayDeniesOnlyWithinTheKeysTenant(t *testing.T) {
 	rig := newTenantRoutingRig(t)
-	scoped, err := rig.st.InTenant(2).CreateScopedAPIKey("their-scoped", rig.carol, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.theirAlpha}})
+	scoped, err := rig.st.InTenant(2).CreateScopedAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "their-scoped", rig.carol, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.theirAlpha}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

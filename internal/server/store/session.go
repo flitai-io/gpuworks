@@ -14,17 +14,14 @@ import (
 // CreateManagementSession creates a revocable credential after verifying that
 // the password snapshot used at login still matches the account in storage
 // and that the account may hold a session now: ErrUserDisabled, or an
-// AccountLockedError, when it may not.
-func (s *Store) CreateManagementSession(user *User, idleTTL, maxTTL time.Duration) (string, *ManagementSession, error) {
-	return s.CreateManagementSessionContext(context.Background(), user, idleTTL, maxTTL)
-}
-
-// CreateManagementSessionContext is CreateManagementSession bounded by ctx.
+// AccountLockedError, when it may not. Its event is on the account and has the
+// reference of the new session, which leads to everything done with it.
+//
 // On a replicated store it writes in a plain transaction guarded by the
 // replicated writer guard (not the business write barrier), so a member whose
 // business is closed can still issue a local admin session while its admission
 // is valid and a database majority commits it (ADR 0109 decision 19).
-func (s *Store) CreateManagementSessionContext(ctx context.Context, user *User, idleTTL, maxTTL time.Duration) (string, *ManagementSession, error) {
+func (s *Store) CreateManagementSession(ctx context.Context, a Audit, user *User, idleTTL, maxTTL time.Duration) (string, *ManagementSession, error) {
 	if user == nil {
 		return "", nil, ErrNotFound
 	}
@@ -39,7 +36,7 @@ func (s *Store) CreateManagementSessionContext(ctx context.Context, user *User, 
 	// The session is made in its account's tenant and records it, so its
 	// later reads find the account there (ADR 0094 decision 4).
 	t := s.InTenant(user.TenantID)
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.auditedTx(ctx, a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		var current User
 		if err := t.users(t.mark(tx)).Where("id = ? AND password_hash = ?", user.ID, user.PasswordHash).First(&current).Error; err != nil {
 			return sessionLookupError(err)
@@ -61,7 +58,11 @@ func (s *Store) CreateManagementSessionContext(ctx context.Context, user *User, 
 		if session.ExpiresAt.After(session.AbsoluteExpiresAt) {
 			session.ExpiresAt = session.AbsoluteExpiresAt
 		}
-		return t.mark(tx).Create(&session).Error
+		if err := t.mark(tx).Create(&session).Error; err != nil {
+			return err
+		}
+		rec.audit.CredentialRef = auth.SessionRef(session.TokenHash)
+		return rec.ok(UserAuditObject(&current))
 	})
 	if err != nil {
 		return "", nil, err
@@ -185,12 +186,36 @@ func (s *Store) RenewManagementSessionContext(ctx context.Context, hash string, 
 
 // DeleteManagementSession revokes only the presented login, including when
 // called again after its first successful deletion.
-func (s *Store) DeleteManagementSession(hash string) error {
-	if err := deleteSessionByHash(s.db, hash); err != nil {
-		return err
+//
+// The caller of a sign-out is known by the session alone, so the store fills in
+// a's actor, tenant and credential reference from the row it deletes, and
+// records an unknown outcome itself. A session that is not there leaves nothing.
+func (s *Store) DeleteManagementSession(a Audit, hash string) error {
+	ctx := context.Background() // as before audit events: a client that leaves is signed out all the same
+	var owner *User
+	err := s.auditedTx(ctx, a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		owner = nil
+		if s.keepsAudit() {
+			var err error
+			if owner, err = sessionOwner(tx, hash); err != nil {
+				return err
+			}
+		}
+		if err := deleteSessionByHash(tx, hash); err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.publishManagementSession(hash, "deleted") })
+		if owner == nil {
+			rec.unchanged()
+			return nil
+		}
+		rec.audit = a.ofSession(owner, hash)
+		return rec.ok(UserAuditObject(owner))
+	})
+	if err != nil && owner != nil {
+		s.AppendUnknownOutcome(ctx, a.ofSession(owner, hash), UserAuditObject(owner), err)
 	}
-	s.publishManagementSession(hash, "deleted")
-	return nil
+	return err
 }
 
 func (s *Store) publishManagementSession(key, reason string) {

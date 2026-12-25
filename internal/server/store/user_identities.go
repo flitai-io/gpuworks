@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -136,13 +137,14 @@ func (t *TenantStore) ExternalIdentities(userID uint) ([]UserIdentity, error) {
 // LinkIdentity links an existing account to (source, subject). Linking never
 // creates an account and never changes its role: an identity connector cannot
 // make anyone an administrator (ADR 0085 decision 5).
-func (s *Store) LinkIdentity(userID uint, source, subject string) (*UserIdentity, error) {
-	return s.defaultTenant().LinkIdentity(userID, source, subject)
+func (s *Store) LinkIdentity(a Audit, userID uint, source, subject string) (*UserIdentity, error) {
+	return s.defaultTenant().LinkIdentity(a, userID, source, subject)
 }
 
 // LinkIdentity is Store.LinkIdentity within the tenant: the account and the
-// link are both the tenant's.
-func (t *TenantStore) LinkIdentity(userID uint, source, subject string) (*UserIdentity, error) {
+// link are both the tenant's. Its event is on the account and names neither the
+// source nor the subject.
+func (t *TenantStore) LinkIdentity(a Audit, userID uint, source, subject string) (*UserIdentity, error) {
 	if !identitySourcePattern.MatchString(source) {
 		return nil, fmt.Errorf("identity source %q: %w", source, ErrInvalidIdentity)
 	}
@@ -150,7 +152,7 @@ func (t *TenantStore) LinkIdentity(userID uint, source, subject string) (*UserId
 		return nil, fmt.Errorf("identity subject length %d: %w", len(subject), ErrInvalidIdentity)
 	}
 	var out UserIdentity
-	err := t.db().Transaction(func(tx *gorm.DB) error {
+	err := t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		var u User
 		if err := t.users(tx).First(&u, userID).Error; err != nil {
 			return sessionLookupError(err)
@@ -165,7 +167,10 @@ func (t *TenantStore) LinkIdentity(userID uint, source, subject string) (*UserId
 		}
 		// The link copies its tenant from the user row (ADR 0094 decision 4).
 		out = UserIdentity{UserID: userID, TenantID: u.TenantID, Source: source, Subject: subject, CreatedAt: time.Now().UTC()}
-		return identityWriteError(tx.Create(&out).Error)
+		if err := tx.Create(&out).Error; err != nil {
+			return identityWriteError(err)
+		}
+		return rec.ok(UserAuditObject(&u))
 	})
 	if err != nil {
 		return nil, err
@@ -192,18 +197,21 @@ var ErrInvalidIdentity = errors.New("invalid external identity")
 // UnlinkIdentity removes one of the account's links and answers the link it
 // removed. A link of another account is ErrNotFound, so an administrator
 // cannot take one away by guessing its id.
-func (s *Store) UnlinkIdentity(userID, identityID uint) (*UserIdentity, error) {
-	return s.defaultTenant().UnlinkIdentity(userID, identityID)
+func (s *Store) UnlinkIdentity(a Audit, userID, identityID uint) (*UserIdentity, error) {
+	return s.defaultTenant().UnlinkIdentity(a, userID, identityID)
 }
 
 // UnlinkIdentity is Store.UnlinkIdentity within the tenant.
-func (t *TenantStore) UnlinkIdentity(userID, identityID uint) (*UserIdentity, error) {
+func (t *TenantStore) UnlinkIdentity(a Audit, userID, identityID uint) (*UserIdentity, error) {
 	var removed UserIdentity
-	err := t.db().Transaction(func(tx *gorm.DB) error {
+	err := t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		if err := t.identities(tx).Where("id = ? AND user_id = ?", identityID, userID).First(&removed).Error; err != nil {
 			return sessionLookupError(err)
 		}
-		return t.identities(tx).Where("id = ?", removed.ID).Delete(&UserIdentity{}).Error
+		if err := t.identities(tx).Where("id = ?", removed.ID).Delete(&UserIdentity{}).Error; err != nil {
+			return err
+		}
+		return t.recordAccount(tx, rec, userID)
 	})
 	if err != nil {
 		return nil, err
@@ -215,39 +223,52 @@ func (t *TenantStore) UnlinkIdentity(userID, identityID uint) (*UserIdentity, er
 // deleted at once, sign-in, platform tokens and inference API keys are refused
 // with USER_DISABLED, and its data and keys are kept. Running workloads are
 // not interrupted. Disabling an already disabled account changes nothing.
-func (s *Store) DisableUser(id uint) (*User, error) { return s.defaultTenant().DisableUser(id) }
+func (s *Store) DisableUser(a Audit, id uint) (*User, error) {
+	return s.defaultTenant().DisableUser(a, id)
+}
 
 // DisableUser is Store.DisableUser within the tenant.
-func (t *TenantStore) DisableUser(id uint) (*User, error) {
-	return t.changeUser(id, func(tx *gorm.DB, u *User) (accountChange, error) { return t.disableUserTx(tx, u) })
+func (t *TenantStore) DisableUser(a Audit, id uint) (*User, error) {
+	return t.changeUser(a, id, func(tx *gorm.DB, u *User) (accountChange, error) { return t.disableUserTx(tx, u) })
 }
 
 // EnableUser restores a disabled account; its data and keys work again.
 // Enabling an already enabled account changes nothing, and a lock stays.
-func (s *Store) EnableUser(id uint) (*User, error) { return s.defaultTenant().EnableUser(id) }
+func (s *Store) EnableUser(a Audit, id uint) (*User, error) {
+	return s.defaultTenant().EnableUser(a, id)
+}
 
 // EnableUser is Store.EnableUser within the tenant.
-func (t *TenantStore) EnableUser(id uint) (*User, error) {
-	return t.changeUser(id, func(tx *gorm.DB, u *User) (accountChange, error) { return t.enableUserTx(tx, u) })
+func (t *TenantStore) EnableUser(a Audit, id uint) (*User, error) {
+	return t.changeUser(a, id, func(tx *gorm.DB, u *User) (accountChange, error) { return t.enableUserTx(tx, u) })
 }
 
 // changeUser reads the tenant's account id and applies a state write to it
-// in one transaction, then runs what follows its commit.
-func (t *TenantStore) changeUser(id uint, write func(*gorm.DB, *User) (accountChange, error)) (*User, error) {
+// in one transaction, then runs what follows its commit. The sessions the write
+// ended are part of its event.
+func (t *TenantStore) changeUser(a Audit, id uint, write func(*gorm.DB, *User) (accountChange, error)) (*User, error) {
 	var out User
 	var change accountChange
-	err := t.db().Transaction(func(tx *gorm.DB) error {
+	err := t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		if err := t.users(tx).First(&out, id).Error; err != nil {
 			return sessionLookupError(err)
 		}
 		var err error
-		change, err = write(tx, &out)
-		return err
+		if change, err = write(tx, &out); err != nil {
+			return err
+		}
+		rec.afterCommit(func() { t.s.accountChanged(t.id, out.ID, change) })
+		if !change.wrote {
+			rec.unchanged()
+			return nil
+		}
+		return rec.ok(UserAuditObject(&out))
 	})
 	if err != nil {
+		// The change may have been committed all the same.
+		t.s.forgetCredentials(out.ID, change)
 		return nil, err
 	}
-	t.s.accountChanged(t.id, out.ID, change)
 	return &out, nil
 }
 

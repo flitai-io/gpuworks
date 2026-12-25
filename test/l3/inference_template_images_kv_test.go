@@ -174,7 +174,7 @@ func TestDockerInferenceTemplateDeployPropagatesProfileArgsAndEnv(t *testing.T) 
 	if err != nil || dep.TemplateID != graph.ID || dep.TemplateSpecName != specName || dep.TemplateDeviated {
 		t.Fatalf("deployment provenance=%+v err=%v", dep, err)
 	}
-	key, err := fixture.env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("l3-inference-template", 0)
+	key, err := fixture.env.Store().InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "l3-inference-template", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
