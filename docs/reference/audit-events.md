@@ -2,7 +2,7 @@
 
 保留审计事件的构建把每条事件存成主库 `audit_events` 表的一行，各行连成一条哈希链（[ADR 0104](../adr/0104-audit-events.md)）。本页是这张表、链的编码与校验规则的准确说明，供在外部重算哈希的工具使用。
 
-只有编译进启用审计的模块的构建才有这张表（[扩展点](../dev/extensions.md)）；其他构建没有它，也拒绝打开有它的数据库（`AUDIT_REQUIRED`）。副本库还不支持审计事件。目前成功的写入里留下审计事件的只有请求优先级类的新建、修改、删除与设为默认、`PUT /api/v1/settings/{key}`，登录与登出（[见下文](#登录与登出)），用户对自己账号的改动（[见下文](#用户对自己账号的改动)），管理员对账号的改动（[见下文](#管理员对账号的改动)），平台管理员对租户的改动（[见下文](#平台管理员对租户的改动)），平台令牌与 API key 的改动（[见下文](#平台令牌与-api-key)），以及平台自身来源的账号与凭据改动（[见下文](#系统来源)）；扩展的路由见[下文](#扩展的路由)，被拒绝与失败的写入见[被拒绝与失败的请求](#被拒绝与失败的请求)。核心自己没有读取它的路由或页面，编译进来的模块经宿主接口读取并展示（见[审计事件的读取](../dev/extensions.md#审计事件的读取)）；还没有定时的修剪。
+只有编译进启用审计的模块的构建才有这张表（[扩展点](../dev/extensions.md)）；其他构建没有它，也拒绝打开有它的数据库（`AUDIT_REQUIRED`）。副本库还不支持审计事件。目前成功的写入里留下审计事件的只有请求优先级类的新建、修改、删除与设为默认、`PUT /api/v1/settings/{key}`，登录与登出（[见下文](#登录与登出)），用户对自己账号的改动（[见下文](#用户对自己账号的改动)），管理员对账号的改动（[见下文](#管理员对账号的改动)），外部身份连接器经 `host.accounts` 对账号的改动与被拒绝的连接器登录（[见下文](#外部身份与目录同步)），平台管理员对租户的改动（[见下文](#平台管理员对租户的改动)），平台令牌与 API key 的改动（[见下文](#平台令牌与-api-key)），以及平台自身来源的账号与凭据改动（[见下文](#系统来源)）；扩展的路由见[下文](#扩展的路由)，被拒绝与失败的写入见[被拒绝与失败的请求](#被拒绝与失败的请求)。核心自己没有读取它的路由或页面，编译进来的模块经宿主接口读取并展示（见[审计事件的读取](../dev/extensions.md#审计事件的读取)）；还没有定时的修剪。
 
 ## 每行的内容
 
@@ -16,7 +16,7 @@
 | `actor_kind` | 文本 | `session`、`platform_token`、`api_key`、`system`、`extension`、`enrollment_token`、`cluster_member` 之一 |
 | `actor_user_id` | 整数，可空 | 操作者的用户 id，只有前三种操作者有 |
 | `actor_name` | 文本，255 | 当时的用户名，或系统来源、扩展、集群的名字；不知道时是空字符串 |
-| `on_behalf_of` | 文本，64，可空 | 代用户发出请求的一方：`assistant`（AI 助手）或 `mcp`（MCP 客户端）；用户自己发出时为空。由 server 按入口设定，不取自请求头 |
+| `on_behalf_of` | 文本，64，可空 | 代用户发出请求的一方：`assistant`（AI 助手）、`mcp`（MCP 客户端），或替已登录用户写事件的编译模块名（已有代理时保留代理）；用户自己发出时为空。由 server 按入口设定，不取自请求头 |
 | `action` | 文本，128 | 动作，如 `deployments.delete` |
 | `object_kind`、`object_id`、`object_name` | 文本，128、128、255，可空 | 对象的种类、稳定标识与当时的名字 |
 | `result` | 文本 | `ok`、`refused` 或 `failed` |
@@ -95,6 +95,28 @@
 - 密码、显示名的内容、API key、锁的原因与期限，以及外部身份的来源与主体都不写进任何一列。
 - 被拒绝或失败的请求用同样的动作名，按[上文](#被拒绝与失败的请求)记在管理员自己的租户里。
 
+## 外部身份与目录同步
+
+身份连接器经 `host.accounts`（`Host.Accounts` 与 `Host.AccountsFor`）改动账号时，操作者是连接器模块（`actor_kind = extension`，`actor_name` 为模块名），对象是该账号，事件记在账号的租户里：
+
+| 操作 | 动作 | 何时 |
+|---|---|---|
+| 登录自动建号、`Upsert` 建号 | `users.create` | 新建了外部账号 |
+| `Upsert` 改用户名 | `users.rename` | 改了已关联账号的用户名。和原来相同时不记 |
+| `Upsert` 改显示名 | `users.set_display_name` | 改了已关联账号的显示名。和原来相同时不记；同时改用户名与显示名留两条事件 |
+| `Disable`、`Enable` | `users.disable`、`users.enable` | 停用、启用。已经是这样时不记 |
+| `Lock`、`Unlock` | `users.lock`、`users.unlock` | 锁定、解锁。没有实际写入时不记 |
+| `RevokeSessions` | `auth.sign_out` | 结束了账号的活动会话。没有活动会话时不记 |
+
+- 经 `Host.AccountsFor(ctx)` 调用时，事件带上请求的 `request_id`、`client_addr` 与 `peer_addr`（按可信代理规则解析），并算作本次请求的审计报告，核心不再补记一条路由级的 `ok` 事件。`Host.CompleteSignIn` 自动使用它；不经请求触发的后台目录同步（`Host.Accounts()`）不带地址与请求 id。
+- 没有实际改动的目录同步不留事件。写库返回结果不明错误（`CLUSTER_WRITE_OUTCOME_UNKNOWN`）时，适配器直接追加一条 `failed` 事件，对象为已知账号或身份源（`identity_source`）。
+- **被拒绝的连接器登录**（动作 `auth.sign_in`，结果 `refused`）：
+  - 已关联账号已停用或被锁（`USER_DISABLED`、`ACCOUNT_LOCKED`）：操作者是连接器模块，对象是账号，记在账号的租户里。
+  - 已关联账号所在租户已停用（`TENANT_DISABLED`）：在 `GET /api/v1/auth/complete` 兑换票据时记录，操作者是账号（`session`），对象是账号，记在账号的租户里。
+  - 未关联身份被拒（`TENANT_DISABLED`、`IDENTITY_NOT_PROVISIONED`、`IDENTITY_USERNAME_TAKEN`）：操作者是连接器模块，对象是身份源（`object_kind = identity_source`，`object_id` 与 `object_name` 为来源名），记在视图的租户里；租户不存在（`TENANT_NOT_FOUND` 或指向不存在租户的视图）时记在默认租户里。未关联拒绝与密码登录失败共用登录限流桶，按客户端地址计数（没有地址时按模块与来源名计数）。
+  - 身份源拒绝或校验失败（`IDENTITY_SIGN_IN_FAILED`、`RefuseSignIn`）、无效的票据或句柄，以及一般数据库错误（提交结果不明除外）不留事件。
+- 外部身份的 `subject` 与未建号时提议的用户名从不写进任何一列。
+
 ## 平台管理员对租户的改动
 
 操作者是平台管理员，对象是租户，名称是它的 slug。租户属于平台数据，事件记在默认租户里。
@@ -147,6 +169,7 @@
 - 需要登录的路由：操作者是调用方，事件记在调用方的租户里，不限速。
 - 无需登录的路由：`actor_kind` 是 `extension`，`actor_name` 是扩展名，事件记在默认租户里，带客户端地址；受下表的上限约束，超出的丢弃并计为 `rate_limited`。只记成功：拒绝、失败、结果不明以及客户端中途离开的请求都不记，也不计数。
 - 编译模块可以在路由上声明不留成功事件的理由（只计算的 POST，或已有审计的会话的一个分片）；它的拒绝与失败照记。
+- 编译模块也可以经 `Tables().WriteAudited(ctx, host.ModuleAudit(ctx, action), fn)`（与模块写库同事务，独立存储上提交后追加一次；不返回对象即视为未改动）或 `host.AppendAudit(ctx, event)`（一次尝试，至多 2 秒，存不下来时计数并返回错误，模块不得据此撤销业务操作）写自己的事件。动作必须以 `<模块>.` 开头（`AUDIT_ACTION_NOT_OWNED`），非空对象种类必须为 `<模块>.<类型>`（`AUDIT_OBJECT_KIND_NOT_OWNED`），指定租户时该租户必须存在（`TENANT_NOT_FOUND`）；三项检查在审计关闭时同样生效。操作者由核心按上下文决定：已登录请求中为调用方且 `on_behalf_of` 记模块名（已有 `assistant`/`mcp` 代理时保留代理），无需登录的路由与模块后台协程中为模块本身（`actor_kind = extension`）。两种写入都会拉起请求记号（含无需登录的路由），核心不再补记路由级 `ok`；`AppendAudit` 写入 `refused` 或 `failed` 时同时置位 `notOK`。
 
 这条事件在扩展的写入之后才追加，至多等 2 秒；server 在两者之间崩溃时会丢。
 

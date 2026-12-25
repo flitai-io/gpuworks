@@ -13,12 +13,8 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
-	"gpuworks.ai/gpuworks/internal/server/displayname"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 )
@@ -90,6 +86,14 @@ type Store interface {
 	// not exist has no linked accounts, and CreateExternalUser refuses it.
 	Tenant() uint
 	In(tenant uint) Store
+	// As is the store acting for module with origin o, in the same tenant.
+	As(module string, o Origin) Store
+	// RecordRefusal records a refused connector sign-in (action auth.sign_in)
+	// through source with code. When target.ID is non-zero the object is that
+	// linked account in this store's tenant; otherwise the object is the
+	// identity source in this store's tenant (or the default tenant when the
+	// tenant does not exist).
+	RecordRefusal(target User, source, code string)
 	LinkedAccount(source, subject string) (u User, linkID uint, err error)
 	// CreateExternalUser creates the account with the display name, already
 	// through displayname.Clean. A tenant that does not exist is
@@ -192,7 +196,13 @@ func (r *Registry) Owns(owner, source string) bool { return r.owner[source] == o
 
 // For is owner's view of the accounts of its sources in the registry's
 // tenant, the default one; Accounts.In is the view in another.
-func (r *Registry) For(owner string) *Accounts { return &Accounts{owner: owner, r: r, st: r.st} }
+func (r *Registry) For(owner string) *Accounts {
+	st := r.st
+	if st != nil {
+		st = st.As(owner, Origin{})
+	}
+	return &Accounts{owner: owner, r: r, st: st}
+}
 
 // Accounts is one extension's view of the accounts linked through the identity
 // sources it declared, in one tenant: the default tenant's from
@@ -202,9 +212,10 @@ func (r *Registry) For(owner string) *Accounts { return &Accounts{owner: owner, 
 // one out (IDENTITY_PROTECTED_USER). It is safe for concurrent use; its methods do I/O
 // and must not be called from a hook.
 type Accounts struct {
-	owner string
-	r     *Registry
-	st    Store
+	owner  string
+	r      *Registry
+	st     Store
+	origin Origin
 }
 
 // In is a's view in the tenant whose id is tenant (app.Host.TenantBySlug
@@ -219,7 +230,11 @@ type Accounts struct {
 // other operations keep working in a disabled tenant, so a directory sync
 // can still disable who left; a sign-in to one is refused.
 func (a *Accounts) In(tenant uint) *Accounts {
-	return &Accounts{owner: a.owner, r: a.r, st: a.st.In(tenant)}
+	st := a.st
+	if st != nil {
+		st = st.In(tenant)
+	}
+	return &Accounts{owner: a.owner, r: a.r, st: st, origin: a.origin}
 }
 
 // Actions an account change is logged with.
@@ -251,52 +266,6 @@ func (a *Accounts) owns(source string) error {
 			fmt.Sprintf("extension %s does not own identity source %s", a.owner, source), map[string]any{"source": source})
 	}
 	return nil
-}
-
-// validProfile checks p and answers it with its display name as it is
-// stored (displayname.Clean).
-func validProfile(p Profile) (Profile, error) {
-	if u := strings.TrimSpace(p.Username); u == "" || u != p.Username || utf8.RuneCountInString(u) > 64 {
-		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid, "a profile needs a username of 1-64 characters without surrounding spaces", nil)
-	}
-	if utf8.RuneCountInString(p.Email) > 254 {
-		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid, "the profile's email is too long", nil)
-	}
-	if !plainText(p.Username, true) {
-		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid,
-			"a profile's username must be valid text without control or invisible characters", nil)
-	}
-	if !plainText(p.Email, false) {
-		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid,
-			"a profile's email must be valid text without control characters", nil)
-	}
-	display, err := displayname.Clean(p.DisplayName)
-	if err != nil {
-		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid,
-			fmt.Sprintf("a profile's display name must be valid text of at most %d characters without control characters", displayname.MaxRunes), nil)
-	}
-	p.DisplayName = display
-	return p, nil
-}
-
-// plainText applies the character rules of every text field the console
-// accepts (deployment.TextFieldError: valid UTF-8, no control characters).
-// For a username it refuses invisible format characters too (zero-width
-// spaces and joiners, direction marks), so a connector cannot create an
-// account whose name looks like another's in the user list. A display name
-// keeps them (package displayname): they are how combined emoji and some
-// scripts (a Persian name's zero-width non-joiner) are written, and
-// refusing them would keep those people from ever signing in.
-func plainText(v string, username bool) bool {
-	if !utf8.ValidString(v) {
-		return false
-	}
-	for _, r := range v {
-		if unicode.IsControl(r) || (username && unicode.Is(unicode.Cf, r)) {
-			return false
-		}
-	}
-	return true
 }
 
 // Outcome is SignIn's answer as a SignInOutcome: a ticket, or the
@@ -372,6 +341,7 @@ func (a *Accounts) signIn(source, subject string, p Profile, handle string, prov
 	u, link, err := a.st.LinkedAccount(source, subject)
 	if errors.Is(err, ErrNotLinked) {
 		if !provision {
+			a.st.RecordRefusal(User{}, source, messages.ErrorIdentityNotProvisioned)
 			return "", messages.NewProductError(messages.ErrorIdentityNotProvisioned,
 				"no account is linked to this identity, and none is created for it now", map[string]any{"source": source})
 		}
@@ -388,11 +358,20 @@ func (a *Accounts) signIn(source, subject string, p Profile, handle string, prov
 				err = againErr
 			}
 		}
-	}
-	if err != nil {
+		if err != nil {
+			if code, ok := unlinkedSignInRefusalCode(err); ok {
+				a.st.RecordRefusal(User{}, source, code)
+			}
+			return "", err
+		}
+	} else if err != nil {
 		return "", err
 	}
 	if u.SignInRefusal != nil {
+		var pe *messages.ProductError
+		if errors.As(u.SignInRefusal, &pe) {
+			a.st.RecordRefusal(u, source, pe.Code())
+		}
 		return "", u.SignInRefusal
 	}
 	return a.st.IssueSignInTicket(u.ID, link, source, handle, TicketTTL)
@@ -426,17 +405,25 @@ func (a *Accounts) Upsert(source, subject string, p Profile) (Account, error) {
 	case err != nil:
 		return Account{}, err
 	default:
+		changed := false
 		if u.Username != p.Username {
 			if u, err = a.st.RenameLinkedAccount(source, subject, p.Username); err != nil {
 				return Account{}, err
 			}
 			a.changed(actionRename, source, u.ID)
+			changed = true
 		}
 		if u.DisplayName != p.DisplayName && !u.Admin {
 			if u, err = a.st.SetLinkedAccountDisplayName(source, subject, p.DisplayName); err != nil {
 				return Account{}, err
 			}
 			a.changed(actionDisplayName, source, u.ID)
+			changed = true
+		}
+		if !changed {
+			if mark, ok := a.origin.Mark.(interface{ NoteUnchanged() }); ok {
+				mark.NoteUnchanged()
+			}
 		}
 	}
 	return Account{Subject: subject, UserID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Protected: u.Admin, Disabled: u.Disabled}, nil

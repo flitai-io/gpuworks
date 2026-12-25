@@ -1320,6 +1320,8 @@
     "AUDIT_NOT_ENABLED": "This server does not keep audit events.",
     "AUDIT_STORAGE_UNSUPPORTED": "The storage of the audit events does not support this ({{capability}}).",
     "AUDIT_CHAIN_BROKEN": "Audit events were changed or removed outside the server: their hash chain is broken.",
+    "AUDIT_ACTION_NOT_OWNED": "Audit action {{action}} does not belong to extension {{extension}}.",
+    "AUDIT_OBJECT_KIND_NOT_OWNED": "Audit object kind {{object_kind}} does not belong to extension {{extension}}.",
     "DATA_FILE_AHEAD_OF_DATABASE": "{{file}} was written under tenancy version {{version}}, but the database is at {{database_version}}: the database was restored from an older snapshot. Move {{file}} aside and start the server again.",
     "SERVER_RELEASE_TOO_OLD_FOR_DATA": "{{release}} is too old for this server's data: the {{marker}} record is at version {{version}} (more than one tenant has existed), and only {{needs}} or newer may run on it. Choose {{needs}} or newer.",
     "PLUGIN_PACKAGE_MALFORMED": "The plugin package is malformed at \"{{member}}\" ({{reason}}).",
