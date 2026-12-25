@@ -154,7 +154,7 @@ func (a *App) memberHealthAnswers() func(context.Context) dto.MemberAnswers {
 		// the proof's readiness margin, while its database node has lost the
 		// majority, and while its background business read is not ready
 		// (ADR 0109 decisions 3, 10 and 14).
-		ready := service.BusinessReady && !a.heldInProofGrace() && runtime.forward.businessRefusal() == "" && runtime.gate.proofReady() && !nodeLost && runtime.forward.readsReady()
+		ready := service.BusinessReady && !a.heldInProofGrace() && runtime.forward.businessRefusal() == "" && runtime.gate.proofReady() && !nodeLost && !runtime.forward.readinessNodeCatchingUp() && runtime.forward.readsReady()
 		answers := dto.MemberAnswers{
 			Live:           service.Live,
 			BusinessReady:  ready,
