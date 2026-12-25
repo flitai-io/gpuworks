@@ -71,3 +71,14 @@ YAML adapter is limited to the test; the manifest generator checks production
 matrix syntax.
 
 These skips are reported omissions, not hardware or public-pull verification.
+
+## `r3` VF seeded sampler patch (`r3/Dockerfile`)
+
+`build/runner-images/xre/r3/Dockerfile` builds `xre5.0.21.46-vllm0.25.1-r3`
+as a single-file overlay on the SHA-verified `r2` base (`patch_sampler.py`).
+On Kunlun 24 GiB / 48 GiB SR-IOV VFs (`GPUWORKS_XPU_VF_BYTES` and
+`GPUWORKS_XPU_VF_BDF` set), seeded requests with both `top_k` and `top_p`
+run `apply_top_k_top_p` on CPU to avoid an XPU VF sampler fault; whole-card
+behaviour is unchanged from `r2`. Because `r3` is an immutable published tag,
+its patch is kept verbatim; any future `r4` revision should generalize the
+guard to `k is not None or p is not None`.

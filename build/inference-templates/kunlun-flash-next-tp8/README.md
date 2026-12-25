@@ -20,5 +20,5 @@ The supplied parameters come from a custom XRE 5.0.21.46 / vLLM 0.25.1
 site recipe. Qualify the exact image and topology on the target whole-card
 hosts before importing the profile. With public r2, MTP and prefix caching
 hit a missing SHORT_CONV copy function on the first chat request. To use
-public r2, select the preinstalled single-node BF16 piecewise profile in
-the [OAM field catalog](../kunlun-oam-flash-256k/README.md).
+public r2, import the optional single-node BF16 piecewise profile from
+the [OAM Flash catalog](../kunlun-oam-flash-256k/README.md).

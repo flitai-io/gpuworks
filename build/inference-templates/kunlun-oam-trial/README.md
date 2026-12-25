@@ -4,14 +4,14 @@
 
 | 网页导入文件 | 模型和精度 | 一台节点 | 两台节点 |
 | --- | --- | --- | --- |
-| qwen06-oam.tgz | Qwen3-0.6B，原版 BF16，FP16 计算，公开 XRE r1 | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
-| qwen27-oam.tgz | Qwen3.8-27B，原版 BF16，FP16 计算，SWR XRE r2 | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
+| qwen06-oam.tgz | Qwen3-0.6B，原版 BF16，FP16 计算，SWR XRE r3 | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
+| qwen27-oam.tgz | Qwen3.8-27B，原版 BF16，FP16 计算，SWR XRE r2（整卡与 r3 一致） | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
 | qwen4-oam.tgz | Qwen4-35B-A3B，原版 FP8，FP16 计算，SWR XRE r2 | 1 卡 | — |
 | 可选的 flash-oam.tgz | Qwen3.8-Flash-Next，原版 BF16，BF16 计算，另备已验证的定制 Qwen4Exp 镜像 | 8 卡 | 每机 4 卡 |
 
-27B 多卡试用档（`bf16-vllm-kunlun-oam-parallel-trial`）默认最大活跃序列为 32、每批 token 为 8192、上下文为 auto，开启前缀缓存和分块预填充，显存利用率为 0.85，使用 `FULL_AND_PIECEWISE` `[1, 2, 4, 8, 16, 32]` 捕获并启用 BKCL 推理集合通信优化与 `Q38_IDXSEL` / `XPU_USE_FAST_SWIGLU`；`debug32` 档保留保守的 0.70 显存利用率与 `PIECEWISE [1]` 作为排障对照。27B 模板默认未启用 MTP。其原版权重 revision 为 `1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0`。
+27B 多卡试用档（`bf16-vllm-kunlun-oam-parallel-trial`）默认最大活跃序列为 32、每批 token 为 8192、上下文为 auto，开启前缀缓存和分块预填充，显存利用率为 0.85，使用 `FULL_AND_PIECEWISE` `[1, 2, 4, 8, 16, 32]` 捕获并启用 BKCL 推理集合通信优化与 `Q38_IDXSEL` / `XPU_USE_FAST_SWIGLU`；`debug32` 档保留保守的 0.70 显存利用率与 `PIECEWISE [1]` 作为排障对照。两档默认保持 SWR `xre5.0.21.46-vllm0.25.1-r2`（`r3` 仅在 VF 场景增加带种子采样 CPU 回退，整卡解码行为与 `r2` 相同）。27B 模板默认未启用 MTP。其原版权重 revision 为 `1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0`。
 
-Flash-Next revision 为 `de4b8e4d43b917e7706784d8bb445c9af86a3540`。使用公开镜像时选预装的单机八卡 BF16 分段图档。可选导入包是定制镜像的 Dense/MTP3 配方，跨机配置、重启恢复、长文本质量与性能均须现场测量。公开 r2 跑此配方时首条聊天可能因缺少 SHORT_CONV 复制函数而失败。
+Flash-Next revision 为 `de4b8e4d43b917e7706784d8bb445c9af86a3540`。使用公开镜像时请导入 [kunlun-oam-flash-256k](../kunlun-oam-flash-256k/README.md) 中的单机八卡 BF16 分段图档。可选导入包是定制镜像的 Dense/MTP3 配方，跨机配置、重启恢复、长文本质量与性能均须现场测量。公开 r2 跑此配方时首条聊天可能因缺少 SHORT_CONV 复制函数而失败。
 
 27B 归档包含三个试用规格。单卡档仅允许单机一张卡。32 序列档允许自动选一张卡，原有试用档保留自动选择多张卡的行为。模板导入按名称更新。曾导入 2K 短文本试用档的客户，可在推理模板详情中删除用户规格 `bf16-vllm-kunlun-oam-short-throughput`；已有部署引用时先查看引用并安排迁移。请保留多卡规格 `bf16-vllm-kunlun-oam-parallel-trial`。
 
@@ -27,15 +27,6 @@ go run ./cmd/gpuworks-pack-catalog --catalog build/inference-templates/kunlun-oa
 go run ./cmd/gpuworks-pack-catalog --catalog build/inference-templates/kunlun-qwen4-oam/catalog --output qwen4-oam.tgz
 read -r FLASH_NEXT_IMAGE
 python3 build/inference-templates/kunlun-flash-next-tp8/build.py --image "$FLASH_NEXT_IMAGE" --output flash-oam.tgz
-```
-
-## 生成 Flash-Next 模板
-
-解包后在顶层运行以下命令。输入完整的仓库名和 registry manifest 的 sha256 摘要。工具仅把引用写入目录包，使用随包的打包器离线校验。节点须另行具备该镜像、模型权重及私库拉取权限。
-
-```sh
-read -r FLASH_NEXT_IMAGE
-python3 flash-next/build.py --image "$FLASH_NEXT_IMAGE" --output flash-oam.tgz
 ```
 
 ## 在 Web 试用

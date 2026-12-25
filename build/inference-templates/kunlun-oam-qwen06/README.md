@@ -4,7 +4,7 @@ This catalog contains the single-card, single-host multi-card and two-host BF16 
 They use FP16 compute with the XRE 5.0.21.46 vLLM 0.25.1 r3 image,
 Docker, and 96 GiB P800 OAM cards. Cross-host runs require XDR and host RDMA.
 
-The default image is `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r3`. Confirm its release digest before pulling. For offline nodes, load the verified image and tag it with the same SWR reference. See the [shared image recipe](../kunlun-oam-docker-vf/README.md). Existing site profiles retain their saved image. Select r3 explicitly when using a saved profile.
+The default image is `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r3`. Confirm its release digest before pulling. For offline nodes, load the verified image and tag it with the same SWR reference. See the [xre r3 image recipe](../../runner-images/xre/r3/Dockerfile). Existing site profiles retain their saved image. Select r3 explicitly when using a saved profile.
 
 From the GPUWorks source root, pack the catalog and upload it under
 **Inference templates → Import** (schema 3).

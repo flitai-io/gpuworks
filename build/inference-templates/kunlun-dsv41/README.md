@@ -1,8 +1,9 @@
 # DeepSeek V4.1 Flash 1017 on P800 OAM
 
-The OAM field build installs the user profile
-`w4a8-sglang-kunlun-oam-tp8-dspark-512k` at catalog sync and preserves
-existing site edits. The official catalog is unchanged.
+This directory provides an optional schema 3 catalog package (`source: user`)
+for `w4a8-sglang-kunlun-oam-tp8-dspark-512k`, uploaded manually under
+**Inference templates → Import**. Importing preserves unrelated site edits
+and leaves the official catalog unchanged.
 
 Use the SWR image
 `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.49.0.0-sglang0.5.22-r1` (SGLang 0.5.22,
