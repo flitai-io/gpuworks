@@ -1,0 +1,81 @@
+model_id: qwen/qwen3.8-flash-next
+source: user
+display_title: Qwen3.8-Flash-Next
+input_modalities: [text, image, video]
+specs:
+- name: bf16-vllm-kunlun-oam-tp8-mtp3
+  display_name_zh_cn: 昆仑 P800 OAM · 试用 · 1×8 / 2×4 · TP8 · Dense / MTP3
+  display_name_en: P800 OAM · Trial · 1×8 or 2×4 · TP8 · Dense / MTP3
+  scenario: balanced
+  engine: vllm
+  image: @RUNNER@
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-Flash-Next
+        revision: de4b8e4d43b917e7706784d8bb445c9af86a3540
+  weight_bytes: 360000192888
+  gpus:
+    vendor: kunlunxin
+    name: ^(Kunlunxin )?P800 OAM$
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.pipeline_parallel != 1 or gpu.data_parallel != 1:
+              return reject("requires pipeline and engine data parallelism set to 1")
+          if gpu.tensor_parallel != 0 and gpu.tensor_parallel != 8:
+              return reject("requires tensor parallelism of 8")
+          if (gpu.nnodes, gpu.count) not in [(1, 8), (2, 4)] or gpu.min_memory_gib < 95:
+              return reject("requires eight 96 GiB P800 OAM cards on one node or four on each of two nodes")
+          return {"TP_SIZE": 8}
+  entrypoint: [/opt/vllm025-venv/bin/vllm, serve]
+  args:
+  - --tensor-parallel-size
+  - '8'
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '262144'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --max-num-seqs
+  - '64'
+  - --max-num-batched-tokens
+  - '8192'
+  - --enable-chunked-prefill
+  - --distributed-executor-backend
+  - mp
+  - --compilation-config
+  - '{"mode":3,"backend":"eager","cudagraph_mode":"PIECEWISE","cudagraph_capture_sizes":[1,2,4,8,16,32,64],"splitting_ops":["vllm::unified_attention_with_output","vllm::unified_mla_attention_with_output","vllm::mamba_mixer2","vllm::mamba_mixer","vllm::short_conv","vllm::linear_attention","vllm::plamo2_mamba_mixer","vllm::qwen_gdn_attention_core","vllm::gdn_attention_core_xpu","vllm::olmo_hybrid_gdn_full_forward","vllm::kda_attention","vllm::sparse_attn_indexer","vllm::rocm_aiter_sparse_attn_indexer","vllm::deepseek_v4_attention","vllm::hpc_rope_norm_forward","vllm::unified_kv_cache_update","vllm::unified_mla_kv_cache_update","vllm::gdn_attention_core","vllm::qwen4_exp_qsa_with_output","vllm::qwen4_exp_ple_short_conv"],"pass_config":{"fuse_norm_quant":false,"fuse_act_quant":false}}'
+  - --enable-prefix-caching
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":3}'
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --limit-mm-per-prompt
+  - '{"image":16,"video":4}'
+  - --trust-remote-code
+  env:
+    Q38_DISABLE_QSA: '1'
+    Q38_NATIVE_NORM: '0'
+    Q38_GDN_FUSED: '1'
+    Q38_RS_RENORM: '1'
+    BKCL_CHECK_AW: '0'
+    BKCL_INFERENCE: '1'
+    BKCL_ENABLE_TREE: '1'
+    BKCL_LAUNCH_TURBO: '1'
+    XPU_USE_FAST_SWIGLU: '1'
+  docker_args:
+  - --ipc=host
+  - --device=/dev/infiniband
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
