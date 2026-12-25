@@ -23,6 +23,10 @@ type AuditObject struct {
 	// requested is an object a refused or failed request named. Nobody looked
 	// it up, so its event is in the caller's tenant whoever it belongs to.
 	requested bool
+	// module marks an object of a compiled module, whose kind carries the
+	// module's own prefix (not in auditObjectOwners) and whose tenant was
+	// chosen by the module (or caller when 0).
+	module bool
 }
 
 // The object kinds of the core's audit events, a closed set. A kind says whose
@@ -33,11 +37,12 @@ const (
 	auditObjectAPIKey        = "api_key"
 	auditObjectDeployment    = "deployment"
 
-	auditObjectNode          = "node"
-	auditObjectModel         = "model"
-	auditObjectSetting       = "setting"
-	auditObjectPriorityClass = "priority_class"
-	auditObjectTenant        = "tenant"
+	auditObjectNode           = "node"
+	auditObjectModel          = "model"
+	auditObjectSetting        = "setting"
+	auditObjectPriorityClass  = "priority_class"
+	auditObjectTenant         = "tenant"
+	auditObjectIdentitySource = "identity_source"
 	// auditObjectEvent is an audit event itself. The events about the record
 	// belong to the platform, whoever's event is named.
 	auditObjectEvent = "audit_event"
@@ -51,16 +56,17 @@ const (
 )
 
 var auditObjectOwners = map[string]auditOwner{
-	auditObjectUser:          auditOwnerTenant,
-	auditObjectPlatformToken: auditOwnerTenant,
-	auditObjectAPIKey:        auditOwnerTenant,
-	auditObjectDeployment:    auditOwnerTenant,
-	auditObjectNode:          auditOwnerPlatform,
-	auditObjectModel:         auditOwnerPlatform,
-	auditObjectSetting:       auditOwnerPlatform,
-	auditObjectPriorityClass: auditOwnerPlatform,
-	auditObjectTenant:        auditOwnerPlatform,
-	auditObjectEvent:         auditOwnerPlatform,
+	auditObjectUser:           auditOwnerTenant,
+	auditObjectPlatformToken:  auditOwnerTenant,
+	auditObjectAPIKey:         auditOwnerTenant,
+	auditObjectDeployment:     auditOwnerTenant,
+	auditObjectNode:           auditOwnerPlatform,
+	auditObjectModel:          auditOwnerPlatform,
+	auditObjectSetting:        auditOwnerPlatform,
+	auditObjectPriorityClass:  auditOwnerPlatform,
+	auditObjectTenant:         auditOwnerPlatform,
+	auditObjectIdentitySource: auditOwnerTenant,
+	auditObjectEvent:          auditOwnerPlatform,
 }
 
 // AuditObjectKinds lists the object kinds of the core's audit events, sorted.
@@ -71,6 +77,15 @@ func AuditObjectKinds() []string { return slices.Sorted(maps.Keys(auditObjectOwn
 // (ADR 0104 decision 1).
 func (o AuditObject) filedIn(caller TenantID) (TenantID, error) {
 	if o == (AuditObject{}) || o.requested {
+		return caller, nil
+	}
+	if o.module {
+		if o.kind != "" && o.id == "" {
+			return 0, fmt.Errorf("an object of kind %s has no id", o.kind)
+		}
+		if o.tenant != 0 {
+			return o.tenant, nil
+		}
 		return caller, nil
 	}
 	switch owner := auditObjectOwners[o.kind]; {
@@ -159,6 +174,12 @@ func PriorityClassAuditObject(name string) AuditObject {
 // TenantAuditObject is a tenant, named by its slug, which never changes.
 func TenantAuditObject(t *Tenant) AuditObject {
 	return AuditObject{kind: auditObjectTenant, id: auditID(t.ID), name: t.Slug}
+}
+
+// IdentitySourceAuditObject is an external identity source, filed in the
+// tenant the source signs in to (or the default tenant when unknown).
+func IdentitySourceAuditObject(source string, in TenantID) AuditObject {
+	return AuditObject{kind: auditObjectIdentitySource, id: source, name: source, tenant: in}
 }
 
 // auditNodeID is a node's UUID as auth.NewUUID makes it.

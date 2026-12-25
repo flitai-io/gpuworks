@@ -107,20 +107,29 @@ func (t *TenantStore) hasLinks(db *gorm.DB, id uint) (bool, error) {
 // SetLinkedAccountDisplayName sets the display name of the account linked to
 // (source, subject), as a connector's directory sync asks (ADR 0135 decision
 // 3). An administrator is ErrProtectedAccount, as for a rename, read in the
-// writing transaction; an unchanged value is not written.
-func (t *TenantStore) SetLinkedAccountDisplayName(source, subject, displayName string) (*User, error) {
+// writing transaction; an unchanged value is not written and leaves no audit
+// event.
+func (t *TenantStore) SetLinkedAccountDisplayName(a Audit, source, subject, displayName string) (*User, error) {
 	clean, err := displayname.Clean(displayName)
 	if err != nil {
 		return nil, err
 	}
 	var out *User
-	err = t.db().Transaction(func(tx *gorm.DB) error {
+	err = t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		u, err := t.linkedAccountTx(tx, source, subject)
 		if err != nil {
 			return err
 		}
 		out = u
-		return t.writeDisplayNameTx(tx, u, clean)
+		changed := u.DisplayName != clean
+		if err := t.writeDisplayNameTx(tx, u, clean); err != nil {
+			return err
+		}
+		if !changed {
+			rec.unchanged()
+			return nil
+		}
+		return rec.ok(UserAuditObject(u))
 	})
 	if err != nil {
 		return nil, err

@@ -1320,6 +1320,8 @@
     "AUDIT_NOT_ENABLED": "此服务端不保留审计事件。",
     "AUDIT_STORAGE_UNSUPPORTED": "审计事件的存储不支持此操作（{{capability}}）。",
     "AUDIT_CHAIN_BROKEN": "审计事件的哈希链已断开：有事件在服务端之外被改动或删除。",
+    "AUDIT_ACTION_NOT_OWNED": "审计动作 {{action}} 不属于扩展 {{extension}}。",
+    "AUDIT_OBJECT_KIND_NOT_OWNED": "审计对象类型 {{object_kind}} 不属于扩展 {{extension}}。",
     "DATA_FILE_AHEAD_OF_DATABASE": "{{file}} 是在租户版本 {{version}} 下写入的，而数据库处于版本 {{database_version}}：数据库是从更早的快照恢复的。请移开 {{file}} 后重新启动服务端。",
     "SERVER_RELEASE_TOO_OLD_FOR_DATA": "{{release}} 早于此服务端数据所需的版本：{{marker}} 记录处于版本 {{version}}（曾存在多个租户），只有 {{needs}} 或更新的版本可以在这份数据上运行。请选择 {{needs}} 或更新的版本。",
     "PLUGIN_PACKAGE_MALFORMED": "插件包在“{{member}}”处格式错误（{{reason}}）。",

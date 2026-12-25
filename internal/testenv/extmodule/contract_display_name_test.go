@@ -126,7 +126,7 @@ func TestAConnectorSetsTheDisplayName(t *testing.T) {
 	if _, err := acc.Upsert("acme", "boss", accounts.Profile{Username: "admin.renamed", DisplayName: "Site Admin"}); !isCode(err, messages.ErrorIdentityProtectedUser) {
 		t.Fatalf("a connector renaming an administrator = %v", err)
 	}
-	if _, err := e.Store().InTenant(store.DefaultTenantID).SetLinkedAccountDisplayName("acme", "boss", "Not the admin"); !errors.Is(err, store.ErrProtectedAccount) {
+	if _, err := e.Store().InTenant(store.DefaultTenantID).SetLinkedAccountDisplayName(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "acme", "boss", "Not the admin"); !errors.Is(err, store.ErrProtectedAccount) {
 		t.Fatalf("the store's write for an administrator = %v, want ErrProtectedAccount", err)
 	}
 }

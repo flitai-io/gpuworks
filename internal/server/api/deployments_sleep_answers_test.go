@@ -483,7 +483,7 @@ func TestADisabledTenantsWaitingAndReplicaWakesAreRefused(t *testing.T) {
 	if err := f.st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	dora, _, err := f.st.InTenant(2).CreateExternalUser("dora", "acme", "corp:9")
+	dora, _, err := f.st.InTenant(2).CreateExternalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "dora", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -132,10 +132,10 @@ func TestUsageBackfillTakesTheDeploymentsTenant(t *testing.T) {
 	ctx := context.Background()
 	// Account 1, the owner the fixture gives a deployment, is the default
 	// tenant's.
-	if _, _, err := st.InTenant(DefaultTenantID).CreateExternalUser("dora", "acme", "corp:1"); err != nil {
+	if _, _, err := st.InTenant(DefaultTenantID).CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "dora", "acme", "corp:1"); err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

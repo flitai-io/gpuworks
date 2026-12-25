@@ -96,7 +96,7 @@ func TestSystemAuditSources(t *testing.T) {
 var auditObjectEntities = map[string]string{
 	auditObjectUser: "User", auditObjectPlatformToken: "PlatformToken", auditObjectAPIKey: "APIKey", auditObjectDeployment: "Deployment",
 	auditObjectNode: "Node", auditObjectModel: "Model", auditObjectSetting: "Setting", auditObjectPriorityClass: "PriorityClass",
-	auditObjectTenant: "Tenant",
+	auditObjectTenant: "Tenant", auditObjectIdentitySource: "UserIdentity",
 }
 
 // A kind belongs to whom its entity says it does.

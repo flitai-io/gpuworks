@@ -100,6 +100,8 @@ type LeaderHandover interface {
 | `NodeIdentity(ctx, ids, salt)` | 指定节点的加盐硬件身份（`store.NodeIdentity`），原始序列号不出核心，见[节点身份与节点清单](#节点身份与节点清单) |
 | `NodeInventory(ctx, cursor, limit)` | 按加入顺序分页的节点清单（`store.NodeInventoryPage`）：名称、加入时间、自己的卡（序号、型号、有无序列号） |
 | `MarkAuditUnchanged(ctx)` | 处理函数说明这次写请求没有改动任何东西，核心就不为它补审计事件；没有启用审计时什么都不做 |
+| `ModuleAudit(ctx, action)` | 为 `Tables().WriteAudited` 构造带操作者与动作（`<模块>.<动词>`）的 `store.ModuleAudit`，见[审计事件的写入](#审计事件的写入) |
+| `AppendAudit(ctx, event)` | 在主库事务之外追加一条模块自己的 `store.ModuleEvent`（一次尝试，至多 2 秒），见[审计事件的写入](#审计事件的写入) |
 | `AuditEvents(ctx, filter, cursor, limit)` | 调用方所在租户的一页审计事件（`dto.AuditEvent`），新的在前，见[审计事件的读取](#审计事件的读取) |
 | `QueryAuditEventsPlatform(ctx, filter, cursor, limit)` | 平台管理员读全部租户或指定租户的一页审计事件（`dto.PlatformAuditEvent`），另带租户与代理地址 |
 | `AuditStorage()` | 这台 server 是否保留审计事件（`Kept`），以及存储支持哪些能力（`auditaccess.StorageInfo`） |
@@ -112,11 +114,12 @@ type LeaderHandover interface {
 | `OfferSignIn(entry)` | 在登录页放一个登录入口（`app.SignInEntry{Source, Label, Icon, Start}`；`Icon` 是预留字段，控制台目前不显示）：来源须是本模块认领的，`Start` 须是本模块一条标为 `SignIn` 的 `AccessPublic` GET 路由（路由构建时检查）；默认出现在每个租户的登录页上 |
 | `SetSignInTenants(source, slugs...)` | 让来源的入口只出现在这些租户（按 slug，`default` 是 `/login`）的登录页上；不给 slug 时一页也不出现。来源须是本模块认领的，否则 `IDENTITY_SOURCE_CONFLICT`。任何时候都可调用，替换上一次的结果；每个集群成员各记各的，所以在每个成员上都要调用（例如在 `Init` 里）。见[登录到一个租户](#登录到一个租户) |
 | `Accounts()` | 本模块身份源的账号操作（`*accounts.Accounts`，包 `internal/server/accounts`），在默认租户里作用；`Accounts().In(tenant)` 在另一个租户里作用。见[身份连接器](#身份连接器)；任何时候都可调用 |
-| `CompleteSignIn(w, r, source, subject, profile, handle)` | 连接器回调的结尾：核心按 `Accounts().SignIn` 找到或建立账号，把浏览器送去兑换票据，被拒时送到登录页并带上拒绝；只登录到默认租户，见[身份连接器](#身份连接器) |
+| `AccountsFor(ctx)` | 本次 HTTP 请求里的 `Accounts()` 视图（内部以 `api.RequestOrigin(ctx)` 调用 `Accounts().ForRequest(o)`）：带请求的 `request_id`、`client_addr`、`peer_addr` 与审计记号，操作记录事件后不再补记路由级 `ok`；无请求时等同 `Accounts()`，与 `.In(tenant)` 顺序无关 |
+| `CompleteSignIn(w, r, source, subject, profile, handle)` | 连接器回调的结尾：核心按 `AccountsFor(r.Context()).SignIn` 找到或建立账号，把浏览器送去兑换票据，被拒时送到登录页并带上拒绝；只登录到默认租户，见[身份连接器](#身份连接器) |
 | `FinishSignIn(w, r, source, outcome)` | 以模块让核心算出的结果（`accounts.SignInOutcome`）结束连接器回调：`Accounts().Outcome(…)` 按 `auth.external.provision` 处理没有链接的身份，`Accounts().OutcomeWithoutProvisioning(…)` 从不建账号，两者都登录到所用 `Accounts` 的租户；之后与 `CompleteSignIn` 一样把浏览器送去兑换票据或带着拒绝送到登录页。连接器在此刻不应建号时（例如它的功能只读）选后者，由连接器按读到的可用性选择，核心不替它判断（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）。结果只能由 `accounts` 包造出，模块造不出票据，也造不出拒绝；结果不属于本模块认领的这个来源时（另一个来源的结果、零值结果、模块没有认领的来源），记一条错误日志，显示为不带参数的 `SERVICE_UNAVAILABLE` |
 | `RefuseSignIn(w, r, source, cause)` | 身份源拒绝或结果校验不过时回调的结尾：浏览器带着 `IDENTITY_SIGN_IN_FAILED` 到登录页，`cause` 记日志 |
 
-`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`MarkAuditUnchanged`、`AuditEvents`、`QueryAuditEventsPlatform`、`AuditStorage`、`AuditVocabulary`、`Tenants`、`TenantBySlug`、`HostIdentity`、`SetSignInTenants` 与 `Accounts` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
+`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`MarkAuditUnchanged`、`ModuleAudit`、`AppendAudit`、`AuditEvents`、`QueryAuditEventsPlatform`、`AuditStorage`、`AuditVocabulary`、`Tenants`、`TenantBySlug`、`HostIdentity`、`SetSignInTenants`、`Accounts` 与 `AccountsFor` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
 
 扩展路由挂在 `/api/v1/x/<名>/` 下：`api.RouteSpec.Pattern` 相对 `/api/v1`，是 `/x/<名>` 或以 `/x/<名>/` 开头，且是规整的路径（没有 `.`、`..`、`//` 与结尾的 `/`）；越出自己的命名空间、路径不规整，或同一方法下两个模式只差参数名（`{id}` 与 `{name}`），都在路由构建时 panic。核心不在 `/api/v1/x/` 下注册任何路由，所以模块名可以与核心路径段同名（如 `nodes`），也不会与核心将来新增的路径冲突。
 
@@ -280,6 +283,19 @@ if err != nil {
 `status` 是模块按错误码为前几种错误选的 HTTP 状态。最后一种要用 `api.WriteReadError` 回答，客户端才会收到带 `Retry-After` 的 503。`api.WriteError` 会把它改成 500 `CLUSTER_WRITE_OUTCOME_UNKNOWN`，因为核心不知道处理函数是否写过东西。只在处理函数只读时使用 `WriteReadError`；请求若已发出写入，它的回答与 `WriteError` 相同。
 
 `AuditStorage` 与 `AuditVocabulary` 不含事件，不需要调用方，任何时候都可调用。词汇只列核心的事件，模块自己的动作与对象种类由模块补充；每个值的中英文文案在控制台的命名空间 `auditEvents` 里：`action.<动作>`、`objectKind.<种类>`、`result.<结果>`、`actorKind.<种类>`。
+
+## 审计事件的写入
+
+编译模块经两种方式记录自己的审计事件（[ADR 0104](../adr/0104-audit-events.md) 决策 5）：
+
+- **写自己表时同事务记录**：调用 `Tables().WriteAudited(ctx, host.ModuleAudit(ctx, action), fn)`，`fn(tx)` 返回要记录的 `[]store.ModuleObject`。主库存储下事件与模块写库在同一事务里一起提交或回滚；独立存储下在提交后尝试追加一次（至多 2 秒），失败只计数不回滚。返回空切片视为未改动（不写事件并压制路由级 `ok`）。
+- **主库事务之外追加**：调用 `host.AppendAudit(ctx, store.ModuleEvent{Action, Object, Result, Code})`。一次尝试，至多 2 秒；校验通过后返回错误表示事件丢失并已计数，模块不得因此撤销已完成的工作。
+
+规则与限制：
+
+- **模块不自报操作者**：在已登录请求中，核心自动填调用方为操作者并将 `on_behalf_of` 设为模块名（已有 `assistant` 或 `mcp` 代理时保留代理）；在公开路由或模块后台协程中，操作者为模块本身（`actor_kind = extension`）。两种写入都会拉起请求记号（含公开路由），压制核心补记的路由级 `ok`；`AppendAudit` 写入 `refused`/`failed` 时同时置位 `notOK`。公开路由上模块自己写的事件不受核心的公开路由限速。
+- **前缀与租户校验**：动作必须以 `<模块>.` 开头（`AUDIT_ACTION_NOT_OWNED`），非空对象种类必须为 `<模块>.<lower_snake>`（`AUDIT_OBJECT_KIND_NOT_OWNED`），`ModuleObject.TenantID` 非 0 时该租户必须存在（`TENANT_NOT_FOUND`；为 0 时记在调用方租户或默认租户）。编译模块受信任，可指定任意已存在的租户并自行负责权限判断。审计关闭时三项校验同样生效：`WriteAudited` 校验不过仍拒绝或回滚，通过则照常写表、不写事件；`AppendAudit` 通过后返回 `nil`。
+- **绝不存秘密**：核心会清洗并截断文本，但无法识别秘密；不得将密码、令牌或外部 subject 放进 `Object.ID` 或 `Object.Name`。
 
 ## 表与迁移
 
