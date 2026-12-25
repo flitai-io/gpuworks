@@ -1,7 +1,7 @@
 {
   "schema_version": 10,
-  "catalog_version": "2026-12-24.5e6e7ff6",
-  "sha256": "b7520afe814a07dc00de0f4ed001d5b392a0fb784ca82eda1e67d35b05219c14",
+  "catalog_version": "2026-12-25.18b61cad",
+  "sha256": "950952bae4530af8adeee6ab1a8bff481a254790fb0f3016306eace9f2f4d0b4",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -849,17 +849,17 @@
           "registry_digest": "sha256:7e9182487d316d539de555e106456d0513bac3f9deea389722c4bbee5ffc6565"
         },
         {
-          "name": "cann9.3-910b-vllm0.34.0rc1-r1",
-          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1",
+          "name": "cann9.3-910b-vllm0.34.0rc1-r2",
+          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2",
           "engine_version": "0.34.0rc1",
           "framework_version": "9.3",
           "arch": "multi",
           "registry_sources": [
-            "quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1"
+            "quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2"
           ],
-          "registry_digest": "sha256:d1e08b0bf3d85124c20a253adfa9d8ff10754367c432fd1e8cfb27bd8a8e070e",
+          "registry_digest": "sha256:f5bf9e886f999fa87d2d1e404f53ca20e2b1989461aeb7c51f78ea4fd9271e10",
           "auto_select": "manual",
-          "notes": "上游 quay.io/ascend/vllm-ascend:v0.34.0rc1 多架构原样发布（amd64 与 arm64）， 已同步至华为 SWR 与 quay.io 公网仓库及离线网盘，CANN 9.3.0，vLLM 0.34.0，不含 mooncake； 需较新 910B 驱动（实测 26.2.RC1），标记为 manual_only 以免覆盖存量 CANN 9.1/9.2 机队的自动选档， 由 deepseek-ai/deepseek-v4.1-flash-1214 模板的 w4a8-vllm-ascend-910b-dp8-dspark 固定引用。 真机证据：2026-12-15 在 8 × Ascend 910B3（64 GiB，aarch64，驱动 26.2.RC1，CANN 9.3.0.P257） 验证 DeepSeek-V4.1-Flash-1214 W4A8（DP8+EP8+DSpark K=5+1M 上下文）： 64/256 并发持续输出 4,034.5 / 8,507.9 tok/s，GSM8K-100 98/100，4K-285K NIAH 100%。\nmodel: 910b"
+          "notes": "基于 cann9.3-910b-vllm0.34.0rc1-r1（上游 quay.io/ascend/vllm-ascend:v0.34.0rc1， CANN 9.3.0，vLLM 0.34.0，不含 mooncake）多架构（amd64 与 arm64）追加 992 KiB 单层： 合入 ascendc_qli_v8_v034.patch（修复 QLI v8 mode=2 空首块 MTE2-\u003eMTE1 竞态与跨 gS1 位图槽位竞态、 128 块快速 PA DMA 与双层位图跳过）、ascendc_fqlim_v1.patch 与通用 Python V5 运行时钩子， 已以相同多架构摘要同步至华为 SWR 与 quay.io 公网仓库； 需较新 910B 驱动（实测 26.2.RC1），标记为 manual_only 以免覆盖存量 CANN 9.1/9.2 机队的自动选档， 由 deepseek-ai/deepseek-v4.1-flash-1214 与 meta-models/muse-glimmer-1.5-30b 昇腾 910B 模板固定引用。 真机证据：2026-12-25 在 Ascend 910B4 上通过 QLI v8 18/18 FP32 参照测试、FQLIM v1 87/87 上游 pytest 与 400/400 次 mode=2 竞态回归（G=32/64，q=16/259，k=32768）；r1 基线于 2026-12-15 在 8 × Ascend 910B3（64 GiB，aarch64，驱动 26.2.RC1，CANN 9.3.0.P257）验证 DeepSeek-V4.1-Flash-1214 W4A8 （DP8+EP8+DSpark K=5+1M 上下文）：64/256 并发持续输出 4,034.5 / 8,507.9 tok/s，GSM8K-100 98/100，4K-285K NIAH 100%。\nmodel: 910b"
         },
         {
           "name": "cann9.3-910b-vllm0.35.0.dev1-r1",

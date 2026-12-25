@@ -342,14 +342,14 @@ func TestForwardRefusalsDuringAReopening(t *testing.T) {
 		forward.refusePublic(rec, httptest.NewRequest(http.MethodGet, "/api/v1/nodes", nil), reason)
 		return rec.Header().Get(businessRefusalHeader)
 	}
-	for _, reason := range []string{refusalNoKnownLeader, refusalLeaderUnreachable} {
+	for _, reason := range []string{refusalNoKnownLeader, refusalDatabaseCatchingUp, refusalLeaderUnreachable} {
 		if got := refusal(reason); got != reason {
 			t.Fatalf("not reopening, %s: %q", reason, got)
 		}
 	}
 	hold.awaitSchema()
 	hold.observePhase(store.MaintenanceServing, time.Minute)
-	for _, reason := range []string{refusalNoKnownLeader, refusalLeaderUnreachable} {
+	for _, reason := range []string{refusalNoKnownLeader, refusalDatabaseCatchingUp, refusalLeaderUnreachable} {
 		if got := refusal(reason); got != refusalClusterUpgrade {
 			t.Fatalf("reopening, %s: %q", reason, got)
 		}

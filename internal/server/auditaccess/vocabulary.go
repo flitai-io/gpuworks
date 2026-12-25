@@ -12,9 +12,10 @@ import (
 
 // The object kinds of the events no core route records.
 const (
-	kindAccount = "user"
-	kindEvent   = "audit_event"
-	kindSetting = "setting"
+	kindAccount        = "user"
+	kindEvent          = "audit_event"
+	kindIdentitySource = "identity_source"
+	kindSetting        = "setting"
 )
 
 // Vocabulary is what a core audit event can say. routes are the actions of the
@@ -29,6 +30,8 @@ func Vocabulary(routes map[string][]string, kinds []string) dto.AuditVocabulary 
 			of[name] = []string{kindAccount}
 		}
 	}
+	of[auth.AuditSignIn] = []string{kindIdentitySource, kindAccount}
+	of[auth.AuditUserRename] = []string{kindAccount}
 	of[auditlog.ActionTrim] = []string{kindEvent}
 	of[auditlog.ActionTrimSize] = []string{kindEvent}
 	of[auditlog.ActionRetentionSet] = []string{kindSetting}

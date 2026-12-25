@@ -51,6 +51,17 @@ func (s *Store) SingleMemberObservation(sets []MigrationSet) (*SingleMemberObser
 	return &SingleMemberObservation{st: s, db: single.db, raftDir: single.raftDir, sets: append([]MigrationSet(nil), sets...)}, true
 }
 
+// DatabaseCatchUp reports whether this single member's database process has
+// caught up after starting (ADR 0109 decision 20) and its last catch-up error
+// while it has not.
+func (o *SingleMemberObservation) DatabaseCatchUp() (caughtUp bool, lastErr string, ok bool) {
+	if o == nil || o.db == nil {
+		return false, "", false
+	}
+	n := o.db.NodeLeader()
+	return !n.CatchingUp(), n.CatchUpError, true
+}
+
 // Close satisfies the session's shape; the store owns the database.
 func (o *SingleMemberObservation) Close() error { return nil }
 

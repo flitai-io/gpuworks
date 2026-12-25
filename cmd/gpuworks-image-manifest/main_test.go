@@ -93,8 +93,8 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if _, ok := versions["rocm10.0-llama.cpp-b13559-r2"]; ok {
 		t.Fatal("rocm10.0-llama.cpp-b13559-r2 is catalog: false and must stay out of the seed")
 	}
-	if v, ok := versions["cann9.3-910b-vllm0.34.0rc1-r1"]; !ok || v.AutoSelect != "manual" {
-		t.Fatalf("cann9.3-910b-vllm0.34.0rc1-r1 = %+v (ok=%v), want manual catalog entry", v, ok)
+	if v, ok := versions["cann9.3-910b-vllm0.34.0rc1-r2"]; !ok || v.AutoSelect != "manual" {
+		t.Fatalf("cann9.3-910b-vllm0.34.0rc1-r2 = %+v (ok=%v), want manual catalog entry", v, ok)
 	}
 	if v, ok := versions["cann9.3-910b-vllm0.35.0.dev1-r1"]; !ok || v.AutoSelect != "manual" || v.RegistryDigest != "sha256:f1fb0bd533108eff2ad282735fd8c7a63173b2c4bcc93a4206a5dce79d03678f" {
 		t.Fatalf("cann9.3-910b-vllm0.35.0.dev1-r1 = %+v (ok=%v), want pinned manual catalog entry", v, ok)

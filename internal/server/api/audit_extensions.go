@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/go-chi/chi/v5/middleware"
+
+	"gpuworks.ai/gpuworks/internal/server/accounts"
 	"gpuworks.ai/gpuworks/internal/server/auditlog"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -41,6 +44,38 @@ func (e AuditExempt) String() string {
 func MarkAuditUnchanged(ctx context.Context) {
 	mark, _ := ctx.Value(auditMarkKey{}).(*store.AuditMark)
 	mark.NoteUnchanged()
+}
+
+// withRequestOrigin puts the resolved requestOrigin in the context of an
+// extension route so RequestOrigin and ModuleAudit can read it from ctx
+// without the module parsing headers or knowing proxy rules.
+func (a *apiHandlers) withRequestOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestOriginKey{}, a.requestOrigin(r))))
+	})
+}
+
+// RequestOrigin is where the HTTP request of ctx came from, for host.accounts
+// (accounts.Accounts.ForRequest): its request id, client address resolved under
+// the server's trusted proxy rules, proxy peer address when different, and
+// audit mark (nil on a read route or with audit off). It reports false for a
+// context that is not serving an extension route.
+func RequestOrigin(ctx context.Context) (accounts.Origin, bool) {
+	o, ok := ctx.Value(requestOriginKey{}).(requestOrigin)
+	if !ok {
+		return accounts.Origin{}, false
+	}
+	mark, _ := ctx.Value(auditMarkKey{}).(*store.AuditMark)
+	var m interface{ Recorded() bool }
+	if mark != nil {
+		m = mark
+	}
+	return accounts.Origin{
+		RequestID:  middleware.GetReqID(ctx),
+		ClientAddr: o.client,
+		PeerAddr:   o.peer,
+		Mark:       m,
+	}, true
 }
 
 // auditedExtension is what the audit events of an extension's route say about

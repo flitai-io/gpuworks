@@ -92,9 +92,23 @@ class TestCannVllmAscendFixes(unittest.TestCase):
         self.assertIn("KEY_BUF_NUM = 2", qli_v032)
         self.assertIn("wsCSlotIdx_", qli_v032)
         self.assertNotIn("4-slot Key L1 (64KB)", qli_v032)
+        # TPipe::Init() reserves M_MTE1 EVENT_ID0..2; L0A pin guard MUST use EVENT_ID7 + explicit MTE1_M fence
+        self.assertIn("L0A_PIN_M_MTE1_EVENT = EVENT_ID7", qli_v032)
+        self.assertIn("L0A_PIN_MTE1_M_EVENT = EVENT_ID6", qli_v032)
+        for reserved in ("EVENT_ID0", "EVENT_ID1", "EVENT_ID2"):
+            self.assertNotIn(f"L0A_PIN_M_MTE1_EVENT = {reserved}", qli_v032)
+        # Mode=2 bitmap slot MUST alternate per gS1 (gS1BitmapSeq & 1U), never gloop % WS_DOUBLE
+        self.assertIn("gS1BitmapSeq", qli_v032)
+        self.assertNotIn("curBitmapSlot = gloop % WS_DOUBLE", qli_v032)
 
         # QLI v8 (v0.34) invariants: fixed CalcMmInfo s2GmOffset copy, DMA bitmap merge, shift-only Vec0, candDriven intact
         self.assertIn("mmInfo.s2GmOffset = lastMmInfo.s2GmOffset;", qli_v034)
+        self.assertIn("gS1BitmapSeq", qli_v034)
+        self.assertNotIn("curBitmapSlot = gloop % WS_DOUBLE", qli_v034)
+        self.assertIn(
+            "if (runInfo.isFirstS2InnerLoop) {\n+                SetFlag<HardEvent::MTE2_MTE1>(MTE2_MTE1_EVENT);\n+                WaitFlag<HardEvent::MTE2_MTE1>(MTE2_MTE1_EVENT);",
+            qli_v034,
+        )
         self.assertIn("AscendC::DataCopy(partnerUb, mode2BitmapGm_[partnerBase], cpIn);", qli_v034)
         self.assertIn("!hasCandidateBlockLength_", qli_v034)
 

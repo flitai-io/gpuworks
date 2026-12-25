@@ -26,24 +26,24 @@ func TestTenantsKeepTheirOwnAccountsAndIdentities(t *testing.T) {
 		t.Fatalf("handles answer for %d and %d", first.Tenant(), second.Tenant())
 	}
 
-	carol1, link1, err := st.CreateExternalUser("carol", "acme", "corp:9")
+	carol1, link1, err := st.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if carol1.TenantID != DefaultTenantID || link1.TenantID != DefaultTenantID {
 		t.Fatalf("the Store's account is in tenant %d, its link in %d", carol1.TenantID, link1.TenantID)
 	}
-	carol2, link2, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol2, link2, err := second.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatalf("carol in the second tenant: %v", err)
 	}
 	if carol2.TenantID != 2 || link2.TenantID != 2 || carol2.ID == carol1.ID {
 		t.Fatalf("second carol = %+v link %+v", carol2, link2)
 	}
-	if _, _, err := second.CreateExternalUser("carol", "acme", "corp:10"); !errors.Is(err, ErrUsernameTaken) {
+	if _, _, err := second.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:10"); !errors.Is(err, ErrUsernameTaken) {
 		t.Fatalf("a second carol in one tenant = %v, want ErrUsernameTaken", err)
 	}
-	if _, _, err := second.CreateExternalUser("dave", "acme", "corp:9"); !errors.Is(err, ErrIdentityTaken) {
+	if _, _, err := second.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "dave", "acme", "corp:9"); !errors.Is(err, ErrIdentityTaken) {
 		t.Fatalf("a second acme corp:9 in one tenant = %v, want ErrIdentityTaken", err)
 	}
 
@@ -90,7 +90,7 @@ func TestTenantsKeepTheirOwnAccountsAndIdentities(t *testing.T) {
 	}
 
 	// A connector's write in one tenant leaves the other tenant's person alone.
-	if _, err := second.DisableLinkedAccount("acme", "corp:9"); err != nil {
+	if _, err := second.DisableLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:9"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := first.FindUserByIdentity("acme", "corp:9"); err != nil {
@@ -99,7 +99,7 @@ func TestTenantsKeepTheirOwnAccountsAndIdentities(t *testing.T) {
 	if _, err := second.FindUserByIdentity("acme", "corp:9"); !errors.Is(err, ErrUserDisabled) {
 		t.Fatalf("second tenant's disabled account = %v, want ErrUserDisabled", err)
 	}
-	if _, err := second.RenameLinkedAccount("acme", "corp:9", "admin"); err != nil {
+	if _, err := second.RenameLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:9", "admin"); err != nil {
 		t.Fatalf("renaming to a username only another tenant has: %v", err)
 	}
 	if _, err := first.AuthenticateUser("admin", "gpuworks-test-password-2026"); err != nil {
@@ -155,7 +155,7 @@ func TestCredentialsReadTheirAccountInTheirOwnTenant(t *testing.T) {
 		t.Fatalf("the session's account = %+v, %v; want the admin", got, err)
 	}
 
-	carol, carolLink, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, carolLink, err := second.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,11 +265,11 @@ func TestEveryHandleMethodStaysInItsTenant(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	first := st.InTenant(DefaultTenantID)
 	second := secondTenant(t, st)
-	carol1, _, err := first.CreateExternalUser("carol", "acme", "corp:9")
+	carol1, _, err := first.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol2, link2, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol2, link2, err := second.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestEveryHandleMethodStaysInItsTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u, n, err := second.RevokeLinkedAccountSessions("acme", "corp:9"); err != nil || u.ID != carol2.ID || n != 0 {
+	if u, n, err := second.RevokeLinkedAccountSessions(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:9"); err != nil || u.ID != carol2.ID || n != 0 {
 		t.Fatalf("second.RevokeLinkedAccountSessions = %+v %d %v", u, n, err)
 	}
 	if _, _, err := st.ManagementSessionByHash(HashToken(session)); err != nil {
@@ -324,10 +324,10 @@ func TestEveryHandleMethodStaysInItsTenant(t *testing.T) {
 	if u, err := second.EnableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), carol2.ID); err != nil || u.DisabledAt != nil {
 		t.Fatalf("second.EnableUser = %+v, %v", u, err)
 	}
-	if _, err := second.DisableLinkedAccount("acme", "corp:9"); err != nil {
+	if _, err := second.DisableLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:9"); err != nil {
 		t.Fatal(err)
 	}
-	if u, err := second.EnableLinkedAccount("acme", "corp:9"); err != nil || u.ID != carol2.ID {
+	if u, err := second.EnableLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:9"); err != nil || u.ID != carol2.ID {
 		t.Fatalf("second.EnableLinkedAccount = %+v, %v", u, err)
 	}
 
@@ -363,7 +363,7 @@ func TestAnExternalAccountNeedsAnOpenTenant(t *testing.T) {
 		tenant TenantID
 		want   error
 	}{{0, ErrTenantNotFound}, {9, ErrTenantNotFound}, {2, ErrTenantDisabled}} {
-		if _, _, err := st.InTenant(c.tenant).CreateNamedExternalUser("carol", "Carol", "acme", "corp:9"); !errors.Is(err, c.want) {
+		if _, _, err := st.InTenant(c.tenant).CreateNamedExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "Carol", "acme", "corp:9"); !errors.Is(err, c.want) {
 			t.Fatalf("an account in tenant %d = %v, want %v", c.tenant, err, c.want)
 		}
 	}
@@ -380,7 +380,7 @@ func TestAnExternalAccountNeedsAnOpenTenant(t *testing.T) {
 	if _, err := st.EnableTenant(ctx, SystemAudit(AuditSourceSeed, "tests.prepare"), 2); err != nil {
 		t.Fatal(err)
 	}
-	if u, _, err := second.CreateNamedExternalUser("carol", "Carol", "acme", "corp:9"); err != nil || u.TenantID != 2 {
+	if u, _, err := second.CreateNamedExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "Carol", "acme", "corp:9"); err != nil || u.TenantID != 2 {
 		t.Fatalf("an account in the enabled tenant = %+v %v", u, err)
 	}
 }

@@ -389,8 +389,11 @@ func (m *extensionMounter) checkNav(n dto.NavContribution) dto.NavContribution {
 // 404 so stays ahead of every 403 an action earns (ADR 0101 decision 7).
 func (a *apiHandlers) extensionChain(name string, spec RouteSpec, h http.Handler) http.Handler {
 	// The request's write ledger opens immediately before the handler, as
-	// on a core route (ADR 0147 decision 3 B).
-	h = openLedger(spec.Method, "/api/v1"+spec.Pattern, h)
+	// on a core route (ADR 0147 decision 3 B). The resolved origin enters the
+	// context for every extension route, public ones included, so modules
+	// reach it through Host.AccountsFor and Host.ModuleAudit without parsing
+	// headers.
+	h = openLedger(spec.Method, "/api/v1"+spec.Pattern, a.withRequestOrigin(h))
 	if spec.Access == AccessPublic {
 		// No session is read, so there are no claims, no restriction and
 		// no assistant read; the limiter stands where authentication
