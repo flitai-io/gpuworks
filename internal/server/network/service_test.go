@@ -1,6 +1,7 @@
 package network
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -78,7 +79,7 @@ func TestStoragePathViaService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register d: %+v", err)
 	}
-	if err := svc.SetManagementRolesOff("uuid-c", []string{netplan.RoleStorageSync}); err != nil {
+	if err := svc.SetManagementRolesOff(context.Background(), testRolesAudit(), "uuid-c", []string{netplan.RoleStorageSync}); err != nil {
 		t.Fatalf("set roles off: %+v", err)
 	}
 	if _, err := svc.StoragePath(c.ID, d.ID); !errors.Is(err, netplan.ErrNoStoragePath) {
@@ -185,7 +186,7 @@ func TestCanServe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %+v", err)
 	}
-	if err := svc.SetManagementRolesOff(n1.UUID, []string{netplan.RoleServing}); err != nil {
+	if err := svc.SetManagementRolesOff(context.Background(), testRolesAudit(), n1.UUID, []string{netplan.RoleServing}); err != nil {
 		t.Fatalf("set roles off: %+v", err)
 	}
 	reloaded, err := st.NodeByUUID(n1.UUID)
@@ -200,7 +201,7 @@ func TestCanServe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %+v", err)
 	}
-	if err := svc.SetManagementRolesOff(n2.UUID, []string{netplan.RoleServing}); err != nil {
+	if err := svc.SetManagementRolesOff(context.Background(), testRolesAudit(), n2.UUID, []string{netplan.RoleServing}); err != nil {
 		t.Fatalf("set roles off: %+v", err)
 	}
 	svcNet, err := svc.CreateNetwork(NetworkSpec{Name: "own-serving", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet})
@@ -303,7 +304,7 @@ func TestComputeGroupErrorWhenRoleOffAndNoNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %+v", err)
 	}
-	if err := svc.SetManagementRolesOff(r.UUID, []string{netplan.RoleCompute}); err != nil {
+	if err := svc.SetManagementRolesOff(context.Background(), testRolesAudit(), r.UUID, []string{netplan.RoleCompute}); err != nil {
 		t.Fatalf("set roles off: %+v", err)
 	}
 	reportInventory(t, st, s2.UUID, proto.NetInventory{

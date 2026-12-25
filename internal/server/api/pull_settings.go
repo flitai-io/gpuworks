@@ -337,5 +337,6 @@ func (a *apiHandlers) restartNodeRuntime(w http.ResponseWriter, r *http.Request)
 	if observed != nil {
 		out.Proxy = runtimeProxyDTO(observed, selection.Network())
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.NodeAuditObject(node), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, out)
 }

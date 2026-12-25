@@ -29,7 +29,7 @@ func (a *apiHandlers) deleteSlurmCluster(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	st := a.d.Store.SlurmClusterRepo().DeletingAs(requestDeleter(r))
+	st := a.d.Store.SlurmClusterRepo().WithAudit(r.Context(), a.audit(r)).DeletingAs(requestDeleter(r))
 	if err := a.slurm.DeleteEntry(st, a.d.Log, chi.URLParam(r, "uuid"), withNodes); err != nil {
 		writeSlurmErr(w, err)
 		return

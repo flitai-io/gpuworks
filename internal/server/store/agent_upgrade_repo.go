@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -10,7 +11,11 @@ import (
 // AgentUpgradeRepo adapts *Store to upgrademodel.Store so agentupgrade never
 // imports store.
 type AgentUpgradeRepo struct {
-	st *Store
+	st       *Store
+	ctx      context.Context
+	audit    Audit
+	audited  bool
+	nodeUUID string
 }
 
 // AgentUpgradeRepo returns the agent-upgrade repository backed by s.
@@ -19,6 +24,28 @@ func (s *Store) AgentUpgradeRepo() upgrademodel.Store {
 		return nil
 	}
 	return &AgentUpgradeRepo{st: s}
+}
+
+// BindAgentUpgradeAudit binds a caller's audit context to a store-backed
+// upgrademodel.Store for one management operation on an upgrade batch.
+func BindAgentUpgradeAudit(ctx context.Context, by Audit) func(upgrademodel.Store) upgrademodel.Store {
+	return func(s upgrademodel.Store) upgrademodel.Store {
+		if repo, ok := s.(*AgentUpgradeRepo); ok {
+			return &AgentUpgradeRepo{st: repo.st, ctx: ctx, audit: by, audited: true}
+		}
+		return s
+	}
+}
+
+// BindNodeAgentUpgradeAudit binds a caller's audit context to a store-backed
+// upgrademodel.Store for a single-node upgrade (event object is that node).
+func BindNodeAgentUpgradeAudit(ctx context.Context, by Audit, nodeUUID string) func(upgrademodel.Store) upgrademodel.Store {
+	return func(s upgrademodel.Store) upgrademodel.Store {
+		if repo, ok := s.(*AgentUpgradeRepo); ok {
+			return &AgentUpgradeRepo{st: repo.st, ctx: ctx, audit: by, audited: true, nodeUUID: nodeUUID}
+		}
+		return s
+	}
 }
 
 // AgentUpgradeNode projects one store.Node onto upgrademodel.Node.
@@ -139,7 +166,15 @@ func (r *AgentUpgradeRepo) CreateAgentUpgrade(run *upgrademodel.Run, items []upg
 	for i, item := range items {
 		si[i] = fromUpgradeItem(item)
 	}
-	saved, err := r.st.CreateAgentUpgrade(&sr, si, now)
+	var (
+		saved *AgentUpgradeRun
+		err   error
+	)
+	if r.audited {
+		saved, err = r.st.CreateAgentUpgradeAudited(r.ctx, r.audit, r.nodeUUID, &sr, si, now)
+	} else {
+		saved, err = r.st.CreateAgentUpgrade(&sr, si, now)
+	}
 	if err != nil {
 		return nil, mapUpgradeErr(err)
 	}
@@ -172,10 +207,16 @@ func (r *AgentUpgradeRepo) PauseAgentUpgrade(id uint, reason string) error {
 }
 
 func (r *AgentUpgradeRepo) StopAgentUpgrade(id uint, now time.Time, actor string) error {
+	if r.audited {
+		return mapUpgradeErr(r.st.StopAgentUpgradeAudited(r.ctx, r.audit, id, now, actor))
+	}
 	return mapUpgradeErr(r.st.StopAgentUpgrade(id, now, actor))
 }
 
 func (r *AgentUpgradeRepo) VerifyAgentUpgrade(id uint, at time.Time, by, code, note string) (bool, error) {
+	if r.audited {
+		return r.st.VerifyAgentUpgradeAudited(r.ctx, r.audit, id, at, by, code, note)
+	}
 	return r.st.VerifyAgentUpgrade(id, at, by, code, note)
 }
 

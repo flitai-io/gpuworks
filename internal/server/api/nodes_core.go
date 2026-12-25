@@ -140,7 +140,13 @@ func (a *apiHandlers) createNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, serverURLErr)
 		return
 	}
-	n, token, err := a.d.Store.CreateNodePending(req.Name, req.ConnectMode)
+	n, token, err := a.d.Store.CreateNodePendingAudited(r.Context(), a.audit(r), store.PendingNodeOptions{
+		Name:              req.Name,
+		ConnectMode:       req.ConnectMode,
+		ServerURL:         serverURL,
+		ServerDialListen:  serverDialListen,
+		ServerDialAddress: serverDialAddress,
+	})
 	if writeNodeEnrollmentRefused(w, err) {
 		return
 	}
@@ -148,27 +154,7 @@ func (a *apiHandlers) createNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := a.d.Store.SetNodeServerURL(n.UUID, serverURL); err != nil {
-		_ = a.d.Store.DeleteNode(n.UUID)
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	if err := a.d.Store.SetNodeServerDialListen(n.UUID, serverDialListen); err != nil {
-		_ = a.d.Store.DeleteNode(n.UUID)
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	n.ServerDialListen = serverDialListen
-	n.ServerURL = strings.TrimRight(serverURL, "/")
 	cmd := provision.InstallCommand(serverURL, token, req.ConnectMode, serverDialListen)
-	if req.ConnectMode == "server_dial" {
-		if err := a.d.Store.SetNodeServerDialAddress(n.UUID, serverDialAddress); err != nil {
-			_ = a.d.Store.DeleteNode(n.UUID)
-			writeErr(w, http.StatusInternalServerError, err)
-			return
-		}
-		n.ServerDialAddress = serverDialAddress
-	}
 	writeJSON(w, http.StatusCreated, map[string]any{"node": a.nodeView(n), "token": token, "install_command": cmd, "server_url": serverURL, "server_dial_address": n.ServerDialAddress})
 }
 
@@ -224,10 +210,20 @@ func (a *apiHandlers) getNode(w http.ResponseWriter, r *http.Request) {
 // than a timeout.
 const nodeDoctorTimeout = 2 * time.Minute
 
+func (a *apiHandlers) nodeAuditObject(uuid string) store.AuditObject {
+	if a.d.Store != nil {
+		if node, err := a.d.Store.NodeByUUID(uuid); err == nil && node != nil {
+			return store.NodeAuditObject(node)
+		}
+	}
+	return store.NodeAuditObject(&store.Node{UUID: uuid})
+}
+
 func (a *apiHandlers) nodeDoctor(w http.ResponseWriter, r *http.Request) {
+	uuid := chi.URLParam(r, "uuid")
 	if a.d.NodeDoctor != nil {
 		claims, ok := a.claimsFromRequest(r)
-		out, err := a.d.NodeDoctor.Diagnose(r.Context(), chi.URLParam(r, "uuid"), ok && claims.May(auth.ActionNodesAccess))
+		out, err := a.d.NodeDoctor.Diagnose(r.Context(), uuid, ok && claims.May(auth.ActionNodesAccess))
 		if err != nil {
 			status := http.StatusConflict
 			if errors.Is(err, store.ErrNotFound) {
@@ -239,6 +235,7 @@ func (a *apiHandlers) nodeDoctor(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, status, err)
 			return
 		}
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.nodeAuditObject(uuid), store.AuditResultOK, "")
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -247,7 +244,6 @@ func (a *apiHandlers) nodeDoctor(w http.ResponseWriter, r *http.Request) {
 		writeUnavailable(w, ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
 		return
 	}
-	uuid := chi.URLParam(r, "uuid")
 	ctx, cancel := rpccontext.WithTimeout(r.Context(), nodeDoctorTimeout)
 	defer cancel()
 	raw, err := a.d.CallNode(ctx, uuid, proto.RPCNodeDoctor, map[string]any{})
@@ -261,6 +257,7 @@ func (a *apiHandlers) nodeDoctor(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.nodeAuditObject(uuid), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, diagnostics.AgentDoctorReport(out))
 }
 
@@ -302,7 +299,7 @@ func (a *apiHandlers) updateNodeRuntime(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	if err := a.d.Store.SetNodeRuntimePreference(uuid, preference); err != nil {
+	if err := a.d.Store.SetNodeRuntimePreferenceAudited(r.Context(), a.audit(r), uuid, preference); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -314,8 +311,9 @@ func (a *apiHandlers) updateNodeRuntime(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *apiHandlers) upgradeNode(w http.ResponseWriter, r *http.Request) {
+	uuid := chi.URLParam(r, "uuid")
 	if a.d.AgentUpgrades.Service != nil {
-		run, err := a.d.AgentUpgrades.Service.UpgradeNode(r.Context(), chi.URLParam(r, "uuid"), a.agentUpgradeActor(r))
+		run, err := a.d.AgentUpgrades.Service.UpgradeNode(r.Context(), a.audit(r), uuid, a.agentUpgradeActor(r))
 		if err != nil {
 			writeAgentUpgradeError(w, err)
 			return
@@ -327,7 +325,6 @@ func (a *apiHandlers) upgradeNode(w http.ResponseWriter, r *http.Request) {
 		writeUnavailable(w, ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
 		return
 	}
-	uuid := chi.URLParam(r, "uuid")
 	if a.d.Online != nil && !a.d.Online(uuid) {
 		if a.nodeSessionReconnecting(uuid) {
 			writeErr(w, http.StatusServiceUnavailable, messages.NodeSessionReconnectingRefusal(uuid))
@@ -341,6 +338,7 @@ func (a *apiHandlers) upgradeNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.nodeAuditObject(uuid), store.AuditResultOK, "")
 	var result any
 	if len(raw) > 0 && json.Unmarshal(raw, &result) == nil {
 		writeJSON(w, http.StatusAccepted, map[string]any{"status": "upgrading", "result": result})
@@ -371,7 +369,7 @@ func (a *apiHandlers) renameNode(w http.ResponseWriter, r *http.Request) {
 	if !validateNodeName(w, *req.Name) {
 		return
 	}
-	n, err := a.d.Store.RenameNode(chi.URLParam(r, "uuid"), *req.Name)
+	n, err := a.d.Store.RenameNodeAudited(r.Context(), a.audit(r), chi.URLParam(r, "uuid"), *req.Name)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
@@ -388,7 +386,7 @@ func (a *apiHandlers) renameNode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) regenerateNodeToken(w http.ResponseWriter, r *http.Request) {
-	n, token, err := a.d.Store.RegenerateNodeToken(chi.URLParam(r, "uuid"))
+	n, token, err := a.d.Store.RegenerateNodeTokenAudited(r.Context(), a.audit(r), chi.URLParam(r, "uuid"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)

@@ -134,16 +134,22 @@
     }
   },
   "objectKind": {
+    "agent_upgrade": "Agent upgrade",
     "api_key": "Inference token",
     "audit_event": "Audit event",
+    "debug_session": "Debug session",
     "deployment": "Deployment",
+    "diagnostics_bundle": "Diagnostics bundle",
     "identity_source": "Identity source",
+    "kube_cluster": "Kubernetes cluster",
     "model": "Model",
     "node": "Node",
     "platform_token": "Platform API token",
     "priority_class": "Request priority class",
     "setting": "Setting",
+    "slurm_cluster": "Slurm cluster",
     "tenant": "Tenant",
+    "terminal_session": "Terminal session",
     "user": "User"
   },
   "result": {

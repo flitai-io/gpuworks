@@ -59,6 +59,19 @@ func (a *apiHandlers) publicAudit(r *http.Request, ext *auditedExtension) store.
 	}
 }
 
+// enrollmentTokenAudit is audit for a node enrolling with a cluster's
+// enrollment token (ADR 0104 revision, item 5). ActorName is filled once the
+// token resolves to a cluster; the token itself is never recorded.
+func (a *apiHandlers) enrollmentTokenAudit(r *http.Request, clusterName string) store.Audit {
+	origin := a.requestOrigin(r)
+	mark, _ := r.Context().Value(auditMarkKey{}).(*store.AuditMark)
+	return store.Audit{
+		Tenant: store.DefaultTenantID, ActorKind: store.AuditActorEnrollmentToken, ActorName: clusterName,
+		Action: auth.ActionNodesEnroll.Name(), RequestID: middleware.GetReqID(r.Context()),
+		ClientAddr: origin.client, PeerAddr: origin.peer, Mark: mark,
+	}
+}
+
 // ModuleAudit builds the store.ModuleAudit for a compiled module's write from
 // ctx (ADR 0104 decision 5). In a signed-in request the actor is the caller,
 // with OnBehalfOf set to module unless an agent (assistant or mcp) already

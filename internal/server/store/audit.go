@@ -17,9 +17,10 @@ import (
 // The actor kinds and results a caller of the store names; the full sets are
 // package auditlog's.
 const (
-	AuditActorSession       = auditlog.ActorSession
-	AuditActorPlatformToken = auditlog.ActorPlatformToken
-	AuditActorExtension     = auditlog.ActorExtension
+	AuditActorSession         = auditlog.ActorSession
+	AuditActorPlatformToken   = auditlog.ActorPlatformToken
+	AuditActorExtension       = auditlog.ActorExtension
+	AuditActorEnrollmentToken = auditlog.ActorEnrollmentToken
 
 	AuditResultOK      = auditlog.ResultOK
 	AuditResultRefused = auditlog.ResultRefused
@@ -193,7 +194,7 @@ const auditAppendLimit = 2 * time.Second
 // for it, and does not change the answer of an effect that has happened. An
 // event is lost when the process ends between the effect and this call.
 func (s *Store) AppendAudit(ctx context.Context, a Audit, obj AuditObject, result, code string) error {
-	if !s.keepsAudit() {
+	if !s.KeepsAudit() {
 		return nil
 	}
 	storage, err := s.auditStorage()
