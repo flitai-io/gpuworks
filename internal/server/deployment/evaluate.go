@@ -14,19 +14,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// persistCatalogWeight records the catalog spec's weight total on a legacy
-// model row that has none. The estimator used this value for the preview it
-// just computed; writing it here - once, at the boundary that knows both the
-// row and the spec - is what lets planning stay a reader.
-func (s *Service) persistCatalogWeight(model *store.Model, weightBytes int64) {
-	if model == nil || model.ID == 0 || weightBytes <= 0 || model.WeightBytes > 0 || s.d.Store == nil {
-		return
-	}
-	if err := s.d.Store.SetModelWeightBytes(model.ID, weightBytes); err != nil && s.d.Log != nil {
-		s.d.Log.Warn("persist catalog weight bytes", "model", model.ID, "error", err)
-	}
-}
-
 // evaluateSchemaVersion is the evaluate response contract version. It is
 // bumped when a fixture-rendered shape changes meaning; within this plan it
 // stays 1.

@@ -55,6 +55,7 @@ func (a *apiHandlers) probeBenchmarkFromServer(w http.ResponseWriter, r *http.Re
 		writeBenchmarkProbeError(w, err, normalizedURL)
 		return
 	}
+	a.appendAudit(r, store.AuditObject{})
 	writeJSON(w, http.StatusOK, struct {
 		Data []loadgen.Model `json:"data"`
 	}{append([]loadgen.Model{}, models...)})

@@ -104,7 +104,7 @@ func (m *memRepo) fileCount() int {
 	return len(m.files)
 }
 
-func (m *memRepo) CreateFile(f File) error {
+func (m *memRepo) CreateFile(_ Audit, f File) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.files[f.ID] = f
@@ -147,7 +147,7 @@ func (m *memRepo) ListFiles(owner Owner, purpose, after string, limit int) ([]Fi
 	return all, nil
 }
 
-func (m *memRepo) DeleteFile(tenant uint, id string) error {
+func (m *memRepo) DeleteFile(_ Audit, tenant uint, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if f, ok := m.files[id]; !ok || f.TenantID != tenant {
@@ -162,7 +162,7 @@ func (m *memRepo) DeleteFile(tenant uint, id string) error {
 	return nil
 }
 
-func (m *memRepo) CreateBatch(b Batch) error {
+func (m *memRepo) CreateBatch(_ Audit, b Batch) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.createErr != nil {
@@ -307,7 +307,7 @@ func (m *memRepo) AppendResultSegment(_ context.Context, id string, seg ResultSe
 	}
 }
 
-func (m *memRepo) RequestCancel(tenant uint, id string, at time.Time) (Batch, error) {
+func (m *memRepo) RequestCancel(_ Audit, tenant uint, id string, at time.Time) (Batch, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	b, ok := m.batches[id]

@@ -71,8 +71,10 @@ func OrderYieldGroup(st YieldSleepStore, requests []YieldRequest, host HostMemor
 		}
 		writes[i] = store.YieldSleep{
 			TenantID: requests[i].Deployment.TenantID, DeploymentID: requests[i].Deployment.ID,
-			Instances: plan.order.Instances, Level: levels[i],
+			DeploymentName: requests[i].Deployment.Name,
+			Instances:      plan.order.Instances, Level: levels[i],
 			Mode: plan.order.Mode, Held: plan.order.Held, Event: rec,
+			Audit: plan.order.Audit,
 		}
 	}
 	index, err := st.OrderYieldSleeps(writes)

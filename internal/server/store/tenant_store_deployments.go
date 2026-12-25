@@ -232,22 +232,21 @@ func (t *TenantStore) LifecycleSchedule(deploymentID, id uint) (*LifecycleSchedu
 // d.OwnerAccountID is the account that asks for it (ADR 0099 decision 3);
 // the deployment package's create and clone use cases are the only callers
 // (budget store_deployment_inserts_outside_use_cases).
-func (t *TenantStore) CreateDeploymentWithRequirements(d *Deployment, reqs nodelabel.Requirements) (*Deployment, error) {
-	return t.createDeployment(d, reqs, nil)
+func (t *TenantStore) CreateDeploymentWithRequirements(a Audit, d *Deployment, reqs nodelabel.Requirements) (*Deployment, error) {
+	return t.createDeployment(a, d, reqs, nil)
 }
 
 // CreateDeploymentFromTemplate checks a freshly resolved spec before
-// inserting the deployment that pins it. A nonzero modelID also initializes
-// the model's template contract in the same transaction. Cloning a
-// deployment instead copies its frozen snapshot through
-// CreateDeploymentWithRequirements.
-func (t *TenantStore) CreateDeploymentFromTemplate(d *Deployment, reqs nodelabel.Requirements, modelID uint, operations, inputModalities string) (*Deployment, error) {
-	return t.createDeployment(d, reqs, &templateInferenceConfig{
-		modelID: modelID, operations: operations, inputModalities: inputModalities,
-	})
+// inserting the deployment that pins it. Unregistered template models, weight
+// and metadata backfills, and template inference contract initialization all
+// happen in the same transaction as the deployment and its audit events
+// (ADR 0104 decision 2). Cloning a deployment instead copies its frozen
+// snapshot through CreateDeploymentWithRequirements.
+func (t *TenantStore) CreateDeploymentFromTemplate(a Audit, d *Deployment, reqs nodelabel.Requirements, spec TemplateDeploymentSpec) (*Deployment, error) {
+	return t.createDeployment(a, d, reqs, &templateInferenceConfig{spec: spec})
 }
 
-func (t *TenantStore) createDeployment(d *Deployment, reqs nodelabel.Requirements, config *templateInferenceConfig) (*Deployment, error) {
+func (t *TenantStore) createDeployment(a Audit, d *Deployment, reqs nodelabel.Requirements, config *templateInferenceConfig) (*Deployment, error) {
 	var review *ReviewedLaunch
 	if config != nil {
 		review = config.review
@@ -263,9 +262,8 @@ func (t *TenantStore) createDeployment(d *Deployment, reqs nodelabel.Requirement
 	if d.PlacementStrategy == "" {
 		d.PlacementStrategy = PlacementSpread
 	}
-	modelChanged := false
 	var cached *Deployment
-	err = t.s.db.Transaction(func(tx *gorm.DB) error {
+	err = t.s.auditedTx(context.Background(), a, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
 		// A disabled tenant makes no new deployment (ADR 0100 decision 5),
 		// read in the write's transaction.
 		if err := tenantRefusalTx(tx, t.id); err != nil {
@@ -274,8 +272,12 @@ func (t *TenantStore) createDeployment(d *Deployment, reqs nodelabel.Requirement
 		if review != nil {
 			var err error
 			cached, err = t.deploymentResult(tx, review.DeploymentAttempt)
-			if err != nil || cached != nil {
+			if err != nil {
 				return err
+			}
+			if cached != nil {
+				rec.unchanged()
+				return nil
 			}
 		}
 		if err := t.servedNameFree(t.mark(tx), d.ServedName); err != nil {
@@ -297,6 +299,13 @@ func (t *TenantStore) createDeployment(d *Deployment, reqs nodelabel.Requirement
 				return ErrDeploymentTemplateSelectionGone
 			}
 		}
+		var registered []AuditObject
+		if config != nil {
+			var err error
+			if registered, err = registerTemplateModelsTx(tx, d, &config.spec); err != nil {
+				return err
+			}
+		}
 		if err := t.mark(tx).Create(d).Error; err != nil {
 			return err
 		}
@@ -311,12 +320,31 @@ func (t *TenantStore) createDeployment(d *Deployment, reqs nodelabel.Requirement
 				return err
 			}
 		}
-		if config == nil || config.modelID == 0 {
-			return nil
+		var modelChanged bool
+		var configModelID uint
+		if config != nil {
+			configModelID = config.spec.ModelID
+			if configModelID == 0 && (config.spec.Operations != "" || config.spec.InputModalities != "") {
+				configModelID = d.ModelID
+			}
+			if configModelID != 0 {
+				var err error
+				modelChanged, err = updateModelInferenceConfig(tx, configModelID, config.spec.Operations, config.spec.InputModalities, true)
+				if err != nil {
+					return err
+				}
+			}
 		}
-		var err error
-		modelChanged, err = updateModelInferenceConfig(tx, config.modelID, config.operations, config.inputModalities, true)
-		return err
+		rec.afterCommit(func() {
+			if modelChanged {
+				t.s.Bus.PublishChange("model", uintKey(configModelID), "inference_config")
+			}
+			t.s.publishOwned(t.id, "deployment", uintKey(d.ID), "created")
+		})
+		objs := make([]AuditObject, 0, 1+len(registered))
+		objs = append(objs, DeploymentAuditObject(d))
+		objs = append(objs, registered...)
+		return rec.ok(objs...)
 	})
 	if err != nil {
 		return nil, err
@@ -324,11 +352,65 @@ func (t *TenantStore) createDeployment(d *Deployment, reqs nodelabel.Requirement
 	if cached != nil {
 		return cached, nil
 	}
-	if modelChanged {
-		t.s.Bus.PublishChange("model", uintKey(config.modelID), "inference_config")
-	}
-	t.s.publishOwned(t.id, "deployment", uintKey(d.ID), "created")
 	return d, nil
+}
+
+// registerTemplateModelsTx registers any unregistered template models and
+// applies catalog weight/metadata backfills inside the deployment create
+// transaction, returning a RegisteredModelAuditObject for each newly inserted
+// model row (ADR 0104 decision 2).
+func registerTemplateModelsTx(tx *gorm.DB, d *Deployment, spec *TemplateDeploymentSpec) ([]AuditObject, error) {
+	var registered []AuditObject
+	registerOne := func(m *Model) error {
+		if m == nil || m.ID != 0 {
+			return nil
+		}
+		candidate := *m
+		got, created, err := insertModelTx(tx, &candidate)
+		if err != nil {
+			return err
+		}
+		*m = *got
+		if created {
+			registered = append(registered, RegisteredModelAuditObject(got))
+		}
+		return nil
+	}
+	if spec.PrimaryModel != nil {
+		if err := registerOne(spec.PrimaryModel); err != nil {
+			return nil, err
+		}
+		d.ModelID = spec.PrimaryModel.ID
+		if spec.BackfillMeta != "" {
+			if err := tx.Model(&Model{}).Where("id = ? AND trim(meta) = ''", spec.PrimaryModel.ID).Update("meta", spec.BackfillMeta).Error; err != nil {
+				return nil, err
+			}
+			if spec.PrimaryModel.Meta == "" {
+				spec.PrimaryModel.Meta = spec.BackfillMeta
+			}
+		}
+		if spec.BackfillWeightBytes > 0 {
+			if err := tx.Model(&Model{}).Where("id = ? AND weight_bytes <= 0", spec.PrimaryModel.ID).Update("weight_bytes", spec.BackfillWeightBytes).Error; err != nil {
+				return nil, err
+			}
+			if spec.PrimaryModel.WeightBytes <= 0 {
+				spec.PrimaryModel.WeightBytes = spec.BackfillWeightBytes
+			}
+		}
+	}
+	for _, extra := range spec.ExtraModels {
+		if err := registerOne(extra); err != nil {
+			return nil, err
+		}
+	}
+	if spec.BindSnapshot != nil {
+		snap, err := spec.BindSnapshot()
+		if err != nil {
+			return nil, err
+		}
+		d.CatalogSelectionSnapshot = snap
+	}
+	return registered, nil
 }
 
 // servedNameFree reports whether no deployment of the tenant holds name

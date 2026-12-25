@@ -62,7 +62,7 @@ func (a *apiHandlers) createSchedule(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	row, err := schedule.Create(req)
+	row, err := schedule.Create(a.audit(r), req)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return
@@ -86,7 +86,7 @@ func (a *apiHandlers) updateSchedule(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	row, err := order.Replace(req)
+	row, err := order.Replace(a.audit(r), req)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return
@@ -99,7 +99,7 @@ func (a *apiHandlers) deleteSchedule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := schedule.Delete(parseUint(chi.URLParam(r, "sid"))); err != nil {
+	if err := schedule.Delete(a.audit(r), parseUint(chi.URLParam(r, "sid"))); err != nil {
 		writeUseCaseErr(w, err)
 		return
 	}

@@ -29,10 +29,10 @@ func twoTenantDeployments(t *testing.T) (st *Store, first, second *TenantStore, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mine, err = first.CreateDeploymentWithRequirements(&Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: dora.ID}, nodelabel.Requirements{"zone": {"a"}}); err != nil {
+	if mine, err = first.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: dora.ID}, nodelabel.Requirements{"zone": {"a"}}); err != nil {
 		t.Fatal(err)
 	}
-	if theirs, err = second.CreateDeploymentWithRequirements(&Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: carol.ID}, nil); err != nil {
+	if theirs, err = second.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: carol.ID}, nil); err != nil {
 		t.Fatalf("the same served name in tenant 2: %v", err)
 	}
 	for _, inst := range []*Instance{{UUID: "mine-1", DeploymentID: mine.ID}, {UUID: "theirs-1", DeploymentID: theirs.ID}} {
@@ -93,7 +93,7 @@ func TestServedNameIsFreePerTenantAndTheRefusalNamesOnlyTheTenantsHolder(t *test
 		h      *TenantStore
 		holder *Deployment
 	}{{first, mine}, {second, theirs}} {
-		_, err := c.h.CreateDeploymentWithRequirements(&Deployment{Name: "again", ServedName: "chat", OwnerAccountID: c.holder.OwnerAccountID}, nil)
+		_, err := c.h.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "again", ServedName: "chat", OwnerAccountID: c.holder.OwnerAccountID}, nil)
 		var inUse *ServedNameInUseError
 		if !errors.As(err, &inUse) || inUse.HolderID != c.holder.ID {
 			t.Fatalf("tenant %d: a second chat = %v, want SERVED_NAME_IN_USE naming its own deployment %d", c.h.Tenant(), err, c.holder.ID)
@@ -103,7 +103,7 @@ func TestServedNameIsFreePerTenantAndTheRefusalNamesOnlyTheTenantsHolder(t *test
 	if err := first.s.DB().Create(&Tenant{ID: 3, Slug: "third", Name: "Third"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.s.InTenant(3).CreateDeploymentWithRequirements(&Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: 99}, nil); err != nil {
+	if _, err := first.s.InTenant(3).CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: 99}, nil); err != nil {
 		t.Fatalf("chat in a tenant that has none: %v", err)
 	}
 }
@@ -158,20 +158,20 @@ func TestPlatformWritesUnderADeploymentLandInItsTenant(t *testing.T) {
 	if err != nil || inst.TenantID != 2 {
 		t.Fatalf("an instance the platform created for tenant 2's deployment = %+v (%v), want it in tenant 2", inst, err)
 	}
-	if err := st.SetDeploymentRequirements(theirs.ID, nodelabel.Requirements{"zone": {"b"}}, PlacementSpread); err != nil {
+	if err := st.SetDeploymentRequirements(testAudit(), theirs.ID, nodelabel.Requirements{"zone": {"b"}}, PlacementSpread); err != nil {
 		t.Fatalf("replacing tenant 2's requirements: %v", err)
 	}
 	if reqs, err := st.DeploymentRequirements(theirs.ID); err != nil || len(reqs["zone"]) != 1 || reqs["zone"][0] != "b" {
 		t.Fatalf("tenant 2's requirements = %v (%v)", reqs, err)
 	}
 	sc := &LifecycleSchedule{DeploymentID: theirs.ID, Action: "sleep", Weekdays: 1, Minute: 60, Enabled: true}
-	if err := st.CreateLifecycleSchedule(sc); err != nil {
+	if err := st.CreateLifecycleSchedule(testAudit(), sc); err != nil {
 		t.Fatalf("a schedule for tenant 2's deployment: %v", err)
 	}
 	if got, err := second.LifecycleSchedules(theirs.ID); err != nil || len(got) != 1 {
 		t.Fatalf("tenant 2's schedules = %+v (%v)", got, err)
 	}
-	if err := st.CreateLifecycleSchedule(&LifecycleSchedule{DeploymentID: 999, Action: "sleep", Weekdays: 1}); !errors.Is(err, ErrNotFound) {
+	if err := st.CreateLifecycleSchedule(testAudit(), &LifecycleSchedule{DeploymentID: 999, Action: "sleep", Weekdays: 1}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a schedule for no deployment = %v, want ErrNotFound", err)
 	}
 }
@@ -182,11 +182,11 @@ func TestPlatformWritesUnderADeploymentLandInItsTenant(t *testing.T) {
 // table's index by the deployment, with no sort.
 func TestTenantHandleReadsRequirementsAndSchedulesOnlyOfItsDeployments(t *testing.T) {
 	st, first, second, mine, theirs := twoTenantDeployments(t)
-	if err := st.SetDeploymentRequirements(theirs.ID, nodelabel.Requirements{"zone": {"b", "c"}}, PlacementSpread); err != nil {
+	if err := st.SetDeploymentRequirements(testAudit(), theirs.ID, nodelabel.Requirements{"zone": {"b", "c"}}, PlacementSpread); err != nil {
 		t.Fatal(err)
 	}
 	sc := &LifecycleSchedule{DeploymentID: theirs.ID, Action: "sleep", Weekdays: 1, Minute: 60, Enabled: true}
-	if err := st.CreateLifecycleSchedule(sc); err != nil {
+	if err := st.CreateLifecycleSchedule(testAudit(), sc); err != nil {
 		t.Fatal(err)
 	}
 	if reqs, err := second.DeploymentRequirements(theirs.ID); err != nil || len(reqs) != 1 || len(reqs["zone"]) != 2 || reqs["zone"][0] != "b" || reqs["zone"][1] != "c" {

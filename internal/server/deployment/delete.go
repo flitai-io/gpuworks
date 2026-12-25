@@ -21,8 +21,8 @@ type DeleteReader interface {
 // deployment reaches it only after the DeleteReader found it.
 type DeleteStore interface {
 	NodeByID(id uint) (*store.Node, error)
-	SetDeploymentStateContext(ctx context.Context, id uint, state store.DeploymentState) error
-	DeleteDeploymentContext(ctx context.Context, id uint) error
+	SetDeploymentStateContext(ctx context.Context, a store.Audit, id uint, state store.DeploymentState) error
+	DeleteDeploymentContext(ctx context.Context, a store.Audit, id uint) error
 }
 
 // DesiredStateSync replays a node's desired state to it and returns once it
@@ -59,15 +59,16 @@ func NewDeleter(read DeleteReader, st DeleteStore, sync DesiredStateSync, log *s
 // instances down and then removes the record. One already being deleted is
 // left as it is, with nothing written. Any failure to read the deployment is
 // KindNotFound.
-func (d *Deleter) Delete(ctx context.Context, id uint) error {
+func (d *Deleter) Delete(ctx context.Context, a store.Audit, id uint) error {
 	dep, err := d.read.Deployment(id)
 	if err != nil {
 		return notFound(err)
 	}
 	if dep.State == store.DeployDeleting {
+		a.Mark.NoteUnchanged()
 		return nil
 	}
-	if err := d.store.SetDeploymentStateContext(ctx, id, store.DeployDeleting); err != nil {
+	if err := d.store.SetDeploymentStateContext(ctx, a, id, store.DeployDeleting); err != nil {
 		return missingOrInternal(err)
 	}
 	return nil
@@ -89,14 +90,14 @@ func (d *Deleter) Delete(ctx context.Context, id uint) error {
 // happen after the row is gone, or the re-sync would still be describing the
 // deployment as live. It is best effort - that is what force means - so an
 // unreachable node is logged and the delete stands.
-func (d *Deleter) ForceDelete(ctx context.Context, id uint) error {
+func (d *Deleter) ForceDelete(ctx context.Context, a store.Audit, id uint) error {
 	dep, err := d.read.Deployment(id)
 	if err != nil {
 		return notFound(err)
 	}
 	// Read before the delete, which removes the instances too.
 	nodes := d.nodesRunning(id)
-	if err := d.store.DeleteDeploymentContext(ctx, id); err != nil {
+	if err := d.store.DeleteDeploymentContext(ctx, a, id); err != nil {
 		return internal(err)
 	}
 	for uuid := range nodes {

@@ -79,7 +79,7 @@ func TestPlaceOnReadsTheStoredState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = change.Apply(lifecycleRequest(t), ReplicasWanted{Replicas: count(5), PlaceOn: []string{"a", "b"}}, nil, "")
+	_, err = change.Apply(lifecycleRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), ReplicasWanted{Replicas: count(5), PlaceOn: []string{"a", "b"}}, nil, "")
 	wantPlaceOnRefusal(t, err, "gpu-b", "offline", nil)
 	f.wantNothingWritten(t)
 }

@@ -120,12 +120,12 @@ func TestEventsNameTheTenantOfADeploymentsRows(t *testing.T) {
 		run  func() error
 		want []string
 	}{
-		{"routing", func() error { return st.SetDeploymentRoutingPolicy(id, "round_robin") }, []string{"deployment/routing"}},
-		{"health check", func() error { return st.SetDeploymentHealthCheck(id, true, 30) }, []string{"deployment/health_check"}},
-		{"tokenize", func() error { return st.SetDeploymentTokenize(id, false) }, []string{"deployment/tokenize"}},
-		{"placement", func() error { return st.SetDeploymentPlacement(id, placement(), `{"p":1}`, "[]", 0) }, []string{"deployment/placement"}},
+		{"routing", func() error { return st.SetDeploymentRoutingPolicy(testAudit(), id, "round_robin") }, []string{"deployment/routing"}},
+		{"health check", func() error { return st.SetDeploymentHealthCheck(testAudit(), id, true, 30) }, []string{"deployment/health_check"}},
+		{"tokenize", func() error { return st.SetDeploymentTokenize(testAudit(), id, false) }, []string{"deployment/tokenize"}},
+		{"placement", func() error { return st.SetDeploymentPlacement(testAudit(), id, placement(), `{"p":1}`, "[]", 0) }, []string{"deployment/placement"}},
 		{"scheduled placement", func() error { return st.ScheduleDeploymentPlacement(ctx, id, placement(), `{"p":2}`, "[]", 0) }, []string{"deployment/placement"}},
-		{"units auto", func() error { return st.SetDeploymentUnitsAuto(id, true, "", "") }, []string{"deployment/placement"}},
+		{"units auto", func() error { return st.SetDeploymentUnitsAuto(testAudit(), id, true, "", "") }, []string{"deployment/placement"}},
 		{"desired state", func() error {
 			in, err := st.InstanceByUUID("a")
 			if err != nil {
@@ -137,35 +137,39 @@ func TestEventsNameTheTenantOfADeploymentsRows(t *testing.T) {
 		{"launch config on the leader", func() error {
 			return st.UpdateDeploymentLaunchConfigsOnLeader(ctx, []DeploymentLaunchConfigUpdate{{ID: id, QuickParamsJSON: "{}", ExtraArgs: "--x", SnapshotJSON: "{}", ExpectedQuickParamsJSON: "{}", ExpectedSnapshotJSON: "{}"}}, "")
 		}, []string{"deployment/launch_config"}},
-		{"catalog selection", func() error { return st.InTenant(2).SetDeploymentCatalogSelection(id, "{}", `{"s":1}`) }, []string{"deployment/catalog_selection"}},
-		{"dGPU quota", func() error { return st.SetDeploymentDGPUQuota(id, 1<<30, both) }, []string{"deployment/" + DeploymentChangeDGPUQuota, "instance/desired-state"}},
-		{"yield policy", func() error { return st.SetDeploymentYieldPolicy(id, yieldpolicy.Policy{}) }, []string{"deployment/yield-policy"}},
-		{"node replacement", func() error { return st.SetDeploymentNodeReplaceAfter(id, 60) }, []string{"deployment/node-replace"}},
+		{"catalog selection", func() error { return st.InTenant(2).SetDeploymentCatalogSelection(testAudit(), id, "{}", `{"s":1}`) }, []string{"deployment/catalog_selection"}},
+		{"dGPU quota", func() error { return st.SetDeploymentDGPUQuota(testAudit(), id, 1<<30, both) }, []string{"deployment/" + DeploymentChangeDGPUQuota, "instance/desired-state"}},
+		{"yield policy", func() error { return st.SetDeploymentYieldPolicy(testAudit(), id, yieldpolicy.Policy{}) }, []string{"deployment/yield-policy"}},
+		{"node replacement", func() error { return st.SetDeploymentNodeReplaceAfter(testAudit(), id, 60) }, []string{"deployment/node-replace"}},
 		{"requirements", func() error {
-			return st.SetDeploymentRequirements(id, nodelabel.Requirements{"zone": {"a"}}, "")
+			return st.SetDeploymentRequirements(testAudit(), id, nodelabel.Requirements{"zone": {"a"}}, "")
 		}, []string{"deployment/" + DeploymentChangeRequirements}},
-		{"replicas", func() error { return st.ScaleDeploymentReplicas(id, 2, 3, nil) }, []string{"deployment/replicas"}},
-		{"scheduled replicas", func() error { return st.ScheduleDeploymentReplicas(ctx, id, 3, 2) }, []string{"deployment/replicas"}},
+		{"replicas", func() error { return st.ScaleDeploymentReplicas(testAudit(), id, 2, 3, nil) }, []string{"deployment/replicas"}},
+		{"scheduled replicas", func() error { return st.ScheduleDeploymentReplicas(ctx, testAudit(), id, 3, 2) }, []string{"deployment/replicas"}},
 		{"replica units", func() error {
-			return st.SetDeploymentReplicaUnits(id, ReplicaUnitsPatch{From: placement(), Replicas: 2})
+			return st.SetDeploymentReplicaUnits(testAudit(), id, ReplicaUnitsPatch{From: placement(), Replicas: 2})
 		}, []string{"deployment/replicas"}},
 		{"scheduled replica units", func() error {
 			return st.ScheduleDeploymentReplicaUnits(ctx, id, ReplicaUnitsPatch{From: placement(), Replicas: 2})
 		}, []string{"deployment/replicas"}},
-		{"schedule created", func() error { return st.CreateLifecycleSchedule(&order) }, []string{"deployment/schedule"}},
-		{"schedule changed", func() error { return st.UpdateLifecycleSchedule(2, &order) }, []string{"deployment/schedule"}},
-		{"schedule deleted", func() error { return st.DeleteLifecycleSchedule(2, id, order.ID) }, []string{"deployment/schedule"}},
+		{"schedule created", func() error { return st.CreateLifecycleSchedule(testAudit(), &order) }, []string{"deployment/schedule"}},
+		{"schedule changed", func() error { return st.UpdateLifecycleSchedule(testAudit(), 2, &order) }, []string{"deployment/schedule"}},
+		{"schedule deleted", func() error { return st.DeleteLifecycleSchedule(testAudit(), 2, id, order.ID) }, []string{"deployment/schedule"}},
 		{"deployment sleep", func() error { return st.OrderDeploymentSleep(id, 1, proto.SleepModeWait) }, []string{"deployment/sleep"}},
-		{"release holds", func() error { _, err := st.ReleaseSleepHolds(id); return err }, []string{"instance/sleep-held", "deployment/sleep"}},
+		{"release holds", func() error { _, err := st.ReleaseSleepHolds(testAudit(), id); return err }, []string{"instance/sleep-held", "deployment/sleep"}},
 		{"wake waiting", func() error { return st.MarkWakeWaiting(id, both, time.Now()) }, []string{"deployment/wake-waiting"}},
 		{"wake waiting ends", func() error { return st.EndWakeWaiting(id, both) }, []string{"deployment/wake-waiting"}},
 		{"instances' wake", func() error { return st.OrderInstancesSleep(id, both, 0, "") }, []string{"instance/desired-state", "deployment/sleep"}},
 		{"sleep order", func() error {
-			return st.WriteSleepOrder(dep, both, 1, proto.SleepModeWait, true, EventRecord{Code: "SLEEP_ORDERED"})
+			return st.WriteSleepOrder(testAudit(), AuditObject{}, dep, both, 1, proto.SleepModeWait, true, EventRecord{Code: "SLEEP_ORDERED"})
 		}, []string{"instance/desired-state", "deployment/sleep"}},
-		{"wake order", func() error { return st.OrderWake(dep, both, false, WakeRecord{Code: "WAKE_ORDERED"}) }, []string{"instance/desired-state", "deployment/sleep"}},
-		{"whole sleep order", func() error { return st.WriteSleepOrder(dep, nil, 1, proto.SleepModeWait, true, EventRecord{}) }, []string{"deployment/sleep"}},
-		{"whole wake order", func() error { return st.OrderWake(dep, both, true, WakeRecord{}) }, []string{"deployment/sleep"}},
+		{"wake order", func() error {
+			return st.OrderWake(testAudit(), AuditObject{}, dep, both, false, WakeRecord{Code: "WAKE_ORDERED"})
+		}, []string{"instance/desired-state", "deployment/sleep"}},
+		{"whole sleep order", func() error {
+			return st.WriteSleepOrder(testAudit(), AuditObject{}, dep, nil, 1, proto.SleepModeWait, true, EventRecord{})
+		}, []string{"deployment/sleep"}},
+		{"whole wake order", func() error { return st.OrderWake(testAudit(), AuditObject{}, dep, both, true, WakeRecord{}) }, []string{"deployment/sleep"}},
 		{"yield", func() error {
 			_, err := st.OrderYieldSleeps([]YieldSleep{{TenantID: 2, DeploymentID: id, Instances: []string{"a"}, Level: 1, Mode: proto.SleepModeWait, Event: EventRecord{Code: "YIELDED_FOR_WAKE"}}})
 			return err
@@ -176,7 +180,7 @@ func TestEventsNameTheTenantOfADeploymentsRows(t *testing.T) {
 		{"status, failed", func() error {
 			return st.UpdateInstanceStatus(proto.InstanceStatus{UUID: "b", State: proto.InstFailed, Message: "gone"})
 		}, []string{"instance/" + proto.InstFailed}},
-		{"rolling restart", func() error { return st.RequestRollingRestart(id, restartAt) }, []string{"deployment/restart", "instance/" + proto.InstRemoving}},
+		{"rolling restart", func() error { return st.RequestRollingRestart(testAudit(), id, restartAt) }, []string{"deployment/restart", "instance/" + proto.InstRemoving}},
 		{"rolling restart done", func() error { return st.FinishRollingRestart(id, restartAt) }, []string{"deployment/restart-done"}},
 		{"edit", func() error {
 			read, err := st.GetDeployment(id)
@@ -189,10 +193,10 @@ func TestEventsNameTheTenantOfADeploymentsRows(t *testing.T) {
 			}
 			next := *read
 			next.ExtraArgs = "--y"
-			_, err = st.EditDeployment(read, reqs, DeploymentEdit{Next: &next, Requirements: nodelabel.Requirements{}, Apply: EditApplyNone})
+			_, err = st.EditDeployment(testAudit(), read, reqs, DeploymentEdit{Next: &next, Requirements: nodelabel.Requirements{}, Apply: EditApplyNone})
 			return err
 		}, []string{"deployment/edit", "deployment/" + DeploymentChangeRequirements}},
-		{"restart now", func() error { _, err := st.RestartDeploymentNow(id); return err }, []string{"deployment/restart", "instance/" + proto.InstRemoving}},
+		{"restart now", func() error { _, err := st.RestartDeploymentNow(testAudit(), id); return err }, []string{"deployment/restart", "instance/" + proto.InstRemoving}},
 		{"failed by the server", func() error {
 			return st.SetInstanceFailed("a", proto.RuntimeFailure{Code: proto.ErrorEngineHealthTimeout}, "timeout")
 		}, []string{"instance/" + proto.InstFailed}},
@@ -212,8 +216,8 @@ func TestEventsNameTheTenantOfADeploymentsRows(t *testing.T) {
 			return st.CreateInstances(ctx, []*Instance{{UUID: "d", DeploymentID: id}}, nil)
 		}, []string{"instance/created"}},
 		{"instance deleted", func() error { return st.DeleteInstance("d") }, []string{"instance/deleted"}},
-		{"stopped", func() error { return st.SetDeploymentState(id, DeployStopped) }, []string{"deployment/state:" + string(DeployStopped)}},
-		{"started", func() error { _, err := st.StartDeployment(id); return err }, []string{"deployment/state:" + string(DeployActive)}},
+		{"stopped", func() error { return st.SetDeploymentState(testAudit(), id, DeployStopped) }, []string{"deployment/state:" + string(DeployStopped)}},
+		{"started", func() error { _, err := st.StartDeployment(testAudit(), id); return err }, []string{"deployment/state:" + string(DeployActive)}},
 		{"priority step", func() error {
 			if err := st.db.Model(&Deployment{}).Where("id = ?", id).Update("priority_scheduling", true).Error; err != nil {
 				return err
@@ -243,7 +247,7 @@ func TestEventsNameTheTenantOfADeploymentsRows(t *testing.T) {
 	// The default tenant's rows name it too.
 	mine, err := st.CreateDeployment(&Deployment{Name: "mine", ServedName: "mine"})
 	must(t, "create", err)
-	must(t, "routing", st.SetDeploymentRoutingPolicy(mine.ID, "round_robin"))
+	must(t, "routing", st.SetDeploymentRoutingPolicy(testAudit(), mine.ID, "round_robin"))
 	seen.expect("default tenant", DefaultTenantID, "deployment/created", "deployment/routing")
 }
 
@@ -281,7 +285,7 @@ func TestEventsNameTheTenantOfItsBatchesRunsAndKeys(t *testing.T) {
 	seen.expect("revoke the account's keys", 2, "apikey/revoked")
 
 	for _, id := range []string{"batch_1", "batch_2"} {
-		must(t, "create batch", second.CreateBatch(newBatchRow(id, user.ID, now), nil))
+		must(t, "create batch", second.CreateBatch(testAudit(), newBatchRow(id, user.ID, now), nil))
 	}
 	seen.expect("create batch", 2, "batch/"+BatchValidating)
 	started, err := st.StartBatch("batch_1", now)
@@ -298,13 +302,13 @@ func TestEventsNameTheTenantOfItsBatchesRunsAndKeys(t *testing.T) {
 	seen.expect("finalize batch", 2, "batch/"+BatchFinalizing)
 	must(t, "finish batch", st.FinishBatch("batch_1", BatchFinish{Status: BatchCompleted, At: now}))
 	seen.expect("finish batch", 2, "batch/"+BatchCompleted)
-	_, err = second.RequestBatchCancel("batch_2", now)
+	_, err = second.RequestBatchCancel(testAudit(), "batch_2", now)
 	must(t, "cancel batch", err)
 	seen.expect("cancel batch", 2, "batch/"+BatchCancelling)
 
 	run := func(origin, state string) *BenchmarkRun {
 		t.Helper()
-		created, err := second.CreateBenchmarkRun(&BenchmarkRun{Name: origin, LoadOrigin: origin}, BenchmarkConflictStart)
+		created, err := second.CreateBenchmarkRun(testAudit(), &BenchmarkRun{Name: origin, LoadOrigin: origin}, BenchmarkConflictStart)
 		must(t, "create run", err)
 		must(t, "set run state", st.db.Model(&BenchmarkRun{}).Where("id = ?", created.ID).Update("state", state).Error)
 		return created
@@ -324,12 +328,12 @@ func TestEventsNameTheTenantOfItsBatchesRunsAndKeys(t *testing.T) {
 	seen.expect("detail", 2, "benchmark/detail")
 	must(t, "warning", st.AddBenchmarkWarning(first.ID, "W"))
 	seen.expect("warning", 2, "benchmark/warning")
-	must(t, "cancel run", second.CancelBenchmarkRun(first.ID, "stop"))
+	must(t, "cancel run", second.CancelBenchmarkRun(testAudit(), first.ID, "stop"))
 	seen.expect("cancel run", 2, "benchmark/canceled")
 	late, _ := json.Marshal(proto.BenchmarkPointResult{Seq: 2, State: "canceled"})
 	must(t, "late point", writes.ApplyStatus(proto.BenchmarkStatus{ID: first.ID, State: "canceled", Point: late}))
 	seen.expect("late point", 2, "benchmark/point")
-	must(t, "delete run", second.DeleteBenchmarkRun(first.ID))
+	must(t, "delete run", second.DeleteBenchmarkRun(testAudit(), first.ID))
 	seen.expect("delete run", 2, "benchmark/deleted")
 
 	run("server", "running")
@@ -404,16 +408,16 @@ func TestUpdateReturningTenantCountsRowsAsUpdatesDoes(t *testing.T) {
 	before, err := st.GetDeployment(dep.ID)
 	must(t, "read", err)
 	time.Sleep(2 * time.Millisecond)
-	must(t, "yield policy", st.SetDeploymentYieldPolicy(dep.ID, yieldpolicy.Policy{}))
+	must(t, "yield policy", st.SetDeploymentYieldPolicy(testAudit(), dep.ID, yieldpolicy.Policy{}))
 	after, err := st.GetDeployment(dep.ID)
 	must(t, "read", err)
 	if !after.UpdatedAt.After(before.UpdatedAt) {
 		t.Fatalf("updated_at %v did not move from %v", after.UpdatedAt, before.UpdatedAt)
 	}
-	if err := st.SetDeploymentNodeReplaceAfter(9999, 1); !errors.Is(err, ErrNotFound) {
+	if err := st.SetDeploymentNodeReplaceAfter(testAudit(), 9999, 1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing deployment = %v", err)
 	}
-	if err := st.SetDeploymentPlacement(dep.ID, "not what is stored", "", "", 0); !errors.Is(err, ErrStateChanged) {
+	if err := st.SetDeploymentPlacement(testAudit(), dep.ID, "not what is stored", "", "", 0); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("lost race = %v", err)
 	}
 }

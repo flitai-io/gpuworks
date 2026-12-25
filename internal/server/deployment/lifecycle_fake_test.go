@@ -124,17 +124,17 @@ func (f *lifecycleFake) setState(id uint, state store.DeploymentState) error {
 	return nil
 }
 
-func (f *lifecycleFake) SetDeploymentState(id uint, state store.DeploymentState) error {
+func (f *lifecycleFake) SetDeploymentState(_ store.Audit, id uint, state store.DeploymentState) error {
 	f.step("state " + string(state))
 	return f.setState(id, state)
 }
 
-func (f *lifecycleFake) SetDeploymentStateContext(ctx context.Context, id uint, state store.DeploymentState) error {
+func (f *lifecycleFake) SetDeploymentStateContext(ctx context.Context, _ store.Audit, id uint, state store.DeploymentState) error {
 	f.stepIn(ctx, "state "+string(state))
 	return f.setState(id, state)
 }
 
-func (f *lifecycleFake) StartDeployment(id uint) (store.DeploymentState, error) {
+func (f *lifecycleFake) StartDeployment(_ store.Audit, id uint) (store.DeploymentState, error) {
 	f.step("start")
 	if f.writeErr != nil {
 		return "", f.writeErr
@@ -148,7 +148,7 @@ func (f *lifecycleFake) StartDeployment(id uint) (store.DeploymentState, error) 
 	return f.dep.State, nil
 }
 
-func (f *lifecycleFake) DeleteDeploymentContext(ctx context.Context, id uint) error {
+func (f *lifecycleFake) DeleteDeploymentContext(ctx context.Context, _ store.Audit, id uint) error {
 	f.stepIn(ctx, "delete")
 	if f.writeErr != nil {
 		return f.writeErr

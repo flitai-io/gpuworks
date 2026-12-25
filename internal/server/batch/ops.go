@@ -67,7 +67,7 @@ func (s *Service) upload(ctx context.Context, owner Owner, filename string, src 
 		s.cfg.Log.Warn("batch: an upload did not reach a majority of the control-plane members", "file", f.ID, "bytes", f.Bytes, "err", err)
 		return File{}, inputStats{}, notReplicated(err)
 	}
-	if err := s.apiRepo.CreateFile(f); err != nil {
+	if err := s.apiRepo.CreateFile(owner.Audit, f); err != nil {
 		_ = os.Remove(dst)
 		return File{}, inputStats{}, err
 	}
@@ -151,7 +151,7 @@ func (s *Service) DeleteFile(owner Owner, id string) error {
 	if err != nil {
 		return err
 	}
-	switch err := s.apiRepo.DeleteFile(owner.TenantID, f.ID); {
+	switch err := s.apiRepo.DeleteFile(owner.Audit, owner.TenantID, f.ID); {
 	case errors.Is(err, ErrFileInUse):
 		return &Error{Status: 409, Type: "invalid_request_error", Code: "file_in_use", Message: "A batch that has not finished uses this file: " + id}
 	case errors.Is(err, ErrNotFound):
@@ -235,7 +235,7 @@ func (s *Service) CreateBatch(owner Owner, req CreateRequest) (Batch, error) {
 		InputFileID: in.ID, CompletionWindow: req.CompletionWindow, Status: StatusValidating, Total: in.Lines,
 		Metadata: req.Metadata, Model: req.Model, PriorityClass: class, CreatedAt: now, ExpiresAt: now.Add(window),
 	}
-	if err := s.apiRepo.CreateBatch(b); err != nil {
+	if err := s.apiRepo.CreateBatch(owner.Audit, b); err != nil {
 		if errors.Is(err, ErrPriorityClassGone) {
 			return Batch{}, invalid(CodePriorityClass, "priority_class", "no request priority class is named "+class)
 		}
@@ -352,7 +352,7 @@ func (s *Service) Cancel(owner Owner, id string) (Batch, error) {
 	if _, err := s.Batch(owner, id); err != nil {
 		return Batch{}, err
 	}
-	b, err := s.apiRepo.RequestCancel(owner.TenantID, id, s.cfg.Clock.Now())
+	b, err := s.apiRepo.RequestCancel(owner.Audit, owner.TenantID, id, s.cfg.Clock.Now())
 	if err != nil && !errors.Is(err, ErrTerminal) {
 		return Batch{}, err
 	}

@@ -55,7 +55,7 @@ func TestAnOverlapWithAWakeNotLandedIsCorrectedOnceTheLimitPasses(t *testing.T) 
 	// rank them so, and this case is about the bound, not the turn.
 	for id, yield := range map[uint]string{dep.ID: yieldpolicy.Anytime, batch.ID: yieldpolicy.TimeSlice} {
 		p, _ := yieldpolicy.Parse(yield, yieldpolicy.Overrides{})
-		if err := st.SetDeploymentYieldPolicy(id, p); err != nil {
+		if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), id, p); err != nil {
 			t.Fatal(err)
 		}
 	}

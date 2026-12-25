@@ -82,10 +82,10 @@ func (t *TenantStore) deploymentResult(tx *gorm.DB, a DeploymentAttempt) (*Deplo
 	return nil, nil
 }
 
-func (t *TenantStore) CreateReviewedDeployment(d *Deployment, reqs nodelabel.Requirements, modelID uint, operations, inputModalities string, review ReviewedLaunch) (*Deployment, error) {
-	return t.createDeployment(d, reqs, &templateInferenceConfig{
-		review:  &review,
-		modelID: modelID, operations: operations, inputModalities: inputModalities,
+func (t *TenantStore) CreateReviewedDeployment(a Audit, d *Deployment, reqs nodelabel.Requirements, spec TemplateDeploymentSpec, review ReviewedLaunch) (*Deployment, error) {
+	return t.createDeployment(a, d, reqs, &templateInferenceConfig{
+		review: &review,
+		spec:   spec,
 	})
 }
 

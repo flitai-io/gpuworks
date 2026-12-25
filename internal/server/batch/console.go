@@ -52,7 +52,7 @@ func (s *Service) CreateFromUpload(ctx context.Context, owner Owner, mr *multipa
 				s.discard(owner, saved)
 				return Batch{}, invalid("invalid_multipart", "file", "the request has more than one file")
 			}
-			f, st, err := s.upload(ctx, owner, part.FileName(), part)
+			f, st, err := s.upload(ctx, owner.withoutAudit(), part.FileName(), part)
 			if err != nil {
 				return Batch{}, err
 			}

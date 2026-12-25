@@ -270,7 +270,7 @@ func (f *sleepFake) LatestWakeOrderAt(_ uint, uuids []string, since time.Time) (
 	return latest, !latest.IsZero(), nil
 }
 
-func (f *sleepFake) WriteSleepOrder(dep *store.Deployment, uuids []string, level int, mode string, held bool, rec store.EventRecord) error {
+func (f *sleepFake) WriteSleepOrder(_ store.Audit, _ store.AuditObject, dep *store.Deployment, uuids []string, level int, mode string, held bool, rec store.EventRecord) error {
 	if err := f.step(fmt.Sprintf("sleep %d", dep.ID)); err != nil {
 		return err
 	}
@@ -288,7 +288,7 @@ func (f *sleepFake) OrderYieldSleeps(sleeps []store.YieldSleep) (int, error) {
 	return -1, nil
 }
 
-func (f *sleepFake) OrderWake(dep *store.Deployment, uuids []string, whole bool, rec store.WakeRecord) error {
+func (f *sleepFake) OrderWake(_ store.Audit, _ store.AuditObject, dep *store.Deployment, uuids []string, whole bool, rec store.WakeRecord) error {
 	if err := f.step(fmt.Sprintf("wake %d", dep.ID)); err != nil {
 		return err
 	}
@@ -304,6 +304,10 @@ func (f *sleepFake) MarkWakeWaiting(depID uint, uuids []string, _ time.Time) err
 	return nil
 }
 
+func (f *sleepFake) MarkWakeWaitingAudited(_ store.Audit, _ store.AuditObject, dep *store.Deployment, uuids []string, at time.Time) error {
+	return f.MarkWakeWaiting(dep.ID, uuids, at)
+}
+
 // EndWakeWaiting writes nothing when it is given no instance.
 func (f *sleepFake) EndWakeWaiting(depID uint, uuids []string) error {
 	if err := f.step(fmt.Sprintf("end wait %d", depID)); err != nil {
@@ -315,8 +319,12 @@ func (f *sleepFake) EndWakeWaiting(depID uint, uuids []string) error {
 	return nil
 }
 
+func (f *sleepFake) EndWakeWaitingAudited(_ store.Audit, dep *store.Deployment, uuids []string) error {
+	return f.EndWakeWaiting(dep.ID, uuids)
+}
+
 // ReleaseSleepHolds answers nil when nothing was held.
-func (f *sleepFake) ReleaseSleepHolds(depID uint) ([]string, error) {
+func (f *sleepFake) ReleaseSleepHolds(_ store.Audit, depID uint) ([]string, error) {
 	if err := f.step(fmt.Sprintf("release %d", depID)); err != nil {
 		return nil, err
 	}

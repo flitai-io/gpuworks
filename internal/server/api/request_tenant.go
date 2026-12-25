@@ -54,7 +54,7 @@ func (a *apiHandlers) inTenant(r *http.Request) *store.TenantStore {
 func (a *apiHandlers) deploymentCaller(r *http.Request) deployment.Caller {
 	claims, ok := a.claimsFromRequest(r)
 	if !ok {
-		return deployment.Caller{Tenant: requestTenant(r)}
+		return deployment.Caller{Tenant: requestTenant(r), Audit: a.audit(r)}
 	}
-	return deployment.Caller{Tenant: claimsTenant(claims), Account: claims.UserID}
+	return deployment.Caller{Tenant: claimsTenant(claims), Account: claims.UserID, Audit: a.audit(r)}
 }

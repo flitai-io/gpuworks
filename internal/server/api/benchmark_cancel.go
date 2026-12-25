@@ -31,7 +31,7 @@ func writeBenchmarkErr(w http.ResponseWriter, err error) {
 // once canceled, or as it ended before (benchexec.Canceler).
 func (a *apiHandlers) cancelBenchmark(w http.ResponseWriter, r *http.Request) {
 	canceler := benchexec.NewCanceler(a.inTenant(r), a.d.Benchmarks.Executions, a.d.CallNode, a.d.NodeSync)
-	run, err := canceler.Cancel(r.Context(), parseUint(chi.URLParam(r, "id")))
+	run, err := canceler.Cancel(r.Context(), a.audit(r), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeBenchmarkErr(w, err)
 		return

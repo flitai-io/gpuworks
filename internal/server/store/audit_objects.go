@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
@@ -36,6 +38,10 @@ const (
 	auditObjectPlatformToken = "platform_token"
 	auditObjectAPIKey        = "api_key"
 	auditObjectDeployment    = "deployment"
+	auditObjectInstance      = "instance"
+	auditObjectBatch         = "batch"
+	auditObjectBatchFile     = "batch_file"
+	auditObjectBenchmark     = "benchmark"
 
 	auditObjectNode           = "node"
 	auditObjectModel          = "model"
@@ -60,6 +66,10 @@ var auditObjectOwners = map[string]auditOwner{
 	auditObjectPlatformToken:  auditOwnerTenant,
 	auditObjectAPIKey:         auditOwnerTenant,
 	auditObjectDeployment:     auditOwnerTenant,
+	auditObjectInstance:       auditOwnerTenant,
+	auditObjectBatch:          auditOwnerTenant,
+	auditObjectBatchFile:      auditOwnerTenant,
+	auditObjectBenchmark:      auditOwnerTenant,
 	auditObjectNode:           auditOwnerPlatform,
 	auditObjectModel:          auditOwnerPlatform,
 	auditObjectSetting:        auditOwnerPlatform,
@@ -135,6 +145,41 @@ func DeploymentAuditObject(d *Deployment) AuditObject {
 	return AuditObject{kind: auditObjectDeployment, id: auditID(d.ID), name: d.Name, tenant: d.TenantID}
 }
 
+func deploymentAuditObjectTx(tx *gorm.DB, id uint) (AuditObject, error) {
+	tenant, err := deploymentTenant(tx, id)
+	if err != nil {
+		return AuditObject{}, err
+	}
+	var dep Deployment
+	if err := tenantDeployments(markTenant(tx, tenant), tenant).Select("id", "tenant_id", "name").First(&dep, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return AuditObject{}, ErrNotFound
+		}
+		return AuditObject{}, err
+	}
+	return DeploymentAuditObject(&dep), nil
+}
+
+// InstanceAuditObject is an instance, named by its UUID.
+func InstanceAuditObject(i *Instance) AuditObject {
+	return AuditObject{kind: auditObjectInstance, id: i.UUID, tenant: i.TenantID}
+}
+
+// BatchAuditObject is an asynchronous batch.
+func BatchAuditObject(b *Batch) AuditObject {
+	return AuditObject{kind: auditObjectBatch, id: b.ID, tenant: b.TenantID}
+}
+
+// BatchFileAuditObject is a batch file, named by its filename.
+func BatchFileAuditObject(f *BatchFile) AuditObject {
+	return AuditObject{kind: auditObjectBatchFile, id: f.ID, name: f.Filename, tenant: f.TenantID}
+}
+
+// BenchmarkRunAuditObject is a benchmark run.
+func BenchmarkRunAuditObject(r *BenchmarkRun) AuditObject {
+	return AuditObject{kind: auditObjectBenchmark, id: auditID(r.ID), name: r.Name, tenant: r.TenantID}
+}
+
 // NodeAuditObject is a node by its UUID, named by its hostname until it has a
 // name.
 func NodeAuditObject(n *Node) AuditObject {
@@ -182,8 +227,12 @@ func IdentitySourceAuditObject(source string, in TenantID) AuditObject {
 	return AuditObject{kind: auditObjectIdentitySource, id: source, name: source, tenant: in}
 }
 
-// auditNodeID is a node's UUID as auth.NewUUID makes it.
-var auditNodeID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+// auditNodeID is a node's or instance's UUID as auth.NewUUID makes it.
+var (
+	auditNodeID      = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	auditBatchID     = regexp.MustCompile(`^batch_[0-9a-f]{24}$`)
+	auditBatchFileID = regexp.MustCompile(`^file-[0-9a-f]{24}$`)
+)
 
 // RequestedAuditObject is the object a refused or failed request named in its
 // path, by kind and id. It may not exist or belong to another tenant: nothing
@@ -194,11 +243,15 @@ var auditNodeID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 func RequestedAuditObject(kind, id string) (AuditObject, bool) {
 	valid := false
 	switch kind {
-	case auditObjectUser, auditObjectPlatformToken, auditObjectDeployment, auditObjectModel, auditObjectTenant:
+	case auditObjectUser, auditObjectPlatformToken, auditObjectDeployment, auditObjectBenchmark, auditObjectModel, auditObjectTenant:
 		n, err := strconv.ParseUint(id, 10, 64)
 		valid = err == nil && n != 0 && strconv.FormatUint(n, 10) == id // no "007", no "+7"
-	case auditObjectNode:
+	case auditObjectNode, auditObjectInstance:
 		valid = auditNodeID.MatchString(id)
+	case auditObjectBatch:
+		valid = auditBatchID.MatchString(id)
+	case auditObjectBatchFile:
+		valid = auditBatchFileID.MatchString(id)
 	case auditObjectAPIKey:
 		valid = len(id) == auth.APIKeyPrefixLen && strings.HasPrefix(id, "gw-")
 	case auditObjectSetting:

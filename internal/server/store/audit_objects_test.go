@@ -32,6 +32,10 @@ func TestAuditObjectsAreFiledWhereTheyBelong(t *testing.T) {
 		{PlatformTokenAuditObject(&PlatformToken{ID: 5, Name: "ci", TenantID: 2}), "platform_token", "5", "ci", 2},
 		{APIKeyAuditObject(&APIKey{ID: 6, Prefix: "gw-abc", Name: "app", TenantID: 2}), "api_key", "gw-abc", "app", 2},
 		{DeploymentAuditObject(&Deployment{ID: 8, Name: "chat", TenantID: 2}), "deployment", "8", "chat", 2},
+		{InstanceAuditObject(&Instance{UUID: "i-1", TenantID: 2}), "instance", "i-1", "", 2},
+		{BatchAuditObject(&Batch{ID: "batch_0123456789abcdef01234567", TenantID: 2}), "batch", "batch_0123456789abcdef01234567", "", 2},
+		{BatchFileAuditObject(&BatchFile{ID: "file-0123456789abcdef01234567", Filename: "in.jsonl", TenantID: 2}), "batch_file", "file-0123456789abcdef01234567", "in.jsonl", 2},
+		{BenchmarkRunAuditObject(&BenchmarkRun{ID: 9, Name: "run-1", TenantID: 2}), "benchmark", "9", "run-1", 2},
 		{NodeAuditObject(&Node{UUID: "n-1", Name: "rack-1", Hostname: "host-a"}), "node", "n-1", "rack-1", DefaultTenantID},
 		{NodeAuditObject(&Node{UUID: "n-1", Hostname: "host-a"}), "node", "n-1", "host-a", DefaultTenantID},
 		{ModelAuditObject(model), "model", "3", "qwen", DefaultTenantID},
@@ -95,6 +99,7 @@ func TestSystemAuditSources(t *testing.T) {
 // the platform's.
 var auditObjectEntities = map[string]string{
 	auditObjectUser: "User", auditObjectPlatformToken: "PlatformToken", auditObjectAPIKey: "APIKey", auditObjectDeployment: "Deployment",
+	auditObjectInstance: "Instance", auditObjectBatch: "Batch", auditObjectBatchFile: "BatchFile", auditObjectBenchmark: "BenchmarkRun",
 	auditObjectNode: "Node", auditObjectModel: "Model", auditObjectSetting: "Setting", auditObjectPriorityClass: "PriorityClass",
 	auditObjectTenant: "Tenant", auditObjectIdentitySource: "UserIdentity",
 }

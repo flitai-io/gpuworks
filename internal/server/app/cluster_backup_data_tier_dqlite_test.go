@@ -374,7 +374,7 @@ func TestClusterBackupDataTierPeerFetchOmissionAndRestoreBackfill(t *testing.T) 
 		TokenizerRef: "artifact://" + tokName,
 		State:        "pending",
 	}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&run, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &run, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 
@@ -652,7 +652,7 @@ func TestClusterBackupDataTierPackageLocalCopyAndGap(t *testing.T) {
 		TokenizerRef: "artifact://tokenizer-" + unresolvedPrefix + ".json",
 		State:        "pending",
 	}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&unresolvedRun, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &unresolvedRun, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 

@@ -224,6 +224,7 @@ func (a *apiHandlers) distributedPreflight(w http.ResponseWriter, r *http.Reques
 			out.addPair(pair, req.Bandwidth, req.Port)
 		}
 	}
+	a.appendAudit(r, store.AuditObject{})
 	writeJSON(w, http.StatusOK, out)
 }
 

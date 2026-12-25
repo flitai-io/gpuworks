@@ -87,7 +87,7 @@ func TestSetYieldPolicy(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(f)
 			}
-			change, err := f.settings(t).SetYieldPolicy(tc.req)
+			change, err := f.settings(t).SetYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), tc.req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -161,7 +161,7 @@ func TestIdleNeighbours(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSettingsFake()
 			f.insts, f.sharing = tc.insts, tc.sharing
-			change, err := f.settings(t).SetYieldPolicy(dto.YieldPolicyRequest{Policy: "idle"})
+			change, err := f.settings(t).SetYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.YieldPolicyRequest{Policy: "idle"})
 			if err != nil {
 				t.Fatal(err)
 			}

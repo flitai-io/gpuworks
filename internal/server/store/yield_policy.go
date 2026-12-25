@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"slices"
 	"sync"
@@ -34,20 +35,26 @@ var yieldPolicyColumns = []string{
 }
 
 // SetDeploymentYieldPolicy stores the deployment's yield policy, normalized.
-func (s *Store) SetDeploymentYieldPolicy(id uint, p yieldpolicy.Policy) error {
+func (s *Store) SetDeploymentYieldPolicy(a Audit, id uint, p yieldpolicy.Policy) error {
 	p = p.Normalize()
-	tenant, res := updateReturningTenant[Deployment](acrossTenants(s.db).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{
-		"yield_policy": p.Yield, "idle_sec": p.IdleSec, "sleep_level_pref": p.SleepLevel,
-		"max_serve_sec": p.MaxServeSec, "unfinished": p.Unfinished, "unfinished_wait_sec": p.UnfinishedWaitSec, "hold_max_sec": p.HoldMaxSec,
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		tenant, res := updateReturningTenant[Deployment](acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{
+			"yield_policy": p.Yield, "idle_sec": p.IdleSec, "sleep_level_pref": p.SleepLevel,
+			"max_serve_sec": p.MaxServeSec, "unfinished": p.Unfinished, "unfinished_wait_sec": p.UnfinishedWaitSec, "hold_max_sec": p.HoldMaxSec,
+		})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		obj, err := deploymentAuditObjectTx(tx, id)
+		if err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.publishDeployment(tenant, id, "yield-policy") })
+		return rec.ok(obj)
 	})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	s.publishDeployment(tenant, id, "yield-policy")
-	return nil
 }
 
 // SharingDeployments are the active deployments that share cards by yield

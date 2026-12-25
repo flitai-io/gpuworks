@@ -106,7 +106,7 @@ func TestCloneIsOwnedByTheCallerInTheCallersTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	theirs, err := st.InTenant(2).CreateDeploymentWithRequirements(&store.Deployment{Name: "theirs", ServedName: "theirs", OwnerAccountID: carol.ID}, nil)
+	theirs, err := st.InTenant(2).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{Name: "theirs", ServedName: "theirs", OwnerAccountID: carol.ID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

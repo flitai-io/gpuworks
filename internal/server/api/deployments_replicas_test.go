@@ -43,7 +43,7 @@ func TestScaleReplicasOfASingleNodeDeployment(t *testing.T) {
 		t.Fatalf("states = %v", got)
 	}
 	// Changing a stopped deployment's count is its configuration.
-	if err := st.SetDeploymentState(plain.ID, store.DeployStopped); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), plain.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	if rec := pdOpsRequest(h.scaleReplicas, http.MethodPut, plain.ID, `{"replicas":2}`); rec.Code != http.StatusOK || mustDeployment(t, st, plain.ID).Replicas != 2 {
@@ -89,7 +89,7 @@ func TestScaleReplicasRefusals(t *testing.T) {
 			t.Fatalf("%s = %d %s", tc.name, rec.Code, rec.Body.String())
 		}
 	}
-	if err := st.SetDeploymentState(plain.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), plain.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	if rec := pdOpsRequest(h.scaleReplicas, http.MethodPut, plain.ID, `{"replicas":1}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ErrorDeploymentDeleting) {

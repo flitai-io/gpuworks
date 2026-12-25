@@ -246,7 +246,7 @@ func TestNativeABatchFileAMemberLacksIsPendingUntilAPassBringsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.set(&b.full, 2, false)
-	if err := b.stores[0].InTenant(store.DefaultTenantID).CreateBatchFile(&store.BatchFile{ID: id, Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Bytes: int64(len(content)), Lines: 1, SHA256: digest}); err != nil {
+	if err := b.stores[0].InTenant(store.DefaultTenantID).CreateBatchFile(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BatchFile{ID: id, Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Bytes: int64(len(content)), Lines: 1, SHA256: digest}); err != nil {
 		t.Fatal(err)
 	}
 	inventory, err := InspectRequiredMaterials(ctx, b.bundles[2].dataDir, b.stores[2])
@@ -297,7 +297,7 @@ func TestNativeAMemberTakesOverABatchFileWithoutADigest(t *testing.T) {
 	content := []byte(`{"custom_id":"o","method":"POST","url":"/v1/embeddings","body":{}}` + "\n")
 	b.write(t, 0, id, content)
 	_, digest := b.write(t, 1, id, content)
-	if err := b.stores[0].InTenant(store.DefaultTenantID).CreateBatchFile(&store.BatchFile{ID: id, Purpose: store.BatchFilePurposeInput, Filename: "old.jsonl", Bytes: int64(len(content)), Lines: 1}); err != nil {
+	if err := b.stores[0].InTenant(store.DefaultTenantID).CreateBatchFile(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BatchFile{ID: id, Purpose: store.BatchFilePurposeInput, Filename: "old.jsonl", Bytes: int64(len(content)), Lines: 1}); err != nil {
 		t.Fatal(err)
 	}
 	member := func(i int) *App {

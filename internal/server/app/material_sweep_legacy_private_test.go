@@ -211,7 +211,7 @@ func TestMaterialStartupSweepPurgesRevokedMemberSecretSharedWithBusinessDataRow(
 	}
 
 	// Business-data rows reference the EXACT SAME digests as the revoked member's secrets!
-	if err := f.st.InTenant(store.DefaultTenantID).CreateBatchFile(&store.BatchFile{
+	if err := f.st.InTenant(store.DefaultTenantID).CreateBatchFile(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BatchFile{
 		ID: "file-000000000000000000110701", Purpose: store.BatchFilePurposeInput,
 		Filename: "shared-secret.jsonl", Bytes: int64(len(revokedKeyBody)), Lines: 1, SHA256: revokedKeyDigest,
 	}); err != nil {
@@ -332,7 +332,7 @@ func TestMaterialStartupSweepPurgesUnlabeledAndPeerPrivatePathReplicas(t *testin
 		t.Fatal(err)
 	}
 	pemKeyDigest := f.put(t, string(pemKey))
-	if err := f.st.InTenant(store.DefaultTenantID).CreateBatchFile(&store.BatchFile{
+	if err := f.st.InTenant(store.DefaultTenantID).CreateBatchFile(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BatchFile{
 		ID: "file-000000000000000000110702", Purpose: store.BatchFilePurposeInput,
 		Filename: "unlabeled-pem.jsonl", Bytes: int64(len(pemKey)), Lines: 1, SHA256: pemKeyDigest,
 	}); err != nil {
@@ -361,7 +361,7 @@ func TestMaterialStartupSweepPurgesUnlabeledAndPeerPrivatePathReplicas(t *testin
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.InTenant(store.DefaultTenantID).CreateBatchFile(&store.BatchFile{
+	if err := f.st.InTenant(store.DefaultTenantID).CreateBatchFile(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BatchFile{
 		ID: "file-000000000000000000110703", Purpose: store.BatchFilePurposeInput,
 		Filename: "legacy-path-row.jsonl", Bytes: int64(len(legacyRowBody)), Lines: 1, SHA256: legacyRowDigest,
 	}); err != nil {

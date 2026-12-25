@@ -80,6 +80,31 @@ func (s *Store) ScheduleDeploymentReplicaUnits(ctx context.Context, id uint, pat
 	return err
 }
 
+// ScheduleDeploymentReplicaUnitsAudited is ScheduleDeploymentReplicaUnits
+// recording an audit event in the same fenced scheduling transaction (used by
+// the scheduling automation).
+func (s *Store) ScheduleDeploymentReplicaUnitsAudited(ctx context.Context, a Audit, id uint, patch ReplicaUnitsPatch, events ...EventRecord) error {
+	prepared := s.prepareDeploymentEvents(events)
+	return s.auditedTx(ctx, a, s.commitPlacement, func(tx *gorm.DB, rec *auditTx) error {
+		obj, objErr := deploymentAuditObjectTx(tx, id)
+		tenant, err := setDeploymentReplicaUnits(tx, id, patch)
+		if err != nil {
+			return err
+		}
+		if err := writePreparedEvents(tx, tenant, id, prepared); err != nil {
+			return err
+		}
+		if objErr != nil {
+			return objErr
+		}
+		rec.afterCommit(func() {
+			s.publishDeployment(tenant, id, "replicas")
+			s.observePreparedEvents(prepared)
+		})
+		return rec.ok(obj)
+	})
+}
+
 // ScheduleDeploymentPlacement is SetDeploymentPlacement for the scheduling
 // controller (a PD deployment's units moved to other nodes, or a role's
 // scheduled count), fenced as ScheduleDeploymentReplicaUnits is and, like it,
@@ -100,6 +125,31 @@ func (s *Store) ScheduleDeploymentPlacement(ctx context.Context, id uint, from, 
 		s.observePreparedEvents(prepared)
 	}
 	return err
+}
+
+// ScheduleDeploymentPlacementAudited is ScheduleDeploymentPlacement recording
+// an audit event in the same fenced scheduling transaction (used by the
+// scheduling automation).
+func (s *Store) ScheduleDeploymentPlacementAudited(ctx context.Context, a Audit, id uint, from, placement, nodeIDs string, nodeID uint, events ...EventRecord) error {
+	prepared := s.prepareDeploymentEvents(events)
+	return s.auditedTx(ctx, a, s.commitPlacement, func(tx *gorm.DB, rec *auditTx) error {
+		obj, objErr := deploymentAuditObjectTx(tx, id)
+		tenant, err := setDeploymentPlacement(tx, id, from, placement, nodeIDs, nodeID)
+		if err != nil {
+			return err
+		}
+		if err := writePreparedEvents(tx, tenant, id, prepared); err != nil {
+			return err
+		}
+		if objErr != nil {
+			return objErr
+		}
+		rec.afterCommit(func() {
+			s.publishDeployment(tenant, id, "placement")
+			s.observePreparedEvents(prepared)
+		})
+		return rec.ok(obj)
+	})
 }
 
 // setDeploymentPlacement writes the placement in tx while the stored one is

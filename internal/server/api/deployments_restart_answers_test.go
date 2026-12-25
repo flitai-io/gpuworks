@@ -140,7 +140,7 @@ func TestRestartOfADeploymentStoppedMeanwhile(t *testing.T) {
 					return
 				}
 				stopped = true
-				if err := st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+				if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 					_ = tx.AddError(err)
 				}
 			}); err != nil {

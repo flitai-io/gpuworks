@@ -2215,6 +2215,11 @@ go run ./scripts/auditroutes -count exempt
 （缺夹具的那部分另由 `read_routes_excluded_for_a_missing_fixture` 计数）。看不到的：理由是否成立靠评审；推理网关、控制台文件的挂载、
 AI 助手与通知在测试里是替身。
 
+调整记录：
+
+- 豁免 `POST /api/v1/evaluate`（GWKS-0104）：按 ADR 0104 修订第 5 条，部署表单预览改为纯内存只读计算（权重模型登记与配置/权重回填移至 `POST /api/v1/deployments` 事务内），仅允许向目标节点发送只读 `image.exists` 以展示镜像缓存状态。
+- 放宽 `audit_exempt_routes` 59→60（GWKS-0104）：`POST /api/v1/evaluate` 移除数据库写入后按 ADR 0104 修订第 5 条从待办清单迁入 `ReadOnlyComputePost` 豁免清单；回落条件：若未来 `POST /api/v1/evaluate` 退役或改为 GET，从豁免清单移除并降回 59。
+
 ### delete_tables_pending（初值 69，2026-12-08）
 
 意图：每张迁移建出的表在删除登记表（`internal/server/store/deleters.go`）里有去向：属于某种资源（删、置空、保留或拒绝），

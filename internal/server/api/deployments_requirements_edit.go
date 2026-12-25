@@ -72,7 +72,7 @@ func (a *apiHandlers) setDeploymentRequirements(w http.ResponseWriter, r *http.R
 		writeErr(w, status, err)
 		return
 	}
-	if err := a.d.Store.SetDeploymentRequirements(dep.ID, reqs, strategy); err != nil {
+	if err := a.d.Store.SetDeploymentRequirements(a.audit(r), dep.ID, reqs, strategy); err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, store.ErrNotFound) {
 			status = http.StatusNotFound // deleted while the request was read

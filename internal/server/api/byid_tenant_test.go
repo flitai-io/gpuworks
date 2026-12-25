@@ -165,11 +165,11 @@ func TestTenantByIDRoutesAnswerAnotherTenantsDeploymentAsMissing(t *testing.T) {
 	h.d.CatalogTemplates = exporter
 	schedules := map[uint]uint{}
 	for _, dep := range []*store.Deployment{mine, theirs} {
-		if err := st.SetDeploymentRequirements(dep.ID, nodelabel.Requirements{"zone": {"a"}}, store.PlacementSpread); err != nil {
+		if err := st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, nodelabel.Requirements{"zone": {"a"}}, store.PlacementSpread); err != nil {
 			t.Fatal(err)
 		}
 		sc := &store.LifecycleSchedule{DeploymentID: dep.ID, Action: store.ScheduleActionSleep, Weekdays: 1, Minute: 60, Enabled: true}
-		if err := st.CreateLifecycleSchedule(sc); err != nil {
+		if err := st.CreateLifecycleSchedule(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), sc); err != nil {
 			t.Fatal(err)
 		}
 		schedules[dep.ID] = sc.ID

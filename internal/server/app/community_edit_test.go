@@ -99,7 +99,7 @@ func TestCommunityDeploymentEditKeepsPinnedRelease(t *testing.T) {
 		t.Fatal("the copy was not upgraded")
 	}
 	edits(t, 4096)
-	requireImport(t, r.db.SetDeploymentState(created.ID, store.DeployStopped))
+	requireImport(t, r.db.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), created.ID, store.DeployStopped))
 	expectImport(t, r.mutate(rel.CopyID, "retire", `"2"`, true), 204, "")
 	edits(t, 2048)
 
@@ -117,7 +117,7 @@ func TestCommunityDeploymentEditOpensNoOtherRelease(t *testing.T) {
 	other := r.install(t, importFixture(t, packageFixture), "second-publisher")
 	check := r.checkedDraft(t, draft).CommunityCheck
 	created := launched(t, r.deploymentPost(t, "deployments", draft, check.Token, highIDs(check)))
-	requireImport(t, r.db.SetDeploymentState(created.ID, store.DeployStopped))
+	requireImport(t, r.db.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), created.ID, store.DeployStopped))
 	expectImport(t, r.mutate(other.CopyID, "retire", `"1"`, true), 204, "")
 	expectImport(t, r.mutate(rel.CopyID, "retire", `"1"`, true), 204, "")
 	named := draft

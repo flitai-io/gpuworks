@@ -16,7 +16,7 @@ func TestBatchRepoNilSafety(t *testing.T) {
 		t.Fatalf("nil Store.BatchRepo() = %v, want nil", got)
 	}
 	var nilRepo *BatchRepo
-	if err := nilRepo.CreateFile(batch.File{}); !errors.Is(err, errNilBatchStore) {
+	if err := nilRepo.CreateFile(batch.Audit{}, batch.File{}); !errors.Is(err, errNilBatchStore) {
 		t.Fatalf("CreateFile on nil repo: got %v, want errNilBatchStore", err)
 	}
 	if _, err := nilRepo.GetFile(1, "f"); !errors.Is(err, errNilBatchStore) {
@@ -25,10 +25,10 @@ func TestBatchRepoNilSafety(t *testing.T) {
 	if _, err := nilRepo.ListFiles(batch.Owner{}, "", "", 10); !errors.Is(err, errNilBatchStore) {
 		t.Fatalf("ListFiles on nil repo: got %v, want errNilBatchStore", err)
 	}
-	if err := nilRepo.DeleteFile(1, "f"); !errors.Is(err, errNilBatchStore) {
+	if err := nilRepo.DeleteFile(batch.Audit{}, 1, "f"); !errors.Is(err, errNilBatchStore) {
 		t.Fatalf("DeleteFile on nil repo: got %v, want errNilBatchStore", err)
 	}
-	if err := nilRepo.CreateBatch(batch.Batch{}); !errors.Is(err, errNilBatchStore) {
+	if err := nilRepo.CreateBatch(batch.Audit{}, batch.Batch{}); !errors.Is(err, errNilBatchStore) {
 		t.Fatalf("CreateBatch on nil repo: got %v, want errNilBatchStore", err)
 	}
 	if _, err := nilRepo.GetBatch(1, "b"); !errors.Is(err, errNilBatchStore) {

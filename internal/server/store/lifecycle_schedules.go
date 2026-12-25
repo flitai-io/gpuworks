@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"time"
 
 	"gorm.io/gorm"
@@ -66,54 +67,72 @@ func (s *Store) EnabledLifecycleSchedules() ([]LifecycleSchedule, error) {
 
 // CreateLifecycleSchedule adds one order to a deployment's schedule. A new
 // order has not fired: its first occurrence is the next one after now.
-func (s *Store) CreateLifecycleSchedule(sc *LifecycleSchedule) error {
+func (s *Store) CreateLifecycleSchedule(a Audit, sc *LifecycleSchedule) error {
 	sc.ID = 0
 	now := time.Now().UTC()
 	sc.LastFiredAt = &now
-	// The order is written in its deployment's tenant (ADR 0099 decision 2).
-	tenant, err := deploymentTenant(s.db, sc.DeploymentID)
-	if err != nil {
-		return err
-	}
-	if err := markTenant(s.db, tenant).Create(sc).Error; err != nil {
-		return err
-	}
-	s.publishDeployment(tenant, sc.DeploymentID, "schedule")
-	return nil
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		// The order is written in its deployment's tenant (ADR 0099 decision 2).
+		tenant, err := deploymentTenant(tx, sc.DeploymentID)
+		if err != nil {
+			return err
+		}
+		if err := markTenant(tx, tenant).Create(sc).Error; err != nil {
+			return err
+		}
+		obj, err := deploymentAuditObjectTx(tx, sc.DeploymentID)
+		if err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.publishDeployment(tenant, sc.DeploymentID, "schedule") })
+		return rec.ok(obj)
+	})
 }
 
 // UpdateLifecycleSchedule rewrites one order of the schedule of a
 // deployment of tenant, which the change is announced with. A
 // changed time is a new order: occurrences before now do not fire.
-func (s *Store) UpdateLifecycleSchedule(tenant TenantID, sc *LifecycleSchedule) error {
+func (s *Store) UpdateLifecycleSchedule(a Audit, tenant TenantID, sc *LifecycleSchedule) error {
 	now := time.Now().UTC()
-	res := acrossTenants(s.db).db.Model(&LifecycleSchedule{}).Where("id = ? AND deployment_id = ?", sc.ID, sc.DeploymentID).Updates(map[string]any{
-		"action": sc.Action, "weekdays": sc.Weekdays, "minute": sc.Minute, "timezone": sc.Timezone,
-		"sleep_level": sc.SleepLevel, "replicas": sc.Replicas, "role": sc.Role, "enabled": sc.Enabled, "last_fired_at": now,
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		res := acrossTenants(tx).db.Model(&LifecycleSchedule{}).Where("id = ? AND deployment_id = ?", sc.ID, sc.DeploymentID).Updates(map[string]any{
+			"action": sc.Action, "weekdays": sc.Weekdays, "minute": sc.Minute, "timezone": sc.Timezone,
+			"sleep_level": sc.SleepLevel, "replicas": sc.Replicas, "role": sc.Role, "enabled": sc.Enabled, "last_fired_at": now,
+		})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		obj, err := deploymentAuditObjectTx(tx, sc.DeploymentID)
+		if err != nil {
+			return err
+		}
+		sc.LastFiredAt = &now
+		rec.afterCommit(func() { s.publishDeployment(tenant, sc.DeploymentID, "schedule") })
+		return rec.ok(obj)
 	})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	sc.LastFiredAt = &now
-	s.publishDeployment(tenant, sc.DeploymentID, "schedule")
-	return nil
 }
 
 // DeleteLifecycleSchedule removes one order of the schedule of a deployment
 // of tenant.
-func (s *Store) DeleteLifecycleSchedule(tenant TenantID, deploymentID, id uint) error {
-	res := acrossTenants(s.db).db.Where("id = ? AND deployment_id = ?", id, deploymentID).Delete(&LifecycleSchedule{})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	s.publishDeployment(tenant, deploymentID, "schedule")
-	return nil
+func (s *Store) DeleteLifecycleSchedule(a Audit, tenant TenantID, deploymentID, id uint) error {
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		res := acrossTenants(tx).db.Where("id = ? AND deployment_id = ?", id, deploymentID).Delete(&LifecycleSchedule{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		obj, err := deploymentAuditObjectTx(tx, deploymentID)
+		if err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.publishDeployment(tenant, deploymentID, "schedule") })
+		return rec.ok(obj)
+	})
 }
 
 // ClaimLifecycleScheduleOccurrence records that the occurrence scheduled at

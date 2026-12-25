@@ -40,7 +40,7 @@ func TestStopWritesTheStoppedState(t *testing.T) {
 	f := newLifecycleFake(store.DeployActive)
 	for range 2 { // a stopped one is written again
 		f.calls = nil
-		if err := NewStopper(f, f).Stop(7); err != nil {
+		if err := NewStopper(f, f).Stop(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7); err != nil {
 			t.Fatal(err)
 		}
 		f.wantCalls(t, "read", "state stopped")
@@ -71,7 +71,7 @@ func TestStopRefusals(t *testing.T) {
 				tc.edit(f)
 			}
 			before := f.dep.State
-			tc.want.check(t, NewStopper(f, f).Stop(tc.id))
+			tc.want.check(t, NewStopper(f, f).Stop(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), tc.id))
 			f.wantCalls(t, tc.calls...)
 			if f.dep.State != before {
 				t.Fatalf("a refused stop left the deployment %s", f.dep.State)
@@ -86,7 +86,7 @@ func TestStartIsJudgedThenWrittenThenReadAgain(t *testing.T) {
 	for _, state := range []store.DeploymentState{store.DeployStopped, store.DeployActive} {
 		t.Run(string(state), func(t *testing.T) {
 			f := newLifecycleFake(state)
-			started, err := NewStarter(f, f, f).Start(7)
+			started, err := NewStarter(f, f, f).Start(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -133,7 +133,7 @@ func TestStartRefusals(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(f)
 			}
-			started, err := NewStarter(f, f, f).Start(tc.id)
+			started, err := NewStarter(f, f, f).Start(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), tc.id)
 			if started != nil {
 				t.Fatalf("a refused start answered %+v", started)
 			}

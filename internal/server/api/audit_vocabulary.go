@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // AuditRouteActions are the actions of the core routes that leave audit events,
@@ -11,17 +13,20 @@ import (
 // from the route tables, so a new route is in it without another list.
 func AuditRouteActions() map[string][]string {
 	out := map[string][]string{}
+	addKind := func(action, kind string) {
+		kinds := out[action]
+		if kind != "" && !slices.Contains(kinds, kind) {
+			kinds = append(kinds, kind)
+			slices.Sort(kinds)
+		}
+		out[action] = kinds
+	}
 	add := func(route, action string) {
 		method, pattern, _ := strings.Cut(route, " ")
 		if !auditsOutcome(method, pattern) {
 			return
 		}
-		kinds := out[action]
-		if kind := auditVocabularyKind(method, pattern); kind != "" && !slices.Contains(kinds, kind) {
-			kinds = append(kinds, kind)
-			slices.Sort(kinds)
-		}
-		out[action] = kinds
+		addKind(action, auditVocabularyKind(method, pattern))
 	}
 	for route, act := range coreRouteActions {
 		if auditRouteNames[route] != "" {
@@ -32,6 +37,13 @@ func AuditRouteActions() map[string][]string {
 	for route, name := range auditRouteNames {
 		add(route, name)
 	}
+	// Creating a deployment from a template can also register its weight model,
+	// creating a tenant can also create its first administrator (ADR 0104
+	// decision 2), and /v1 batch/file writes use batches.submit.
+	addKind(auth.ActionDeploymentsCreate.Name(), "model")
+	addKind("tenants.create", "user")
+	addKind(auth.ActionBatchesSubmit.Name(), "batch")
+	addKind(auth.ActionBatchesSubmit.Name(), "batch_file")
 	return out
 }
 

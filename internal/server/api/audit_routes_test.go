@@ -37,6 +37,7 @@ type auditCase struct {
 	// places; for the settings route it begins with the key.
 	storage string
 	deps    func(*Deps)
+	depsT   func(*testing.T, *Deps)
 	// afterEffect: the write takes effect outside the main database, so its
 	// event is appended afterwards and cannot take the write back.
 	afterEffect bool
@@ -45,6 +46,11 @@ type auditCase struct {
 	action string
 	// signIn is set for a sign-in: nobody is signed in when it is sent.
 	signIn *auditSignInCase
+	// contentType overrides the default "application/json" Content-Type header.
+	contentType string
+	// apiKey authenticates the request with an API key instead of a session
+	// (the /v1 batch and file routes, ADR 0104 decision 4).
+	apiKey func(t *testing.T, rig *tokenRig) auditAPIKey
 	// request prepares what the write needs, and returns its path and body
 	// and the object the event must name. It may sign the rig in as someone
 	// else.
@@ -55,6 +61,15 @@ type auditCase struct {
 	// also are the objects of the further events the write leaves, in their
 	// order. They differ from the first event in nothing else.
 	also []auditCaseObject
+	// alsoIDs resolves dynamically generated IDs for the corresponding entries
+	// of also after the request succeeds.
+	alsoIDs func(t *testing.T, st *store.Store, rec *httptest.ResponseRecorder) []string
+}
+
+type auditAPIKey struct {
+	fullKey, prefix string
+	userID          uint
+	username        string
 }
 
 // auditSignInCase is what differs for a sign-in. Its actor is the account that
@@ -199,6 +214,7 @@ type auditCaseRun struct {
 	st     *store.Store
 	rig    *tokenRig
 	object auditCaseObject
+	apiKey *auditAPIKey
 	req    *http.Request
 }
 
@@ -224,25 +240,40 @@ func newAuditCaseRunOn(t *testing.T, st *store.Store, route string, c auditCase)
 	if c.deps != nil {
 		with = append(with, c.deps)
 	}
+	if c.depsT != nil {
+		with = append(with, func(d *Deps) { c.depsT(t, d) })
+	}
 	rig := newTokenRigOn(t, st, with...)
 	path, body, object := c.request(t, rig)
+	var key *auditAPIKey
+	if c.apiKey != nil {
+		k := c.apiKey(t, rig)
+		key = &k
+	}
 	method, _, _ := strings.Cut(route, " ")
 	query := "?"
 	if strings.Contains(path, "?") {
 		query = "&"
 	}
+	contentType := "application/json"
+	if c.contentType != "" {
+		contentType = c.contentType
+	}
 	req := httptest.NewRequest(method, path+query+"audit_sentinel="+auditSentinel, strings.NewReader(body))
 	for name, value := range map[string]string{
-		"Authorization": "Bearer " + rig.session, "Content-Type": "application/json",
+		"Authorization": "Bearer " + rig.session, "Content-Type": contentType,
 		"X-Audit-Sentinel": auditSentinel, "User-Agent": auditSentinel, "X-Forwarded-For": auditSentinel,
 	} {
 		req.Header.Set(name, value)
+	}
+	if key != nil {
+		req.Header.Set("Authorization", "Bearer "+key.fullKey)
 	}
 	if c.signIn != nil {
 		req.Header.Del("Authorization")
 		req.Header.Set("Cookie", c.signIn.cookie)
 	}
-	return auditCaseRun{st: st, rig: rig, object: object, req: req}
+	return auditCaseRun{st: st, rig: rig, object: object, apiKey: key, req: req}
 }
 
 func (r auditCaseRun) send() *httptest.ResponseRecorder {
@@ -344,12 +375,29 @@ func auditCaseProblems(t *testing.T, route string, c auditCase, change func(*sto
 			want["credential_ref"] = auth.SessionRef(store.HashToken(sessionOf(t, rec).Value))
 		}
 	}
+	if run.apiKey != nil {
+		want["actor_kind"] = store.AuditActorAPIKey
+		want["actor_user_id"] = fmt.Sprint(run.apiKey.userID)
+		want["actor_name"] = run.apiKey.username
+		want["credential_ref"] = run.apiKey.prefix
+	}
+	also := slices.Clone(c.also)
+	if c.alsoIDs != nil {
+		ids := c.alsoIDs(t, st, rec)
+		for i := 0; i < len(also) && i < len(ids); i++ {
+			also[i].id = ids[i]
+		}
+	}
 	rows := auditRows(t, st)[had:]
 	var problems []string
-	if len(rows) == 1+len(c.also) {
-		for i, object := range c.also {
+	if len(rows) == 1+len(also) {
+		for i, object := range also {
 			other := maps.Clone(want)
-			other["tenant_id"], other["object_kind"], other["object_id"], other["object_name"] = fmt.Sprint(object.tenant), object.kind, object.id, object.name
+			tenant := object.tenant
+			if tenant == 0 {
+				tenant = store.DefaultTenantID
+			}
+			other["tenant_id"], other["object_kind"], other["object_id"], other["object_name"] = fmt.Sprint(tenant), object.kind, object.id, object.name
 			problems = append(problems, auditEventProblems(rows[i+1:i+2], other)...)
 		}
 		rows = rows[:1]

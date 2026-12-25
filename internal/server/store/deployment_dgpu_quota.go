@@ -1,6 +1,8 @@
 package store
 
 import (
+	"context"
+
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -21,49 +23,48 @@ const EventDeploymentDGPUQuotaChanged = "DEPLOYMENT_DGPU_QUOTA_CHANGED"
 // transaction. The deployment's limit is what its next instances start
 // under; an instance's own is what it runs under and what the GPU ledger
 // charges, so an instance left out keeps its limit until it is replaced.
-func (s *Store) SetDeploymentDGPUQuota(id uint, vramLimitBytes int64, live []string) error {
-	var rewritten []string
-	var tenant TenantID
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var result *gorm.DB
-		tenant, result = updateReturningTenant[Deployment](acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{"VRAMLimitBytes": vramLimitBytes})
+func (s *Store) SetDeploymentDGPUQuota(a Audit, id uint, vramLimitBytes int64, live []string) error {
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		var rewritten []string
+		tenant, result := updateReturningTenant[Deployment](acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{"VRAMLimitBytes": vramLimitBytes})
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
 			return ErrNotFound
 		}
-		if len(live) == 0 {
-			return nil
-		}
-		var insts []Instance
-		if err := acrossTenants(tx).db.Where("deployment_id = ? AND uuid IN ?", id, live).Find(&insts).Error; err != nil {
-			return err
-		}
-		for i := range insts {
-			changed := false
-			if err := rewriteDesiredState(tx, &insts[i], func(spec *proto.InstanceDesiredState) bool {
-				if spec.VRAMLimitBytes == vramLimitBytes {
-					return false
-				}
-				spec.VRAMLimitBytes = vramLimitBytes
-				changed = true
-				return true
-			}); err != nil {
+		if len(live) > 0 {
+			var insts []Instance
+			if err := acrossTenants(tx).db.Where("deployment_id = ? AND uuid IN ?", id, live).Find(&insts).Error; err != nil {
 				return err
 			}
-			if changed {
-				rewritten = append(rewritten, insts[i].UUID)
+			for i := range insts {
+				changed := false
+				if err := rewriteDesiredState(tx, &insts[i], func(spec *proto.InstanceDesiredState) bool {
+					if spec.VRAMLimitBytes == vramLimitBytes {
+						return false
+					}
+					spec.VRAMLimitBytes = vramLimitBytes
+					changed = true
+					return true
+				}); err != nil {
+					return err
+				}
+				if changed {
+					rewritten = append(rewritten, insts[i].UUID)
+				}
 			}
 		}
-		return nil
+		obj, err := deploymentAuditObjectTx(tx, id)
+		if err != nil {
+			return err
+		}
+		rec.afterCommit(func() {
+			s.publishDeployment(tenant, id, DeploymentChangeDGPUQuota)
+			for _, uuid := range rewritten {
+				s.publishOwned(tenant, "instance", uuid, "desired-state")
+			}
+		})
+		return rec.ok(obj)
 	})
-	if err != nil {
-		return err
-	}
-	s.publishDeployment(tenant, id, DeploymentChangeDGPUQuota)
-	for _, uuid := range rewritten {
-		s.publishOwned(tenant, "instance", uuid, "desired-state")
-	}
-	return nil
 }

@@ -102,7 +102,7 @@ func TestMaterialWantedCacheReusesDerivationAcrossCompletionAndSweep(t *testing.
 		Status: store.BatchInProgress, Total: 2,
 		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
 	}
-	if err := f.st.InTenant(store.DefaultTenantID).CreateBatch(racedBatch, nil); err != nil {
+	if err := f.st.InTenant(store.DefaultTenantID).CreateBatch(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), racedBatch, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -246,7 +246,7 @@ func TestMaterialWantedCacheMatchesFullDerivationAcrossMutations(t *testing.T) {
 		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
 	}
 	for _, b := range []*store.Batch{segBatch, badSegBatch} {
-		if err := st.InTenant(tenant2.ID).CreateBatch(b, nil); err != nil {
+		if err := st.InTenant(tenant2.ID).CreateBatch(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), b, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -443,7 +443,7 @@ func TestMaterialWantedCachePartialMidDerivationFailureRecoversCleanly(t *testin
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(store.DefaultTenantID).CreateBatchFile(&store.BatchFile{
+	if err := st.InTenant(store.DefaultTenantID).CreateBatchFile(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BatchFile{
 		ID: "file-000000000000000000000101", Purpose: store.BatchFilePurposeInput, Filename: "a.jsonl", Bytes: 5, SHA256: digest("2"),
 	}); err != nil {
 		t.Fatal(err)
