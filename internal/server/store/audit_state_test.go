@@ -193,7 +193,7 @@ func TestEveryStoreStateNamesItsAuditState(t *testing.T) {
 			t.Errorf("%s makes no store state without audit; drop it from the list", place)
 		}
 	}
-	want := []string{"database_open.go: OpenWith", "maintenance_migrate.go: migrateSchemaOffline", "replicated.go: InitializeSchema", "scheduling.go: WithSchedulingTx"}
+	want := []string{"database_open.go: OpenWith", "maintenance_migrate.go: migrateSchemaOffline", "maintenance_read.go: openSQLiteMaintenanceRead", "replicated.go: InitializeSchema", "scheduling.go: WithSchedulingTx"}
 	if got := storeStates(files, true); !slices.Equal(got, want) {
 		t.Errorf("states with an audit state are made by %v, want %v", got, want)
 	}

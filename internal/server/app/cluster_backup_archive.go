@@ -356,14 +356,25 @@ func syncClusterBackupDirectory(dir string) error {
 // its manifest: the entries are exactly the manifest's files, in order, with
 // the recorded sizes and digests. It changes nothing.
 func InspectClusterBackup(archive string) (ClusterBackup, error) {
-	return readClusterBackup(archive, "")
+	return readClusterBackupFiltered(archive, "", "")
+}
+
+// ExtractClusterBackupDatabase verifies every entry in archive against its
+// manifest and writes only the database image file into dir (ADR 0104 rev 4).
+func ExtractClusterBackupDatabase(archive, dir string) (string, error) {
+	if _, err := readClusterBackupFiltered(archive, dir, clusterBackupDatabaseName); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, filepath.FromSlash(clusterBackupDatabaseName)), nil
 }
 
 // readClusterBackup checks the archive as InspectClusterBackup does and, when
-// dir is not empty, writes every entry beneath dir as a private file. dir
-// must be an existing private directory the caller owns; on failure the
-// caller discards it.
-func readClusterBackup(archive, dir string) (backup ClusterBackup, resultErr error) {
+// dir is not empty, writes every entry beneath dir as a private file.
+func readClusterBackup(archive, dir string) (ClusterBackup, error) {
+	return readClusterBackupFiltered(archive, dir, "")
+}
+
+func readClusterBackupFiltered(archive, dir, onlyName string) (backup ClusterBackup, resultErr error) {
 	file, err := os.Open(archive)
 	if err != nil {
 		return backup, err
@@ -414,7 +425,7 @@ func readClusterBackup(archive, dir string) (backup ClusterBackup, resultErr err
 		}
 		var output io.Writer = io.Discard
 		var target *os.File
-		if dir != "" {
+		if dir != "" && (onlyName == "" || expected.Name == onlyName) {
 			path := filepath.Join(dir, filepath.FromSlash(expected.Name))
 			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 				return backup, err

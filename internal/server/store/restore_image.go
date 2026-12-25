@@ -292,6 +292,13 @@ func (s *Store) takeRestoredImage(ctx context.Context, clusterID, key string, ma
 		if err != nil {
 			return err
 		}
+		if hasAudit, err := hasAuditMarker(tx); err != nil {
+			return err
+		} else if hasAudit {
+			if err := s.appendAuditRestoreRow(tx, now); err != nil {
+				return err
+			}
+		}
 		if len(addresses) == 0 && !seeded {
 			return nil
 		}
