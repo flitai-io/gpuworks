@@ -16,31 +16,7 @@ import (
 // AuditChainRow is one stored row of audit_events with its exact nullable
 // fields and chain metadata, for Host.AuditEventsAcrossTenants and verifiable
 // NDJSON export (ADR 0104 decisions 7 & 10).
-type AuditChainRow struct {
-	ID                  uint64
-	At                  int64
-	TenantID            uint
-	ActorKind           string
-	ActorUserID         *uint
-	ActorName           string
-	OnBehalfOf          *string
-	Action              string
-	ObjectKind          *string
-	ObjectID            *string
-	ObjectName          *string
-	Result              string
-	Code                *string
-	RetentionDaysBefore *int
-	RetentionDaysAfter  *int
-	RequestID           *string
-	ClientAddr          *string
-	PeerAddr            *string
-	CredentialRef       *string
-	AnchorHash          *string // 64-char hex or nil
-	HashVersion         int
-	PrevHash            string // 64-char hex
-	Hash                string // 64-char hex
-}
+type AuditChainRow = auditlog.ChainRow
 
 func auditChainRowOf(row *AuditEvent) AuditChainRow {
 	var anchor *string

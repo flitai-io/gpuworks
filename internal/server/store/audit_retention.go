@@ -51,25 +51,12 @@ const (
 )
 
 // AuditRetentionWarning is one active retention warning with typed params.
-type AuditRetentionWarning struct {
-	Code    string
-	Message string
-	Params  map[string]any
-}
+type AuditRetentionWarning = auditlog.RetentionWarning
 
 // AuditRetentionInfo is the current audit retention setting, usage estimate
 // and warnings (ADR 0104 decisions 6 & 11). Rows, LimitRows and EstimatedBytes
 // are nil when the storage lacks TrimBySize.
-type AuditRetentionInfo struct {
-	RetentionDays  int
-	MinDays        int
-	MaxDays        int
-	Rows           *int64
-	LimitRows      *int64
-	EstimatedBytes *int64
-	OldestAt       *int64 // Unix ms UTC; nil when empty
-	Warnings       []AuditRetentionWarning
-}
+type AuditRetentionInfo = auditlog.RetentionInfo
 
 // AuditTrimResult summarizes one bounded leader maintenance pass over
 // audit_events.
