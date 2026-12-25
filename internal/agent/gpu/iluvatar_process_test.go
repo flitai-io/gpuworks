@@ -170,6 +170,56 @@ fi
 	}
 }
 
+// A caller can leave before the process query runs. Only the vendor
+// timeout allows a later poll to consume that delayed observation.
+func TestIluvatarProcessListingAfterTheCallerLeft(t *testing.T) {
+	const current = "88, vllm, 0000:3d:00.0, 3138\n"
+	for _, tc := range []struct {
+		name, delayed  string
+		callerDeadline bool
+		wantPID        int
+	}{
+		{"caller cancelled", "", true, 88},
+		{"driver timed out", "77, vllm, 0000:3d:00.0, 3138\n", false, 77},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			queryTimings(t, 250*time.Millisecond, 5*time.Second, time.Minute)
+			listing := filepath.Join(t.TempDir(), "listing")
+			t.Setenv("IXSMI_LISTING", listing)
+			useIxsmiCase(t, "#!/bin/sh\nexec /bin/cat \"$IXSMI_LISTING\"\n")
+			if err := os.WriteFile(listing, []byte(tc.delayed), 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			if tc.callerDeadline {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 50*time.Millisecond)
+				defer cancel()
+			}
+			vendorQueries.Lock()
+			driver := vendorBinaryLocked("ixsmi")
+			vendorQueries.Unlock()
+			p := &IluvatarProber{}
+			driver.slot <- struct{}{}
+			_, err := p.ComputeProcesses(ctx)
+			<-driver.slot
+			if (tc.callerDeadline && err != context.DeadlineExceeded) || (!tc.callerDeadline && !IsCLIUnresponsive(err)) {
+				t.Fatalf("waiting for busy driver: %v", err)
+			}
+			waitIdle(t, "ixsmi")
+			if err := os.WriteFile(listing, []byte(current), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, pid := range []int{tc.wantPID, 88} {
+				got, err := p.ComputeProcesses(t.Context())
+				if err != nil || len(got) != 1 || got[0].PID != pid {
+					t.Fatalf("next poll = %v, %v; want PID %d", got, err, pid)
+				}
+			}
+		})
+	}
+}
+
 func TestIluvatarProcessListingWaitsForOtherQueriesOfTheSameCLI(t *testing.T) {
 	queryTimings(t, 3*time.Second, 5*time.Second, time.Minute)
 	useIxsmiCase(t, "#!/bin/sh\necho 7, python, 0000:3d:00.0, 1\n")
@@ -197,7 +247,11 @@ func TestIluvatarOnlyAcceptsAFreshListingFromOnePoll(t *testing.T) {
 	useIxsmiCase(t, "#!/bin/sh\necho 7, python, 0000:3d:00.0, 1\n")
 	ready := make(chan struct{})
 	close(ready)
-	p := &IluvatarProber{pendingProcesses: &iluvatarProcessSample{query: &privateVendorQuery{done: ready}, at: time.Now().Add(-2 * vendorQueryMaxAge)}}
+	p := &IluvatarProber{pendingProcesses: &iluvatarProcessSample{
+		query:     &privateVendorQuery{done: ready},
+		outwaited: true,
+		at:        time.Now().Add(-2 * vendorQueryMaxAge),
+	}}
 	ctx, span := WithResultTime(t.Context())
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()

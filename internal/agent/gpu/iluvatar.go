@@ -120,6 +120,9 @@ func (p *IluvatarProber) Metrics(ctx context.Context) ([]Metric, error) {
 }
 
 type iluvatarProcessSample struct {
+	// Only the driver's wait limit qualifies a late result for the next
+	// poll. An individual caller cancelling its context does not.
+	outwaited bool // protected by processMu
 	query     *privateVendorQuery
 	processes []ComputeProcess
 	began, at time.Time
@@ -156,6 +159,9 @@ func (p *IluvatarProber) ComputeProcesses(ctx context.Context) ([]ComputeProcess
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-wait.C:
+			p.processMu.Lock()
+			sample.outwaited = true
+			p.processMu.Unlock()
 			sample.query.outwaited()
 			return nil, ErrCLIUnresponsive
 		}
@@ -165,8 +171,18 @@ func (p *IluvatarProber) ComputeProcesses(ctx context.Context) ([]ComputeProcess
 func (p *IluvatarProber) processListing() (*iluvatarProcessSample, error) {
 	p.processMu.Lock()
 	defer p.processMu.Unlock()
-	if p.pendingProcesses != nil {
-		return p.pendingProcesses, nil
+	if sample := p.pendingProcesses; sample != nil {
+		select {
+		case <-sample.query.done:
+			// A completed list left behind by a cancelled poll may
+			// predate a new job. Do not count it as another free round.
+			p.pendingProcesses = nil
+			if sample.outwaited {
+				return sample, nil
+			}
+		default:
+			return sample, nil
+		}
 	}
 	cli, err := iluvatarCLI()
 	if err != nil {
