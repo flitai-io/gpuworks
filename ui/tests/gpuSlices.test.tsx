@@ -380,6 +380,21 @@ test("P800 pool actions confirm the exact PF and refuse an occupied sibling", as
     const button = await screen.findByRole("button", { name: "Restore whole GPU" });
     assert.equal(button.hasAttribute("disabled"), true);
     assert.equal(requests.length, 4);
+    cleanup();
+    // Capacity labels interpolate the reported card size rather than hardcoding 96 GiB,
+    // and the waiting button clears once the refreshed pool count arrives.
+    const view = render(<I18nextProvider i18n={i18n}><VFPoolAction gpu={{ ...gpu, memory_total_bytes: 64 * GIB, vf_pool: { count: 0, counts: [4, 2] } }} onRefresh={() => {}} /></I18nextProvider>);
+    assert.ok(await screen.findByText("Whole GPU · 64 GiB"));
+    fireEvent.click(screen.getByRole("button", { name: "Split into dGPUs" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Split into dGPUs" }));
+    await screen.findByRole("button", { name: gpus.vf.waiting });
+    view.rerender(<I18nextProvider i18n={i18n}><VFPoolAction gpu={{ ...gpu, memory_total_bytes: 64 * GIB, vf_pool: { count: 4, counts: [4, 2] } }} onRefresh={() => {}} /></I18nextProvider>);
+    const restoreBtn = await screen.findByRole("button", { name: "Restore whole GPU" });
+    assert.equal(restoreBtn.hasAttribute("disabled"), false);
+    fireEvent.click(restoreBtn);
+    const restoreDialog = await screen.findByRole("dialog");
+    assert.match(restoreDialog.textContent ?? "", /restore one 64 GiB GPU/);
   } finally {
     globalThis.fetch = saved;
   }
@@ -409,7 +424,7 @@ test("P800 pool management opens the physical GPU row from the dGPU tab", async 
     cleanup();
     admin = false;
     renderPage();
-    await screen.findByText(gpus.vf.whole);
+    await screen.findByText("Whole GPU · 96 GiB");
     assert.equal(screen.queryByRole("button", { name: gpus.vf.split }) === null, true);
   } finally {
     globalThis.fetch = saved;

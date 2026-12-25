@@ -3579,7 +3579,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 48a0c94b53207706c7017f75767e0bd759b2bcc47956e2c6b81c5e49f04bdabf ### Disabling and enabling a tenant -->
 
-<!-- translation-source-sha256: 6aad146cb10f3d26a05fc7c640ea7d4c493b70304f45abb44ec99c6d17144cef ## Nodes (Node Connection) -->
+<!-- translation-source-sha256: 33168e9652a7cd6d2dba3489901d958b4039879f1f0e41a8b0d3b426a0fb425f ## Nodes (Node Connection) -->
 
 <!-- translation-source-sha256: 361a459894c941a54fc504bbad1a5808c2ba6c7ea3855005b398451b894c5926 ### Bulk Agent Upgrades -->
 
@@ -3681,7 +3681,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 
-<!-- translation-source-sha256: 663ef3e1f067ef57945a2fa1846c1084e818d6c93f13556a611024ae90fcff30 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
+<!-- translation-source-sha256: 44d39f0a9c3888adec746b5f5617e9efef5f0e7a7fbf4511ded11fc2344208cc ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 
 <!-- translation-source-sha256: 84997dd429729f4f7b5bb25280c83c46b9dd6c6404feed30fcbe7ddb70dbeb34 ### PD Disaggregation Deployments (`placement.pd`) -->
 
@@ -3759,7 +3759,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 97f596d07a3431a2a65f3f83ccc0ab64ac789db14a30d97e9ed5aeb41cea05f6 ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 3c5f9595c8f020a43134963ca9b9f500df9187f3c93ef79be8c73c1e7fb85fa2 ## Route Actions -->
+<!-- translation-source-sha256: 9f6781998762bd9fce7f179b2907d0cd7e3cb6e61c032ae41f5840e24ceda23f ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

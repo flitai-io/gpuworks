@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/partitioncap"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -24,27 +25,34 @@ func TestVFPoolChange(t *testing.T) {
 	var refusal error
 	a.d.CallNode = func(_ context.Context, id, method string, params any) (json.RawMessage, error) {
 		calls++
-		if id != "drain-a" || method != proto.RPCNodeVFPool || *params.(proto.VFPoolChange).To != 4 {
-			t.Fatal("unexpected VF change")
+		req := params.(proto.VFPoolChange)
+		if id != "drain-a" || method != proto.RPCNodeVFPool || req.BDF != "0000:3f:00.0" || *req.To != 4 {
+			t.Fatalf("unexpected VF change: %+v", req)
 		}
 		if refusal != nil {
 			return nil, refusal
 		}
 		return json.RawMessage(`{"verified":true}`), nil
 	}
-	post := func(params string, want int) string {
+	postBDF := func(bdf, params string, want int) string {
 		t.Helper()
-		code, body := callNode(t, a.changeVFPool, http.MethodPost, "drain-a", "/gpus/vf-pool", `{"uuid":"GPU-a","pcie_bdf":"0000:3f:00.0",`+params+"}")
+		code, body := callNode(t, a.changeVFPool, http.MethodPost, "drain-a", "/gpus/vf-pool", `{"uuid":"GPU-a","pcie_bdf":"`+bdf+`",`+params+"}")
 		if code != want {
 			t.Fatalf("got %d %s, want %d", code, body, want)
 		}
 		return body
 	}
+	post := func(params string, want int) string {
+		t.Helper()
+		return postBDF("0000:3f:00.0", params, want)
+	}
 	*caps = append(*caps, proto.CapVFPool)
 	post(`"from_count":4`, 400)
 	post(`"from_count":4,"count":2`, 400)
+	post(`"from_count":0,"count":8`, 400)
+	post(`"from_count":0,"count":3`, 400)
 	post(`"from_count":4,"count":0`, 409)
-	post(`"from_count":0,"count":4`, 200)
+	postBDF("00000000:3F:00.0", `"from_count":0,"count":4`, 200)
 	if calls != 1 {
 		t.Fatalf("got %d calls", calls)
 	}
@@ -69,15 +77,15 @@ func TestVFPoolChange(t *testing.T) {
 func TestVFPoolBusySibling(t *testing.T) {
 	pf := store.GPU{Vendor: accelerator.VendorKunlunxin, UUID: "pf", Name: "P800 OAM", ArchID: "kl3", PCIeBDF: "0000:03:00.0", MemoryTotal: 96 << 30, Ownership: accelerator.CardHeldElsewhere}
 	n := store.Node{State: store.NodeStateOnline, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUs: []store.GPU{pf, {Index: 8, UUID: "vf8", Vendor: pf.Vendor, PCIeBDF: "0000:03:01.1", PhysicalFunctionBDF: pf.PCIeBDF}, {Index: 13, UUID: "vf13", Vendor: pf.Vendor, PCIeBDF: "0000:03:01.6", PhysicalFunctionBDF: pf.PCIeBDF}}}
-	pool := partitioncap.Decode(&n).NativePool(pf, func(i int) bool { return i == 13 })
+	pool := partitioncap.Decode(planning.PartitionNode(&n)).NativePool(*planning.PartitionGPU(&pf), func(i int) bool { return i == 13 })
 	if pool == nil || pool.Count != 2 || len(pool.Busy) != 1 || pool.Busy[0] != 13 {
 		t.Fatalf("busy sibling: %+v", pool)
 	}
-	if pool = partitioncap.Decode(&n).NativePool(pf, func(int) bool { return false }); pool == nil || len(pool.Busy) != 0 {
+	if pool = partitioncap.Decode(planning.PartitionNode(&n)).NativePool(*planning.PartitionGPU(&pf), func(int) bool { return false }); pool == nil || len(pool.Busy) != 0 {
 		t.Fatalf("idle: %+v", pool)
 	}
 	n.GPUs = n.GPUs[:1]
-	if partitioncap.Decode(&n).NativePool(pf, func(int) bool { return false }) != nil {
+	if partitioncap.Decode(planning.PartitionNode(&n)).NativePool(*planning.PartitionGPU(&pf), func(int) bool { return false }) != nil {
 		t.Fatal("lost children must not enable splitting")
 	}
 }

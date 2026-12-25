@@ -411,15 +411,19 @@ export function VFPoolAction({ gpu, onRefresh }: { gpu: PhysicalGPU; onRefresh: 
   const { t } = useTranslation("gpus");
   const { t: common } = useTranslation("common");
   const admin = useIsAdmin();
-  const [target, setTarget] = useState<0 | 2 | 4 | null>(null);
+  const [target, setTarget] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const pool = gpu.vf_pool;
+  useEffect(() => {
+    setWaiting(false);
+  }, [pool?.count]);
   if (!pool?.counts?.length || !gpu.pcie_bdf) return null;
   const restore = pool.count > 0;
   const action = t(restore ? "vf.restore" : "vf.split");
   const busy = !!pool.busy?.length;
-  const layout = (n: number) => n ? t("vf.layout", { parts: n, gib: gpu.memory_total_bytes / (1024 ** 3) / n }) : t("vf.whole");
+  const totalGiB = gpu.memory_total_bytes / (1024 ** 3);
+  const layout = (n: number) => n ? t("vf.layout", { parts: n, gib: totalGiB / n }) : t("vf.whole", { gib: totalGiB });
 
   async function apply() {
     if (!admin || !pool || !gpu.pcie_bdf || target === null || busy || saving || waiting) return;
@@ -455,7 +459,7 @@ export function VFPoolAction({ gpu, onRefresh }: { gpu: PhysicalGPU; onRefresh: 
               onValueChange={(value) => setTarget(pool.counts.find((n) => String(n) === value) ?? null)}>
               {pool.counts.map((n, index) => <RadioItem key={n} index={index} value={String(n)} label={layout(n)} />)}
             </RadioGroup>}
-          <div>{t(restore ? "vf.restoreHelp" : "vf.splitHelp")}</div>
+          <div>{restore ? t("vf.restoreHelp", { gib: totalGiB }) : t("vf.splitHelp")}</div>
           <Notice tone="warning" title={busy ? t("vf.busy", { cards: pool.busy?.join(", ") }) : t("vf.exclusive")} />
           <DialogFooter>
             <PoolButton variant="secondary" disabled={saving} onClick={() => setTarget(null)}>{common("actions.cancel")}</PoolButton>

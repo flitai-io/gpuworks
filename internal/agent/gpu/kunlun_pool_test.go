@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -131,5 +132,57 @@ func TestKunlunVFPoolRefusesAlternateHostRoot(t *testing.T) {
 	}
 	if err := p.writeVFCount("ffff:ff:1f.7", 4); !errors.Is(err, want) {
 		t.Fatal(err)
+	}
+	nonLinux := &KunlunProber{platform: func() accelerator.HostRuntime { return accelerator.HostRuntime{OS: "darwin", Arch: "arm64"} }}
+	if nonLinux.vfPoolHostAllowed() || nonLinux.VFPoolSupported("docker") {
+		t.Fatal("advertised VF maintenance on unsupported OS/arch")
+	}
+	if _, err := nonLinux.ChangeVFPool(t.Context(), proto.VFPoolChange{}, nil); !errors.Is(err, want) {
+		t.Fatalf("got %v, want %v", err, want)
+	}
+}
+
+func TestKunlunVFPoolRefreshesProbeBaseline(t *testing.T) {
+	p, raw := kunlunFixture(t)
+	const pf = "0000:03:00.0"
+	files := map[string]string{
+		pf + "/sriov_numvfs":   "2",
+		pf + "/vendor":         "0x1d22",
+		pf + "/device":         "0x3688",
+		pf + "/kunlun/xpu0/dev": "195:0",
+	}
+	xml := "<xpu_smi_log><attached_xpus>3</attached_xpus>" +
+		`<xpu><product_name>P800 OAM</product_name><product_brand>KUNLUNXIN</product_brand><product_architecture>KL3</product_architecture><uuid>GPU-0</uuid><minor_number>0</minor_number><pci><pci_bus_id>0000:03:00.0</pci_bus_id></pci><fb_memory_usage><total>98304 MiB</total><used>0 MiB</used></fb_memory_usage><ecc_errors><volatile><dram_uncorrectable>0</dram_uncorrectable></volatile></ecc_errors></xpu>`
+	for i := 1; i <= 2; i++ {
+		slot := fmt.Sprintf("0000:03:00.%d", i)
+		files[pf+"/virtfn"+strconv.Itoa(i-1)+"/uevent"] = "PCI_SLOT_NAME=" + slot
+		files[slot+"/physfn/uevent"] = "PCI_SLOT_NAME=" + pf
+		files[slot+"/physfn/vendor"] = "0x1d22"
+		files[slot+"/physfn/device"] = "0x3688"
+		files[slot+"/vendor"] = "0x1d22"
+		files[slot+"/device"] = "0x3690"
+		files[fmt.Sprintf("%s/kunlun/xpu%d/dev", slot, i)] = fmt.Sprintf("195:%d", i)
+		xml += fmt.Sprintf(`<xpu><product_name>P800 VF</product_name><product_brand>KUNLUNXIN</product_brand><product_architecture>KL3</product_architecture><uuid>GPU-%d</uuid><minor_number>%d</minor_number><pci><pci_bus_id>%s</pci_bus_id></pci><fb_memory_usage><total>49152 MiB</total><used>0 MiB</used></fb_memory_usage><ecc_errors><volatile><dram_uncorrectable>N/A</dram_uncorrectable></volatile></ecc_errors></xpu>`, i, i, slot)
+	}
+	*raw = xml + "</xpu_smi_log>"
+	p.readFile = func(path string) ([]byte, error) {
+		v, found := files[strings.TrimPrefix(path, "/sys/bus/pci/devices/")]
+		if !found {
+			return nil, os.ErrNotExist
+		}
+		return []byte(v), nil
+	}
+	p.stat = func(path string) (os.FileInfo, error) {
+		i, err := strconv.Atoi(strings.TrimPrefix(path, "/dev/xpu"))
+		return kunlunDeviceInfo{minor: i, major: 195, mode: os.ModeDevice | os.ModeCharDevice}, err
+	}
+	// Calling refreshSeenAfterVFPool with an already-canceled parent context
+	// must still publish the updated VFs into p.seen.
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	p.refreshSeenAfterVFPool(canceled)
+	seen := p.seen.all()
+	if len(seen) != 3 || seen[0].Ownership != accelerator.CardHeldElsewhere || seen[1].PhysicalFunctionBDF != pf || seen[2].PhysicalFunctionBDF != pf {
+		t.Fatalf("stale p.seen after VF pool change: %+v", seen)
 	}
 }

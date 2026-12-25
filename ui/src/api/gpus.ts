@@ -160,7 +160,7 @@ export interface PhysicalGPU {
   power_limit_watts?: number;
   pcie_bdf?: string;
   physical_function_bdf?: string;
-  vf_pool?: { count: 0 | 2 | 4; counts: (2 | 4)[]; busy?: number[] };
+  vf_pool?: { count: number; counts: number[]; busy?: number[] };
   numa_node: number;
   partition_capabilities?: PartitionCapability[];
   health_status?: string;

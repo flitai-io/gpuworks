@@ -118,7 +118,7 @@ Both Hugging Face and ModelScope sources pin original, unquantized weights to a 
 
 <!-- translation-source-sha256: 7c94217e7c58d84cddbba35cd1d81faa3b0d15f6a20b5e528329a94d0b48f731 ## Current Capabilities -->
 
-<!-- translation-source-sha256: 15a0e2d455a6bb730bd92d9598326582de7ccc3123a48a0cef096bff015e6df3 ## Images and Model Profiles -->
+<!-- translation-source-sha256: adb0f06b1c9a721dda77e4d84c6242c7e6f53938aac29f9f6f6e442fa68bbbd8 ## Images and Model Profiles -->
 
 <!-- translation-source-sha256: a241e31c521891471db7a989f7852f23a75fe0b0da56263727aa66459467d28c ## Single-Node PP and DP -->
 

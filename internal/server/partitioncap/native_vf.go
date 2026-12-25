@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
-	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // NativeVFPool describes maintenance of a hardware partition. Each VF is
@@ -16,27 +15,27 @@ type NativeVFPool struct {
 }
 
 // NativeSlice matches a held card by identity, independent of a recycled index.
-func NativeSlice(gpu store.GPU, idents []string) bool {
+func NativeSlice(gpu GPU, idents []string) bool {
 	return gpu.PhysicalFunctionBDF != "" && len(idents) == 1 && idents[0] == accelerator.CardIdent(gpu.UUID, gpu.PCIeBDF)
 }
 
 // The same inventory rules power the action on the physical card and its POST.
 // Never infer a free PF from missing children of a held card.
-func (r Reports) NativePool(pf store.GPU, claimed func(int) bool) *NativeVFPool {
+func (r Reports) NativePool(pf GPU, claimed func(int) bool) *NativeVFPool {
 	node := r.node
 	if node == nil || claimed == nil {
 		return nil
 	}
 	host := accelerator.HostRuntime{OS: node.OS, Arch: node.Arch, Driver: node.RuntimeDriver}
 	counts := accelerator.NativeVFCounts(pf.Vendor, pf.Name, pf.ArchID, pf.MemoryTotal)
-	if node.State != store.NodeStateOnline || accelerator.NativeVFRuntimeMismatch(pf.Vendor, host) != nil ||
+	if !node.Online || accelerator.NativeVFRuntimeMismatch(pf.Vendor, host) != nil ||
 		len(counts) == 0 ||
 		pf.Index < 0 || pf.UUID == "" || pf.PCIeBDF == "" || pf.PhysicalFunctionBDF != "" {
 		return nil
 	}
 	pool := &NativeVFPool{Counts: counts}
-	check := func(g store.GPU) {
-		if claimed(g.Index) || g.HeldOutsidePlatform() || g.SchedulingHeldBy != "" {
+	check := func(g GPU) {
+		if claimed(g.Index) || g.HeldOutsidePlatform || g.SchedulingHeldBy != "" {
 			pool.Busy = append(pool.Busy, g.Index)
 		}
 	}
@@ -53,7 +52,7 @@ func (r Reports) NativePool(pf store.GPU, claimed func(int) bool) *NativeVFPool 
 		pool.Count++
 		check(g)
 	}
-	if pool.Count == 0 && pf.Healthy() {
+	if pool.Count == 0 && pf.Healthy {
 		return pool
 	}
 	if slices.Contains(counts, pool.Count) && pf.Ownership == accelerator.CardHeldElsewhere {

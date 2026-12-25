@@ -180,7 +180,7 @@ func (a *apiHandlers) buildGPUInventory() (*gpuInventoryCache, error) {
 			item := physicalGPU(node, partitionReports, &gpu, allocation, policy, deployment, metrics)
 			item.SchedulingHold = a.cardHoldMessage(node, gpu)
 			if a.nodeHasCap(node.UUID, proto.CapVFPool) {
-				item.VFPool = poolDTO(partitionReports.NativePool(gpu, func(i int) bool { return len(allocations[i].Instances) > 0 }))
+				item.VFPool = poolDTO(partitionReports.NativePool(*planning.PartitionGPU(&gpu), func(i int) bool { return len(allocations[i].Instances) > 0 }))
 			}
 			out.physical.Items = append(out.physical.Items, item)
 			accumulateGPUOverview(&out.physical.Overview, &gpu, &item)
@@ -205,7 +205,7 @@ func (a *apiHandlers) buildGPUInventory() (*gpuInventoryCache, error) {
 				}
 				// A preconfigured VF is reserved as a whole device. Bind its
 				// hardware limit to the allocated identity, not a recycled index.
-				native := partitioncap.NativeSlice(gpu, spec.GPUIdents)
+				native := partitioncap.NativeSlice(*planning.PartitionGPU(&gpu), spec.GPUIdents)
 				if !native && spec.VRAMLimitBytes <= 0 {
 					continue
 				}

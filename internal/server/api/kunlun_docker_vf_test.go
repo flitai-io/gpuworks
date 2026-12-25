@@ -33,7 +33,7 @@ func TestKunlunDockerVFImportAndDeploy(t *testing.T) {
 	for _, gib := range []int{24, 48} {
 		t.Run(fmt.Sprint(gib), func(t *testing.T) {
 			r := newOfficialCatalogRun(t)
-			if _, err := imagecatalog.SyncSeed(r.store); err != nil {
+			if _, err := imagecatalog.SyncSeed(r.store.ImageCatalogRepo()); err != nil {
 				t.Fatal(err)
 			}
 			const modelID = "qwen/qwen3-0.6b"

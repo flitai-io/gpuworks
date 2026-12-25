@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -31,7 +33,7 @@ func (a *apiHandlers) changeVFPool(w http.ResponseWriter, r *http.Request) {
 	}
 	req := proto.VFPoolChange(body)
 	if !req.Valid() {
-		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "Specify a physical card and a transition between zero and two or four VFs.", map[string]any{"field": "count"})
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "Specify a physical card and a valid VF transition.", map[string]any{"field": "count"})
 		return
 	}
 	node, err := a.d.Store.NodeWithGPUs(chi.URLParam(r, "uuid"))
@@ -55,16 +57,22 @@ func (a *apiHandlers) changeVFPool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cards := planning.InstanceCards(instances)
-	reports := partitioncap.Decode(&view)
+	reports := partitioncap.Decode(planning.PartitionNode(&view))
 	var pool *partitioncap.NativeVFPool
+	reqBDF := accelerator.NormalizeBDF(req.BDF)
 	for _, g := range view.GPUs {
-		if g.UUID == req.UUID && g.PCIeBDF == req.BDF {
-			pool = reports.NativePool(g, func(i int) bool { return cards[planning.Card{NodeID: view.ID, Index: i}] })
+		if g.UUID == req.UUID && accelerator.NormalizeBDF(g.PCIeBDF) == reqBDF {
+			req.BDF = g.PCIeBDF
+			pool = reports.NativePool(*planning.PartitionGPU(&g), func(i int) bool { return cards[planning.Card{NodeID: view.ID, Index: i}] })
 			break
 		}
 	}
 	if pool == nil || pool.Count != *req.From {
 		writeProductError(w, http.StatusConflict, messages.ErrorVFPoolChanged, "Refresh the card inventory before changing this pool.", nil)
+		return
+	}
+	if *req.To != 0 && !slices.Contains(pool.Counts, *req.To) {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "Unsupported VF count for this physical card.", map[string]any{"field": "count"})
 		return
 	}
 	if len(pool.Busy) > 0 {

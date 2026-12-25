@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Form, Input, InputNumber, Space, Tag, Typography } from "antd";
 import { MoonOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
@@ -191,6 +191,11 @@ export default function DeployQuickForm({
     Form.useWatch("sleepable", { form, preserve: true }),
   );
   const partition = Form.useWatch("vram_limit_gib", { form, preserve: true });
+  useEffect(() => {
+    if (nativeSlice && partition !== undefined) {
+      form.setFieldValue("vram_limit_gib", undefined);
+    }
+  }, [form, nativeSlice, partition]);
   // A hand-written command is the launch configuration (ADR 0020 decision 6):
   // the dictionary parameters no longer reach the engine and grey out, while
   // placement — node, GPUs, tensor parallelism, VRAM partition — still comes

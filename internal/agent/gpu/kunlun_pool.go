@@ -20,15 +20,33 @@ var errPoolOccupied = errors.New("physical card or virtual function is in use")
 
 // Alternate host roots support observation only. Never let a container
 // inspecting a mounted host write the local namespace's sysfs.
+func (p *KunlunProber) vfPoolHostAllowed() bool {
+	if p == nil || p.hostRoot != "" || CLIsOnHost() {
+		return false
+	}
+	host := accelerator.HostRuntime{OS: runtime.GOOS, Arch: runtime.GOARCH}
+	if p.platform != nil {
+		host = p.platform()
+	}
+	return host.OS == "linux" && host.Arch == "amd64"
+}
+
 func (p *KunlunProber) VFPoolSupported(driver string) bool {
+	if !p.vfPoolHostAllowed() {
+		return false
+	}
 	host := accelerator.HostRuntime{OS: runtime.GOOS, Arch: runtime.GOARCH, Driver: driver}
-	return p != nil && p.hostRoot == "" && !CLIsOnHost() && accelerator.NativeVFRuntimeMismatch(p.Vendor(), host) == nil
+	if p.platform != nil {
+		host = p.platform()
+		host.Driver = driver
+	}
+	return accelerator.NativeVFRuntimeMismatch(p.Vendor(), host) == nil
 }
 
 // Never retry a write or undo a partial change: the kernel may already have
 // published devices. A successful reply requires a new driver inventory.
 func (p *KunlunProber) ChangeVFPool(ctx context.Context, req proto.VFPoolChange, busy func(string) bool) (proto.VFPoolResult, error) {
-	if !p.VFPoolSupported(accelerator.RuntimeDocker) {
+	if !p.vfPoolHostAllowed() {
 		return proto.VFPoolResult{}, &proto.RPCError{Code: proto.ErrorVFPoolUnsupported, Message: "VF pool requires direct host access"}
 	}
 	if !req.Valid() || !kunlunBDF.MatchString(req.BDF) || busy == nil {
@@ -36,17 +54,25 @@ func (p *KunlunProber) ChangeVFPool(ctx context.Context, req proto.VFPoolChange,
 	}
 	err := p.changePool(ctx, req, busy, p.writeVFCount)
 	if err == nil {
+		p.refreshSeenAfterVFPool(ctx)
 		return proto.VFPoolResult{Verified: true}, nil
 	}
 	if errors.Is(err, errPoolOccupied) {
 		return proto.VFPoolResult{}, &proto.RPCError{Code: proto.ErrorVFPoolBusy, Message: err.Error()}
 	}
+	p.refreshSeenAfterVFPool(ctx)
 	slog.Warn("VF pool change not verified", "pf", req.BDF, "from", *req.From, "to", *req.To, "error", err)
 	return proto.VFPoolResult{}, &proto.RPCError{Code: proto.ErrorVFPoolUnverified, Message: "driver did not confirm the VF layout"}
 }
 
+func (p *KunlunProber) refreshSeenAfterVFPool(ctx context.Context) {
+	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_, _ = p.Probe(refreshCtx)
+}
+
 func (p *KunlunProber) writeVFCount(bdf string, count int) error {
-	if !p.VFPoolSupported(accelerator.RuntimeDocker) || !kunlunBDF.MatchString(bdf) {
+	if !p.vfPoolHostAllowed() || !kunlunBDF.MatchString(bdf) {
 		return &proto.RPCError{Code: proto.ErrorVFPoolUnsupported, Message: "refusing non-host VF write"}
 	}
 	f, err := os.OpenFile("/sys/bus/pci/devices/"+bdf+"/sriov_numvfs", os.O_WRONLY, 0)
