@@ -457,3 +457,12 @@ Measured on 2026-12-23 on 8 × MTT S4000 48 GiB (4+4 PCIe switch topology, host 
 - **`maya-xs-mthreads-s4000-tp8` (8 GPUs, low latency)**: measures **16.30 tok/s** base decode, **31.17 tok/s** single-stream with DSpark on (**34.14 tok/s** aggregate at `parallel=4`), and **441.6 / 730.2 tok/s** Prefill at `N=512 / 2048` (+62.4% over the initial port).
 
 Accuracy (thinking off, greedy): GSM8K first 200 97.5–98.5%, HumanEval 164 97.0–98.2% (4090, 3090 pair and 96G 5090). Compared item by item with the official API (unquantized), easy sets show no loss and hard sets lose 3.5–5 points: GPQA Diamond (thinking high, 198 items) 86.9% vs 91.9%, MMLU-Pro (980 items, thinking off) 81.1% vs 85.9%, mostly because the quantized model reasons longer (GPQA mean 7,280 vs 4,029 tokens); give hard questions a larger `max_tokens`. The prefix cache works with images: a picture is reused when the next request continues the same conversation or repeats it, so append-only multi-turn chats do not re-read the picture; changing the text after the picture in the same turn re-reads the picture and the text after it.
+
+## Memory admission with default settings
+
+Check the total memory reported by each device. The hardware floor determines device eligibility. The last column gives the minimum whole MiB per idle device that passes the memory check at the listed device count and default settings. Re-evaluate after changing the memory fraction or parallelism. Verify peak memory under the intended load separately.
+
+| Profile | Devices | Hardware floor (GiB/device) | Memory fraction | Default admission floor (MiB/device) |
+|---|---:|---:|---:|---:|
+| `w4a8-sglang-hygon-bw-dp8-dspark` | 8 | 63 | 0.87 | 64736 |
+| `w4a8-sglang-hygon-k100ai-tp8-dspark` | 8 | 63 | 0.87 | 64736 |

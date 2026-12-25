@@ -81,3 +81,11 @@ Requested resolution `1344x768`, Requested video duration (s) `5`, Requested asp
 In the measurement, concurrency 1 submitted 3 and kept 3. All measured requests succeeded. P50 summarizes the small samples shown in the table.
 
 The mounted Turbo LoRA was `minimax_h3_fl2v_turbo_4step_v1.3_768p_bf16.safetensors` from Hugging Face `lightx2v/Minimax-h3-Turbo` at pin `30f485ed874a`. Its SHA-256 was verified.
+
+## Memory admission with default settings
+
+Check the total memory reported by each device. The hardware floor determines device eligibility. The last column gives the minimum whole MiB per idle device that passes the memory check at the listed device count and default settings. Re-evaluate after changing the memory fraction or parallelism. Verify peak memory under the intended load separately.
+
+| Profile | Devices | Hardware floor (GiB/device) | Memory fraction | Default admission floor (MiB/device) |
+|---|---:|---:|---:|---:|
+| `nvfp4-vllm-nvidia-blackwell-fasth3-omni-1x` | 1 | 30 | 0.98 | 31347 |

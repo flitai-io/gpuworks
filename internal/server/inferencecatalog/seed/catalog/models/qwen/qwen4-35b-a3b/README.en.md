@@ -437,3 +437,23 @@ Measured on 2026-12-23 on 8 × MTT S4000 48 GiB (4+4 PCIe switch topology, host 
 - **`q4k-maya-mthreads-s4000-1x`** (`musa5.2.0-s4000-maya1.2.35-r2`, 1 GPU): serves `unsloth/Qwen4-35B-A3B-GGUF` `UD-Q4_K_M` (35.2 GB, all 10,240 experts resident in 22.7 GiB VRAM on one card) using `mp_22` hardware `DOT8`, mixed-quant `uint4` FP16 dequant + Split-K `mublasGemmEx` Tensor Core, and single-card continuous batching (`B=1..64`). Single card achieves **45.9–50.4 tok/s** with built-in `MTP+lookup` (28.7 tok/s base, Prefill `N=2048` **361.9 tok/s**) and **157.2–162.1 tok/s** at `B=64`; 8 replicas (`DP8`) measure **397.5 tok/s** at `c=8`, **1,031.3 tok/s** at `c=256`, and **1,255.1–1,297.1 tok/s** at `c=512` (99.6% linear scaling).
 - **`bf16-vllm-mthreads-s4000-tp8-mtp`** (`musa5.2.0-s4000-vllm-omni0.31.0-r1`, 8 GPUs low latency): serves official `Qwen/Qwen4-35B-A3B` BF16 weights (113.68 GB) with native `TORCH_LIBRARY` `mp_22` fused operators (`uint4` BF16 MoE, fused HC, 1-kernel `GemmaRMSNorm`, fused `shared_expert`) and a zero-MCCL three-tier collective stack (`SHM-v3` + `A1` two-island hybrid P2P/SHM). `TP8+EP8 + MTP K=3` measures **55.3 tok/s** single-stream on code (**59.0 tok/s** with `QSA-2K`) and **48.1–52.3 tok/s** on math (3.06× over stock baseline).
 - **`bf16-vllm-mthreads-s4000-tp4`** (`musa5.2.0-s4000-vllm-omni0.31.0-r1`, 4 GPUs high throughput): runs `TP4+EP4` on four same-switch GPUs with pure 4-GPU one-shot push P2P AllReduce (`34.1 µs`). Deploying 2 replicas (`DP2 × TP4+EP4`) on an 8-GPU host measures **440.3 tok/s** e2e (`506 tok/s` pure decode) at `c=64`, **606 tok/s** peak pure decode (TTFT `3.47 s`) at `c=128`, and **474.6 tok/s** e2e at `c=256` (`ISL=128 / OSL=128`).
+
+## Memory admission with default settings
+
+Check the total memory reported by each device. The hardware floor determines device eligibility. The last column gives the minimum whole MiB per idle device that passes the memory check at the listed device count and default settings. Re-evaluate after changing the memory fraction or parallelism. Verify peak memory under the intended load separately.
+
+| Profile | Devices | Hardware floor (GiB/device) | Memory fraction | Default admission floor (MiB/device) |
+|---|---:|---:|---:|---:|
+| `bf16-sglang-ppu-810e` | 1 | 90 | 0.85 | 96377 |
+| `bf16-sglang-ppu-810e-tp2-1m` | 2 | 90 | 0.85 | 96377 |
+| `bf16-sglang-ppu-810e-mtp` | 1 | 90 | 0.85 | 96377 |
+| `bf16-sglang-ppu-810e-dflash2` | 1 | 90 | 0.85 | 96377 |
+| `w8a8-sglang-ppu-810e-dflash2` | 1 | 90 | 0.85 | 96377 |
+| `w8a8-sglang-ppu-810e-dflash2-tp2-1m` | 2 | 90 | 0.85 | 96377 |
+| `w4a8-vllm-ascend-910b-tp2` | 2 | 60 | 0.9 | 65445 |
+| `w4a8-vllm-ascend-910b-tp2-dflash2` | 2 | 60 | 0.9 | 65445 |
+| `w4a8-vllm-ascend-910c-tp2` | 2 | 60 | 0.9 | 65445 |
+| `w4a8-vllm-ascend-910c-tp2-nospec` | 2 | 60 | 0.9 | 65445 |
+| `fp8-sglang-hygon-bw-tp2-128k` | 2 | 63 | 0.85 | 65055 |
+| `w4a8-vllm-hygon-bw-tp2` | 2 | 63 | 0.85 | 65055 |
+| `fp8-vllm-mthreads-s4000-tp2` | 2 | 44 | 0.85 | 48236 |

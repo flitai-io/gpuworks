@@ -18,3 +18,11 @@ Requested resolution `640x360`, Frames per second `8`, Frames `9`.
 In the measurement, concurrency 1 submitted 3 and kept 3. No requests failed or were excluded at these points. Warm-up ran separately. P50 summarizes the small samples shown in the table.
 
 Concurrency-1 throughput used the full 123.554 s wall-time window. 1/3 samples exceeded 1.5 times the median by at least a 50 ms difference from the median. The maximum was 79.723 s. A rate estimated from p50 latency does not describe the full window.
+
+## Memory admission with default settings
+
+Check the total memory reported by each device. The hardware floor determines device eligibility. The last column gives the minimum whole MiB per idle device that passes the memory check at the listed device count and default settings. Re-evaluate after changing the memory fraction or parallelism. Verify peak memory under the intended load separately.
+
+| Profile | Devices | Hardware floor (GiB/device) | Memory fraction | Default admission floor (MiB/device) |
+|---|---:|---:|---:|---:|
+| `bf16-vllm-ascend-910b-32gb-4npu-tp` | 4 | 30 | 0.9 | 31858 |

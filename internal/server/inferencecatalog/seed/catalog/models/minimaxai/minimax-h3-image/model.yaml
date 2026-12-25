@@ -90,7 +90,7 @@ specs:
           if gpu.count != 4:
               return reject("该档位需要正好 4 张 GPU")
           if gpu.min_memory_gib < 90:
-              return reject("单卡显存至少需要 90 GiB")
+              return reject("单卡硬件门槛为 90 GiB。按默认显存比例 0.9，单卡需上报至少 97849 MiB。")
           return accept(gpu_memory_mib_per_device = 88064)
   # Ulysses keeps a full DiT on every rank. Measured on 4 x H20-3e: 83.0 GiB
   # peak per GPU (nvidia-smi), 2.55 s per 2048x2048 image.
@@ -217,7 +217,7 @@ specs:
           if gpu.count != 4:
               return reject("该档位需要正好 4 张 GPU")
           if gpu.min_memory_gib < 44:
-              return reject("单卡显存至少需要 44 GiB")
+              return reject("单卡硬件门槛为 44 GiB。按默认显存比例 0.9，单卡需上报至少 45512 MiB。")
           return accept(gpu_memory_mib_per_device = 40960)
   # Tensor parallelism shards the DiT. Measured on 4 x H20-3e: 35.5 GiB peak
   # per GPU, 2.63 s per 2048x2048 image.
@@ -470,7 +470,7 @@ specs:
           if gpu.count != 2:
               return reject("该档位需要正好 2 张 GPU")
           if gpu.min_memory_gib < 72:
-              return reject("单卡显存至少需要 72 GiB")
+              return reject("单卡硬件门槛为 72 GiB。按默认显存比例 0.9，单卡需上报至少 77369 MiB。")
           return accept(gpu_memory_mib_per_device = 69632)
   # Tensor parallelism splits the DiT across two GPUs. Measured on 2 x A100
   # 80 GB: 61.3 GiB peak per GPU, 3.31 s per 2048x2048 image.
@@ -594,7 +594,7 @@ specs:
           if gpu.count != 1:
               return reject("该档位需要正好 1 张 GPU")
           if gpu.min_memory_gib < 78:
-              return reject("单卡显存至少需要 78 GiB")
+              return reject("单卡硬件门槛为 78 GiB。按默认显存比例 0.9，单卡需上报至少 81352 MiB。")
           return accept(gpu_memory_mib_per_device = 73216)
   # The DiT stays resident and the text encoder streams from about 62 GiB of
   # pinned host memory. Measured peaks: 69.9 GiB on an A100 80 GB (7.67 s per

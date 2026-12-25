@@ -154,7 +154,7 @@ specs:
     PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
   placement:
     language: starlark
-    resolver: "def resolve(gpu):\n    if gpu.count != 2: return reject(\"the published recipe runs exactly 2 devices\")\n    if gpu.min_memory_gib < 32: return reject(\"each device requires at least 32 GiB\")\n    return {\"GPU_COUNT\": 2, \"TP_SIZE\": 2, \"SP_DEGREE\": 1}\n"
+    resolver: "def resolve(gpu):\n    if gpu.count != 2: return reject(\"the published recipe runs exactly 2 devices\")\n    if gpu.min_memory_gib < 32: return reject(\"Minimum 32 GiB per device. At TP2 the default budget requires 38486 MiB per device.\")\n    return {\"GPU_COUNT\": 2, \"TP_SIZE\": 2, \"SP_DEGREE\": 1}\n"
   api:
     health_endpoint: /health
     operations:
@@ -211,7 +211,7 @@ specs:
     PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
   placement:
     language: starlark
-    resolver: "def resolve(gpu):\n    if gpu.count != 2: return reject(\"the published recipe runs exactly 2 devices\")\n    if gpu.min_memory_gib < 32: return reject(\"each device requires at least 32 GiB\")\n    return {\"GPU_COUNT\": 2, \"TP_SIZE\": 2, \"SP_DEGREE\": 1}\n"
+    resolver: "def resolve(gpu):\n    if gpu.count != 2: return reject(\"the published recipe runs exactly 2 devices\")\n    if gpu.min_memory_gib < 32: return reject(\"Minimum 32 GiB per device. At TP2 the default budget requires 38486 MiB per device.\")\n    return {\"GPU_COUNT\": 2, \"TP_SIZE\": 2, \"SP_DEGREE\": 1}\n"
   api:
     health_endpoint: /health
     operations:

@@ -438,3 +438,23 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - **`q4k-maya-mthreads-s4000-1x`**（`musa5.2.0-s4000-maya1.2.35-r2`，单卡）：运行 `unsloth/Qwen4-35B-A3B-GGUF` `UD-Q4_K_M`（35.2 GB，10,240 专家全常驻单卡 22.7 GiB VRAM），集成 `mp_22` 硬件 `DOT8` 流水线、全混量化 `uint4` 反量化 + Split-K `mublasGemmEx` Tensor Core 与单卡连续批处理（`B=1..64`）。单卡内置 `MTP+lookup` 实测 **45.9–50.4 tok/s**（底座 `28.7 tok/s`，Prefill `N=2048` 达 **361.9 tok/s**）；单卡 `B=64` 达 **157.2–162.1 tok/s**，8 卡部署 8 副本（DP8）实测 `c=8` **397.5 tok/s**、`c=256` **1,031.3 tok/s**、`c=512` **1,255.1–1,297.1 tok/s**（99.6% 线性扩展）。
 - **`bf16-vllm-mthreads-s4000-tp8-mtp`**（`musa5.2.0-s4000-vllm-omni0.31.0-r1`，8 卡低延迟）：运行官方完整 BF16 权重 `Qwen/Qwen4-35B-A3B`（113.68 GB），集成原生 PyTorch `TORCH_LIBRARY` `mp_22` 融合扩展（`uint4` BF16 MoE、`hc_down`/`hc_up`、1-Kernel `GemmaRMSNorm`、融合 `shared_expert`）与零 MCCL 三级通信栈（`SHM-v3` + `A1` 双岛混合 P2P/SHM）。`TP8+EP8 + MTP K=3` 实测单路代码 **55.3 tok/s**（`QSA-2K` 模式 **59.0 tok/s**）、数学 **48.1–52.3 tok/s**，较原厂基线单路提速 **3.06×**。
 - **`bf16-vllm-mthreads-s4000-tp4`**（`musa5.2.0-s4000-vllm-omni0.31.0-r1`，4 卡高吞吐）：同 PCIe Switch 下 4 卡 `TP4+EP4` 启用纯 4 卡 1-Shot PUSH P2P AllReduce（`34.1 µs`）；8 卡整机部署 2 副本（`DP2 × TP4+EP4`），`ISL=128 / OSL=128` 实测 `c=64` 端到端 **440.3 tok/s**（纯 Decode **506 tok/s**）、`c=128` 纯 Decode 峰值 **606 tok/s**（TTFT `3.47 s`）、`c=256` 端到端 **474.6 tok/s**。
+
+## 默认配置的显存准入
+
+先核对每张卡上报的总显存。硬件门槛只决定能否选择该设备。下表最后一列为指定卡数和默认参数下，空闲设备通过显存检查所需的最小整 MiB 数。调整显存比例或并行方式后，请重新评估。通过准入仍需验证实际负载的显存峰值。
+
+| 档位 | 设备数 | 单设备硬件门槛（GiB） | 显存比例 | 单设备默认准入下限（MiB） |
+|---|---:|---:|---:|---:|
+| `bf16-sglang-ppu-810e` | 1 | 90 | 0.85 | 96377 |
+| `bf16-sglang-ppu-810e-tp2-1m` | 2 | 90 | 0.85 | 96377 |
+| `bf16-sglang-ppu-810e-mtp` | 1 | 90 | 0.85 | 96377 |
+| `bf16-sglang-ppu-810e-dflash2` | 1 | 90 | 0.85 | 96377 |
+| `w8a8-sglang-ppu-810e-dflash2` | 1 | 90 | 0.85 | 96377 |
+| `w8a8-sglang-ppu-810e-dflash2-tp2-1m` | 2 | 90 | 0.85 | 96377 |
+| `w4a8-vllm-ascend-910b-tp2` | 2 | 60 | 0.9 | 65445 |
+| `w4a8-vllm-ascend-910b-tp2-dflash2` | 2 | 60 | 0.9 | 65445 |
+| `w4a8-vllm-ascend-910c-tp2` | 2 | 60 | 0.9 | 65445 |
+| `w4a8-vllm-ascend-910c-tp2-nospec` | 2 | 60 | 0.9 | 65445 |
+| `fp8-sglang-hygon-bw-tp2-128k` | 2 | 63 | 0.85 | 65055 |
+| `w4a8-vllm-hygon-bw-tp2` | 2 | 63 | 0.85 | 65055 |
+| `fp8-vllm-mthreads-s4000-tp2` | 2 | 44 | 0.85 | 48236 |

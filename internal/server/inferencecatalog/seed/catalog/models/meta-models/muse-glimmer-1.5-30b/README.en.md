@@ -113,3 +113,12 @@ Recorded on 2026-12-22 through GPUWorks on one Radeon AI PRO R9700 32 GB (RDNA4,
 - **Video disabled by default**: `--limit-mm-per-prompt '{"image":4,"video":0}'` skips the 76,800-token video encoder warmup budget to maximize KV cache capacity; remove or override it if video input is needed.
 - **DFlash-2 concurrency cap**: `--max-num-seqs 64` on the PPU profile avoids a vLLM 0.34 DFlash-2 warmup bug at higher default sequence caps.
 - **Ascend 910B profile selection**: `bf16-vllm-ascend-910b-dflash2` targets single-stream and low-to-moderate concurrency latency (minimum 4 × 32 GiB or 2 × 64 GiB HBM); for higher concurrency (C ≥ 8) where aggregate throughput and low TTFT are prioritized, use the non-speculative `bf16-vllm-ascend-910b` profile.
+
+## Memory admission with default settings
+
+Check the total memory reported by each device. The hardware floor determines device eligibility. The last column gives the minimum whole MiB per idle device that passes the memory check at the listed device count and default settings. Re-evaluate after changing the memory fraction or parallelism. Verify peak memory under the intended load separately.
+
+| Profile | Devices | Hardware floor (GiB/device) | Memory fraction | Default admission floor (MiB/device) |
+|---|---:|---:|---:|---:|
+| `bf16-vllm-ppu-810e-dflash2` | 1 | 90 | 0.9 | 95574 |
+| `bf16-vllm-ppu-810e` | 1 | 90 | 0.9 | 95574 |
