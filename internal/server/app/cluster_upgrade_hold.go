@@ -74,7 +74,7 @@ var proofRefusalsOfAnUpgrade = []string{
 // refusalsOfAReopening are the refusals rule 3 answers with the upgrade's
 // code besides proofRefusalsOfAnUpgrade: a leader replaced last, or being
 // elected, is the expected passage of a reopening.
-var refusalsOfAReopening = []string{refusalNoKnownLeader, refusalLeaderUnreachable}
+var refusalsOfAReopening = []string{refusalNoKnownLeader, refusalDatabaseCatchingUp, refusalLeaderUnreachable}
 
 // refusalsThatEndAReopening are the states an operator has to act on: rule 3
 // stops answering as an upgrade at once when one appears.
