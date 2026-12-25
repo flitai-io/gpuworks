@@ -26,7 +26,7 @@
 | `fp4-deepinfer-nvidia-blackwell-ep` | B200/B300 × 4 或 8（单机） | 专家并行 = 卡数，注意力数据并行 = 卡数；自动放置时优先整机 8 卡；不需要 RDMA 网卡 |
 | `fp4-deepinfer-nvidia-blackwell-ep-multinode` | B200/B300，每节点 4 或 8 卡，2 节点及以上 | 专家并行跨节点；需要主机 RDMA 参数网络 |
 | `int8-vllm-ascend-a3-tp4-dp4` | A3/910C × 16 逻辑 die | 1017 W8A8，DP4 × TP4，150K 上下文，约 781.5 GB 权重；Engram 表放主机内存 |
-| `w8a8-vllm-ascend-910b-pcp8-1p1d-mooncake-dspark` | 4 台 910B（A2），每台 8 卡，arm64 | W8A8 文本推理，1P1D。预填充 PCP8 × TP2，生成 DP8 × TP2，Mooncake 交接 KV，DSpark 投机解码 |
+| `w8a8-vllm-ascend-910b-pcp8-1p1d-mooncake-dspark` | 4 台 910B（A2，64 GiB），每台 8 卡，arm64 | INT8 W8A8 文本推理，1P1D（`cann9.2-910b-vllm0.32.0rc1-r3`）。预填充 PCP8 × TP2，生成 DP8 × TP2，`MooncakeHybridConnector` 交接 KV，DSpark（K=5）；见下方约束说明 |
 | `w4a8-vllm-ascend-910b-tp8` | 910B（A2）× 8，每卡 64 GiB | 1017 W4A8（Eco-Tech），TP8 + 专家并行，1M 上下文，64 个并发序列，不开投机解码；Engram 表放主机内存 |
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark（GB10）× 4，每节点 1 卡，**RoCE 交换机** | pico spark-max 无损档（输出精确），TP4；126 个会话槽：1 个 1M 上下文、125 个 64K；投机解码、copy drafts 与 `prediction` 字段；四台接在同一台 RoCE 交换机上（`--topology switch`） |
 | `fp8-pico-nvidia-gb10-tp4-max-speed` | DGX Spark（GB10）× 4，每节点 1 卡，**RoCE 交换机** | 同一引擎与权重，用配方的极速档（`--profile max-speed`）：FP4 解码权重、专家裁剪、放宽的草稿门控。各并发吞吐约为无损档的 1.6–1.9 倍；输出不再精确（HumanEval 94.5%，无损档 97.6%） |
@@ -46,6 +46,11 @@ vLLM-Ascend v0.30.0rc2 A3 镜像。模板声明 512 GiB `/dev/shm` 和
 
 2026-10-23，该档在 910C × 16 的原生 Docker 环境通过平台 health、`/v1/models`
 和真实 chat；该结果不外推到 runveil。
+
+## Ascend 910B（A2）1P1D 的部署前提（`w8a8-vllm-ascend-910b-pcp8-1p1d-mooncake-dspark`）
+
+- **拓扑与硬件**：4 台 `arm64` 主机、每台 8 张 64 GiB 昇腾 910B（Atlas A2），两台作预填充（`PCP8 × TP2`，eager 模式）、两台作生成（`DP8 × TP2`，每机 4 个本地 DP rank，`FULL_DECODE_ONLY` 图），固定引用 `cann9.2-910b-vllm0.32.0rc1-r3`（`sha256:d4aa2da8…`，`r3` 算子已在昇腾 910B4 `aarch64`、驱动 `26.0.rc1` 上完成验证）。两端均将 Engram 表卸载到主机内存（`shm_bytes: 256 GiB`、`memlock_unlimited: true`）。
+- **`MooncakeHybridConnector` 失败开放约束**：平台 `pd_mode: vllm-ascend-mooncake-hccl` 默认注入 `MooncakeConnectorV1`（KV 交接失败回 HTTP 500，便于平台降级）；vLLM-Ascend `v0.32.0rc1` 的 PCP8/DP8 需使用 `MooncakeHybridConnector`，由内置启动器（`assets/dsv41-ascend-910b-1p1d.tar.gz`）改写 `--kv-transfer-config`。当 KV 交接失败时，`MooncakeHybridConnector` 可能回 HTTP 200 及异常输出，该模式按 HTTP 500 触发的失败关闭降级不生效。
 
 ## Ascend 910B（A2）的实测
 

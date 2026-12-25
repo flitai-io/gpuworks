@@ -1326,7 +1326,14 @@ items:
     platforms: [linux/arm64]
     catalog: false
     args: {ENGINE_VERSION: "0.32.0rc1"}
-    note: DeepSeek-V4.1-Flash-1017 W8A8 在四台 910B 上使用的 1P1D 配方，预填充 PCP8 × TP2，生成 DP8 × TP2（含 QLI v8 L0A 事件冲突与 mode=2 同步竞态修复）。
+    note: >-
+      DeepSeek-V4.1-Flash-1017 W8A8 在四台 910B（A2，64 GiB）上使用的 1P1D 专用镜像
+      （预填充 PCP8 × TP2，生成 DP8 × TP2），基于 cann9.2-910b-vllm0.32.0rc1-r1 追加
+      459.5 KiB 单层，合入 QLI v8 L0A 事件冲突与 mode=2 同步竞态修复、FQLIM v1 与通用 Python V5 钩子。
+      真机证据：2026-12-25 在 Ascend 910B4（aarch64，驱动 26.0.rc1）上验证
+      cann9.2-910b-vllm0.32.0rc1-r3（sha256:d4aa2da8...）：QLI v8 18/18 FP32 参照测试、
+      上游 FQLIM v1 93/93 pytest 与 400/400 次 mode=2 竞态回归（G=32/64，q=16/259，k=32768）全通，
+      并在真实 W4A8 权重上完成 PCP=2 + DSpark A/B 一致性验证。
 
   - id: cann9.2-a3-vllm0.32.0rc1
     revision: r1
