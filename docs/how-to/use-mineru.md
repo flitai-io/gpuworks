@@ -50,7 +50,7 @@ export MINERU_MODEL_VLM_API_KEY='<gw-inference-token>'
 模型名必须与部署一致，显式设置可避免多模型网关中选错模型。`gwp_` 平台令牌不能替代
 推理服务令牌。这三项也可以写进 `~/.mineru/config.yaml` 的 `model.vlm`。
 
-从 2.7 升级时，先取消旧变量 `MINERU_VL_API_KEY` 和 `MINERU_VL_MODEL_NAME`：
+从 2.7 或 3.x 升级时，先取消旧变量 `MINERU_VL_API_KEY` 和 `MINERU_VL_MODEL_NAME`：
 它们与新设置不一致时，客户端会拒绝运行。
 
 先核对鉴权和模型名称，再解析一份小 PDF：
@@ -78,6 +78,9 @@ export MINERU_VL_API_KEY='<gw-inference-token>'
 mineru -p ./example.pdf -o ./output \
   -b vlm-http-client -u 'https://<gpuworks-host>'
 ```
+
+不要退回 2.7.0：该版客户端在没有安装本地推理依赖时报 `No module named torch`，见
+[MinerU #4300](https://github.com/opendatalab/MinerU/issues/4300)。
 
 ## 查看状态与定位错误
 

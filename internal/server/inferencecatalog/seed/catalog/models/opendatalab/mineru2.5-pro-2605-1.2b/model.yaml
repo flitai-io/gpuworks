@@ -42,8 +42,8 @@ specs:
     PYTHONPATH: /opt/gpuworks/mineru
   assets:
   - file: assets/mineru-logits.tar.gz
-    sha256: 03a994b3265fd447160e2fd5ad21881ec1c9917e24e25d74588610f6cae3576f
-    size_bytes: 8641
+    sha256: 0ea18c92df8bbe3ccffae28d851b56b3869e5a4c51972198293ccfbdf072723d
+    size_bytes: 7930
     unpack_to: /opt/gpuworks/mineru
   api:
     health_endpoint: /health

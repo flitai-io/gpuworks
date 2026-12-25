@@ -2,6 +2,7 @@ package seed
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
@@ -30,9 +31,14 @@ func TestMinerU45RemoteVisionRecipe(t *testing.T) {
 				t.Fatalf("want pinned Hugging Face and ModelScope weights, got %+v", spec.Weights.Sources)
 			}
 			for _, source := range spec.Weights.Sources {
-				if source.Revision == "" {
-					t.Fatalf("unpinned model source: %+v", source)
+				if !strings.EqualFold(source.RepoID, "opendatalab/MinerU2.5-Pro-2605-1.2B") || source.Revision == "" {
+					t.Fatalf("unexpected or unpinned model source: %+v", source)
 				}
+			}
+			// vLLM derives 8192 from the model's text_config and refuses to
+			// start with a larger --max-model-len.
+			if i := slices.Index(spec.Args, "--max-model-len"); i < 0 || i+1 >= len(spec.Args) || spec.Args[i+1] != "8192" {
+				t.Fatalf("--max-model-len must be 8192: %v", spec.Args)
 			}
 			if !slices.Contains(spec.Args, "mineru_logits_processor:MinerULogitsProcessor") {
 				t.Fatal("without the processor vLLM ignores MinerU's no_repeat_ngram_size")

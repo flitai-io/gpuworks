@@ -11,7 +11,6 @@ HERE = Path(__file__).resolve().parent
 TARGET = HERE.parents[2] / "internal/server/inferencecatalog/seed/catalog/models/opendatalab/mineru2.5-pro-2605-1.2b/assets/mineru-logits.tar.gz"
 FILES = (
     "LICENSE.txt",
-    "README.md",
     "mineru_logits_processor/__init__.py",
     "mineru_logits_processor/ngram.py",
     "mineru_logits_processor/vllm_v1_no_repeat_ngram.py",
