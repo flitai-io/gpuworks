@@ -71,7 +71,7 @@ func (r *smokeRuntime) ListContainers(context.Context) ([]string, error) {
 	}
 	return names, nil
 }
-func (r *smokeRuntime) RunningContainers(context.Context) ([]string, error)    { return nil, nil }
+func (r *smokeRuntime) RunningContainers(context.Context) ([]string, error) { return nil, nil }
 func (r *smokeRuntime) Stop(_ context.Context, id string) error {
 	r.mu.Lock()
 	r.stopped = append(r.stopped, id)
