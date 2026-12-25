@@ -1,0 +1,1035 @@
+<?xml version="1.0" ?>
+<!DOCTYPE xpu_smi_log SYSTEM "xpusmi_device_v11.dtd">
+<xpu_smi_log>
+	<timestamp>Fri Dec 25 17:53:41 2026</timestamp>
+	<driver_version>5.42.0.0</driver_version>
+	<cuda_version>5.42.0</cuda_version>
+	<attached_xpus>12</attached_xpus>
+	<xpu id="00000000:03:00.0">
+		<product_name>P800 OAM</product_name>
+		<product_brand>KUNLUNXIN</product_brand>
+		<product_architecture>KL3</product_architecture>
+		<serial>P800OAMSERIAL0001</serial>
+		<uuid>GPU-00000000-0000-5000-8000-000000000001</uuid>
+		<minor_number>0</minor_number>
+		<oam_id>3</oam_id>
+		<xpu_part_number>B00100300110312</xpu_part_number>
+		<firmware_version>
+			<pbl_version>1.0</pbl_version>
+			<pcie_version>2.14</pcie_version>
+			<sbl>1.48</sbl>
+			<all_version>1.0.2.14.1.48</all_version>
+			<cpld_version>5.4</cpld_version>
+		</firmware_version>
+		<pci>
+			<pci_bus>03</pci_bus>
+			<pci_device>00</pci_device>
+			<pci_device>0</pci_device>
+			<pci_domain>0000</pci_domain>
+			<pci_device_id>36881D22</pci_device_id>
+			<pci_bus_id>00000000:03:00.0</pci_bus_id>
+			<pci_sub_system_id>00010001</pci_sub_system_id>
+			<pci_xpu_link_info>
+				<pcie_gen>
+					<max_link_gen>4</max_link_gen>
+					<current_link_gen>4</current_link_gen>
+				</pcie_gen>
+				<link_widths>
+					<max_link_width>16x</max_link_width>
+					<current_link_width>16x</current_link_width>
+				</link_widths>
+			</pci_xpu_link_info>
+		</pci>
+		<fb_memory_usage>
+			<total>98304 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>98304 MiB</free>
+		</fb_memory_usage>
+		<l3_usage>
+			<total>96 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>96 MiB</free>
+		</l3_usage>
+		<utilization>
+			<xpu_util>0 %</xpu_util>
+		</utilization>
+		<ecc_mode>
+			<current_ecc>Enabled</current_ecc>
+			<pending_ecc>Enabled</pending_ecc>
+		</ecc_mode>
+		<ecc_errors>
+			<volatile>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</volatile>
+			<aggregate>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</aggregate>
+		</ecc_errors>
+		<temperature>
+			<xpu_temp>36 C</xpu_temp>
+		</temperature>
+		<supported_xpu_target_temp>
+			<xpu_target_temp_min>Invalid Argument</xpu_target_temp_min>
+			<xpu_target_temp_max>Invalid Argument</xpu_target_temp_max>
+		</supported_xpu_target_temp>
+		<power_readings>
+			<power_state>N/A</power_state>
+			<enforced_power_limit>400.00 W</enforced_power_limit>
+			<power_draw>87.00 W</power_draw>
+		</power_readings>
+		<clocks>
+			<cluster_clock>1450 MHz</cluster_clock>
+			<cdnn_clock>1450 MHz</cdnn_clock>
+		</clocks>
+		<processes>
+		</processes>
+		<accounted_processes>
+		</accounted_processes>
+	</xpu>
+
+	<xpu id="00000000:05:00.0">
+		<product_name>P800 OAM</product_name>
+		<product_brand>KUNLUNXIN</product_brand>
+		<product_architecture>KL3</product_architecture>
+		<serial>P800OAMSERIAL0002</serial>
+		<uuid>GPU-00000000-0000-5000-8000-000000000002</uuid>
+		<minor_number>1</minor_number>
+		<oam_id>2</oam_id>
+		<xpu_part_number>B00100300110312</xpu_part_number>
+		<firmware_version>
+			<pbl_version>1.0</pbl_version>
+			<pcie_version>2.14</pcie_version>
+			<sbl>1.48</sbl>
+			<all_version>1.0.2.14.1.48</all_version>
+			<cpld_version>5.4</cpld_version>
+		</firmware_version>
+		<pci>
+			<pci_bus>05</pci_bus>
+			<pci_device>00</pci_device>
+			<pci_device>0</pci_device>
+			<pci_domain>0000</pci_domain>
+			<pci_device_id>36881D22</pci_device_id>
+			<pci_bus_id>00000000:05:00.0</pci_bus_id>
+			<pci_sub_system_id>00010001</pci_sub_system_id>
+			<pci_xpu_link_info>
+				<pcie_gen>
+					<max_link_gen>4</max_link_gen>
+					<current_link_gen>4</current_link_gen>
+				</pcie_gen>
+				<link_widths>
+					<max_link_width>16x</max_link_width>
+					<current_link_width>16x</current_link_width>
+				</link_widths>
+			</pci_xpu_link_info>
+		</pci>
+		<fb_memory_usage>
+			<total>98304 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>98304 MiB</free>
+		</fb_memory_usage>
+		<l3_usage>
+			<total>96 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>96 MiB</free>
+		</l3_usage>
+		<utilization>
+			<xpu_util>0 %</xpu_util>
+		</utilization>
+		<ecc_mode>
+			<current_ecc>Enabled</current_ecc>
+			<pending_ecc>Enabled</pending_ecc>
+		</ecc_mode>
+		<ecc_errors>
+			<volatile>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</volatile>
+			<aggregate>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</aggregate>
+		</ecc_errors>
+		<temperature>
+			<xpu_temp>42 C</xpu_temp>
+		</temperature>
+		<supported_xpu_target_temp>
+			<xpu_target_temp_min>Invalid Argument</xpu_target_temp_min>
+			<xpu_target_temp_max>Invalid Argument</xpu_target_temp_max>
+		</supported_xpu_target_temp>
+		<power_readings>
+			<power_state>N/A</power_state>
+			<enforced_power_limit>400.00 W</enforced_power_limit>
+			<power_draw>87.00 W</power_draw>
+		</power_readings>
+		<clocks>
+			<cluster_clock>1450 MHz</cluster_clock>
+			<cdnn_clock>1450 MHz</cdnn_clock>
+		</clocks>
+		<processes>
+		</processes>
+		<accounted_processes>
+		</accounted_processes>
+	</xpu>
+
+	<xpu id="00000000:63:00.0">
+		<product_name>P800 OAM</product_name>
+		<product_brand>KUNLUNXIN</product_brand>
+		<product_architecture>KL3</product_architecture>
+		<serial>P800OAMSERIAL0003</serial>
+		<uuid>GPU-00000000-0000-5000-8000-000000000003</uuid>
+		<minor_number>2</minor_number>
+		<oam_id>0</oam_id>
+		<xpu_part_number>B00100300110312</xpu_part_number>
+		<firmware_version>
+			<pbl_version>1.0</pbl_version>
+			<pcie_version>2.14</pcie_version>
+			<sbl>1.48</sbl>
+			<all_version>1.0.2.14.1.48</all_version>
+			<cpld_version>5.4</cpld_version>
+		</firmware_version>
+		<pci>
+			<pci_bus>63</pci_bus>
+			<pci_device>00</pci_device>
+			<pci_device>0</pci_device>
+			<pci_domain>0000</pci_domain>
+			<pci_device_id>36881D22</pci_device_id>
+			<pci_bus_id>00000000:63:00.0</pci_bus_id>
+			<pci_sub_system_id>00010001</pci_sub_system_id>
+			<pci_xpu_link_info>
+				<pcie_gen>
+					<max_link_gen>4</max_link_gen>
+					<current_link_gen>4</current_link_gen>
+				</pcie_gen>
+				<link_widths>
+					<max_link_width>16x</max_link_width>
+					<current_link_width>16x</current_link_width>
+				</link_widths>
+			</pci_xpu_link_info>
+		</pci>
+		<fb_memory_usage>
+			<total>98304 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>98304 MiB</free>
+		</fb_memory_usage>
+		<l3_usage>
+			<total>96 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>96 MiB</free>
+		</l3_usage>
+		<utilization>
+			<xpu_util>0 %</xpu_util>
+		</utilization>
+		<ecc_mode>
+			<current_ecc>Enabled</current_ecc>
+			<pending_ecc>Enabled</pending_ecc>
+		</ecc_mode>
+		<ecc_errors>
+			<volatile>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</volatile>
+			<aggregate>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</aggregate>
+		</ecc_errors>
+		<temperature>
+			<xpu_temp>38 C</xpu_temp>
+		</temperature>
+		<supported_xpu_target_temp>
+			<xpu_target_temp_min>Invalid Argument</xpu_target_temp_min>
+			<xpu_target_temp_max>Invalid Argument</xpu_target_temp_max>
+		</supported_xpu_target_temp>
+		<power_readings>
+			<power_state>N/A</power_state>
+			<enforced_power_limit>400.00 W</enforced_power_limit>
+			<power_draw>86.00 W</power_draw>
+		</power_readings>
+		<clocks>
+			<cluster_clock>1450 MHz</cluster_clock>
+			<cdnn_clock>1450 MHz</cdnn_clock>
+		</clocks>
+		<processes>
+		</processes>
+		<accounted_processes>
+		</accounted_processes>
+	</xpu>
+
+	<xpu id="00000000:65:00.0">
+		<product_name>P800 OAM</product_name>
+		<product_brand>KUNLUNXIN</product_brand>
+		<product_architecture>KL3</product_architecture>
+		<serial>P800OAMSERIAL0004</serial>
+		<uuid>GPU-00000000-0000-5000-8000-000000000004</uuid>
+		<minor_number>3</minor_number>
+		<oam_id>1</oam_id>
+		<xpu_part_number>B00100300110312</xpu_part_number>
+		<firmware_version>
+			<pbl_version>1.0</pbl_version>
+			<pcie_version>2.14</pcie_version>
+			<sbl>1.48</sbl>
+			<all_version>1.0.2.14.1.48</all_version>
+			<cpld_version>5.4</cpld_version>
+		</firmware_version>
+		<pci>
+			<pci_bus>65</pci_bus>
+			<pci_device>00</pci_device>
+			<pci_device>0</pci_device>
+			<pci_domain>0000</pci_domain>
+			<pci_device_id>36881D22</pci_device_id>
+			<pci_bus_id>00000000:65:00.0</pci_bus_id>
+			<pci_sub_system_id>00010001</pci_sub_system_id>
+			<pci_xpu_link_info>
+				<pcie_gen>
+					<max_link_gen>4</max_link_gen>
+					<current_link_gen>4</current_link_gen>
+				</pcie_gen>
+				<link_widths>
+					<max_link_width>16x</max_link_width>
+					<current_link_width>16x</current_link_width>
+				</link_widths>
+			</pci_xpu_link_info>
+		</pci>
+		<fb_memory_usage>
+			<total>98304 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>98304 MiB</free>
+		</fb_memory_usage>
+		<l3_usage>
+			<total>96 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>96 MiB</free>
+		</l3_usage>
+		<utilization>
+			<xpu_util>0 %</xpu_util>
+		</utilization>
+		<ecc_mode>
+			<current_ecc>Enabled</current_ecc>
+			<pending_ecc>Enabled</pending_ecc>
+		</ecc_mode>
+		<ecc_errors>
+			<volatile>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</volatile>
+			<aggregate>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</aggregate>
+		</ecc_errors>
+		<temperature>
+			<xpu_temp>44 C</xpu_temp>
+		</temperature>
+		<supported_xpu_target_temp>
+			<xpu_target_temp_min>Invalid Argument</xpu_target_temp_min>
+			<xpu_target_temp_max>Invalid Argument</xpu_target_temp_max>
+		</supported_xpu_target_temp>
+		<power_readings>
+			<power_state>N/A</power_state>
+			<enforced_power_limit>400.00 W</enforced_power_limit>
+			<power_draw>87.00 W</power_draw>
+		</power_readings>
+		<clocks>
+			<cluster_clock>1450 MHz</cluster_clock>
+			<cdnn_clock>1450 MHz</cdnn_clock>
+		</clocks>
+		<processes>
+		</processes>
+		<accounted_processes>
+		</accounted_processes>
+	</xpu>
+
+	<xpu id="00000000:83:00.0">
+		<product_name>P800 OAM</product_name>
+		<product_brand>KUNLUNXIN</product_brand>
+		<product_architecture>KL3</product_architecture>
+		<serial>P800OAMSERIAL0005</serial>
+		<uuid>GPU-00000000-0000-5000-8000-000000000005</uuid>
+		<minor_number>4</minor_number>
+		<oam_id>7</oam_id>
+		<xpu_part_number>B00100300110312</xpu_part_number>
+		<firmware_version>
+			<pbl_version>1.0</pbl_version>
+			<pcie_version>2.14</pcie_version>
+			<sbl>1.48</sbl>
+			<all_version>1.0.2.14.1.48</all_version>
+			<cpld_version>5.4</cpld_version>
+		</firmware_version>
+		<pci>
+			<pci_bus>83</pci_bus>
+			<pci_device>00</pci_device>
+			<pci_device>0</pci_device>
+			<pci_domain>0000</pci_domain>
+			<pci_device_id>36881D22</pci_device_id>
+			<pci_bus_id>00000000:83:00.0</pci_bus_id>
+			<pci_sub_system_id>00010001</pci_sub_system_id>
+			<pci_xpu_link_info>
+				<pcie_gen>
+					<max_link_gen>4</max_link_gen>
+					<current_link_gen>4</current_link_gen>
+				</pcie_gen>
+				<link_widths>
+					<max_link_width>16x</max_link_width>
+					<current_link_width>16x</current_link_width>
+				</link_widths>
+			</pci_xpu_link_info>
+		</pci>
+		<fb_memory_usage>
+			<total>98304 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>98304 MiB</free>
+		</fb_memory_usage>
+		<l3_usage>
+			<total>96 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>96 MiB</free>
+		</l3_usage>
+		<utilization>
+			<xpu_util>0 %</xpu_util>
+		</utilization>
+		<ecc_mode>
+			<current_ecc>Enabled</current_ecc>
+			<pending_ecc>Enabled</pending_ecc>
+		</ecc_mode>
+		<ecc_errors>
+			<volatile>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</volatile>
+			<aggregate>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</aggregate>
+		</ecc_errors>
+		<temperature>
+			<xpu_temp>36 C</xpu_temp>
+		</temperature>
+		<supported_xpu_target_temp>
+			<xpu_target_temp_min>Invalid Argument</xpu_target_temp_min>
+			<xpu_target_temp_max>Invalid Argument</xpu_target_temp_max>
+		</supported_xpu_target_temp>
+		<power_readings>
+			<power_state>N/A</power_state>
+			<enforced_power_limit>400.00 W</enforced_power_limit>
+			<power_draw>85.00 W</power_draw>
+		</power_readings>
+		<clocks>
+			<cluster_clock>1450 MHz</cluster_clock>
+			<cdnn_clock>1450 MHz</cdnn_clock>
+		</clocks>
+		<processes>
+		</processes>
+		<accounted_processes>
+		</accounted_processes>
+	</xpu>
+
+	<xpu id="00000000:85:00.0">
+		<product_name>P800 OAM</product_name>
+		<product_brand>KUNLUNXIN</product_brand>
+		<product_architecture>KL3</product_architecture>
+		<serial>P800OAMSERIAL0006</serial>
+		<uuid>GPU-00000000-0000-5000-8000-000000000006</uuid>
+		<minor_number>5</minor_number>
+		<oam_id>6</oam_id>
+		<xpu_part_number>B00100300110312</xpu_part_number>
+		<firmware_version>
+			<pbl_version>1.0</pbl_version>
+			<pcie_version>2.14</pcie_version>
+			<sbl>1.48</sbl>
+			<all_version>1.0.2.14.1.48</all_version>
+			<cpld_version>5.4</cpld_version>
+		</firmware_version>
+		<pci>
+			<pci_bus>85</pci_bus>
+			<pci_device>00</pci_device>
+			<pci_device>0</pci_device>
+			<pci_domain>0000</pci_domain>
+			<pci_device_id>36881D22</pci_device_id>
+			<pci_bus_id>00000000:85:00.0</pci_bus_id>
+			<pci_sub_system_id>00010001</pci_sub_system_id>
+			<pci_xpu_link_info>
+				<pcie_gen>
+					<max_link_gen>4</max_link_gen>
+					<current_link_gen>4</current_link_gen>
+				</pcie_gen>
+				<link_widths>
+					<max_link_width>16x</max_link_width>
+					<current_link_width>16x</current_link_width>
+				</link_widths>
+			</pci_xpu_link_info>
+		</pci>
+		<fb_memory_usage>
+			<total>98304 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>98304 MiB</free>
+		</fb_memory_usage>
+		<l3_usage>
+			<total>96 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>96 MiB</free>
+		</l3_usage>
+		<utilization>
+			<xpu_util>0 %</xpu_util>
+		</utilization>
+		<ecc_mode>
+			<current_ecc>Enabled</current_ecc>
+			<pending_ecc>Enabled</pending_ecc>
+		</ecc_mode>
+		<ecc_errors>
+			<volatile>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</volatile>
+			<aggregate>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</aggregate>
+		</ecc_errors>
+		<temperature>
+			<xpu_temp>42 C</xpu_temp>
+		</temperature>
+		<supported_xpu_target_temp>
+			<xpu_target_temp_min>Invalid Argument</xpu_target_temp_min>
+			<xpu_target_temp_max>Invalid Argument</xpu_target_temp_max>
+		</supported_xpu_target_temp>
+		<power_readings>
+			<power_state>N/A</power_state>
+			<enforced_power_limit>400.00 W</enforced_power_limit>
+			<power_draw>90.00 W</power_draw>
+		</power_readings>
+		<clocks>
+			<cluster_clock>1450 MHz</cluster_clock>
+			<cdnn_clock>1450 MHz</cdnn_clock>
+		</clocks>
+		<processes>
+		</processes>
+		<accounted_processes>
+		</accounted_processes>
+	</xpu>
+
+	<xpu id="00000000:A3:00.0">
+		<product_name>P800 OAM</product_name>
+		<product_brand>KUNLUNXIN</product_brand>
+		<product_architecture>KL3</product_architecture>
+		<serial>P800OAMSERIAL0007</serial>
+		<uuid>GPU-00000000-0000-5000-8000-000000000007</uuid>
+		<minor_number>6</minor_number>
+		<oam_id>4</oam_id>
+		<xpu_part_number>B00100300110312</xpu_part_number>
+		<firmware_version>
+			<pbl_version>1.0</pbl_version>
+			<pcie_version>2.14</pcie_version>
+			<sbl>1.48</sbl>
+			<all_version>1.0.2.14.1.48</all_version>
+			<cpld_version>5.4</cpld_version>
+		</firmware_version>
+		<pci>
+			<pci_bus>A3</pci_bus>
+			<pci_device>00</pci_device>
+			<pci_device>0</pci_device>
+			<pci_domain>0000</pci_domain>
+			<pci_device_id>36881D22</pci_device_id>
+			<pci_bus_id>00000000:A3:00.0</pci_bus_id>
+			<pci_sub_system_id>00010001</pci_sub_system_id>
+			<pci_xpu_link_info>
+				<pcie_gen>
+					<max_link_gen>4</max_link_gen>
+					<current_link_gen>4</current_link_gen>
+				</pcie_gen>
+				<link_widths>
+					<max_link_width>16x</max_link_width>
+					<current_link_width>16x</current_link_width>
+				</link_widths>
+			</pci_xpu_link_info>
+		</pci>
+		<fb_memory_usage>
+			<total>98304 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>98304 MiB</free>
+		</fb_memory_usage>
+		<l3_usage>
+			<total>96 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>96 MiB</free>
+		</l3_usage>
+		<utilization>
+			<xpu_util>0 %</xpu_util>
+		</utilization>
+		<ecc_mode>
+			<current_ecc>Enabled</current_ecc>
+			<pending_ecc>Enabled</pending_ecc>
+		</ecc_mode>
+		<ecc_errors>
+			<volatile>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</volatile>
+			<aggregate>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</aggregate>
+		</ecc_errors>
+		<temperature>
+			<xpu_temp>40 C</xpu_temp>
+		</temperature>
+		<supported_xpu_target_temp>
+			<xpu_target_temp_min>Invalid Argument</xpu_target_temp_min>
+			<xpu_target_temp_max>Invalid Argument</xpu_target_temp_max>
+		</supported_xpu_target_temp>
+		<power_readings>
+			<power_state>N/A</power_state>
+			<enforced_power_limit>400.00 W</enforced_power_limit>
+			<power_draw>87.00 W</power_draw>
+		</power_readings>
+		<clocks>
+			<cluster_clock>1450 MHz</cluster_clock>
+			<cdnn_clock>1450 MHz</cdnn_clock>
+		</clocks>
+		<processes>
+		</processes>
+		<accounted_processes>
+		</accounted_processes>
+	</xpu>
+
+	<xpu id="00000000:A5:00.0">
+		<product_name>P800 OAM</product_name>
+		<product_brand>KUNLUNXIN</product_brand>
+		<product_architecture>KL3</product_architecture>
+		<serial>P800OAMSERIAL0008</serial>
+		<uuid>GPU-00000000-0000-5000-8000-000000000008</uuid>
+		<minor_number>7</minor_number>
+		<oam_id>5</oam_id>
+		<xpu_part_number>B00100300110312</xpu_part_number>
+		<firmware_version>
+			<pbl_version>1.0</pbl_version>
+			<pcie_version>2.14</pcie_version>
+			<sbl>1.48</sbl>
+			<all_version>1.0.2.14.1.48</all_version>
+			<cpld_version>5.4</cpld_version>
+		</firmware_version>
+		<pci>
+			<pci_bus>A5</pci_bus>
+			<pci_device>00</pci_device>
+			<pci_device>0</pci_device>
+			<pci_domain>0000</pci_domain>
+			<pci_device_id>36881D22</pci_device_id>
+			<pci_bus_id>00000000:A5:00.0</pci_bus_id>
+			<pci_sub_system_id>00010001</pci_sub_system_id>
+			<pci_xpu_link_info>
+				<pcie_gen>
+					<max_link_gen>4</max_link_gen>
+					<current_link_gen>4</current_link_gen>
+				</pcie_gen>
+				<link_widths>
+					<max_link_width>16x</max_link_width>
+					<current_link_width>16x</current_link_width>
+				</link_widths>
+			</pci_xpu_link_info>
+		</pci>
+		<fb_memory_usage>
+			<total>98304 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>98304 MiB</free>
+		</fb_memory_usage>
+		<l3_usage>
+			<total>96 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>96 MiB</free>
+		</l3_usage>
+		<utilization>
+			<xpu_util>0 %</xpu_util>
+		</utilization>
+		<ecc_mode>
+			<current_ecc>Enabled</current_ecc>
+			<pending_ecc>Enabled</pending_ecc>
+		</ecc_mode>
+		<ecc_errors>
+			<volatile>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</volatile>
+			<aggregate>
+				<dram_correctable>0</dram_correctable>
+				<dram_uncorrectable>0</dram_uncorrectable>
+			</aggregate>
+		</ecc_errors>
+		<temperature>
+			<xpu_temp>44 C</xpu_temp>
+		</temperature>
+		<supported_xpu_target_temp>
+			<xpu_target_temp_min>Invalid Argument</xpu_target_temp_min>
+			<xpu_target_temp_max>Invalid Argument</xpu_target_temp_max>
+		</supported_xpu_target_temp>
+		<power_readings>
+			<power_state>N/A</power_state>
+			<enforced_power_limit>400.00 W</enforced_power_limit>
+			<power_draw>90.00 W</power_draw>
+		</power_readings>
+		<clocks>
+			<cluster_clock>1450 MHz</cluster_clock>
+			<cdnn_clock>1450 MHz</cdnn_clock>
+		</clocks>
+		<processes>
+		</processes>
+		<accounted_processes>N/A</accounted_processes>
+	</xpu>
+
+	<xpu id="00000000:A5:00.1">
+		<product_name>P800 VF</product_name>
+		<product_brand>KUNLUNXIN</product_brand>
+		<product_architecture>KL3</product_architecture>
+		<serial>P800OAMSERIAL0008</serial>
+		<uuid>GPU-00000000-0000-5000-8000-000000000009</uuid>
+		<minor_number>8</minor_number>
+		<xpu_part_number>N/A</xpu_part_number>
+		<firmware_version>
+			<pbl_version>N/A</pbl_version>
+			<pcie_version>N/A</pcie_version>
+			<sbl>N/A</sbl>
+			<all_version>N/A</all_version>
+			<cpld_version>N/A</cpld_version>
+		</firmware_version>
+		<pci>
+			<pci_bus>A5</pci_bus>
+			<pci_device>00</pci_device>
+			<pci_device>1</pci_device>
+			<pci_domain>0000</pci_domain>
+			<pci_device_id>36901D22</pci_device_id>
+			<pci_bus_id>00000000:A5:00.1</pci_bus_id>
+			<pci_sub_system_id>00010001</pci_sub_system_id>
+			<pci_xpu_link_info>
+				<pcie_gen>
+					<max_link_gen>4</max_link_gen>
+					<current_link_gen>4</current_link_gen>
+				</pcie_gen>
+				<link_widths>
+					<max_link_width>16x</max_link_width>
+					<current_link_width>16x</current_link_width>
+				</link_widths>
+			</pci_xpu_link_info>
+		</pci>
+		<fb_memory_usage>
+			<total>24576 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>24576 MiB</free>
+		</fb_memory_usage>
+		<l3_usage>
+			<total>24 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>24 MiB</free>
+		</l3_usage>
+		<utilization>
+			<xpu_util>0 %</xpu_util>
+		</utilization>
+		<ecc_mode>
+			<current_ecc>N/A</current_ecc>
+			<pending_ecc>N/A</pending_ecc>
+		</ecc_mode>
+		<ecc_errors>
+			<volatile>
+				<dram_correctable>N/A</dram_correctable>
+				<dram_uncorrectable>N/A</dram_uncorrectable>
+			</volatile>
+			<aggregate>
+				<dram_correctable>N/A</dram_correctable>
+				<dram_uncorrectable>N/A</dram_uncorrectable>
+			</aggregate>
+		</ecc_errors>
+		<temperature>
+			<xpu_temp>44 C</xpu_temp>
+		</temperature>
+		<supported_xpu_target_temp>
+			<xpu_target_temp_min>Invalid Argument</xpu_target_temp_min>
+			<xpu_target_temp_max>Invalid Argument</xpu_target_temp_max>
+		</supported_xpu_target_temp>
+		<power_readings>
+			<power_state>N/A</power_state>
+			<enforced_power_limit>400.00 W</enforced_power_limit>
+			<power_draw>90.00 W</power_draw>
+		</power_readings>
+		<clocks>
+			<cluster_clock>N/A</cluster_clock>
+			<cdnn_clock>N/A</cdnn_clock>
+		</clocks>
+		<processes>
+		</processes>
+		<accounted_processes>
+		</accounted_processes>
+	</xpu>
+
+	<xpu id="00000000:A5:00.2">
+		<product_name>P800 VF</product_name>
+		<product_brand>KUNLUNXIN</product_brand>
+		<product_architecture>KL3</product_architecture>
+		<serial>P800OAMSERIAL0008</serial>
+		<uuid>GPU-00000000-0000-5000-8000-000000000010</uuid>
+		<minor_number>9</minor_number>
+		<xpu_part_number>N/A</xpu_part_number>
+		<firmware_version>
+			<pbl_version>N/A</pbl_version>
+			<pcie_version>N/A</pcie_version>
+			<sbl>N/A</sbl>
+			<all_version>N/A</all_version>
+			<cpld_version>N/A</cpld_version>
+		</firmware_version>
+		<pci>
+			<pci_bus>A5</pci_bus>
+			<pci_device>00</pci_device>
+			<pci_device>2</pci_device>
+			<pci_domain>0000</pci_domain>
+			<pci_device_id>36901D22</pci_device_id>
+			<pci_bus_id>00000000:A5:00.2</pci_bus_id>
+			<pci_sub_system_id>00010001</pci_sub_system_id>
+			<pci_xpu_link_info>
+				<pcie_gen>
+					<max_link_gen>4</max_link_gen>
+					<current_link_gen>4</current_link_gen>
+				</pcie_gen>
+				<link_widths>
+					<max_link_width>16x</max_link_width>
+					<current_link_width>16x</current_link_width>
+				</link_widths>
+			</pci_xpu_link_info>
+		</pci>
+		<fb_memory_usage>
+			<total>24576 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>24576 MiB</free>
+		</fb_memory_usage>
+		<l3_usage>
+			<total>24 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>24 MiB</free>
+		</l3_usage>
+		<utilization>
+			<xpu_util>0 %</xpu_util>
+		</utilization>
+		<ecc_mode>
+			<current_ecc>N/A</current_ecc>
+			<pending_ecc>N/A</pending_ecc>
+		</ecc_mode>
+		<ecc_errors>
+			<volatile>
+				<dram_correctable>N/A</dram_correctable>
+				<dram_uncorrectable>N/A</dram_uncorrectable>
+			</volatile>
+			<aggregate>
+				<dram_correctable>N/A</dram_correctable>
+				<dram_uncorrectable>N/A</dram_uncorrectable>
+			</aggregate>
+		</ecc_errors>
+		<temperature>
+			<xpu_temp>44 C</xpu_temp>
+		</temperature>
+		<supported_xpu_target_temp>
+			<xpu_target_temp_min>Invalid Argument</xpu_target_temp_min>
+			<xpu_target_temp_max>Invalid Argument</xpu_target_temp_max>
+		</supported_xpu_target_temp>
+		<power_readings>
+			<power_state>N/A</power_state>
+			<enforced_power_limit>400.00 W</enforced_power_limit>
+			<power_draw>90.00 W</power_draw>
+		</power_readings>
+		<clocks>
+			<cluster_clock>N/A</cluster_clock>
+			<cdnn_clock>N/A</cdnn_clock>
+		</clocks>
+		<processes>
+		</processes>
+		<accounted_processes>
+		</accounted_processes>
+	</xpu>
+
+	<xpu id="00000000:A5:00.3">
+		<product_name>P800 VF</product_name>
+		<product_brand>KUNLUNXIN</product_brand>
+		<product_architecture>KL3</product_architecture>
+		<serial>P800OAMSERIAL0008</serial>
+		<uuid>GPU-00000000-0000-5000-8000-000000000011</uuid>
+		<minor_number>10</minor_number>
+		<xpu_part_number>N/A</xpu_part_number>
+		<firmware_version>
+			<pbl_version>N/A</pbl_version>
+			<pcie_version>N/A</pcie_version>
+			<sbl>N/A</sbl>
+			<all_version>N/A</all_version>
+			<cpld_version>N/A</cpld_version>
+		</firmware_version>
+		<pci>
+			<pci_bus>A5</pci_bus>
+			<pci_device>00</pci_device>
+			<pci_device>3</pci_device>
+			<pci_domain>0000</pci_domain>
+			<pci_device_id>36901D22</pci_device_id>
+			<pci_bus_id>00000000:A5:00.3</pci_bus_id>
+			<pci_sub_system_id>00010001</pci_sub_system_id>
+			<pci_xpu_link_info>
+				<pcie_gen>
+					<max_link_gen>4</max_link_gen>
+					<current_link_gen>4</current_link_gen>
+				</pcie_gen>
+				<link_widths>
+					<max_link_width>16x</max_link_width>
+					<current_link_width>16x</current_link_width>
+				</link_widths>
+			</pci_xpu_link_info>
+		</pci>
+		<fb_memory_usage>
+			<total>24576 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>24576 MiB</free>
+		</fb_memory_usage>
+		<l3_usage>
+			<total>24 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>24 MiB</free>
+		</l3_usage>
+		<utilization>
+			<xpu_util>0 %</xpu_util>
+		</utilization>
+		<ecc_mode>
+			<current_ecc>N/A</current_ecc>
+			<pending_ecc>N/A</pending_ecc>
+		</ecc_mode>
+		<ecc_errors>
+			<volatile>
+				<dram_correctable>N/A</dram_correctable>
+				<dram_uncorrectable>N/A</dram_uncorrectable>
+			</volatile>
+			<aggregate>
+				<dram_correctable>N/A</dram_correctable>
+				<dram_uncorrectable>N/A</dram_uncorrectable>
+			</aggregate>
+		</ecc_errors>
+		<temperature>
+			<xpu_temp>44 C</xpu_temp>
+		</temperature>
+		<supported_xpu_target_temp>
+			<xpu_target_temp_min>Invalid Argument</xpu_target_temp_min>
+			<xpu_target_temp_max>Invalid Argument</xpu_target_temp_max>
+		</supported_xpu_target_temp>
+		<power_readings>
+			<power_state>N/A</power_state>
+			<enforced_power_limit>400.00 W</enforced_power_limit>
+			<power_draw>90.00 W</power_draw>
+		</power_readings>
+		<clocks>
+			<cluster_clock>N/A</cluster_clock>
+			<cdnn_clock>N/A</cdnn_clock>
+		</clocks>
+		<processes>
+		</processes>
+		<accounted_processes>
+		</accounted_processes>
+	</xpu>
+
+	<xpu id="00000000:A5:00.4">
+		<product_name>P800 VF</product_name>
+		<product_brand>KUNLUNXIN</product_brand>
+		<product_architecture>KL3</product_architecture>
+		<serial>P800OAMSERIAL0008</serial>
+		<uuid>GPU-00000000-0000-5000-8000-000000000012</uuid>
+		<minor_number>11</minor_number>
+		<xpu_part_number>N/A</xpu_part_number>
+		<firmware_version>
+			<pbl_version>N/A</pbl_version>
+			<pcie_version>N/A</pcie_version>
+			<sbl>N/A</sbl>
+			<all_version>N/A</all_version>
+			<cpld_version>N/A</cpld_version>
+		</firmware_version>
+		<pci>
+			<pci_bus>A5</pci_bus>
+			<pci_device>00</pci_device>
+			<pci_device>4</pci_device>
+			<pci_domain>0000</pci_domain>
+			<pci_device_id>36901D22</pci_device_id>
+			<pci_bus_id>00000000:A5:00.4</pci_bus_id>
+			<pci_sub_system_id>00010001</pci_sub_system_id>
+			<pci_xpu_link_info>
+				<pcie_gen>
+					<max_link_gen>4</max_link_gen>
+					<current_link_gen>4</current_link_gen>
+				</pcie_gen>
+				<link_widths>
+					<max_link_width>16x</max_link_width>
+					<current_link_width>16x</current_link_width>
+				</link_widths>
+			</pci_xpu_link_info>
+		</pci>
+		<fb_memory_usage>
+			<total>24576 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>24576 MiB</free>
+		</fb_memory_usage>
+		<l3_usage>
+			<total>24 MiB</total>
+			<reserved>0 MiB</reserved>
+			<used>0 MiB</used>
+			<free>24 MiB</free>
+		</l3_usage>
+		<utilization>
+			<xpu_util>0 %</xpu_util>
+		</utilization>
+		<ecc_mode>
+			<current_ecc>N/A</current_ecc>
+			<pending_ecc>N/A</pending_ecc>
+		</ecc_mode>
+		<ecc_errors>
+			<volatile>
+				<dram_correctable>N/A</dram_correctable>
+				<dram_uncorrectable>N/A</dram_uncorrectable>
+			</volatile>
+			<aggregate>
+				<dram_correctable>N/A</dram_correctable>
+				<dram_uncorrectable>N/A</dram_uncorrectable>
+			</aggregate>
+		</ecc_errors>
+		<temperature>
+			<xpu_temp>44 C</xpu_temp>
+		</temperature>
+		<supported_xpu_target_temp>
+			<xpu_target_temp_min>Invalid Argument</xpu_target_temp_min>
+			<xpu_target_temp_max>Invalid Argument</xpu_target_temp_max>
+		</supported_xpu_target_temp>
+		<power_readings>
+			<power_state>N/A</power_state>
+			<enforced_power_limit>400.00 W</enforced_power_limit>
+			<power_draw>90.00 W</power_draw>
+		</power_readings>
+		<clocks>
+			<cluster_clock>N/A</cluster_clock>
+			<cdnn_clock>N/A</cdnn_clock>
+		</clocks>
+		<processes>
+		</processes>
+		<accounted_processes>
+		</accounted_processes>
+	</xpu>
+
+</xpu_smi_log>
