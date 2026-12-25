@@ -1220,9 +1220,9 @@ specs:
   display_name_en: Ascend 910B · W8A8 · 1P1D · 4 nodes, 32 NPUs · PCP8 × TP2 · DSpark
   scenario: throughput
   engine: vllm
-  image: gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r2@sha256:43c069f59db69d5b45e7700f9bfbdc43f17b75e22967ce0f64dd1e820acf030a
+  image: quay.io/gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r3@sha256:d4aa2da8f1cec4633070ef08dfde28b5d3f7f435c4f517c0d6370f86a57fb2be
   image_sources:
-  - quay.io/gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r2@sha256:43c069f59db69d5b45e7700f9bfbdc43f17b75e22967ce0f64dd1e820acf030a
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r3@sha256:d4aa2da8f1cec4633070ef08dfde28b5d3f7f435c4f517c0d6370f86a57fb2be
   weights:
     quantization: int8
     sources:
