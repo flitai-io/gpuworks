@@ -39,7 +39,7 @@ Engine `vLLM 0.34.0` (`cuda13.0-vllm0.34.0-r1`, `--limit-mm-per-prompt '{"image"
 
 ### 4 × Ascend 910B4 (32 GiB per NPU, TP=4) · `bf16-vllm-ascend-910b`
 
-Engine `vLLM-Ascend 0.34.0rc1` (`cann9.3-910b-vllm0.34.0rc1-r1`, ACL Graph + `torch.compile`):
+Engine `vLLM-Ascend 0.34.0rc1` (`cann9.3-910b-vllm0.34.0rc1-r2`, ACL Graph + `torch.compile`):
 
 - Single-stream decode: **29.9 tok/s** (chat), **29.6 tok/s** (code), TTFT **205–249 ms**
 - Concurrent aggregate throughput: C=1 **30.0 tok/s** → C=4 **113.3 tok/s** (29.2 tok/s/user) → C=8 **214.1 tok/s** (27.8 tok/s/user, TTFT p50 372 ms)
@@ -48,7 +48,7 @@ Engine `vLLM-Ascend 0.34.0rc1` (`cann9.3-910b-vllm0.34.0rc1-r1`, ACL Graph + `to
 
 ### Ascend 910B (32 GiB / 64 GiB) · `bf16-vllm-ascend-910b-dflash2`
 
-Engine `vLLM-Ascend 0.34.0rc1` (`cann9.3-910b-vllm0.34.0rc1-r1`, bundled `meta-models/Muse-Glimmer-1.5-30B-assistant` with `num_speculative_tokens=15`, `fuse_qknorm_rope=false`, `cudagraph_capture_sizes=[1,16,32,64]`, and `PYTORCH_NPU_ALLOC_CONF=expandable_segments:True`):
+Engine `vLLM-Ascend 0.34.0rc1` (`cann9.3-910b-vllm0.34.0rc1-r2`, bundled `meta-models/Muse-Glimmer-1.5-30B-assistant` with `num_speculative_tokens=15`, `fuse_qknorm_rope=false`, `cudagraph_capture_sizes=[1,16,32,64]`, and `PYTORCH_NPU_ALLOC_CONF=expandable_segments:True`):
 
 - **4 × Ascend 910B4 (32 GiB per NPU, PCIe PHB+SYS, TP=4)**: single-stream **42.6 tok/s** (chat), **71.8 tok/s** (code, 2.43×), **92.3 tok/s** (math, 3.18×); C=4 aggregate **137.4 tok/s** (54.7 tok/s/user); 16K prefill **3,900 tok/s**, 16K NIAH decode **132.8 tok/s**; tool calling and vision passed
 - **2 × Ascend 910B3 (64 GiB per NPU, full-mesh HCCS, TP=2)**: 140K-token NPU KV cache; single-stream **43.3 tok/s** (chat), **80.5 tok/s** (code), **94.6 tok/s** (math); C=4 aggregate **139.9 tok/s** (61.4 tok/s/user); 16K prefill **4,304 tok/s**, 16K NIAH decode **146.4 tok/s**; 4K/16K NIAH, tool calling, and vision passed
