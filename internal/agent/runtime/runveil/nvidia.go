@@ -90,10 +90,12 @@ func HostNVIDIALibDirs(ldconfigOutput, ldLibraryPath string) []string {
 // ICD files and utilities, and a marker records completion.
 //
 // Like udocker it never fails a launch: a host without the driver, a guest
-// without a library directory, or a guest that already ships NVIDIA driver
-// files is reported in the returned note and skipped. A guest's generic
-// Khronos OpenCL ICD loader does not count as a driver file: it is kept and
-// the rest of the driver is installed. Unlike udocker, a
+// without a library directory, or a guest that already ships a driver main
+// library (libcuda or libnvidia-cfg, which together identify a complete
+// stack) is reported in the returned note and skipped. Any other guest file
+// — including a lone libnvidia-ml.so.1 and the generic Khronos OpenCL ICD
+// loader (libOpenCL.so*) that Debian and Ubuntu base images ship — is kept
+// and the missing driver files are installed. Unlike udocker, a
 // container that already has the marker is a no-op instead of printing an
 // "installation already exists" error on every start.
 func SetupNVIDIA(containerDir string, hostLibDirs []string) (string, error) {
@@ -134,21 +136,36 @@ func SetupNVIDIA(containerDir string, hostLibDirs []string) (string, error) {
 		items = append(items, copyItem{filepath.Join(hostBinDir, name), filepath.Join(root, "usr", "bin", name)})
 	}
 	// udocker refuses the whole setup when any destination already exists.
-	// The Khronos OpenCL ICD loader (libOpenCL.so*) is the exception: Debian
-	// and Ubuntu base images ship it without NVIDIA's driver, so an existing
-	// guest copy must neither suppress the injection nor be overwritten.
+	// A guest file that is not part of a usable driver stack must not
+	// suppress the injection of the missing libraries: only the driver's
+	// main libraries (libnvidia-cfg, libcuda) identify a complete stack,
+	// so a lone libnvidia-ml.so.1 or libOpenCL.so.1 — which Debian and
+	// Ubuntu base images ship as the Khronos ICD loader — is kept as-is
+	// while the rest of the driver is installed.
 	for _, item := range items {
-		if strings.HasPrefix(filepath.Base(item.dst), "libOpenCL.") {
+		base := filepath.Base(item.dst)
+		isMainLib := false
+		for _, main := range nvidiaMainLibs {
+			if strings.HasPrefix(base, main) {
+				isMainLib = true
+				break
+			}
+		}
+		if isMainLib {
+			if _, err := os.Lstat(item.dst); err == nil {
+				return fmt.Sprintf("guest already provides %s; nvidia setup skipped", strings.TrimPrefix(item.dst, root)), nil
+			}
 			continue
 		}
 		if _, err := os.Lstat(item.dst); err == nil {
-			return fmt.Sprintf("guest already provides %s; nvidia setup skipped", strings.TrimPrefix(item.dst, root)), nil
+			continue
 		}
 	}
 	copied := 0
 	for _, item := range items {
-		// The check above admitted an existing destination here only for the
-		// generic OpenCL loader; keep the guest's copy instead of replacing it.
+		// The check above admitted an existing destination here only for a
+		// non-main library (a lone libnvidia-ml.so.1 or the generic OpenCL
+		// loader); keep the guest's copy instead of replacing it.
 		if _, err := os.Lstat(item.dst); err == nil {
 			continue
 		}
