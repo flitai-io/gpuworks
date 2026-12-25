@@ -53,6 +53,10 @@ type Entry struct {
 	// ContractMissing is the part of Missing that only a GPUWorks component
 	// contract requires; the model's own files do not name it.
 	ContractMissing []string `json:"contract_missing,omitempty"`
+	// DeclaredFilesPresent distinguishes a checked manifest with an unfamiliar
+	// layout from an unchecked or broken one. Incomplete stays set for strict
+	// consumers such as directory removal.
+	DeclaredFilesPresent bool `json:"declared_files_present,omitempty"`
 	// A manifest can establish an entry even inside another pipeline.
 	Independent bool `json:"-"`
 	// A specific rule may replace a generic interpretation of the same path.

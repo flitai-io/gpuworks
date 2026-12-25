@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -59,11 +60,21 @@ func diffusersComponentContract(library, class string) (componentContract, bool)
 	}
 }
 
+// Finish the entry after all components have been checked. Until here,
+// Incomplete only records failures of the model's own declarations or I/O.
+// Keep the stricter result for deletion, including on an older server.
+func (r *RuleResult) setCompositeEntry(e Entry, unfamiliarSettings bool) {
+	if unfamiliarSettings || len(e.ContractMissing) > 0 || slices.ContainsFunc(r.Issues, func(i Issue) bool { return i.Code == CheckUnverifiedComponent }) {
+		e.DeclaredFilesPresent = !e.Incomplete
+		e.Incomplete = true
+	}
+	r.Entries = []Entry{e}
+}
+
 func validateComponent(ctx context.Context, files FileView, dir, class string, contract componentContract, known bool, entry *Entry, result *RuleResult) error {
 	if !known {
-		entry.Incomplete = true
-		result.Issues = append(result.Issues, Issue{Path: dir, Code: "unverified_component", Detail: "no local validation contract is available for component class " + class})
-		return nil
+		result.Issues = append(result.Issues, Issue{Path: dir, Code: CheckUnverifiedComponent, Detail: "no local validation contract is available for component class " + class})
+		return checkComponentIndex(ctx, files, dir, entry, result)
 	}
 	if contract.config == "" && len(contract.weights) == 0 && len(contract.fileSets) == 0 {
 		return nil
@@ -99,14 +110,41 @@ func validateComponent(ctx context.Context, files FileView, dir, class string, c
 	if err != nil {
 		return componentReadError(dir, err, entry, result)
 	}
-	entry.Files = append(entry.Files, weights.Files...)
-	result.Issues = append(result.Issues, issues...)
-	entry.Incomplete = entry.Incomplete || weights.Incomplete
-	entry.Missing = append(entry.Missing, weights.Missing...)
 	if len(weights.Files) == 0 {
 		contractMissing(entry, path.Join(dir, "model weights"))
+		return checkComponentIndex(ctx, files, dir, entry, result)
 	}
+	mergeComponentWeights(entry, result, weights, issues)
 	return nil
+}
+
+// If the class does not identify a weight export, the component's own
+// index can still name required shards. Never infer filenames from the class.
+func checkComponentIndex(ctx context.Context, files FileView, dir string, entry *Entry, result *RuleResult) error {
+	items, err := files.ReadDir(ctx, dir)
+	if err != nil {
+		return componentReadError(dir, err, entry, result)
+	}
+	if len(checkpointIndexes(dir, items)) == 0 {
+		return nil
+	}
+	weights, issues, err := checkpoint(ctx, dir, entry.Format, files)
+	if err != nil {
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			dir = pe.Path
+		}
+		return componentReadError(dir, err, entry, result)
+	}
+	mergeComponentWeights(entry, result, weights, issues)
+	return nil
+}
+
+func mergeComponentWeights(entry *Entry, result *RuleResult, weights Entry, issues []Issue) {
+	entry.Files = append(entry.Files, weights.Files...)
+	entry.Incomplete = entry.Incomplete || weights.Incomplete
+	entry.Missing = append(entry.Missing, weights.Missing...)
+	result.Issues = append(result.Issues, issues...)
 }
 
 func validateComponentFileSets(ctx context.Context, files FileView, dir string, sets [][]string, entry *Entry, result *RuleResult) error {
@@ -136,7 +174,6 @@ func validateComponentFileSets(ctx context.Context, files FileView, dir string, 
 // What the model's own files name (a component directory, an index's shards)
 // is recorded as plain Missing.
 func contractMissing(entry *Entry, name string) {
-	entry.Incomplete = true
 	entry.Missing = append(entry.Missing, name)
 	entry.ContractMissing = append(entry.ContractMissing, name)
 }

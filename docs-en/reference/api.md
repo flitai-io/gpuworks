@@ -862,10 +862,10 @@ The request for `POST /api/v1/models/{id}/register-path` is
 This operation only registers existing files; it does not copy or move directories. To import a library from shared storage, use the storage scan/import endpoints.
 
 Returns `200 {"status":"registered"}` on success. The node inspects the directory (the agent's `model.inspect_dir`) and returns every finding; the management node decides whether to register it:
-the directory is registered only when it is readable, contains non-empty files, has no incomplete downloads, and its metadata identifies exactly one complete model entry. Formats with embedded metadata, such as GGUF, do not require `config.json`. `registered` means the selected model directory has been registered;
+ordinary registration requires a readable directory with non-empty files, no unfinished download, and one independent entry with its declared files present. Unknown component classes and missing files inferred only from class names do not block registration. A missing indexed shard produces `declared_file_missing` with its path. Formats with embedded metadata, such as GGUF, do not require `config.json`. `registered` means the selected model directory has been registered;
 it does not guarantee that the engine can load the model. Do not treat a request as invalid because the path is outside the storage root.
 
-`"force":true` is for a directory the recognition rules or code misjudge. An empty directory (`empty_model_directory`), an unfinished download (`unfinished_download`; delete the `.part` file when it is a leftover), or a known component of another model (`model_component`) still prevents registration. Other findings may be overridden, including no or several recognized models, an unknown component, missing files and unreadable files.
+`"force":true` is for a directory the recognition rules or code misjudge. An empty directory (`empty_model_directory`), an unfinished download (`unfinished_download`; delete the `.part` file when it is a leftover), or a known component of another model (`model_component`) still prevents registration. Other findings may be overridden, including no or several recognized models, missing files and unreadable files. When an older agent reports only an unverified component layout, `findings` suggests an upgrade (`agent_upgrade_recommended`) and force remains available.
 The success response lists them in `registration_findings` (`status` is `warn`), and the server log records a warning with the node, path and checks it went past. A registration that goes past findings does not rewrite the model's existing metadata; for a complete directory, `force` changes nothing. `POST /api/v1/models/local` and each item of `POST /api/v1/storages/{id}/import` accept the same `force` with the same check and decision; an import item's findings are in `imported[].registration_findings` and a refusal is in `failed[].error_detail`.
 
 An empty `path` returns 400; a missing target model returns 404. A directory that fails the check returns 409 `MODEL_DIRECTORY_REJECTED`, with every finding in `params.findings` (`check`, `status`, `path`, `detail`; those that refused it are `fail`) and `params.forceable` true when retrying with `"force":true` would register it (always false for a refusal with `force`), and the existing registration is not replaced.
@@ -3608,7 +3608,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 9f5e1e6102ccd4195cebf5013a10c0c9f3b20c56369b30e19f823c8ffd28412d ### List Filtering and Presence Summary -->
 
-<!-- translation-source-sha256: 987d5264a94446775325e4465016b1e889a71e67430fa6c98ee0a947b24d13a1 ### Register an Existing Node Path -->
+<!-- translation-source-sha256: eb282a2b177c6dea92abb0b1c022e5191c4226528c9eb6ae43f517561946479b ### Register an Existing Node Path -->
 
 <!-- translation-source-sha256: bc6155fe3f22a3f7d6993294cc3cd4c02894a24a07b739298f12e3486781be4c ## Images / Storages (Image Catalog and Storage Policies) -->
 

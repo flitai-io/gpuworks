@@ -42,7 +42,7 @@ func parseSentenceTransformers(ctx context.Context, in Input, files FileView) (R
 			return RuleResult{}, err
 		}
 	}
-	r.Entries = []Entry{e}
+	r.setCompositeEntry(e, false)
 	return r, nil
 }
 
@@ -56,6 +56,17 @@ func sentenceTransformerModuleClass(name string) string {
 }
 
 var diffusersManifestNames = []string{"modular_model_index.json", "model_index.json"}
+
+// A numeric schedule (for example sample_sigmas) is pipeline configuration.
+// Mixed pairs still have to pass component declaration validation.
+func numericSetting(values []json.RawMessage) bool {
+	for _, value := range values {
+		if len(value) == 0 || (value[0] != '-' && (value[0] < '0' || value[0] > '9')) {
+			return false
+		}
+	}
+	return true
+}
 
 func parseDiffusers(ctx context.Context, in Input, files FileView) (RuleResult, error) {
 	for index, name := range diffusersManifestNames {
@@ -77,6 +88,7 @@ func parseDiffusers(ctx context.Context, in Input, files FileView) (RuleResult, 
 		}
 		e := Entry{Path: in.Path, Format: format, Independent: true, Supersedes: []string{"transformers", "modelscope"}}
 		r := RuleResult{Repository: true}
+		var numericSettings bool
 		keys := make([]string, 0, len(manifest))
 		for key := range manifest {
 			keys = append(keys, key)
@@ -90,6 +102,10 @@ func parseDiffusers(ctx context.Context, in Input, files FileView) (RuleResult, 
 			if json.Unmarshal(manifest[key], &spec) != nil || len(spec) < 2 {
 				continue
 			} // scalar pipeline settings
+			if numericSetting(spec) {
+				numericSettings = true
+				continue
+			}
 			if string(spec[0]) == "null" || string(spec[1]) == "null" {
 				continue
 			} // optional absent component
@@ -139,7 +155,7 @@ func parseDiffusers(ctx context.Context, in Input, files FileView) (RuleResult, 
 			}
 		}
 		r.Issues = append(r.Issues, issues...)
-		r.Entries = []Entry{e}
+		r.setCompositeEntry(e, numericSettings)
 		return r, nil
 	}
 	return RuleResult{}, nil
@@ -179,7 +195,7 @@ func readAdditionalDiffusersComponents(ctx context.Context, in Input, files File
 				continue
 			}
 			var spec []json.RawMessage
-			if json.Unmarshal(manifest[key], &spec) != nil || len(spec) < 2 {
+			if json.Unmarshal(manifest[key], &spec) != nil || len(spec) < 2 || numericSetting(spec) {
 				continue
 			}
 			if string(spec[0]) == "null" || string(spec[1]) == "null" {

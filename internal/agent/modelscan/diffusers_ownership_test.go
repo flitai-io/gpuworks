@@ -62,3 +62,42 @@ func TestScanDualDiffusersManifestsKeepComponentsAndIndependentEntries(t *testin
 		t.Fatalf("pagination changed entries: full=%+v paged=%+v", full.Candidates, paged)
 	}
 }
+
+// Qwen-Image-2.1-Turbo includes sample_sigmas alongside the component pairs.
+// A new class or a numeric setting must not hide the pipeline or expose its encoder.
+func TestScanManifestDeclarations(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"complete", "missing", "partial"} {
+		write(t, p(root, name+"/model_index.json"), `{
+			"_class_name":"ExamplePipeline", "sample_sigmas":[1.0,0.978453,0.95418],
+			"text_encoder":["transformers","Qwen3VLForConditionalGeneration"],
+			"processor":["custom","FutureProcessor"],
+			"vae":["diffusers","AutoencoderKL"]
+		}`)
+		write(t, p(root, name+"/processor/new.asset"), "processor")
+		write(t, p(root, name+"/vae/variant.weights"), "weights")
+		hfModel(t, root, name+"/text_encoder")
+		write(t, p(root, name+"/text_encoder/model.safetensors.index.json"), `{"weight_map":{"x":"part.safetensors"}}`)
+		if name != "missing" {
+			write(t, p(root, name+"/text_encoder/part.safetensors"), "encoder")
+		}
+	}
+	write(t, p(root, "partial/file.part"), "partial")
+	got, err := Scan(t.Context(), root, Options{MaxDepth: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := byRel(got)
+	if len(found) != 3 {
+		t.Fatalf("unexpected model entries: %v", got.Candidates)
+	}
+	for name, incomplete := range map[string]bool{"complete": false, "missing": true, "partial": true} {
+		c, ok := found[name]
+		if !ok || c.Format != "diffusers" || c.Incomplete != incomplete {
+			t.Errorf("%s: %+v", name, c)
+		}
+		if skippedMap(got)[name+"/text_encoder"] != proto.ScanSkipComponent {
+			t.Errorf("%s: encoder is no longer owned", name)
+		}
+	}
+}

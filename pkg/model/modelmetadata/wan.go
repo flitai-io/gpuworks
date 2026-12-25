@@ -81,6 +81,6 @@ func parseWan(ctx context.Context, in Input, files FileView) (RuleResult, error)
 	if err := validateComponentFileSets(ctx, files, tokenizer, options, &entry, &result); err != nil {
 		return RuleResult{}, err
 	}
-	result.Entries = []Entry{entry}
+	result.setCompositeEntry(entry, false)
 	return result, nil
 }

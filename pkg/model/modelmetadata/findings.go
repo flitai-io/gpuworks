@@ -24,6 +24,7 @@ const (
 	CheckDeclaredFileMissing  = "declared_file_missing"
 	CheckContractFileMissing  = "contract_file_missing"
 	CheckIncompleteEntry      = "incomplete_entry"
+	CheckUnverifiedComponent  = "unverified_component"
 )
 
 // Check ids of the findings a node's walk of the directory's bytes reports.
@@ -33,7 +34,7 @@ const (
 )
 
 // Recognized reports whether the directory identifies exactly one complete
-// model entry, which ordinary registration requires.
+// model entry, as required for deletion.
 func (r Report) Recognized() bool {
 	return len(r.Entries) == 1 && !r.Entries[0].Incomplete
 }
@@ -71,7 +72,7 @@ func (r Report) Findings() []Finding {
 		out = append(out, Finding{Check: issue.Code, Path: issue.Path, Detail: issue.Detail})
 		explained = explained || issue.Code != "unknown_task"
 	}
-	if len(r.Entries) == 1 && r.Entries[0].Incomplete && !explained {
+	if len(r.Entries) == 1 && !r.Entries[0].HasRequiredFiles() && !explained {
 		out = append(out, Finding{Check: CheckIncompleteEntry, Path: r.Entries[0].Path})
 	}
 	return uniqueFindings(out)
@@ -109,11 +110,26 @@ type DirInspection struct {
 	Findings []Finding `json:"findings,omitempty"`
 }
 
-// Complete reports whether the directory holds exactly one complete model
-// entry and whole bytes - nothing still being written, not empty - which is
-// what ordinary registration requires.
+// HasRequiredFiles includes layouts where only GPUWorks' assumptions
+// about a component are unverified. A missing declaration still blocks.
+func (e Entry) HasRequiredFiles() bool {
+	return !e.Incomplete || e.DeclaredFilesPresent
+}
+
+// Complete is the strict check used before removing an operator's files.
 func (i DirInspection) Complete() bool {
-	return i.Report.Recognized() && !slices.ContainsFunc(i.Findings, func(f Finding) bool {
+	return i.Report.Recognized() && i.hasFinishedFiles()
+}
+
+// HasDeclaredFiles reports one entry with its declared files and no
+// unfinished transfer. It is insufficient to authorize directory deletion.
+func (i DirInspection) HasDeclaredFiles() bool {
+	entries := i.Report.Entries
+	return len(entries) == 1 && entries[0].HasRequiredFiles() && i.hasFinishedFiles()
+}
+
+func (i DirInspection) hasFinishedFiles() bool {
+	return !slices.ContainsFunc(i.Findings, func(f Finding) bool {
 		return f.Check == CheckUnfinishedDownload || f.Check == CheckEmptyModelDir
 	})
 }

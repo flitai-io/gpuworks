@@ -35,13 +35,15 @@ var (
 	// A pipeline component GPUWorks has no contract for (GWKS-199).
 	unverifiedReport = modelmetadata.Report{Entries: []modelmetadata.Entry{{Path: ".", Format: "diffusers", Incomplete: true}},
 		Issues: []modelmetadata.Issue{{Path: "text_encoder", Code: "unverified_component", Detail: "no local validation contract is available for component class transformers.Qwen3VLForConditionalGeneration"}}, ConfigRaw: `{"model_type":"qwen3_vl"}`}
+	// The same pipeline, after an agent has checked the actual declarations.
+	checkedReport = modelmetadata.Report{Entries: []modelmetadata.Entry{{Path: ".", Format: "diffusers", Incomplete: true, DeclaredFilesPresent: true}}, Issues: unverifiedReport.Issues}
 	// A shard the model's own index lists is absent.
 	declaredMissingReport = modelmetadata.Report{Entries: []modelmetadata.Entry{{Path: ".", Format: "transformers", Incomplete: true, Missing: []string{"model-00002-of-00002.safetensors"}}}}
 	unfinished            = modelmetadata.Finding{Check: modelmetadata.CheckUnfinishedDownload, Path: "model.safetensors.part"}
 	empty                 = modelmetadata.Finding{Check: modelmetadata.CheckEmptyModelDir}
 )
 
-// Strict admits only a complete directory. Force still refuses directories
+// Ordinary registration needs a model and its declared files. Force still refuses directories
 // named by forceRefuses and reports other findings as warnings.
 func TestAdmissionByMode(t *testing.T) {
 	for _, c := range []struct {
@@ -52,6 +54,9 @@ func TestAdmissionByMode(t *testing.T) {
 	}{
 		{"complete", recognizedReport, nil, true, true},
 		{"complete with an advisory", modelmetadata.Report{Entries: recognizedReport.Entries, Issues: []modelmetadata.Issue{{Code: "unknown_task"}}}, nil, true, true},
+		{"checked declarations", checkedReport, nil, true, true},
+		{"checked but unfinished", checkedReport, []modelmetadata.Finding{unfinished}, false, false},
+		{"checked but empty", checkedReport, []modelmetadata.Finding{empty}, false, false},
 		{"unverified component", unverifiedReport, nil, false, true},
 		{"known component", modelmetadata.Report{Component: true}, nil, false, false},
 		{"nothing recognized", modelmetadata.Report{}, nil, false, true},
@@ -82,13 +87,19 @@ func TestAdmissionByMode(t *testing.T) {
 						t.Fatalf("mode %d: forceable=%v, want %v", mode, got, want)
 					}
 					listed, _ := refusal.Params()["findings"].([]dto.ModelDirFinding)
+					if c.name == "unverified component" || c.name == "contract file missing" {
+						if len(listed) == 0 || listed[len(listed)-1].Check != checkAgentUpgradeRecommended || listed[len(listed)-1].Status != proto.CheckWarn {
+							t.Fatalf("missing upgrade hint: %+v", listed)
+						}
+						listed = listed[:len(listed)-1]
+					}
 					if len(listed) != len(in.Findings) {
 						t.Fatalf("refusal lists %d of %d findings", len(listed), len(in.Findings))
 					}
 					continue
 				}
 				wantWarnings := 0
-				if !c.strict {
+				if !c.strict || (mode == admitForced && c.name == "checked declarations") {
 					wantWarnings = len(in.Findings)
 				}
 				if len(findings) != wantWarnings {
@@ -168,6 +179,8 @@ func TestEntryPointsAdmitThroughTheDirectoryCheck(t *testing.T) {
 		// forceable is the refusal's literal wire param.
 		forceable string
 	}{
+		{"ordinary checked declarations", checkedReport, nil, false, true, ""},
+		{"forced checked declarations", checkedReport, nil, true, true, ""},
 		{"ordinary unverified component", unverifiedReport, nil, false, false, `"forceable":true`},
 		{"forced unverified component", unverifiedReport, nil, true, true, ""},
 		{"forced empty directory", modelmetadata.Report{}, []modelmetadata.Finding{empty}, true, false, `"forceable":false`},
@@ -226,7 +239,7 @@ func TestEntryPointsAdmitThroughTheDirectoryCheck(t *testing.T) {
 					}
 					return
 				}
-				if !strings.Contains(w.Body.String(), `"registration_findings":[{"check":"unverified_component","status":"warn"`) {
+				if c.force != strings.Contains(w.Body.String(), `"registration_findings":[{"check":"unverified_component","status":"warn"`) {
 					t.Fatalf("findings lost: %s", w.Body.String())
 				}
 				models, _ := r.st.ListModels()
@@ -238,7 +251,7 @@ func TestEntryPointsAdmitThroughTheDirectoryCheck(t *testing.T) {
 					}
 				}
 				if !sized {
-					t.Fatal("the forced registration lost the directory's size")
+					t.Fatal("registration lost the directory's size")
 				}
 			})
 		}
@@ -248,12 +261,20 @@ func TestEntryPointsAdmitThroughTheDirectoryCheck(t *testing.T) {
 // Forcing past a finding never replaces what an earlier registration
 // committed about the model.
 func TestForcedRegistrationKeepsExistingMetadata(t *testing.T) {
+	for name, report := range map[string]modelmetadata.Report{"checked": checkedReport, "unchecked": unverifiedReport} {
+		t.Run(name, func(t *testing.T) {
+			testForcedMetadata(t, report)
+		})
+	}
+}
+
+func testForcedMetadata(t *testing.T, report modelmetadata.Report) {
 	r := newSaveToRig(t)
 	r.h.d.CallNode = func(_ context.Context, _ string, method string, _ any) (json.RawMessage, error) {
 		if method != proto.RPCModelInspectDir {
 			t.Fatalf("unexpected RPC %s", method)
 		}
-		return inspectionAnswer(t, "/models/custom", 4096, unverifiedReport), nil
+		return inspectionAnswer(t, "/models/custom", 4096, report), nil
 	}
 	old, err := r.st.UpsertModel(&store.Model{Source: "local", SourceID: "custom", Revision: "local", Name: "existing", Meta: `{"model_type":"kept"}`, Arch: "kept", WeightBytes: 123})
 	if err != nil {
