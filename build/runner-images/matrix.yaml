@@ -447,6 +447,30 @@ items:
       The native disk tier with OffloadingConnector and a filesystem secondary tier
       exited with status 1 on three attempts on 2026-12-11.
 
+  - id: xre5.0.21.46-vllm0.25.1
+    revision: r2
+    backend: xre
+    builder: prebuilt
+    engine: vllm
+    catalog: false
+    registry_sources: []
+    platforms: [linux/amd64]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:9a4bc028df50a8e65ab74f6bc58cc77b69c32ec5537a052e4217d91d9b528aa0
+    args: {ENGINE_VERSION: "0.25.1", FRAMEWORK_VERSION: "5.0.21.46"}
+    note: Pinned base for the P800 OAM VF sampler image.
+
+  - id: xre5.0.21.46-vllm0.25.1
+    revision: r3
+    backend: xre
+    builder: prebuilt
+    engine: vllm
+    catalog: false
+    registry_sources: []
+    platforms: [linux/amd64]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:04f52716db051578df03808f38f37a1012afbbea12579c31206777e69d9c9f3e
+    args: {ENGINE_VERSION: "0.25.1", FRAMEWORK_VERSION: "5.0.21.46"}
+    note: Opt-in P800 OAM VF profiles with seeded host filtering.
+
   # =======================================================================
   # AMD ROCm
   # =======================================================================

@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/agent/runtime"
 )
 
 // Inventory is not the last operation in an injection: cancellation can arrive
@@ -24,7 +26,7 @@ func TestKunlunInjectionCanceledDuringDeviceValidation(t *testing.T) {
 		}
 		return info, err
 	}
-	injection := p.runtimeInjectionForDriver(ctx, []int{0, 1}, "docker")
+	injection := p.runtimeInjectionForDriver(ctx, []int{0, 1}, runtime.TargetNamed(runtime.DriverDocker), 1)
 	if !strings.Contains(injection.UnsupportedReason, "context canceled") {
 		t.Fatalf("canceled device validation accepted: %+v", injection)
 	}

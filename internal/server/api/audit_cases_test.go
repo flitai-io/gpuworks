@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -31,6 +33,33 @@ var auditCases = map[string][]auditCase{
 	"PUT /api/v1/priority-classes/{name}/default": {{request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
 		return addPriorityClass(t, rig) + "/default", "", priorityClassObject("gold")
 	}}},
+	"POST /api/v1/nodes/{uuid}/gpus/vf-pool": {{
+		afterEffect: true,
+		deps: func(d *Deps) {
+			d.Online = func(id string) bool { return id == "audit-vf-node" }
+			d.NodeCaps = func(id string) []string {
+				if id == "audit-vf-node" {
+					return []string{proto.CapVFPool}
+				}
+				return nil
+			}
+			d.CallNode = func(_ context.Context, _ string, _ string, _ any) (json.RawMessage, error) {
+				return json.RawMessage(`{"verified":true}`), nil
+			}
+		},
+		request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
+			t.Helper()
+			if _, err := rig.st.RegisterNode("audit-vf-node", store.HashToken("audit-vf-node"), "oam-audit-1"); err != nil {
+				t.Fatal(err)
+			}
+			ok := true
+			pf := proto.GPUInfo{UUID: "GPU-audit", Index: 0, Vendor: accelerator.VendorKunlunxin, Name: "P800 OAM", ArchID: "kl3", MemoryTotalBytes: 96 << 30, PCIeBDF: "0000:3f:00.0", Healthy: true}
+			if err := rig.st.UpdateNodeStatus("audit-vf-node", proto.NodeStatus{GPUProbeOK: &ok, GPUs: []proto.GPUInfo{pf}, Sys: proto.SysInfo{Hostname: "oam-audit-1", OS: "linux", Arch: "amd64", RuntimeDriver: "docker"}}); err != nil {
+				t.Fatal(err)
+			}
+			return "/api/v1/nodes/audit-vf-node/gpus/vf-pool", `{"uuid":"GPU-audit","pcie_bdf":"0000:3f:00.0","from_count":0,"count":4}`, auditCaseObject{kind: "node", id: "audit-vf-node", name: "oam-audit-1"}
+		},
+	}},
 	auditSettingsRoute: {
 		settingCase("tests.setting", "ordinary row", nil, `"`+auditSentinel+`"`),
 		settingCase("auth_policy", "server.yaml", saveInFile, `{"local_password":"local_admin","external_provision":"existing"}`),

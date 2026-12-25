@@ -97,6 +97,7 @@ var refusalRouteParam = regexp.MustCompile(`\{[^}]+\}`)
 var refusalProofBodies = map[string]string{
 	// Past the body's checks, to the node RPC the fixture lacks.
 	"POST /api/v1/nodes/{uuid}/gpus/recheck": `{"uuid":"GPU-1"}`,
+	"POST /api/v1/nodes/{uuid}/gpus/vf-pool": `{"uuid":"GPU-1","pcie_bdf":"0000:03:00.0","from_count":0,"count":4}`,
 	// Past dry_run, to the cloud accounts the fixture lacks.
 	"POST /api/v1/kube/clusters/{uuid}/apply":  `{"dry_run":true}`,
 	"POST /api/v1/kube/clusters/{uuid}/remove": `{"dry_run":true}`,

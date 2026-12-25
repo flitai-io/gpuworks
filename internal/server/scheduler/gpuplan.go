@@ -1,6 +1,8 @@
 package scheduler
 
 import (
+	"slices"
+
 	serverestimate "gpuworks.ai/gpuworks/internal/server/estimate"
 	"gpuworks.ai/gpuworks/pkg/topoparse"
 )
@@ -37,17 +39,29 @@ func plan(req Request, node NodeSnapshot) ([]Plan, []Rejected) {
 	// weight-derived estimate once it sees the concrete group.
 	eligible := allowedGPUs(usableGPUs(node.GPUs, req, 0), req.AllowedGPUIndexes)
 
+	// Keep the original order and the single-device pool available even if
+	// wider groups are tried first. Whole-card nodes need no second copy.
+	multi := eligible
+	singleOnly := func(g GPU) bool { return g.SingleDeviceOnly }
+	if slices.ContainsFunc(eligible, singleOnly) {
+		multi = slices.DeleteFunc(slices.Clone(eligible), singleOnly)
+	}
+
 	for _, groupSize := range groupSizes {
 		// The tensor degree must divide the attention head count (when known) for valid sharding.
 		if heads := headTP(req, groupSize); req.HeadCount > 0 && req.HeadCount%heads != 0 {
 			rejected = append(rejected, Rejected{TP: groupSize, Reason: reasonTPNotDivisible(heads, req.HeadCount)})
 			continue
 		}
-		if len(eligible) < groupSize {
-			rejected = append(rejected, Rejected{TP: groupSize, Reason: reasonInsufficientGPUs(req, groupSize, reportNeed(req, groupSize, 0), len(eligible))})
+		pool := eligible
+		if groupSize > 1 || req.Parallel.NNodes > 1 {
+			pool = multi
+		}
+		if len(pool) < groupSize {
+			rejected = append(rejected, Rejected{TP: groupSize, Reason: reasonInsufficientGPUs(req, groupSize, reportNeed(req, groupSize, 0), len(pool))})
 			continue
 		}
-		placed, reason, ok := admit(req, node, eligible, groupSize)
+		placed, reason, ok := admit(req, node, pool, groupSize)
 		if !ok {
 			rejected = append(rejected, Rejected{GPUIndexes: placed.group, TP: groupSize, Reason: reason})
 			continue

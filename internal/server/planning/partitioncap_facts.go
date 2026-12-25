@@ -12,17 +12,19 @@ func PartitionNode(node *store.Node) *partitioncap.Node {
 		return nil
 	}
 	owned := node.OwnedGPUs()
-	gpus := make([]partitioncap.GPU, len(owned))
-	for i, g := range owned {
-		gpus[i] = partitioncap.GPU{
-			Index:  g.Index,
-			Vendor: g.Vendor,
-			ArchID: g.ArchID,
-		}
+	ownedGPUs := make([]partitioncap.GPU, len(owned))
+	for i := range owned {
+		ownedGPUs[i] = *PartitionGPU(&owned[i])
+	}
+	allGPUs := make([]partitioncap.GPU, len(node.GPUs))
+	for i := range node.GPUs {
+		allGPUs[i] = *PartitionGPU(&node.GPUs[i])
 	}
 	return &partitioncap.Node{
 		Name:                    node.Name,
 		UUID:                    node.UUID,
+		Online:                  node.State == store.NodeStateOnline,
+		OS:                      node.OS,
 		GPUVendor:               node.GPUVendor,
 		Arch:                    node.Arch,
 		Framework:               node.Framework,
@@ -31,7 +33,8 @@ func PartitionNode(node *store.Node) *partitioncap.Node {
 		PartitionAssets:         node.PartitionAssets,
 		PartitionProbes:         node.PartitionProbes,
 		PartitionSafetyProtocol: node.PartitionSafetyProtocol,
-		OwnedGPUs:               gpus,
+		OwnedGPUs:               ownedGPUs,
+		GPUs:                    allGPUs,
 	}
 }
 
@@ -42,8 +45,17 @@ func PartitionGPU(gpu *store.GPU) *partitioncap.GPU {
 		return nil
 	}
 	return &partitioncap.GPU{
-		Index:  gpu.Index,
-		Vendor: gpu.Vendor,
-		ArchID: gpu.ArchID,
+		Index:               gpu.Index,
+		UUID:                gpu.UUID,
+		Name:                gpu.Name,
+		Vendor:              gpu.Vendor,
+		ArchID:              gpu.ArchID,
+		PCIeBDF:             gpu.PCIeBDF,
+		PhysicalFunctionBDF: gpu.PhysicalFunctionBDF,
+		MemoryTotal:         gpu.MemoryTotal,
+		Ownership:           gpu.Ownership,
+		Healthy:             gpu.Healthy(),
+		HeldOutsidePlatform: gpu.HeldOutsidePlatform(),
+		SchedulingHeldBy:    string(gpu.SchedulingHeldBy),
 	}
 }

@@ -74,7 +74,8 @@ type EvaluateResponse struct {
 	// Only a fully resolved, successful managed create preview carries a ticket.
 	CommunityCheck *CommunityCheck `json:"community_check,omitempty"`
 	// GPUCandidates describes every card's resource availability for a manual
-	// single-node draft. Unavailability is informational, not a selection ban.
+	// single-node draft. Busy cards can be queued. A chip_mismatch means
+	// the card cannot run the explicitly selected template even when idle.
 	GPUCandidates *GPUCandidates `json:"gpu_candidates,omitempty"`
 
 	StartupEstimate       *StartupEstimate `json:"startup_estimate,omitempty"`

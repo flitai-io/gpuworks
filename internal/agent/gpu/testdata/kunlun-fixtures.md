@@ -11,3 +11,14 @@ The 2026-10-28 read-only captures are `kunlun-p800-node11-busy-20261028.xml` and
 A separate read-only follow-up on 2026-10-28 recorded `stat` modes and rdev for `/dev/xpu*`, `/dev/xpuctrl` and `/dev/xdr*`, plus the control sysfs mapping. Each node has ten character devices in this follow-up. The `kunlun-p800-node{11,12}-device-mode-followup.json` files and provenance hashes identify this later observation separately from the XML/sysfs capture; the test checks that the follow-up rdev values match the earlier capture before using the observed character-device modes.
 
 A second, separately timestamped follow-up used `os.lstat` to inspect the device paths themselves without following links. `collect-kunlun-device-lstat.py` is the saved read-only collector. Both nodes reported all ten XPU/control/XDR paths as character devices, and the lstat rdev values matched the earlier stat capture. The 8-card injection test reads the `-device-lstat-followup.json` fixtures, requires `method: os.lstat`, and verifies rdev against the original sysfs fixture. The older `-device-mode-followup.json` remains a distinct `os.stat` observation.
+
+## P800 OAM whole and SR-IOV VF captures (2026-12-25)
+
+`kunlun-p800-oam-whole-20261225.xml`, `kunlun-p800-oam-split4-20261225.xml`, `kunlun-p800-oam-split2-20261225.xml`, and `kunlun-p800-oam-split4-20261225-sysfs.json` were captured on 2026-12-25 on an idle 8-card P800 OAM host (`linux/amd64`, kernel `5.4.241-24.0017.32.2`, `XPU-SMI 5.42.0`, driver `5.42.0.0`, `sriov_totalvfs=4`). Only `<serial>` (8 unique values) and `<uuid>` (12 unique values across PF and VF rows) were deterministically replaced 1-to-1 across the three XML files; every XML tag, `pci_bus_id` (`00000000:A5:00.{0..4}`), `pci_device_id` (`36881D22` for PF `1d22:3688` and `36901D22` for VF `1d22:3690`), memory capacity (`98304 MiB` / `24576 MiB` / `49152 MiB`), idle `<fb_memory_usage><used>0 MiB</used>` on both the split PF and every idle VF, `<ecc_errors><volatile><dram_uncorrectable>` (`0` on the PF, `N/A` on each VF), temperatures, power readings, and PCIe link values are retained verbatim.
+
+| Fixture | Raw SHA-256 | Fixture SHA-256 |
+|---|---|---|
+| `kunlun-p800-oam-whole-20261225.xml` | `0c7dd7973740d5f26e9602e3dafd8bc7e827987abdbce96f810453e4a4a5c9bc` | `839690b70a0b465868e5fa884f24cbb14ef9ecc19ab1827165e70d4f4d8c58e7` |
+| `kunlun-p800-oam-split4-20261225.xml` | `7b51a174361195d50154f5a73c11f56d83d4abb3e318cb69305de4a026cd4713` | `21d417033876fd7722b6d9e34f903675337a479833f306c35c68ea1fc43d3a0a` |
+| `kunlun-p800-oam-split2-20261225.xml` | `a6c4420962920cad0bc0830d1cf2f470e3d48421083e258dce0b3e58abc639ad` | `f0a8fcd636193344732ef948d45604d2589be87511ce22ed7c87ad5f72987768` |
+| `kunlun-p800-oam-split4-20261225-sysfs.json` | — | `5b08b1f0b2c7503fce7161d508e81fe6a8bc4e736088df813fe3ea13d8983007` |

@@ -458,6 +458,7 @@
     "partition": "dGPU 显存（GiB）",
     "partitionHelp": "留空使用整卡",
     "fullGpu": "整卡",
+    "nativeVF": "SR-IOV · 固定 {{capacity}} · 物理卡 {{parent}}",
     "dgpuUnavailable": "当前节点没有可用的 dGPU 能力，部署将使用整卡",
     "dgpuUnavailablePool": "候选节点都没有可用的 dGPU 能力，部署将使用整卡",
     "experimentalBackendTitle": "正在使用实验性 dGPU 后端",
@@ -792,6 +793,7 @@
     "gpu": {
       "notEvaluated": "资源状态未评估",
       "resourcesUnavailable": "资源不可用：{{reason}}",
+      "templateMismatch": "此卡不符合所选模板的硬件要求，请换卡或更换模板。",
       "resourceReason": {
         "gpu_not_schedulable": "此 GPU 当前不可调度，请查看设备状态",
         "gpu_index_unavailable": "此 GPU 尚无有效设备编号",
@@ -812,6 +814,9 @@
       "degradedHealth": "{{health}}；健康 GPU 不足时才会使用",
       "schedulerSelected": "由调度器自动选择",
       "selectIndex": "选择 GPU {{index}}",
+      "vfGroup": "GPU {{index}} · dGPU",
+      "vfParent": "PF {{address}} · dGPU",
+      "vfIndex": "VF {{index}}",
       "cardFacts": "{{name}} · {{memory}} GiB"
     },
     "node": {

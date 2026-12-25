@@ -179,6 +179,9 @@ func (a *apiHandlers) buildGPUInventory() (*gpuInventoryCache, error) {
 			allocation := allocations[gpu.Index]
 			item := physicalGPU(node, partitionReports, &gpu, allocation, policy, deployment, metrics)
 			item.SchedulingHold = a.cardHoldMessage(node, gpu)
+			if a.nodeHasCap(node.UUID, proto.CapVFPool) {
+				item.VFPool = poolDTO(partitionReports.NativePool(*planning.PartitionGPU(&gpu), func(i int) bool { return len(allocations[i].Instances) > 0 }))
+			}
 			out.physical.Items = append(out.physical.Items, item)
 			accumulateGPUOverview(&out.physical.Overview, &gpu, &item)
 		}
@@ -197,7 +200,13 @@ func (a *apiHandlers) buildGPUInventory() (*gpuInventoryCache, error) {
 			for instanceIndex := range allocations[gpuIndex].Instances {
 				instance := &allocations[gpuIndex].Instances[instanceIndex]
 				var spec proto.InstanceDesiredState
-				if json.Unmarshal([]byte(instance.DesiredStateJSON), &spec) != nil || spec.VRAMLimitBytes <= 0 {
+				if json.Unmarshal([]byte(instance.DesiredStateJSON), &spec) != nil {
+					continue
+				}
+				// A preconfigured VF is reserved as a whole device. Bind its
+				// hardware limit to the allocated identity, not a recycled index.
+				native := partitioncap.NativeSlice(*planning.PartitionGPU(&gpu), spec.GPUIdents)
+				if !native && spec.VRAMLimitBytes <= 0 {
 					continue
 				}
 				row := dto.DGPU{
@@ -207,9 +216,16 @@ func (a *apiHandlers) buildGPUInventory() (*gpuInventoryCache, error) {
 				}
 				if dep := deployment(instance.DeploymentID); dep != nil {
 					row.DeploymentName = dep.Name
-					if dep.VRAMLimitBytes > 0 && dep.VRAMLimitBytes != spec.VRAMLimitBytes {
+					if !native && dep.VRAMLimitBytes > 0 && dep.VRAMLimitBytes != spec.VRAMLimitBytes {
 						row.PendingLimit = dep.VRAMLimitBytes
 					}
+				}
+				if native {
+					row.PhysicalFunctionBDF = gpu.PhysicalFunctionBDF
+					row.MemoryLimit = gpu.MemoryTotal
+					row.MemoryUsedUnsupported, row.SMUtilUnsupported = true, true
+					out.dgpu.Items = append(out.dgpu.Items, row)
+					continue
 				}
 				memory, compute := sliceUsage(&spec)
 				row.MemoryUsedUnsupported, row.SMUtilUnsupported = !memory, !compute
@@ -260,7 +276,8 @@ func physicalGPU(node *store.Node, partitionReports partitioncap.Reports, gpu *s
 		ArchFamily: arch.Family, ArchID: arch.ID, ComputeCapability: gpu.ComputeCapability,
 		MemoryCapacityKnown: gpuMemoryCapacityKnown(gpu.MemoryTotal),
 		MemoryTotalBytes:    gpu.MemoryTotal, PowerLimitWatts: gpu.PowerLimitWatts, PCIeBDF: gpu.PCIeBDF,
-		NUMANode: gpu.NUMANode, PartitionCapabilities: partitionReports.ForGPU(planning.PartitionGPU(gpu)),
+		PhysicalFunctionBDF: gpu.PhysicalFunctionBDF,
+		NUMANode:            gpu.NUMANode, PartitionCapabilities: partitionReports.ForGPU(planning.PartitionGPU(gpu)),
 		Ownership: gpu.Ownership, ForeignProcesses: gpu.ForeignUse(),
 		SchedulingStopped: gpu.SchedulingStopped, SchedulingAllowed: gpu.SchedulingAllowedAt != nil,
 		SchedulingActions: node.CardSchedulingActions(*gpu),

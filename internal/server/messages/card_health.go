@@ -12,3 +12,9 @@ const (
 	CardChecksNoCards          = "CARD_CHECKS_NO_CARDS"
 	ErrorCardChecksUnsupported = "CARD_CHECKS_UNSUPPORTED"
 )
+
+const (
+	ErrorVFPoolBusy       = "VF_POOL_BUSY"
+	ErrorVFPoolChanged    = "VF_POOL_CHANGED"
+	ErrorVFPoolUnverified = "VF_POOL_UNVERIFIED"
+)

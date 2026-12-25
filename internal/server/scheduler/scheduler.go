@@ -23,6 +23,8 @@ type GPU struct {
 	// WholeGPUAllocated distinguishes an exclusive claim from shared claims
 	// that happen to fill the card; it only explains resource refusals.
 	WholeGPUAllocated bool
+	// SingleDeviceOnly excludes a card from groups the planner widens automatically.
+	SingleDeviceOnly bool
 
 	Index          int
 	MemoryTotal    int64

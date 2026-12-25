@@ -256,6 +256,7 @@ var refusalsBeforeWork = map[string]map[string]bool{
 	"POST /api/v1/nodes/{uuid}/doctor":                          {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
 	"GET /api/v1/nodes/{uuid}/fs":                               {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true, "NODE_RECONNECTING": true},
 	"POST /api/v1/nodes/{uuid}/gpus/recheck":                    {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
+	"POST /api/v1/nodes/{uuid}/gpus/vf-pool":                    {"NODE_RPC_UNAVAILABLE": true},
 	"GET /api/v1/nodes/{uuid}/health-checks/detail":             {"NODE_SESSION_RECONNECTING": true},
 	"POST /api/v1/nodes/{uuid}/recovery/probe":                  {"NODE_RECOVERY_UNAVAILABLE": true},
 	"PATCH /api/v1/nodes/{uuid}/runtime":                        {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},

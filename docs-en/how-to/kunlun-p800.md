@@ -18,7 +18,13 @@ The **Images → System** catalog provides **vLLM · XRE**, with XRE `5.0.21.46`
 
 The built-in catalog includes P800 profiles for Qwen3-0.6B and Qwen3.8-27B. Search for the model and select Qwen to see **Kunlun P800 single GPU · BF16 weights / FP16 compute**. These profiles retain original BF16 weights and load them for FP16 computation. This is not weight quantization and does not claim that every operator supports BF16. Validate the model/image combination before changing precision. The 27B profile is marked **Text** and uses `--language-model-only`; it does not claim a verified vision path.
 
-The single-card profiles use one 96 GiB `P800 PCIe`. For multi-card deployments, follow the node count, card count and transport requirements of the selected profile. P800 OAM is unverified; changing the card name or widening the predicate does not establish compatibility.
+The single-card profiles use one 96 GiB `P800 PCIe`. For multi-card deployments, follow the node count, card count and transport requirements of the selected profile. P800 OAM is unverified; changing the card name or widening the predicate does not establish compatibility, and P800 OAM requires a separate profile.
+
+The P800 OAM SR-IOV trial requires Docker on Linux amd64. An administrator prepares the pool during a maintenance window. Each instance uses one exclusive VF on one node. To share a physical card between two instances, select two free VFs with the same parent PCI address. The scheduler excludes the partitioned parent from whole-card placement. Releasing an instance frees its VF for reuse. The driver enforces the memory limit.
+
+[Import the Qwen3-0.6B VF24 trial and VF48 diagnostic profiles separately](../../build/inference-templates/kunlun-oam-docker-vf/README.md). All VFs on one card have the same size. Dual-instance validation of the 48 GiB profile is pending.
+
+On the physical GPU list, an administrator can select **Split into dGPUs** on an idle 96 GiB OAM card and choose 4 × 24 GiB or 2 × 48 GiB. Check for workloads outside the platform first. To change sizes, release every VF and choose **Restore whole GPU**. If the result is uncertain, check the driver and the latest inventory before retrying.
 
 For a first deployment, choose the single-card General profile. Leave context length, maximum active sequences and batched tokens unset, or override each independently. The public r1 image uses vLLM’s automatic context sizing based on model limits and available device memory.
 
@@ -112,7 +118,7 @@ Both Hugging Face and ModelScope sources pin original, unquantized weights to a 
 
 <!-- translation-source-sha256: 7c94217e7c58d84cddbba35cd1d81faa3b0d15f6a20b5e528329a94d0b48f731 ## Current Capabilities -->
 
-<!-- translation-source-sha256: 15a0e2d455a6bb730bd92d9598326582de7ccc3123a48a0cef096bff015e6df3 ## Images and Model Profiles -->
+<!-- translation-source-sha256: adb0f06b1c9a721dda77e4d84c6242c7e6f53938aac29f9f6f6e442fa68bbbd8 ## Images and Model Profiles -->
 
 <!-- translation-source-sha256: a241e31c521891471db7a989f7852f23a75fe0b0da56263727aa66459467d28c ## Single-Node PP and DP -->
 

@@ -189,6 +189,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Put("/nodes/{uuid}/scheduling", a.setNodeScheduling)
 			r.Put("/nodes/{uuid}/gpus/scheduling", a.setCardScheduling)
 			r.Post("/nodes/{uuid}/gpus/recheck", a.recheckCard)
+			r.Post("/nodes/{uuid}/gpus/vf-pool", a.changeVFPool)
 			r.Get("/nodes/{uuid}/health-checks", a.nodeHealthChecks)
 			r.Get("/nodes/{uuid}/health-checks/detail", a.nodeHealthCheckDetail)
 			r.Get("/nodes/{uuid}/health-records", a.nodeHealthRecords)

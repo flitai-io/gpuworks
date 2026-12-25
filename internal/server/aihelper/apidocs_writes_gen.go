@@ -307,6 +307,8 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/nodes/{}/gpus/recheck": "立即对一张卡做一次运行时检查：`{\"pcie_bdf\":\"0000:3f:00.0\"}`（或 `uuid`）。结果像周期检查一样记到卡上，下一次上报卡的状态随之变化；返回同 `health-checks/detail` 的运行时检查详情（卡正在服务、被平台外进程占用、宿主暂时不能检查，或节点上另一项运行时检查正在进行（如这张卡超时后正在按更宽的预算复查，结论随下一次上报出现）时 `last.status` 为 `skip`，`last.code` 说明原因）。错误同上",
 
+	"POST /api/v1/nodes/{}/gpus/vf-pool": "管理员切分或恢复空闲 P800 OAM。填写父卡 `uuid`、`pcie_bdf`、当前 `from_count` 和目标 `count`。仅允许 0 与 2 或 4 之间切换。成功返回核验后的 `count`。409 时请先核对占用和实际布局",
+
 	"POST /api/v1/nodes/{}/recovery/probe": "手动触发一次离线节点恢复探测；什么都没做时 `skipped_code`（`RECOVERY_SKIPPED_*`）说明原因，失败时 `error_code` 是记在节点上的同一个码，`skipped_reason`、`error` 是英文原文",
 
 	"POST /api/v1/nodes/{}/runtime/restart": "重启节点的 dockerd 使代理生效，由 agent 执行（需 root 或免密 sudo）；失败 `RUNTIME_RESTART_FAILED`。dockerd 未开 live-restore 时节点上的容器会随之停止",

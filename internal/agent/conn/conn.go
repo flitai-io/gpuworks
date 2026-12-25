@@ -272,7 +272,6 @@ func helloCapabilities(prober gpu.Prober) []string {
 // container terminal bits are appended by handshake from the handler's
 // PTYExecer implementation and are validated against the runtime name below.
 func helloCapabilitiesForRuntime(prober gpu.Prober, runtimeDriver string) []string {
-	_ = runtimeDriver // runtime-specific container bits come from the handler
 	caps := []string{"sysinfo", proto.CapConnectionDiagnostics, proto.CapPeerRelayV1}
 	// Terminal support is platform-gated rather than GPU-gated, so it is
 	// advertised independently of the prober. The server greys out the terminal
@@ -293,6 +292,9 @@ func helloCapabilitiesForRuntime(prober gpu.Prober, runtimeDriver string) []stri
 	}
 	if prober == nil {
 		return caps
+	}
+	if manager, ok := prober.(gpu.VFPoolManager); ok && manager.VFPoolSupported(runtimeDriver) {
+		caps = append(caps, proto.CapVFPool)
 	}
 	vendor := strings.ToLower(strings.TrimSpace(prober.Vendor()))
 	backend := map[string]string{

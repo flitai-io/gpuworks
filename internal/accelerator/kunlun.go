@@ -1,5 +1,7 @@
 package accelerator
 
+import "strings"
+
 // KunlunSDKBinDir is the XRE SDK's CLI directory on the host.
 const KunlunSDKBinDir = "/usr/local/xpu/bin"
 
@@ -38,9 +40,15 @@ var kunlunVendor = vendorSpec{
 	tool:           "xpu-smi -q -x",
 	controlDevices: []string{kunlunControlDevice},
 	pciID:          0x2057,
-	pci:            &pciVendor{classes: []uint32{pciClassOtherCommunication}, drivers: []string{"kunlun"}},
-	arch:           kunlunArch,
+	// The kunlun module (srcversion 1DB8DA7FA267CFE834457B8) lists these
+	// device aliases. Other Baidu devices share 1d22; see testdata/kunlun-p800.modinfo.
+	pciAliases: map[uint32]map[uint32][]PCISubsystem{0x1d22: {
+		0x3686: {{1, 1}, {3, 1}}, 0x3687: {{1, 1}}, 0x3688: {{1, 1}}, 0x3689: {{1, 1}},
+	}},
+	pci:  &pciVendor{classes: []uint32{pciClassOtherCommunication}, drivers: []string{"kunlun"}},
+	arch: kunlunArch,
 
+	nativeVF:        &nativeVFPolicy{runtimes: []string{RuntimeDocker}, parent: kunlunOAMParent, counts: []int{4, 2}},
 	runtimes:        []string{RuntimeDocker, RuntimeNerdctl, RuntimeKube},
 	hostOS:          "linux",
 	hostArch:        "amd64",
@@ -53,4 +61,25 @@ var kunlunVendor = vendorSpec{
 
 	cardChecks:  true,
 	healthGuide: kunlunHealthGuide,
+}
+
+// KunlunOAMVFPCIIdentity matches the VF and PF IDs observed together on a
+// 96 GiB P800 OAM. The child ID alone must not identify a whole accelerator.
+func KunlunOAMVFPCIIdentity(vendor, device, parentVendor, parentDevice string) bool {
+	v, _ := parseSysfsPCIID(vendor)
+	d, _ := parseSysfsPCIID(device)
+	pv, _ := parseSysfsPCIID(parentVendor)
+	pd, _ := parseSysfsPCIID(parentDevice)
+	return v == 0x1d22 && d == 0x3690 && pv == 0x1d22 && pd == 0x3688
+}
+
+func KunlunOAMPFPCIIdentity(vendor, device string) bool {
+	v, _ := parseSysfsPCIID(vendor)
+	d, _ := parseSysfsPCIID(device)
+	return v == 0x1d22 && d == 0x3688
+}
+
+func kunlunOAMParent(vendor, name, arch string, memory int64) bool {
+	return vendor == VendorKunlunxin && strings.EqualFold(name, "P800 OAM") &&
+		strings.EqualFold(arch, "kl3") && memory == 96<<30
 }

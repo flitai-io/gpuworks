@@ -1,3 +1,10 @@
+import { Button as PoolButton } from "../components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { RadioGroup, RadioItem } from "../components/ui/radio-group";
+import { message } from "../ui-kit/feedback";
+import { Notice } from "../ui-kit/Notice";
+import { apiErrorText } from "../apiError";
+import { useIsAdmin } from "../components/useIsAdmin";
 import { formatGPUCapacity } from "../gpuMemory";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -135,7 +142,11 @@ export default function GPUPage() {
           {
             key: "dgpu",
             label: t("tab.dgpu"),
-            children: <DGPUView rows={dgpu.data?.items ?? []} loading={dgpu.loading} error={dgpu.error} onOpen={setDGPUDetail} onEditQuota={(row) => setQuotaDeployment(row.deployment_id)} onRefresh={dgpu.refetch} />,
+            children: <>
+              {(physical.data?.items.some((gpu) => gpu.vf_pool) || dgpu.data?.items.some((row) => row.physical_function_bdf)) &&
+                <PoolButton variant="link" onClick={() => setActiveTab("physical")}>{t("vf.manage")}</PoolButton>}
+              <DGPUView rows={dgpu.data?.items ?? []} loading={dgpu.loading} error={dgpu.error} onOpen={setDGPUDetail} onEditQuota={(row) => setQuotaDeployment(row.deployment_id)} onRefresh={dgpu.refetch} />
+            </>,
           },
         ]}
       />
@@ -221,7 +232,9 @@ function PhysicalGPUView({ page, loading, error, pagination, query, onQuery, fil
       // backend may be ready on the node, but nothing can be placed on it,
       // and the reason is in the allocation column.
       key: "partition", title: t("column.partitionCapability"), width: 200, ellipsis: false,
-      render: (_, gpu) => <SliceSummary gpu={gpu} />,
+      render: (_, gpu) => gpu.vf_pool
+        ? <VFPoolAction key={`${gpu.uuid}/${gpu.vf_pool.count}`} gpu={gpu} onRefresh={onRefresh} />
+        : <SliceSummary gpu={gpu} />,
     },
     { key: "occupants", title: t("column.occupants"), width: 100, serverSort: true, render: (_, gpu) => gpu.occupants.length || "-" },
     { key: "utilization", title: t("metric.utilization"), width: 100, serverSort: true, render: (_, gpu) => optionalPercent(gpu.load.utilization_pct) },
@@ -342,7 +355,7 @@ function DGPUView({ rows, loading, error, onOpen, onEditQuota, onRefresh }: { ro
       key: "actions", role: "actions", width: 120,
       render: (_, row) => <Space size={2} onClick={(event) => event.stopPropagation()}>
         <Tooltip title={t("action.details")}><Button type="text" size="small" icon={<ProfileOutlined />} aria-label={t("action.details")} onClick={() => onOpen(row)} /></Tooltip>
-        <Tooltip title={t("action.editQuota")}><Button type="text" size="small" icon={<EditOutlined />} aria-label={t("action.editQuota")} onClick={() => onEditQuota(row)} /></Tooltip>
+        {!row.physical_function_bdf && <Tooltip title={t("action.editQuota")}><Button type="text" size="small" icon={<EditOutlined />} aria-label={t("action.editQuota")} onClick={() => onEditQuota(row)} /></Tooltip>}
         <Tooltip title={t("action.openDeployment")}><Link to={`/deployments?deployment=${row.deployment_id}`} aria-label={t("action.openDeployment")}><Button type="text" size="small" icon={<DeploymentUnitOutlined />} /></Link></Tooltip>
       </Space>,
     },
@@ -368,6 +381,7 @@ function DGPUView({ rows, loading, error, onOpen, onEditQuota, onRefresh }: { ro
 // SliceSummary is the dGPU column of the card list.
 function SliceSummary({ gpu }: { gpu: PhysicalGPU }) {
   const { t } = useTranslation("gpus");
+  if (gpu.physical_function_bdf) return <span>SR-IOV · {formatGPUCapacity(gpu, fmtGiB)}<br />PF {gpu.physical_function_bdf}</span>;
   const slices = gpu.occupants.filter((item) => (item.limit_bytes ?? 0) > 0);
   if (slices.length) {
     const limit = slices.reduce((sum, item) => sum + (item.limit_bytes ?? 0), 0);
@@ -389,4 +403,70 @@ function SliceState({ row }: { row: DGPU }) {
   if (row.sleep_level) return <Badge status="default" text={t("state.asleep", { level: row.sleep_level })} />;
   const label = stateLabel(row.state, tc);
   return <Badge status={label.status} text={label.text} />;
+}
+
+// The parent owns the layout. A child can be released by its deployment,
+// never removed independently of its siblings.
+export function VFPoolAction({ gpu, onRefresh }: { gpu: PhysicalGPU; onRefresh: () => void }) {
+  const { t } = useTranslation("gpus");
+  const { t: common } = useTranslation("common");
+  const admin = useIsAdmin();
+  const [target, setTarget] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const pool = gpu.vf_pool;
+  useEffect(() => {
+    setWaiting(false);
+  }, [pool?.count]);
+  if (!pool?.counts?.length || !gpu.pcie_bdf) return null;
+  const restore = pool.count > 0;
+  const action = t(restore ? "vf.restore" : "vf.split");
+  const busy = !!pool.busy?.length;
+  const totalGiB = gpu.memory_total_bytes / (1024 ** 3);
+  const layout = (n: number) => n ? t("vf.layout", { parts: n, gib: totalGiB / n }) : t("vf.whole", { gib: totalGiB });
+
+  async function apply() {
+    if (!admin || !pool || !gpu.pcie_bdf || target === null || busy || saving || waiting) return;
+    setSaving(true);
+    try {
+      await api.changeVFPool(gpu.node_uuid, {
+        uuid: gpu.uuid, pcie_bdf: gpu.pcie_bdf, from_count: pool.count, count: target,
+      });
+      setWaiting(true);
+      message.success(t("vf.done"));
+    } catch (error) {
+      message.error(apiErrorText(common, error));
+    } finally {
+      setSaving(false);
+      setTarget(null);
+      onRefresh();
+    }
+  }
+
+  return <div onClick={(event) => event.stopPropagation()}>
+    <div>{layout(pool.count)}</div>
+    {admin && <>
+      <PoolButton size="sm" variant="secondary" disabled={busy || waiting} onClick={() => setTarget(restore ? 0 : pool.counts[0])}>
+        {waiting ? t("vf.waiting") : action}
+      </PoolButton>
+      {busy && <div className="text-fg-muted">{t("vf.busy", { cards: pool.busy?.join(", ") })}</div>}
+      <Dialog open={target !== null} onOpenChange={(open) => { if (!open && !saving) setTarget(null); }}>
+        {target !== null && <DialogContent closeButtonLabel={common("actions.close")} closeButtonDisabled={saving} className="flex flex-col gap-4">
+          <DialogHeader><DialogTitle>{action}</DialogTitle></DialogHeader>
+          <strong>{gpu.node_name} · GPU {gpu.index} · PF {gpu.pcie_bdf}</strong>
+          {restore ? <div>{layout(pool.count)} → {layout(0)}</div> :
+            <RadioGroup aria-label={action} value={String(target)} disabled={saving}
+              onValueChange={(value) => setTarget(pool.counts.find((n) => String(n) === value) ?? null)}>
+              {pool.counts.map((n, index) => <RadioItem key={n} index={index} value={String(n)} label={layout(n)} />)}
+            </RadioGroup>}
+          <div>{restore ? t("vf.restoreHelp", { gib: totalGiB }) : t("vf.splitHelp")}</div>
+          <Notice tone="warning" title={busy ? t("vf.busy", { cards: pool.busy?.join(", ") }) : t("vf.exclusive")} />
+          <DialogFooter>
+            <PoolButton variant="secondary" disabled={saving} onClick={() => setTarget(null)}>{common("actions.cancel")}</PoolButton>
+            <PoolButton variant={restore ? "destructive" : "primary"} loading={saving} disabled={busy || saving} onClick={() => void apply()}>{action}</PoolButton>
+          </DialogFooter>
+        </DialogContent>}
+      </Dialog>
+    </>}
+  </div>;
 }

@@ -60,29 +60,31 @@ type nodeCards struct {
 }
 
 type cardDeps struct {
-	log          func() *slog.Logger
-	prober       func() gpu.Prober
-	engine       func() *engine.Engine
-	driver       func() runtime.Driver
-	driverName   func() string
-	kubeNode     func() bool
-	stateDir     func() string
-	host         func() *hostsim.Host
-	imageCatalog func() []string
+	log           func() *slog.Logger
+	prober        func() gpu.Prober
+	engine        func() *engine.Engine
+	driver        func() runtime.Driver
+	driverName    func() string
+	kubeNode      func() bool
+	stateDir      func() string
+	host          func() *hostsim.Host
+	imageCatalog  func() []string
+	doctorRunning func() *atomic.Bool
 }
 
 func (n *NodeRuntime) cardWork() *nodeCards {
 	n.cards.wired.Do(func() {
 		n.cards.deps = cardDeps{
-			log:          func() *slog.Logger { return n.log },
-			prober:       func() gpu.Prober { return n.prober },
-			engine:       func() *engine.Engine { return n.engine },
-			driver:       n.runtimeDriver,
-			driverName:   n.RuntimeDriverName,
-			kubeNode:     func() bool { return n.kubeNode },
-			stateDir:     func() string { return n.stateDir },
-			host:         func() *hostsim.Host { return n.host },
-			imageCatalog: func() []string { return n.imageWork().catalog() },
+			log:           func() *slog.Logger { return n.log },
+			prober:        func() gpu.Prober { return n.prober },
+			engine:        func() *engine.Engine { return n.engine },
+			driver:        n.runtimeDriver,
+			driverName:    n.RuntimeDriverName,
+			kubeNode:      func() bool { return n.kubeNode },
+			stateDir:      func() string { return n.stateDir },
+			host:          func() *hostsim.Host { return n.host },
+			imageCatalog:  func() []string { return n.imageWork().catalog() },
+			doctorRunning: func() *atomic.Bool { return &n.doctorWork().running },
 		}
 	})
 	return &n.cards
@@ -92,6 +94,7 @@ var cardHandlers = map[string]func(*nodeCards, context.Context, json.RawMessage)
 	proto.RPCNodeCardCheckDetail: (*nodeCards).rpcCardCheckDetail,
 	proto.RPCNodeCardRecheck:     (*nodeCards).rpcCardRecheck,
 	proto.RPCNodeSetAccelerator:  (*nodeCards).rpcSetAccelerator,
+	proto.RPCNodeVFPool:          (*nodeCards).rpcVFPool,
 	proto.RPCPartitionReprobe:    (*nodeCards).rpcPartitionReprobe,
 }
 
@@ -121,6 +124,12 @@ func (c *nodeCards) rpcCardRecheck(ctx context.Context, params json.RawMessage) 
 	ctx, cancel := context.WithTimeout(ctx, cardRecheckBudget(c.smoke.Load().runnerOrNil()))
 	defer cancel()
 	return c.recheckCard(ctx, req.Ident)
+}
+
+func (c *nodeCards) rpcVFPool(ctx context.Context, params json.RawMessage) (any, error) {
+	return c.occupancy.changeVFPool(ctx, params, c.deps.prober(), c.deps.driverName(), c.deps.doctorRunning(), func() (map[string]bool, bool) {
+		return cardSet(c.cardsInUse())
+	})
 }
 
 func (c *nodeCards) rpcPartitionReprobe(ctx context.Context, _ json.RawMessage) (any, error) {
