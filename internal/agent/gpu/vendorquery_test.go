@@ -63,8 +63,8 @@ func waitIdle(t *testing.T, name string) {
 	for time.Now().Before(deadline) {
 		vendorQueries.Lock()
 		busy := false
-		for key, q := range vendorQueries.byKey {
-			if (name == "" || strings.HasPrefix(key, name+"\x00")) && q.running != nil {
+		for key, b := range vendorQueries.binaries {
+			if (name == "" || key == binaryKey(name)) && b.pending > 0 {
 				busy = true
 			}
 		}

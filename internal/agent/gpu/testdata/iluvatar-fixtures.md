@@ -15,6 +15,33 @@ to produce the captures.
 - `iluvatar-ixsmi-L.txt` is the same host's `ixsmi -L` listing. No test reads
   it; it documents the device-list format for reference.
 
-The deployment evidence in the pull request comes from the same node: sixteen
+The original Docker deployment used the same node: sixteen
 cards in total, with cards 0-3 selected for the four-rank vLLM instance. The
 fixtures cover the whole inventory; the deployment used a subset.
+
+## Four-card host
+
+Captured on a separate Linux host with four 32 GiB MR-V100 cards and
+ixsmi 5.0.0 on 2026-12-10. The topology capture omits trailing spaces.
+
+- `ixsmi-mr-v100-apps.txt` is `ixsmi
+  --query-compute-apps=pid,process_name,gpu_bus_id,used_gpu_memory
+  --format=csv,noheader,nounits` captured on 2026-12-10. The second row is
+  the command line ixsmi prints verbatim, including its comma and quotes.
+- `iluvatar-topo-m.txt` is `ixsmi topo -m` from the same 2026-12-10 session:
+  four MR-V100 cards on NUMA 3, all PXB links, CPU affinity 24-31,88-95.
+
+## Two-card MR-V100 DUO host
+
+Captured read-only on 2026-12-25 from a linux/amd64 host with two 32 GiB
+Iluvatar MR-V100 DUO cards and CoreX 5.0.0. No cards, driver settings or ECC
+mode were changed for the captures.
+
+- `ixsmi-mr-v100-duo-idle.txt` is the output of `ixsmi
+  --query-compute-apps=pid,process_name,gpu_bus_id,used_gpu_memory
+  --format=csv,noheader,nounits` on the idle host: exit status 0, empty stderr,
+  and exactly zero bytes on stdout.
+- `iluvatar-duo-topo-m.txt` is `ixsmi topo -m` from the same host. The header
+  ANSI underline sequences are preserved as captured; trailing spaces were
+  removed to match `iluvatar-topo-m.txt`. It records `INTE` between the two
+  cards, both on NUMA 1 with CPU affinity `32-63,96-127`.
