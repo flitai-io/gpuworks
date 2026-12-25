@@ -288,6 +288,7 @@ func (r *Runner) RunOnce(ctx context.Context) {
 		r.mu.Unlock()
 	}()
 
+	startSeq := r.YieldSeq()
 	cards := r.cfg.Cards(ctx)
 	if len(cards) == 0 {
 		return
@@ -304,7 +305,11 @@ func (r *Runner) RunOnce(ctx context.Context) {
 			if ctx.Err() != nil {
 				break
 			}
-			if stopped := r.try(ctx, card); stopped != "" {
+			if r.yieldedSince(card.Ident, startSeq) {
+				r.skip(card.Ident, SkipBusy)
+				continue
+			}
+			if stopped := r.try(ctx, card, startSeq); stopped != "" {
 				reason = stopped
 				r.skipAll(cards[i+1:], SkipUnavailable)
 				break
@@ -342,6 +347,13 @@ func (r *Runner) RunOnce(ctx context.Context) {
 // host-level and stuck rules are the round's, because they are about the host
 // rather than this card.
 func (r *Runner) CheckNow(ctx context.Context, idents map[string]bool) {
+	r.CheckNowSince(ctx, idents, r.YieldSeq())
+}
+
+// CheckNowSince is CheckNow anchored to a yield sequence captured before the
+// caller handed the check off to a goroutine, so a WaitIdle that runs before
+// the goroutine is scheduled still suppresses that wave.
+func (r *Runner) CheckNowSince(ctx context.Context, idents map[string]bool, startSeq uint64) {
 	if len(idents) == 0 {
 		return
 	}
@@ -352,10 +364,10 @@ func (r *Runner) CheckNow(ctx context.Context, idents map[string]bool) {
 		if ctx.Err() != nil {
 			return
 		}
-		if !idents[card.Ident] || r.answeredRecently(card.Ident) {
+		if !idents[card.Ident] || r.answeredRecently(card.Ident) || r.yieldedSince(card.Ident, startSeq) {
 			continue
 		}
-		if stopped, _ := r.tryUnlessBusy(ctx, card, false); stopped != "" {
+		if stopped, _ := r.tryUnlessBusy(ctx, card, false, true, startSeq); stopped != "" {
 			return
 		}
 	}
@@ -373,15 +385,15 @@ func (r *Runner) answeredRecently(ident string) bool {
 // try asks about one card and records what it answered. It returns why the
 // round must stop: a host-wide inconclusive answer, a timed-out attempt, or an
 // older attempt that has not returned.
-func (r *Runner) try(ctx context.Context, card Card) string {
-	stop, _ := r.tryUnlessBusy(ctx, card, true)
+func (r *Runner) try(ctx context.Context, card Card, startSeq uint64) string {
+	stop, _ := r.tryUnlessBusy(ctx, card, true, true, startSeq)
 	return stop
 }
 
 // tryUnlessBusy is try, with whether a card an instance holds is left alone.
 // It also returns SkipInProgress when another runtime check kept this one
 // from asking the card, so an on-demand caller can say so (CheckCard).
-func (r *Runner) tryUnlessBusy(ctx context.Context, card Card, skipBusy bool) (stop, inProgress string) {
+func (r *Runner) tryUnlessBusy(ctx context.Context, card Card, skipBusy, cancellable bool, startSeq uint64) (stop, inProgress string) {
 	r.mu.Lock()
 	stuckFor := r.stuck[card.Ident]
 	stuck := stuckFor > 0
@@ -426,10 +438,15 @@ func (r *Runner) tryUnlessBusy(ctx context.Context, card Card, skipBusy bool) (s
 		// round ask again; that is not a skip worth stating.
 		return "", ""
 	}
-	answer, recheck := r.attemptWithRecheck(ctx, card, skipBusy)
+	answer, recheck := r.attemptWithRecheck(ctx, card, skipBusy, cancellable, startSeq)
 	if answer.cancelled {
-		// The round was cancelled (agent shutdown), not the card's deadline:
-		// no outcome, no failure count, no backoff.
+		// The round was cancelled (agent shutdown) or yielded to a starting
+		// instance: no outcome, no failure count, no backoff. Record SkipBusy
+		// on a periodic round's yielded card so it matches the remaining cards
+		// skipped for the same launch.
+		if skipBusy && ctx.Err() == nil && r.yieldedSince(card.Ident, startSeq) {
+			r.skip(card.Ident, SkipBusy)
+		}
 		return "", ""
 	}
 	err := answer.err

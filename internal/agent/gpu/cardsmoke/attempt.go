@@ -89,10 +89,18 @@ func timeoutError(timeout time.Duration) error {
 	return fmt.Errorf("the runtime check did not finish within %s", timeout)
 }
 
-// attempt runs Try once on the card with timeout as its deadline.
-func (r *Runner) attempt(ctx context.Context, card Card, timeout time.Duration) attemptResult {
+// attempt runs Try once on the card with timeout as its deadline. When
+// cancellable is true, WaitIdle for card.Ident cancels the attempt and
+// discards it cleanly without marking the card failed or stuck.
+func (r *Runner) attempt(ctx context.Context, card Card, timeout time.Duration, cancellable bool, startSeq uint64) attemptResult {
 	bounded, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	attemptCtx := bounded
+	var cancelAttempt context.CancelFunc
+	if cancellable {
+		attemptCtx, cancelAttempt = context.WithCancel(bounded)
+		defer cancelAttempt()
+	}
 	// The deadline is the runner's, not only the attempt's. A check that
 	// ignores its context — a python stuck in D state on the very driver
 	// this package exists to survive — would otherwise hold the round
@@ -100,9 +108,12 @@ func (r *Runner) attempt(ctx context.Context, card Card, timeout time.Duration) 
 	done := make(chan tryAnswer, 1)
 	back := make(chan struct{})
 	started := time.Now()
-	end := r.Begin(card.Ident)
+	end, yielded, alreadyYielded := r.beginAttempt(card.Ident, cancelAttempt, startSeq)
+	if alreadyYielded {
+		return attemptResult{cancelled: true}
+	}
 	go func() {
-		err := r.cfg.Try(bounded, card)
+		err := r.cfg.Try(attemptCtx, card)
 		end()
 		defer close(back)
 		// Sent before the mark is cleared, so the runner either sees the
@@ -129,12 +140,15 @@ func (r *Runner) attempt(ctx context.Context, card Card, timeout time.Duration) 
 	var res attemptResult
 	select {
 	case a := <-done:
+		if yielded() {
+			return attemptResult{cancelled: true}
+		}
 		res = grade(a)
-	case <-bounded.Done():
-		if ctx.Err() != nil {
-			// The round was cancelled (agent shutdown), not the card's
-			// deadline. Nothing is marked stuck because the runner is going
-			// away.
+	case <-attemptCtx.Done():
+		if ctx.Err() != nil || yielded() {
+			// The round was cancelled (agent shutdown) or yielded to an
+			// instance starting on this card, not the card's deadline.
+			// Nothing is marked stuck.
 			return attemptResult{cancelled: true}
 		}
 		res = attemptResult{err: expired, took: timeout, timedOut: true, back: back, late: done}
@@ -177,9 +191,11 @@ func (r *Runner) attempt(ctx context.Context, card Card, timeout time.Duration) 
 			r.mu.Unlock()
 		}
 	}
-	if res.err != nil && ctx.Err() != nil {
-		// A failure that arrived with the round's cancellation is the
-		// shutdown's, not the card's.
+	if res.err != nil && (ctx.Err() != nil || (res.returned && yielded())) {
+		// A failure that arrived with the round's cancellation — or with a
+		// yield after Try returned (so r.stuck is not held) — is not the
+		// card's. If !res.returned, r.stuck and r.rechecking are set and
+		// attemptWithRecheck must still run cameBack to clear/preserve them.
 		res.cancelled = true
 	}
 	return res
@@ -215,14 +231,14 @@ func (r *Runner) attempt(ctx context.Context, card Card, timeout time.Duration) 
 // check asked about it meanwhile (CheckNow, CheckCard) is in progress and
 // records nothing, rather than reading the stuck mark of the killed attempt
 // as a failure.
-func (r *Runner) attemptWithRecheck(ctx context.Context, card Card, skipBusy bool) (attemptResult, Recheck) {
+func (r *Runner) attemptWithRecheck(ctx context.Context, card Card, skipBusy, cancellable bool, startSeq uint64) (attemptResult, Recheck) {
 	defer func() {
 		r.mu.Lock()
 		delete(r.rechecking, card.Ident)
 		r.mu.Unlock()
 	}()
 	budget := r.firstBudget(card.Ident)
-	first := r.attempt(ctx, card, budget)
+	first := r.attempt(ctx, card, budget, cancellable, startSeq)
 	if first.cancelled || !first.timedOut || r.cfg.WideTimeout <= budget {
 		return first, Recheck{}
 	}
@@ -253,13 +269,16 @@ func (r *Runner) attemptWithRecheck(ctx context.Context, card Card, skipBusy boo
 		default:
 		}
 	}
+	if cancellable && r.yieldedSince(card.Ident, startSeq) {
+		return attemptResult{cancelled: true}, Recheck{}
+	}
 	if r.anyStuck() || r.claimedDuring(card, skipBusy) {
 		return first, Recheck{}
 	}
 	if !fitsBefore(ctx, r.cfg.WideTimeout) {
 		return r.notRechecked(ctx, first, budget), Recheck{}
 	}
-	wide := r.attempt(ctx, card, r.cfg.WideTimeout)
+	wide := r.attempt(ctx, card, r.cfg.WideTimeout, cancellable, startSeq)
 	if wide.cancelled || queued(wide.err) {
 		// Cancelled, or it waited out the wide budget for another check's
 		// turn: neither the re-check nor the first timeout decides.
