@@ -16,7 +16,7 @@ A fact that is absent is stored as NULL, never as an empty string; only `actor_n
 | `actor_kind` | text | One of `session`, `platform_token`, `api_key`, `system`, `extension`, `enrollment_token`, `cluster_member` |
 | `actor_user_id` | integer, nullable | The user id of the actor; only the first three kinds have one |
 | `actor_name` | text, 255 | The username at the time, or the name of the system source, extension or cluster; an empty string when none is known |
-| `on_behalf_of` | text, 64, nullable | Who sent the request for the user: `assistant` (the AI assistant) or `mcp` (an MCP client); empty when the user sent it. The server sets it by the entry the request came through, never from a request header |
+| `on_behalf_of` | text, 64, nullable | Who sent the request for the user: `assistant` (the AI assistant), `mcp` (an MCP client), or the compiled module writing on behalf of a signed-in user (kept behind an agent when one is already acting); empty when the user sent it. The server sets it by the entry the request came through, never from a request header |
 | `action` | text, 128 | The action, such as `deployments.delete` |
 | `object_kind`, `object_id`, `object_name` | text, 128, 128 and 255, nullable | The kind of the object, its stable identifier and its name at the time |
 | `result` | text | `ok`, `refused` or `failed` |
@@ -169,6 +169,7 @@ When a write route of an extension (a compiled module or a plugin package) answe
 - Routes that need a sign-in: the actor is the caller, the event is filed in the caller's tenant, and there is no limit.
 - Routes that need no sign-in: `actor_kind` is `extension`, `actor_name` is the extension's name, and the event is filed in the default tenant with the client's address. The limits in the table below apply; what is over them is dropped and counted as `rate_limited`. Only successes are recorded: refusals, failures, unknown outcomes and requests whose client left midway are neither recorded nor counted.
 - A compiled module can declare on a route why its successes leave no event (a POST that only computes, or a chunk of a session that is audited itself). Its refusals and failures are recorded all the same.
+- A compiled module can also record its own events via `Tables().WriteAudited(ctx, host.ModuleAudit(ctx, action), fn)` (same transaction on the main storage, one attempt after commit on a separate storage; returning no objects marks unchanged) or `host.AppendAudit(ctx, event)` (one attempt of at most 2 seconds, counted on failure; the module must not undo its work for an append error). Actions must carry the `<module>.` prefix (`AUDIT_ACTION_NOT_OWNED`), non-empty object kinds must be `<module>.<type>` (`AUDIT_OBJECT_KIND_NOT_OWNED`), and a named tenant must exist (`TENANT_NOT_FOUND`); all three checks run whether audit is enabled or not. The core derives the actor from `ctx`: the caller with `on_behalf_of` set to the module (keeping `assistant`/`mcp` when already set) on signed-in requests, and the module itself (`actor_kind = extension`) on public routes and background goroutines. Both raise the request mark (including on public routes) to suppress the route-level `ok`; `AppendAudit` with `refused` or `failed` also sets `notOK`.
 
 This event is appended after the extension's write, within at most 2 seconds; it is lost when the server crashes between the two.
 
@@ -277,7 +278,7 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: 74532f77f8a3c9886df0b5f02c7aecccfd1ad3f3393a9ced5cee478e439a424e # Audit Event Storage and Hash Chain -->
 
-<!-- translation-source-sha256: 618cb487a33f9c704d24f3c6641c725c0e9b2f08941544ee373ef6722877e5f9 ## What a row holds -->
+<!-- translation-source-sha256: 818f65183e9b9196941b182b7644c10d571ee781fb5d41fed85a8663ace071dc ## What a row holds -->
 
 <!-- translation-source-sha256: 012f1a8e190da9a1ef9611c685ddddc4faf9fe7e5dc6fea58dfda39bb87f88bd ## Refused and failed requests -->
 
@@ -295,7 +296,7 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: 629619ece344314300fa170c54a33695c083399e427f3bec0e6e3ad4e40fe604 ## System sources -->
 
-<!-- translation-source-sha256: 3552082f4a9d2ce3bb8f62b52678a72df5bcefa5b953f23d089370973bd89be3 ## Extension routes -->
+<!-- translation-source-sha256: eb3dee4026c58918c76378dda8170a8f234e5959744c42b9464089837bade44b ## Extension routes -->
 
 <!-- translation-source-sha256: aa1edb4654c056fb5c8a04afc84fb641bf78d4df710362b7f29c6dcf5f387ed5 ## Events that were not recorded -->
 

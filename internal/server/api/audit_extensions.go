@@ -78,6 +78,43 @@ func RequestOrigin(ctx context.Context) (accounts.Origin, bool) {
 	}, true
 }
 
+// ModuleAudit builds the store.ModuleAudit for a compiled module's write from
+// ctx (ADR 0104 decision 5). In a signed-in request the actor is the caller,
+// with OnBehalfOf set to module unless an agent (assistant or mcp) already
+// acts for the user; without a signed-in caller (a public route or a module's
+// background goroutine) the actor is the module in the default tenant, still
+// carrying the request's id, addresses and audit mark on a public route.
+func ModuleAudit(ctx context.Context, module, action string) store.ModuleAudit {
+	origin, _ := ctx.Value(requestOriginKey{}).(requestOrigin)
+	mark, _ := ctx.Value(auditMarkKey{}).(*store.AuditMark)
+	reqID := middleware.GetReqID(ctx)
+	if id, ok := ctx.Value(identityKey{}).(identity); ok {
+		kind := store.AuditActorSession
+		if id.token != nil {
+			kind = store.AuditActorPlatformToken
+		}
+		tenant := store.TenantID(id.claims.TenantID)
+		if id.claims.InDefaultTenant() {
+			tenant = store.DefaultTenantID
+		}
+		onBehalfOf := origin.agent
+		if onBehalfOf == "" {
+			onBehalfOf = module
+		}
+		return store.NewModuleAudit(module, store.Audit{
+			Tenant: tenant, ActorKind: kind, ActorUserID: id.claims.UserID, ActorName: id.claims.Username,
+			OnBehalfOf: onBehalfOf, Action: action, RequestID: reqID,
+			ClientAddr: origin.client, PeerAddr: origin.peer, CredentialRef: id.credentialRef(),
+			Mark: mark,
+		})
+	}
+	return store.NewModuleAudit(module, store.Audit{
+		Tenant: store.DefaultTenantID, ActorKind: store.AuditActorExtension, ActorName: module,
+		Action: action, RequestID: reqID,
+		ClientAddr: origin.client, PeerAddr: origin.peer, Mark: mark,
+	})
+}
+
 // auditedExtension is what the audit events of an extension's route say about
 // it.
 type auditedExtension struct {

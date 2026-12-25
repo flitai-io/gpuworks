@@ -26,6 +26,16 @@ const AuditCapabilityChain = "chain"
 // by the server.
 const ErrorAuditChainBroken = "AUDIT_CHAIN_BROKEN"
 
+// ErrorAuditActionNotOwned refuses an extension audit write whose action does
+// not carry the extension's own "<extension>." prefix (ADR 0104 decision 5).
+// Params: extension, action.
+const ErrorAuditActionNotOwned = "AUDIT_ACTION_NOT_OWNED"
+
+// ErrorAuditObjectKindNotOwned refuses an extension audit write whose object
+// kind does not carry the extension's own "<extension>.<type>" prefix (ADR
+// 0104 decision 5). Params: extension, object_kind.
+const ErrorAuditObjectKindNotOwned = "AUDIT_OBJECT_KIND_NOT_OWNED"
+
 // AuditNotEnabled is the ErrorAuditNotEnabled answer.
 func AuditNotEnabled() *ProductError {
 	return NewProductError(ErrorAuditNotEnabled, "this server does not keep audit events", nil)
@@ -64,4 +74,18 @@ func AuditRequired(marker string, stored int) *ProductError {
 	return NewProductError(ErrorAuditRequired,
 		"this database keeps audit events and this build does not record them; run a build that records audit events",
 		map[string]any{"marker": marker, "stored_version": stored})
+}
+
+// AuditActionNotOwned is the ErrorAuditActionNotOwned refusal.
+func AuditActionNotOwned(extension, action string) *ProductError {
+	return NewProductError(ErrorAuditActionNotOwned,
+		"audit action "+action+" does not belong to extension "+extension,
+		map[string]any{"extension": extension, "action": action})
+}
+
+// AuditObjectKindNotOwned is the ErrorAuditObjectKindNotOwned refusal.
+func AuditObjectKindNotOwned(extension, kind string) *ProductError {
+	return NewProductError(ErrorAuditObjectKindNotOwned,
+		"audit object kind "+kind+" does not belong to extension "+extension,
+		map[string]any{"extension": extension, "object_kind": kind})
 }

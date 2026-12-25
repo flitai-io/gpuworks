@@ -23,6 +23,10 @@ type AuditObject struct {
 	// requested is an object a refused or failed request named. Nobody looked
 	// it up, so its event is in the caller's tenant whoever it belongs to.
 	requested bool
+	// module marks an object of a compiled module, whose kind carries the
+	// module's own prefix (not in auditObjectOwners) and whose tenant was
+	// chosen by the module (or caller when 0).
+	module bool
 }
 
 // The object kinds of the core's audit events, a closed set. A kind says whose
@@ -73,6 +77,15 @@ func AuditObjectKinds() []string { return slices.Sorted(maps.Keys(auditObjectOwn
 // (ADR 0104 decision 1).
 func (o AuditObject) filedIn(caller TenantID) (TenantID, error) {
 	if o == (AuditObject{}) || o.requested {
+		return caller, nil
+	}
+	if o.module {
+		if o.kind != "" && o.id == "" {
+			return 0, fmt.Errorf("an object of kind %s has no id", o.kind)
+		}
+		if o.tenant != 0 {
+			return o.tenant, nil
+		}
 		return caller, nil
 	}
 	switch owner := auditObjectOwners[o.kind]; {
