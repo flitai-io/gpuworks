@@ -308,8 +308,14 @@ func TestAConnectorLocksOnlyOrdinaryAccountsWithItsReasons(t *testing.T) {
 		t.Fatalf("connector lock ending in the past = %v", err)
 	}
 	for _, write := range []func() error{
-		func() error { _, err := tenant.LockLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "boss", LockReasonSecurity, nil); return err },
-		func() error { _, err := tenant.UnlockLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "boss"); return err },
+		func() error {
+			_, err := tenant.LockLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "boss", LockReasonSecurity, nil)
+			return err
+		},
+		func() error {
+			_, err := tenant.UnlockLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "boss")
+			return err
+		},
 	} {
 		if err := write(); !errors.Is(err, ErrProtectedAccount) {
 			t.Fatalf("connector write on an administrator = %v", err)
