@@ -3234,6 +3234,366 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Optimized Ascend 910B4 32 GiB latency profile (DFlash2 K=7, 128K context).
+# Applies 13 lossless startup overlays on the pinned 0-day image: exact
+# block_input_post hidden-state tapping for DFlash2, flash_attn_npu_3 draft
+# attention with zero CPU length syncs, fused Ascend Triton grouped causal conv,
+# zero-overhead r0 aliased KV slot (block_size=1152, 12.83 MB/block), replicated
+# DFlash2 eliminating 10 PCIe AllReduces, single-layer PLE merged into GDN
+# group 0 (27 blocks/req), skipped unused 668 MB/card _textgr_nz_ copies, linear
+# EP mask comparison, and CANN static/super kernel fusion over compact buckets.
+# Measured serially on 2 x 910B4 32 GiB (PHB PCIe, driver 26.1.1, nerdctl):
+# 117.9 tok/s C1 off-thinking (TPOT 8.48 ms), 87.6 tok/s C1 thinking, 446.8
+# tok/s C8, 679.4 tok/s C16, 1,017.4 tok/s C64 (0 errors), full GSM8K 1,319
+# Fused Ascend 910B4 32 GiB low-latency DFlash2 profile (K=7, 128K context,
+# ~3.6 min startup, no static-kernel wait). Combines 14 lossless startup patches
+# (block_input_post tap, FA3 draft attention with zero host length sync, fused
+# Ascend Triton grouped causal conv, r0-aliased block_size=1152 KV reuse,
+# replicated DFlash2 weights, PLE merged into GDN group 0, skipped unused 668 MB
+# _textgr_nz_ copies, linear EP masking, 1D ngram gather, and Ascend Triton QSA
+# indexer metadata) with FULL_AND_PIECEWISE graph compilation (explicit Ascend
+# splitting_ops), --async-scheduling, and --no-enable-prefix-caching. Measured
+# serially on 2 x 910B4 32 GiB: 121.3 tok/s C1 off-thinking (TTFT 147-196 ms),
+# 84.8 tok/s C1 thinking (TTFT 149 ms), 502.3 tok/s C8, 741.8 tok/s C16, 1,098.4
+# tok/s C64, Prefill 8,022-8,674 tok/s (5K-41K), full GSM8K-1319 91.74%
+# (1,210/1,319, 0 errors) at 406.5 tok/s (386 s).
+- name: w4a8-vllm-ascend-910b-tp2-dflash2-32g-fast
+  display_name_zh_cn: 910B4 (A2) · 32 GiB × 2 · W4A8 · DFlash2 极速 · 128K
+  display_name_en: 910B4 (A2) · 32 GiB × 2 · W4A8 · DFlash2 Fast · 128K
+  scenario: latency
+  engine: vllm
+  image: quay.io/ascend/vllm-ascend@sha256:bd18973e7c9131dc6ce75437fb41178314becddecdcb71f313190c12d325ddd1
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:bd18973e7c9131dc6ce75437fb41178314becddecdcb71f313190c12d325ddd1
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+        revision: 38624b4d86e3a9ee769016d2336d23a7b4851793
+  weight_bytes: 48915313771
+  runtime_weight_bytes: 28024663244
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B4?([^A-Za-z0-9]|$)
+  shm_bytes: 34359738368
+  memlock_unlimited: true
+  start_timeout_sec: 10800
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --tensor-parallel-size
+  - '2'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '64'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.96'
+  - --no-enable-prefix-caching
+  - --async-scheduling
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen4
+  - --reasoning-parser
+  - qwen4
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_AND_PIECEWISE","prefill_cudagraph_capture_token_sizes":[2,4,8,16,32,64,128,256,512,1024],"max_prefill_cudagraph_capture_tokens":1024,"decode_cudagraph_capture_request_sizes":[1,2,4,8,16,32,38],"max_decode_cudagraph_capture_requests":38,"splitting_ops":["vllm::unified_attention_with_output","vllm::unified_mla_attention_with_output","vllm::mamba_mixer2","vllm::mamba_mixer","vllm::short_conv","vllm::zaya_cca","vllm::qwen4_exp_ple_short_conv","vllm::qwen4_exp_qsa_with_output","vllm::qwen4_exp_qsa_prepare_with_output","vllm::linear_attention","vllm::qwen_gdn_attention_core","vllm::qwen_gdn_attention_core_fused_norm_packed","vllm::qwen_gdn_attention_core_fused_norm_rocm","vllm::gdn_attention_core_xpu","vllm::olmo_hybrid_gdn_full_forward","vllm::nemotron_shortcut_gdp","vllm::nemotron_shortcut_sdsa_indexer","vllm::sparse_attn_indexer","vllm::rocm_aiter_sparse_attn_indexer","vllm::deepseek_v4_attention","vllm::hpc_rope_norm_forward","vllm::step5_csa_attention","vllm::unified_kv_cache_update","vllm::unified_mla_kv_cache_update","vllm::ascend_qsa_shared_dynamic_quant","vllm::qwen_gdn_attention_core_norm_with_output","vllm::qwen_gdn_packed_attention_core_norm_with_output","vllm::qwen_gdn_packed_attention_core_norm_scatter_with_output"]}'
+  - --speculative-config
+  - '{"method":"dflash","model":"/draft","num_speculative_tokens":7}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":false}'
+  entrypoint: *qwen4_910b_chat_entrypoint
+  pre_start_argv:
+  - /bin/bash
+  - /opt/gpuworks/qwen4-35b-a3b/install.sh
+  assets:
+  - file: assets/qwen4-35b-a3b-910b4-dflash2-fast.tar.gz
+    sha256: 62caa967523e1ee7701b67dbdca162d01a8a3fc5c30f64ecaa524eae42e3b339
+    size_bytes: 12495
+    unpack_to: /opt/gpuworks/qwen4-35b-a3b
+  performance_tradeoffs:
+  - param: --no-enable-prefix-caching
+    reason: memory_fit
+    detail_en: Qwen4's hybrid circular KV group already prevents automatic prefix cache hits; disabling prefix caching removes lookup overhead and maximizes usable KV blocks on two 32 GiB 910B4 cards.
+    detail_zh: Qwen4 的混合环形 KV 缓存组本身使自动前缀缓存无法命中，关闭前缀缓存可消除查找开销并在双 32 GiB 910B4 上释放更多可用 KV 块。
+  components:
+  - name: primary
+    role: primary
+    weights:
+      quantization: w4a8
+      sources:
+      - modelscope:
+          repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+          revision: 38624b4d86e3a9ee769016d2336d23a7b4851793
+    weight_bytes: 48915313771
+    mount_path: /model
+  - name: draft
+    role: speculative_draft
+    model_id: radixark/qwen4-35b-a3b-dflash2
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: RadixArk/Qwen4-35B-A3B-Dflash2
+          revision: 16015839bf4aeba5744c1e8124d600c957d67210
+    weight_bytes: 790334473
+    mount_path: /draft
+  env:
+    HCCL_BUFFSIZE: '1024'
+    HCCL_OP_EXPANSION_MODE: AIV
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '3000'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("this recipe runs on exactly 2 NPUs of one node")
+          if gpu.memories_gib != [32.0, 32.0]:
+              return reject("both NPUs must have 32 GiB")
+          return accept(gpu_memory_mib_per_device=29400, variables={"GPU_COUNT": gpu.count, "TP_SIZE": 2, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Fused Ascend 910B4 32 GiB balanced all-in-one DFlash2 profile (K=3, 128K
+# context, full 64-way concurrency without queueing, ~3.6 min startup). Shares
+# the same 14-patch fused DFlash2 overlay as dflash2-32g-fast, reducing draft
+# width to K=3 (block_size=4, AI Core aligned) so per-request KV footprint drops
+# to 15 blocks (1,028 / 15 = 68 active requests). Measured serially on 2 x 910B4
+# 32 GiB: 104.5-106.7 tok/s C1 off-thinking, 83.4 tok/s C1 thinking (TTFT 147
+# ms), 508.9 tok/s C8, 794.2 tok/s C16, 1,707.4 tok/s C64 (3.54x baseline, P99
+# TTFT 1.26 s, 0 errors), Prefill 7,837-8,857 tok/s (5K-41K), full GSM8K-1319
+# 91.81% (1,211/1,319, 0 errors) at 379.5 tok/s (407 s).
+- name: w4a8-vllm-ascend-910b-tp2-dflash2-32g-balanced
+  display_name_zh_cn: 910B4 (A2) · 32 GiB × 2 · W4A8 · DFlash2 全能 · 128K
+  display_name_en: 910B4 (A2) · 32 GiB × 2 · W4A8 · DFlash2 Balanced · 128K
+  scenario: balanced
+  engine: vllm
+  image: quay.io/ascend/vllm-ascend@sha256:bd18973e7c9131dc6ce75437fb41178314becddecdcb71f313190c12d325ddd1
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:bd18973e7c9131dc6ce75437fb41178314becddecdcb71f313190c12d325ddd1
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+        revision: 38624b4d86e3a9ee769016d2336d23a7b4851793
+  weight_bytes: 48915313771
+  runtime_weight_bytes: 28024663244
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B4?([^A-Za-z0-9]|$)
+  shm_bytes: 34359738368
+  memlock_unlimited: true
+  start_timeout_sec: 10800
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --tensor-parallel-size
+  - '2'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '64'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.96'
+  - --no-enable-prefix-caching
+  - --async-scheduling
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen4
+  - --reasoning-parser
+  - qwen4
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_AND_PIECEWISE","prefill_cudagraph_capture_token_sizes":[2,4,8,16,32,64,128,256,512,1024],"max_prefill_cudagraph_capture_tokens":1024,"decode_cudagraph_capture_request_sizes":[1,2,4,8,16,32,64],"max_decode_cudagraph_capture_requests":64,"splitting_ops":["vllm::unified_attention_with_output","vllm::unified_mla_attention_with_output","vllm::mamba_mixer2","vllm::mamba_mixer","vllm::short_conv","vllm::zaya_cca","vllm::qwen4_exp_ple_short_conv","vllm::qwen4_exp_qsa_with_output","vllm::qwen4_exp_qsa_prepare_with_output","vllm::linear_attention","vllm::qwen_gdn_attention_core","vllm::qwen_gdn_attention_core_fused_norm_packed","vllm::qwen_gdn_attention_core_fused_norm_rocm","vllm::gdn_attention_core_xpu","vllm::olmo_hybrid_gdn_full_forward","vllm::nemotron_shortcut_gdp","vllm::nemotron_shortcut_sdsa_indexer","vllm::sparse_attn_indexer","vllm::rocm_aiter_sparse_attn_indexer","vllm::deepseek_v4_attention","vllm::hpc_rope_norm_forward","vllm::step5_csa_attention","vllm::unified_kv_cache_update","vllm::unified_mla_kv_cache_update","vllm::ascend_qsa_shared_dynamic_quant","vllm::qwen_gdn_attention_core_norm_with_output","vllm::qwen_gdn_packed_attention_core_norm_with_output","vllm::qwen_gdn_packed_attention_core_norm_scatter_with_output"]}'
+  - --speculative-config
+  - '{"method":"dflash","model":"/draft","num_speculative_tokens":3}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":false}'
+  entrypoint: *qwen4_910b_chat_entrypoint
+  pre_start_argv:
+  - /bin/bash
+  - /opt/gpuworks/qwen4-35b-a3b/install.sh
+  assets:
+  - file: assets/qwen4-35b-a3b-910b4-dflash2-fast.tar.gz
+    sha256: 62caa967523e1ee7701b67dbdca162d01a8a3fc5c30f64ecaa524eae42e3b339
+    size_bytes: 12495
+    unpack_to: /opt/gpuworks/qwen4-35b-a3b
+  performance_tradeoffs:
+  - param: --no-enable-prefix-caching
+    reason: memory_fit
+    detail_en: Qwen4's hybrid circular KV group already prevents automatic prefix cache hits; disabling prefix caching removes lookup overhead so 1,028 KV blocks hold all 64 concurrent requests (15 blocks each under DFlash2 K=3) without queueing.
+    detail_zh: Qwen4 的混合环形 KV 缓存组本身使自动前缀缓存无法命中，关闭前缀缓存可消除查找开销，让 1,028 个 KV 块容纳满载 64 路并发（DFlash2 K=3 下每请求 15 块）而零排队。
+  components:
+  - name: primary
+    role: primary
+    weights:
+      quantization: w4a8
+      sources:
+      - modelscope:
+          repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+          revision: 38624b4d86e3a9ee769016d2336d23a7b4851793
+    weight_bytes: 48915313771
+    mount_path: /model
+  - name: draft
+    role: speculative_draft
+    model_id: radixark/qwen4-35b-a3b-dflash2
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: RadixArk/Qwen4-35B-A3B-Dflash2
+          revision: 16015839bf4aeba5744c1e8124d600c957d67210
+    weight_bytes: 790334473
+    mount_path: /draft
+  env:
+    HCCL_BUFFSIZE: '1024'
+    HCCL_OP_EXPANSION_MODE: AIV
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '3000'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("this recipe runs on exactly 2 NPUs of one node")
+          if gpu.memories_gib != [32.0, 32.0]:
+              return reject("both NPUs must have 32 GiB")
+          return accept(gpu_memory_mib_per_device=29400, variables={"GPU_COUNT": gpu.count, "TP_SIZE": 2, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Fused Ascend 910B4 32 GiB high-concurrency profile without external draft
+# weights (MTP K=2, 64 concurrent requests, 128K context, ~3.8 min startup).
+# Combines Ascend Triton QSA metadata, adaptive TextGR (decomposed <=4 rows),
+# in-graph QSA draft metadata update, linear EP range masking, 1D ngram gather,
+# and PLE merged into GDN group 0 (cutting per-request KV cost from 14 to 11
+# blocks -> 847 blocks at safe 0.94 utilization comfortably fits 64 x 11 + 1 =
+# 705 blocks with 142 spare blocks), plus FULL_AND_PIECEWISE compilation and
+# --async-scheduling. Measured serially on 2 x 910B4 32 GiB: 90.2 tok/s C1
+# (TTFT 154 ms), 76.7 tok/s C1 thinking (TTFT 146 ms), 438.4 tok/s C8, 702.3
+# tok/s C16, 1,601.0 tok/s C64 (P99 TTFT 1.26 s, 0 errors), Prefill 7,055-8,240
+# tok/s (5K-41K), full GSM8K-1319 92.57% (1,221/1,319) at 320.3 tok/s.
+- name: w4a8-vllm-ascend-910b-tp2-mtp2-32g
+  display_name_zh_cn: 910B4 (A2) · 32 GiB × 2 · W4A8 · MTP2 高并发 · 128K
+  display_name_en: 910B4 (A2) · 32 GiB × 2 · W4A8 · MTP2 High-Concurrency · 128K
+  scenario: throughput
+  engine: vllm
+  image: quay.io/ascend/vllm-ascend@sha256:bd18973e7c9131dc6ce75437fb41178314becddecdcb71f313190c12d325ddd1
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:bd18973e7c9131dc6ce75437fb41178314becddecdcb71f313190c12d325ddd1
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+        revision: 38624b4d86e3a9ee769016d2336d23a7b4851793
+  weight_bytes: 48915313771
+  runtime_weight_bytes: 30343943946
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B4?([^A-Za-z0-9]|$)
+  shm_bytes: 34359738368
+  memlock_unlimited: true
+  start_timeout_sec: 10800
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --tensor-parallel-size
+  - '2'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '64'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.94'
+  - --no-enable-prefix-caching
+  - --async-scheduling
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen4
+  - --reasoning-parser
+  - qwen4
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_AND_PIECEWISE","prefill_cudagraph_capture_token_sizes":[2,4,8,16,32,64,128,256,512,1024],"max_prefill_cudagraph_capture_tokens":1024,"decode_cudagraph_capture_request_sizes":[1,2,4,8,16,32,64],"max_decode_cudagraph_capture_requests":64,"splitting_ops":["vllm::unified_attention_with_output","vllm::unified_mla_attention_with_output","vllm::mamba_mixer2","vllm::mamba_mixer","vllm::short_conv","vllm::zaya_cca","vllm::qwen4_exp_ple_short_conv","vllm::qwen4_exp_qsa_with_output","vllm::qwen4_exp_qsa_prepare_with_output","vllm::linear_attention","vllm::qwen_gdn_attention_core","vllm::qwen_gdn_attention_core_fused_norm_packed","vllm::qwen_gdn_attention_core_fused_norm_rocm","vllm::gdn_attention_core_xpu","vllm::olmo_hybrid_gdn_full_forward","vllm::nemotron_shortcut_gdp","vllm::nemotron_shortcut_sdsa_indexer","vllm::sparse_attn_indexer","vllm::rocm_aiter_sparse_attn_indexer","vllm::deepseek_v4_attention","vllm::hpc_rope_norm_forward","vllm::step5_csa_attention","vllm::unified_kv_cache_update","vllm::unified_mla_kv_cache_update","vllm::ascend_qsa_shared_dynamic_quant","vllm::qwen_gdn_attention_core_norm_with_output","vllm::qwen_gdn_packed_attention_core_norm_with_output","vllm::qwen_gdn_packed_attention_core_norm_scatter_with_output"]}'
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":2}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":false}'
+  entrypoint: *qwen4_910b_chat_entrypoint
+  pre_start_argv:
+  - /bin/bash
+  - /opt/gpuworks/qwen4-35b-a3b/install.sh
+  assets:
+  - file: assets/qwen4-35b-a3b-910b4-mtp2-throughput.tar.gz
+    sha256: 5bc3538b04b7701d3b0439754732211b9b0c93378c2a50a4c79d0b2d546b41d6
+    size_bytes: 9315
+    unpack_to: /opt/gpuworks/qwen4-35b-a3b
+  performance_tradeoffs:
+  - param: --no-enable-prefix-caching
+    reason: memory_fit
+    detail_en: On two 32 GiB 910B4 cards, disabling prefix caching on Qwen4's hybrid circular KV pool avoids block reservation overhead so 847 KV blocks (at safe 0.94 utilization, 11 blocks/req with PLE merged into GDN) hold all 64 concurrent requests with 142 spare blocks.
+    detail_zh: 在双 32 GiB 910B4 上，关闭 Qwen4 混合环形 KV 池的前缀缓存可消除块保留开销，配合 PLE 合并（每请求 11 块）与稳健的 0.94 显存利用率即可提供 847 个 KV 块，满载 64 路并发同时保留 142 个空闲块。
+  env:
+    HCCL_BUFFSIZE: '1024'
+    HCCL_OP_EXPANSION_MODE: AIV
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '3000'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("this recipe runs on exactly 2 NPUs of one node")
+          if gpu.memories_gib != [32.0, 32.0]:
+              return reject("both NPUs must have 32 GiB")
+          return accept(gpu_memory_mib_per_device=29400, variables={"GPU_COUNT": gpu.count, "TP_SIZE": 2, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 # Ascend 910C (Atlas A3): the vendor A3 recipe for Qwen4-35B-A3B on its A3
 # image - the W4A8 checkpoint with the n-gram (PLE / Engram) table in host
 # memory, tensor parallel 2 plus expert parallel over the two dies of one 910C
