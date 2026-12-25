@@ -49,7 +49,7 @@ func TestGatewayAnswersAKeyItCannotCheckWith503(t *testing.T) {
 	rig := newKeyScopeRig(t)
 	var logs bytes.Buffer
 	rig.p.log = slog.New(slog.NewTextHandler(&logs, nil))
-	live, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("live", 0)
+	live, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "live", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestGatewayAnswersAKeyItCannotCheckWith503(t *testing.T) {
 // store.ErrInvalidAPIKey only for a refused key.
 func TestIdentifyTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
 	rig := newKeyScopeRig(t)
-	live, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("live", 0)
+	live, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "live", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,11 +157,11 @@ func TestGatewayRefusesADisabledAccountsKeyWithUserDisabled(t *testing.T) {
 	if err := rig.st.DB().Create(&owner).Error; err != nil {
 		t.Fatal(err)
 	}
-	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("dora", owner.ID)
+	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "dora", owner.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rig.st.DisableUser(owner.ID); err != nil {
+	if _, err := rig.st.DisableUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), owner.ID); err != nil {
 		t.Fatal(err)
 	}
 	send := func(handler http.HandlerFunc, method, path, body, key string) *httptest.ResponseRecorder {
@@ -197,7 +197,7 @@ func TestGatewayRefusesADisabledAccountsKeyWithUserDisabled(t *testing.T) {
 	if strings.Contains(logs.String(), "proxy could not check the API key") {
 		t.Fatalf("a refused key was logged as a store failure:\n%s", logs.String())
 	}
-	if _, err := rig.st.EnableUser(owner.ID); err != nil {
+	if _, err := rig.st.EnableUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), owner.ID); err != nil {
 		t.Fatal(err)
 	}
 	if rec := chat(key); rec.Code != http.StatusOK {

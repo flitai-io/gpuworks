@@ -225,7 +225,7 @@ func (r *memberRuntime) assemble(a *App, signer *auth.TokenSigner, catalog *pack
 			r.takeMaterialReceiver(a, r.owner.materialReceiver)
 		}
 	} else {
-		enrollment, err := prepareEnrollmentServerWithClosure(r.bundle, a.store, signer, a.log, catalog, r.owner, a.singleMemberObservation(r), r.managementClosure, r.clusterClock)
+		enrollment, err := prepareEnrollmentServerWithClosure(r.bundle, a.store, signer, a.log, catalog, r.owner, a.singleMemberObservation(r), r.managementClosure, r.clusterClock, a.proxyTrust)
 		if err != nil {
 			return err
 		}
@@ -517,7 +517,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 		return nil, errors.New("business generation requires a closed member")
 	}
 	member := closed.member
-	if err := checkStoredPluginState(a.store); err != nil {
+	if err := checkStoredPluginState(member.cfg, a.store); err != nil {
 		return nil, err
 	}
 	if err := requireNormalizedLaunchConfigs(a.store); err != nil {

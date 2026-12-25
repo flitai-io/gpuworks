@@ -26,7 +26,7 @@ func TestBatchRepoHandsOnADisabledTenantsRefusal(t *testing.T) {
 	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	tess, err := st.InTenant(2).CreateLocalUser("tess", "", "tenant-two-password-2026")
+	tess, err := st.InTenant(2).CreateLocalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "tess", "", "tenant-two-password-2026")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestBatchRepoHandsOnADisabledTenantsRefusal(t *testing.T) {
 	if err := repo.CreateFile(batch.File{ID: "file-in", TenantID: 2, UserID: tess.ID, Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Lines: 1, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DisableTenant(context.Background(), 2, store.LockReasonAdmin); err != nil {
+	if _, err := st.DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 	b := batch.Batch{ID: "batch_x", TenantID: 2, UserID: tess.ID, Endpoint: "/v1/chat/completions", InputFileID: "file-in", CompletionWindow: "24h", Status: batch.StatusValidating, Total: 1, CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour)}

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -103,18 +104,18 @@ func TestAccountRefusalAllocatesNothing(t *testing.T) {
 func TestALockRefusesEveryCheckButTheAPIKey(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	u := insertUser(t, st, "lena", "user", false)
-	if _, err := st.LinkIdentity(u.ID, "acme", "corp:7"); err != nil {
+	if _, err := st.LinkIdentity(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, "acme", "corp:7"); err != nil {
 		t.Fatal(err)
 	}
-	session, _, err := st.CreateManagementSession(u, time.Hour, 24*time.Hour)
+	session, _, err := st.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), u, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("lena-key", u.ID)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "lena-key", u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(u.ID, "lena-token", PlatformTokenWrite, nil)
+	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, "lena-token", PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +145,7 @@ func TestALockRefusesEveryCheckButTheAPIKey(t *testing.T) {
 	if _, _, err := st.ManagementSessionByHash(HashToken(session)); !errors.Is(err, ErrAccountLocked) {
 		t.Fatalf("a session of a locked account = %v, want ErrAccountLocked", err)
 	}
-	if _, _, err := st.CreateManagementSession(u, time.Hour, 24*time.Hour); !isLock(err) {
+	if _, _, err := st.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), u, time.Hour, 24*time.Hour); !isLock(err) {
 		t.Fatalf("a new session of a locked account = %#v, want the lock", err)
 	}
 	if _, _, err := st.VerifyPlatformToken(token); !isLock(err) || !errors.Is(err, ErrInvalidPlatformToken) || errors.Is(err, ErrUserDisabled) {
@@ -184,14 +185,14 @@ func TestAccountsBySourceProjectsTheState(t *testing.T) {
 	a := insertUser(t, st, "ann", "user", false)
 	b := insertUser(t, st, "bo", "user", false)
 	for i, u := range []*User{a, b} {
-		if _, err := st.LinkIdentity(u.ID, "acme", fmt.Sprintf("corp:%d", i)); err != nil {
+		if _, err := st.LinkIdentity(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, "acme", fmt.Sprintf("corp:%d", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	now := time.Now().UTC()
 	lockRow(t, st, a.ID, now, nil, LockReasonAdmin)
 	lockRow(t, st, b.ID, now, nil, LockReasonAdmin)
-	if _, err := st.DisableUser(b.ID); err != nil {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), b.ID); err != nil {
 		t.Fatal(err)
 	}
 	page, _, err := st.InTenant(DefaultTenantID).AccountsBySource("acme", 0, 10)
@@ -215,23 +216,23 @@ func TestTheFloorCountsOnlyAdministratorsWhoCanSignIn(t *testing.T) {
 	now := time.Now().UTC()
 	until := now.Add(time.Hour)
 	lockRow(t, st, second.ID, now, &until, LockReasonAdmin)
-	if _, err := st.DisableUser(first.ID); !errors.Is(err, ErrLastLocalAdmin) {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), first.ID); !errors.Is(err, ErrLastLocalAdmin) {
 		t.Fatalf("disable the only local admin who can sign in = %v, want ErrLastLocalAdmin", err)
 	}
 	// A locked local administrator is off the floor: disabling it changes
 	// nothing the floor counts.
-	if _, err := st.DisableUser(second.ID); err != nil {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), second.ID); err != nil {
 		t.Fatalf("disable a locked local admin = %v", err)
 	}
-	if _, err := st.EnableUser(second.ID); err != nil {
+	if _, err := st.EnableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), second.ID); err != nil {
 		t.Fatal(err)
 	}
 	// The lock ended: the second one can sign in again, so the first may go.
 	lockRow(t, st, second.ID, now.Add(-2*time.Hour), &now, LockReasonAdmin)
-	if _, err := st.DisableUser(first.ID); err != nil {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), first.ID); err != nil {
 		t.Fatalf("disable with another local admin whose lock ended = %v", err)
 	}
-	if _, err := st.DisableUser(second.ID); !errors.Is(err, ErrLastLocalAdmin) {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), second.ID); !errors.Is(err, ErrLastLocalAdmin) {
 		t.Fatalf("disable the remaining local admin = %v, want ErrLastLocalAdmin", err)
 	}
 }

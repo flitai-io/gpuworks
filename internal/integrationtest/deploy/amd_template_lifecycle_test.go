@@ -181,7 +181,7 @@ func testAMDTemplateChatAndStop(t *testing.T, modelName, arch string, memoryMiB 
 			}
 		}
 	}
-	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("amd-simulation", 0)
+	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "amd-simulation", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

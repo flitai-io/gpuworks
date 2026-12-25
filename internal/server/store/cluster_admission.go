@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -213,7 +214,7 @@ func (s *Store) ClusterCertificateAuthorization(ctx context.Context, clusterID, 
 	}
 	var admission ClusterAdmission
 	var origin string
-	err := s.membershipTransaction(ctx, func(tx *gorm.DB) error {
+	err := s.clusterReadTransaction(ctx, func(tx *gorm.DB) error {
 		if err := requireClusterIdentity(tx, clusterID); err != nil {
 			return err
 		}
@@ -296,14 +297,52 @@ func (s *Store) clusterAdmission(ctx context.Context, clusterID, keyFingerprint 
 	return snapshot.Admission, nil
 }
 
+// clusterTransactionLimit is the longest a transaction on the cluster's own
+// tables takes, its wait for the writer and its COMMIT included.
+const clusterTransactionLimit = 5 * time.Second
+
 // clusterTransaction is a member's write like any other: the writer guard
 // checks it.
 func (s *Store) clusterTransaction(ctx context.Context, fn func(*gorm.DB) error) error {
+	return cappedClusterTransaction(ctx, s.db, false, fn)
+}
+
+// clusterReadTransaction reads admissions and invitations in one read-only
+// transaction: it does not queue for the writer and commits nothing. No
+// grant may rest on it.
+func (s *Store) clusterReadTransaction(ctx context.Context, fn func(*gorm.DB) error) error {
+	return cappedClusterTransaction(ctx, s.reader(), true, fn)
+}
+
+func cappedClusterTransaction(caller context.Context, db *gorm.DB, readOnly bool, fn func(*gorm.DB) error) error {
 	// Every admission, grant and material write keeps the five-second cap,
 	// whatever longer deadline its caller carries; a shorter one still wins.
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	started := time.Now().UTC()
+	ctx, cancel := context.WithTimeout(caller, clusterTransactionLimit)
 	defer cancel()
-	return s.db.WithContext(ctx).Transaction(fn)
+	phase, committing := phaseBegin, phaseCommit
+	var options []*sql.TxOptions
+	if readOnly {
+		phase, committing = phaseRead, phaseRead
+		options = append(options, &sql.TxOptions{ReadOnly: true})
+	}
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if !readOnly {
+			phase = phaseStatement
+		}
+		if err := fn(tx); err != nil {
+			return err
+		}
+		// Ended already, COMMIT would not be sent: nothing is unknown.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		phase = committing
+		return nil
+	}, options...)
+	// The cap runs out before the admission wait W does, whose own window
+	// begins later, so what the cap cut is classified here.
+	return clusterCapAnswer(caller, ctx, phase, time.Since(started), err)
 }
 
 // membershipTransaction and membershipWriteTransaction run what establishes

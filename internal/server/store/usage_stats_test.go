@@ -246,7 +246,7 @@ func TestGPUTimeSnapshotReadsTheHeldCards(t *testing.T) {
 	// deployment is another account's.
 	var owner *User
 	for _, name := range []string{"dora", "erin"} {
-		u, _, err := st.InTenant(DefaultTenantID).CreateExternalUser(name, "acme", "corp:"+name)
+		u, _, err := st.InTenant(DefaultTenantID).CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), name, "acme", "corp:"+name)
 		if err != nil {
 			t.Fatal(err)
 		}

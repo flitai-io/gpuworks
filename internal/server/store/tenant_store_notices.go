@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -53,9 +54,11 @@ func (t *TenantStore) NoticeReads(userID uint) (map[string]bool, error) {
 
 // MarkNoticesRead records that account userID of the tenant has read the
 // notices; marking one again keeps the first time. An account that is not
-// the tenant's is ErrNotFound, and nothing is marked.
-func (t *TenantStore) MarkNoticesRead(userID uint, ids []string, at time.Time) error {
+// the tenant's is ErrNotFound, and nothing is marked. Notices that were all
+// read before leave no audit event.
+func (t *TenantStore) MarkNoticesRead(a Audit, userID uint, ids []string, at time.Time) error {
 	if len(ids) == 0 {
+		a.Mark.NoteUnchanged()
 		return nil
 	}
 	ok, err := t.hasAccount(userID)
@@ -69,5 +72,15 @@ func (t *TenantStore) MarkNoticesRead(userID uint, ids []string, at time.Time) e
 	for _, id := range ids {
 		rows = append(rows, NoticeRead{UserID: userID, NoticeID: id, ReadAt: at.UTC()})
 	}
-	return t.db().Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error
+	return t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			rec.unchanged()
+			return nil
+		}
+		return t.recordAccount(tx, rec, userID)
+	})
 }

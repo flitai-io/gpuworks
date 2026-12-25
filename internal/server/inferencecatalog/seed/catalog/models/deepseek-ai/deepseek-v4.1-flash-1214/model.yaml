@@ -2385,10 +2385,10 @@ specs:
   display_name_en: Ascend 910B · W4A8 · 8 cards TP8 · DSPARK · 1M
   scenario: latency
   engine: vllm
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
-  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2
+  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2
   weights:
     quantization: w4a8
     sources:
@@ -2507,10 +2507,10 @@ specs:
   display_name_en: Ascend 910B · W4A8 · 8 cards · Engram offload · DSPARK · 1M context
   scenario: balanced
   engine: vllm
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
-  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2
+  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2
   weights:
     quantization: w4a8
     sources:

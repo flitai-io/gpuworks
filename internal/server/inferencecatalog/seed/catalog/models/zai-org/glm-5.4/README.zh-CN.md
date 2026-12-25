@@ -112,16 +112,18 @@ KV offload：9 份 12 万 token 的文档，总量超过显存里的 KV 池，�
 
 ## 平头哥 PPU-ZW810E 档位与实测（2026-12-24）
 
-以下 4 个档位直接加载官方原生 MXFP8 权重（`ZhipuAI/GLM-5.4` / `zai-org/GLM-5.4`，726.69 GiB），无需离线量化或重新上传权重。内置 `glm54-ppu-sm80.tar.gz` 运行时适配包在加载期按 EP Rank 预过滤并在 GPU 上直接完成转换（Dense/Attention/DSA/共享专家转 BF16 `acblas` Tensor Core，路由专家流式转 MSE-W4A8 或每通道 INT8，全量 744B 本地 NVMe 加载仅需 106–126 秒），并内置 `Inferact/GLM-5.4-DFlash2` 完整兼容支持（Speculators 配置规范化、12→48 数学等价 GQA 扩展、LoopLM 末层 106 特征采集）。
+三个 W4A8 档位默认直接复用 ModelScope 开源共享的 **365 GiB** 每通道 INT4/INT8 权重 [`gpuworks/GLM-5.4-Channel-INT4-w4a8`](https://modelscope.cn/models/gpuworks/GLM-5.4-Channel-INT4-w4a8)（较 726.69 GiB 原生 MXFP8 磁盘与下载体积减少 49.8%，并与海光 BW1000 档位共享同一版本缓存）；全 8-bit 档位 `int8-sglang-ppu-810e-tp16-dflash2` 加载官方原生 MXFP8 权重（`ZhipuAI/GLM-5.4` / `zai-org/GLM-5.4`，726.69 GiB）。内置 `glm54-ppu-sm80.tar.gz` 运行时适配包同时兼容两种权重格式：在单线程与多线程 safetensors 加载路径上均按 EP Rank 预过滤非本卡路由专家，对 `compressed-tensors` INT4 路由专家通过单条 `uint8 ^ 0x88` 零精度损失位级映射直入 PPU DeepGEMM（或对 MXFP8 在 GPU 上实时流式转换），将 Dense/Attention/DSA/共享专家转为 BF16 运行于 `acblas` Tensor Core，并内置 `Inferact/GLM-5.4-DFlash2` 完整兼容支持（Speculators 配置规范化、12→48 数学等价 GQA 扩展、LoopLM 末层 106 特征采集）。
 
 | 档位 | 硬件 | 精度与投机 | KV 池 | 适合 |
 | --- | --- | --- | ---: | --- |
-| `w4a8-sglang-ppu-810e-tp8-dflash2` | **8 × PPU-ZW810E（96 GB）** | BF16 Dense + 实时 MSE-W4A8 + DFlash2 | 252K | **8 卡单机低延迟极速单路**（单 Socket ICN + CustomAllreduce） |
-| `w4a8-sglang-ppu-810e-tp16-dflash2` | **16 × PPU-ZW810E（96 GB）** | BF16 Dense + 实时 MSE-W4A8 + DFlash2 | 506K | **16 卡极速单路 + 256K–500K 长上下文** |
-| `int8-sglang-ppu-810e-tp16-dflash2` | **16 × PPU-ZW810E（96 GB）** | BF16 Dense + 实时 INT8 MegaMoE + DFlash2 | 200K | **全 8-bit 精度 + 极速单路** |
-| `w4a8-sglang-ppu-810e-dep16` | **16 × PPU-ZW810E（96 GB）** | BF16 Dense + 实时 MSE-W4A8 + 内置 MTP（3 步） | ~4.2M | **高并发大吞吐服务（最高 224 并发）与多路并发冷 Prefill** |
+| `w4a8-sglang-ppu-810e-tp8-dflash2` | **8 × PPU-ZW810E（96 GB）** | 365 GiB W4A8 + BF16 Dense + DFlash2 | 250K | **8 卡单机低延迟极速单路**（单 Socket ICN + CustomAllreduce） |
+| `w4a8-sglang-ppu-810e-tp16-dflash2` | **16 × PPU-ZW810E（96 GB）** | 365 GiB W4A8 + BF16 Dense + DFlash2 | 506K | **16 卡极速单路 + 256K–500K 长上下文** |
+| `int8-sglang-ppu-810e-tp16-dflash2` | **16 × PPU-ZW810E（96 GB）** | 727 GiB MXFP8 → 实时 INT8 MegaMoE + DFlash2 | 200K | **全 8-bit 精度 + 极速单路** |
+| `w4a8-sglang-ppu-810e-dep16` | **16 × PPU-ZW810E（96 GB）** | 365 GiB W4A8 + BF16 Dense + 内置 MTP（3 步） | ~4.2M | **高并发大吞吐服务（最高 224 并发）与多路并发冷 Prefill** |
 
-**PPU-ZW810E 真实权重实测**（镜像 `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r1`，`temperature=0`）：
+- **365 GiB 共享权重 `gpuworks/GLM-5.4-Channel-INT4-w4a8` 真机实测（8 × PPU-ZW810E，`tp8-dflash2`，`temperature=0`，默认深度思考模式）**：单卡权重 `55.40 + 0.75 GB`（NFS 加载 `245–274 s`），BF16 KV 池 **250,240 tokens**，数学深度推理 **122.1 tok/s**（C++ 代码 `63.6 tok/s`、Python 异步调度 `60.2 tok/s`、中文技术长文 `50.6 tok/s`，4 场景思考均值 **74.14 tok/s**，`spec_accept_length=5.175`），20 题数学评测 **20/20（100%）**，并行工具调用 **2/2 通过**，多模态视觉识别通过，32K 冷预填充 **2,069.9 tok/s**（缓存命中 TTFT 从 `13.85 s` 降至 `0.58 s`，**23.7×** 提速）。
+
+**PPU-ZW810E 四档位全量矩阵实测**（镜像 `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r1`，`temperature=0`，本地 NVMe MXFP8 基线）：
 
 | 档位 | 卡数 | 单卡权重 | 加载耗时 | 单路均值（4 场景 1024 tok） | 代码单路 / 峰值 | 并发总吞吐 | 数学评测（30 题） |
 | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
@@ -158,3 +160,28 @@ KV offload：9 份 12 万 token 的文档，总量超过显存里的 KV 池，�
 - **冷启动 Prefill 与前缀缓存**：在默认 `--mem-fraction-static 0.90 --chunked-prefill-size 4096` 配合内置 Prefill 热点单专家上限切分（`<= 1024`，保持 50,112 / 52,288 KV 池与 4.48–5.37 GB 图后余量且零 GTT 溢出）下，单路零缓存 16K / 32K 预填达 **2,558 / 2,501 tok/s**（44K NIAH 达 **3,218 tok/s**，48K/44.9K NIAH 仅 **18.94 s**），并发 `4K×8` / `8K×4` 预填吞吐达 **2,960–3,000 / 2,797–2,911 tok/s** 且全程 0 OOM（在 `0.84` 下单路 4K/8K/16K 达 **2,409 / 2,794 / 2,945 tok/s**，并发 `1K×16` **3,479.3 tok/s**、`2K×8` **3,251.3 tok/s**、`4K×8` **3,202.2 tok/s**、`8K×4` **3,166.2 tok/s**）；16K Radix 前缀热缓存命中率 **99.78%**，TTFT 从 **5,280.1 ms 降至 540.7 ms（9.8× 提速）**。
 - **可选 Host DRAM 二层分级 KV 缓存（250K+ 分级池）**：内置补丁包已包含 `DSAIndexerPoolHost` 稀疏层映射修复。在 512 GiB 主机（251.8 GiB DRM GTT 上限）上追加 `--enable-hierarchical-cache --hicache-ratio 4.0 --hicache-write-policy write_through` 即可在 50.1K HBM 之上挂接 **200,512 token Host DRAM 二层池**（合计 **250,624 token**）；3 份独立 24K–25K 文档被逐出显存后从主机内存重载仅需 **0.62–0.95 秒**（对比冷预填 `10.96–12.76 秒` 提速 **13.4–18.4×**，命中率 `99.8%`，3/3 精准召回；启动期需额外约 2 分钟 GTT 锁页，单路解码开销约 3.5%，`write_through` 显著优于 `write_back`）。
 - **无损精度与多模态视觉验收**：20 题 GSM8K 与竞赛数学推理 **20/20（100%）**，4K/8K/16K/32K/44K/48K 大海捞针 **6/6 全命中**（DFlash2 50.1K 池与 MTP 52.3K 池均 0 OOM），`glm47` 并行工具调用与多轮综合 **3/3 全通过**，MergeIntervals / Dijkstra / LRUCache 可执行 Python 代码断言 **3/3 全通过**，多模态图像理解（数字、彩色几何、柱状图、纯色图，开启原生 AllReduce）**4/4 全通过**。
+
+## 昇腾 910B 档位与实测（2026-12-24）
+
+以下 4 个档位面向单机 **8 × 昇腾 910B（Atlas A2，每卡 64 GiB HBM2e，全互联 HCCS，aarch64）**，采用开源发布在 ModelScope 的 Ascend ModelSlim **MSE-W4A8** 量化权重 [`gpuworks/GLM-5.4-w4a8-Ascend`](https://www.modelscope.cn/models/gpuworks/GLM-5.4-w4a8-Ascend)（400.56 GB，`TP8 + EP8` 单卡权重 48.35 GiB）与内置公网镜像 `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev1-r1`（支持华为 SWR 与 `quay.io` 公网直拉，已在镜像目录声明支持昇腾原生内存层 KV 卸载）。启动前通过内置资产 `runtime-910b-dflash2.tar.gz` 完成 SHA-256 校验并注入 9 项昇腾 910B 专项补丁（GLM-5.4 DFlash2 隐藏层采集与缓存管理、原生 `AscendOffloadingConnector` 放行与分张量 KV 块尺寸修正、Triton 融合本地专家掩码算子、48 核 SRAM 驻留 Triton 2-tap 分组卷积算子及 FULL ACLGraph 冗余元数据消除）。主推 DFlash2 档位并在 `pre_start_script` 启动期自动执行无损 `12 → 24` KV 头扩展（`repeat_interleave(2)`），将 5 层草稿模型切分至 8 卡并行（`draft_tensor_parallel_size=8`）。
+
+| 档位 | 硬件 | 投机方式 | 显存 / KV 池 | 适合 |
+| --- | --- | --- | ---: | --- |
+| `w4a8-vllm-ascend-910b-tp8-dflash2` | **8 × 910B（64 GiB）** | DFlash2 块扩散（`K=7`，`draft_tp=8` 12→24 KV 头） | 48.57–49.42 GiB / **101.5K HBM L1 + 215.1K 内存 L2（总计 316.7K）** | **推荐 · 极速低延迟 + 96K 上下文 + 多文档 KV Offload**（单路数学峰值 104.6 tok/s，BS=64 聚合总吞吐 1,429 tok/s） |
+| `w4a8-vllm-ascend-910b-tp8-dcp8-dflash2` | **8 × 910B（64 GiB）** | DFlash2（`K=7`）+ **8 路 DCP（`DCP=8`）** | 49.44 GiB / **241.5K 纯 HBM**（`1.84×` 128K） | **单/双路 128K 超长上下文**（16K–120K NIAH 5/5 全命中） |
+| `w4a8-vllm-ascend-910b-tp8-mtp` | **8 × 910B（64 GiB）** | 内置原生 NextN MTP（`K=3`，无需外挂草稿） | 49.15 GiB / **92.2K** | **免外挂草稿高并发大吞吐**（BS=32 输出 420.7 / 总计 1,589 tok/s） |
+| `w4a8-vllm-ascend-910b-tp8` | **8 × 910B（64 GiB）** | 无投机 | 48.35 GiB / **107.9K** | **确定性无投机稳态服务**（64K 上下文） |
+
+**昇腾 910B2 真实权重实测**（单机 8 × Ascend 910B2 64 GiB HCCS，CANN `9.3.0.P257`，`HCCL_BUFFSIZE=256`，`temperature=0`）：
+
+| 档位 | 单路数学 / 问答 / 代码（1024 tok） | BS=8（单路 / 聚合输出） | BS=16（单路 / 聚合输出） | BS=32（单路 / 聚合输出） | BS=64（单路 / 聚合输出） | 长文冷 / 热 Prefill |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `w4a8-vllm-ascend-910b-tp8-dflash2`（`TP8`） | **104.6 / 60.4 / 67.5 tok/s** | **36.1 / 216.6** | **27.2 / 299.2** | **17.2 / 375.8**（总 `1,428`） | **14.6 / 375.9**（总 `1,429`） | 94K：1,705 tok/s / **1.07 s（48.8×）** |
+| `w4a8-vllm-ascend-910b-tp8-dcp8-dflash2` | 76.6 / 48.5 / 36.7 tok/s | 17.0 / 135.8 | 11.3 / 180.3 | 9.4 / 299.9 | 2.8 / 180.2 | 120K：1,691 tok/s（67.1 s） |
+| `w4a8-vllm-ascend-910b-tp8-mtp` | 69.3 / 55.2 / 60.1 tok/s | — | 25.4 / 313.0 | **17.4 / 420.7**（总 `1,589`） | — | 32K：~2,020 tok/s |
+| `w4a8-vllm-ascend-910b-tp8` | 24.2 / 24.3 / 24.4 tok/s | — | 14.6 / 202.4 | 10.8 / 287.5 | 10.1 / 288.9 | 32K：2,022 tok/s / **801 ms（19.6×）** |
+
+- **`DFlash2-TP8` 实现纯 HBM KV 近翻倍且速度反超**：将 3.7 GB 草稿权重按 `12 → 24` KV 头切分至 8 卡并行后，ACLGraph 图显存与耗时由 `1.32 GiB / 38 s` 降至 **`0.52 GiB / 12 s`**，草稿 KV 缩减 4×；再叠加 `--kv-cache-memory-bytes 8804682956`（`8.20 GiB`）与 `--max-num-batched-tokens 2048`，纯 HBM L1 KV 池由 `52,043` 跃升至 **`101,534 tokens`（+95.1%，单请求支持 96K）**，同时单路数学推至 **104.6 tok/s**，Go 编程提速 **+22.4%**，`BS=32/64` 聚合输出吞吐提升 **+26.5% / +18.3%**。
+- **开箱即用 Host DRAM L2 KV Offload（总分级池 316.7K，6.08×）**：修复 `AscendOffloadingConnector` 对 GLM-5.4 独立分张量 KV 块的字节求和逻辑后，一键开启 `--kv-offloading-backend native --kv-offloading-size 128`（每卡 `16 GiB`，启动仅增 5 秒锁页耗时），在 `101,534` HBM L1 之上扩展 **`215,141` tokens Host DRAM L2**（总计 **`316,675 tokens`**）。实测连续灌入 3 份独立 46.9K 长文档（总计 `140.6K > 101.5K` 强制全量驱逐出 HBM）后换题回查，外部前缀缓存命中率 **99.96%**（`140,544` tokens 全部经 NPU 批量 DMA 从内存重载），TTFT 由 `25.6 s` 降至 **`7.28–9.60 s`（2.66×–3.52× 加速）**，口令召回 **3/3 全通**，单路数学解码保持 `97.8 tok/s`（开销 `<3%`）。
+- **精度与功能验收**：大海捞针（NIAH）在 `DFlash2-TP8`（`4K–94K`，88.7K 冷 52.0 s / 热 1.07 s = **48.8×**）与 `DCP=8`（`16K–120K`，5/5 全通）均 **100%** 精确命中；`16K×4` 长文并发与 `BS=64` 压测全程零 OOM；12 题中英文数学推导 **12/12（100%）**；`--reasoning-parser glm47` 与 `--tool-call-parser glm47` 端到端通过。
+- **已知限制**：910B 档位当前通过 `--language-model-only` 运行纯文本推理，需预留至少 450 GB 磁盘空间；主推 DFlash2 档位默认锁定 128 GiB 主机内存（每卡 `16 GiB`）用于 Host DRAM L2 KV Offload，若节点主机内存小于 256 GiB，可调低或移除 `--kv-offloading-size`。

@@ -20,6 +20,8 @@ package api
 // every kind they look up, and fails on any send; each route of effect read
 // is here or excluded there with its reason (read_route_exclusions_test.go).
 var readRoutes = map[string]bool{
+	"GET /api/v1/community/copies":                            true,
+	"POST /api/v1/community/imports/resolve-link":             true,
 	"GET /api/v1/accelerator-vendors":                         true,
 	"GET /api/v1/agent/rejects":                               true,
 	"GET /api/v1/agent/upgrade-errors":                        true,
@@ -130,6 +132,7 @@ var readRoutes = map[string]bool{
 	"GET /api/v1/scheduling/yield-policies":                   true,
 	"GET /api/v1/security/settings":                           true,
 	"GET /api/v1/server/listen":                               true,
+	"GET /api/v1/server/template-repository":                  true,
 	"GET /api/v1/server/outbound-policy":                      true,
 	"GET /api/v1/settings":                                    true,
 	"GET /api/v1/slurm/clusters":                              true,
@@ -177,6 +180,9 @@ var ledgerCompleteRoutes = map[string]bool{
 	"GET /api/v1/deployments/{id}/draft":  true,
 	"POST /api/v1/benchmarks":             true,
 	"POST /api/v1/platform-tokens":        true,
+	// Served on the enrollment listener: one transaction, on the request's
+	// context.
+	"POST /api/v1/cluster/invitations": true,
 }
 
 // refusalsBeforeWork are (route, code) pairs a route answers before any
@@ -208,8 +214,8 @@ var refusalsBeforeWork = map[string]map[string]bool{
 	"POST /api/v1/benchmarks/models":                            {"NODE_SESSION_RECONNECTING": true},
 	"POST /api/v1/benchmarks/probe":                             {"BENCHMARK_AGENT_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
 	"POST /api/v1/benchmarks/tokenizers/import":                 {"BENCHMARK_ARTIFACT_DIR_UNAVAILABLE": true},
-	"POST /api/v1/cluster/enrollment/certificate":               {"CLUSTER_UNAVAILABLE": true},
-	"POST /api/v1/cluster/enrollment/certificate/recover":       {"CLUSTER_UNAVAILABLE": true},
+	"POST /api/v1/cluster/enrollment/certificate":               {"CLUSTER_DATABASE_BUSY": true, "CLUSTER_UNAVAILABLE": true},
+	"POST /api/v1/cluster/enrollment/certificate/recover":       {"CLUSTER_DATABASE_BUSY": true, "CLUSTER_UNAVAILABLE": true},
 	"POST /api/v1/cluster/invitations":                          {"CLUSTER_UNAVAILABLE": true},
 	"GET /api/v1/cluster/members":                               {"CLUSTER_MEMBERSHIP_UNAVAILABLE": true},
 	"POST /api/v1/cluster/members/remove":                       {"CLUSTER_MEMBERSHIP_UNAVAILABLE": true},

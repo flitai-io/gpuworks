@@ -32,11 +32,14 @@ func insertAPIKey(tx *gorm.DB, k *APIKey) error {
 
 // EnsureDefaultAPIKey creates a default only when the serialized transaction
 // still observes an empty key set, in every tenant. Existing configuration is
-// a read-only no-op.
+// a read-only no-op and leaves no audit event.
 // Unknown commit outcomes return no creation fact and must not be blindly replayed.
-func (s *Store) EnsureDefaultAPIKey() (bool, error) {
+func (s *Store) EnsureDefaultAPIKey(a Audit) (bool, error) {
 	has, err := s.HasAnyAPIKeyContext(context.Background())
 	if err != nil || has {
+		if err == nil {
+			a.Mark.NoteUnchanged()
+		}
 		return false, err
 	}
 	_, k, err := prepareAPIKey("default", 0)
@@ -44,25 +47,29 @@ func (s *Store) EnsureDefaultAPIKey() (bool, error) {
 		return false, err
 	}
 	created := false
-	err = s.withBusinessWriteTx(context.Background(), func(tx *gorm.DB) error {
+	err = s.auditedTx(context.Background(), a, s.withBusinessWriteTx, func(tx *gorm.DB, rec *auditTx) error {
 		var count int64
 		if err := acrossTenants(tx).db.Model(&APIKey{}).Count(&count).Error; err != nil {
 			return err
 		}
 		if count != 0 {
+			rec.unchanged()
 			return nil
 		}
-		if err := insertAPIKey(tx, k); err != nil {
+		row := *k
+		if err := insertAPIKey(tx, &row); err != nil {
 			return err
 		}
 		created = true
-		return nil
+		rec.afterCommit(func() {
+			if s.Bus != nil {
+				_ = s.publishOwnedNotification(apiKeyNotifyKey(row.Prefix), row.TenantID)
+			}
+		})
+		return rec.ok(APIKeyAuditObject(&row))
 	})
 	if err != nil {
 		return false, err
-	}
-	if created && s.Bus != nil {
-		_ = s.publishOwnedNotification(apiKeyNotifyKey(k.Prefix), k.TenantID)
 	}
 	return created, nil
 }

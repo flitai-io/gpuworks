@@ -278,7 +278,7 @@ func (s *Store) ClusterAdmissionReplacesKey(ctx context.Context, clusterID, keyF
 		return "", nil
 	}
 	var replaces string
-	err := s.membershipTransaction(ctx, func(tx *gorm.DB) error {
+	err := s.clusterReadTransaction(ctx, func(tx *gorm.DB) error {
 		var admissions []ClusterAdmission
 		if err := tx.Where("key_fingerprint = ?", keyFingerprint).Limit(1).Find(&admissions).Error; err != nil {
 			return err

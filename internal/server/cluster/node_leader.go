@@ -25,6 +25,13 @@ type NodeLeader struct {
 	// spare: it never campaigns or leads, and the node answers such a member
 	// no leader whatever it follows.
 	NonVoter bool
+	// CaughtUp reports whether this member's own database process has caught up
+	// after starting (ADR 0109 decision 20). Once true, it stays true for the
+	// life of that process.
+	CaughtUp bool
+	// CatchUpError is the last error from the catch-up check while CaughtUp is
+	// false; empty once caught up or when no error has occurred.
+	CatchUpError string
 	// Epoch advances on every leadership edge (a leader found, lost, or
 	// changed). Waiting leader searches wake on it (ADR 0147 decision 10.2).
 	Epoch uint64
@@ -77,6 +84,10 @@ type nodeLeadership struct {
 	// voter is what the last query read of the node's own role; known is
 	// false until a query has read it.
 	voter, voterKnown bool
+	// caughtUp is the one-way startup catch-up verdict (node_catch_up.go);
+	// catchUpErr is the last error while !caughtUp.
+	caughtUp   bool
+	catchUpErr string
 
 	// selfLeads tracks whether this member's own database node currently
 	// leads (LocalLeadership).
@@ -224,7 +235,7 @@ func (l *nodeLeadership) addIdentityObserver(fn func(leaderID uint64, leaderAddr
 // lost wakeups across rapid lost -> found transitions.
 func (l *nodeLeadership) stateAndWatch() (NodeLeader, <-chan struct{}) {
 	if l == nil {
-		return NodeLeader{Known: true}, nil
+		return NodeLeader{Known: true, CaughtUp: true}, nil
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -404,6 +415,10 @@ func (l *nodeLeadership) answeredNoIdentity(began time.Time, leader bool, voter,
 	defer l.mu.Unlock()
 	if known {
 		l.voter, l.voterKnown = voter, true
+		if !voter {
+			l.caughtUp = true
+			l.catchUpErr = ""
+		}
 	}
 	if leader && !l.since.IsZero() && began.After(l.since) {
 		l.since, l.noMajority = time.Time{}, false
@@ -426,6 +441,10 @@ func (l *nodeLeadership) answeredLeader(began time.Time, leaderID uint64, leader
 	l.mu.Lock()
 	if known {
 		l.voter, l.voterKnown = voter, true
+		if !voter {
+			l.caughtUp = true
+			l.catchUpErr = ""
+		}
 	}
 	switch {
 	case leaderID != 0:
@@ -494,7 +513,7 @@ func (l *nodeLeadership) answeredSelf(began time.Time, selfLeader bool) {
 // state is the current NodeLeader.
 func (l *nodeLeadership) state() NodeLeader {
 	if l == nil {
-		return NodeLeader{Known: true}
+		return NodeLeader{Known: true, CaughtUp: true}
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -507,6 +526,8 @@ func (l *nodeLeadership) stateLocked() NodeLeader {
 		Since:         l.since,
 		NoMajority:    l.noMajority,
 		NonVoter:      l.voterKnown && !l.voter,
+		CaughtUp:      l.caughtUp,
+		CatchUpError:  l.catchUpErr,
 		Epoch:         l.epoch,
 		IdentityEpoch: l.identityEpoch,
 		LeaderID:      l.leaderID,
@@ -545,4 +566,12 @@ func (n NodeLeader) Lost(now time.Time, hold time.Duration) bool {
 		return false
 	}
 	return n.NoMajority || now.Sub(n.Since) > hold
+}
+
+// CatchingUp reports whether a member should answer readyz 503
+// database_catching_up: its database process has not yet confirmed that it
+// caught up after starting. A non-voter receives no Raft log and is never
+// catching up.
+func (n NodeLeader) CatchingUp() bool {
+	return !n.CaughtUp && !n.NonVoter
 }

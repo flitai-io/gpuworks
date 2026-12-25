@@ -31,6 +31,7 @@ var tenantActions = [len(actionVocabulary)]bool{
 	ActionUsersRead:            true,
 	ActionUsersManage:          true,
 	ActionPlatformTokensManage: true,
+	ActionAuditRead:            true,
 	ActionLimitsRead:           true,
 	ActionTemplatesRead:        true,
 	ActionModelsRead:           true,

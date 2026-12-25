@@ -139,7 +139,7 @@ func deployBulkModel(t *testing.T, env *testenv.Env, node *testenv.Node, served 
 // bootstraps an admin user (id 1) and enables key auth once any key exists.
 func apiKey(t *testing.T, env *testenv.Env) string {
 	t.Helper()
-	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("tunnel-test", 1)
+	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "tunnel-test", 1)
 	if err != nil {
 		t.Fatalf("create api key: %v", err)
 	}

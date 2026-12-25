@@ -18,7 +18,7 @@ func tenantController(t *testing.T, name string, replicas int) (*Controller, *st
 	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	owner, err := st.InTenant(2).CreateLocalUser("tess", "", "tenant-two-password-2026")
+	owner, err := st.InTenant(2).CreateLocalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "tess", "", "tenant-two-password-2026")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestADisabledTenantsReplicasWait(t *testing.T) {
 	if err := st.UpdateInstanceStatus(proto.InstanceStatus{UUID: running.UUID, State: proto.InstRunning}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DisableTenant(context.Background(), 2, store.LockReasonAdmin); err != nil {
+	if _, err := st.DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 	// More replicas are refused at the write; a replica the deployment
@@ -83,7 +83,7 @@ func TestADisabledTenantsReplicasWait(t *testing.T) {
 		t.Fatalf("replicas after the loss = %v, want none placed while the tenant is disabled", got)
 	}
 
-	if _, err := st.EnableTenant(context.Background(), 2); err != nil {
+	if _, err := st.EnableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2); err != nil {
 		t.Fatal(err)
 	}
 	reconcileTimes(t, c, dep, 3)
@@ -142,7 +142,7 @@ func TestARollingRestartWaitsWhileTheTenantIsDisabled(t *testing.T) {
 	if err := st.RequestRollingRestart(dep.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DisableTenant(context.Background(), 2, store.LockReasonAdmin); err != nil {
+	if _, err := st.DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 	reconcileTimes(t, c, dep, 3)
@@ -157,7 +157,7 @@ func TestARollingRestartWaitsWhileTheTenantIsDisabled(t *testing.T) {
 		t.Fatal("the restart request was dropped while the tenant was disabled")
 	}
 
-	if _, err := st.EnableTenant(context.Background(), 2); err != nil {
+	if _, err := st.EnableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2); err != nil {
 		t.Fatal(err)
 	}
 	reconcileTimes(t, c, dep, 1)
@@ -192,7 +192,7 @@ func TestADisabledTenantsPartitionChangeKeepsItsInstance(t *testing.T) {
 	if err := st.SetInstanceState(running, proto.InstRunning, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DisableTenant(context.Background(), 2, store.LockReasonAdmin); err != nil {
+	if _, err := st.DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("VRAMLimitBytes", int64(8<<30)).Error; err != nil {
@@ -205,7 +205,7 @@ func TestADisabledTenantsPartitionChangeKeepsItsInstance(t *testing.T) {
 	if want := `{"scheduler":{"code":"tenant_disabled"}}`; lastSchedule(t, st, dep) != want {
 		t.Fatalf("refusal = %s, want %s", lastSchedule(t, st, dep), want)
 	}
-	if _, err := st.EnableTenant(context.Background(), 2); err != nil {
+	if _, err := st.EnableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2); err != nil {
 		t.Fatal(err)
 	}
 	reconcileTimes(t, c, dep, 1)
@@ -264,7 +264,7 @@ func TestADisabledTenantsScaleDownDrainsWhileAPartitionChangeWaits(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.DisableTenant(context.Background(), 2, store.LockReasonAdmin); err != nil {
+	if _, err := st.DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("VRAMLimitBytes", int64(8<<30)).Error; err != nil {

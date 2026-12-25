@@ -31,7 +31,7 @@ func TestADisabledTenantsEditsAndRestartsAreRefused(t *testing.T) {
 	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	carol, err := st.InTenant(2).CreateLocalUser("carol", "", "tenant-two-password-2026")
+	carol, err := st.InTenant(2).CreateLocalUser(store.SystemAudit(store.AuditSourceSeed, fixtureAction), "carol", "", "tenant-two-password-2026")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestADisabledTenantsEditsAndRestartsAreRefused(t *testing.T) {
 		t.Fatalf("an edit of the configuration alone = %d %s, want it served", rec.Code, rec.Body)
 	}
 	// Once the tenant is enabled, the same replica's restart is served.
-	if _, err := st.EnableTenant(t.Context(), 2); err != nil {
+	if _, err := st.EnableTenant(t.Context(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2); err != nil {
 		t.Fatal(err)
 	}
 	rec = httptest.NewRecorder()

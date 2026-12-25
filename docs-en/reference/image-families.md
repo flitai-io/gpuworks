@@ -148,9 +148,10 @@ There are only two update paths for the system catalog, both on the Images page'
   (both include each source's reason in `detail`). If the channel has not published an image catalog, it returns 404 `UPDATE_NOT_PUBLISHED`. The database remains unchanged in all these cases.
 - **Upload manifest**: `POST /api/v1/images/import`, with the manifest JSON itself as the request body. Use this when the server cannot access the internet:
   On a connected machine, download the file at `image_catalog_v10.path` in the signed channel index. Schema 9 servers use `image_catalog_v9.path`. Schema 8 servers use `image_catalog_v8.path`. Schema 7 servers use `image_catalog_v7.path`. Schema 6 servers use `image_catalog_v6.path`. Schema 5 servers use `image_catalog_v5.path`. Servers whose latest supported schema is 4 (such as v26.12.0) use `image_catalog_v4.path`. Servers whose latest supported schema is 3 (such as v26.11.4) use `<channel>/manifest.json`.
-  Projections from schema 10 use versions such as `schema9.<SHA-256>`. The version changes when content visible to that reader changes. Current servers also recognize the dated markers of older projections. Uploading one to a current server returns 400 `IMAGE_MANIFEST_LEGACY_PROJECTION` and preserves the active catalog and its update source. Use `params.path` to locate the current catalog in the signed index, then download and upload that file.
+  Projections from schema 10 use versions such as `schema9.<first 8 digits of the SHA-256>` (schemas 3 to 7 use the full SHA-256, which v26.12 and v26.13 recognize them by). The version changes when content visible to that reader changes. Current servers also recognize the dated markers of older projections. Uploading one to a current server returns 400 `IMAGE_MANIFEST_LEGACY_PROJECTION` and preserves the active catalog and its update source. Use `params.path` to locate the current catalog in the signed index, then download and upload that file.
 
 Both paths record the imported `catalog_version` as the current catalog version. The settings page's Version and updates section uses it to show whether updates are available.
+Each image catalog entry in the signed channel index takes its `catalog_date` from the full catalog version. Republishing the same file on that channel retains its recorded date. Settings shows the date and eight digest digits (for example, `2026-12-24.b9868792`) when available. Undated projections use a short identifier such as `schema8.b9868792`. When two different identifiers would look identical, Settings keeps more characters to distinguish them. Settings shows the original version of a manually uploaded catalog.
 An uploaded catalog that differs from the channel's is not an available update; its row reads "Uploaded". "Check for updates" and "Use the channel's catalog" then both ask for confirmation first; only after it does the channel's catalog replace the upload under the rules below, and versions that only the uploaded catalog has are deleted or become old versions. Without `replace_uploaded=true` the API answers 409 `IMAGE_CATALOG_UPLOADED`.
 A catalog uploaded before upgrading to a version that keeps this record is not marked as uploaded and has to be uploaded once more; a server upgrade that applies its embedded catalog still replaces an uploaded one.
 
@@ -306,7 +307,7 @@ runtime explanation.
 
 <!-- translation-source-sha256: 39168c329fca1b60b4dac45940c92fb95a7eac8dab8b30e86e9ea76fcc060e2a ### Startup Sync -->
 
-<!-- translation-source-sha256: 6ee8ba0e52dd62e1a941e290fa55a06223548e2af169fd9a32c917ca04908cb6 ### Updating the Catalog -->
+<!-- translation-source-sha256: e565a1b06d1c3708b327ad3997acd4c331de190a3a84b66fd075c7ea6232b9dd ### Updating the Catalog -->
 
 <!-- translation-source-sha256: 68c58d299f19f29c031db4c11c2bc5cc2e977598f6093bde14e28a27d76fc3bc ### Manifest Format -->
 

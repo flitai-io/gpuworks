@@ -55,7 +55,7 @@ func (r *eventStreamRig) signIn(t *testing.T, tenant store.TenantID, username, r
 	if err := r.st.DB().Create(&user).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, session, err := r.st.CreateManagementSession(&user, time.Hour, 24*time.Hour)
+	_, session, err := r.st.CreateManagementSession(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &user, time.Hour, 24*time.Hour)
 	if err != nil || session.TenantID != tenant {
 		t.Fatalf("session for %s = %+v, %v", username, session, err)
 	}
@@ -284,7 +284,11 @@ func TestEventStreamKeepsAnotherTenantsKeyPrefix(t *testing.T) {
 	streams := map[string]<-chan sseFrame{"owner": rig.open(t, theirs), "member": rig.open(t, member), "administrator": rig.open(t, admin)}
 
 	second := rig.st.InTenant(2)
-	if _, err := second.CreateScopedAPIKey("ci", owner.ID, store.APIKeyScope{}); err != nil {
+	dep := &store.Deployment{TenantID: 2, Name: "d", ServedName: "d", Engine: "vllm", State: store.DeployActive}
+	if err := rig.st.DB().Create(dep).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.CreateScopedAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "ci", owner.ID, store.APIKeyScope{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	keys, err := second.ListAPIKeys()
@@ -292,10 +296,10 @@ func TestEventStreamKeepsAnotherTenantsKeyPrefix(t *testing.T) {
 		t.Fatalf("keys = %+v, %v", keys, err)
 	}
 	prefix := keys[0].Prefix
-	if err := second.SetAPIKeyScope(prefix, store.APIKeyScope{}); err != nil {
+	if err := second.SetAPIKeyScope(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), prefix, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep.ID}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := second.RevokeAPIKey(prefix); err != nil {
+	if err := second.RevokeAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), prefix); err != nil {
 		t.Fatal(err)
 	}
 	for who, frames := range streams {
@@ -347,5 +351,58 @@ func TestEventStreamFollowsTheCallersActionsWhileOpen(t *testing.T) {
 			t.Fatal("the stream still names another tenant's instance after its login was checked again")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A private copy of a template is its tenant's: making, editing, copying and
+// deleting one tells the callers of every other tenant, a platform
+// administrator's included, only that a template changed. The market's own
+// copy stays the shared catalog's.
+func TestEventStreamKeepsAnotherTenantsPrivateTemplate(t *testing.T) {
+	rig := newEventStreamRig(t)
+	owner, theirs := rig.signIn(t, 2, "carol", "user")
+	_, neighbour := rig.signIn(t, 3, "dave", "user")
+	_, admin := rig.signIn(t, store.DefaultTenantID, "erin", auth.RoleAdmin)
+	streams := map[string]<-chan sseFrame{"owner": rig.open(t, theirs), "neighbour": rig.open(t, neighbour), "administrator": rig.open(t, admin)}
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	release, _, err := rig.st.StoreCommunitySpec(store.VerifiedCommunitySpec{
+		HubID: "hub", PlanID: "plan", ReleaseID: "release", Version: "v1", PublisherID: "author", PublisherKind: "individual",
+		ManifestSHA: "manifest", Manifest: []byte("signed"), ReceivedFileSHA: "file", Model: flatAPIFixture("acme/market", "signed-spec"),
+	})
+	check(err)
+	second := rig.st.InTenant(2)
+	private := flatAPIFixture("carol/first", release.OriginalSpecName)
+	first, err := second.CommitCommunityMutation(t.Context(), store.CopyMutation{Account: owner.ID, CopyID: release.CopyID, Key: "clone", Revision: 1}, &private)
+	check(err)
+	edited, err := rig.st.InferenceModelByID(first.TemplateID)
+	check(err)
+	parent := store.PrivateParent{PrivateID: edited.Specs[0].ID}
+	edited.Specs[0].Args = `["--max-num-seqs","8"]`
+	check(second.ImportUserCatalog(owner.ID, []store.InferenceModel{*edited}, true))
+	copied, err := second.DerivePrivate(t.Context(), owner.ID, flatAPIFixture("carol/second", "signed-spec"), parent)
+	check(err)
+	check(second.DeleteUserTemplate(owner.ID, "carol/second"))
+
+	key := func(id uint) string { return fmt.Sprint(id) }
+	shared := key(release.TemplateID)
+	for who, frames := range streams {
+		want := []string{shared, "", "", "", ""}
+		if who == "owner" {
+			want = []string{shared, key(first.TemplateID), key(first.TemplateID), key(copied.TemplateID), key(copied.TemplateID)}
+		}
+		var got []string
+		for _, f := range collectSSE(frames, 500*time.Millisecond) {
+			if f.topic == store.InferenceTemplateTopic {
+				got = append(got, f.key)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: template events %q, want %q", who, got, want)
+		}
 	}
 }

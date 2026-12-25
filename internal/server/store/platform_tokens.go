@@ -242,19 +242,27 @@ func (c *platformTokenCache) close() {
 // reads the account: a token written for an account of another tenant is
 // never accepted (VerifyPlatformToken), and the dynamic check refuses
 // writing one (tenant_guard_writes.go).
-func (t *TenantStore) CreatePlatformToken(userID uint, name, scope string, expiresAt *time.Time) (string, *PlatformToken, error) {
-	return t.CreatePlatformTokenContext(context.Background(), userID, name, scope, expiresAt)
+func (t *TenantStore) CreatePlatformToken(a Audit, userID uint, name, scope string, expiresAt *time.Time) (string, *PlatformToken, error) {
+	return t.CreatePlatformTokenContext(context.Background(), a, userID, name, scope, expiresAt)
 }
 
 // CreatePlatformTokenContext is CreatePlatformToken on ctx: a request's write
 // reaches its write ledger and AdmissionWait budget (ADR 0147).
-func (t *TenantStore) CreatePlatformTokenContext(ctx context.Context, userID uint, name, scope string, expiresAt *time.Time) (string, *PlatformToken, error) {
+func (t *TenantStore) CreatePlatformTokenContext(ctx context.Context, a Audit, userID uint, name, scope string, expiresAt *time.Time) (string, *PlatformToken, error) {
 	if !ValidPlatformTokenScope(scope) {
 		return "", nil, errors.New("scope must be read, recoverable or write")
 	}
 	full, prefix := auth.NewPlatformToken()
-	row := &PlatformToken{TenantID: t.id, UserID: userID, Name: name, Prefix: prefix, Hash: auth.HashPlatformToken(full), Scope: scope, ExpiresAt: expiresAt}
-	if err := t.db().WithContext(ctx).Create(row).Error; err != nil {
+	hash := auth.HashPlatformToken(full)
+	var row *PlatformToken
+	err := t.s.auditedTx(ctx, a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		row = &PlatformToken{TenantID: t.id, UserID: userID, Name: name, Prefix: prefix, Hash: hash, Scope: scope, ExpiresAt: expiresAt}
+		if err := t.mark(tx).Create(row).Error; err != nil {
+			return err
+		}
+		return rec.ok(PlatformTokenAuditObject(row))
+	})
+	if err != nil {
 		return "", nil, err
 	}
 	return full, row, nil
@@ -284,13 +292,13 @@ func (t *TenantStore) ListPlatformTokensContext(ctx context.Context, userID uint
 
 // DeletePlatformToken revokes one of userID's tokens. Another account's
 // token, or another tenant's, reads as not found.
-func (t *TenantStore) DeletePlatformToken(userID, id uint) (*PlatformToken, error) {
-	return t.DeletePlatformTokenContext(context.Background(), userID, id)
+func (t *TenantStore) DeletePlatformToken(a Audit, userID, id uint) (*PlatformToken, error) {
+	return t.DeletePlatformTokenContext(context.Background(), a, userID, id)
 }
 
 // DeletePlatformTokenContext is DeletePlatformToken on ctx: a request's
 // write reaches its write ledger (ADR 0147 decision 3 B).
-func (t *TenantStore) DeletePlatformTokenContext(ctx context.Context, userID, id uint) (*PlatformToken, error) {
+func (t *TenantStore) DeletePlatformTokenContext(ctx context.Context, a Audit, userID, id uint) (*PlatformToken, error) {
 	s := t.s
 	// Share one pre-work admission window across the lookup and delete, and
 	// run the lookup on the read pool so a missing token never queues on the
@@ -303,16 +311,29 @@ func (t *TenantStore) DeletePlatformTokenContext(ctx context.Context, userID, id
 		}
 		return nil, err
 	}
-	err := t.platformTokens(t.db().WithContext(ctx)).Where("id = ?", row.ID).Delete(&PlatformToken{}).Error
-	// Forget the token even when the delete errored: re-reading is always
-	// safe, trusting a possibly revoked token is not.
-	s.platformTokens.forgetToken(row.Hash, row.ID)
+	err := s.auditedTx(ctx, a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		res := t.platformTokens(tx).Where("id = ?", row.ID).Delete(&PlatformToken{})
+		if res.Error != nil {
+			return res.Error
+		}
+		// Open streams re-check their credential on this topic, so one opened
+		// with this token ends before it forwards another change.
+		rec.afterCommit(func() {
+			s.platformTokens.forgetToken(row.Hash, row.ID)
+			s.publishManagementSession(strconv.FormatUint(uint64(row.ID), 10), "platform-token-revoked")
+		})
+		if res.RowsAffected == 0 {
+			rec.unchanged()
+			return nil
+		}
+		return rec.ok(PlatformTokenAuditObject(&row))
+	})
 	if err != nil {
+		// Forget the token even when the delete errored: re-reading is always
+		// safe, trusting a possibly revoked token is not.
+		s.platformTokens.forgetToken(row.Hash, row.ID)
 		return nil, err
 	}
-	// Open streams re-check their credential on this topic, so one opened
-	// with this token ends before it forwards another change.
-	s.publishManagementSession(strconv.FormatUint(uint64(row.ID), 10), "platform-token-revoked")
 	return &row, nil
 }
 

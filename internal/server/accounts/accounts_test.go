@@ -126,17 +126,41 @@ type fakeStore struct {
 	created string
 	// tenant is the store's tenant, 1 when unset, and others are its views
 	// of other tenants.
+	tenant   uint
+	others   map[uint]*fakeStore
+	module   string
+	origin   Origin
+	refusals []fakeRefusal
+}
+
+type fakeRefusal struct {
 	tenant uint
-	others map[uint]*fakeStore
+	module string
+	origin Origin
+	target User
+	source string
+	code   string
 }
 
 func (f *fakeStore) Tenant() uint { return max(f.tenant, 1) }
 
 func (f *fakeStore) In(tenant uint) Store {
 	if o := f.others[tenant]; o != nil {
+		o.module, o.origin = f.module, f.origin
 		return o
 	}
-	return &fakeStore{tenant: tenant}
+	return &fakeStore{tenant: tenant, module: f.module, origin: f.origin}
+}
+
+func (f *fakeStore) As(module string, o Origin) Store {
+	f.module, f.origin = module, o
+	return f
+}
+
+func (f *fakeStore) RecordRefusal(target User, source, code string) {
+	f.refusals = append(f.refusals, fakeRefusal{
+		tenant: f.Tenant(), module: f.module, origin: f.origin, target: target, source: source, code: code,
+	})
 }
 
 func (f *fakeStore) find(subject string) (User, error) {
@@ -675,4 +699,96 @@ func TestASourcesEntryIsOnThePagesItsOwnerNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("on no page", "acme", map[string]bool{"default": false, "second": false})
+}
+
+type fakeMark struct {
+	recorded  bool
+	unchanged bool
+}
+
+func (m *fakeMark) Recorded() bool { return m.recorded }
+func (m *fakeMark) NoteUnchanged() { m.unchanged = true }
+
+// ForRequest and In commute, and signIn records refusals for business sign-in
+// outcomes only, never for invalid handles, bad profiles, unknown sources or
+// database errors.
+func TestForRequestOrderAndSignInRefusalRecording(t *testing.T) {
+	t2 := &fakeStore{
+		tenant: 2,
+		linked: map[string]User{
+			"dis": {ID: 11, Username: "dis", SignInRefusal: messages.NewProductError(messages.ErrorUserDisabled, "disabled", nil)},
+			"lck": {ID: 12, Username: "lck", SignInRefusal: messages.NewProductError(messages.ErrorAccountLocked, "locked", nil)},
+		},
+	}
+	root := &fakeStore{tenant: 1, others: map[uint]*fakeStore{2: t2}}
+	r := NewRegistry(root, serverconfig.ProvisionAuto, nil)
+	if err := r.Declare("sso", "acme"); err != nil {
+		t.Fatal(err)
+	}
+	origin := Origin{RequestID: "req-1", ClientAddr: "198.51.100.7", PeerAddr: "192.0.2.10", Mark: &fakeMark{}}
+	handle := strings.Repeat("a", 64)
+
+	// Both orderings reach tenant 2 with the same module and origin.
+	a1 := r.For("sso").In(2).ForRequest(origin)
+	a2 := r.For("sso").ForRequest(origin).In(2)
+	if _, err := a1.SignIn("acme", "dis", Profile{Username: "dis"}, handle); code(err) != messages.ErrorUserDisabled {
+		t.Fatalf("disabled = %v", err)
+	}
+	if _, err := a2.SignIn("acme", "lck", Profile{Username: "lck"}, handle); code(err) != messages.ErrorAccountLocked {
+		t.Fatalf("locked = %v", err)
+	}
+	if _, err := a1.SignInWithoutProvisioning("acme", "unlinked", Profile{Username: "new"}, handle); code(err) != messages.ErrorIdentityNotProvisioned {
+		t.Fatalf("unlinked = %v", err)
+	}
+	for _, pe := range []*messages.ProductError{
+		messages.TenantDisabled(),
+		messages.NewProductError(messages.ErrorIdentityUsernameTaken, "taken", nil),
+		messages.NewProductError(messages.ErrorTenantNotFound, "missing", nil),
+	} {
+		t2.err = pe
+		if _, err := a1.SignIn("acme", "unlinked", Profile{Username: "new"}, handle); code(err) != pe.Code() {
+			t.Fatalf("%s = %v", pe.Code(), err)
+		}
+	}
+	// Errors that must NOT record a refusal.
+	t2.err = errors.New("database is locked")
+	_, _ = a1.SignIn("acme", "unlinked", Profile{Username: "new"}, handle)
+	t2.err = nil
+	t2.linkErr = errors.New("connection refused")
+	_, _ = a1.SignIn("acme", "dis", Profile{Username: "dis"}, handle)
+	t2.linkErr = nil
+	_, _ = a1.SignIn("acme", "dis", Profile{Username: "dis"}, "bad-handle")
+	_, _ = a1.SignIn("acme", "dis", Profile{Username: ""}, handle)
+	_, _ = a1.SignIn("other", "dis", Profile{Username: "dis"}, handle)
+
+	want := []struct {
+		targetID uint
+		code     string
+	}{
+		{11, messages.ErrorUserDisabled},
+		{12, messages.ErrorAccountLocked},
+		{0, messages.ErrorIdentityNotProvisioned},
+		{0, messages.ErrorTenantDisabled},
+		{0, messages.ErrorIdentityUsernameTaken},
+		{0, messages.ErrorTenantNotFound},
+	}
+	if len(t2.refusals) != len(want) {
+		t.Fatalf("recorded %d refusals %+v, want %d", len(t2.refusals), t2.refusals, len(want))
+	}
+	for i, w := range want {
+		got := t2.refusals[i]
+		if got.tenant != 2 || got.module != "sso" || got.origin != origin || got.source != "acme" || got.target.ID != w.targetID || got.code != w.code {
+			t.Errorf("refusal %d = %+v, want target=%d code=%s", i, got, w.targetID, w.code)
+		}
+	}
+
+	// No-op Upsert marks unchanged when Mark supports NoteUnchanged.
+	mark := &fakeMark{}
+	t2.linked["same"] = User{ID: 13, Username: "sam", DisplayName: "Sam"}
+	if _, err := r.For("sso").In(2).ForRequest(Origin{Mark: mark}).Upsert("acme", "same", Profile{Username: "sam", DisplayName: "Sam"}); err != nil {
+		t.Fatal(err)
+	}
+	if !mark.unchanged {
+		t.Error("no-op Upsert did not note unchanged on origin mark")
+	}
 }

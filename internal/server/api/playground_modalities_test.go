@@ -25,7 +25,7 @@ func TestPlaygroundCatalogRespectsTheRunningReplicasImageLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, _, _, err := st.EnsureAdmin("admin", "admin-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "admin-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	node, err := st.RegisterNode("vision-node", store.HashToken("token"), "vision-node")

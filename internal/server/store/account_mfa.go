@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"time"
@@ -140,13 +141,16 @@ func (t *TenantStore) verifyMFATx(tx *gorm.DB, userID uint, method mfa.Method, c
 
 // RemoveMFA removes the account's own factor of method with a current code
 // of it (VerifyMFA's errors otherwise).
-func (t *TenantStore) RemoveMFA(userID uint, method mfa.Method, code string, now time.Time) error {
-	return t.db().Transaction(func(tx *gorm.DB) error {
+func (t *TenantStore) RemoveMFA(a Audit, userID uint, method mfa.Method, code string, now time.Time) error {
+	return t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		f, err := t.verifyMFATx(tx, userID, method, code, now)
 		if err != nil {
 			return err
 		}
-		return t.deleteFactorsTx(tx, []MFAFactor{*f})
+		if err := t.deleteFactorsTx(tx, []MFAFactor{*f}); err != nil {
+			return err
+		}
+		return t.recordAccount(tx, rec, userID)
 	})
 }
 
@@ -156,13 +160,12 @@ func (t *TenantStore) RemoveMFA(userID uint, method mfa.Method, code string, now
 // sign-in needs no second factor. An account without one is answered as it
 // is. The administrator's own factors are ErrOwnMFAReset and a local
 // administrator's ErrLocalAdminMFAReset (ADR 0143 decision 6).
-func (t *TenantStore) ResetUserMFA(actor, id uint) (*User, error) {
+func (t *TenantStore) ResetUserMFA(a Audit, actor, id uint) (*User, error) {
 	if id == actor {
 		return nil, ErrOwnMFAReset
 	}
 	var u User
-	removed := false
-	err := t.db().Transaction(func(tx *gorm.DB) error {
+	err := t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		if err := t.users(tx).First(&u, id).Error; err != nil {
 			return sessionLookupError(err)
 		}
@@ -170,17 +173,21 @@ func (t *TenantStore) ResetUserMFA(actor, id uint) (*User, error) {
 			return ErrLocalAdminMFAReset
 		}
 		n, err := t.deleteFactorsOfTx(tx, u.ID)
-		if err != nil || n == 0 {
+		if err != nil {
 			return err
 		}
-		removed = true
-		return t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
+		if n == 0 {
+			rec.unchanged()
+			return nil
+		}
+		if err := t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error; err != nil {
+			return err
+		}
+		rec.afterCommit(func() { t.s.publishManagementSession(strconv.FormatUint(uint64(u.ID), 10), "mfa-reset") })
+		return rec.ok(UserAuditObject(&u))
 	})
 	if err != nil {
 		return nil, err
-	}
-	if removed {
-		t.s.publishManagementSession(strconv.FormatUint(uint64(u.ID), 10), "mfa-reset")
 	}
 	return &u, nil
 }

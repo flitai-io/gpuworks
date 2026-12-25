@@ -77,7 +77,7 @@ func (f *fakeNotices) List(tenant store.TenantID, userID uint) (dto.NoticeList, 
 	return out, f.err
 }
 
-func (f *fakeNotices) MarkRead(tenant store.TenantID, userID uint, ids []string) error {
+func (f *fakeNotices) MarkRead(_ store.Audit, tenant store.TenantID, userID uint, ids []string) error {
 	f.tenants = append(f.tenants, tenant)
 	if f.err != nil {
 		return f.err

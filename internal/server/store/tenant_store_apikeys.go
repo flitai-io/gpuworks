@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"time"
@@ -41,14 +42,16 @@ func (t *TenantStore) grantsUnder(db *gorm.DB) *gorm.DB {
 
 // CreateAPIKey makes a key of account userID, an account of the tenant,
 // that reaches every deployment of the tenant, returning the full key once.
-func (t *TenantStore) CreateAPIKey(name string, userID uint) (fullKey string, err error) {
-	return t.CreateScopedAPIKey(name, userID, APIKeyScope{})
+func (t *TenantStore) CreateAPIKey(a Audit, name string, userID uint) (fullKey string, err error) {
+	return t.CreateScopedAPIKey(a, name, userID, APIKeyScope{}, nil)
 }
 
 // CreateScopedAPIKey is CreateAPIKey limited to scope, whose deployments
 // must be the tenant's: an id of another tenant's deployment is unknown here
-// (UnknownDeploymentsError), as one that does not exist is.
-func (t *TenantStore) CreateScopedAPIKey(name string, userID uint, scope APIKeyScope) (fullKey string, err error) {
+// (UnknownDeploymentsError), as one that does not exist is. When priority is
+// non-nil, the key is bound to it in the same transaction; an invalid class or
+// ceiling refuses the creation (ErrPriorityClassInvalid) and leaves no key.
+func (t *TenantStore) CreateScopedAPIKey(a Audit, name string, userID uint, scope APIKeyScope, priority *APIKeyPriority) (fullKey string, err error) {
 	ids, err := normalizeAPIKeyScope(scope)
 	if err != nil {
 		return "", err
@@ -58,18 +61,32 @@ func (t *TenantStore) CreateScopedAPIKey(name string, userID uint, scope APIKeyS
 	if err != nil {
 		return "", err
 	}
-	k := &APIKey{TenantID: t.id, Name: name, Prefix: prefix, Hash: hash, UserID: userID, Restricted: scope.Restricted}
-	err = t.db().Transaction(func(tx *gorm.DB) error {
+	err = t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		k := &APIKey{TenantID: t.id, Name: name, Prefix: prefix, Hash: hash, UserID: userID, Restricted: scope.Restricted}
+		if priority != nil {
+			bound, err := resolveAPIKeyPriorityTx(tx, *priority)
+			if err != nil {
+				return err
+			}
+			k.PriorityClassID = bound.classID
+			k.PriorityCeilingClassID = bound.ceilingID
+			k.PriorityPolicy = string(bound.policy)
+		}
 		if err := t.mark(tx).Create(k).Error; err != nil {
 			return err
 		}
-		return t.grantAPIKeyDeployments(tx, k.ID, ids)
+		if err := t.grantAPIKeyDeployments(tx, k.ID, ids); err != nil {
+			return err
+		}
+		rec.afterCommit(func() {
+			t.s.apiKeys.changed()
+			t.s.publishOwned(t.id, "apikey", prefix, "created")
+		})
+		return rec.ok(APIKeyAuditObject(k))
 	})
 	if err != nil {
 		return "", err
 	}
-	t.s.apiKeys.changed()
-	t.s.publishOwned(t.id, "apikey", prefix, "created")
 	return full, nil
 }
 
@@ -103,47 +120,63 @@ func (t *TenantStore) APIKeyOwner(prefix string) (uint, error) {
 
 // RevokeAPIKey stops the tenant's key prefix authenticating, keeping its row
 // (and so its name in the usage it has). A prefix that is not a key of the
-// tenant is ErrNotFound; an already revoked key remains a no-op.
-func (t *TenantStore) RevokeAPIKey(prefix string) error {
-	changed := false
-	err := t.db().Transaction(func(tx *gorm.DB) error {
+// tenant is ErrNotFound; an already revoked key remains a no-op and leaves no
+// audit event.
+func (t *TenantStore) RevokeAPIKey(a Audit, prefix string) error {
+	err := t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		result := t.keys(tx).Where("prefix = ? AND revoked_at IS NULL", prefix).
 			Update("revoked_at", time.Now().UTC())
 		if result.Error != nil {
 			return result.Error
 		}
-		changed = result.RowsAffected > 0
-		if changed {
+		if result.RowsAffected == 0 {
+			// The UPDATE acquires SQLite's writer before this existence check, so
+			// a concurrent create cannot turn an unmatched target into a live key
+			// that we acknowledge without revoking.
+			var existing APIKey
+			err := t.keys(tx).Select("id").Where("prefix = ?", prefix).First(&existing).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			rec.afterCommit(func() { t.s.apiKeys.forget(prefix) })
+			rec.unchanged()
 			return nil
 		}
-		// The UPDATE acquires SQLite's writer before this existence check, so
-		// a concurrent create cannot turn an unmatched target into a live key
-		// that we acknowledge without revoking.
-		var existing APIKey
-		err := t.keys(tx).Select("id").Where("prefix = ?", prefix).First(&existing).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrNotFound
+		var obj AuditObject
+		if t.s.keepsAudit() {
+			var row APIKey
+			if err := t.keys(tx).Select("tenant_id", "prefix", "name").Where("prefix = ?", prefix).First(&row).Error; err != nil {
+				return err
+			}
+			obj = APIKeyAuditObject(&row)
 		}
-		return err
+		rec.afterCommit(func() {
+			t.s.apiKeys.forget(prefix)
+			t.s.publishOwned(t.id, "apikey", prefix, "revoked")
+		})
+		return rec.ok(obj)
 	})
-	// Forget the key even when the write errored: re-verifying against the
-	// database is always safe, trusting a possibly revoked key is not.
-	t.s.apiKeys.forget(prefix)
-	if err == nil && changed {
-		t.s.publishOwned(t.id, "apikey", prefix, "revoked")
+	if err != nil {
+		// Forget the key even when the write errored: re-verifying against the
+		// database is always safe, trusting a possibly revoked key is not.
+		t.s.apiKeys.forget(prefix)
 	}
 	return err
 }
 
 // SetAPIKeyScope replaces the scope of the tenant's live key prefix. A key
-// that is unknown, revoked or another tenant's is ErrNotFound. The gateway
-// sees the new scope on the key's next request.
-func (t *TenantStore) SetAPIKeyScope(prefix string, scope APIKeyScope) error {
+// that is unknown, revoked or another tenant's is ErrNotFound. Setting the
+// same scope again writes nothing and leaves no audit event. The gateway sees
+// the new scope on the key's next request.
+func (t *TenantStore) SetAPIKeyScope(a Audit, prefix string, scope APIKeyScope) error {
 	ids, err := normalizeAPIKeyScope(scope)
 	if err != nil {
 		return err
 	}
-	err = t.db().Transaction(func(tx *gorm.DB) error {
+	err = t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		var k APIKey
 		if err := t.keys(tx).Where("prefix = ? AND revoked_at IS NULL", prefix).First(&k).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -151,19 +184,35 @@ func (t *TenantStore) SetAPIKeyScope(prefix string, scope APIKeyScope) error {
 			}
 			return err
 		}
+		var current []uint
+		if k.Restricted {
+			if err := grantsOf(t.mark(tx), k.ID).Order("deployment_id").Pluck("deployment_id", &current).Error; err != nil {
+				return err
+			}
+		}
+		if k.Restricted == scope.Restricted && slices.Equal(current, ids) {
+			rec.unchanged()
+			return nil
+		}
 		if err := t.keys(tx).Where("id = ?", k.ID).Update("restricted", scope.Restricted).Error; err != nil {
 			return err
 		}
 		if err := grantsOf(t.mark(tx), k.ID).Delete(&APIKeyDeployment{}).Error; err != nil {
 			return err
 		}
-		return t.grantAPIKeyDeployments(tx, k.ID, ids)
+		if err := t.grantAPIKeyDeployments(tx, k.ID, ids); err != nil {
+			return err
+		}
+		rec.afterCommit(func() {
+			t.s.apiKeys.forget(prefix)
+			t.s.publishOwned(t.id, "apikey", prefix, "updated")
+		})
+		return rec.ok(APIKeyAuditObject(&k))
 	})
-	// Forget the cached scope even when the write failed: re-reading it is
-	// always safe, trusting a possibly widened one is not.
-	t.s.apiKeys.forget(prefix)
-	if err == nil {
-		t.s.publishOwned(t.id, "apikey", prefix, "updated")
+	if err != nil {
+		// Forget the cached scope even when the write failed: re-reading it is
+		// always safe, trusting a possibly widened one is not.
+		t.s.apiKeys.forget(prefix)
 	}
 	return err
 }

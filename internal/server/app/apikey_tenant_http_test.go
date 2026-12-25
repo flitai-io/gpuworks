@@ -30,7 +30,7 @@ func TestAKeyATenantMakesCallsOnlyItsTenantsModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := st.InTenant(2)
-	erin, err := second.CreateLocalUser("erin", "Erin", testenv.AdminPassword)
+	erin, err := second.CreateLocalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "erin", "Erin", testenv.AdminPassword)
 	if err != nil {
 		t.Fatal(err)
 	}

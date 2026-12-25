@@ -17,6 +17,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/nodelabel"
+	"gpuworks.ai/gpuworks/internal/server/priority"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
 )
 
@@ -123,8 +124,8 @@ func TestEventsNameTheTenantOfADeploymentsRows(t *testing.T) {
 		{"health check", func() error { return st.SetDeploymentHealthCheck(id, true, 30) }, []string{"deployment/health_check"}},
 		{"tokenize", func() error { return st.SetDeploymentTokenize(id, false) }, []string{"deployment/tokenize"}},
 		{"placement", func() error { return st.SetDeploymentPlacement(id, placement(), `{"p":1}`, "[]", 0) }, []string{"deployment/placement"}},
-		{"scheduled placement", func() error { return st.ScheduleDeploymentPlacement(ctx, id, `{"p":2}`, "[]", 0) }, []string{"deployment/placement"}},
-		{"units auto", func() error { return st.SetDeploymentUnitsAuto(id, true, "") }, []string{"deployment/placement"}},
+		{"scheduled placement", func() error { return st.ScheduleDeploymentPlacement(ctx, id, placement(), `{"p":2}`, "[]", 0) }, []string{"deployment/placement"}},
+		{"units auto", func() error { return st.SetDeploymentUnitsAuto(id, true, "", "") }, []string{"deployment/placement"}},
 		{"desired state", func() error {
 			in, err := st.InstanceByUUID("a")
 			if err != nil {
@@ -145,8 +146,12 @@ func TestEventsNameTheTenantOfADeploymentsRows(t *testing.T) {
 		}, []string{"deployment/" + DeploymentChangeRequirements}},
 		{"replicas", func() error { return st.ScaleDeploymentReplicas(id, 2, 3, nil) }, []string{"deployment/replicas"}},
 		{"scheduled replicas", func() error { return st.ScheduleDeploymentReplicas(ctx, id, 3, 2) }, []string{"deployment/replicas"}},
-		{"replica units", func() error { return st.SetDeploymentReplicaUnits(id, ReplicaUnitsPatch{Replicas: 2}) }, []string{"deployment/replicas"}},
-		{"scheduled replica units", func() error { return st.ScheduleDeploymentReplicaUnits(ctx, id, ReplicaUnitsPatch{Replicas: 2}) }, []string{"deployment/replicas"}},
+		{"replica units", func() error {
+			return st.SetDeploymentReplicaUnits(id, ReplicaUnitsPatch{From: placement(), Replicas: 2})
+		}, []string{"deployment/replicas"}},
+		{"scheduled replica units", func() error {
+			return st.ScheduleDeploymentReplicaUnits(ctx, id, ReplicaUnitsPatch{From: placement(), Replicas: 2})
+		}, []string{"deployment/replicas"}},
 		{"schedule created", func() error { return st.CreateLifecycleSchedule(&order) }, []string{"deployment/schedule"}},
 		{"schedule changed", func() error { return st.UpdateLifecycleSchedule(2, &order) }, []string{"deployment/schedule"}},
 		{"schedule deleted", func() error { return st.DeleteLifecycleSchedule(2, id, order.ID) }, []string{"deployment/schedule"}},
@@ -251,7 +256,9 @@ func TestEventsNameTheTenantOfItsBatchesRunsAndKeys(t *testing.T) {
 
 	user := User{TenantID: 2, Username: "carol", Role: "user"}
 	must(t, "user", st.db.Create(&user).Error)
-	full, err := second.CreateScopedAPIKey("theirs", user.ID, APIKeyScope{})
+	dep := &Deployment{TenantID: 2, Name: "d", ServedName: "d", Engine: "vllm", State: DeployActive}
+	must(t, "deployment", st.db.Create(dep).Error)
+	full, err := second.CreateScopedAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "theirs", user.ID, APIKeyScope{}, nil)
 	must(t, "create key", err)
 	keys, err := second.ListAPIKeys()
 	must(t, "list keys", err)
@@ -259,15 +266,15 @@ func TestEventsNameTheTenantOfItsBatchesRunsAndKeys(t *testing.T) {
 		t.Fatalf("keys = %+v", keys)
 	}
 	seen.expect("create key", 2, "apikey/created")
-	must(t, "scope key", second.SetAPIKeyScope(keys[0].Prefix, APIKeyScope{}))
+	must(t, "scope key", second.SetAPIKeyScope(SystemAudit(AuditSourceSeed, "tests.prepare"), keys[0].Prefix, APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep.ID}}))
 	seen.expect("scope key", 2, "apikey/updated")
-	must(t, "key priority", second.SetAPIKeyPriority(keys[0].Prefix, APIKeyPriority{}))
+	must(t, "key priority", second.SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), keys[0].Prefix, APIKeyPriority{Class: priority.High, Policy: priority.PolicyFixed}))
 	seen.expect("key priority", 2, "apikey/updated")
-	must(t, "revoke key", second.RevokeAPIKey(keys[0].Prefix))
+	must(t, "revoke key", second.RevokeAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), keys[0].Prefix))
 	seen.expect("revoke key", 2, "apikey/revoked")
-	_, err = second.CreateScopedAPIKey("another", user.ID, APIKeyScope{})
+	_, err = second.CreateScopedAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "another", user.ID, APIKeyScope{}, nil)
 	must(t, "create key", err)
-	_, revoked, err := second.RevokeUserAPIKeys(user.ID)
+	_, revoked, err := second.RevokeUserAPIKeys(SystemAudit(AuditSourceSeed, "tests.prepare"), user.ID)
 	if err != nil || revoked != 1 {
 		t.Fatalf("revoke the account's keys = %d, %v", revoked, err)
 	}
@@ -364,7 +371,7 @@ func TestReplayedNoticeNamesNoTenant(t *testing.T) {
 	if got := seen.drain(); len(got) != 1 || got[0] != (bus.Event{Topic: "instance", Key: "lost", Reason: "created"}) {
 		t.Fatalf("replay = %+v", got)
 	}
-	if created, err := st.EnsureDefaultAPIKey(); err != nil || !created {
+	if created, err := st.EnsureDefaultAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare")); err != nil || !created {
 		t.Fatalf("default key = %v, %v", created, err)
 	}
 	seen.expect("default key", DefaultTenantID, "apikey/created")
