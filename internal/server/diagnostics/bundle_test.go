@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -59,6 +60,9 @@ func (f *fakeSources) DeploymentStartup(id uint) (StartupRecords, error) { retur
 func (f *fakeSources) EventInstances(uint, time.Time, time.Time, int) ([]StartupInstance, error) {
 	return f.named, nil
 }
+func (f *fakeSources) SuggestScope(context.Context, time.Time, int, int) (SuggestedScope, error) {
+	return SuggestedScope{}, nil
+}
 
 func (f *fakeSources) Snapshot(_ context.Context, scope SnapshotScope) (map[string]any, error) {
 	return map[string]any{
@@ -75,7 +79,10 @@ func (f *fakeSources) Version() string          { return "v-test" }
 func tarOf(t *testing.T, files map[string]string) []byte {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	for name, body := range files {
+	names := keys(files)
+	slices.Sort(names)
+	for _, name := range names {
+		body := files[name]
 		_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(body))})
 		_, _ = tw.Write([]byte(body))
 	}
@@ -164,7 +171,7 @@ func TestBundleCollectsTheWindowRedactedAndSaysWhatItSkipped(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(m.stallDir(), stallIn), []byte("gpuworks stall report\nwaiting:\n  4s  log output\n"), 0o600)
 	_ = os.WriteFile(filepath.Join(m.stallDir(), stallOld), []byte("gpuworks stall report\n"), 0o600)
 
-	b, err := m.StartBundle(context.Background(), BundleRequest{DeploymentIDs: []uint{7}, NodeUUIDs: []string{"n-run", "n-old", "n-pick"}, RequestedBy: "admin"})
+	b, err := m.StartBundle(context.Background(), BundleRequest{From: now.Add(-time.Hour), DeploymentIDs: []uint{7}, NodeUUIDs: []string{"n-run", "n-old", "n-pick"}, RequestedBy: "admin"})
 	if err != nil {
 		t.Fatal(err)
 	}

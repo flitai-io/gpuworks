@@ -28,13 +28,14 @@ type Tee struct {
 }
 
 type shared struct {
-	mu sync.Mutex
-	// session is the open session (nil when none, so a record outside a
-	// session costs one atomic load); last is the latest one, open or not.
+	mu      sync.Mutex
 	rolling atomic.Pointer[Rolling]
-	session atomic.Pointer[session]
-	last    atomic.Pointer[session]
-	now     func() time.Time
+	// session is the open session (nil when none); last is the latest one,
+	// open or not.
+	session       atomic.Pointer[session]
+	last          atomic.Pointer[session]
+	now           func() time.Time
+	filterFactory func() SessionFilter
 }
 
 type session struct {
@@ -45,6 +46,7 @@ type session struct {
 	limit   int64
 	file    *os.File
 	handler slog.Handler
+	filter  SessionFilter
 	written atomic.Int64
 	mu      sync.Mutex // serializes writes and the close
 	closed  bool
@@ -73,6 +75,14 @@ func New(inner slog.Handler) *Tee {
 // SetClock replaces the clock; tests use it.
 func (t *Tee) SetClock(now func() time.Time) { t.shared.now = now }
 
+// SetSessionFilter installs a factory that creates a fresh SessionFilter for
+// each debug session started on this Tee.
+func (t *Tee) SetSessionFilter(factory func() SessionFilter) {
+	t.shared.mu.Lock()
+	t.shared.filterFactory = factory
+	t.shared.mu.Unlock()
+}
+
 // Start opens a session writing to path until the deadline or limit bytes,
 // replacing any open session (which ends as "stopped").
 func (t *Tee) Start(id, path string, until time.Time, limit int64) error {
@@ -89,6 +99,9 @@ func (t *Tee) Start(id, path string, until time.Time, limit int64) error {
 	s := &session{owner: t.shared, id: id, path: path, until: until, limit: limit, file: f}
 	s.handler = slog.NewTextHandler(&limitedWriter{s: s}, &slog.HandlerOptions{Level: slog.LevelDebug})
 	t.shared.mu.Lock()
+	if t.shared.filterFactory != nil {
+		s.filter = t.shared.filterFactory()
+	}
 	previous := t.shared.session.Swap(s)
 	t.shared.last.Store(s)
 	t.shared.mu.Unlock()
@@ -158,6 +171,15 @@ func (t *Tee) Handle(ctx context.Context, r slog.Record) error {
 			r = r.Clone()
 			r.AddAttrs(t.pre...)
 		}
+		if s.filter != nil {
+			allow, summaries := s.filter.Allow(t.shared.now(), r)
+			for _, sum := range summaries {
+				_ = s.handler.Handle(ctx, sum)
+			}
+			if !allow {
+				return err
+			}
+		}
 		_ = s.handler.Handle(ctx, r)
 	}
 	return err
@@ -193,7 +215,18 @@ func (t *Tee) WithGroup(name string) slog.Handler {
 	return &Tee{inner: t.inner.WithGroup(name), background: t.background.WithGroup(name), shared: t.shared, pre: t.pre}
 }
 
+// endedSizeLimit is the reason of a session its own limit closed.
+const endedSizeLimit = "size_limit"
+
 func (s *session) close(reason string) {
+	// The size limit closes the session from inside the handler's own write,
+	// with the handler's lock held: another record through it would wait for
+	// that lock forever, and there is no room left for one.
+	if s.filter != nil && reason != endedSizeLimit {
+		for _, sum := range s.filter.Flush(s.owner.now()) {
+			_ = s.handler.Handle(context.Background(), sum)
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -219,7 +252,7 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 	}
 	if s.written.Load()+int64(len(p)) > s.limit {
 		s.mu.Unlock()
-		s.close("size_limit")
+		s.close(endedSizeLimit)
 		return len(p), nil
 	}
 	n, err := s.file.Write(p)

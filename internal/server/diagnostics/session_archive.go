@@ -145,6 +145,44 @@ func localEntry(name, p string, budget *atomic.Int64, add addBundleItem) {
 	add(collectedItem(name, info.Size(), false), &stagedEntry{name: name, path: p, bytes: info.Size()})
 }
 
+func (m *Manager) stageNodeDebug(ctx context.Context, r io.Reader, size int64, name, local string, sessionOnly bool, from, to time.Time, debugBudget *atomic.Int64) (BundleItem, *stagedEntry) {
+	if err := m.mkdirAll(filepath.Dir(local), 0o700); err != nil {
+		return failedItem(name, messages.CheckDiagnosticsItemStageFailed, err, 0), nil
+	}
+	f, err := m.createFile(local)
+	if err != nil {
+		return failedItem(name, messages.CheckDiagnosticsItemStageFailed, err, 0), nil
+	}
+	var n int64
+	var truncated bool
+	out := &budgetWriter{w: f, budget: &partBudget{member: NodeDebugBytes, bundle: debugBudget}}
+	input := ctxReader{ctx, io.LimitReader(r, NodeDebugBytes)}
+	if sessionOnly {
+		n, err = io.Copy(out, input)
+		truncated = size > NodeDebugBytes
+	} else {
+		n, truncated, err = filterLogWindow(input, out, from, to, NodeDebugBytes)
+	}
+	if errors.Is(err, errPartBudget) {
+		truncated, err = true, nil
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		code := messages.CheckDiagnosticsItemReadFailed
+		if isStorageFullError(err) {
+			code = messages.CheckDiagnosticsItemStageFailed
+		}
+		return failedItem(name, code, err, n), nil
+	}
+	if n == 0 && truncated {
+		_ = os.Remove(local)
+		return skippedItem(name, messages.CheckDiagnosticsExportLimit), nil
+	}
+	return collectedItem(name, n, truncated), &stagedEntry{name: name, path: local}
+}
+
 // Session log closing records can take the existing file past its recording
 // allowance. Keep its newest complete lines without copying it to staging.
 func localSessionLog(ctx context.Context, name, p string, budget *atomic.Int64, add addBundleItem) {

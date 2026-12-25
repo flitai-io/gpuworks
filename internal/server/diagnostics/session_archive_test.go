@@ -77,7 +77,7 @@ func TestRawExportsRequireSelectedDeploymentAndActualRequestInWindow(t *testing.
 		{"nothing selected", nil, true, 0}, {"default export", []uint{7}, false, 0}, {"wrong deployment", []uint{8}, true, 0}, {"narrow window", []uint{7}, true, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b, p, err := m.CollectNow(ctx, BundleRequest{From: start, To: end, DeploymentIDs: tc.ids, IncludeRequestBodies: tc.enabled})
+			b, p, err := m.CollectNow(ctx, BundleRequest{From: start, To: end, DeploymentIDs: tc.ids, NodeUUIDs: []string{}, IncludeRequestBodies: tc.enabled})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -109,7 +109,13 @@ func TestFinishedSessionDownloadNeverMixesDebugSources(t *testing.T) {
 	now := time.Now().UTC()
 	s := captureFixture(t, m, "one", now.Add(-time.Hour), map[string]string{"server.log": "session one", "requests/7-r.jsonl": "only this session's input"})
 	captureFixture(t, m, "other", now.Add(-time.Hour), map[string]string{"server.log": "other server", "requests/8-o.jsonl": "other input"})
-	source := &fakeSources{nodeTar: map[string][]byte{"n-run": tarOf(t, map[string]string{"agent.log": "ordinary", "debug/one.log": "this node", "debug/other.log": "other node", "debug/rolling.log": "background"})}}
+	source := &fakeSources{nodeTar: map[string][]byte{"n-run": tarOf(t, map[string]string{
+		"accelerator-links.txt": "ordinary hardware facts",
+		"agent.log":             "ordinary",
+		"debug/one.log":         "this node",
+		"debug/other.log":       "other node",
+		"debug/rolling.log":     "background",
+	})}}
 	m.SetSources(source)
 	ctx := context.Background()
 	a, err := m.OpenSessionArchive(ctx, s.ID)

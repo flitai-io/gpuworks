@@ -65,6 +65,37 @@ func TestRollingDebugKeepsFailureIdentityAndSecretsOffDisk(t *testing.T) {
 	}
 }
 
+func TestSessionDenoisingLeavesRollingDebugIndependent(t *testing.T) {
+	r, err := NewRolling(t.TempDir(), true, AgentMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	log, tee, _ := NewLogger(slog.DiscardHandler, logthrottle.Options{})
+	tee.SetRolling(r)
+	tee.SetSessionFilter(func() SessionFilter { return NewPollDenoiseFilter(time.Minute) })
+	path := filepath.Join(t.TempDir(), "session.log")
+	start := time.Now()
+	if err := tee.Start("s1", path, start.Add(time.Hour), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	const poll = "collecting host sysinfo"
+	log.Debug(poll)
+	log.Debug(poll)
+	tee.Stop("s1")
+	log.Debug(poll)
+	if session := read(t, path); strings.Count(session, poll) != 1 || !strings.Contains(session, "suppressed=1") {
+		t.Fatalf("session should summarize repeated polls: %s", session)
+	}
+	var window bytes.Buffer
+	if err := r.WriteLogs(t.Context(), start, time.Now(), &window); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(window.String(), poll) != 3 || strings.Contains(window.String(), "suppressed=") {
+		t.Fatalf("session filtering changed the rolling log: %s", window.String())
+	}
+}
+
 func TestRollingEvictsOldestSegmentAndExpiresLegacyFilesWithoutExportingThem(t *testing.T) {
 	dir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {

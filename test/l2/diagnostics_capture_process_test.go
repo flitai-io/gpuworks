@@ -187,7 +187,7 @@ func TestDiagnosticsRollingAndManualCaptureAcrossProcesses(t *testing.T) {
 	if got := requestScope(); len(got) != 0 {
 		t.Fatalf("background retention reported request bodies for %v", got)
 	}
-	pre := bundle(map[string]any{"deployment_ids": ids, "include_request_bodies": true})
+	pre := bundle(map[string]any{"deployment_ids": ids, "node_uuids": []string{}, "include_request_bodies": true})
 	for name, body := range pre {
 		if strings.Contains(name, "/requests/") || strings.Contains(body, "private-before-session") || strings.Contains(body, reply) {
 			t.Fatalf("background retention captured a prompt in %s", name)
@@ -200,7 +200,7 @@ func TestDiagnosticsRollingAndManualCaptureAcrossProcesses(t *testing.T) {
 		t.Fatalf("explicit manual node: %s", wire)
 	}
 	chat("private-during-session")
-	scoped := bundle(map[string]any{"deployment_ids": ids})
+	scoped := bundle(map[string]any{"deployment_ids": ids, "node_uuids": []string{}})
 	if !strings.Contains(scoped["debug/rolling/server.log"], "proxy response body copied") {
 		t.Fatalf("rolling gateway record: %s", scoped["manifest.json"])
 	}
@@ -256,7 +256,7 @@ func TestDiagnosticsRollingAndManualCaptureAcrossProcesses(t *testing.T) {
 	if got := requestScope(); len(got) != 1 || got[0] != deployment.ID {
 		t.Fatalf("reported request scope %v, want deployment %d", got, deployment.ID)
 	}
-	export := bundle(map[string]any{"deployment_ids": ids, "include_request_bodies": true})
+	export := bundle(map[string]any{"deployment_ids": ids, "node_uuids": []string{}, "include_request_bodies": true})
 	assertRaw(export)
 	if !strings.Contains(export["debug/rolling/server.log"], "proxy response body copied") {
 		t.Fatalf("stopping background recording lost retained history: %s", export["manifest.json"])

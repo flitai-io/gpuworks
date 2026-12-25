@@ -1626,20 +1626,24 @@ When the server does not run under systemd, use the server process's own PID; se
 
 When you cannot log in to the customer's servers, have an administrator work in **Settings → Diagnostics** and send back the downloaded archive.
 
-**Collect diagnostics**: choose a time range (the last hour by default, at most 7 days) and the related deployments and nodes, then click **Start collecting**; when it finishes, download `gpuworks-diagnostics-<id>.tar.gz` from the list. The archive holds:
+In **Collect diagnostics**, choose a time range (the last 24 hours by default, up to 7 days). Deployments and nodes start empty. Select them manually or click **Use suggested deployments and nodes** to fill in deployments that failed in the last 24 hours (active deployments if none failed), their nodes and other recently active nodes. Leave both empty for server logs and platform records only. Click **Start collecting**, then download `gpuworks-diagnostics-<id>.tar.gz` from the list when ready.
 
 | Path | Content |
 |---|---|
 | `manifest.json` | The collection's scope, the server version, and each part's check result: `pass` collected whole, `warn` cut at its size limit, `skip` not read (node offline, agent version without support), `fail` the read failed (with its error text) |
+| `summary.md` | An overview made from the rest of the archive: the scope, the parts not collected whole, the chosen deployments, the nodes with their diagnosis, and the latest 100 failures and key events. Read it first |
 | `server/disk.json` | The server's data, log and backup directories and SQLite's temporary directory: their filesystems' size and free space, and the size of each entry in every directory (largest first) |
 | `server/host-identity.json` | The identity of the server's machine (system UUID, board serial, machine-id, root file system UUID), each only as a salted digest `h` and the raw value's last four characters `tail`, absent when unreadable; the salt is fixed, so one machine has the same digests in every collection; see [Extension points](../dev/extensions.md#管理-server-的主机身份) |
 | `server/gpuworks-server.log` | The server log in the time range (info included; the Logs page has warn and above only) |
 | `server/stalls/stall-<time>.txt` | The [stall reports](#server-卡住或偶发变慢时卡顿报告与现场堆栈) in the time range, as written |
 | `members/index.json` | Only on a [control-plane cluster](../explanation/control-plane-cluster.md): one entry per member. When a member's part did not arrive, `missing` says why; the field is absent when it did (`unreachable`, `timeout`, `refused` when the member does not accept this member's key, `unsupported` when the member's release does not have this yet (a member not yet upgraded during an upgrade), `busy` when it is reading for another collection, `failed` when it answered with an error, was not the member asked for, or the transfer broke off; the error's own text is in `evidence`), the fingerprint of the member key that answered (`answered_key`), what was cut (`truncated`), and how many milliseconds the member's clock differs from the collecting member's (`clock_offset_ms`, measured at the moment the request is sent). `complete` is `false` when a member's part is missing |
 | `members/<member>/` | One directory per member, named by the member's database address (`:` replaced by `_`). `server.log` is the member's server log in the time range, `role-events.log` the database role records in it, `leader-changes.log` the leader change summaries in it, `stalls/` its stall reports, `cluster-status.txt` the cluster status as it saw it (the first line, `Observed:`, is when it looked, at most 30 seconds before the collection), and `member.json` its version, the SHA-256 of its server and database helper, its storage tier and where its log file is. The log and stall reports of the member that made the collection (`self: true`) are under `server/` and are not repeated |
-| `nodes/<uuid>/agent.log`, `doctor.json` | The chosen nodes' (without a choice, the nodes of the chosen deployments' instances) agent logs and diagnosis reports |
-| `instances/<uuid>.log` | The chosen deployments' instance logs |
-| `debug/<session>/`, `nodes/<uuid>/debug/` | Debug collections that overlap the time range |
+| `nodes/<uuid>/agent.log`, `doctor.json` | Agent logs from the selected nodes and, if enabled, their diagnostic reports. Leaving nodes empty excludes both. |
+| `nodes/<uuid>/dmesg-hardware.log` | The latest 200 lines of the node's kernel log about accelerators, PCIe and running out of memory, whatever the time range. It says why when the log cannot be read, and is absent when there is no such line |
+| `nodes/<uuid>/accelerator-links.txt` | On Ascend nodes only: each card's link and TLS state as `hccn_tool` reports it |
+| `instances/<uuid>.log` | The chosen deployments' instance logs, those of instances removed in the time range included |
+| `debug/rolling/server.log`, `nodes/<uuid>/debug/rolling.log` | Background DEBUG logs still available in the selected window. Logs roll off after at most 60 minutes or earlier at the size limit. |
+| `debug/<session>/`, `nodes/<uuid>/debug/` | Logs from overlapping timed sessions. Exporting recorded request bodies requires selecting the deployment and enabling **Include request bodies** for the selected window. |
 | `db/*.json` | All nodes, the chosen deployments and instances, events in the time range (each deployment's latest 5000), the chosen nodes' image states, the model file states of the chosen nodes and of shared storages, the image catalog, storages, settings, and the chosen deployments' request records |
 
 Credentials (tokens, passwords, keys, hashes) keep only their first 8 characters, which match the API key prefixes the console shows; in deployment and instance records a secret among the launch arguments, scripts or environment is written as `<redacted>` whole. Archives are kept for 7 days under `diagnostics/bundles/` in the server's data directory.
@@ -1686,12 +1690,12 @@ Three things to know about security. First, all three members' server logs leave
 4. Conclude with the [table of role records](../explanation/control-plane-cluster.md#数据库-leader-为什么换了角色记录): `step_down reason=no_majority_contact` on the old leader means it received no answer from a majority; `election_start reason=election_timeout` first on a follower means it stopped hearing the leader; `transfer_start` means a handover was asked for. Then look at the `loop_late`, `slow_log_write` and `health` records before it on the side at fault, and whether `members/<member>/stalls/` (`server/stalls/` for the member that made the collection) holds a stall report from that moment, to tell a process that was not scheduled from a slow disk or the network.
 5. A member whose log has nothing at all from that period, although it has no `missing` in `index.json`, was not running then: look for where its `server.log` starts again (`state old=UNAVAILABLE`).
 
-**Debug collection**: when a symptom needs debug logs or the raw requests to be understood (a client that never receives the end of a stream, say), start a debug collection, reproduce the problem once, then collect diagnostics:
+To reproduce a problem and record prompts and replies, use **Timed debug capture**.
 
 1. Choose a duration (10 minutes by default, at most 1 hour), a total size (10 GiB by default, at most 50 GiB), the deployments to record and the nodes to turn debug logs on for.
-2. While it runs, the server and the agents of the chosen nodes (and of the nodes the chosen deployments run on) write records at debug and above to separate files, leaving the regular log levels unchanged; every request of the chosen deployments is recorded in full as `requests/<deployment>-<request id>.jsonl`:
+2. While it runs, the server and the agents of the chosen nodes write records at debug and above to separate files, leaving the regular log levels unchanged; every request of the chosen deployments is recorded in full as `requests/<deployment>-<request id>.jsonl`:
    the request (credential headers removed), raw blocks the gateway read from the engine (`upstream`), raw blocks it wrote to its immediate downstream (`client`), each with its milliseconds since the start, and how it ended (the `end` line's `observation_scope: "gateway"`, `finish_reason`, `outcome` and read/write errors). One request records at most 16 MiB, and each node's debug file at most 200 MiB.
-3. It ends when its time is up, its size is reached, or it is stopped. Its start and end each write a server warning with the operator, as the audit record.
+3. It ends when its time is up, its size is reached, or it is stopped. Click **Download this session’s logs** to get the session logs and any recorded request bodies. Its start and end each write a server warning with the operator, as the audit record.
 4. The request records contain prompts and replies; they stay on the server and the nodes only and are deleted after 7 days. Nodes whose agent version is too old do not support it and are marked as skipped.
 
 ## Still Unresolved?
@@ -1833,11 +1837,11 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 9666d90fa163370158e0f17f81f95d815c9d6cfc3f8d193d81cd91e32dcdeda0 ## When the Server Hangs or Is Slow Now and Then: Stall Reports and Live Stacks -->
 
-<!-- translation-source-sha256: 40f60b9646d695076faa5681d68cbd070004bb5671126bcce2c1089dd84147ed ## When You Cannot Log In On Site: Debug Collection and Collecting Diagnostics -->
+<!-- translation-source-sha256: 02d7987c5966e7a91e7a98a65b7de93570196a8e171d7553cf10f74f61f5f22c ## When You Cannot Log In On Site: Debug Collection and Collecting Diagnostics -->
 
 <!-- translation-source-sha256: 97464b0cc0487dd092db58965cef5481789d52481daa8dd57eadb81ab61e0d42 ### Control-Plane Cluster: the Archive Holds All Three Members' Records -->
 
-<!-- translation-source-sha256: 605807699e1df242796ffd90468d7ccafed97d5bbb9878b0d8c3a1dd4224570d ### Reading a Leader Change in Three Members' Logs -->
+<!-- translation-source-sha256: 23cbe844b23eb77997e62f04aa21fe8e91754509fb49c3a9f0513cce097529fe ### Reading a Leader Change in Three Members' Logs -->
 
 <!-- translation-source-sha256: 702e2f608eecf6ecf6d04476d009d11a8cce41793fea5d7fcf3d4f71c14ee034 ## Still Unresolved? -->
 
