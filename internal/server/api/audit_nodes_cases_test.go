@@ -340,14 +340,20 @@ var nodeAndOpsAuditCases = map[string][]auditCase{
 	}},
 	"POST /api/v1/diagnostics/bundles": {{
 		afterEffect: true,
-		objectID:    jsonFieldID("id"),
+		objectFrom: func(t *testing.T, rec *httptest.ResponseRecorder, obj *auditCaseObject) {
+			id := jsonFieldID("id")(t, rec)
+			obj.id, obj.name = id, id
+		},
 		request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
 			wireAuditDiagnostics(t, rig, true)
 			return "/api/v1/diagnostics/bundles", `{"doctor":false}`, auditCaseObject{kind: "diagnostics_bundle"}
 		},
 	}},
 	"POST /api/v1/diagnostics/debug-session": {{
-		objectID: jsonFieldID("session", "id"),
+		objectFrom: func(t *testing.T, rec *httptest.ResponseRecorder, obj *auditCaseObject) {
+			id := jsonFieldID("session", "id")(t, rec)
+			obj.id, obj.name = id, id
+		},
 		request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
 			wireAuditDiagnostics(t, rig, false)
 			return "/api/v1/diagnostics/debug-session", `{"duration_seconds":60}`, auditCaseObject{kind: "debug_session"}

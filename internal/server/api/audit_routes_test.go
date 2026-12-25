@@ -274,11 +274,14 @@ func newAuditCaseRunOn(t *testing.T, st *store.Store, route string, c auditCase)
 		with = append(with, func(d *Deps) { c.depsT(t, d) })
 	}
 	rig := newTokenRigOn(t, st, with...)
-	h := rig.h
+	var h http.Handler
 	if c.customRouter != nil {
 		h = c.customRouter(t, rig)
 	}
 	path, body, object := c.request(t, rig)
+	if h == nil {
+		h = rig.h
+	}
 	var key *auditAPIKey
 	if c.apiKey != nil {
 		k := c.apiKey(t, rig)
@@ -406,9 +409,6 @@ func auditCaseProblems(t *testing.T, route string, c auditCase, change func(*sto
 	}
 	if c.objectID != nil {
 		object.id = c.objectID(t, rec)
-		if object.name == "" {
-			object.name = object.id
-		}
 	}
 	if c.objectFrom != nil {
 		c.objectFrom(t, rec, &object)
