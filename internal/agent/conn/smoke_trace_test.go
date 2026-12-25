@@ -59,7 +59,6 @@ func TestSmokeDeadlineNamesDial(t *testing.T) {
 func TestSmokeHandshakeRecordsStages(t *testing.T) {
 	client, server := net.Pipe()
 	defer client.Close()
-	defer server.Close()
 	c := New(Credentials{Smoke: true, NodeToken: "old-token"}, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	c.trace = newSmokeTrace()
 	c.ctrl = client
@@ -67,8 +66,9 @@ func TestSmokeHandshakeRecordsStages(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		var hello proto.Envelope
-		if err := json.NewDecoder(server).Decode(&hello); err != nil {
+		defer server.Close()
+		if err := readTestAgentHello(server); err != nil {
+			t.Error(err)
 			return
 		}
 		reg, _ := json.Marshal(proto.Envelope{T: proto.TRegistered, D: json.RawMessage(`{"node_uuid":"node-new","node_token":"new-token"}`)})

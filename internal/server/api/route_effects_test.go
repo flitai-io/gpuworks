@@ -102,6 +102,7 @@ func TestRouteEffectReadsPreviewQueriesAndFailsClosed(t *testing.T) {
 	}{
 		{"GET", "/api/v1/deployments/{id}", "", effectRead},
 		{"GET", "/api/v1/deployments/{id}/draft", "", effectRecoverable},
+		{"GET", "/api/v1/diagnostics/debug-session/{id}/download", "", effectRecoverable},
 		{"GET", "/api/v1/diagnostics/bundles/{id}/download", "", effectRecoverable},
 		{"GET", "/api/v1/diagnostics/bundles/{id}", "", effectRead},
 		{"HEAD", "/api/v1/nodes", "", effectRead},

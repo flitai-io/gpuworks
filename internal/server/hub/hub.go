@@ -34,6 +34,7 @@ import (
 
 // Hub manages all agent sessions.
 type Hub struct {
+	debugPolicy        func() (proto.AgentDebugPolicy, bool)
 	store              *store.Store
 	networks           Networks
 	log                *slog.Logger

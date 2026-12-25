@@ -1628,7 +1628,7 @@ curl -s 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=2' > goroutines.txt
 
 不能登录客户服务器时，让管理员在 **设置 → 诊断** 里操作，把下载的压缩包发回来。
 
-**收集诊断信息**：选时间范围（默认最近 24 小时，最长 7 天）、相关的部署和节点（默认预选最近 24 小时有失败的部署，没有失败时为活跃的部署，以及它们所在的和其他近期活跃的节点；都清空则只收集 server 日志与平台记录，不含节点和实例日志），点**开始收集**；完成后在列表里下载 `gpuworks-diagnostics-<id>.tar.gz`。包里有：
+在**收集诊断信息**中选择时间范围（默认最近 24 小时，最长 7 天）。部署和节点初始为空。可以手动选择，或点**使用建议收集的部署和节点**，填入最近 24 小时有失败记录的部署（没有失败时为活跃部署）、它们所在的节点和其他近期活跃节点。两项都留空时，只收集 Server 日志和平台记录。点**开始收集**，完成后在列表里下载 `gpuworks-diagnostics-<id>.tar.gz`。
 
 | 路径 | 内容 |
 |---|---|
@@ -1640,11 +1640,12 @@ curl -s 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=2' > goroutines.txt
 | `server/stalls/stall-<时间>.txt` | 时间范围内的[卡顿报告](#server-卡住或偶发变慢时卡顿报告与现场堆栈)，原样收入 |
 | `members/index.json` | 只在[控制面集群](../explanation/control-plane-cluster.md)上有：每个成员一项。成员的部分没收到时 `missing` 写明原因，收到了则没有这个字段（`unreachable` 连不上、`timeout` 超时、`refused` 对方不认本成员的密钥、`unsupported` 对方的版本还没有这个功能（升级过程中未升级的成员）、`busy` 对方正在为另一次收集读取、`failed` 对方报错、应答的不是要找的成员或传到一半断了，错误原文在 `evidence`），应答的成员密钥指纹（`answered_key`），被截断的内容（`truncated`），以及该成员的时钟与收集成员相差多少毫秒（`clock_offset_ms`，以请求发出的时刻为准）。有成员没收到时 `complete` 为 `false` |
 | `members/<成员>/` | 每个成员一个目录，名字是成员的数据库地址（`:` 换成 `_`）。`server.log` 是该成员时间范围内的 server 日志，`role-events.log` 是其中的数据库角色记录，`leader-changes.log` 是其中的 leader 变化汇总，`stalls/` 是它的卡顿报告，`cluster-status.txt` 是它看到的集群状态（第一行 `Observed:` 是观察的时刻，最多比收集早 30 秒），`member.json` 是它的版本、server 与数据库辅助程序的 SHA-256、存储档位和日志文件位置。发起收集的成员（`self: true`）的日志和卡顿报告在 `server/` 下，不重复放 |
-| `nodes/<uuid>/agent.log`、`doctor.json` | 所选节点（不选时为所选部署的实例所在节点，含时间范围内已删除的实例原来所在的节点）的 agent 日志与诊断报告 |
+| `nodes/<uuid>/agent.log`、`doctor.json` | 所选节点的 Agent 日志。开启运行节点诊断后还会包含诊断报告。节点留空时不收集这两项 |
 | `nodes/<uuid>/dmesg-hardware.log` | 该节点内核日志里与加速卡、PCIe、内存不足有关的最新 200 行；与所选时间范围无关。读不到时写明原因，没有相关记录时没有这个文件 |
 | `nodes/<uuid>/accelerator-links.txt` | 只在昇腾节点上有：`hccn_tool` 报告的每张卡的链路与 TLS 状态 |
 | `instances/<uuid>.log` | 所选部署的实例日志，含时间范围内已删除的实例 |
-| `debug/<会话>/`、`nodes/<uuid>/debug/` | 时间重叠的调试采集 |
+| `debug/rolling/server.log`、`nodes/<uuid>/debug/rolling.log` | 所选时段内仍保留的后台 DEBUG 日志，最长保留 60 分钟，达到容量上限时会提前轮转 |
+| `debug/<会话>/`、`nodes/<uuid>/debug/` | 时间重叠的限时调试日志。只有选中部署且勾选**包含请求原文**，才导出该部署在所选时段已记录的原文 |
 | `db/*.json` | 全部节点、所选部署与实例、时间范围内的事件（每个部署最新的 5000 条）、所选节点的镜像状态、所选节点与共享存储的模型文件状态、镜像目录、存储、设置、所选部署的请求记录 |
 
 凭据（token、密码、密钥、哈希）只保留前 8 个字符，和界面上的 API key 前缀对得上；部署与实例记录里，启动参数、脚本与环境变量中的密钥整个写成 `<redacted>`。压缩包在 server 数据目录的 `diagnostics/bundles/` 下保留 7 天。
@@ -1691,12 +1692,12 @@ server 起不来时，在 server 主机上执行 [`gpuworks support-bundle`](../
 4. 按[角色记录的对照表](../explanation/control-plane-cluster.md#数据库-leader-为什么换了角色记录)下结论：原 leader 有 `step_down reason=no_majority_contact` 是它收不到多数应答；跟随成员先有 `election_start reason=election_timeout` 是它听不到 leader；`transfer_start` 是有人要求交接。再看出问题那一侧此前的 `loop_late`、`slow_log_write`、`health`，以及同一时刻 `members/<成员>/stalls/` 下（发起收集的成员在 `server/stalls/` 下）有没有卡顿报告，区分是进程没被调度、磁盘慢还是网络。
 5. 某个成员的日志里完全没有这段时间的记录、而 `index.json` 里它没有 `missing`：它的进程当时没在运行，看它 `server.log` 里重新开始的位置（`state old=UNAVAILABLE`）。
 
-**调试采集**：现象要靠 debug 日志或请求原文才能看清时（例如客户端一直收不到流式结束），先开调试采集复现一次，再收集诊断信息：
+需要复现问题并记录提示词与回复时，在**限时调试采集**中操作。
 
 1. 选时长（默认 10 分钟，最长 1 小时）、总大小（默认 10 GiB，最大 50 GiB）、要记录的部署和要开 debug 日志的节点。
-2. 采集期间：server 和所选节点（以及所选部署所在节点）的 agent 把 debug 及以上的日志写进单独的文件，平时的日志级别不变；所选部署的每个请求完整记录为 `requests/<部署>-<请求 ID>.jsonl`：
+2. 采集期间：Server 和所选节点的 Agent 把 debug 及以上的日志写进单独的文件，平时的日志级别不变；所选部署的每个请求完整记录为 `requests/<部署>-<请求 ID>.jsonl`：
    请求原文（凭据头已去掉）、网关从引擎读取的原始块（`upstream`）、网关写给直接下游的原始块（`client`）、各自相对开始的毫秒数，以及结束方式（`end` 行的 `observation_scope: "gateway"`、`finish_reason`、`outcome`、读写错误）。单个请求最多记录 16 MiB，每个节点的 debug 文件最多 200 MiB。
-3. 到时间、写满大小或手动停止时结束。开启与结束都写一条 server 告警日志（带操作人），作为审计记录。
+3. 到时间、写满大小或手动停止时结束。点**下载本次调试日志**获取会话日志和已记录的请求原文。开启与结束都写一条 server 告警日志（带操作人），作为审计记录。
 4. 请求记录含提示词与回复，只保存在 server 和节点本地，7 天后自动删除。agent 版本过旧的节点不支持，会标为已跳过。
 
 ## 仍未解决？

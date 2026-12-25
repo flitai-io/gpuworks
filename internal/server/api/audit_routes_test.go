@@ -35,7 +35,7 @@ type auditCase struct {
 	// storage names what the case covers of a route that stores in several
 	// places; for the settings route it begins with the key.
 	storage string
-	deps    func(*Deps)
+	deps    func(*testing.T, *Deps)
 	// afterEffect: the write takes effect outside the main database, so its
 	// event is appended afterwards and cannot take the write back.
 	afterEffect bool
@@ -183,7 +183,7 @@ func newAuditCaseRun(t *testing.T, route string, c auditCase) auditCaseRun {
 	_ = captureLog(t)
 	var with []func(*Deps)
 	if c.deps != nil {
-		with = append(with, c.deps)
+		with = append(with, func(d *Deps) { c.deps(t, d) })
 	}
 	rig := newTokenRigOn(t, st, with...)
 	path, body, object := c.request(t, rig)
@@ -421,7 +421,7 @@ func TestAuditCoverageFailsAGap(t *testing.T) {
 	// A write that commits before its event, and one that calls itself done
 	// although the event did not take part.
 	apart := auditCases[auditSettingsRoute][0]
-	apart.deps, apart.request = func(d *Deps) {
+	apart.deps, apart.request = func(_ *testing.T, d *Deps) {
 		d.Server = policyServer{ServerSettings: StaticServerSettings{}, st: d.Store, save: func(ctx context.Context, st *store.Store, by store.Audit, key store.SettingKey, value string) error {
 			if err := st.SetSetting(key, value); err != nil {
 				return err

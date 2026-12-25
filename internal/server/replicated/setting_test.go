@@ -1,4 +1,4 @@
-package replicated
+package replicated_test
 
 import (
 	"bytes"
@@ -15,6 +15,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auditlog/auditlogtest"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/replicated"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
@@ -23,7 +24,7 @@ import (
 // does, and this one is accepted by the store's row primitives.
 const key = string(store.SettingDataRetention)
 
-var intCodec = Codec[int]{
+var intCodec = replicated.Codec[int]{
 	Decode: func(raw string) (int, error) {
 		var v int
 		if err := json.Unmarshal([]byte(raw), &v); err != nil {
@@ -113,14 +114,14 @@ func (l *logLines) count(level string) int {
 	return strings.Count(l.buf.String(), "level="+level)
 }
 
-func newGroup() (*Group, *logLines) {
+func newGroup() (*replicated.Group, *logLines) {
 	lines := &logLines{}
-	return NewGroup(slog.New(slog.NewTextHandler(lines, nil))), lines
+	return replicated.NewGroup(slog.New(slog.NewTextHandler(lines, nil))), lines
 }
 
-func mustSetting(t *testing.T, g *Group, rows Rows, spec Spec[int]) *Setting[int] {
+func mustSetting(t *testing.T, g *replicated.Group, rows replicated.Rows, spec replicated.Spec[int]) *replicated.Setting[int] {
 	t.Helper()
-	s, err := New(g, rows, spec)
+	s, err := replicated.New(g, rows, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,8 +148,8 @@ func TestASaveThroughOneMemberIsFollowedByTheOthers(t *testing.T) {
 	ga, _ := newGroup()
 	gb, _ := newGroup()
 	gb.SetFollowEvery(10 * time.Millisecond)
-	a := mustSetting(t, ga, ms[0], Spec[int]{Key: key, Codec: intCodec, Fallback: 7})
-	b := mustSetting(t, gb, ms[1], Spec[int]{Key: key, Codec: intCodec, Fallback: 9})
+	a := mustSetting(t, ga, ms[0], replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 7})
+	b := mustSetting(t, gb, ms[1], replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 9})
 	var mu sync.Mutex
 	var applied []int
 	b.OnChange(func(v int) { mu.Lock(); applied = append(applied, v); mu.Unlock() })
@@ -190,8 +191,8 @@ func TestAFailedReadKeepsTheValueInEffect(t *testing.T) {
 	ms := cluster(t, 2)
 	ga, _ := newGroup()
 	gb, lines := newGroup()
-	a := mustSetting(t, ga, ms[0], Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
-	b := mustSetting(t, gb, ms[1], Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
+	a := mustSetting(t, ga, ms[0], replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
+	b := mustSetting(t, gb, ms[1], replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
 	if err := a.Save(context.Background(), 5); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +226,7 @@ func TestAFailedReadKeepsTheValueInEffect(t *testing.T) {
 func TestAValueThatDoesNotDecodeKeepsTheValueInEffect(t *testing.T) {
 	ms := cluster(t, 1)
 	g, lines := newGroup()
-	s := mustSetting(t, g, ms[0], Spec[int]{Key: key, Codec: intCodec, Fallback: 3})
+	s := mustSetting(t, g, ms[0], replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 3})
 	if err := s.Save(context.Background(), 4); err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +248,14 @@ func TestAValueThatDoesNotDecodeKeepsTheValueInEffect(t *testing.T) {
 func TestAReadStartedBeforeASaveDoesNotUndoIt(t *testing.T) {
 	ms := cluster(t, 1)
 	g, _ := newGroup()
-	s := mustSetting(t, g, ms[0], Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
+	s := mustSetting(t, g, ms[0], replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
+	var confirmed []int
+	s.OnConfirm(func(v int, _ bool) {
+		if current, ok := s.Confirmed(); !ok || current != v {
+			t.Errorf("callback observed %d but the declaration is %d known=%v", v, current, ok)
+		}
+		confirmed = append(confirmed, v)
+	})
 	if err := s.Save(context.Background(), 2); err != nil {
 		t.Fatal(err)
 	}
@@ -265,6 +273,9 @@ func TestAReadStartedBeforeASaveDoesNotUndoIt(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+	if !slices.Equal(confirmed, []int{1, 2, 3}) {
+		t.Fatalf("a stale in-flight read notified the owner: %v", confirmed)
+	}
 	if s.Get() != 3 {
 		t.Fatalf("the older read put %d back", s.Get())
 	}
@@ -280,13 +291,13 @@ func TestReplaceComparesAgainstTheStoredValue(t *testing.T) {
 	ms := cluster(t, 2)
 	ga, _ := newGroup()
 	gb, _ := newGroup()
-	a := mustSetting(t, ga, ms[0], Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
-	b := mustSetting(t, gb, ms[1], Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
+	a := mustSetting(t, ga, ms[0], replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
+	b := mustSetting(t, gb, ms[1], replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
 	read := b.Get()
 	if err := a.Replace(context.Background(), 10, func(current int) bool { return current == read }); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Replace(context.Background(), 20, func(current int) bool { return current == read }); !errors.Is(err, ErrChanged) {
+	if err := b.Replace(context.Background(), 20, func(current int) bool { return current == read }); !errors.Is(err, replicated.ErrChanged) {
 		t.Fatalf("second save from the same read = %v", err)
 	}
 	if b.Get() != 1 {
@@ -304,8 +315,8 @@ func TestSeedWritesTheFallbackOnlyWhereTheRowIsAbsent(t *testing.T) {
 	ms := cluster(t, 2)
 	ms[0].seedErrs = []error{errors.New("leader moved")}
 	ga, lines := newGroup()
-	a := mustSetting(t, ga, ms[0], Spec[int]{Key: key, Codec: intCodec, Fallback: 11, Seed: true})
-	other := mustSetting(t, ga, ms[0], Spec[int]{Key: string(store.SettingTelemetryExport), Codec: intCodec, Fallback: 99})
+	a := mustSetting(t, ga, ms[0], replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 11, Seed: true})
+	other := mustSetting(t, ga, ms[0], replicated.Spec[int]{Key: string(store.SettingTelemetryExport), Codec: intCodec, Fallback: 99})
 	if !ga.Seeds() {
 		t.Fatal("a group with a seeded setting does not seed")
 	}
@@ -322,7 +333,7 @@ func TestSeedWritesTheFallbackOnlyWhereTheRowIsAbsent(t *testing.T) {
 	}
 
 	gb, _ := newGroup()
-	b := mustSetting(t, gb, ms[1], Spec[int]{Key: key, Codec: intCodec, Fallback: 22, Seed: true})
+	b := mustSetting(t, gb, ms[1], replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 22, Seed: true})
 	gb.Seed(context.Background(), ms[1])
 	if raw, _, _ := ms[1].LookupSettingRow(key); raw != "11" || b.Get() != 11 {
 		t.Fatalf("a second seed replaced the row: %q, in effect %d", raw, b.Get())
@@ -346,7 +357,7 @@ func TestSeedWritesTheFallbackOnlyWhereTheRowIsAbsent(t *testing.T) {
 
 // recordingRows is Rows that records every call by method and key.
 type recordingRows struct {
-	Rows
+	replicated.Rows
 	mu    sync.Mutex
 	calls []string
 }
@@ -399,7 +410,7 @@ func TestSeedGoesThroughTheRowsItIsGiven(t *testing.T) {
 	built := &recordingRows{Rows: open("built")}
 	given := &recordingRows{Rows: open("given")}
 	g, _ := newGroup()
-	a := mustSetting(t, g, built, Spec[int]{Key: key, Codec: intCodec, Fallback: 11, Seed: true})
+	a := mustSetting(t, g, built, replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 11, Seed: true})
 	before := built.recorded()
 
 	g.Seed(context.Background(), given)
@@ -421,6 +432,108 @@ func TestSeedGoesThroughTheRowsItIsGiven(t *testing.T) {
 	}
 }
 
+// Confirmed consumers need to distinguish an unavailable declaration from a
+// confirmed absent row and to retry local work on unchanged good reads.
+func TestReconciliationWaitsForAConfirmedDeclaration(t *testing.T) {
+	rows := cluster(t, 1)[0]
+	g, _ := newGroup()
+	rows.failReads(errors.New("database unavailable"))
+	s, err := replicated.New(g, rows, replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 7})
+	if err == nil {
+		t.Fatal("expected failed initial read")
+	}
+	type observation struct {
+		value   int
+		changed bool
+	}
+	var got []observation
+	s.OnConfirm(func(v int, changed bool) { got = append(got, observation{v, changed}) })
+	if _, known := s.Confirmed(); known || len(got) > 0 {
+		t.Fatal("reported the fallback before reading the database")
+	}
+	rows.failReads(nil)
+	if err := rows.SetSetting(store.SettingKey(key), "{"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	if _, known := s.Confirmed(); known || len(got) > 0 {
+		t.Fatal("a malformed initial row confirmed the fallback")
+	}
+	if err := rows.DeleteSetting(store.SettingKey(key)); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := g.Refresh(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v, known := s.Confirmed(); !known || v != 7 {
+		t.Fatalf("absent row: value=%d known=%v", v, known)
+	}
+	if err := s.Save(t.Context(), 11); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	if want := []observation{{7, true}, {7, false}, {11, true}, {11, false}}; !slices.Equal(got, want) {
+		t.Fatalf("confirmed applications = %v, want %v", got, want)
+	}
+	got = nil
+	s.OnConfirm(func(v int, changed bool) { got = append(got, observation{v, changed}) })
+	if want := []observation{{11, true}}; !slices.Equal(got, want) {
+		t.Fatalf("attaching after a valid read: %v", got)
+	}
+}
+
+type delayedFirstSave struct {
+	replicated.Rows
+	committed, release chan struct{}
+}
+
+func (r *delayedFirstSave) SaveSettingRow(ctx context.Context, key, value string) error {
+	err := r.Rows.SaveSettingRow(ctx, key, value)
+	if value == "1" {
+		close(r.committed)
+		<-r.release
+	}
+	return err
+}
+
+func TestConcurrentSavesLeaveTheLastCommitInEffect(t *testing.T) {
+	g, _ := newGroup()
+	rows := &delayedFirstSave{Rows: cluster(t, 1)[0], committed: make(chan struct{}), release: make(chan struct{})}
+	s := mustSetting(t, g, rows, replicated.Spec[int]{Key: key, Codec: intCodec})
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { first <- s.Save(t.Context(), 1) }()
+	<-rows.committed
+	started := make(chan struct{})
+	go func() {
+		close(started)
+		second <- s.Save(t.Context(), 2)
+	}()
+	<-started
+	select {
+	case <-second:
+		close(rows.release)
+		<-first
+		t.Fatal("a later save overtook a committed value before its local application")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(rows.release)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := s.Confirmed(); !ok || v != 2 {
+		t.Fatalf("after both writes: value=%d known=%v", v, ok)
+	}
+}
+
 // A save through a write of the caller's puts its value in effect when the row
 // has committed: before an audit storage that does not answer is given up on,
 // and not at all when the write fails.
@@ -432,7 +545,7 @@ func TestASaveThroughAWriteIsInEffectWithItsCommit(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	g, _ := newGroup()
-	s := mustSetting(t, g, st, Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
+	s := mustSetting(t, g, st, replicated.Spec[int]{Key: key, Codec: intCodec, Fallback: 1})
 	applied := make(chan int, 4)
 	s.OnChange(func(v int) { applied <- v })
 	write := st.SettingRowWriter(store.SystemAudit(store.AuditSourceSeed, "tests.write"))

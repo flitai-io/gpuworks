@@ -31,8 +31,9 @@ type SnapshotStore interface {
 
 // ServerSources is what a diagnostics collection reads of this server.
 type ServerSources struct {
-	Store    SnapshotStore
-	OpenNode func(ctx context.Context, uuid string, sessions []string) (io.ReadCloser, error)
+	Store       SnapshotStore
+	OpenRolling func(ctx context.Context, uuid string, from, to time.Time) (io.ReadCloser, error)
+	OpenNode    func(ctx context.Context, uuid string, sessions []string) (io.ReadCloser, error)
 	// PreparationNodes are the nodes a deployment's image and models are
 	// prepared on; nil knows none (a server that is not running).
 	PreparationNodes func(deploymentID uint) []string
@@ -54,6 +55,39 @@ func (s ServerSources) OpenNodeFiles(ctx context.Context, uuid string, sessions 
 		return nil, errors.New("the server is not running; nodes cannot be asked")
 	}
 	return s.OpenNode(ctx, uuid, sessions)
+}
+
+func (s ServerSources) OpenNodeRolling(ctx context.Context, uuid string, from, to time.Time) (io.ReadCloser, error) {
+	if s.OpenRolling == nil {
+		return nil, errors.New("the server is not running; nodes cannot be asked")
+	}
+	return s.OpenRolling(ctx, uuid, from, to)
+}
+
+// Legacy recordings have no absolute timestamp. Match their request IDs against
+// the gateway's persisted request records in the same deployment and window.
+func (s ServerSources) LegacyRequestIDs(ctx context.Context, deployment uint, from, to time.Time, candidates map[string]bool) (map[string]bool, error) {
+	out := make(map[string]bool)
+	if s.UX == nil {
+		return out, nil
+	}
+	query := uxstore.RequestQuery{DeploymentID: deployment, FromMS: from.UnixMilli(), ToMS: to.UnixMilli(), Limit: uxstore.MaxRequestLimit}
+	for {
+		rows, next, err := s.UX.Requests(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			at := time.UnixMilli(row.ReceivedMS)
+			if candidates[row.ID] && !at.Before(from) && !at.After(to) {
+				out[row.ID] = true
+			}
+		}
+		if next == "" || len(out) == len(candidates) {
+			return out, nil
+		}
+		query.Cursor = next
+	}
 }
 
 // InstanceLogs pages the instance's lines newest first until max bytes, then

@@ -27,8 +27,7 @@ import OutboundPolicyCard from "./settings/OutboundPolicyCard";
 import UpdatesCard from "./settings/UpdatesCard";
 import MCPCard from "./settings/MCPCard";
 import TelemetryCard from "./settings/TelemetryCard";
-import DebugSessionCard from "./settings/DebugSessionCard";
-import DiagnosticsBundleCard from "./settings/DiagnosticsBundleCard";
+import DiagnosticSettingsCards from "./settings/DiagnosticSettingsCards";
 import { PullCredentialsSection, PullProxiesSection, PullRulesSection, SyncGroupsSection } from "./settings/pull/PullSettingsCard";
 import BrandingCard from "./settings/BrandingCard";
 import DataRetentionCard from "./settings/DataRetentionCard";
@@ -123,7 +122,7 @@ const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { ...category("sync", "sources", () => <SyncGroupsSection />), lead: true },
   { ...category("updates", "system", () => <UpdatesCard />), lead: true },
   { ...category("data", "system", () => <DataRetentionCard />), lead: true },
-  category("diagnostics", "system", () => <><Card$ id="diagnostics-bundle"><DiagnosticsBundleCard /></Card$><DebugSessionCard /></>),
+  category("diagnostics", "system", () => <DiagnosticSettingsCards />),
 ];
 
 type Shown = ReturnType<typeof mergeSettingsTabs<SettingsCategory>>[number];

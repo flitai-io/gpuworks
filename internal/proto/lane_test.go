@@ -28,6 +28,7 @@ var streamLanes = map[string]string{
 	"StreamLargeFileRead":    LaneData,
 	"StreamAgentUpgrade":     LaneData,
 	"StreamDiagnosticsRead":  LaneData,
+	"StreamRollingDebugRead": LaneData,
 	"StreamStorageUpload":    LaneData,
 	"StreamStorageDownload":  LaneData,
 	"StreamTelemetry":        LaneData,

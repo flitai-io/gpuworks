@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -78,7 +79,10 @@ func (f *fakeSources) Version() string          { return "v-test" }
 func tarOf(t *testing.T, files map[string]string) []byte {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	for name, body := range files {
+	names := keys(files)
+	slices.Sort(names)
+	for _, name := range names {
+		body := files[name]
 		_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(body))})
 		_, _ = tw.Write([]byte(body))
 	}
@@ -155,7 +159,7 @@ func TestBundleCollectsTheWindowRedactedAndSaysWhatItSkipped(t *testing.T) {
 	sessionDir := filepath.Join(m.DebugDir(), "s1")
 	_ = os.MkdirAll(filepath.Join(sessionDir, "requests"), 0o700)
 	ended := now.Add(-20 * time.Minute)
-	raw, _ := json.Marshal(DebugSession{ID: "s1", StartedAt: now.Add(-25 * time.Minute), Until: now, EndedAt: &ended})
+	raw, _ := json.Marshal(DebugSession{ID: "s1", DeploymentIDs: []uint{7}, Nodes: []NodeDebug{{UUID: "n-run", State: "collecting"}, {UUID: "n-old", State: "collecting"}}, StartedAt: now.Add(-25 * time.Minute), Until: now, EndedAt: &ended})
 	_ = os.WriteFile(filepath.Join(sessionDir, "session.json"), raw, 0o600)
 	_ = os.WriteFile(filepath.Join(sessionDir, "requests", "7-r1.jsonl"), []byte(`{"t":"request"}`+"\n"), 0o600)
 
@@ -214,7 +218,7 @@ func TestBundleCollectsTheWindowRedactedAndSaysWhatItSkipped(t *testing.T) {
 	if got := files["nodes/n-run/agent.log"]; strings.Contains(got, "early") || !strings.Contains(got, "image present") {
 		t.Fatalf("agent log = %q", got)
 	}
-	if !strings.Contains(files["nodes/n-run/debug/s1.log"], "runtime command") || files["debug/s1/requests/7-r1.jsonl"] == "" || files["debug/s1/session.json"] == "" {
+	if !strings.Contains(files["nodes/n-run/debug/s1.log"], "runtime command") || files["debug/s1/requests/7-r1.jsonl"] != "" || files["debug/s1/session.json"] == "" {
 		t.Fatalf("debug session files missing: %v", keys(files))
 	}
 	var disk ServerDisk

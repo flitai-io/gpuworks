@@ -116,6 +116,11 @@ var depsMemberGroups = map[string]memberGroup{
 	"CatalogPackages.RemoveReceived":           memberNone,
 	"CatalogPackages.SetMaterials":             memberNone,
 	"CatalogTemplates.Export":                  memberCall, // probes the running instance through the gateway
+	"Diagnostics.BackgroundPolicyApplyFailed":  memberNone,
+	"Diagnostics.BackgroundPolicy":             memberNone,
+	"Diagnostics.UpdateBackgroundPolicy":       memberNone,
+	"Diagnostics.OpenSessionArchive":           memberCall,
+	"Diagnostics.RequestDeployments":           memberNone,
 	"Outside.Marketplace.AnnotateCopies":       memberNone,
 	"Outside.Marketplace.ReadOriginal":         memberNone,
 	"Outside.Marketplace.VerifyDeployment":     memberNone,

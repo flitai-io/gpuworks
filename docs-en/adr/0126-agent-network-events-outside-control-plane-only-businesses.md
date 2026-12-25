@@ -81,6 +81,8 @@ The check's own tests must prove with a fixture package that reaching a session 
 - When a field whose methods span groups is passed as a whole, it is first split onto interfaces of the same group.
 - The expectations for `session` routes during these two kinds of events belong to the node, deployment, model and image, and diagnostics rows; those rows' cells stay in verification.
 
+- GWKS-843 classifies `GET /api/v1/diagnostics/debug-session/{id}/download` as a session route. Only the participating agents hold their session logs. The download fetches them on demand and reports unavailable nodes in the archive. The `api_routes_session` ceiling increases from 137 to 138. Once finished sessions, including retained older sessions, can be downloaded entirely from the server, reclassify this route as control plane and restore 137.
+
 <!-- translation-source-sha256: d45a8f3c9f55db4afe3d0eff3c25db386f4e503db0f907c4154f810f80a1bb89 # ADR 0126: Businesses Answered by the Control Plane Alone Get No Separate High-Availability Guarantee Under Agent Network Events; Routes Among Them That Go Through an Agent Session Are Guaranteed by the Agent-Path Businesses, Guarded by a Route Classification -->
 
 <!-- translation-source-sha256: 510aea9974b7ce3d06f25000f2a1671c29fcbf7f50d3aede71a4891a7b368018 ## Background -->
@@ -95,4 +97,4 @@ The check's own tests must prove with a fixture package that reaching a session 
 
 <!-- translation-source-sha256: 2ffa9f813bbe8fe3b55396e7c3010d4dc04a7c74924f3a175dc61d01dc1c4f58 ## Verification -->
 
-<!-- translation-source-sha256: 45fc88872b14cca7394047e804185424bfe50b06835a5aaf3952c2dce37ff8fa ## Consequences -->
+<!-- translation-source-sha256: ff0980da321aa40ffa9c32de8a72d74a07cb36929f12885391bf42bb6584fbc3 ## Consequences -->

@@ -19,8 +19,11 @@ import (
 
 // Collection bounds.
 const (
-	DefaultBundleWindow = 24 * time.Hour
-	MaxBundleWindow     = 7 * 24 * time.Hour
+	// offlineBundleTimeout bounds local collection and compression. A read
+	// that the caller's deadline cuts short still leaves a partial archive.
+	offlineBundleTimeout = 30 * time.Minute
+	DefaultBundleWindow  = 24 * time.Hour
+	MaxBundleWindow      = 7 * 24 * time.Hour
 	// SuggestedScopeWindow is how far back the default scope suggestion looks
 	// for failed deployments and recently active nodes: as far as a collection
 	// reads by default, so what is suggested is also collected.
@@ -83,31 +86,34 @@ type BundleRequest struct {
 	From, To      time.Time
 	DeploymentIDs []uint
 	InstanceUUIDs []string
-	NodeUUIDs     []string
-	RequestedBy   string
+	// For a regular collection, nil follows instances and an explicit empty list skips nodes.
+	NodeUUIDs   []string
+	RequestedBy string
 	// Startup chooses the window and the nodes left out, and the instances,
 	// so that the collection covers the deployments since their startup
 	// (coverStartup).
 	Startup bool
 	// Doctor runs each collected node's diagnosis (up to two minutes).
-	Doctor bool
+	Doctor               bool
+	IncludeRequestBodies bool
 }
 
 // Bundle is a collection as it stands; it is also the collection's
 // manifest.json.
 type Bundle struct {
-	ID          string     `json:"id"`
-	RequestedBy string     `json:"requested_by"`
-	CreatedAt   time.Time  `json:"created_at"`
-	FinishedAt  *time.Time `json:"finished_at,omitempty"`
-	From        time.Time  `json:"from"`
-	To          time.Time  `json:"to"`
-	Deployments []uint     `json:"deployment_ids"`
-	Instances   []string   `json:"instance_uuids"`
-	Nodes       []string   `json:"node_uuids"`
-	Doctor      bool       `json:"doctor"`
-	Version     string     `json:"server_version"`
-	State       string     `json:"state"` // running, ready, failed
+	ID                   string     `json:"id"`
+	RequestedBy          string     `json:"requested_by"`
+	CreatedAt            time.Time  `json:"created_at"`
+	FinishedAt           *time.Time `json:"finished_at,omitempty"`
+	From                 time.Time  `json:"from"`
+	To                   time.Time  `json:"to"`
+	Deployments          []uint     `json:"deployment_ids"`
+	Instances            []string   `json:"instance_uuids"`
+	Nodes                []string   `json:"node_uuids"`
+	IncludeRequestBodies bool       `json:"include_request_bodies"`
+	Doctor               bool       `json:"doctor"`
+	Version              string     `json:"server_version"`
+	State                string     `json:"state"` // running, ready, failed
 	// Code says why a failed collection failed, when that is known
 	// (messages.ErrorDiagnosticsCollection*); Error is then its English
 	// fallback. Empty for any other failure, and in manifests written
@@ -181,7 +187,7 @@ func (m *Manager) StartBundle(_ context.Context, req BundleRequest) (Bundle, err
 			}
 			close(run.done)
 		}()
-		built, err := m.buildBundle(run.ctx, run.begun)
+		built, err := m.buildBundle(run.ctx, run.ctx, run.begun)
 		m.finishBundle(run, built, run.outcome(err))
 	}()
 	return run.begun, nil
@@ -196,7 +202,12 @@ func (m *Manager) CollectNow(ctx context.Context, req BundleRequest) (Bundle, st
 		return Bundle{}, "", err
 	}
 	defer close(run.done)
-	built, err := m.buildBundle(ctx, run.begun)
+	deadline := time.Now().Add(offlineBundleTimeout)
+	readCtx, stopReads := context.WithDeadline(ctx, deadline)
+	defer stopReads()
+	archiveCtx, stopArchive := context.WithDeadline(context.WithoutCancel(ctx), deadline)
+	defer stopArchive()
+	built, err := m.buildBundle(readCtx, archiveCtx, run.begun)
 	m.finishBundle(run, built, err)
 	done, _ := m.Bundle(run.begun.ID)
 	if err != nil {
@@ -282,8 +293,8 @@ func (m *Manager) beginBundle(req BundleRequest, inTerm bool) (*runningBundle, e
 	}
 	instances = sortedUnique(instances)
 	nodes := sortedUnique(req.NodeUUIDs)
-	if len(nodes) == 0 {
-		// No node named: the nodes the chosen instances (including removed
+	if req.NodeUUIDs == nil {
+		// An omitted list requests the nodes the chosen instances (including removed
 		// historical ones from the window) are or were on.
 		var running []string
 		if len(instances) > 0 {
@@ -329,7 +340,7 @@ func (m *Manager) beginBundle(req BundleRequest, inTerm bool) (*runningBundle, e
 	}
 	b := Bundle{ID: now.UTC().Format("20060102-150405") + "-" + auth.NewUUID()[:8], RequestedBy: req.RequestedBy, CreatedAt: now,
 		From: req.From, To: req.To, Deployments: append([]uint{}, req.DeploymentIDs...), Instances: instances, Nodes: nodes,
-		Doctor: req.Doctor, Version: m.sources.Version(), State: "running", Items: []BundleItem{}}
+		IncludeRequestBodies: req.IncludeRequestBodies && len(req.DeploymentIDs) != 0, Doctor: req.Doctor, Version: m.sources.Version(), State: "running", Items: []BundleItem{}}
 	if nodesCut {
 		b.Items = append(b.Items, collectedItem("nodes", 0, true))
 	}

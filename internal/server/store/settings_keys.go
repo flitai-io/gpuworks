@@ -105,6 +105,10 @@ const (
 	// generic settings routes neither list nor accept it.
 	SettingDataRetention SettingKey = "data_retention"
 
+	// SettingBackgroundDebugPolicy holds the rolling DEBUG policy shared by servers and agents.
+	// Ownership: platform.
+	SettingBackgroundDebugPolicy SettingKey = "background_debug_policy"
+
 	// SettingAccessAddress holds the platform access address as one JSON value
 	// (store.AccessAddress). Only its own route reads and writes it; the
 	// generic settings routes neither list nor accept it.
@@ -124,6 +128,7 @@ func SettingKeys() []SettingKey {
 		SettingMCPEnabled,
 		SettingTelemetryExport,
 		SettingDataRetention,
+		SettingBackgroundDebugPolicy,
 		SettingAccessAddress,
 	}
 }

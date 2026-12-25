@@ -34,8 +34,9 @@ const ClusterDiagnosticsClockHeader = "X-Gpuworks-Member-Clock"
 
 // ClusterDiagnosticsRequest names the window of the part.
 type ClusterDiagnosticsRequest struct {
-	From time.Time `json:"from"`
-	To   time.Time `json:"to"`
+	IncludeDebug bool      `json:"include_debug,omitempty"`
+	From         time.Time `json:"from"`
+	To           time.Time `json:"to"`
 }
 
 type diagnosticsBody struct {
@@ -54,12 +55,16 @@ func (b diagnosticsBody) Close() error {
 // is streamed: the caller reads it within its own bounds and closes it. A
 // member that does not give its part answers with a StatusError.
 func (c *Client) OpenClusterDiagnostics(ctx context.Context, certificate, key []byte, from, to time.Time) (diagnostics.MemberAnswer, error) {
+	return c.OpenClusterDiagnosticsPart(ctx, certificate, key, ClusterDiagnosticsRequest{From: from, To: to})
+}
+
+func (c *Client) OpenClusterDiagnosticsPart(ctx context.Context, certificate, key []byte, window ClusterDiagnosticsRequest) (diagnostics.MemberAnswer, error) {
 	none := diagnostics.MemberAnswer{}
 	pair, err := tls.X509KeyPair(certificate, key)
 	if err != nil || len(pair.Certificate) != 1 {
 		return none, errors.New("member request requires one member certificate and its private key")
 	}
-	body, err := json.Marshal(ClusterDiagnosticsRequest{From: from, To: to})
+	body, err := json.Marshal(window)
 	if err != nil {
 		return none, err
 	}

@@ -40,10 +40,11 @@ var streamEnds = map[string]streamEnd{
 	"StreamPeerRelaySend":    endRPC,
 	"StreamPeerRelayReceive": endRPC,
 	// The agent reports the loaded image on ctrl (ImageNodeStatus).
-	"StreamImageWrite":      endRPC,
-	"StreamStorageUpload":   endReset,
-	"StreamStorageDownload": endReset,
-	"StreamLaneRetire":      endSignal,
+	"StreamImageWrite":       endRPC,
+	"StreamStorageUpload":    endReset,
+	"StreamStorageDownload":  endReset,
+	"StreamRollingDebugRead": endReset,
+	"StreamLaneRetire":       endSignal,
 
 	"StreamModelRead":       endUnknown,
 	"StreamModelWrite":      endUnknown,

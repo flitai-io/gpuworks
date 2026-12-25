@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, DatePicker, Form, Popconfirm, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
@@ -15,12 +15,19 @@ import { Notice } from "../../ui-kit/Notice";
 import { DiagnosticsBundleScopeNotice, ScopeTagList } from "./DiagnosticsBundleScope";
 import { Badge as ZeronBadge } from "../../components/ui/badge";
 import { Button as ZeronButton } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
 import SettingsSection from "./SettingsSection";
 
 const { Paragraph } = Typography;
 
 // The windows offered besides a custom range, in hours.
 const WINDOW_HOURS = [1, 6, 24];
+
+function collectionWindow(choice: string, range: [Dayjs, Dayjs] | null) {
+  const end = dayjs();
+  const bounds = choice === "custom" ? range : [end.subtract(Number(choice), "hour"), end];
+  return bounds && { from: bounds[0].toISOString().replace(/\.\d+Z$/, "Z"), to: bounds[1].toISOString().replace(/\.\d+Z$/, "Z") };
+}
 
 function when(iso?: string): string {
   return iso ? dayjs(iso).format("YYYY-MM-DD HH:mm:ss") : "—";
@@ -55,27 +62,31 @@ export default function DiagnosticsBundleCard() {
   const [nodeUUIDs, setNodeUUIDs] = useState<string[]>([]);
   const [doctor, setDoctor] = useState(true);
   const [busy, setBusy] = useState(false);
-  const scopeInitialized = useRef(false);
 
   const limits = bundles.data?.limits;
   const windowChoice = chosenWindow ?? String((limits?.default_window_seconds ?? 86400) / 3600);
+  const [checkedScope, setCheckedScope] = useState("");
+  const scopeKey = JSON.stringify([deploymentIDs, windowChoice, range]);
+  const scope = usePolling(async () => {
+    const bounds = collectionWindow(windowChoice, range);
+    const result = bounds && deploymentIDs.length ? await api.diagnosticRequestScope(bounds.from, bounds.to) : null;
+    return { key: scopeKey, available: deploymentIDs.some(id => result?.deployment_ids.includes(id)) };
+  }, deploymentIDs.length ? 30000 : 0, [scopeKey]);
+  const rawAvailable = !scope.error && scope.data?.key === scopeKey && scope.data.available;
+  const rawConsent = rawAvailable && checkedScope === scopeKey;
+  function clearConsent() {
+    setCheckedScope("");
+  }
   const [suggested, setSuggested] = useState<DiagnosticsSuggestedScope>();
   const hasSuggested = Boolean(suggested && (suggested.deployment_ids.length > 0 || suggested.node_uuids.length > 0));
   const silent = bundles.data?.unavailable_members ?? [];
   const clustered = (bundles.data?.bundles ?? []).some((b) => b.member);
   const running = (bundles.data?.bundles ?? []).some((b) => b.state === "running");
 
-  // Asked once when the card opens. Without an answer nothing is pre-selected,
-  // and the confirmation says what an empty selection collects.
   useEffect(() => {
     let alive = true;
     api.diagnosticsSuggestedScope().then((scope) => {
-      if (!alive || !scope) return;
-      setSuggested(scope);
-      if (scopeInitialized.current) return;
-      scopeInitialized.current = true;
-      setDeploymentIDs(scope.deployment_ids);
-      setNodeUUIDs(scope.node_uuids);
+      if (alive) setSuggested(scope);
     }, () => undefined);
     return () => { alive = false; };
   }, []);
@@ -107,33 +118,30 @@ export default function DiagnosticsBundleCard() {
 
   const applySuggested = () => {
     if (!suggested) return;
-    scopeInitialized.current = true;
+    clearConsent();
     setDeploymentIDs(suggested.deployment_ids);
     setNodeUUIDs(suggested.node_uuids);
   };
 
   const clearScope = () => {
-    scopeInitialized.current = true;
+    clearConsent();
     setDeploymentIDs([]);
     setNodeUUIDs([]);
   };
 
   const start = async () => {
-    let from: string | undefined;
-    let to: string | undefined;
-    if (windowChoice === "custom") {
-      if (!range) {
-        message.error(t("diagnostics.bundle.rangeRequired"));
-        return;
-      }
-      [from, to] = [range[0].toISOString(), range[1].toISOString()];
-    } else {
-      const end = dayjs();
-      [from, to] = [end.subtract(Number(windowChoice), "hour").toISOString(), end.toISOString()];
+    const bounds = collectionWindow(windowChoice, range);
+    if (!bounds) {
+      message.error(t("diagnostics.bundle.rangeRequired"));
+      return;
     }
     setBusy(true);
     try {
-      await api.startDiagnosticsBundle({ from: from.replace(/\.\d+Z$/, "Z"), to: to.replace(/\.\d+Z$/, "Z"), deployment_ids: deploymentIDs, node_uuids: nodeUUIDs, doctor });
+      await api.startDiagnosticsBundle({
+        ...bounds, deployment_ids: deploymentIDs, node_uuids: nodeUUIDs, doctor: doctor && nodeUUIDs.length > 0,
+        include_request_bodies: !!rawConsent,
+      });
+      clearScope();
       message.success(t("diagnostics.bundle.started"));
       await bundles.refresh();
     } catch (error) {
@@ -143,7 +151,7 @@ export default function DiagnosticsBundleCard() {
     }
   };
 
-  const failure = (b: DiagnosticsBundle) => (b.code ? productMessageText(tCommon, { code: b.code, message: b.error ?? "" }) : b.error || "—");
+  const failure = (b: DiagnosticsBundle) => (b.code ? productMessageText(tCommon, { code: b.code, params: b.params, message: b.error ?? "" }) : b.error || "—");
   const itemNote = (item: DiagnosticsBundleItem) => item.code ? <>
     {productMessageText(tCommon, { code: item.code, params: item.params, message: item.message ?? "" })}
     {item.evidence && <>{" "}<Typography.Text code>{item.evidence}</Typography.Text></>}
@@ -174,8 +182,8 @@ export default function DiagnosticsBundleCard() {
   };
 
   return (
-    <SettingsSection title={t("diagnostics.bundle.title")}>
-      <Paragraph type="secondary">{t("diagnostics.bundle.description", { days: limits?.keep_days ?? 7 })} <HelpTip content={t("diagnostics.bundle.descriptionHelp")} /></Paragraph>
+    <SettingsSection id="diagnostics-bundle" title={t("diagnostics.bundle.title")}>
+      <Paragraph type="secondary">{t("diagnostics.bundle.description", { days: limits?.keep_days ?? 7 })}</Paragraph>
       {bundles.error && <Alert type="error" showIcon message={apiErrorText(tCommon, bundles.error)} style={{ marginBottom: 12 }} />}
       {silent.length > 0 && <div style={{ marginBottom: 12 }}><Notice tone="warning" title={t("diagnostics.bundle.unavailableMembers", { members: silent.join(", ") })} /></div>}
       <Form layout="vertical" disabled={!isAdmin}>
@@ -185,7 +193,7 @@ export default function DiagnosticsBundleCard() {
               aria-label={t("diagnostics.bundle.window")}
               style={{ width: 180 }}
               value={windowChoice}
-              onChange={setWindowChoice}
+              onChange={choice => { setWindowChoice(choice); clearConsent(); }}
               options={[
                 ...WINDOW_HOURS.map((h) => ({ value: String(h), label: t("diagnostics.bundle.lastHours", { count: h }) })),
                 { value: "custom", label: t("diagnostics.bundle.custom") },
@@ -194,39 +202,38 @@ export default function DiagnosticsBundleCard() {
           </Form.Item>
           {windowChoice === "custom" && (
             <Form.Item label={t("diagnostics.bundle.range")}>
-              <DatePicker.RangePicker showTime value={range} onChange={(v) => setRange(v && v[0] && v[1] ? [v[0], v[1]] : null)} />
+              <DatePicker.RangePicker showTime value={range} onChange={(v) => { setRange(v && v[0] && v[1] ? [v[0], v[1]] : null); clearConsent(); }} />
             </Form.Item>
           )}
-          <Form.Item label={t("diagnostics.bundle.doctor")} extra={t("diagnostics.bundle.doctorHelp")}>
-            <Switch aria-label={t("diagnostics.bundle.doctor")} checked={doctor} onChange={setDoctor} />
-          </Form.Item>
         </Space>
-        <Form.Item label={t("diagnostics.bundle.deployments")} extra={t("diagnostics.bundle.deploymentsHelp")}>
+        <Form.Item label={t("diagnostics.bundle.deployments")}>
           <Select
             mode="multiple"
             maxTagCount="responsive"
             aria-label={t("diagnostics.bundle.deployments")}
             value={deploymentIDs}
-            onChange={(vals) => { scopeInitialized.current = true; setDeploymentIDs(vals); }}
+            onChange={ids => { setDeploymentIDs(ids); clearConsent(); }}
             optionFilterProp="label"
+            placeholder={t("diagnostics.bundle.deploymentsHelp")}
             options={(deployments.data?.items ?? []).map((d) => ({ value: d.id, label: d.name }))}
           />
         </Form.Item>
-        <Form.Item label={t("diagnostics.bundle.nodes")} extra={t("diagnostics.bundle.nodesHelp", { max: limits?.max_nodes ?? 64 })}>
+        <Form.Item label={<>{t("diagnostics.bundle.nodes")} <HelpTip content={t("diagnostics.bundle.nodesHelp", { max: limits?.max_nodes ?? 64 })} /></>}>
           <Select
             mode="multiple"
             maxTagCount="responsive"
             aria-label={t("diagnostics.bundle.nodes")}
             value={nodeUUIDs}
-            onChange={(vals) => { scopeInitialized.current = true; setNodeUUIDs(vals); }}
+            onChange={(uuids: string[]) => { setNodeUUIDs(uuids); clearConsent(); }}
             optionFilterProp="label"
+            placeholder={t("diagnostics.bundle.nodePlaceholder")}
             options={(nodes.data?.items ?? []).map((n) => ({ value: n.uuid, label: nodeDisplayName(n) }))}
           />
         </Form.Item>
         {(hasSuggested || !scopeEmpty) && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <span className="text-caption text-fg-muted">
-              {usingSuggested && suggested
+              {hasSuggested && suggested
                 ? t(
                     suggested.failed_deployment_ids.length > 0
                       ? "diagnostics.bundle.suggestedFailedHint"
@@ -249,6 +256,26 @@ export default function DiagnosticsBundleCard() {
             </div>
           </div>
         )}
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Switch id="diagnostics-node-doctor" aria-label={t("diagnostics.bundle.doctor")} disabled={!isAdmin || !nodeUUIDs.length}
+            checked={nodeUUIDs.length > 0 && doctor} onChange={setDoctor} />
+          <label htmlFor="diagnostics-node-doctor">{t("diagnostics.bundle.doctor")}</label>
+          <span className="text-fg-muted">{t(nodeUUIDs.length ? "diagnostics.bundle.doctorHelp" : "diagnostics.bundle.doctorNeedsNodes")}</span>
+        </div>
+        <div className="mb-4 rounded-md border-s-2 border-border bg-surface-base px-3 py-2 text-body text-fg-muted" aria-live="polite">
+          <div className="mb-1 font-medium text-fg-default">{t("diagnostics.bundle.scopeTitle")} <HelpTip content={t("diagnostics.bundle.descriptionHelp")} /></div>
+          {scopeEmpty ? t("diagnostics.bundle.emptyScope") :
+            <div>{t("diagnostics.bundle.platform")} {deploymentIDs.length > 0 && t("diagnostics.bundle.deploymentScope")} {nodeUUIDs.length > 0 && t(doctor ? "diagnostics.bundle.nodeDoctorScope" : "diagnostics.bundle.nodeScope")}</div>}
+          <div>{t(nodeUUIDs.length ? "diagnostics.bundle.debugNodes" : "diagnostics.bundle.debugServer")}</div>
+        </div>
+        {scope.error && deploymentIDs.length > 0 && <Notice tone="danger" title={apiErrorText(tCommon, scope.error)} />}
+        {rawAvailable && <div className="mb-4">
+          <label className="inline-flex items-center gap-2">
+            <Checkbox disabled={!isAdmin} checked={!!rawConsent} aria-label={t("diagnostics.bundle.includeRaw")} onCheckedChange={value => { setCheckedScope(value ? scopeKey : ""); }} />
+            {t("diagnostics.bundle.includeRaw")}
+          </label>
+          <div className="text-label text-fg-muted">{t("diagnostics.bundle.rawHelp")}</div>
+        </div>}
         <Popconfirm
           title={scopeEmpty ? t("diagnostics.bundle.startConfirmEmpty") : t("diagnostics.bundle.startConfirm")}
           onConfirm={start}

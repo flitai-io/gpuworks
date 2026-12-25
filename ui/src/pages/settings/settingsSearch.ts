@@ -44,8 +44,9 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
   { anchor: "sync-groups", category: "sync", titleKey: "pull.tabs.groups", termKeys: ["pull.fields.name", "pull.fields.rate_limit"] },
   { anchor: "updates", category: "updates", titleKey: "updates.title", termKeys: ["updates.check", "updates.server", "updates.images", "updates.templates", "usageReport.title"] },
   { anchor: "data-retention", category: "data", titleKey: "dataRetention.title", termKeys: ["dataRetention.groups.metrics.title", "dataRetention.groups.logs.title", "dataRetention.groups.requests.title", "dataRetention.groups.usage.title"] },
+  { anchor: "background-debug-settings", category: "diagnostics", titleKey: "diagnostics.background.title", termKeys: ["diagnostics.background.retention", "diagnostics.background.capacity"] },
   { anchor: "diagnostics-bundle", category: "diagnostics", titleKey: "diagnostics.bundle.title", termKeys: [] },
-  { anchor: "diagnostics", category: "diagnostics", titleKey: "diagnostics.debug.title", termKeys: [] },
+  { anchor: "timed-debug", category: "diagnostics", titleKey: "diagnostics.debug.title", termKeys: ["diagnostics.debug.duration", "diagnostics.debug.size"] },
 ];
 
 /**

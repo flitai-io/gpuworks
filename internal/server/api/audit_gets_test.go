@@ -54,6 +54,7 @@ var auditUnprovenGets = map[string]string{
 	"GET /api/v1/deployments/{id}/draft":                  "renders the deployment as a request to edit",
 	"GET /api/v1/diagnostics/bundles/{id}/download":       "copies a collection from the disk of the member that keeps it; making it is a write of its own",
 	"GET /api/v1/diagnostics/bundles/{id}":                "reads which member keeps a collection",
+	"GET /api/v1/diagnostics/debug-session/{id}/download": "reads a finished session and its nodes' recorded logs without changing the session",
 	"GET /api/v1/experience":                              "reads the state of the demonstration environment",
 	"GET /api/v1/images/community/browse":                 "reads a public registry's tags",
 	"GET /api/v1/images/nodes/{uuid}/runtime-images":      "asks the node with a read-only call which images it has",

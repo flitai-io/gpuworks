@@ -47,6 +47,7 @@ type nodeLogs struct {
 	// debugLog opens debug sessions (debug_session.go); nil answers them as
 	// unsupported.
 	debugLog *debuglog.Tee
+	rolling  *debuglog.Rolling
 }
 
 type logDeps struct {
@@ -77,8 +78,9 @@ func (n *NodeRuntime) logWork() *nodeLogs {
 }
 
 var logHandlers = map[string]func(*nodeLogs, context.Context, json.RawMessage) (any, error){
-	proto.RPCDebugStart: (*nodeLogs).rpcDebugStart,
-	proto.RPCDebugStop:  (*nodeLogs).rpcDebugStop,
+	proto.RPCDebugStart:       (*nodeLogs).rpcDebugStart,
+	proto.RPCDebugStop:        (*nodeLogs).rpcDebugStop,
+	proto.RPCAgentDebugPolicy: (*nodeLogs).rpcRollingDebugPolicy,
 }
 
 func (l *nodeLogs) handler(method string) func(context.Context, json.RawMessage) (any, error) {
@@ -88,10 +90,11 @@ func (l *nodeLogs) handler(method string) func(context.Context, json.RawMessage)
 	return nil
 }
 
-func (l *nodeLogs) setSources(journal NodeLogSource, selfLog *selflog.Collector, debugLog *debuglog.Tee) {
+func (l *nodeLogs) setSources(journal NodeLogSource, selfLog *selflog.Collector, debugLog *debuglog.Tee, rolling *debuglog.Rolling) {
 	l.journal = journal
 	l.selfLog = selfLog
 	l.debugLog = debugLog
+	l.rolling = rolling
 }
 
 // streamLogs writes the instance container's last 200 lines and then follows

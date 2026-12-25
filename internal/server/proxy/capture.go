@@ -3,7 +3,9 @@ package proxy
 import (
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -76,36 +78,38 @@ func (c *exchangeCapture) end(fields map[string]any) {
 	}
 }
 
-// capturedHeaders is h without the credentials a caller or the platform sent.
+// Keep the framing needed to diagnose a response. Custom header values,
+// including provider-specific credentials, never enter either capture.
 func capturedHeaders(h http.Header) map[string][]string {
 	out := make(map[string][]string, len(h))
 	for name, values := range h {
+		out[name] = []string{"[redacted]"}
+		if len(values) != 1 {
+			continue
+		}
+		v := values[0]
 		switch strings.ToLower(name) {
-		case "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "api-key":
-			out[name] = []string{"[redacted]"}
-		default:
-			out[name] = values
+		case "content-length":
+			if n, err := strconv.ParseUint(v, 10, 63); err == nil {
+				out[name] = []string{strconv.FormatUint(n, 10)}
+			}
+		case "content-type", "accept":
+			media, _, err := mime.ParseMediaType(v)
+			if err != nil {
+				continue
+			}
+			switch media {
+			case "application/json", "text/event-stream", "application/octet-stream", "application/x-ndjson", "multipart/form-data", "text/plain", "*/*":
+				out[name] = []string{media}
+			}
+		case "transfer-encoding", "content-encoding":
+			switch strings.ToLower(v) {
+			case "chunked", "gzip", "br", "deflate", "identity":
+				out[name] = []string{strings.ToLower(v)}
+			}
 		}
 	}
 	return out
-}
-
-// captureRequest writes the request as it goes to the engine: the body is
-// read again from r.GetBody, which the gateway always sets on a routed
-// request (it may have rewritten the body, injectUsage).
-func (c *exchangeCapture) captureRequest(r *http.Request, maxBody int64) {
-	if c == nil {
-		return
-	}
-	fields := map[string]any{"t": "request", "method": r.Method, "path": r.URL.Path, "query": r.URL.RawQuery, "headers": capturedHeaders(r.Header)}
-	if r.GetBody != nil {
-		if body, err := r.GetBody(); err == nil {
-			b, _ := io.ReadAll(io.LimitReader(body, maxBody))
-			_ = body.Close()
-			fields["body"] = string(b)
-		}
-	}
-	c.event(fields)
 }
 
 // captureBody records the engine's reply as the gateway reads it.

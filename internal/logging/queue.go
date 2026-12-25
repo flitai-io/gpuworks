@@ -338,3 +338,17 @@ func (o *queuedOutput) close() {
 	o.closed = true
 	o.mu.Unlock()
 }
+
+// RecordQueue buffers a separate diagnostic sink so a slow disk never
+// stalls the goroutine that emitted a log.
+type RecordQueue interface {
+	io.Writer
+	Flush() <-chan struct{}
+	Close(time.Duration) bool
+}
+
+func NewRecordQueue(out io.Writer, name string) RecordQueue {
+	return newQueuedWriter(out, name, name, queueLines, queueBytes)
+}
+
+func (q *queuedWriter) Flush() <-chan struct{} { return q.flush() }

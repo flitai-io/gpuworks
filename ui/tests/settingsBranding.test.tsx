@@ -226,6 +226,10 @@ test("a fragment selects a settings category and tab: its own key or a card it h
   assert.equal(settingsTabFor("#nodes"), "inference");
   assert.equal(settingsTabFor("#deployment"), "inference");
   assert.equal(settingsTabFor("#data-retention"), "data");
+  assert.equal(settingsTabFor("#diagnostics"), "diagnostics");
+  assert.equal(settingsTabFor("#background-debug-settings"), "diagnostics");
+  assert.equal(settingsTabFor("#diagnostics-bundle"), "diagnostics");
+  assert.equal(settingsTabFor("#timed-debug"), "diagnostics");
   const categories = [
     { key: "general", anchors: ["branding"] },
     { key: "pull", anchors: [], tabs: [{ key: "pull-rules", anchors: ["rule-card"] }, { key: "pull-proxies", anchors: ["proxy-card"] }] },

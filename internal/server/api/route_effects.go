@@ -261,6 +261,7 @@ var routeEffects = map[string]aihelper.Effect{
 	"PUT /api/v1/apikeys/{prefix}/priority":                      effectRecoverable,
 	"PUT /api/v1/apikeys/{prefix}/scope":                         effectIrreversible,
 	"PUT /api/v1/auth/display-name":                              effectIrreversible,
+	"PUT /api/v1/diagnostics/background-policy":                  effectIrreversible,
 	"PUT /api/v1/data-retention":                                 effectIrreversible,
 	"PUT /api/v1/deployments/{id}":                               effectRecoverable,
 	"PUT /api/v1/deployments/{id}/dgpu":                          effectRecoverable,
@@ -337,10 +338,11 @@ var routeEffects = map[string]aihelper.Effect{
 // TestNoGETHandsANarrowTokenACredential asks every GET for the credentials,
 // so one that starts handing one out without a line here fails.
 var credentialReads = map[string]aihelper.Effect{
-	"GET /api/v1/deployments/{id}/draft":            effectRecoverable,
-	"GET /api/v1/diagnostics/bundles/{id}/download": effectRecoverable,
-	"GET /api/v1/kube/clusters/{uuid}/manifest":     effectIrreversible,
-	"GET /api/v1/slurm/clusters/{uuid}/setup":       effectIrreversible,
+	"GET /api/v1/deployments/{id}/draft":                  effectRecoverable,
+	"GET /api/v1/diagnostics/debug-session/{id}/download": effectRecoverable,
+	"GET /api/v1/diagnostics/bundles/{id}/download":       effectRecoverable,
+	"GET /api/v1/kube/clusters/{uuid}/manifest":           effectIrreversible,
+	"GET /api/v1/slurm/clusters/{uuid}/setup":             effectIrreversible,
 }
 
 // previewQueries are routes whose query makes a request a preview: an
@@ -447,6 +449,7 @@ var assistantKeptWrites = map[string]string{
 	"PUT /api/v1/usage-report/enabled":                  "sends data outside",
 	"PUT /api/v1/telemetry/export":                      "sends data outside",
 	"POST /api/v1/telemetry/export/test":                "sends data outside",
+	"PUT /api/v1/diagnostics/background-policy":         "changes background DEBUG log retention across servers and agents",
 	"PUT /api/v1/data-retention":                        "deletes history platform-wide",
 	"POST /api/v1/experience/password":                  "the experience environment",
 	"POST /api/v1/experience/reset":                     "the experience environment",

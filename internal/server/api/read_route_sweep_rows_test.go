@@ -180,6 +180,7 @@ func (r *sweepRig) seedRows(t *testing.T, files sweepFiles, node *store.Node, mo
 	r.requests["POST /api/v1/deployments/preflight"] = sweepRequest{body: fmt.Sprintf(`{"node_uuids":[%q,%q]}`, node.UUID, second.UUID)}
 	r.requests["POST /api/v1/pull/source-rules/test"] = sweepRequest{body: fmt.Sprintf(`{"match":"https://huggingface.co","allow_upstream":true,"node_uuid":%q}`, node.UUID)}
 	r.requests["POST /api/v1/storages/probe"] = sweepRequest{body: fmt.Sprintf(`{"type":"local","path":"/sweep","node_uuid":%q}`, node.UUID)}
+	r.requests["GET /api/v1/diagnostics/request-scope"] = sweepRequest{query: "from=2026-12-01T00:00:00Z&to=2026-12-01T01:00:00Z"}
 	r.requests["GET /api/v1/monitor/series"] = sweepRequest{query: "metric=gpuworks_gpu_utilization&range=1h"}
 	r.requests["GET /api/v1/metrics/query"] = sweepRequest{query: "metric=gpuworks_gpu_utilization&range=1h"}
 	r.requests["GET /api/v1/logs/context"] = sweepRequest{query: "instance=sweep-instance&ts=1&id=1&before=5&after=5"}
