@@ -2,6 +2,8 @@ package store
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,6 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/pkg/extapi"
 )
 
 // AuditObject is what an audit event is about: its kind, its stable id and its
@@ -69,6 +72,13 @@ const (
 	auditObjectPullSourceRule    = "pull_source_rule"
 	auditObjectSyncGroup         = "sync_group"
 	auditObjectStorage           = "storage"
+	auditObjectAIConfig          = "ai_config"
+	auditObjectPlatformSSHKey    = "platform_ssh_key"
+	auditObjectPlugin            = "plugin"
+	auditObjectPluginOverride    = "plugin_override"
+	auditObjectClusterInvitation = "cluster_invitation"
+	auditObjectClusterMember     = "cluster_member"
+	auditObjectCluster           = "cluster"
 	// auditObjectEvent is an audit event itself. The events about the record
 	// belong to the platform, whoever's event is named.
 	auditObjectEvent = "audit_event"
@@ -114,6 +124,13 @@ var auditObjectOwners = map[string]auditOwner{
 	auditObjectPullSourceRule:    auditOwnerPlatform,
 	auditObjectSyncGroup:         auditOwnerPlatform,
 	auditObjectStorage:           auditOwnerPlatform,
+	auditObjectAIConfig:          auditOwnerPlatform,
+	auditObjectPlatformSSHKey:    auditOwnerPlatform,
+	auditObjectPlugin:            auditOwnerPlatform,
+	auditObjectPluginOverride:    auditOwnerPlatform,
+	auditObjectClusterInvitation: auditOwnerPlatform,
+	auditObjectClusterMember:     auditOwnerPlatform,
+	auditObjectCluster:           auditOwnerPlatform,
 	auditObjectEvent:             auditOwnerPlatform,
 }
 
@@ -405,6 +422,62 @@ func StorageAuditObject(s *Storage) AuditObject {
 	return AuditObject{kind: auditObjectStorage, id: auditID(s.ID), name: s.Name}
 }
 
+// AIConfigAuditObject is an assistant model configuration, never its API key or
+// proxy credentials.
+func AIConfigAuditObject(c *AIConfig) AuditObject {
+	return AuditObject{kind: auditObjectAIConfig, id: auditID(c.ID), name: c.Name}
+}
+
+// PlatformSSHKeyAuditObject is the platform SSH key pair, named by its public
+// key fingerprint, never its private key.
+func PlatformSSHKeyAuditObject(k PlatformSSHKey) AuditObject {
+	return AuditObject{kind: auditObjectPlatformSSHKey, id: auditID(k.ID), name: k.Fingerprint}
+}
+
+// PluginAuditObject is an installed plugin package by its package id.
+func PluginAuditObject(id string) AuditObject {
+	return AuditObject{kind: auditObjectPlugin, id: id, name: id}
+}
+
+// PluginOverrideAuditObject is a restriction override by its id, named by the
+// owning plugin id, never its free-text reason.
+func PluginOverrideAuditObject(id int64, owner string) AuditObject {
+	if id <= 0 {
+		return AuditObject{kind: auditObjectPluginOverride, name: owner}
+	}
+	return AuditObject{kind: auditObjectPluginOverride, id: strconv.FormatInt(id, 10), name: owner}
+}
+
+// ClusterInvitationRef names a cluster invitation without revealing its bearer
+// token or stored hash: a short digest of the token hash, prefixed "ci:"
+// (parallel to auth.SessionRef, ADR 0104 2026-12-20 revision item 5).
+func ClusterInvitationRef(tokenHash string) string {
+	sum := sha256.Sum256([]byte("gpuworks cluster invitation ref\x00" + tokenHash))
+	return "ci:" + hex.EncodeToString(sum[:6])
+}
+
+// ClusterInvitationAuditObject is a cluster enrollment invitation by its
+// non-secret reference, never its bearer token or stored hash.
+func ClusterInvitationAuditObject(tokenHash string) AuditObject {
+	ref := ClusterInvitationRef(tokenHash)
+	return AuditObject{kind: auditObjectClusterInvitation, id: ref, name: ref}
+}
+
+// ClusterMemberAuditObject is a control-plane cluster member by its key
+// fingerprint or decimal member id, named by its address when known.
+func ClusterMemberAuditObject(id, address string) AuditObject {
+	name := address
+	if name == "" {
+		name = id
+	}
+	return AuditObject{kind: auditObjectClusterMember, id: id, name: name}
+}
+
+// ClusterAuditObject is the control-plane cluster itself by its cluster id.
+func ClusterAuditObject(clusterID string) AuditObject {
+	return AuditObject{kind: auditObjectCluster, id: clusterID, name: clusterID}
+}
+
 // auditNodeID is a node's or instance's UUID as auth.NewUUID makes it.
 var (
 	auditNodeID      = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -426,7 +499,8 @@ func RequestedAuditObject(kind, id string) (AuditObject, bool) {
 	switch kind {
 	case auditObjectUser, auditObjectPlatformToken, auditObjectDeployment, auditObjectBenchmark, auditObjectModel,
 		auditObjectImage, auditObjectImageSeries, auditObjectInferenceTemplate, auditObjectTenant, auditObjectAgentUpgrade,
-		auditObjectProvider, auditObjectPullCredential, auditObjectPullProxy, auditObjectPullSourceRule, auditObjectSyncGroup, auditObjectStorage:
+		auditObjectProvider, auditObjectPullCredential, auditObjectPullProxy, auditObjectPullSourceRule, auditObjectSyncGroup, auditObjectStorage,
+		auditObjectAIConfig, auditObjectPluginOverride:
 		n, err := strconv.ParseUint(id, 10, 64)
 		valid = err == nil && n != 0 && strconv.FormatUint(n, 10) == id // no "007", no "+7"
 	case auditObjectNetwork:
@@ -450,6 +524,8 @@ func RequestedAuditObject(kind, id string) (AuditObject, bool) {
 		valid = knownSettingKey(SettingKey(id))
 	case auditObjectPriorityClass:
 		valid = ValidPriorityClassName(id)
+	case auditObjectPlugin:
+		valid = extapi.ValidPackageID(id)
 	}
 	if !valid {
 		return AuditObject{}, false

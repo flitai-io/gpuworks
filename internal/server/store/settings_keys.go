@@ -116,6 +116,11 @@ const (
 	// generic settings routes neither list nor accept it.
 	// Ownership: platform.
 	SettingAccessAddress SettingKey = "access_address"
+
+	// SettingServerListen names server.yaml's listen configuration in audit
+	// events; listen bindings stay per-member in server.yaml and are never
+	// stored in the settings table.
+	SettingServerListen SettingKey = "listen"
 )
 
 // SettingKeys returns every setting key this server writes on its own. The
@@ -139,7 +144,7 @@ func SettingKeys() []SettingKey {
 var otherSettingKeys = []SettingKey{
 	SettingTemplateRepository, SettingImageRegistryRewrites, SettingImageRegistryMirrors, SettingOfficialCatalogs,
 	SettingUsageReportLastDay, SettingControlPlane, SettingStoragePolicy, SettingContainerResources,
-	SettingBenchmarkQueue, SettingSecurityPolicy, SettingBranding, SettingAuditRetentionDays,
+	SettingBenchmarkQueue, SettingSecurityPolicy, SettingBranding, SettingAuditRetentionDays, SettingServerListen,
 }
 
 // knownSettingKey reports whether key is one this server declares, a node's

@@ -54,5 +54,6 @@ func (s *Service) Leave(ctx context.Context, callerKey string, ownID uint64) err
 	if err := s.remove(ctx, ownID, callerKey, false); err != nil {
 		return s.mapRemovalError(ctx, err, without(st.members, ownID))
 	}
+	s.recordAudit(ctx, caller.Address, callerKey, caller.Address)
 	return nil
 }

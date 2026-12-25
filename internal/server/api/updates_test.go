@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -18,6 +19,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/distribution"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/version"
 )
 
@@ -534,7 +536,7 @@ type switchableServer struct {
 
 func (s *switchableServer) UpdateChannel() (string, bool) { return s.channel, true }
 
-func (s *switchableServer) SetUpdateChannel(channel string) error {
+func (s *switchableServer) SetUpdateChannel(_ context.Context, _ store.Audit, channel string) error {
 	if channel != "nightly" && channel != "release" {
 		return &ServerSettingsError{Code: ErrorUpdateChannelInvalid, Fallback: "unknown channel", Params: map[string]any{"channel": channel}}
 	}

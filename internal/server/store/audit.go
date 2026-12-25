@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/auditlog"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/opsstats/opsmodel"
 )
 
@@ -23,6 +24,7 @@ const (
 	AuditActorExtension       = auditlog.ActorExtension
 	AuditActorSystem          = auditlog.ActorSystem
 	AuditActorEnrollmentToken = auditlog.ActorEnrollmentToken
+	AuditActorClusterMember   = auditlog.ActorClusterMember
 
 	AuditResultOK      = auditlog.ResultOK
 	AuditResultRefused = auditlog.ResultRefused
@@ -94,6 +96,34 @@ type Audit struct {
 // values, without a request.
 func SystemAudit(source, action string) Audit {
 	return Audit{Tenant: DefaultTenantID, ActorKind: auditlog.ActorSystem, ActorName: source, Action: action}
+}
+
+// ClusterMemberAudit is the Audit of an admitted cluster member acting on a
+// member route (ADR 0104, 2026-12-20 revision, item 5).
+func ClusterMemberAudit(actorAddr, action string) Audit {
+	return Audit{Tenant: DefaultTenantID, ActorKind: auditlog.ActorClusterMember, ActorName: actorAddr, Action: action}
+}
+
+// AppendClusterMemberAudit records a cluster member's change to another member
+// (or itself) after an effect outside a single database transaction.
+func (s *Store) AppendClusterMemberAudit(ctx context.Context, actorAddr, objectID, objectName string) {
+	if !s.KeepsAudit() {
+		return
+	}
+	_ = s.AppendAudit(ctx, ClusterMemberAudit(actorAddr, auth.ActionServerConfigure.Name()), ClusterMemberAuditObject(objectID, objectName), AuditResultOK, "")
+}
+
+// AppendPluginMaintenanceAudit records an automatic plugin maintenance or boot
+// recovery action under the plugin_maintenance system source (ADR 0104 decision 4).
+func (s *Store) AppendPluginMaintenanceAudit(ctx context.Context, pluginID string) error {
+	if !s.KeepsAudit() {
+		return nil
+	}
+	var obj AuditObject
+	if pluginID != "" {
+		obj = PluginAuditObject(pluginID)
+	}
+	return s.AppendAudit(ctx, SystemAudit(AuditSourcePluginMaintenance, auth.ActionPluginsManage.Name()), obj, AuditResultOK, "")
 }
 
 // RetriedSince is a for a write that may be made again because the outcome of

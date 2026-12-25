@@ -9,6 +9,9 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/server/auditlog"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // A cluster changes its schema in one coordinated step. Members are first
@@ -441,4 +444,27 @@ func (s *Store) reopenAfterClusterUpgrade(ctx context.Context, status ClusterUpg
 func (s *Store) removeClusterUpgradeRecords(ctx context.Context) error {
 	return s.schedulingWriter().WithContext(ctx).Exec(`DELETE FROM settings WHERE key = ? OR key LIKE ?`,
 		clusterUpgradeBaseSetting, clusterUpgradeMemberSetting+"%").Error
+}
+
+// AppendClusterUpgradeAudit records a cluster upgrade step (begin, migrate,
+// finish, abort, lead) that changed cluster state (ADR 0104 2026-12-20
+// revision item 5). On the first upgrade that creates audit_events, steps
+// before the table exists leave no event.
+func (s *Store) AppendClusterUpgradeAudit(ctx context.Context, actorAddr, clusterID string) error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	if !s.db.WithContext(ctx).Migrator().HasTable(&AuditEvent{}) {
+		return nil
+	}
+	if s.KeepsAudit() {
+		return s.AppendAudit(ctx, ClusterMemberAudit(actorAddr, auth.ActionServerConfigure.Name()), ClusterAuditObject(clusterID), AuditResultOK, "")
+	}
+	e, err := ClusterMemberAudit(actorAddr, auth.ActionServerConfigure.Name()).event(time.Now().UTC(), ClusterAuditObject(clusterID), AuditResultOK, "")
+	if err != nil {
+		return err
+	}
+	appendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditAppendLimit)
+	defer cancel()
+	return mainAuditStorage{s}.Append(appendCtx, []auditlog.Event{e})
 }

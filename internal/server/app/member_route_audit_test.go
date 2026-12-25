@@ -60,11 +60,32 @@ var mountedMemberRouters = map[string]string{
 	"enrollment_materials.go public": "the listener's outer handler, whose routes this test finds where they are registered",
 }
 
-// memberRouteProblems is what is wrong with the routes a scan found and the two
-// lists.
-func memberRouteProblems(scan *routeScan, pending []string, protocol, mounts map[string]string) []string {
+// memberAuditedRoutes are the member and local routes that record an audit
+// event (ADR 0104, 2026-12-20 revision, item 5), each naming where its
+// behavioral coverage test lives. They do not count towards
+// audit_exempt_routes.
+var memberAuditedRoutes = map[string]string{
+	"* /admin-session":                     "in-tx via Store.CreateManagementSession (system source admin_session, auth.sign_in)",
+	"POST /_cluster/admission/member-id":   "in-tx via Store.SetClusterAdmissionMemberID (cluster_member, server.configure)",
+	"POST /_cluster/certificate-renewal":   "afterEffect via Store.AppendClusterMemberAudit (cluster_member, server.configure)",
+	"POST /_cluster/enrollment-origin":     "in-tx via Store.SetClusterEnrollmentOriginForVerifiedKeyChanged (cluster_member, server.configure)",
+	"POST /_cluster/members/clear-address": "afterEffect via clustermembers.Service.ClearAddress (cluster_member, server.configure)",
+	"POST /_cluster/members/leave":         "afterEffect via clustermembers.Service.Leave (cluster_member, server.configure)",
+	"POST /_cluster/replacement":           "afterEffect via clustermembers.Service.AdvanceReplacement (cluster_member, server.configure)",
+	"POST /_cluster/upgrade":               "afterEffect via Store.AppendClusterUpgradeAudit on state-changing steps (cluster_member, server.configure)",
+}
+
+// memberRouteProblems is what is wrong with the routes a scan found and the
+// three lists.
+func memberRouteProblems(scan *routeScan, audited map[string]string, pending []string, protocol, mounts map[string]string) []string {
 	problems := slices.Clone(scan.problems)
 	listed := map[string]int{}
+	for route, how := range audited {
+		listed[route]++
+		if strings.TrimSpace(how) == "" {
+			problems = append(problems, route+" has no description in memberAuditedRoutes")
+		}
+	}
 	for _, route := range pending {
 		listed[route]++
 	}
@@ -114,7 +135,7 @@ func scanMemberRoutes(t *testing.T) *routeScan {
 // reads the sources, so it sees the files behind the dqlite tag too.
 func TestMemberRouteSourcesAreClassified(t *testing.T) {
 	scan := scanMemberRoutes(t)
-	for _, problem := range memberRouteProblems(scan, memberRoutesPending, memberProtocolRoutes, mountedMemberRouters) {
+	for _, problem := range memberRouteProblems(scan, memberAuditedRoutes, memberRoutesPending, memberProtocolRoutes, mountedMemberRouters) {
 		t.Error(problem)
 	}
 	for mount := range mountedMemberRouters {
@@ -203,7 +224,7 @@ const askPrefix = "/_member/ask/"
 		t.Run(name, func(t *testing.T) {
 			scan := newRouteScan(func(dir string) map[string]string { return sources[dir] })
 			scan.scan(t, "app", map[string]string{"a.go": c.source})
-			problems := memberRouteProblems(scan, nil, known, nil)
+			problems := memberRouteProblems(scan, nil, nil, known, nil)
 			if len(problems) != len(c.want) {
 				t.Errorf("problems = %q, want %d", problems, len(c.want))
 			}
@@ -219,7 +240,7 @@ const askPrefix = "/_member/ask/"
 	scan.scan(t, "app", map[string]string{"a.go": file("", "", "")})
 	lists := maps.Clone(known)
 	lists["* /_cluster/own"] = " "
-	problems := memberRouteProblems(scan, []string{"POST /_cluster/known", "POST /_cluster/gone"}, lists, nil)
+	problems := memberRouteProblems(scan, nil, []string{"POST /_cluster/known", "POST /_cluster/gone"}, lists, nil)
 	for _, want := range []string{"* /_cluster/own has no reason", "POST /_cluster/known is listed more than once", "POST /_cluster/gone is listed, but nothing registers it"} {
 		if !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, want) }) {
 			t.Errorf("problems = %q, want one with %q", problems, want)

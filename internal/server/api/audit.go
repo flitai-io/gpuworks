@@ -39,6 +39,18 @@ func enrollmentAudit(proxies *auth.ProxyTrust, act auth.Action) func(*http.Reque
 	}
 }
 
+// clusterEnrollmentAudit is audit for POST /api/v1/cluster/enrollment/certificate,
+// authenticated by a one-use invitation token rather than a user session.
+func clusterEnrollmentAudit(proxies *auth.ProxyTrust, r *http.Request) store.Audit {
+	origin := originOf(proxies, r)
+	mark, _ := r.Context().Value(auditMarkKey{}).(*store.AuditMark)
+	return store.Audit{
+		Tenant: store.DefaultTenantID, ActorKind: store.AuditActorEnrollmentToken,
+		Action: auth.ActionServerConfigure.Name(), RequestID: middleware.GetReqID(r.Context()),
+		ClientAddr: origin.client, PeerAddr: origin.peer, Mark: mark,
+	}
+}
+
 func auditOf(r *http.Request, id identity, origin requestOrigin, action string) store.Audit {
 	kind := store.AuditActorSession
 	if id.token != nil {

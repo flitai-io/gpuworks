@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -34,13 +35,13 @@ type ServerSettings interface {
 	// whether it can be changed (it is kept in server.yaml).
 	UpdateChannel() (string, bool)
 	// SetUpdateChannel switches the channel; it applies at once.
-	SetUpdateChannel(channel string) error
+	SetUpdateChannel(ctx context.Context, by store.Audit, channel string) error
 	// AutoCheckUpdates is whether the server checks the channel by itself and
 	// describes the fleet to it while doing so, and whether that can be
 	// changed (it is kept in server.yaml).
 	AutoCheckUpdates() (bool, bool)
 	// SetAutoCheckUpdates switches it; it applies at once.
-	SetAutoCheckUpdates(on bool) error
+	SetAutoCheckUpdates(ctx context.Context, by store.Audit, on bool) error
 	// InstallID names this installation to the update channel: a one-way
 	// derivative of its master key; "" when there is none.
 	InstallID() string
@@ -110,11 +111,11 @@ func (s StaticServerSettings) UpdateChannel() (string, bool) {
 	}
 	return version.Channel, false
 }
-func (s StaticServerSettings) SetUpdateChannel(string) error {
+func (s StaticServerSettings) SetUpdateChannel(context.Context, store.Audit, string) error {
 	return &ServerSettingsError{Code: ErrorUpdateChannelReadOnly, Fallback: "the server was started without server.yaml"}
 }
 func (s StaticServerSettings) AutoCheckUpdates() (bool, bool) { return true, false }
-func (s StaticServerSettings) SetAutoCheckUpdates(bool) error {
+func (s StaticServerSettings) SetAutoCheckUpdates(context.Context, store.Audit, bool) error {
 	return &ServerSettingsError{Code: ErrorUpdateAutoCheckReadOnly, Fallback: "the server was started without server.yaml"}
 }
 func (s StaticServerSettings) InstallID() string          { return "" }
@@ -157,10 +158,16 @@ func (a *apiHandlers) putServerListen(w http.ResponseWriter, r *http.Request) {
 	if addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
 		local = addr.String()
 	}
+	before := a.serverSettings().Listen()
 	out, err := a.serverSettings().UpdateListen(update, local)
 	if err != nil {
 		writeServerSettingsError(w, err)
 		return
+	}
+	if slices.Equal(before.Console, out.Console) && slices.Equal(before.Agent, out.Agent) && slices.Equal(before.Gateway, out.Gateway) {
+		MarkAuditUnchanged(r.Context())
+	} else if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.SettingAuditObject(store.SettingServerListen), store.AuditResultOK, "")
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -169,6 +176,9 @@ func (a *apiHandlers) restartServer(w http.ResponseWriter, r *http.Request) {
 	if err := a.serverSettings().Restart(); err != nil {
 		writeServerSettingsError(w, err)
 		return
+	}
+	if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "restarting"})
 }

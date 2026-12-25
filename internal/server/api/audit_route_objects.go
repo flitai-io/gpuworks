@@ -48,6 +48,7 @@ var auditRouteNames = map[string]string{
 // that pattern and for every route below it.
 var auditRouteObjects = map[string]string{
 	"/api/v1/agent-upgrades/{id}":     "agent_upgrade",
+	"/api/v1/ai/configs/{id}":         "ai_config",
 	"/api/v1/apikeys/{prefix}":        "api_key",
 	"/api/v1/batches/{id}":            "batch",
 	"/api/v1/benchmarks/{id}":         "benchmark",
@@ -64,6 +65,8 @@ var auditRouteObjects = map[string]string{
 	"/api/v1/networks/{id}":           "network",
 	"/api/v1/nodes/{uuid}":            "node",
 	"/api/v1/platform-tokens/{id}":    "platform_token",
+	"/api/v1/plugins/overrides/{oid}": "plugin_override",
+	"/api/v1/plugins/{id}":            "plugin",
 	"/api/v1/priority-classes/{name}": "priority_class",
 	"/api/v1/providers/{id}":          "provider",
 	"/api/v1/pull/credentials/{id}":   "pull_credential",

@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/slurmcluster"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 func (a *apiHandlers) accessAddressRoutes(r chi.Router) {
@@ -28,8 +29,8 @@ func (a *apiHandlers) accessAddressRoutes(r chi.Router) {
 type AccessAddressManager interface {
 	AccessAddressStatus(ctx context.Context) (dto.AccessAddressStatus, error)
 	CheckAccessAddress(ctx context.Context, rawURL string) dto.AccessAddressCheck
-	SaveAccessAddress(ctx context.Context, rawURL, actor string) (dto.AccessAddressSaveResponse, bool, error)
-	ClearAccessAddress(ctx context.Context, actor string) error
+	SaveAccessAddress(ctx context.Context, by store.Audit, rawURL, actor string) (dto.AccessAddressSaveResponse, bool, error)
+	ClearAccessAddress(ctx context.Context, by store.Audit, actor string) error
 	RetryAccessAddressReverted(ctx context.Context, req dto.AccessAddressRetryRequest, actor string) (dto.AccessAddressRetryResponse, error)
 	ServeEntryProof(w http.ResponseWriter, r *http.Request)
 }
@@ -183,6 +184,9 @@ func (a *apiHandlers) checkAccessAddress(w http.ResponseWriter, r *http.Request)
 	if res.Items == nil {
 		res.Items = []dto.AccessAddressCheckItem{}
 	}
+	if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.SettingAuditObject(store.SettingAccessAddress), store.AuditResultOK, "")
+	}
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -203,7 +207,7 @@ func (a *apiHandlers) putAccessAddress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := a.requestActor(r)
-	saved, passed, err := mgr.SaveAccessAddress(r.Context(), req.URL, actor)
+	saved, passed, err := mgr.SaveAccessAddress(r.Context(), a.audit(r), req.URL, actor)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -225,7 +229,7 @@ func (a *apiHandlers) putAccessAddress(w http.ResponseWriter, r *http.Request) {
 func (a *apiHandlers) deleteAccessAddress(w http.ResponseWriter, r *http.Request) {
 	mgr, ok := a.accessAddressManager()
 	if ok {
-		if err := mgr.ClearAccessAddress(r.Context(), a.requestActor(r)); err != nil {
+		if err := mgr.ClearAccessAddress(r.Context(), a.audit(r), a.requestActor(r)); err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
@@ -233,7 +237,7 @@ func (a *apiHandlers) deleteAccessAddress(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if a.d.Store != nil {
-		if err := a.d.Store.ClearAccessAddress(r.Context()); err != nil {
+		if err := a.d.Store.ClearAccessAddressAudited(r.Context(), a.audit(r)); err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
@@ -254,6 +258,7 @@ func (a *apiHandlers) retryAccessAddress(w http.ResponseWriter, r *http.Request)
 	}
 	mgr, ok := a.accessAddressManager()
 	if !ok {
+		MarkAuditUnchanged(r.Context())
 		writeJSON(w, http.StatusOK, dto.AccessAddressRetryResponse{Items: []dto.AccessAddressRetryItem{}})
 		return
 	}
@@ -264,6 +269,23 @@ func (a *apiHandlers) retryAccessAddress(w http.ResponseWriter, r *http.Request)
 	}
 	if resp.Items == nil {
 		resp.Items = []dto.AccessAddressRetryItem{}
+	}
+	if len(resp.Items) == 0 {
+		MarkAuditUnchanged(r.Context())
+	} else if a.d.Store != nil {
+		by := a.audit(r)
+		for _, it := range resp.Items {
+			obj := store.NodeAuditObject(&store.Node{UUID: it.NodeUUID, Name: it.NodeUUID})
+			if it.OK {
+				_ = a.d.Store.AppendAudit(r.Context(), by, obj, store.AuditResultOK, "")
+			} else {
+				code := it.Code
+				if code == "" {
+					code = messages.ErrorInternal
+				}
+				_ = a.d.Store.AppendAudit(r.Context(), by, obj, store.AuditResultRefused, code)
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,11 +11,12 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 type outboundCheckSettings struct{ editableOutboundSettings }
 
-func (s *outboundCheckSettings) UpdateOutboundPolicy(update dto.ServerOutboundPolicyUpdate) (dto.ServerOutboundPolicy, error) {
+func (s *outboundCheckSettings) UpdateOutboundPolicy(_ context.Context, _ store.Audit, update dto.ServerOutboundPolicyUpdate) (dto.ServerOutboundPolicy, error) {
 	if !s.value.Editable {
 		return dto.ServerOutboundPolicy{}, &ServerSettingsError{Code: ErrorServerOutboundPolicyReadOnly}
 	}
