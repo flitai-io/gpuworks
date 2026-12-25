@@ -98,8 +98,8 @@ func TestCoreRoutesCarryAMark(t *testing.T) {
 	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/priority-classes", `{"name":"gold","value":30}`); rec.Code != http.StatusCreated || unreported(st) != 0 {
 		t.Fatalf("a recorded write = %d, %d unreported", rec.Code, unreported(st))
 	}
-	// Signing out records no event yet.
-	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/auth/logout", ""); rec.Code/100 != 2 || unreported(st) != 1 {
+	// The MCP settings record no event yet.
+	if rec := rig.do(rig.session, http.MethodPut, "/api/v1/mcp/settings", `{"enabled":true}`); rec.Code/100 != 2 || unreported(st) != 1 {
 		t.Fatalf("a write that records nothing = %d, %d unreported, want 1", rec.Code, unreported(st))
 	}
 

@@ -43,7 +43,7 @@ func healthzMaterialReplicas(t *testing.T, a *App, st *store.Store) dto.MemberHe
 	if err := st.DB().Where("role = ?", "admin").First(&user).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, session, err := st.CreateManagementSession(&user, time.Hour, 24*time.Hour)
+	_, session, err := st.CreateManagementSession(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &user, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

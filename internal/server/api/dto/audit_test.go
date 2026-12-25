@@ -30,6 +30,9 @@ func TestAuditEventWireJSON(t *testing.T) {
 			`{"actor_kind":"system","actor_name":"","action":"a.b","result":"ok"}`},
 		{"the platform's event with nothing optional", &PlatformAuditEvent{AuditEvent: AuditEvent{ActorKind: "system", Action: "a.b", Result: "ok"}, TenantID: 1},
 			`{"actor_kind":"system","actor_name":"","action":"a.b","result":"ok","tenant_id":1}`},
+		{"what an event can say", &AuditVocabulary{Actions: []AuditAction{{Name: "a.b", ObjectKinds: []string{"node"}}, {Name: "a.c", ObjectKinds: []string{}}},
+			ObjectKinds: []string{"node"}, Results: []string{"ok"}, ActorKinds: []string{"system"}},
+			`{"actions":[{"name":"a.b","object_kinds":["node"]},{"name":"a.c","object_kinds":[]}],"object_kinds":["node"],"results":["ok"],"actor_kinds":["system"]}`},
 	} {
 		raw, err := json.Marshal(c.v)
 		if err != nil || string(raw) != c.want {

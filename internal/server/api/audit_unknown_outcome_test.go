@@ -210,7 +210,7 @@ func (s *onceBroken) Append(ctx context.Context, events []auditlog.Event) error 
 // answer nor makes a failure of it.
 func TestAPanickingStorageDoesNotTurnASuccessIntoAFailure(t *testing.T) {
 	storage := &onceBroken{Memory: &auditlogtest.Memory{}}
-	st, err := store.OpenWith(memdb.DSN(t, ""), bus.New(), store.OpenOptions{Audit: true, AuditStorage: storage})
+	st, err := store.OpenWith(memdb.DSN(t, ""), bus.New(), store.OpenOptions{Audit: true, AuditStorage: withoutFixtures{storage}})
 	if err != nil {
 		t.Fatal(err)
 	}

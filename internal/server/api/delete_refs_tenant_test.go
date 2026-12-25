@@ -35,7 +35,7 @@ var (
 // tenant's (the fixtures' default owner), so it is made first.
 func referencedByTwoTenants(t *testing.T, st *store.Store, place func(*store.Deployment)) (mine, theirs *store.Deployment) {
 	t.Helper()
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {

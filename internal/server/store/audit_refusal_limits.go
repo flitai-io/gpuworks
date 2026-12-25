@@ -14,11 +14,12 @@ const (
 	refusalFromAddr
 	refusalOfCluster
 	publicRouteFromAddr // no refusal: see AppendPublicAudit
+	throttledFromAddr   // no event: see ThrottledAccount
 )
 
 // RefusalKey is whose rate a refused or failed event counts against. Only the
-// functions below make one. Every key but a cluster's and a public route's
-// names a tenant.
+// functions below make one. Every key but a cluster's, a public route's
+// and a throttled sign-in's names a tenant.
 type RefusalKey struct {
 	kind   refusalKeyKind
 	tenant TenantID
@@ -96,6 +97,7 @@ const (
 	refusalsSignIn
 	refusalsEnrollment
 	publicRoutes
+	throttledSignIns
 	refusalBudgets // how many there are
 )
 
@@ -118,6 +120,7 @@ var refusalRates = [refusalBudgets]struct {
 	refusalsSignIn:     {refusalRate{30, 5 * time.Second}, refusalRate{60, time.Second}},
 	refusalsEnrollment: {refusalRate{}, refusalRate{30, 5 * time.Second}},
 	publicRoutes:       {refusalRate{}, refusalRate{60, 2 * time.Second}},
+	throttledSignIns:   {refusalRate{}, refusalRate{60, time.Second}},
 }
 
 func (k RefusalKey) budget() (refusalBudget, bool) {
@@ -130,6 +133,8 @@ func (k RefusalKey) budget() (refusalBudget, bool) {
 		return refusalsEnrollment, true
 	case publicRouteFromAddr:
 		return publicRoutes, true
+	case throttledFromAddr:
+		return throttledSignIns, true
 	}
 	return 0, false
 }

@@ -100,6 +100,10 @@ type LeaderHandover interface {
 | `NodeIdentity(ctx, ids, salt)` | 指定节点的加盐硬件身份（`store.NodeIdentity`），原始序列号不出核心，见[节点身份与节点清单](#节点身份与节点清单) |
 | `NodeInventory(ctx, cursor, limit)` | 按加入顺序分页的节点清单（`store.NodeInventoryPage`）：名称、加入时间、自己的卡（序号、型号、有无序列号） |
 | `MarkAuditUnchanged(ctx)` | 处理函数说明这次写请求没有改动任何东西，核心就不为它补审计事件；没有启用审计时什么都不做 |
+| `AuditEvents(ctx, filter, cursor, limit)` | 调用方所在租户的一页审计事件（`dto.AuditEvent`），新的在前，见[审计事件的读取](#审计事件的读取) |
+| `QueryAuditEventsPlatform(ctx, filter, cursor, limit)` | 平台管理员读全部租户或指定租户的一页审计事件（`dto.PlatformAuditEvent`），另带租户与代理地址 |
+| `AuditStorage()` | 这台 server 是否保留审计事件（`Kept`），以及存储支持哪些能力（`auditaccess.StorageInfo`） |
+| `AuditVocabulary()` | 核心审计事件可能出现的动作（各带对象种类）、对象种类、结果与操作者种类（`dto.AuditVocabulary`），供筛选与文案使用 |
 | `NodeNamesByID(ctx, ids)` | 指定节点的显示名，以 id 为键（`map[uint]string`），读池上一次查询 |
 | `Tenants(ctx, cursor, limit)` / `TenantBySlug(ctx, slug)` | 按创建顺序分页的租户（`store.TenantDirectoryPage`），与按 slug 找一个租户（`store.TenantSummary`），见[租户](#租户) |
 | `ClusterObservation(ctx, timeout)` | 本 server 所在控制面集群的一次观测（`app.ClusterObservation`）：成员、角色、谁在回应、能否再失去一个成员，以及每个成员自己的数据库节点回答的 Raft 进度（`RaftProgress`，问不到时为空，`RaftProgressUnknown` 给出原因代码 `ClusterProgressReason`；各成员同时问，一个不回答的成员让观察多等至多一个时限）；与 `cluster-status` 报告同源。单机或不含集群运行时的构建回答 `Clustered: false`。只读，可在 `Init` 之后、服务请求时调用；每个探测以 `timeout` 为限，除 Raft 进度（各成员同时问，单个至多 5 秒）外依次进行 |
@@ -112,7 +116,7 @@ type LeaderHandover interface {
 | `FinishSignIn(w, r, source, outcome)` | 以模块让核心算出的结果（`accounts.SignInOutcome`）结束连接器回调：`Accounts().Outcome(…)` 按 `auth.external.provision` 处理没有链接的身份，`Accounts().OutcomeWithoutProvisioning(…)` 从不建账号，两者都登录到所用 `Accounts` 的租户；之后与 `CompleteSignIn` 一样把浏览器送去兑换票据或带着拒绝送到登录页。连接器在此刻不应建号时（例如它的功能只读）选后者，由连接器按读到的可用性选择，核心不替它判断（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）。结果只能由 `accounts` 包造出，模块造不出票据，也造不出拒绝；结果不属于本模块认领的这个来源时（另一个来源的结果、零值结果、模块没有认领的来源），记一条错误日志，显示为不带参数的 `SERVICE_UNAVAILABLE` |
 | `RefuseSignIn(w, r, source, cause)` | 身份源拒绝或结果校验不过时回调的结尾：浏览器带着 `IDENTITY_SIGN_IN_FAILED` 到登录页，`cause` 记日志 |
 
-`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`MarkAuditUnchanged`、`Tenants`、`TenantBySlug`、`HostIdentity`、`SetSignInTenants` 与 `Accounts` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
+`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`MarkAuditUnchanged`、`AuditEvents`、`QueryAuditEventsPlatform`、`AuditStorage`、`AuditVocabulary`、`Tenants`、`TenantBySlug`、`HostIdentity`、`SetSignInTenants` 与 `Accounts` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
 
 扩展路由挂在 `/api/v1/x/<名>/` 下：`api.RouteSpec.Pattern` 相对 `/api/v1`，是 `/x/<名>` 或以 `/x/<名>/` 开头，且是规整的路径（没有 `.`、`..`、`//` 与结尾的 `/`）；越出自己的命名空间、路径不规整，或同一方法下两个模式只差参数名（`{id}` 与 `{name}`），都在路由构建时 panic。核心不在 `/api/v1/x/` 下注册任何路由，所以模块名可以与核心路径段同名（如 `nodes`），也不会与核心将来新增的路径冲突。
 
@@ -247,6 +251,35 @@ h.FinishSignIn(w, r, "acme", acc.Outcome("acme", subject, profile, handle))
 - 两者都是读池上一次带索引的查询（主键范围与 slug 的唯一索引），不要在钩子里调用。
 - 租户停用或启用之后，提交之后在总线主题 `store.TenantStateTopic` 上发一个事件，以租户 id 为键；用 `store.TenantStateChangeOf(ev)` 读出 `{Tenant, State}`（`TenantStateEnabled`、`TenantStateDisabled`），不要解析键与原因。状态没有变化的重复请求不发。和所有总线主题一样，跟不上的订阅者只收到每个租户最新的一个事件，所以把事件当作提示，重读租户。停用租户的拒绝（登录、凭据、新的工作、放置）都在核心里，模块不必、也不能替它判断（[ADR 0100](../adr/0100-account-and-tenant-states.md) 决策 5）。
 - 租户拥有的行（部署、实例、批处理、基准测试、API key）的总线事件带上该行的租户 id（`bus.Event.Tenant`）；为 0 表示发布者没有说明，不能当成默认租户的。原始总线不按租户过滤，订阅方自己按它过滤。模块为携带租户数据的主题发事件时用 `Bus().PublishTenantChange`：控制台的事件流只把这样的事件的 key 发给该租户的账号；用 `PublishChange` 发的，默认租户的每个账号都收到 key。
+
+## 审计事件的读取
+
+核心保存审计事件，但没有展示它们的路由或页面，由模块自己的路由读取并展示：
+
+```go
+events, next, err := host.AuditEvents(r.Context(), auditaccess.TenantFilter{Result: "refused"}, cursor, 50)
+if err != nil {
+	api.WriteReadError(w, status, err)
+	return
+}
+```
+
+- **范围**：两个读取都以正在服务的请求的调用方为界，要传请求的 `ctx`。`AuditEvents` 只读调用方所在的租户，平台管理员也一样；`QueryAuditEventsPlatform` 只给平台管理员，筛选条件里的 `TenantID` 为 0 时读全部租户，此时不能按动作或对象筛选。
+- **权限**：调用方要有 `audit.read`（租户管理员与平台管理员有，成员没有），只读的平台 API 令牌也够用。检查在宿主接口里，模块的路由声明什么权限都绕不过它。
+- **内容**：租户的事件里有平台管理员在这个租户里做的动作，带其用户名、来源地址与凭据引用；代理地址 `peer_addr` 与租户 id 只在平台的读取里。
+- **分页**：`limit` 为 0 时每页 50 条，至多 200 条。`next` 为空表示没有下一页；游标是加密的，只能用于同一种读取、同一租户与同样的筛选条件。
+
+| 情况 | 错误 |
+|---|---|
+| `ctx` 里没有调用方，例如模块自己的 goroutine | `HOST_READ_CALLER_REQUIRED` |
+| 调用方没有 `audit.read`，或不是平台管理员却读平台 | `ACTION_NOT_ALLOWED` |
+| 这台 server 不保留审计事件（先检查上面两项） | `AUDIT_NOT_ENABLED` |
+| 筛选条件、条数或游标不能用 | `FIELD_INVALID` |
+| 存储失败，或读取超过 5 秒 | 可重试的拒绝 `SERVICE_UNAVAILABLE` |
+
+`status` 是模块按错误码为前几种错误选的 HTTP 状态。最后一种要用 `api.WriteReadError` 回答，客户端才会收到带 `Retry-After` 的 503。`api.WriteError` 会把它改成 500 `CLUSTER_WRITE_OUTCOME_UNKNOWN`，因为核心不知道处理函数是否写过东西。只在处理函数只读时使用 `WriteReadError`；请求若已发出写入，它的回答与 `WriteError` 相同。
+
+`AuditStorage` 与 `AuditVocabulary` 不含事件，不需要调用方，任何时候都可调用。词汇只列核心的事件，模块自己的动作与对象种类由模块补充；每个值的中英文文案在控制台的命名空间 `auditEvents` 里：`action.<动作>`、`objectKind.<种类>`、`result.<结果>`、`actorKind.<种类>`。
 
 ## 表与迁移
 

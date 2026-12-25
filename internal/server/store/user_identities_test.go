@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -37,7 +38,7 @@ func openUserIdentitiesStore(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	return st
@@ -129,7 +130,7 @@ func TestIdentitiesLinkFindAndUnlink(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	u := insertUser(t, st, "alice", "user", false)
 	other := insertUser(t, st, "bob", "user", false)
-	row, err := st.LinkIdentity(u.ID, "acme_oidc", "sub-1")
+	row, err := st.LinkIdentity(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, "acme_oidc", "sub-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,20 +139,20 @@ func TestIdentitiesLinkFindAndUnlink(t *testing.T) {
 		t.Fatalf("find = %+v %v", found, err)
 	}
 	// A pair belongs to one account only, and is never found by a username.
-	if _, err := st.LinkIdentity(other.ID, "acme_oidc", "sub-1"); !errors.Is(err, ErrIdentityTaken) {
+	if _, err := st.LinkIdentity(SystemAudit(AuditSourceSeed, "tests.prepare"), other.ID, "acme_oidc", "sub-1"); !errors.Is(err, ErrIdentityTaken) {
 		t.Fatalf("duplicate link = %v, want ErrIdentityTaken", err)
 	}
 	if _, err := st.FindUserByIdentity("acme_oidc", "alice"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("find by username = %v, want ErrNotFound", err)
 	}
-	if _, err := st.LinkIdentity(u.ID, "Acme-OIDC", "sub-2"); !errors.Is(err, ErrInvalidIdentity) {
+	if _, err := st.LinkIdentity(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, "Acme-OIDC", "sub-2"); !errors.Is(err, ErrInvalidIdentity) {
 		t.Fatalf("invalid source = %v, want ErrInvalidIdentity", err)
 	}
 	// A link can only be removed through its own account.
-	if _, err := st.UnlinkIdentity(other.ID, row.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := st.UnlinkIdentity(SystemAudit(AuditSourceSeed, "tests.prepare"), other.ID, row.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unlink through another user = %v, want ErrNotFound", err)
 	}
-	removed, err := st.UnlinkIdentity(u.ID, row.ID)
+	removed, err := st.UnlinkIdentity(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, row.ID)
 	if err != nil || removed.Source != "acme_oidc" || removed.Subject != "sub-1" {
 		t.Fatalf("unlink = %+v %v", removed, err)
 	}
@@ -164,15 +165,15 @@ func TestIdentitiesLinkFindAndUnlink(t *testing.T) {
 func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	u := insertUser(t, st, "alice", "user", false)
-	credential, _, err := st.CreateManagementSession(u, time.Hour, 24*time.Hour)
+	credential, _, err := st.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), u, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("alice-key", u.ID)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "alice-key", u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(u.ID, "alice-token", "write", nil)
+	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, "alice-token", "write", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +184,7 @@ func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.
 		t.Fatalf("the token did not verify before the disable: %v", err)
 	}
 
-	if _, err := st.DisableUser(u.ID); err != nil {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID); err != nil {
 		t.Fatal(err)
 	}
 	// The session is gone at once.
@@ -205,7 +206,7 @@ func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.
 		t.Fatalf("a disabled user's platform token = %v, want ErrUserDisabled and ErrInvalidPlatformToken", tokenErr)
 	}
 	// The data is kept: enabling restores everything.
-	if _, err := st.EnableUser(u.ID); err != nil {
+	if _, err := st.EnableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.AuthenticateUser("alice", "gpuworks-test-password-2026"); err != nil {
@@ -225,15 +226,15 @@ func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.
 func TestOnlyAValidCredentialLearnsItsOwnerIsDisabled(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	u := insertUser(t, st, "dora", "user", false)
-	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("dora-key", u.ID)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "dora-key", u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(u.ID, "dora-token", PlatformTokenWrite, nil)
+	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, "dora-token", PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DisableUser(u.ID); err != nil {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.ResolveAPIKey(key + "x"); !errors.Is(err, ErrInvalidAPIKey) || errors.Is(err, ErrUserDisabled) {
@@ -252,11 +253,11 @@ func TestOnlyAValidCredentialLearnsItsOwnerIsDisabled(t *testing.T) {
 func TestADisabledOwnersRefusalIsNotCached(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	u := insertUser(t, st, "erin", "user", false)
-	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("erin-key", u.ID)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "erin-key", u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(u.ID, "erin-token", PlatformTokenRead, nil)
+	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, "erin-token", PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,21 +291,21 @@ func TestTheLastEnabledLocalAdministratorCannotBeDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DisableUser(admin.ID); !errors.Is(err, ErrLastLocalAdmin) {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID); !errors.Is(err, ErrLastLocalAdmin) {
 		t.Fatalf("disable the only local admin = %v, want ErrLastLocalAdmin", err)
 	}
 	// With a second enabled local administrator, the first may go.
 	second := insertUser(t, st, "admin2", "admin", true)
-	if _, err := st.DisableUser(admin.ID); err != nil {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID); err != nil {
 		t.Fatalf("disable with another local admin = %v", err)
 	}
 	// And the second is now the floor.
-	if _, err := st.DisableUser(second.ID); !errors.Is(err, ErrLastLocalAdmin) {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), second.ID); !errors.Is(err, ErrLastLocalAdmin) {
 		t.Fatalf("disable the remaining local admin = %v, want ErrLastLocalAdmin", err)
 	}
 	// An ordinary administrator is not the floor and may be disabled.
 	plainAdmin := insertUser(t, st, "ops", "admin", false)
-	if _, err := st.DisableUser(plainAdmin.ID); err != nil {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), plainAdmin.ID); err != nil {
 		t.Fatalf("disable an ordinary admin = %v", err)
 	}
 }
@@ -361,10 +362,10 @@ func TestALinkThatMeetsTheUniqueIndexIsTaken(t *testing.T) {
 func TestFindUserByIdentityRefusesADisabledAccount(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	u := insertUser(t, st, "alice", "user", false)
-	if _, err := st.LinkIdentity(u.ID, "acme_oidc", "u-1"); err != nil {
+	if _, err := st.LinkIdentity(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, "acme_oidc", "u-1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DisableUser(u.ID); err != nil {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID); err != nil {
 		t.Fatal(err)
 	}
 	found, err := st.FindUserByIdentity("acme_oidc", "u-1")
@@ -374,7 +375,7 @@ func TestFindUserByIdentityRefusesADisabledAccount(t *testing.T) {
 	if _, err := st.FindUserByIdentity("acme_oidc", "nobody"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("find an unlinked pair = %v, want ErrNotFound", err)
 	}
-	if _, err := st.EnableUser(u.ID); err != nil {
+	if _, err := st.EnableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID); err != nil {
 		t.Fatal(err)
 	}
 	if found, err := st.FindUserByIdentity("acme_oidc", "u-1"); err != nil || found.ID != u.ID {

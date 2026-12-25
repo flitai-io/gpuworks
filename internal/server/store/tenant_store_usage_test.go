@@ -154,7 +154,7 @@ func TestUsageBackfillTakesTheDeploymentsTenant(t *testing.T) {
 	if err := st.DeleteDeployment(gone.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.CreateAPIKey("theirs", carol.ID); err != nil {
+	if _, err := second.CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "theirs", carol.ID); err != nil {
 		t.Fatal(err)
 	}
 	keys, err := second.ListAPIKeys()

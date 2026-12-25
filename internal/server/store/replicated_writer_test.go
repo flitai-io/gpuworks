@@ -204,8 +204,8 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		`withoutWriterGuard\(`: {"store/cluster_admission.go": 2, "store/replicated_writer_guard.go": 1, "store/restore_image.go": 1, "store/import_sqlite.go": 1},
 		// The writes that decide membership, through the one exempt pair of
 		// helpers. Any other write of a member goes through a checked one.
-		`\.membership(Write)?Transaction\(`: {"store/cluster_admission.go": 3, "store/cluster_authorizations.go": 3, "store/cluster_material_grant_read.go": 1,
-			"store/cluster_membership_binding.go": 2, "store/cluster_replacement_binding.go": 2, "store/cluster_transport_grant.go": 1, "store/cluster_seed.go": 2, "store/restore_image.go": 1},
+		`\.membership(Write)?Transaction\(`: {"store/cluster_admission.go": 2, "store/cluster_authorizations.go": 3, "store/cluster_material_grant_read.go": 1,
+			"store/cluster_membership_binding.go": 2, "store/cluster_replacement_binding.go": 1, "store/cluster_transport_grant.go": 1, "store/cluster_seed.go": 2, "store/restore_image.go": 1},
 		// A held connection: a consistent read of the schema for a backup, the
 		// read-only discovery of a closed cluster, and the guarded pool's own
 		// admission-bounded connection checkout helper (called only by
@@ -273,13 +273,17 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		// a page of the audit chain (readAuditPage): the oldest row, its
 		// anchor and the rows, all Finds on the read pool, of one moment, so
 		// that a prune comes before the whole page or after it.
+		// And clusterReadTransaction, for two lookups that ran in an exempt
+		// write transaction before: ClusterCertificateAuthorization and
+		// ClusterAdmissionReplacesKey, First and Find on the identity, the
+		// admission and its invitation, on the read pool.
 		`sql\.TxOptions\{ReadOnly: true\}`: {
 			"store/session.go": 1, "store/account_mfa_challenge.go": 1, "store/yield_policy.go": 1,
 			"store/pushed_state.go": 1, "store/node_work.go": 2, "store/kept_instances.go": 1,
 			"store/user_identities.go": 1, "store/extension_tables.go": 1, "store/node_accelerator_report.go": 1,
 			"uxstore/named_ids.go": 1, "store/closed_cluster_discovery_dqlite.go": 1, "store/uninstall_inventory.go": 1,
 			"store/backup_sqlite_schema.go": 1, "cluster/quorum_snapshot.go": 1, "store/legacy_joined_runtime_dqlite.go": 1,
-			"store/material_read_tx_dqlite.go": 1, "store/audit_verify.go": 1,
+			"store/material_read_tx_dqlite.go": 1, "store/audit_verify.go": 1, "store/cluster_admission.go": 1,
 		},
 		// Every Store on a cluster's database. Those bound to the member's key
 		// are checked: the runtime, a joined member, the legacy joined runtime

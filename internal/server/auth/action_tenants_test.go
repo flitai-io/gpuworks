@@ -75,9 +75,13 @@ var tenantActionProofs = map[Action][]string{
 		"internal/server/api/credential_tenant_test.go:TestASecondTenantsAccountReachesOnlyItsOwnTenantsAccounts",
 	},
 	ActionPlatformTokensManage: {"internal/server/api/credential_tenant_test.go:TestCredentialsOfASecondTenantActInThatTenant"},
-	ActionLimitsRead:           {"internal/server/api/count_limits_test.go:TestCountLimitsRouteShowsTheTenantsLimits"},
-	ActionTemplatesRead:        {"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogTemplatesAreReadWithoutANodeScope"},
-	ActionModelsRead:           {"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogModelsAreReadWithoutTheirFleetPresence"},
+	ActionAuditRead: {
+		"internal/testenv/extmodule/contract_audit_reads_test.go:TestAnAdministratorReadsTheAuditEventsOfItsTenant",
+		"internal/server/auditaccess/reader_test.go:TestATenantReadsItsOwnEvents",
+	},
+	ActionLimitsRead:    {"internal/server/api/count_limits_test.go:TestCountLimitsRouteShowsTheTenantsLimits"},
+	ActionTemplatesRead: {"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogTemplatesAreReadWithoutANodeScope"},
+	ActionModelsRead:    {"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogModelsAreReadWithoutTheirFleetPresence"},
 	ActionImagesRead: {
 		"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogImagesCountOnlyTheTenantsReferences",
 		"internal/server/store/image_references_test.go:TestTenantImageReferenceCountsHoldOnlyTheTenantsOwn",
@@ -92,7 +96,6 @@ var pendingTenantActions = []Action{
 	ActionBatchesReadAll, ActionBatchesCancel,
 	ActionUsageRead,
 	ActionMonitorRead, ActionLogsRead, ActionPlaygroundUse, ActionAIAsk, ActionMCPCall,
-	ActionAuditRead,
 	ActionHeldActionsRead, ActionHeldActionsCancel, ActionHeldActionsCollect, ActionHeldActionsDecide,
 }
 

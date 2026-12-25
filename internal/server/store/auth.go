@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -19,7 +20,7 @@ import (
 // The administrator it creates is a local administrator (User.LocalAdmin) of
 // the default tenant, where every account is until tenants can be created
 // (ADR 0094).
-func (s *Store) EnsureAdmin(username, password string) (string, string, bool, error) {
+func (s *Store) EnsureAdmin(a Audit, username, password string) (string, string, bool, error) {
 	t := s.defaultTenant()
 	// Startup seeding asks whether the installation has any account at all.
 	var count int64
@@ -27,6 +28,7 @@ func (s *Store) EnsureAdmin(username, password string) (string, string, bool, er
 		return "", "", false, err
 	}
 	if count > 0 {
+		a.Mark.NoteUnchanged()
 		return username, "", false, nil
 	}
 	if password == "" {
@@ -43,8 +45,13 @@ func (s *Store) EnsureAdmin(username, password string) (string, string, bool, er
 	if err != nil {
 		return "", "", false, err
 	}
-	u := &User{TenantID: t.id, Username: username, PasswordHash: hash, Role: "admin", LocalAdmin: true}
-	if err := t.db().Create(u).Error; err != nil {
+	if err := s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		u := &User{TenantID: t.id, Username: username, PasswordHash: hash, Role: "admin", LocalAdmin: true}
+		if err := t.mark(tx).Create(u).Error; err != nil {
+			return err
+		}
+		return rec.ok(UserAuditObject(u))
+	}); err != nil {
 		return "", "", false, err
 	}
 	return username, password, true, nil
@@ -63,6 +70,7 @@ func (s *Store) AuthenticateUser(username, password string) (*User, error) {
 }
 
 // AuthenticateUser distinguishes rejected credentials from storage failures.
+// The refusal of an account that exists is a RefusedAccount.
 func (t *TenantStore) AuthenticateUser(username, password string) (*User, error) {
 	var u User
 	if err := t.users(t.db()).Where("username = ?", username).First(&u).Error; err != nil {
@@ -74,17 +82,20 @@ func (t *TenantStore) AuthenticateUser(username, password string) (*User, error)
 		return nil, err
 	}
 	if !auth.VerifyPassword(password, u.PasswordHash) {
-		return nil, ErrNotFound
+		return nil, refusedAccount(&u, ErrNotFound)
 	}
 	// Checked after the password, so a disabled tenant, a disabled or a
 	// locked account is told apart only for someone who already proved they
 	// hold its password (ADR 0100 decisions 1 and 5). The tenant's state is
 	// read from its row, so a disable in any process refuses at once.
 	if err := tenantRefusalTx(t.s.reader(), u.TenantID); err != nil {
+		if errors.Is(err, ErrTenantDisabled) {
+			err = refusedAccount(&u, err)
+		}
 		return nil, err
 	}
 	if err := AccountRefusalWithLock(&u, AccountUseSignIn, time.Now().UTC()); err != nil {
-		return nil, err
+		return nil, refusedAccount(&u, err)
 	}
 	return &u, nil
 }
@@ -129,14 +140,31 @@ type apiKeyOwner struct {
 }
 
 // SetUserPassword replaces a user's password hash, in the default tenant.
-func (s *Store) SetUserPassword(username, password string) error {
-	return s.defaultTenant().setUserPassword(username, password, false)
+func (s *Store) SetUserPassword(a Audit, username, password string) error {
+	return s.defaultTenant().SetUserPassword(a, username, password)
+}
+
+// SeedUserPassword is SetUserPassword for the program that starts the server
+// and decides its administrator's password.
+func (s *Store) SeedUserPassword(username, password string) error {
+	return s.SetUserPassword(SystemAudit(AuditSourceSeed, auth.AuditPassword), username, password)
 }
 
 // SetUserPassword replaces the password hash of the tenant's account named
 // username and ends its sessions.
-func (t *TenantStore) SetUserPassword(username, password string) error {
-	return t.setUserPassword(username, password, false)
+func (t *TenantStore) SetUserPassword(a Audit, username, password string) error {
+	hash, err := newPasswordHash(password)
+	if err != nil {
+		return err
+	}
+	return t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		u, err := t.setPasswordTx(tx, username, hash, false)
+		if err != nil {
+			return err
+		}
+		rec.afterCommit(func() { t.s.publishPasswordChanged(u) })
+		return rec.ok(UserAuditObject(u))
+	})
 }
 
 // RecoverUserPassword is SetUserPassword for the offline reset-password
@@ -146,46 +174,58 @@ func (t *TenantStore) SetUserPassword(username, password string) error {
 // flag as it was; it counts only for administrators. It removes the
 // account's second factors too (ADR 0143 decision 6): whoever lost them
 // signs in with the new password alone and adds them again.
-func (s *Store) RecoverUserPassword(username, password string) error {
-	return s.defaultTenant().setUserPassword(username, password, true)
+func (s *Store) RecoverUserPassword(a Audit, username, password string) error {
+	hash, err := newPasswordHash(password)
+	if err != nil {
+		return err
+	}
+	t := s.defaultTenant()
+	return s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		u, err := t.setPasswordTx(tx, username, hash, true)
+		if err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.publishPasswordChanged(u) })
+		return rec.ok(UserAuditObject(u))
+	})
 }
 
-func (t *TenantStore) setUserPassword(username, password string, restoreFloor bool) error {
+func newPasswordHash(password string) (string, error) {
 	if err := auth.ValidatePassword(password); err != nil {
-		return err
+		return "", err
 	}
-	hash, err := auth.HashPassword(password)
-	if err != nil {
-		return err
-	}
+	return auth.HashPassword(password)
+}
+
+func (s *Store) publishPasswordChanged(u *User) {
+	s.publishManagementSession(strconv.FormatUint(uint64(u.ID), 10), "password-changed")
+}
+
+// setPasswordTx gives the account named username the password of hash in tx,
+// and ends its sessions and its pending sign-ins. restore also does what
+// RecoverUserPassword adds.
+func (t *TenantStore) setPasswordTx(tx *gorm.DB, username, hash string, restore bool) (*User, error) {
 	var user User
-	err = t.db().Transaction(func(tx *gorm.DB) error {
-		if err := t.users(tx).Where("username = ?", username).First(&user).Error; err != nil {
-			return sessionLookupError(err)
-		}
-		if err := t.users(tx).Where("id = ?", user.ID).Update("password_hash", hash).Error; err != nil {
-			return err
-		}
-		if restoreFloor && user.IsAdmin() {
-			if err := t.users(tx).Where("id = ?", user.ID).Update("local_admin", true).Error; err != nil {
-				return err
-			}
-		}
-		if restoreFloor {
-			if _, err := t.deleteFactorsOfTx(tx, user.ID); err != nil {
-				return err
-			}
-		}
-		if err := t.endMFAChallengesTx(tx, user.ID); err != nil {
-			return err
-		}
-		return t.sessions(tx).Where("user_id = ?", user.ID).Delete(&ManagementSession{}).Error
-	})
-	if err != nil {
-		return err
+	if err := t.users(tx).Where("username = ?", username).First(&user).Error; err != nil {
+		return nil, sessionLookupError(err)
 	}
-	t.s.publishManagementSession(strconv.FormatUint(uint64(user.ID), 10), "password-changed")
-	return nil
+	if err := t.users(tx).Where("id = ?", user.ID).Update("password_hash", hash).Error; err != nil {
+		return nil, err
+	}
+	if restore && user.IsAdmin() {
+		if err := t.users(tx).Where("id = ?", user.ID).Update("local_admin", true).Error; err != nil {
+			return nil, err
+		}
+	}
+	if restore {
+		if _, err := t.deleteFactorsOfTx(tx, user.ID); err != nil {
+			return nil, err
+		}
+	}
+	if err := t.endMFAChallengesTx(tx, user.ID); err != nil {
+		return nil, err
+	}
+	return &user, t.sessions(tx).Where("user_id = ?", user.ID).Delete(&ManagementSession{}).Error
 }
 
 // ListAPIKeysAcrossTenants is every tenant's keys (never their secrets),

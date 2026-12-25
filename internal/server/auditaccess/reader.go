@@ -75,7 +75,7 @@ type PlatformFilter struct {
 // next page, which is empty on the last one. A limit of 0 is the default of
 // auditlog. A filter, limit or cursor that cannot be used is
 // messages.ErrorFieldInvalid with its field; a storage that fails or takes too
-// long is messages.ErrorServiceUnavailable, never an empty page.
+// long is the retryable messages.AuditUnavailable, never an empty page.
 func (r *Reader) Tenant(ctx context.Context, tenant uint, f TenantFilter, cursor string, limit int) ([]dto.AuditEvent, string, error) {
 	events, next, err := r.page(ctx, "tenant", auditlog.Tenant(tenant), PlatformFilter{TenantFilter: f}, cursor, limit)
 	if err != nil {

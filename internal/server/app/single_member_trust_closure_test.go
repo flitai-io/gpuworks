@@ -39,7 +39,7 @@ func newSingleMemberClosureTestHarness(t *testing.T) (*App, http.Handler, *busin
 		case "/api/v1/readyz":
 			w.WriteHeader(http.StatusOK)
 		case "/api/v1/apikeys":
-			_, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("test-"+time.Now().Format("150405.000000000"), 1)
+			_, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "test-"+time.Now().Format("150405.000000000"), 1)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 				return
@@ -207,7 +207,7 @@ func TestSingleMemberTrustClosureWithOwnMaterialCheckAndTOFU(t *testing.T) {
 		case "/api/v1/readyz":
 			w.WriteHeader(http.StatusOK)
 		case "/api/v1/apikeys":
-			if _, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("k-"+time.Now().Format("150405.000000000"), 1); err != nil {
+			if _, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "k-"+time.Now().Format("150405.000000000"), 1); err != nil {
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 				return
 			}

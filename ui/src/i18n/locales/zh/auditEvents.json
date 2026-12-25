@@ -1,0 +1,161 @@
+{
+  "action": {
+    "agent_upgrades": {
+      "manage": "升级 Agent"
+    },
+    "ai": {
+      "configure": "配置 AI 助手"
+    },
+    "apikeys": {
+      "manage": "管理推理令牌"
+    },
+    "audit": {
+      "retention_set": "修改审计事件的保留天数",
+      "trim": "删除过期的审计事件",
+      "trim_size": "删除最早的审计事件以腾出空间"
+    },
+    "auth": {
+      "display_name": "修改自己的显示名",
+      "mfa_enroll_confirm": "开启自己的两步验证",
+      "mfa_enroll_start": "开始设置自己的两步验证",
+      "mfa_remove": "移除自己的两步验证",
+      "mfa_sign_in": "完成两步验证登录",
+      "notices_read": "把通知标为已读",
+      "password": "修改自己的密码",
+      "password_accepted": "通过密码校验等待两步验证",
+      "sign_in": "登录",
+      "sign_out": "退出登录"
+    },
+    "batches": {
+      "cancel": "取消批处理任务",
+      "create": "创建批处理任务"
+    },
+    "benchmarks": {
+      "delete": "删除评测",
+      "run": "运行评测"
+    },
+    "clusters": {
+      "manage": "管理集群"
+    },
+    "deployments": {
+      "create": "创建部署",
+      "delete": "删除部署",
+      "operate": "操作部署",
+      "read": "查看部署",
+      "update": "修改部署"
+    },
+    "diagnostics": {
+      "manage": "管理诊断"
+    },
+    "images": {
+      "distribute": "分发镜像",
+      "manage": "管理镜像"
+    },
+    "instances": {
+      "operate": "操作实例"
+    },
+    "mcp": {
+      "configure": "配置 MCP"
+    },
+    "models": {
+      "create": "添加模型",
+      "delete": "删除模型",
+      "distribute": "分发模型",
+      "update": "修改模型"
+    },
+    "networks": {
+      "manage": "管理网络",
+      "test": "测试网络"
+    },
+    "nodes": {
+      "access": "管理节点的访问方式",
+      "delete": "删除节点",
+      "enroll": "添加节点",
+      "operate": "操作节点",
+      "terminal": "打开节点终端",
+      "update": "修改节点"
+    },
+    "platform_tokens": {
+      "manage": "管理平台 API 令牌"
+    },
+    "plugins": {
+      "manage": "管理插件"
+    },
+    "priority_classes": {
+      "assign": "分配请求优先级类",
+      "manage": "管理请求优先级类"
+    },
+    "providers": {
+      "instances": "管理云实例",
+      "manage": "管理云账号"
+    },
+    "pull": {
+      "manage": "管理拉取设置"
+    },
+    "pull_credentials": {
+      "manage": "管理拉取凭据"
+    },
+    "server": {
+      "configure": "配置服务端",
+      "upgrade": "升级服务端"
+    },
+    "settings": {
+      "manage": "修改设置"
+    },
+    "storages": {
+      "files": "管理存储里的文件",
+      "manage": "管理存储"
+    },
+    "templates": {
+      "manage": "管理模板",
+      "read": "查看模板"
+    },
+    "tenants": {
+      "create": "创建租户",
+      "disable": "停用租户",
+      "enable": "启用租户",
+      "rename": "重命名租户"
+    },
+    "users": {
+      "create": "创建用户",
+      "disable": "停用用户",
+      "enable": "启用用户",
+      "grant_admin": "授予管理员权限",
+      "link_identity": "关联外部身份",
+      "lock": "锁定用户",
+      "reset_mfa": "重置用户的两步验证",
+      "reset_password": "重置用户密码",
+      "revoke_admin": "收回管理员权限",
+      "revoke_api_keys": "吊销用户的推理令牌",
+      "set_display_name": "设置用户显示名",
+      "unlink_identity": "解除外部身份关联",
+      "unlock": "解锁用户"
+    }
+  },
+  "objectKind": {
+    "api_key": "推理令牌",
+    "audit_event": "审计事件",
+    "deployment": "部署",
+    "model": "模型",
+    "node": "节点",
+    "platform_token": "平台 API 令牌",
+    "priority_class": "请求优先级类",
+    "setting": "设置",
+    "tenant": "租户",
+    "user": "用户"
+  },
+  "result": {
+    "ok": "成功",
+    "refused": "被拒绝",
+    "failed": "失败"
+  },
+  "actorKind": {
+    "session": "登录会话",
+    "platform_token": "平台 API 令牌",
+    "api_key": "推理令牌",
+    "system": "系统",
+    "extension": "扩展",
+    "enrollment_token": "接入令牌",
+    "cluster_member": "集群成员"
+  }
+}

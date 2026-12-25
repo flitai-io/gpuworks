@@ -39,3 +39,21 @@ type PlatformAuditEvent struct {
 	TenantID uint   `json:"tenant_id"`
 	PeerAddr string `json:"peer_addr,omitempty"`
 }
+
+// AuditVocabulary is what a core audit event can say, for the filters and the
+// texts of a page that shows events (ADR 0104). An extension's own actions and
+// object kinds are not in it. The core locales have a text for every value, in
+// the namespace auditEvents.
+type AuditVocabulary struct {
+	Actions     []AuditAction `json:"actions"`
+	ObjectKinds []string      `json:"object_kinds"`
+	Results     []string      `json:"results"`
+	ActorKinds  []string      `json:"actor_kinds"`
+}
+
+// AuditAction is an action of audit events with the kinds of the objects its
+// events can name; an event of it may also name none.
+type AuditAction struct {
+	Name        string   `json:"name"`
+	ObjectKinds []string `json:"object_kinds"`
+}

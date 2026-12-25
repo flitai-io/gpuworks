@@ -216,7 +216,7 @@ func TestReplicatedStatsTenantIsolationAndRetention(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
 
-	created, err := st.CreateTenant(ctx, NewTenant{Slug: "team-beta", Name: "Team Beta"}, func() *TenantLimit { return nil })
+	created, err := st.CreateTenant(ctx, SystemAudit(AuditSourceSeed, "tests.prepare"), NewTenant{Slug: "team-beta", Name: "Team Beta"}, func() *TenantLimit { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

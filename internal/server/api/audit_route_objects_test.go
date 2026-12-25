@@ -87,14 +87,26 @@ func TestEveryAuditedRouteNamesItsObject(t *testing.T) {
 // A misspelled key of either table would leave its route without a name or an
 // object, and nobody would see it.
 func TestAuditRouteTablesNameRegisteredRoutes(t *testing.T) {
-	routes := outcomeRoutes(t)
+	routes, finer := outcomeRoutes(t), map[string]string{}
 	for route, name := range auditRouteNames {
 		method, pattern, _ := strings.Cut(route, " ")
 		if !slices.Contains(routes, [2]string{method, pattern}) {
 			t.Errorf("auditRouteNames has %s, which is no recorded route", route)
 		}
-		if _, ok := coreRouteAction(method, pattern); ok || !slices.Contains(auth.AuditOnlyActions(), name) {
-			t.Errorf("%s: %q must be an audit-only name of a route without an action", route, name)
+		if !slices.Contains(auth.AuditOnlyActions(), name) {
+			t.Errorf("%s: %q must be an audit-only name", route, name)
+		}
+		// A finer name than the action stays beside it: users.disable is a
+		// part of users.manage.
+		if act, ok := coreRouteAction(method, pattern); ok {
+			resource, _, _ := strings.Cut(act.Name(), ".")
+			if !strings.HasPrefix(name, resource+".") {
+				t.Errorf("%s: %q is not a part of %s", route, name, act.Name())
+			}
+			if other := finer[name]; other != "" {
+				t.Errorf("%s and %s have the same name %q", route, other, name)
+			}
+			finer[name] = route
 		}
 	}
 	for _, route := range routes {

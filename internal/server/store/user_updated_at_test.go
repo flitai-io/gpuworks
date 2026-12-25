@@ -26,8 +26,8 @@ func TestAccountWritesAnswerTheUpdatedAtTheyStored(t *testing.T) {
 		name  string
 		write func() (*User, error)
 	}{
-		{"disable", func() (*User, error) { return st.DisableUser(u.ID) }},
-		{"enable", func() (*User, error) { return st.EnableUser(u.ID) }},
+		{"disable", func() (*User, error) { return st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID) }},
+		{"enable", func() (*User, error) { return st.EnableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID) }},
 		{"disable linked", func() (*User, error) { return st.InTenant(DefaultTenantID).DisableLinkedAccount("acme", "u-frank") }},
 		{"enable linked", func() (*User, error) { return st.InTenant(DefaultTenantID).EnableLinkedAccount("acme", "u-frank") }},
 		{"rename linked", func() (*User, error) {
@@ -52,7 +52,7 @@ func TestAccountWritesAnswerTheUpdatedAtTheyStored(t *testing.T) {
 	}
 	// A write that changes nothing leaves updated_at, and answers it.
 	backdate()
-	got, err := st.EnableUser(u.ID)
+	got, err := st.EnableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

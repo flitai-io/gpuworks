@@ -24,6 +24,7 @@ type unknownCommits struct {
 	*sql.DB
 	left int
 	kept bool
+	as   error // what the lost commit answers; nil is a lost connection
 }
 
 func (p *unknownCommits) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
@@ -44,10 +45,14 @@ func (tx *unknownCommit) Commit() error {
 		return tx.Tx.Commit()
 	}
 	tx.pool.left--
-	if tx.pool.kept {
-		return errors.Join(tx.Tx.Commit(), driver.ErrBadConn)
+	lost := tx.pool.as
+	if lost == nil {
+		lost = driver.ErrBadConn
 	}
-	return errors.Join(tx.Tx.Rollback(), driver.ErrBadConn)
+	if tx.pool.kept {
+		return errors.Join(tx.Tx.Commit(), lost)
+	}
+	return errors.Join(tx.Tx.Rollback(), lost)
 }
 
 // A settings change made again after a commit whose outcome is unknown is one
@@ -66,7 +71,7 @@ func TestARetriedSettingsRequestLeavesOneEvent(t *testing.T) {
 	}{
 		"main database": {main, func() (objects []string, text string) {
 			var rows []map[string]any
-			if err := main.DB().Table("audit_events").Order("id").Find(&rows).Error; err != nil {
+			if err := main.DB().Table("audit_events").Where("action <> ?", fixtureAction).Order("id").Find(&rows).Error; err != nil {
 				t.Fatal(err)
 			}
 			for _, row := range rows {

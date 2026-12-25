@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"time"
@@ -28,10 +29,10 @@ const memberRole = "user"
 // state are independent: a disabled or locked account may change role.
 // There is no floor of tenant administrators (ADR 0100 decision 4): the last
 // one may be revoked, and a platform administrator grants again.
-func (t *TenantStore) GrantAdmin(id uint) (*User, error) { return t.setAdmin(id, true) }
+func (t *TenantStore) GrantAdmin(a Audit, id uint) (*User, error) { return t.setAdmin(a, id, true) }
 
 // RevokeAdmin is GrantAdmin's reverse.
-func (t *TenantStore) RevokeAdmin(id uint) (*User, error) { return t.setAdmin(id, false) }
+func (t *TenantStore) RevokeAdmin(a Audit, id uint) (*User, error) { return t.setAdmin(a, id, false) }
 
 // setAdmin writes the role in one transaction that reads the account first,
 // then, after the commit and only when the role changed, forgets the
@@ -40,24 +41,36 @@ func (t *TenantStore) RevokeAdmin(id uint) (*User, error) { return t.setAdmin(id
 // 0085 decision 7) and announces the change on the management-session
 // topic, so an open stream checks its caller again. A session reads the
 // role from the account's row on every request.
-func (t *TenantStore) setAdmin(id uint, admin bool) (*User, error) {
+func (t *TenantStore) setAdmin(a Audit, id uint, admin bool) (*User, error) {
 	var out User
 	changed := false
-	err := t.db().Transaction(func(tx *gorm.DB) error {
+	forget := func() {
+		t.s.apiKeys.forgetUser(out.ID)
+		t.s.platformTokens.forgetUser(out.ID)
+	}
+	err := t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		if err := t.users(tx).First(&out, id).Error; err != nil {
 			return sessionLookupError(err)
 		}
 		var err error
-		changed, err = t.setRoleTx(tx, &out, admin)
-		return err
+		if changed, err = t.setRoleTx(tx, &out, admin); err != nil {
+			return err
+		}
+		if !changed {
+			rec.unchanged()
+			return nil
+		}
+		rec.afterCommit(func() {
+			forget()
+			t.s.publishManagementSession(strconv.FormatUint(uint64(out.ID), 10), "role-changed")
+		})
+		return rec.ok(UserAuditObject(&out))
 	})
 	if err != nil {
+		if changed { // the role may have changed all the same
+			forget()
+		}
 		return nil, err
-	}
-	if changed {
-		t.s.apiKeys.forgetUser(out.ID)
-		t.s.platformTokens.forgetUser(out.ID)
-		t.s.publishManagementSession(strconv.FormatUint(uint64(out.ID), 10), "role-changed")
 	}
 	return &out, nil
 }

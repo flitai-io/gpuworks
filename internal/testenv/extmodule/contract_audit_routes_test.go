@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/app"
 	"gpuworks.ai/gpuworks/internal/server/auditlog"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
+	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv"
 )
 
@@ -69,7 +70,7 @@ func TestAModulesRoutesAreRecorded(t *testing.T) {
 		t.Fatal("no administrator")
 	}
 	var err error
-	if reader.Token, _, err = e.Store().InTenant(1).CreatePlatformToken(account.ID, "ci", "read", nil); err != nil {
+	if reader.Token, _, err = e.Store().InTenant(1).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), account.ID, "ci", "read", nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -84,6 +85,9 @@ func TestAModulesRoutesAreRecorded(t *testing.T) {
 	call(admin, "fake/reports", http.StatusOK)
 
 	want := map[string]int{
+		"system users.create ok ":                                          1, // the server's first start
+		"session auth.sign_in ok ":                                         1, // the administrator of the test
+		"system tests.prepare ok ":                                         1, // the reader's platform token
 		"session recorder.silent ok ":                                      1,
 		"extension recorder.hook ok ":                                      1,
 		"session recorder.failing failed BAD_GATEWAY":                      1,

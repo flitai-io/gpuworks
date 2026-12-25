@@ -229,7 +229,7 @@ func TestTenantGuardChecksBatchAccountsAndKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.CreateAPIKey("carol-key", carol.ID); err != nil {
+	if _, err := second.CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol-key", carol.ID); err != nil {
 		t.Fatal(err)
 	}
 	keys, err := second.ListAPIKeys()

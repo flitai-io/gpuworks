@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -52,11 +53,11 @@ func TestLockUserChecksItsInput(t *testing.T) {
 		{999999, "vacation", nil, ErrStateReasonInvalid},
 		{999999, LockReasonAdmin, nil, ErrNotFound},
 	} {
-		if _, err := tenant.LockUser(tc.id, tc.reason, tc.until); !errors.Is(err, tc.want) {
+		if _, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), tc.id, tc.reason, tc.until); !errors.Is(err, tc.want) {
 			t.Errorf("lock %d %q %v = %v, want %v", tc.id, tc.reason, tc.until, err, tc.want)
 		}
 	}
-	if _, err := tenant.UnlockUser(999999); !errors.Is(err, ErrNotFound) {
+	if _, err := tenant.UnlockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), 999999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unlock a missing account = %v", err)
 	}
 	if got, err := st.UserByID(u.ID); err != nil || AccountStateOf(got, time.Now().UTC()).State != AccountEnabled {
@@ -73,15 +74,15 @@ func TestLockAndUnlock(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	u := insertUser(t, st, "jo", "user", false)
 	tenant := st.InTenant(DefaultTenantID)
-	session, _, err := st.CreateManagementSession(u, time.Hour, 24*time.Hour)
+	session, _, err := st.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), u, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("jo-key", u.ID)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "jo-key", u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(u.ID, "jo-token", PlatformTokenWrite, nil)
+	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, "jo-token", PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +98,7 @@ func TestLockAndUnlock(t *testing.T) {
 	defer states.Close()
 
 	until := time.Now().Add(time.Hour).In(time.FixedZone("UTC+8", 8*3600))
-	locked, err := tenant.LockUser(u.ID, LockReasonSecurity, &until)
+	locked, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, LockReasonSecurity, &until)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +127,7 @@ func TestLockAndUnlock(t *testing.T) {
 	}
 
 	// Locking again replaces the reason and end, keeps the start.
-	relocked, err := tenant.LockUser(u.ID, LockReasonAdmin, nil)
+	relocked, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, LockReasonAdmin, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +137,7 @@ func TestLockAndUnlock(t *testing.T) {
 	}
 	nextEvent(t, states)
 
-	unlocked, err := tenant.UnlockUser(u.ID)
+	unlocked, err := tenant.UnlockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID)
 	if err != nil || AccountStateOf(unlocked, time.Now().UTC()).State != AccountEnabled {
 		t.Fatalf("unlock = %+v %v", unlocked, err)
 	}
@@ -149,7 +150,7 @@ func TestLockAndUnlock(t *testing.T) {
 	if _, _, err := st.VerifyPlatformToken(token); err != nil {
 		t.Fatalf("token after the unlock = %v", err)
 	}
-	if _, err := tenant.UnlockUser(u.ID); err != nil {
+	if _, err := tenant.UnlockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID); err != nil {
 		t.Fatal(err)
 	}
 	noEvent(t, states)
@@ -158,7 +159,7 @@ func TestLockAndUnlock(t *testing.T) {
 	// nothing.
 	ended := time.Now().UTC().Add(-time.Minute)
 	lockRow(t, st, u.ID, ended.Add(-time.Hour), &ended, LockReasonPolicy)
-	if cleared, err := tenant.UnlockUser(u.ID); err != nil || cleared.LockedAt != nil {
+	if cleared, err := tenant.UnlockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID); err != nil || cleared.LockedAt != nil {
 		t.Fatalf("unlock of an ended lock = %+v %v", cleared, err)
 	}
 	noEvent(t, states)
@@ -174,7 +175,7 @@ func TestARelockBeforeTheLocksStartStartsItOver(t *testing.T) {
 	ahead := time.Now().UTC().Add(10 * time.Minute)
 	lockRow(t, st, u.ID, ahead, nil, LockReasonAdmin)
 	until := time.Now().UTC().Add(time.Minute)
-	got, err := tenant.LockUser(u.ID, LockReasonSecurity, &until)
+	got, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, LockReasonSecurity, &until)
 	if err != nil {
 		t.Fatalf("relock with an end before the start = %v", err)
 	}
@@ -184,7 +185,7 @@ func TestARelockBeforeTheLocksStartStartsItOver(t *testing.T) {
 	}
 	// An end after the start keeps the start.
 	later := ahead.Add(time.Hour)
-	again, err := tenant.LockUser(u.ID, LockReasonAdmin, &later)
+	again, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, LockReasonAdmin, &later)
 	if err != nil || !AccountStateOf(again, time.Now().UTC()).Lock.Since.Equal(v.Lock.Since) {
 		t.Fatalf("relock with an end after the start = %+v %v", again, err)
 	}
@@ -207,13 +208,13 @@ func TestLockAndDisableAreIndependent(t *testing.T) {
 		t.Fatal("unreadable event")
 		return ""
 	}
-	if _, err := tenant.LockUser(u.ID, LockReasonPolicy, nil); err != nil {
+	if _, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, LockReasonPolicy, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := state(); got != AccountLocked {
 		t.Fatalf("after the lock: %s", got)
 	}
-	if _, err := st.DisableUser(u.ID); err != nil {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID); err != nil {
 		t.Fatal(err)
 	}
 	if got := state(); got != AccountDisabled {
@@ -222,18 +223,18 @@ func TestLockAndDisableAreIndependent(t *testing.T) {
 	if _, err := st.AuthenticateUser("kim", "gpuworks-test-password-2026"); !errors.Is(err, ErrUserDisabled) {
 		t.Fatalf("disabled and locked sign-in = %v, want ErrUserDisabled", err)
 	}
-	unlocked, err := tenant.UnlockUser(u.ID)
+	unlocked, err := tenant.UnlockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID)
 	if err != nil || AccountStateOf(unlocked, time.Now().UTC()).State != AccountDisabled {
 		t.Fatalf("unlocked disabled account = %+v %v", unlocked, err)
 	}
 	if got := state(); got != AccountDisabled {
 		t.Fatalf("after the unlock: %s", got)
 	}
-	if _, err := tenant.LockUser(u.ID, LockReasonPolicy, nil); err != nil {
+	if _, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, LockReasonPolicy, nil); err != nil {
 		t.Fatal(err)
 	}
 	state()
-	enabled, err := st.EnableUser(u.ID)
+	enabled, err := st.EnableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID)
 	if err != nil || AccountStateOf(enabled, time.Now().UTC()).State != AccountLocked {
 		t.Fatalf("enabled locked account = %+v %v", enabled, err)
 	}
@@ -241,7 +242,7 @@ func TestLockAndDisableAreIndependent(t *testing.T) {
 		t.Fatalf("after the enable: %s", got)
 	}
 	// A disable that changes nothing announces nothing.
-	if _, err := st.EnableUser(u.ID); err != nil {
+	if _, err := st.EnableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID); err != nil {
 		t.Fatal(err)
 	}
 	noEvent(t, states)
@@ -258,23 +259,23 @@ func TestTheLastLocalAdministratorCannotBeLocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tenant.LockUser(admin.ID, LockReasonAdmin, nil); !errors.Is(err, ErrLastLocalAdmin) {
+	if _, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID, LockReasonAdmin, nil); !errors.Is(err, ErrLastLocalAdmin) {
 		t.Fatalf("lock the only local admin = %v, want ErrLastLocalAdmin", err)
 	}
 	second := insertUser(t, st, "admin2", "admin", true)
 	until := time.Now().Add(time.Hour)
-	if _, err := tenant.LockUser(admin.ID, LockReasonAdmin, &until); err != nil {
+	if _, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID, LockReasonAdmin, &until); err != nil {
 		t.Fatalf("lock with another local admin = %v", err)
 	}
-	if _, err := tenant.LockUser(second.ID, LockReasonAdmin, nil); !errors.Is(err, ErrLastLocalAdmin) {
+	if _, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), second.ID, LockReasonAdmin, nil); !errors.Is(err, ErrLastLocalAdmin) {
 		t.Fatalf("lock the remaining one = %v, want ErrLastLocalAdmin", err)
 	}
-	if _, err := st.DisableUser(second.ID); !errors.Is(err, ErrLastLocalAdmin) {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), second.ID); !errors.Is(err, ErrLastLocalAdmin) {
 		t.Fatalf("disable the remaining one = %v, want ErrLastLocalAdmin", err)
 	}
 	// The locked one is off the floor: locking it again changes nothing
 	// the floor counts.
-	if _, err := tenant.LockUser(admin.ID, LockReasonSecurity, nil); err != nil {
+	if _, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID, LockReasonSecurity, nil); err != nil {
 		t.Fatalf("relock a locked local admin = %v", err)
 	}
 }
@@ -289,7 +290,7 @@ func TestAConnectorLocksOnlyOrdinaryAccountsWithItsReasons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.LinkIdentity(admin.ID, "acme", "boss"); err != nil {
+	if _, err := st.LinkIdentity(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID, "acme", "boss"); err != nil {
 		t.Fatal(err)
 	}
 	u, _, err := st.CreateExternalUser("lou", "acme", "corp:1")
@@ -331,7 +332,7 @@ func TestAConnectorLocksOnlyOrdinaryAccountsWithItsReasons(t *testing.T) {
 	// A lock an administrator wrote is the administrator's: the connector
 	// can neither lift it nor replace it with its own.
 	adminUntil := time.Now().Add(time.Hour)
-	if _, err := tenant.LockUser(u.ID, LockReasonAdmin, &adminUntil); err != nil {
+	if _, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, LockReasonAdmin, &adminUntil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tenant.UnlockLinkedAccount("acme", "corp:1"); !errors.Is(err, ErrAdminLockInForce) || !errors.Is(err, ErrStateReasonInvalid) {
@@ -363,19 +364,19 @@ func TestRevokeUserAPIKeys(t *testing.T) {
 	tenant := st.InTenant(DefaultTenantID)
 	u := insertUser(t, st, "max", "user", false)
 	other := insertUser(t, st, "ned", "user", false)
-	first, err := st.InTenant(DefaultTenantID).CreateAPIKey("max-1", u.ID)
+	first, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "max-1", u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := st.InTenant(DefaultTenantID).CreateAPIKey("max-2", u.ID)
+	second, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "max-2", u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	theirs, err := st.InTenant(DefaultTenantID).CreateAPIKey("ned-1", other.ID)
+	theirs, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "ned-1", other.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(second)); err != nil {
+	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), auth.PrefixOf(second)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.ResolveAPIKey(first); err != nil {
@@ -383,12 +384,12 @@ func TestRevokeUserAPIKeys(t *testing.T) {
 	}
 	keys := st.Bus.Subscribe(16, "apikey")
 	defer keys.Close()
-	third, err := st.InTenant(DefaultTenantID).CreateAPIKey("max-3", u.ID)
+	third, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "max-3", u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	nextEvent(t, keys) // the create
-	got, n, err := tenant.RevokeUserAPIKeys(u.ID)
+	got, n, err := tenant.RevokeUserAPIKeys(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID)
 	if err != nil || n != 2 || got.ID != u.ID {
 		t.Fatalf("revoke = %+v %d %v, want 2", got, n, err)
 	}
@@ -405,10 +406,10 @@ func TestRevokeUserAPIKeys(t *testing.T) {
 	if _, err := st.ResolveAPIKey(theirs); err != nil {
 		t.Fatalf("another account's key = %v", err)
 	}
-	if _, n, err := tenant.RevokeUserAPIKeys(u.ID); err != nil || n != 0 {
+	if _, n, err := tenant.RevokeUserAPIKeys(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID); err != nil || n != 0 {
 		t.Fatalf("revoke again = %d %v, want 0", n, err)
 	}
-	if _, _, err := tenant.RevokeUserAPIKeys(999999); !errors.Is(err, ErrNotFound) {
+	if _, _, err := tenant.RevokeUserAPIKeys(SystemAudit(AuditSourceSeed, "tests.prepare"), 999999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("revoke for a missing account = %v", err)
 	}
 }
@@ -444,18 +445,18 @@ func TestAccountViewsCountKeysWithOneGroupedQuery(t *testing.T) {
 	tenant := st.InTenant(DefaultTenantID)
 	u := insertUser(t, st, "olga", "user", false)
 	for _, name := range []string{"a", "b", "c"} {
-		if _, err := st.InTenant(DefaultTenantID).CreateAPIKey(name, u.ID); err != nil {
+		if _, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), name, u.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	revoked, err := st.InTenant(DefaultTenantID).CreateAPIKey("d", u.ID)
+	revoked, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "d", u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(revoked)); err != nil {
+	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), auth.PrefixOf(revoked)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tenant.LockUser(u.ID, LockReasonPolicy, nil); err != nil {
+	if _, err := tenant.LockUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID, LockReasonPolicy, nil); err != nil {
 		t.Fatal(err)
 	}
 	users, err := tenant.ListUsers()

@@ -98,20 +98,23 @@ func (o requestOrigin) asAgent(ctx context.Context, agent string) context.Contex
 	return context.WithValue(context.WithValue(ctx, requestOriginKey{}, o), auditMarkKey{}, (*store.AuditMark)(nil))
 }
 
-// routeActionName is the action of the core route r was routed to (ADR 0101),
-// or its audit-only name (auditRouteNames); on an extension's route the action
-// of its events (auditedExtension). It is empty for a route without any.
+// routeActionName is what the events of the core route r was routed to are
+// named: its audit-only name (auditRouteNames) or else its action (ADR 0101);
+// on an extension's route the action of its events (auditedExtension). It is
+// empty for a route without any.
 func routeActionName(r *http.Request) string {
 	route := chi.RouteContext(r.Context())
 	if route == nil {
 		return ""
 	}
-	act, ok := coreRouteAction(r.Method, route.RoutePattern())
-	if !ok {
-		if ext := auditedExtensionOf(r); ext != nil {
-			return ext.action
-		}
-		return auditRouteNames[r.Method+" "+route.RoutePattern()]
+	if name := auditRouteNames[r.Method+" "+route.RoutePattern()]; name != "" {
+		return name
 	}
-	return act.Name()
+	if act, ok := coreRouteAction(r.Method, route.RoutePattern()); ok {
+		return act.Name()
+	}
+	if ext := auditedExtensionOf(r); ext != nil {
+		return ext.action
+	}
+	return ""
 }

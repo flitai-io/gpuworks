@@ -38,7 +38,7 @@ func newSignInPageRig(t *testing.T, red fakeRedeemer, configure func(*ExtensionD
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, err := st.CreateTenant(context.Background(), store.NewTenant{Slug: "second", Name: "Second"}, func() *store.TenantLimit { return nil }); err != nil {
+	if _, err := st.CreateTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.NewTenant{Slug: "second", Name: "Second"}, func() *store.TenantLimit { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	rig := &signInPageRig{st: st}

@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"gpuworks.ai/gpuworks/internal/securefile"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/installcred"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -42,7 +43,7 @@ const adminPasswordEnvVar = "GPUWORKS_ADMIN_PASSWORD"
 // place to read it. Passwords are never copied into the server log.
 func bootstrapAdminAccount(cfg Config, st *store.Store, log *slog.Logger, policies ...securefile.Policy) error {
 	bootstrapPassword, passwordSource := bootstrapAdminPassword(cfg, policies...)
-	username, initialPassword, created, err := st.EnsureAdmin(cfg.AdminUser, bootstrapPassword)
+	username, initialPassword, created, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, auth.AuditUserCreate), cfg.AdminUser, bootstrapPassword)
 	if err != nil {
 		return fmt.Errorf("bootstrap admin: %w", err)
 	}

@@ -17,6 +17,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/nodelabel"
+	"gpuworks.ai/gpuworks/internal/server/priority"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
 )
 
@@ -255,7 +256,9 @@ func TestEventsNameTheTenantOfItsBatchesRunsAndKeys(t *testing.T) {
 
 	user := User{TenantID: 2, Username: "carol", Role: "user"}
 	must(t, "user", st.db.Create(&user).Error)
-	full, err := second.CreateScopedAPIKey("theirs", user.ID, APIKeyScope{})
+	dep := &Deployment{TenantID: 2, Name: "d", ServedName: "d", Engine: "vllm", State: DeployActive}
+	must(t, "deployment", st.db.Create(dep).Error)
+	full, err := second.CreateScopedAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "theirs", user.ID, APIKeyScope{}, nil)
 	must(t, "create key", err)
 	keys, err := second.ListAPIKeys()
 	must(t, "list keys", err)
@@ -263,15 +266,15 @@ func TestEventsNameTheTenantOfItsBatchesRunsAndKeys(t *testing.T) {
 		t.Fatalf("keys = %+v", keys)
 	}
 	seen.expect("create key", 2, "apikey/created")
-	must(t, "scope key", second.SetAPIKeyScope(keys[0].Prefix, APIKeyScope{}))
+	must(t, "scope key", second.SetAPIKeyScope(SystemAudit(AuditSourceSeed, "tests.prepare"), keys[0].Prefix, APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep.ID}}))
 	seen.expect("scope key", 2, "apikey/updated")
-	must(t, "key priority", second.SetAPIKeyPriority(keys[0].Prefix, APIKeyPriority{}))
+	must(t, "key priority", second.SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), keys[0].Prefix, APIKeyPriority{Class: priority.High, Policy: priority.PolicyFixed}))
 	seen.expect("key priority", 2, "apikey/updated")
-	must(t, "revoke key", second.RevokeAPIKey(keys[0].Prefix))
+	must(t, "revoke key", second.RevokeAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), keys[0].Prefix))
 	seen.expect("revoke key", 2, "apikey/revoked")
-	_, err = second.CreateScopedAPIKey("another", user.ID, APIKeyScope{})
+	_, err = second.CreateScopedAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "another", user.ID, APIKeyScope{}, nil)
 	must(t, "create key", err)
-	_, revoked, err := second.RevokeUserAPIKeys(user.ID)
+	_, revoked, err := second.RevokeUserAPIKeys(SystemAudit(AuditSourceSeed, "tests.prepare"), user.ID)
 	if err != nil || revoked != 1 {
 		t.Fatalf("revoke the account's keys = %d, %v", revoked, err)
 	}
@@ -368,7 +371,7 @@ func TestReplayedNoticeNamesNoTenant(t *testing.T) {
 	if got := seen.drain(); len(got) != 1 || got[0] != (bus.Event{Topic: "instance", Key: "lost", Reason: "created"}) {
 		t.Fatalf("replay = %+v", got)
 	}
-	if created, err := st.EnsureDefaultAPIKey(); err != nil || !created {
+	if created, err := st.EnsureDefaultAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare")); err != nil || !created {
 		t.Fatalf("default key = %v, %v", created, err)
 	}
 	seen.expect("default key", DefaultTenantID, "apikey/created")

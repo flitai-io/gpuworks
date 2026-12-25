@@ -38,7 +38,7 @@ func newTokenRig(t *testing.T, with ...func(*Deps)) *tokenRig {
 // newTokenRigOn is newTokenRig over a store the test opened.
 func newTokenRigOn(t *testing.T, st *store.Store, with ...func(*Deps)) *tokenRig {
 	t.Helper()
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	admin, ok := st.VerifyUser("admin", "gpuworks-test-password-2026")

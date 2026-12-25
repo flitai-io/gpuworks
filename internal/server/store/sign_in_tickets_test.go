@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -184,13 +185,13 @@ func TestSignInTicketsRefuseDisabledAccountsAndAreSwept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DisableUser(u.ID); err != nil {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.RedeemSignInTicket(ticket, "acme", testHandle); !errors.Is(err, ErrUserDisabled) {
 		t.Fatalf("a disabled account's ticket = %v, want ErrUserDisabled", err)
 	}
-	if _, err := st.EnableUser(u.ID); err != nil {
+	if _, err := st.EnableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), u.ID); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
@@ -270,14 +271,14 @@ func TestExternalAccountsAreCreatedLinkedAndPaged(t *testing.T) {
 func TestRevokeLinkedAccountSessionsEndsOnlyThatAccountsSessions(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	u, _ := linkedUser(t, st, "dave", "acme", "corp:9")
-	if _, _, err := st.CreateManagementSession(u, time.Hour, time.Hour); err != nil {
+	if _, _, err := st.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), u, time.Hour, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	var admin User
 	if err := st.DB().Where("username = ?", "admin").First(&admin).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := st.CreateManagementSession(&admin, time.Hour, time.Hour); err != nil {
+	if _, _, err := st.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), &admin, time.Hour, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	got, n, err := st.InTenant(DefaultTenantID).RevokeLinkedAccountSessions("acme", "corp:9")
@@ -382,7 +383,7 @@ func openSignInFileStore(t *testing.T) (*Store, *User, *UserIdentity) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	u, link := linkedUser(t, st, "carol", "acme", "corp:9")

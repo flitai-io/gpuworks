@@ -10,8 +10,11 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// auditRouteNames are the names of the audited routes that take no action of
-// ADR 0101 and are behind managementAuth: what people do to their own account.
+// auditRouteNames are the names of the events of the routes behind
+// managementAuth whose events do not have the action of ADR 0101: those that
+// take none, what people do to their own account, and those whose action covers
+// several things an audit must tell apart. They name events only: the action
+// still decides who is allowed.
 var auditRouteNames = map[string]string{
 	"POST /api/v1/auth/password":            auth.AuditPassword,
 	"PUT /api/v1/auth/display-name":         auth.AuditDisplayName,
@@ -19,6 +22,25 @@ var auditRouteNames = map[string]string{
 	"POST /api/v1/auth/mfa/totp":            auth.AuditMFAEnrollConfirm,
 	"POST /api/v1/auth/mfa/{method}/remove": auth.AuditMFARemove,
 	"POST /api/v1/notices/read":             auth.AuditNoticesRead,
+
+	"POST /api/v1/users":                                auth.AuditUserCreate,
+	"POST /api/v1/users/{id}/disable":                   auth.AuditUserDisable,
+	"POST /api/v1/users/{id}/enable":                    auth.AuditUserEnable,
+	"POST /api/v1/users/{id}/lock":                      auth.AuditUserLock,
+	"POST /api/v1/users/{id}/unlock":                    auth.AuditUserUnlock,
+	"POST /api/v1/users/{id}/grant-admin":               auth.AuditUserGrantAdmin,
+	"POST /api/v1/users/{id}/revoke-admin":              auth.AuditUserRevokeAdmin,
+	"POST /api/v1/users/{id}/password":                  auth.AuditUserResetPassword,
+	"POST /api/v1/users/{id}/mfa/reset":                 auth.AuditUserResetMFA,
+	"POST /api/v1/users/{id}/revoke-api-keys":           auth.AuditUserRevokeAPIKeys,
+	"PUT /api/v1/users/{id}/display-name":               auth.AuditUserSetDisplayName,
+	"POST /api/v1/users/{id}/identities":                auth.AuditUserLinkIdentity,
+	"DELETE /api/v1/users/{id}/identities/{identityID}": auth.AuditUserUnlinkIdentity,
+
+	"POST /api/v1/tenants":              auth.AuditTenantCreate,
+	"PATCH /api/v1/tenants/{id}":        auth.AuditTenantRename,
+	"POST /api/v1/tenants/{id}/disable": auth.AuditTenantDisable,
+	"POST /api/v1/tenants/{id}/enable":  auth.AuditTenantEnable,
 }
 
 // auditRouteObjects is what a refused or failed request was about: the kind of

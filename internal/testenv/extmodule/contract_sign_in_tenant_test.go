@@ -116,7 +116,7 @@ func TestAConnectorCannotSignInToAClosedOrMissingTenant(t *testing.T) {
 	if _, err := m.accounts.In(2).Upsert("acme", "corp:1", accounts.Profile{Username: "erin"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Store().DisableTenant(context.Background(), 2, store.LockReasonAdmin); err != nil {
+	if _, err := e.Store().DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 	count := func() (n int64) {
@@ -186,7 +186,7 @@ func TestTheTicketDecidesTheTenantAndThePageGetsTheRefusal(t *testing.T) {
 		}
 	}
 
-	if _, err := e.Store().DisableTenant(context.Background(), 2, store.LockReasonAdmin); err != nil {
+	if _, err := e.Store().DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 	// erin's ticket is issued and refused at the completion.

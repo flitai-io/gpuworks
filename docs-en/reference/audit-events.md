@@ -2,7 +2,7 @@
 
 A build that keeps audit events stores each event as one row of the table `audit_events` in the main database, and the rows form one hash chain ([ADR 0104](../adr/0104-audit-events.md)). This page is the exact description of the table, the encoding of the chain and the rules for verifying it, for tools that compute the hashes again elsewhere.
 
-Only a build that compiles in a module which enables audit has this table ([Extension Points](../dev/extensions.md)). Other builds do not have it and refuse to open a database that does (`AUDIT_REQUIRED`). The replicated database does not support audit events yet. So far the only successful writes that leave audit events are creating, changing and deleting request priority classes, choosing the default one, and `PUT /api/v1/settings/{key}`; the routes of extensions are described [below](#扩展的路由), and refused and failed writes under [Refused and failed requests](#被拒绝与失败的请求); no interface reads them yet, and nothing prunes them on a schedule.
+Only a build that compiles in a module which enables audit has this table ([Extension Points](../dev/extensions.md)). Other builds do not have it and refuse to open a database that does (`AUDIT_REQUIRED`). The replicated database does not support audit events yet. So far the only successful writes that leave audit events are creating, changing and deleting request priority classes, choosing the default one, `PUT /api/v1/settings/{key}`, signing in and out ([see below](#登录与登出)), what users change of their own account ([see below](#用户对自己账号的改动)), what administrators change of accounts ([see below](#管理员对账号的改动)), what platform administrators change of tenants ([see below](#平台管理员对租户的改动)), changes of platform tokens and API keys ([see below](#平台令牌与-api-key)), and account or credential writes from system sources ([see below](#系统来源)); the routes of extensions are described [below](#扩展的路由), and refused and failed writes under [Refused and failed requests](#被拒绝与失败的请求). The core itself has no route or page that reads them: compiled modules read and show them through the Host ([Reading audit events](../dev/extensions.md#审计事件的读取)). Nothing prunes them on a schedule yet.
 
 ## What a row holds
 
@@ -38,7 +38,106 @@ When a signed-in caller (a session or a platform token) sends a request to a wri
 - A 4xx answer is recorded as `refused` and a 5xx answer as `failed`; `code` is the error code of the answer, or the generic code of the status when the answer has none or one that breaks the rules for codes. The text and the parameters of the error are not recorded.
 - The object is the one the path of the request names, and nobody looked it up: it may not exist or may belong to another tenant, so there is no `object_name` and the event is filed in the caller's tenant. When the value in the path does not look like an identifier of such an object (for example a whole API key pasted into it), or such objects have no kind of their own yet, the event has no object. The events of extension routes never have one.
 - A request that wrote its `ok` event and failed afterwards keeps both, with the same `request_id`.
-- Not recorded: a 401 and other refusals before sign-in, refusals while the whole platform is restricted, routes that leave no event by rule (except removed routes that only answer 410), requests whose client left before the answer (except an unknown outcome, see below), and the routes of extensions that need no sign-in. The access log has them.
+- Not recorded: a 401 and other refusals before sign-in (except refused sign-ins that name an account, [see below](#登录与登出)), refusals while the whole platform is restricted, routes that leave no event by rule (except removed routes that only answer 410), requests whose client left before the answer (except an unknown outcome, see below), and the routes of extensions that need no sign-in. The access log has them.
+
+## Signing in and out
+
+The events of signing in and out are filed in the account's tenant. Their object is the account (`object_kind` is `user`), and so is their actor:
+
+| Action | When |
+|---|---|
+| `auth.sign_in` | A sign-in with a password or through an identity source opened a session |
+| `auth.password_accepted` | The password was right and a second factor is still needed; there is no session yet, so there is no `credential_ref` |
+| `auth.mfa_sign_in` | A sign-in completed with a second factor opened a session |
+| `auth.sign_out` | A sign-out ended a session. Nothing is recorded when the session was already gone |
+
+- **Credential reference**: the sign-in, the sign-out and every write made with the session in between have the same `credential_ref`, so a write leads to its sign-in and to the address of that sign-in.
+- **A refused sign-in** is recorded as `refused` with the `code` `INVALID_CREDENTIALS`, `USER_DISABLED`, `ACCOUNT_LOCKED`, `TENANT_DISABLED`, `LOCAL_PASSWORD_DISABLED` or `LOGIN_THROTTLED`, and has no `credential_ref`. Nobody has proved who they are at that point: the actor means "somebody at this address tried to sign in as this account", not that its owner did.
+- **A refused second step** has the action `auth.mfa_sign_in`; the sign-in ticket names the account, and `code` can also be `MFA_CODE_INVALID`. Whoever gets this far has already given the right password.
+- **What leaves no event**: a username or a tenant that does not exist (people often type a password into the username field, and recording it would store the password in the table), and a sign-in ticket that is invalid or expired. The answer to a sign-in does not say whether the account exists, and whether there is an event does not change the answer.
+- **A throttled sign-in** is refused before its account is read. To record it, the server looks the account up once by username, and makes the same single look-up for a username or a tenant that does not exist, so the time of the answer does not tell whether they do. The look-ups are limited by client address: 20, then 1 every 10 seconds; and in all: 60, then 1 a second. What is over the limit is neither looked up nor recorded, and is counted as `rate_limited` whether or not the username exists.
+- When the session was opened but the token of the answer could not be signed, the server ends the session: that leaves one `ok` event each for the sign-in and the sign-out, and one `failed` event.
+
+## What users change of their own account
+
+The actor and the object are both the account, and the event is filed in its tenant:
+
+| Action | When |
+|---|---|
+| `auth.password` | The user changed their own password, which ends every session of the account (no sign-out is recorded for them) |
+| `auth.display_name` | The user changed their own display name. Nothing is recorded when it is the same as before |
+| `auth.mfa_enroll_start` | The user started to add an authenticator app: the answer gives the new secret and nothing in the database has changed yet. The event is appended before the answer, within at most 2 seconds; when it cannot be stored, the answer stays the same and the event is counted as lost |
+| `auth.mfa_enroll_confirm` | The user finished adding it with a code |
+| `auth.mfa_remove` | The user removed their second factor |
+| `auth.notices_read` | The user marked notices as read. Nothing is recorded when all of them were read before |
+
+The old and the new password, the text of the display name, the secret and the address of the authenticator app, the enrollment token, the sign-in ticket and the codes are not written to any column. When such a request is refused or fails, it is recorded as described [above](#被拒绝与失败的请求), without an object.
+
+## What administrators change of accounts
+
+The actor is the administrator and the object is the account that was changed. The event is filed in the account's tenant: when a platform administrator changes an account of another tenant with `?tenant_id=`, the event is in that tenant's record, with the platform administrator as its actor.
+
+| Action | When |
+|---|---|
+| `users.create` | An account was created |
+| `users.disable`, `users.enable` | The account was disabled or enabled. Nothing is recorded when it already was |
+| `users.lock` | The account was locked, or the reason or the end of its lock changed. Nothing is recorded when both are those of the lock in force |
+| `users.unlock` | The account was unlocked; also when the lock had expired and only what was left of it was cleared. Nothing is recorded when there was no lock |
+| `users.grant_admin`, `users.revoke_admin` | The account was made an administrator of its tenant, or no longer is one. Nothing is recorded when it already was so |
+| `users.reset_password` | The password of the account was reset |
+| `users.reset_mfa` | The second factors of the account were removed. Nothing is recorded when it had none |
+| `users.revoke_api_keys` | All API keys of the account were revoked: one event, however many there were. Nothing is recorded when there was none to revoke |
+| `users.set_display_name` | The display name of the account changed. Nothing is recorded when it is the same as before |
+| `users.link_identity`, `users.unlink_identity` | An external identity was linked or unlinked |
+
+- These names are for audit only: who is allowed is still decided by the action `users.manage` ([ADR 0101](../adr/0101-action-authorization.md)).
+- Disabling, locking, resetting the password and removing the second factors end every session of the account. That is part of the same event; no sign-out is recorded.
+- Passwords, the text of the display name, API keys, the reason and the end of a lock, and the source and the subject of an external identity are not written to any column.
+- A refused or failed request has the same action name and is filed in the administrator's own tenant, as described [above](#被拒绝与失败的请求).
+
+## What platform administrators change of tenants
+
+The actor is the platform administrator and the object is the tenant, named by its slug. A tenant is platform data, so the event is filed in the default tenant.
+
+| Action | When |
+|---|---|
+| `tenants.create` | A tenant was created |
+| `tenants.rename` | The display name of the tenant changed. Nothing is recorded when it is the same as before |
+| `tenants.disable`, `tenants.enable` | The tenant was disabled or enabled. Nothing is recorded when it already was |
+
+- A tenant created together with its first administrator leaves another `tenants.create` whose object is that account, filed in the new tenant: the new tenant's record so begins with who created its administrator. The two events are stored together.
+- These names are for audit only: who is allowed is still decided by the action `tenants.manage` ([ADR 0101](../adr/0101-action-authorization.md)).
+- Disabling a tenant ends all of its sessions. That is part of the same event; no sign-out is recorded.
+- The display name of the tenant, the reason of a disable, and the password and the display name of the first administrator are not written to any column.
+- A refused or failed request has the same action name and is filed in the actor's own tenant, as described [above](#被拒绝与失败的请求).
+
+## Platform tokens and API keys
+
+The event is filed in the credential's tenant:
+
+| Object kind | Action | When |
+|---|---|---|
+| `platform_token` | `platform_tokens.manage` | A platform token was created or revoked. The object identifier is the token id and the name is the token name; the token value, its hash and its prefix are not written to any column |
+| `api_key` | `apikeys.manage` | An API key was created (including with a priority binding), its scope changed, or it was revoked. The object identifier is the key prefix and the name is the key name; the full key and its hash are not written to any column |
+| `api_key` | `priority_classes.assign` | The priority binding of an API key changed |
+
+- Creating an API key with a priority binding runs in one transaction: an invalid priority creates no key and leaves one refused event; a valid one leaves one `ok` event of `apikeys.manage`.
+- Setting the same scope or priority again, revoking an already revoked API key, or a concurrent delete of a platform token that is already gone leaves no event.
+- A refused or failed request is filed in the actor's own tenant, as described [above](#被拒绝与失败的请求); a request with a full API key pasted into the path has no object.
+
+## System sources
+
+Writes the platform makes without an HTTP request are recorded with `actor_kind = system`, `actor_name` set to the source name, and empty `request_id`, `client_addr` and `peer_addr`:
+
+| Source | Action | When |
+|---|---|---|
+| `seed` | `users.create` | The first start created the initial administrator account (filed in the default tenant). Later starts leave no event |
+| `seed` | `apikeys.manage` | A default API key was created for an empty key set. Nothing is recorded when a key already exists |
+| `reset_password` | `auth.password` | Offline `gpuworks reset-password` reset an account's password and removed its second factors |
+| `admin_session` | `auth.sign_in` | A local administrator session was issued over the local socket (carries the new session's `credential_ref`); the caller's free-text `actor` stays in the log line and is not written to any column |
+
+- `gpuworks reset-password` and `serve` share the same audit setting and audit storage. When the event is stored in the main database and cannot be written, the password change rolls back and the command fails; when a separate storage cannot keep it, the password change stands, the command logs a warning and succeeds.
+- The initial password, the new password, the default API key and their hashes are not written to any column.
 
 ## Extension routes
 
@@ -60,7 +159,7 @@ When an event cannot be stored, what happens to the write depends on where the e
 
 When a write request answers 2xx without having recorded an event, the answer does not change either: the server logs one Error line and counts the request in the metric `gpuworks_audit_unreported_total`. Management write routes under `/api/v1` that do not record audit events yet count in it as well; routes that leave no event by rule (a closed list: inference, probes, requests that only compute and the like, [ADR 0104](../adr/0104-audit-events.md) decision 4) do not.
 
-A value of 0 does not mean that nothing is missing. The following requests currently leave no event and do not count in it either: writes of batches and files on `/v1`; cluster invitations, enrollment and changes of members; calls between cluster members; `gpuworks admin-session` on the local socket; and the GETs that act (opening a node's terminal, signing in through an identity source, downloading a file from a storage).
+A value of 0 does not mean that nothing is missing. The following requests currently leave no event and do not count in it either: writes of batches and files on `/v1`; cluster invitations, enrollment and changes of members; calls between cluster members; `gpuworks admin-session` on the local socket; and the GETs that act (opening a node's terminal, downloading a file from a storage).
 
 Both counters start with the process and are sampled once a minute. Only a build that keeps audit events has these two metrics; the metric catalog of other builds does not list them.
 
@@ -71,7 +170,7 @@ A script that keeps failing or a password spray causes many such events, and any
 | Event | Each | Per tenant | In total |
 |---|---|---|---|
 | Refusal of a signed-in caller, by account | 20, then 1 every 10 seconds | 100, then 3 a second | 200, then 10 a second |
-| Failed sign-in, by account, or by client address when the account is not known | 20, then 1 every 10 seconds | 30, then 1 every 5 seconds | 60, then 1 a second |
+| Failed sign-in, by account | 20, then 1 every 10 seconds | 30, then 1 every 5 seconds | 60, then 1 a second |
 | Refused enrollment, by cluster | 20, then 1 every 10 seconds | none, it is platform data | 30, then 1 every 5 seconds |
 | Success of an extension route that needs no sign-in, by client address (IPv6 by /64) | 20, then 1 every 10 seconds | none, filed in the default tenant | 60, then 1 every 2 seconds |
 
@@ -154,15 +253,27 @@ The chain detects changes made without computing the hashes again: a row in the 
 
 The first two are found with a chain head kept outside the database (the `id` and `hash` of the last row of a verification): in later verifications the `hash` of that `id` must be the same. The third is found only with a copy of the events kept outside the database. Restoring a backup also takes the chain back to its head at the time of the backup, and later rows use those `id`s again.
 
-<!-- translation-source-sha256: 6acc209321d74b43a29bbf56ec8c56bc0b69db9d0e3d4c7075403e72c89f7af8 # Audit Event Storage and Hash Chain -->
+<!-- translation-source-sha256: 6d316ca0a541806950830d00259c4721ec9db13e9305bbcb2700376ec7f105e1 # Audit Event Storage and Hash Chain -->
 
 <!-- translation-source-sha256: 618cb487a33f9c704d24f3c6641c725c0e9b2f08941544ee373ef6722877e5f9 ## What a row holds -->
 
-<!-- translation-source-sha256: c2dc6450374bc6cc707d5c9cb516fd70604cd420dd1871c427fbc92994c55a88 ## Refused and failed requests -->
+<!-- translation-source-sha256: 012f1a8e190da9a1ef9611c685ddddc4faf9fe7e5dc6fea58dfda39bb87f88bd ## Refused and failed requests -->
+
+<!-- translation-source-sha256: 1b3bae376bde9d77543e65634bd0d0ee8cf9a6e207c3c31a9d509d515a6d8981 ## Signing in and out -->
+
+<!-- translation-source-sha256: 46de8032dab8c5f2cea70a69c12bc0eedd5884cb5fe400c528ca394b0c572c55 ## What users change of their own account -->
+
+<!-- translation-source-sha256: c47fee0cddcd3c8e1b792997b8ad4d863277075d7fc8091265131eac9cae7ffd ## What administrators change of accounts -->
+
+<!-- translation-source-sha256: d464bd6ce5a4c5f3cddd5b295975d159ce1c499c5c624143cd757e166b61ab96 ## What platform administrators change of tenants -->
+
+<!-- translation-source-sha256: 6a21739f8c6611e0b3008651a6168602ba711ce749e56766fa304b21d2e4b0f5 ## Platform tokens and API keys -->
+
+<!-- translation-source-sha256: 629619ece344314300fa170c54a33695c083399e427f3bec0e6e3ad4e40fe604 ## System sources -->
 
 <!-- translation-source-sha256: 3552082f4a9d2ce3bb8f62b52678a72df5bcefa5b953f23d089370973bd89be3 ## Extension routes -->
 
-<!-- translation-source-sha256: 5d42cd4a9688cecc17c3f933c44114f73cb2c432a0c1e2e01549e9a5f65d0188 ## Events that were not recorded -->
+<!-- translation-source-sha256: aa1edb4654c056fb5c8a04afc84fb641bf78d4df710362b7f29c6dcf5f387ed5 ## Events that were not recorded -->
 
 <!-- translation-source-sha256: 9e88e70ac48237810fce3a766da7ad1bfb10fae2b768c75803c5d25c155f078b ## Hash and encoding -->
 

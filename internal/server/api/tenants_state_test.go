@@ -135,7 +135,7 @@ func TestADisabledTenantsSessionsEndAndItsSignInIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := rig.st.InTenant(2).CreatePlatformToken(boss.ID, "boss-ci", store.PlatformTokenRead, nil)
+	token, _, err := rig.st.InTenant(2).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), boss.ID, "boss-ci", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestADisabledTenantsWakeIsRefused(t *testing.T) {
 	}
 	dep := f.deployment(t, &store.Deployment{TenantID: 2, OwnerAccountID: carol.ID, Name: "dozer", ServedName: "dozer", Engine: "vllm", Sleepable: true, DesiredSleep: 1})
 	f.instance(t, dep, "dozer-1", 1)
-	if _, err := f.st.DisableTenant(context.Background(), 2, store.LockReasonAdmin); err != nil {
+	if _, err := f.st.DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()

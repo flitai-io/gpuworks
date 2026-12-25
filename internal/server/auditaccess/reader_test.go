@@ -296,6 +296,10 @@ func wantUnavailable(t *testing.T, what string, events int, next string, err err
 		t.Errorf("%s = %d events, next %q, %v; want only %s", what, events, next, err, messages.ErrorServiceUnavailable)
 		return
 	}
+	var refusal *messages.Refusal
+	if !errors.As(err, &refusal) || !refusal.Retry() {
+		t.Errorf("%s: %#v is no refusal that may be sent again", what, err)
+	}
 	if product.Unwrap() == nil || strings.Contains(err.Error(), product.Unwrap().Error()) || len(product.Params()) != 0 {
 		t.Errorf("%s: %q must keep its cause for the log and out of its text", what, err)
 	}

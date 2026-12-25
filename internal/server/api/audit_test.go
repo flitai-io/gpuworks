@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/auditlog"
@@ -12,11 +14,27 @@ import (
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
+// fixtureAction is the action of what a test prepares through the store's
+// audited methods, which its assertions are not about.
+const fixtureAction = "tests.prepare"
+
+// withoutFixtures is a storage that does not take the events of fixtureAction,
+// so that a test's Memory begins empty.
+type withoutFixtures struct{ auditlog.Storage }
+
+func (s withoutFixtures) Append(ctx context.Context, events []auditlog.Event) error {
+	events = slices.DeleteFunc(slices.Clone(events), func(e auditlog.Event) bool { return e.Action == fixtureAction })
+	if len(events) == 0 {
+		return nil
+	}
+	return s.Storage.Append(ctx, events)
+}
+
 // auditedStore is a store whose audit events are in the returned Memory.
 func auditedStore(t *testing.T) (*store.Store, *auditlogtest.Memory) {
 	t.Helper()
 	memory := &auditlogtest.Memory{}
-	st, err := store.OpenWith(memdb.DSN(t, ""), bus.New(), store.OpenOptions{Audit: true, AuditStorage: memory})
+	st, err := store.OpenWith(memdb.DSN(t, ""), bus.New(), store.OpenOptions{Audit: true, AuditStorage: withoutFixtures{memory}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +52,7 @@ func TestPriorityClassRoutesRecordWhoAsked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := rig.st.InTenant(store.DefaultTenantID).CreatePlatformToken(claims.UserID, "ci", store.PlatformTokenWrite, nil)
+	token, _, err := rig.st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), claims.UserID, "ci", store.PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

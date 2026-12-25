@@ -3,7 +3,9 @@ package store
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -60,6 +62,9 @@ var auditObjectOwners = map[string]auditOwner{
 	auditObjectTenant:        auditOwnerPlatform,
 	auditObjectEvent:         auditOwnerPlatform,
 }
+
+// AuditObjectKinds lists the object kinds of the core's audit events, sorted.
+func AuditObjectKinds() []string { return slices.Sorted(maps.Keys(auditObjectOwners)) }
 
 // filedIn is the tenant whose record o's event is in: the object's own, the
 // default tenant for platform data, or caller for an event without an object

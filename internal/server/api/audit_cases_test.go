@@ -31,6 +31,88 @@ var auditCases = map[string][]auditCase{
 	"PUT /api/v1/priority-classes/{name}/default": {{request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
 		return addPriorityClass(t, rig) + "/default", "", priorityClassObject("gold")
 	}}},
+	"POST /api/v1/auth/login":     {passwordCase("the default tenant", ""), passwordCase("another tenant", "second"), firstStepCase},
+	"POST /api/v1/auth/login/mfa": {secondStepCase("the default tenant", ""), secondStepCase("another tenant", "second")},
+	"POST /api/v1/auth/password": {ownCase(func(t *testing.T, _ *tokenRig) (string, string) {
+		return "/api/v1/auth/password", signInBody(t, map[string]string{"current_password": testPassword, "new_password": "gpuworks-new-test-password-2026"})
+	})},
+	"PUT /api/v1/auth/display-name": {ownCase(func(*testing.T, *tokenRig) (string, string) {
+		return "/api/v1/auth/display-name", `{"display_name":"Ann"}`
+	})},
+	"POST /api/v1/auth/mfa/totp/enrollment": {enrollmentCase},
+	"POST /api/v1/auth/mfa/totp": {ownCase(func(t *testing.T, rig *tokenRig) (string, string) {
+		e := startTOTP(t, rig.st, store.DefaultTenantID, 1, time.Now())
+		return "/api/v1/auth/mfa/totp", signInBody(t, map[string]string{"token": e.Token, "code": codeNow(t, e.Secret), "current_password": testPassword})
+	})},
+	"POST /api/v1/auth/mfa/{method}/remove": {ownCase(func(t *testing.T, rig *tokenRig) (string, string) {
+		secret := enrollTOTP(t, rig.st, store.DefaultTenantID, 1)
+		return "/api/v1/auth/mfa/totp/remove", signInBody(t, map[string]string{"code": codeNow(t, secret), "current_password": testPassword})
+	})},
+	"POST /api/v1/notices/read": {ownCase(func(*testing.T, *tokenRig) (string, string) {
+		return "/api/v1/notices/read", `{"ids":["cve-1"]}`
+	})},
+	"GET /api/v1/auth/complete": {connectorCase("the default tenant", ""), connectorCase("another tenant", "second")},
+	"POST /api/v1/auth/logout": {{action: auth.AuditSignOut, request: func(*testing.T, *tokenRig) (string, string, auditCaseObject) {
+		return "/api/v1/auth/logout", "", adminObject
+	}}},
+	"POST /api/v1/users": accountCases("", func(*testing.T, *tokenRig, *store.User) string {
+		return `{"username":"bob","display_name":"` + auditSentinel + `","password":"` + auditSentinel + `-Aa1"}`
+	}, newAccount),
+	"POST /api/v1/users/{id}/disable": accountCases("/disable", nil),
+	"POST /api/v1/users/{id}/enable": accountCases("/enable", func(t *testing.T, rig *tokenRig, u *store.User) string {
+		_, err := rig.st.InTenant(u.TenantID).DisableUser(fixtureAudit(), u.ID)
+		return prepared(t, "", err)
+	}),
+	"POST /api/v1/users/{id}/lock": accountCases("/lock", func(*testing.T, *tokenRig, *store.User) string { return `{"reason":"security"}` }),
+	"POST /api/v1/users/{id}/unlock": accountCases("/unlock", func(t *testing.T, rig *tokenRig, u *store.User) string {
+		_, err := rig.st.InTenant(u.TenantID).LockUser(fixtureAudit(), u.ID, store.LockReasonAdmin, nil)
+		return prepared(t, "", err)
+	}),
+	"POST /api/v1/users/{id}/grant-admin": accountCases("/grant-admin", nil),
+	"POST /api/v1/users/{id}/revoke-admin": accountCases("/revoke-admin", func(t *testing.T, rig *tokenRig, u *store.User) string {
+		_, err := rig.st.InTenant(u.TenantID).GrantAdmin(fixtureAudit(), u.ID)
+		return prepared(t, "", err)
+	}),
+	"POST /api/v1/users/{id}/password": accountCases("/password", func(*testing.T, *tokenRig, *store.User) string {
+		return `{"password":"` + auditSentinel + `-Aa1"}`
+	}),
+	"POST /api/v1/users/{id}/mfa/reset": accountCases("/mfa/reset", func(t *testing.T, rig *tokenRig, u *store.User) string {
+		enrollTOTP(t, rig.st, u.TenantID, u.ID)
+		return ""
+	}),
+	"POST /api/v1/users/{id}/revoke-api-keys": accountCases("/revoke-api-keys", func(t *testing.T, rig *tokenRig, u *store.User) string {
+		_, err := rig.st.InTenant(u.TenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "ann-key", u.ID)
+		return prepared(t, "", err)
+	}),
+	"PUT /api/v1/users/{id}/display-name": accountCases("/display-name", func(*testing.T, *tokenRig, *store.User) string {
+		return `{"display_name":"` + auditSentinel + `"}`
+	}),
+	"POST /api/v1/users/{id}/identities": accountCases("/identities", func(*testing.T, *tokenRig, *store.User) string {
+		return `{"source":"acme","subject":"` + auditSentinel + `"}`
+	}),
+	"DELETE /api/v1/users/{id}/identities/{identityID}": accountCases("/identities/1", func(t *testing.T, rig *tokenRig, u *store.User) string {
+		_, err := rig.st.InTenant(u.TenantID).LinkIdentity(fixtureAudit(), u.ID, "acme", auditSentinel)
+		return prepared(t, "", err)
+	}),
+	"POST /api/v1/tenants":              {newTenantCase, newTenantAloneCase},
+	"PATCH /api/v1/tenants/{id}":        tenantCases("", `{"name":"`+auditSentinel+`"}`, nil),
+	"POST /api/v1/tenants/{id}/disable": tenantCases("/disable", `{"reason":"security"}`, nil),
+	"POST /api/v1/tenants/{id}/enable": tenantCases("/enable", "", func(st *store.Store) error {
+		_, err := st.DisableTenant(context.Background(), fixtureAudit(), 2, store.LockReasonAdmin)
+		return err
+	}),
+	"POST /api/v1/platform-tokens":        platformTokenCases(false),
+	"DELETE /api/v1/platform-tokens/{id}": platformTokenCases(true),
+	"POST /api/v1/apikeys":                createAPIKeyCases(),
+	"DELETE /api/v1/apikeys/{prefix}":     apiKeyCases("", func(*testing.T, *tokenRig, store.TenantID) string { return "" }),
+	"PUT /api/v1/apikeys/{prefix}/scope": apiKeyCases("/scope", func(t *testing.T, rig *tokenRig, tenant store.TenantID) string {
+		dep := &store.Deployment{TenantID: tenant, Name: "d", ServedName: "d", Engine: "vllm", State: store.DeployActive}
+		prepared(t, "", rig.st.DB().Create(dep).Error)
+		return fmt.Sprintf(`{"all_deployments":false,"deployment_ids":[%d]}`, dep.ID)
+	}),
+	"PUT /api/v1/apikeys/{prefix}/priority": apiKeyCases("/priority", func(*testing.T, *tokenRig, store.TenantID) string {
+		return `{"class":"high","policy":"fixed"}`
+	})[:1],
 	auditSettingsRoute: {
 		settingCase("tests.setting", "ordinary row", nil, `"`+auditSentinel+`"`),
 		settingCase("auth_policy", "server.yaml", saveInFile, `{"local_password":"local_admin","external_provision":"existing"}`),

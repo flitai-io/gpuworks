@@ -369,12 +369,58 @@ type APIKeyPriority struct {
 	Policy  priority.Policy
 }
 
+// resolvedAPIKeyPriority is a validated priority binding ready to store on an
+// APIKey row.
+type resolvedAPIKeyPriority struct {
+	classID   *uint
+	ceilingID *uint
+	policy    priority.Policy
+}
+
+func resolveAPIKeyPriorityTx(tx *gorm.DB, binding APIKeyPriority) (resolvedAPIKeyPriority, error) {
+	classID, err := priorityClassIDByName(tx, binding.Class)
+	if err != nil {
+		return resolvedAPIKeyPriority{}, err
+	}
+	if !PriorityPolicyTakesCeiling(binding.Policy) {
+		binding.Ceiling = ""
+	}
+	ceilingID, err := priorityClassIDByName(tx, binding.Ceiling)
+	if err != nil {
+		return resolvedAPIKeyPriority{}, err
+	}
+	if ceilingID != nil {
+		// A ceiling below the key's own class (the default's when it
+		// binds none) would be ignored; refuse it rather than store it.
+		own, ceiling, err := bindingValues(tx, classID, *ceilingID)
+		if err != nil {
+			return resolvedAPIKeyPriority{}, err
+		}
+		if ceiling < own {
+			return resolvedAPIKeyPriority{}, fmt.Errorf("%w: ceiling %q is below the key's class", ErrPriorityClassInvalid, binding.Ceiling)
+		}
+	}
+	policy := binding.Policy
+	if policy == priority.DefaultPolicy {
+		policy = ""
+	}
+	return resolvedAPIKeyPriority{classID: classID, ceilingID: ceilingID, policy: policy}, nil
+}
+
+func sameUintPtr(a, b *uint) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 // SetAPIKeyPriority binds the requests of the tenant's live key prefix to a
 // class. A key that is unknown or another tenant's is ErrNotFound; an
-// unknown class ErrPriorityClassInvalid. The gateway applies it from the
+// unknown class ErrPriorityClassInvalid. Asking for the binding it already has
+// writes nothing and leaves no audit event. The gateway applies it from the
 // key's next request.
-func (t *TenantStore) SetAPIKeyPriority(prefix string, binding APIKeyPriority) error {
-	err := t.db().Transaction(func(tx *gorm.DB) error {
+func (t *TenantStore) SetAPIKeyPriority(a Audit, prefix string, binding APIKeyPriority) error {
+	err := t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		var k APIKey
 		if err := t.keys(tx).Where("prefix = ? AND revoked_at IS NULL", prefix).First(&k).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -382,39 +428,29 @@ func (t *TenantStore) SetAPIKeyPriority(prefix string, binding APIKeyPriority) e
 			}
 			return err
 		}
-		classID, err := priorityClassIDByName(tx, binding.Class)
+		bound, err := resolveAPIKeyPriorityTx(tx, binding)
 		if err != nil {
 			return err
 		}
-		if !PriorityPolicyTakesCeiling(binding.Policy) {
-			binding.Ceiling = ""
+		if sameUintPtr(k.PriorityClassID, bound.classID) &&
+			sameUintPtr(k.PriorityCeilingClassID, bound.ceilingID) &&
+			k.PriorityPolicy == string(bound.policy) {
+			rec.unchanged()
+			return nil
 		}
-		ceilingID, err := priorityClassIDByName(tx, binding.Ceiling)
-		if err != nil {
+		if err := t.keys(tx).Where("id = ?", k.ID).Updates(map[string]any{
+			"priority_class_id": bound.classID, "priority_ceiling_class_id": bound.ceilingID, "priority_policy": string(bound.policy),
+		}).Error; err != nil {
 			return err
 		}
-		if ceilingID != nil {
-			// A ceiling below the key's own class (the default's when it
-			// binds none) would be ignored; refuse it rather than store it.
-			own, ceiling, err := bindingValues(tx, classID, *ceilingID)
-			if err != nil {
-				return err
-			}
-			if ceiling < own {
-				return fmt.Errorf("%w: ceiling %q is below the key's class", ErrPriorityClassInvalid, binding.Ceiling)
-			}
-		}
-		policy := binding.Policy
-		if policy == priority.DefaultPolicy {
-			policy = ""
-		}
-		return t.keys(tx).Where("id = ?", k.ID).Updates(map[string]any{
-			"priority_class_id": classID, "priority_ceiling_class_id": ceilingID, "priority_policy": string(policy),
-		}).Error
+		rec.afterCommit(func() {
+			t.s.apiKeys.forget(prefix)
+			t.s.publishOwned(t.id, "apikey", prefix, "updated")
+		})
+		return rec.ok(APIKeyAuditObject(&k))
 	})
-	t.s.apiKeys.forget(prefix)
-	if err == nil {
-		t.s.publishOwned(t.id, "apikey", prefix, "updated")
+	if err != nil {
+		t.s.apiKeys.forget(prefix)
 	}
 	return err
 }

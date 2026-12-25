@@ -198,6 +198,10 @@ func checkLock(reason string, until *time.Time, now time.Time) error {
 // (Store.accountChanged): nothing when changed is false.
 type accountChange struct {
 	changed bool
+	// wrote says that the write changed what is stored, for its audit event. It
+	// is not changed: clearing a lock that has expired changes no state, and
+	// locking again for the same reason and end stores what was there.
+	wrote bool
 	// event names the change on the management-session events of the
 	// sessions it deleted ("user-disabled", "user-locked").
 	event    string
@@ -234,7 +238,7 @@ func (t *TenantStore) disableUserTx(tx *gorm.DB, u *User) (accountChange, error)
 	}
 	u.DisabledAt = &now
 	sessions, err := t.endSessionsTx(tx, u)
-	return accountChange{changed: true, event: "user-disabled", sessions: sessions, keys: true, state: AccountStateOf(u, now).State}, err
+	return accountChange{changed: true, wrote: true, event: "user-disabled", sessions: sessions, keys: true, state: AccountStateOf(u, now).State}, err
 }
 
 // enableUserTx enables u, read in tx; an enabled account is left as it is.
@@ -248,7 +252,7 @@ func (t *TenantStore) enableUserTx(tx *gorm.DB, u *User) (accountChange, error) 
 		return accountChange{}, err
 	}
 	u.DisabledAt = nil
-	return accountChange{changed: true, keys: true, state: AccountStateOf(u, now).State}, nil
+	return accountChange{changed: true, wrote: true, keys: true, state: AccountStateOf(u, now).State}, nil
 }
 
 // lockUserTx locks u, read in tx, for reason until until (nil: until it is
@@ -272,12 +276,13 @@ func (t *TenantStore) lockUserTx(tx *gorm.DB, u *User, reason string, until *tim
 	if lockedAt(u, now) && (until == nil || until.After(*u.LockedAt)) {
 		since = *u.LockedAt
 	}
+	same := u.LockedAt != nil && since.Equal(*u.LockedAt) && u.LockReason != nil && *u.LockReason == reason && sameTime(u.LockedUntil, until)
 	if err := t.updateUserTx(tx, u, map[string]any{"locked_at": since, "locked_until": until, "lock_reason": reason}, now); err != nil {
 		return accountChange{}, err
 	}
 	u.LockedAt, u.LockedUntil, u.LockReason = &since, until, &reason
 	sessions, err := t.endSessionsTx(tx, u)
-	return accountChange{changed: true, event: "user-locked", sessions: sessions, state: AccountStateOf(u, now).State}, err
+	return accountChange{changed: true, wrote: !same || len(sessions) > 0, event: "user-locked", sessions: sessions, state: AccountStateOf(u, now).State}, err
 }
 
 // connectorMayChangeLock refuses, with ErrAdminLockInForce, a connector's
@@ -313,9 +318,9 @@ func (t *TenantStore) unlockUserTx(tx *gorm.DB, u *User, now time.Time) (account
 	if !inForce {
 		// An expired lock read as no lock already: clearing it changes no
 		// state, so nothing is announced.
-		return accountChange{}, nil
+		return accountChange{wrote: true}, nil
 	}
-	return accountChange{changed: true, state: AccountStateOf(u, now).State}, nil
+	return accountChange{changed: true, wrote: true, state: AccountStateOf(u, now).State}, nil
 }
 
 // signInAdmins is db limited to the local administrators who can sign in at
@@ -378,11 +383,20 @@ func (s *Store) accountChanged(tenant TenantID, id uint, c accountChange) {
 	for _, session := range c.sessions {
 		s.publishManagementSession(session.TokenHash, c.event)
 	}
+	s.forgetCredentials(id, c)
+	s.publishAccountState(tenant, id, c.state)
+}
+
+// forgetCredentials drops what this process holds of the credentials of the
+// account id that c changed.
+func (s *Store) forgetCredentials(id uint, c accountChange) {
+	if !c.changed {
+		return
+	}
 	if c.keys {
 		s.apiKeys.forgetUser(id)
 	}
 	s.platformTokens.forgetUser(id)
-	s.publishAccountState(tenant, id, c.state)
 }
 
 // Tenant states (ADR 0100 decision 5). A disabled tenant's accounts cannot
@@ -409,6 +423,11 @@ func (r tenantRow) summary() TenantSummary {
 		out.Disabled = &TenantDisable{Reason: *r.DisableReason, Since: *r.DisabledAt}
 	}
 	return out
+}
+
+// auditObject is the tenant as the object of an audit event.
+func (r tenantRow) auditObject() AuditObject {
+	return TenantAuditObject(&Tenant{ID: r.ID, Slug: r.Slug})
 }
 
 // LoadTenantStates builds the snapshot of the disabled tenants from the
@@ -468,7 +487,7 @@ func tenantOpenTx(tx *gorm.DB, id TenantID) error {
 // is ErrTenantDefaultProtected, a missing one ErrTenantNotFound, another
 // reason ErrStateReasonInvalid. A disabled tenant is answered as it is,
 // with nothing written.
-func (s *Store) DisableTenant(ctx context.Context, id TenantID, reason string) (TenantSummary, error) {
+func (s *Store) DisableTenant(ctx context.Context, a Audit, id TenantID, reason string) (TenantSummary, error) {
 	if id == DefaultTenantID {
 		return TenantSummary{}, ErrTenantDefaultProtected
 	}
@@ -478,10 +497,14 @@ func (s *Store) DisableTenant(ctx context.Context, id TenantID, reason string) (
 	var row tenantRow
 	var sessions []ManagementSession
 	changed := false
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.auditedTx(ctx, a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		var err error
-		if row, err = tenantRowTx(tx, id); err != nil || row.DisabledAt != nil {
+		if row, err = tenantRowTx(tx, id); err != nil {
 			return err
+		}
+		if row.DisabledAt != nil {
+			rec.unchanged()
+			return nil
 		}
 		now := time.Now().UTC()
 		if err := tx.Model(&Tenant{}).Where("id = ?", id).Updates(map[string]any{"disabled_at": now, "disable_reason": reason}).Error; err != nil {
@@ -493,13 +516,19 @@ func (s *Store) DisableTenant(ctx context.Context, id TenantID, reason string) (
 		if err := t.sessions(ttx).Find(&sessions).Error; err != nil {
 			return err
 		}
-		return t.sessions(ttx).Delete(&ManagementSession{}).Error
+		if err := t.sessions(ttx).Delete(&ManagementSession{}).Error; err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.tenantChanged(id, TenantStateDisabled, sessions) })
+		return rec.ok(row.auditObject())
 	})
 	if err != nil {
+		if changed {
+			// It may have been committed all the same: what this process holds
+			// is read again. When that fails too, the next regular read has it.
+			_ = s.LoadTenantStates(context.Background())
+		}
 		return TenantSummary{}, err
-	}
-	if changed {
-		s.tenantChanged(id, TenantStateDisabled, sessions)
 	}
 	return row.summary(), nil
 }
@@ -507,25 +536,26 @@ func (s *Store) DisableTenant(ctx context.Context, id TenantID, reason string) (
 // EnableTenant enables tenant id; each account is back exactly as it was.
 // A missing tenant is ErrTenantNotFound; an enabled one is answered as it
 // is, with nothing written.
-func (s *Store) EnableTenant(ctx context.Context, id TenantID) (TenantSummary, error) {
+func (s *Store) EnableTenant(ctx context.Context, a Audit, id TenantID) (TenantSummary, error) {
 	var row tenantRow
-	changed := false
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.auditedTx(ctx, a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		var err error
-		if row, err = tenantRowTx(tx, id); err != nil || row.DisabledAt == nil {
+		if row, err = tenantRowTx(tx, id); err != nil {
 			return err
+		}
+		if row.DisabledAt == nil {
+			rec.unchanged()
+			return nil
 		}
 		if err := tx.Model(&Tenant{}).Where("id = ?", id).Updates(map[string]any{"disabled_at": nil, "disable_reason": nil}).Error; err != nil {
 			return err
 		}
-		row.DisabledAt, row.DisableReason, changed = nil, nil, true
-		return nil
+		row.DisabledAt, row.DisableReason = nil, nil
+		rec.afterCommit(func() { s.tenantChanged(id, TenantStateEnabled, nil) })
+		return rec.ok(row.auditObject())
 	})
 	if err != nil {
 		return TenantSummary{}, err
-	}
-	if changed {
-		s.tenantChanged(id, TenantStateEnabled, nil)
 	}
 	return row.summary(), nil
 }

@@ -12,6 +12,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/accounts"
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/auditaccess"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/holdpass"
@@ -59,6 +60,7 @@ type extensionSet struct {
 	// accounts are the identity sources the modules declared and the
 	// sign-in entries they offer (extension_accounts.go).
 	accounts *accounts.Registry
+	audit    *auditaccess.Reader // Host.AuditEvents
 	// finish is the API's sign-in finisher, set when the router is built
 	// (api.ExtensionDeps.Finish); Host.CompleteSignIn and RefuseSignIn use
 	// it while serving requests.
@@ -117,6 +119,9 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 	}
 	set := &extensionSet{holds: holdpass.NewScoped(applySchedulingHolds(a.termStore), a.log.With("component", "scheduling_holds"), holdPassFloor),
 		accounts: acctReg}
+	if set.audit, err = auditaccess.NewReader(a.store.AuditReader, master); err != nil {
+		return err
+	}
 	set.recovery = store.NewRecoveryCounts(store.RecoveryRule{Count: planning.RecoverableByNode, Attempts: a.ctrl.Retries().MaxAttempts, Returned: a.ctrl.Retries().ReturnedRanks}, store.NodeWorkMaxAge)
 	set.work = store.NewNodeWorkWatch(a.store, a.log.With("component", "node_work"), store.NodeWorkFloor, store.NodeWorkMaxAge, set.recovery)
 	set.services = append(set.services, leaderterm.Every("extension_node_work",

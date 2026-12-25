@@ -355,6 +355,7 @@ func (a *apiHandlers) signInComplete(w http.ResponseWriter, r *http.Request) {
 	// Disabled, or locked with the lock named (ADR 0100 decision 1).
 	if pe, refused := store.AccountRefusalError(err); refused {
 		fail(pe.Code(), pe.Params())
+		a.auditRefusedAccount(r, auth.AuditSignIn, err)
 		return
 	}
 	switch {
@@ -365,12 +366,12 @@ func (a *apiHandlers) signInComplete(w http.ResponseWriter, r *http.Request) {
 		a.signInFault(fail, "redeem a sign-in ticket", source, err)
 		return
 	}
-	policy := a.currentSessionPolicy()
-	credential, session, err := a.d.Store.CreateManagementSession(u, policy.IdleTimeout, policy.MaxLifetime)
+	credential, session, err := a.createSession(r, u, auth.AuditSignIn)
 	// Disabled or locked between the redemption and the session: the same
 	// refusal the redemption would have given.
 	if pe, refused := store.AccountRefusalError(err); refused {
 		fail(pe.Code(), pe.Params())
+		a.auditRefusedSignIn(r, auth.AuditSignIn, u, pe.Code())
 		return
 	}
 	if err != nil {

@@ -20,7 +20,7 @@ var accessLogRequestID = regexp.MustCompile(`^r[0-9a-f]{8}-[0-9]+$`)
 // engine carries the access log's X-Request-ID and a coded error body.
 func TestGatewayRefusalsBeforeForwardingNameTheRequest(t *testing.T) {
 	application, _ := newTestApp(t, "gpuworks-test-password-2026")
-	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey("gateway-errors", 0)
+	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "gateway-errors", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

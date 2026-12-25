@@ -242,7 +242,7 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 	st := newTestStore(t)
 	ctx := t.Context()
 
-	tenant2, err := st.CreateTenant(ctx, NewTenant{Slug: "t2-inc", Name: "Tenant 2"}, func() *TenantLimit { return nil })
+	tenant2, err := st.CreateTenant(ctx, SystemAudit(AuditSourceSeed, "tests.prepare"), NewTenant{Slug: "t2-inc", Name: "Tenant 2"}, func() *TenantLimit { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -41,7 +41,7 @@ func TestGatewayAnswersAKeyUnconfirmedPastTheLimitWith503(t *testing.T) {
 	var now atomic.Pointer[time.Time]
 	now.Store(&start)
 	st.SetAPIKeyClock(func() time.Time { return *now.Load() })
-	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("live", 0)
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "live", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

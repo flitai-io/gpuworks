@@ -22,11 +22,11 @@ func TestTenantScopesHoldOnlyTheTenantsDeploymentsAndKeys(t *testing.T) {
 	if err := st.DeleteDeployment(gone.ID); err != nil {
 		t.Fatal(err)
 	}
-	mineKey, err := first.CreateAPIKey("mine", mine.OwnerAccountID)
+	mineKey, err := first.CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "mine", mine.OwnerAccountID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	theirKey, err := second.CreateAPIKey("theirs", theirs.OwnerAccountID)
+	theirKey, err := second.CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "theirs", theirs.OwnerAccountID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestTenantScopesHoldOnlyTheTenantsDeploymentsAndKeys(t *testing.T) {
 	}
 	// A revoked key stays in its tenant's scope: the stores keep its
 	// history.
-	revokedKey, err := first.CreateAPIKey("revoked", mine.OwnerAccountID)
+	revokedKey, err := first.CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "revoked", mine.OwnerAccountID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestTenantScopesHoldOnlyTheTenantsDeploymentsAndKeys(t *testing.T) {
 	}
 	for _, k := range keys {
 		if k.ID == revokedID {
-			if err := first.RevokeAPIKey(k.Prefix); err != nil {
+			if err := first.RevokeAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), k.Prefix); err != nil {
 				t.Fatal(err)
 			}
 		}

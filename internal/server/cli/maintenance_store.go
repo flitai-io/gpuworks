@@ -96,11 +96,23 @@ func (o Options) checkMaintenanceMarkers(st *store.Store) error {
 }
 
 func (o Options) maintenanceOptions(policy securefile.Policy) store.OpenOptions {
-	return store.OpenOptions{
-		Policies:   []securefile.Policy{policy},
-		Extensions: app.MigrationSets(o.Extensions),
-		Backend:    o.servingBackend(),
-		Audit:      app.AuditEnabled(o.Extensions),
+	opts := app.BaseStoreOptions(o.Extensions, policy)
+	opts.Backend = o.servingBackend()
+	return opts
+}
+
+// warnDroppedAuditEvents logs a warning when an offline command committed its
+// write to the main database while a separate audit storage failed to keep its
+// event.
+func warnDroppedAuditEvents(log *slog.Logger, st *store.Store, username string) {
+	counters, ok := st.AuditCounters()
+	if !ok {
+		return
+	}
+	for reason, n := range counters.Dropped {
+		if n > 0 {
+			log.Warn("password was reset, but its audit event could not be stored", "user", username, "reason", reason)
+		}
 	}
 }
 

@@ -87,7 +87,7 @@ func TestAdmissionEndsADisabledTenantsQueuedRun(t *testing.T) {
 	if err := f.st.DB().Model(&store.BenchmarkRun{}).Where("id = ?", run.ID).Update("tenant_id", 2).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.DisableTenant(t.Context(), 2, store.LockReasonAdmin); err != nil {
+	if _, err := f.st.DisableTenant(t.Context(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 	tm := &term{ctx: t.Context(), writes: f.st.BenchmarkExecutionWrites(t.Context()), executions: map[uint]*execution{}}

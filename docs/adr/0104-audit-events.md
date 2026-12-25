@@ -1,6 +1,6 @@
 # ADR 0104: 审计事件在核心写入的同一事务里追加并连成哈希链：谁、在哪个租户、对什么、做了什么、结果
 
-日期：2026-12-02 · 状态：已接受（产品负责人 2026-12-23），部分实施（步骤 1；步骤 2 的请求值、记号与设置；步骤 3 的覆盖检查与五条路由；步骤 4 中核心路由与扩展路由的拒绝与失败、扩展路由补记的 `ok`）；2026-12-20 修订（改为由编译模块按需启用的 T1 核心审计底座，见文末修订章节），2026-12-22 按评审订正并写入产品负责人同日的决定（直接改在各条原文里），2026-12-23 修订（同样改在原文里）：审计存储可更换（决策 11）、编译模块可指明事件的租户（决策 5）、补记登录拒绝（决策 4）、审计迁移可能缺在中间（修订第 2 条）、`catalog-template` 归类（修订第 5 条），2026-12-25 按产品负责人的决定再改四处原文：拒绝记录每批只追加一次、失败不留待重试，提交结果不明的 `failed` 直接追加且不限速（决策 3），扩展路由补记的 `ok` 直接追加，其中无需登录的路由限速（决策 5）（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 的租户句柄与租户数据规则、[ADR 0101](0101-action-authorization.md) 的动作名；补充 [ADR 0071](0071-installable-extensions.md) 决策 10、11、12 里「审计」的落处，落实 ADR 0071 决策 19 的哈希链，并修订其中保留期的分工（决策 6、9）；决策 5 修订 ADR 0094 决策 9.4 里编译模块写审计事件的范围；与 [ADR 0103](0103-metering-facts.md) 的计量事实分工；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）
+日期：2026-12-02 · 状态：已接受（产品负责人 2026-12-23），部分实施（步骤 1；步骤 2 的请求值、记号与设置；步骤 3 的覆盖检查与五条路由；步骤 4 中核心路由与扩展路由的拒绝与失败、扩展路由补记的 `ok`）；2026-12-20 修订（改为由编译模块按需启用的 T1 核心审计底座，见文末修订章节），2026-12-22 按评审订正并写入产品负责人同日的决定（直接改在各条原文里），2026-12-23 修订（同样改在原文里）：审计存储可更换（决策 11）、编译模块可指明事件的租户（决策 5）、补记登录拒绝（决策 4）、审计迁移可能缺在中间（修订第 2 条）、`catalog-template` 归类（修订第 5 条），2026-12-25 按产品负责人的决定再改四处原文：拒绝记录每批只追加一次、失败不留待重试，提交结果不明的 `failed` 直接追加且不限速（决策 3），扩展路由补记的 `ok` 直接追加，其中无需登录的路由限速（决策 5）；同日账号管理与租户管理的事件改用比动作更细的只用于审计的码（修订第 5 条）（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 的租户句柄与租户数据规则、[ADR 0101](0101-action-authorization.md) 的动作名；补充 [ADR 0071](0071-installable-extensions.md) 决策 10、11、12 里「审计」的落处，落实 ADR 0071 决策 19 的哈希链，并修订其中保留期的分工（决策 6、9）；决策 5 修订 ADR 0094 决策 9.4 里编译模块写审计事件的范围；与 [ADR 0103](0103-metering-facts.md) 的计量事实分工；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）
 
 ## 背景
 
@@ -185,12 +185,13 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 
 ## 实施状态
 
-部分实施（2026-12-24）。已有：步骤 1 的存储接口、表、链与校验；步骤 2 的 `store.Audit`、请求记号与设置的写入；步骤 3 的覆盖检查；步骤 6 的两个读取（一个租户的与平台的）和它们的加密游标，在 `internal/server/auditaccess`，还没有调用方：宿主接口没有做，权限也不由它检查。步骤 4 里，核心路由与扩展路由的拒绝与失败、扩展路由补记的 `ok`、`RouteSpec.AuditExempt` 与 `Host.MarkAuditUnchanged` 已有，账号与 `system` 事件还没有。核心的成功写入里留下事件的只有请求优先级类的四条路由与 `PUT /api/v1/settings/{key}`，其余写入路由逐条列在 `auditRoutesPending` 与 `memberRoutesPending` 里，由预算 `audit_routes_pending` 守护，不收新路由。
+部分实施（2026-12-25）。已有：步骤 1 的存储接口、表、链与校验；步骤 2 的 `store.Audit`、请求记号与设置的写入；步骤 3 的覆盖检查；步骤 6 的两个读取（一个租户的与平台的）和它们的加密游标，在 `internal/server/auditaccess`，经 `Host.AuditEvents` 与 `Host.QueryAuditEventsPlatform` 交给编译模块，由宿主接口检查 `audit.read`，租户管理员从此有这个动作；`Host.AuditStorage`，以及步骤里没有写的 `Host.AuditVocabulary`（核心事件的动作、对象种类、结果与操作者种类，控制台文案在命名空间 `auditEvents`）。步骤 6 的跨租户读、校验、导出与离线接口还没有。步骤 4 里，核心路由与扩展路由的拒绝与失败、扩展路由补记的 `ok`、`RouteSpec.AuditExempt` 与 `Host.MarkAuditUnchanged` 已有，账号与凭据事件里已有登录（含第二因素与对应到账号的登录拒绝）、登出、用户对自己账号的改动、管理员对账号的改动、平台管理员对租户的改动、平台令牌与 API key 的改动，以及 `seed` 与 `reset_password` 系统来源事件；经外部身份源的账号写入与拒绝还没有。核心的成功写入里留下事件的包括请求优先级类的四条路由、`PUT /api/v1/settings/{key}`，以及上述登录、账号、租户、平台令牌与 API key 路由，其余写入路由逐条列在 `auditRoutesPending` 与 `memberRoutesPending` 里，由预算 `audit_routes_pending` 守护，不收新路由。
 
-读取落地时与上文决策 8 有一处不同，另有一条限度：
+读取落地时与上文决策 8 有一处不同，另有两点说明：
 
 - 查询只限一个租户时，按操作者过滤不走 `(actor_user_id, at)`，而走 `(tenant_id, at)`，同时按动作过滤时走 `(tenant_id, action, at)`。经操作者的索引要走过这个账号在所有租户的行，租户的读取用多少时间就会透露它在别的租户有多少事件。租户能用的每种筛选都走以 `tenant_id` 打头的索引，由测试钉住。
 - 没有专门索引的筛选（只给对象种类，租户里的操作者，以及动作或成功的结果再加这两者）逐行检查时间范围内这个租户的行（按动作过滤时是这个动作的行），匹配的行很少时要走完全部。在主库上量得 90 万行约 1 秒，按此推算，一个租户约 500 万行时会到达 5 秒的期限，读取以 `SERVICE_UNAVAILABLE` 结束，重试没有用，缩短时间范围才有用。所以提供这些筛选的页面或接口要让人同时给出时间范围。换成 `(tenant_id, actor_user_id, at)` 与 `(tenant_id, object_kind, at)` 两个索引可以去掉这条限度，代价是每次写入与库的大小，没有做。
+- 存储失败或超过期限时，读取返回可重试的拒绝 `SERVICE_UNAVAILABLE`。扩展的路由上，`api.WriteError` 会把拒绝改写成 500 `CLUSTER_WRITE_OUTCOME_UNKNOWN`，因为核心不知道处理函数是否写过东西；只读的处理函数改用 `api.WriteReadError`，回答才是带 `Retry-After` 的 503。
 
 覆盖检查落地时与上文决策 2、修订第 5 条和下文步骤 3 的写法有这些不同：
 
@@ -285,6 +286,7 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
      - **`POST /api/v1/notices/read`**：修订原决策 4，改为纳入正常审计（低频持久写入，无需维护 UI 特例）：只用于审计的动作码 `auth.notices_read` 并入 `AuditOnlyActions()`，对象是调用方的账号；没有新标记任何通知的请求是「什么都没改」。
      - **`POST /api/v1/auth/activity`**：归入第 6 类 `SessionKeepAlive`（`managementAuth` 出于空闲超时安全设计刻意不在后台 `GET`/SSE 轮询上续期，改由前端监听真实交互保活；若改为 `GET` 续期将破坏无人值守页签的空闲超时）。
      - **MFA 与显示名**：并入 `AuditOnlyActions()` 并明确动作码：`auth.password_accepted`（`POST /api/v1/auth/login` 密码正确但还要第二因素：在 `BeginMFAChallenge` 写入挑战的事务里追加，对象是账号；这条路由的覆盖用例把这种回答与直接登录都跑到）、`auth.mfa_sign_in`（`POST /api/v1/auth/login/mfa`）、`auth.mfa_enroll_start`（`POST /api/v1/auth/mfa/totp/enrollment`）、`auth.mfa_enroll_confirm`（`POST /api/v1/auth/mfa/totp`）、`auth.mfa_remove`（`POST /api/v1/auth/mfa/{method}/remove`）与 `auth.display_name`（`PUT /api/v1/auth/display-name`）；`POST /api/v1/auth/login/mfa` 不经 `managementAuth`，票据指明了账号而被拒时（验证码错误、限流、租户或账号停用、账号锁定）由处理函数经决策 3 的队列记 `refused`，票据无效或过期时不记；其中 `POST /api/v1/auth/login`、`POST /api/v1/auth/mfa/totp/enrollment` 与 `POST /api/v1/auth/mfa/totp` 须纳入哨兵防泄漏测试，确保登录票据（`ticket`）、TOTP 密钥（`secret`）、`otpauth_uri` 与登记令牌（`token`）绝不出现在任何审计列或导出中。
+     - **账号管理（2026-12-25，产品负责人决定）**：动作 `users.manage` 覆盖十三条路由，事件只写它就分不出停用、授予管理员与改名，而记下的行不能更正。所以这些路由的事件（拒绝与失败的也一样）不用 ADR 0101 的动作，改用并入 `AuditOnlyActions()` 的更细的码：`users.create`、`users.disable`、`users.enable`、`users.lock`、`users.unlock`、`users.grant_admin`、`users.revoke_admin`、`users.reset_password`、`users.reset_mfa`、`users.revoke_api_keys`、`users.set_display_name`、`users.link_identity` 与 `users.unlink_identity`。授权仍只看 `users.manage`。路由到码的对应在封闭表 `auditRouteNames`（`internal/server/api`）。关联与解除外部身份的事件以账号为对象，不记来源与 subject。租户管理同样处理：`tenants.manage` 的四条写入路由改用 `tenants.create`、`tenants.rename`、`tenants.disable` 与 `tenants.enable`，事件以租户为对象，记在默认租户；连同第一个管理员一起新建租户时，同一事务另记一条以该账号为对象的 `tenants.create`，记在新租户里。
      - **双模 `?dry_run=1`、退役 `410` 路由与 ADR 0133 对齐**：`PUT /api/v1/deployments/{id}?dry_run=1`（`previewQueries`）回答 2xx 的预览标为「什么都没改」（决策 3），且禁止新写路由再引入 `?dry_run` 双模查询参数；5 条恒返 `410 Gone` 的退役路由（`PUT /api/v1/nodes/{uuid}/network` 与 4 条 `/api/v1/pull/registry-credentials*`）列入封闭 `auditRetiredRoutes` 清单豁免 2xx 夹具（410 拒绝仍由决策 3 记录）；同步对齐 ADR 0133（`POST /api/v1/ai/ask` 与 `POST /api/v1/mcp` 可经 `rd.mux.ServeHTTP` 分发写请求，外层信封不记，内层目标写路由按同事务审计，且 `api/ai_reader.go` 的 `apiReaderFor` 须把外层解析的 `client_addr` 与 `peer_addr` 经请求上下文交给内层请求，并按入口把 `on_behalf_of` 设为 `assistant` 或 `mcp`）。
 
 6. **对 ADR 0070 与 ADR 0084 的显式取舍说明**：

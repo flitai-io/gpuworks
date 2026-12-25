@@ -170,7 +170,7 @@ func TestMaterialWantedCacheMatchesFullDerivationAcrossMutations(t *testing.T) {
 	db := st.DB().WithContext(ctx)
 	digest := func(c string) string { return strings.Repeat(c, 64) }
 
-	tenant2Created, err := st.CreateTenant(ctx, store.NewTenant{Slug: "t2-wanted", Name: "Tenant 2"}, func() *store.TenantLimit { return nil })
+	tenant2Created, err := st.CreateTenant(ctx, store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.NewTenant{Slug: "t2-wanted", Name: "Tenant 2"}, func() *store.TenantLimit { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

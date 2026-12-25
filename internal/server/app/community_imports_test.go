@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
@@ -65,13 +66,13 @@ func unstartedImportRig(t *testing.T) *importRig {
 	requireImport(t, err)
 	signer, err := auth.NewTokenSigner("signed-import-test-only", time.Hour)
 	requireImport(t, err)
-	_, _, _, err = db.EnsureAdmin("admin", "gpuworks-test-password-2026")
+	_, _, _, err = db.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026")
 	requireImport(t, err)
 	user, ok := db.VerifyUser("admin", "gpuworks-test-password-2026")
 	if !ok {
 		t.Fatal("admin not found")
 	}
-	_, session, err := db.CreateManagementSession(user, time.Hour, 24*time.Hour)
+	_, session, err := db.CreateManagementSession(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), user, time.Hour, 24*time.Hour)
 	requireImport(t, err)
 	token, err := signer.Sign(auth.Claims{Username: user.Username, Role: user.Role, UserID: user.ID, SessionID: session.TokenHash})
 	requireImport(t, err)

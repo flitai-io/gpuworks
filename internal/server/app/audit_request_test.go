@@ -68,7 +68,7 @@ func TestAnEventMatchesTheAccessLogLineOfItsRequest(t *testing.T) {
 		return ""
 	}
 
-	rec, _ := send("/api/v1/auth/login", `{"username":"admin","password":"`+password+`"}`, "203.0.113.5:4000", "", "")
+	rec, signIn := send("/api/v1/auth/login", `{"username":"admin","password":"`+password+`"}`, "203.0.113.5:4000", "", "")
 	var session string
 	for _, c := range rec.Result().Cookies() {
 		if c.Name == "gpuworks_session" {
@@ -94,6 +94,14 @@ func TestAnEventMatchesTheAccessLogLineOfItsRequest(t *testing.T) {
 	}
 	secrets = append(secrets, hashes...)
 
+	// The sign-in, the access log and every later write with the session have
+	// one reference.
+	var opened []string
+	if err := application.store.DB().Table("audit_events").Where("action = ?", "auth.sign_in").Pluck("credential_ref", &opened).Error; err != nil ||
+		len(opened) != 1 || opened[0] == "" || opened[0] != field(signIn, "credential") {
+		t.Fatalf("the sign-in has the references %q, %v; the access log has\n%s", opened, err, signIn)
+	}
+
 	for i, c := range []struct{ name, peer, cookie, bearer, client, viaPeer string }{
 		{"a session through a listed proxy", "192.0.2.10:4001", session, "", "198.51.100.9", "192.0.2.10"},
 		{"a session through an unlisted proxy", "192.0.2.20:4002", session, "", "192.0.2.20", ""},
@@ -101,7 +109,7 @@ func TestAnEventMatchesTheAccessLogLineOfItsRequest(t *testing.T) {
 	} {
 		_, line := send("/api/v1/priority-classes", fmt.Sprintf(`{"name":"class-%d","value":%d}`, i, 30+i), c.peer, c.cookie, c.bearer)
 		var rows []map[string]any
-		if err := application.store.DB().Table("audit_events").Order("id").Find(&rows).Error; err != nil || len(rows) != i+1 {
+		if err := application.store.DB().Table("audit_events").Where("action = ?", "priority_classes.manage").Order("id").Find(&rows).Error; err != nil || len(rows) != i+1 {
 			t.Fatalf("%d events, %v, want %d", len(rows), err, i+1)
 		}
 		row := rows[i]
@@ -121,6 +129,9 @@ func TestAnEventMatchesTheAccessLogLineOfItsRequest(t *testing.T) {
 			if got, want := column(name), field(line, logged); got != want || (want == "" && name != "peer_addr") {
 				t.Errorf("%s: %s = %q, the access log has %q:\n%s", c.name, name, got, want, line)
 			}
+		}
+		if c.cookie != "" && column("credential_ref") != opened[0] {
+			t.Errorf("%s: the write has the reference %q, its sign-in %q", c.name, column("credential_ref"), opened[0])
 		}
 		for name := range row {
 			for _, secret := range secrets {

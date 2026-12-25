@@ -110,7 +110,7 @@ func TestRefreshingNoticesWritesOnlyReadMarks(t *testing.T) {
 	r.rig.setNow(base.Add(24 * time.Hour))
 	r.source.publish(t, r.key, notice("cve-1", distribution.SeverityCritical, distribution.KindSecurity, base))
 	marks := r.rig.store.InTenant(store.DefaultTenantID)
-	if err := marks.MarkNoticesRead(1, []string{"cve-1", "gone"}, r.rig.clock()); err != nil {
+	if err := marks.MarkNoticesRead(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 1, []string{"cve-1", "gone"}, r.rig.clock()); err != nil {
 		t.Fatal(err)
 	}
 	var mu sync.Mutex
@@ -189,7 +189,7 @@ func TestNoticesListWhatAppliesMostUrgentFirst(t *testing.T) {
 		t.Fatalf("first = %+v", list.Notices[0])
 	}
 
-	if err := r.notices.MarkRead(store.DefaultTenantID, 1, []string{"cve-1"}); err != nil {
+	if err := r.notices.MarkRead(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.DefaultTenantID, 1, []string{"cve-1"}); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := r.notices.List(store.DefaultTenantID, 1); list.Unread != 2 || !list.Notices[0].Read {
@@ -212,7 +212,7 @@ func TestNoticesFetchPrunesReadMarksAndLogsSecurityOnce(t *testing.T) {
 	if got := strings.Count(r.logs.String(), "security notice"); got != 1 {
 		t.Fatalf("security notice logged %d times:\n%s", got, r.logs.String())
 	}
-	if err := r.notices.MarkRead(store.DefaultTenantID, 1, []string{"cve-1", "event-1"}); err != nil {
+	if err := r.notices.MarkRead(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.DefaultTenantID, 1, []string{"cve-1", "event-1"}); err != nil {
 		t.Fatal(err)
 	}
 	// The publisher withdraws the event: its mark goes, the others stay.

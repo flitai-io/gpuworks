@@ -1,5 +1,7 @@
 package messages
 
+import "time"
+
 // ErrorAuditRequired refuses to open a database that keeps audit events
 // (the core marker "audit" at version 1 or above) with a build that does not
 // record them: its writes would be missing from the record (ADR 0104
@@ -44,11 +46,16 @@ func AuditFilterInvalid(field, detail string, cause error) *ProductError {
 	return WrapProductError(ErrorFieldInvalid, field+" "+detail, map[string]any{"field": field, "detail": detail}, cause)
 }
 
-// AuditUnavailable answers a read whose storage failed or took too long. The
-// cause is for the log: it may name the database and what is in it, so the
-// text does not repeat it.
-func AuditUnavailable(cause error) *ProductError {
-	return WrapProductError(ErrorServiceUnavailable, "the audit events cannot be read now", nil, cause)
+// auditReadRetry is how long a client waits before it asks again for audit
+// events that could not be read.
+const auditReadRetry = 5 * time.Second
+
+// AuditUnavailable answers a read whose storage failed or took too long: a
+// refusal the client may send again, since a read changes nothing. The cause is
+// for the log: it may name the database and what is in it, so the text does not
+// repeat it.
+func AuditUnavailable(cause error) *Refusal {
+	return Retryable(ErrorServiceUnavailable, auditReadRetry, nil, "the audit events cannot be read now").Wrapping(cause)
 }
 
 // AuditRequired is the ErrorAuditRequired refusal of a database whose marker
