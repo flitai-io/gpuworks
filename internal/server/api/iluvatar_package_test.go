@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -178,40 +177,8 @@ func checkIluvatarImport(t *testing.T, before, after map[string]*store.Inference
 				t.Fatalf("missing imported profile %s/%s", model.ModelID, profile.Name)
 			}
 		}
-		checkIluvatarMatches(t, *saved, len(model.Specs))
 	}
-}
-
-// Use the same selector as template browsing, on the imported rows. A
-// similarly named card from another vendor must not inherit these profiles.
-func checkIluvatarMatches(t *testing.T, model store.InferenceModel, count int) {
-	t.Helper()
-	duo := 0
-	if _, ok := iluvatarRetrieval[model.ModelID]; ok {
-		duo = 1
-	}
-	for _, tc := range []struct {
-		vendor, name string
-		want         int
-	}{
-		{"iluvatar", "MR-V100", count}, {"iluvatar", "MR-V100 DUO", duo},
-		{"iluvatar", "MR-V50", 0}, {"iluvatar", "MR-V100 DUO PRO", 0},
-		{"nvidia", "MR-V100", 0}, {"nvidia", "MR-V100 DUO", 0},
-		{"kunlunxin", "P800 PCIe", 0}, {"ascend", "910B", 0},
-	} {
-		filter := deployment.TemplateFilter{GPU: tc.name, Vendor: tc.vendor, Source: "user"}
-		models, err := filter.Apply([]store.InferenceModel{model})
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := 0
-		for _, match := range models {
-			got += len(match.Specs)
-		}
-		if got != tc.want {
-			t.Fatalf("%s on %s/%s: got %d imported profiles, want %d", model.ModelID, tc.vendor, tc.name, got, tc.want)
-		}
-	}
+	checkIluvatarImportedCatalogFilters(t, after, pkg)
 }
 
 func TestIluvatarPackageExtendsTheOfficialCatalog(t *testing.T) {
@@ -276,9 +243,9 @@ func checkIluvatarRejectedPlacements(t *testing.T, resolver string, count int) {
 }
 
 // A placement resolver can accept a card count that the memory budget
-// rules out. Exercise the real planner with the recorded MR-V100 capacity
-// and a full copy of the weights declared by each profile.
-func checkIluvatarAdmission(t *testing.T, st *store.Store, node *store.Node, model inferencecatalog.InferenceModel, spec inferencecatalog.InferenceSpec, want int) {
+// rules out. Exercise the real planner with the recorded card capacity,
+// template GPU predicate and a full copy of the weights declared by each profile.
+func iluvatarAdmission(t *testing.T, st *store.Store, node *store.Node, model inferencecatalog.InferenceModel, spec inferencecatalog.InferenceSpec) planning.Output {
 	t.Helper()
 	meta, err := json.Marshal(model.ModelConfig)
 	if err != nil {
@@ -288,13 +255,32 @@ func checkIluvatarAdmission(t *testing.T, st *store.Store, node *store.Node, mod
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := planning.Input{
+	rawGPUs, err := json.Marshal(spec.GPUs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validator, err := planning.TemplateGPUValidator(deploy.CatalogSelection{SpecName: spec.Name, GPUs: rawGPUs, Quantization: spec.Weights.Quantization})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return planning.Input{
 		Model: &store.Model{ID: 1, Name: model.ModelID, WeightBytes: spec.WeightBytes, Meta: string(meta)},
 		Node:  node, Engine: spec.Engine, Quick: config.Quick,
 		PlacementResolver: spec.Placement.Resolver,
 		SpecWeightBytes:   spec.WeightBytes, RuntimeWeightBytes: spec.RuntimeWeightBytes,
+		ValidateGPU: validator,
+	}.Evaluate(st)
+}
+
+func checkIluvatarAdmission(t *testing.T, st *store.Store, node *store.Node, model inferencecatalog.InferenceModel, spec inferencecatalog.InferenceSpec, want int, allowed bool) {
+	t.Helper()
+	result := iluvatarAdmission(t, st, node, model, spec).Result
+	if !allowed {
+		if result.OK {
+			t.Fatalf("profile %s scheduled on %s, want refusal", spec.Name, node.GPUs[0].Name)
+		}
+		return
 	}
-	result := input.Evaluate(st).Result
 	if !result.OK || result.Plan == nil {
 		t.Fatalf("admission with %d free %s cards: %+v", len(node.GPUs), node.GPUs[0].Name, result.Message)
 	}
@@ -318,60 +304,7 @@ func TestIluvatarPackageResolvesEveryProfileOnOneNode(t *testing.T) {
 		node.GPUs = append(node.GPUs, store.GPU{Index: i, UUID: fmt.Sprintf("gpu-%d", i), Name: "MR-V100", ArchID: "MR-V100", MemoryTotal: 32 << 30, Vendor: node.GPUVendor})
 	}
 	_, pkg := loadIluvatarPackage(t)
-	if len(pkg.Catalog.Models) != 24 || pkg.Manifest.Specs != 30 {
-		t.Fatalf("unexpected manifest: %+v", pkg.Manifest)
-	}
-	for _, model := range pkg.Catalog.Models {
-		if model.Source != "user" || len(model.Specs) == 0 {
-			t.Fatalf("%s has no user profiles", model.ModelID)
-		}
-		for _, spec := range model.Specs {
-			t.Run(model.ModelID+"/"+spec.Name, func(t *testing.T) {
-				count := 1
-				switch {
-				case strings.Contains(spec.Name, "-tp2"):
-					count = 2
-				case strings.Contains(spec.Name, "-tp4"):
-					count = 4
-				}
-				if spec.Placement == nil || spec.API == nil || len(spec.API.Operations) != 1 || spec.API.HealthEndpoint != "/health" {
-					t.Fatal("missing placement or API")
-				}
-				op := spec.API.Operations[0]
-				_, pooling := iluvatarRetrieval[model.ModelID]
-				if !pooling && model.ModelID != "zai-org/glm-4-9b-hf" && (op.Type != "openai.chat" || op.Endpoint != "/v1/chat/completions" || op.Mode != "stream") {
-					t.Fatalf("unexpected chat operation %+v", op)
-				}
-				checkIluvatarRejectedPlacements(t, spec.Placement.Resolver, count)
-				checkIluvatarAdmission(t, st, node, model, spec, count)
-				if pooling {
-					duo := *node
-					duo.GPUs = slices.Clone(node.GPUs[:2])
-					for i := range duo.GPUs {
-						duo.GPUs[i].Name, duo.GPUs[i].ArchID = "MR-V100 DUO", "MR-V100 DUO"
-					}
-					checkIluvatarAdmission(t, st, &duo, model, spec, 1)
-				}
-				launch := resolveIluvatarLaunch(t, &spec, count)
-				requireIluvatarFlag(t, launch, "--tensor-parallel-size", strconv.Itoa(count))
-				if launch.Env["LD_LIBRARY_PATH"] != iluvatarLibraryPath || launch.Env["LIBRARY_PATH"] != iluvatarBuildPath {
-					t.Fatalf("unexpected CoreX search path: %v", launch.Env)
-				}
-				for _, key := range []string{"CUDA_VISIBLE_DEVICES", "IX_VISIBLE_DEVICES"} {
-					if _, exists := launch.Env[key]; exists {
-						t.Fatalf("profile overrides %s", key)
-					}
-				}
-				want := iluvatarPrimaryImage
-				if strings.HasPrefix(model.ModelID, "qwen/qwen4-") {
-					want = iluvatarQwen4Image
-				}
-				if spec.Image != want || spec.WeightBytes <= 0 || len(spec.Weights.Sources) == 0 {
-					t.Fatal("unexpected image or missing weights")
-				}
-			})
-		}
-	}
+	checkIluvatarPackageProfilesOnNodes(t, st, node, pkg)
 }
 
 func TestIluvatarQwen3UsesPinnedWeightsAndEagerChat(t *testing.T) {
@@ -386,7 +319,7 @@ func TestIluvatarQwen3UsesPinnedWeightsAndEagerChat(t *testing.T) {
 		t.Fatalf("qwen3-8b profile identity changed: %+v %+v", single, tp2)
 	}
 	for _, spec := range []*inferencecatalog.InferenceSpec{single, tp2} {
-		if len(spec.Weights.Sources) != 2 || spec.WeightBytes != 16397461896 || spec.GPUs.Vendor != "iluvatar" || spec.GPUs.Name != "^MR-V100$" {
+		if len(spec.Weights.Sources) != 2 || spec.WeightBytes != 16397461896 || spec.GPUs.Vendor != "iluvatar" || spec.GPUs.Name != iluvatarRegularGPUName {
 			t.Fatalf("qwen3-8b weights/hardware = %+v / %+v / %d", spec.Weights, spec.GPUs, spec.WeightBytes)
 		}
 		wantRevisions := map[string]string{
@@ -433,7 +366,7 @@ func TestIluvatarQwen4CannotSubstituteLocalQuantizedWeightsForBF16(t *testing.T)
 	if !deployment.TemplateWeightMatchesModel(source, full) {
 		t.Fatal("BF16 cannot find its published checkpoint")
 	}
-	for _, name := range []string{"w4a8-vllm-iluvatar-mr-v100-tp2", "w4a8-vllm-iluvatar-mr-v100-tp4"} {
+	for _, name := range []string{"w4a8-vllm-iluvatar-mr-v100-tp2", "w4a8-vllm-iluvatar-mr-v100-tp4", iluvatarCompatProfile} {
 		spec := iluvatarSpec(t, model, name)
 		if len(spec.Weights.Sources) != 1 {
 			t.Fatalf("%s needs one local source", name)
@@ -452,14 +385,16 @@ func TestIluvatarQwen4CannotSubstituteLocalQuantizedWeightsForBF16(t *testing.T)
 func TestIluvatarQwen4DistinguishesLocalQuantizedWeights(t *testing.T) {
 	_, pkg := loadIluvatarPackage(t)
 	qwen4 := iluvatarModel(t, pkg, "qwen/qwen4-35b-a3b")
-	if qwen4.ContextLength != 1048576 || len(qwen4.Specs) != 4 {
+	if qwen4.ContextLength != 1048576 || len(qwen4.Specs) != 5 {
 		t.Fatalf("qwen4 model = %+v", qwen4)
 	}
 	localTP2 := iluvatarSpec(t, qwen4, "w4a8-vllm-iluvatar-mr-v100-tp2")
 	localTP4 := iluvatarSpec(t, qwen4, "w4a8-vllm-iluvatar-mr-v100-tp4")
+	compat := iluvatarSpec(t, qwen4, iluvatarCompatProfile)
 	officialBF16 := iluvatarSpec(t, qwen4, "bf16-vllm-iluvatar-mr-v100-tp4")
 	onlyIluvatarSource(t, localTP2, "local", "Qwen/Qwen4-35B-A3B-W4A8")
 	onlyIluvatarSource(t, localTP4, "local", "Qwen/Qwen4-35B-A3B-W4A8")
+	onlyIluvatarSource(t, compat, "local", "Qwen/Qwen4-35B-A3B-W4A8")
 	officialSource := onlyIluvatarSource(t, officialBF16, "huggingface", "Qwen/Qwen4-35B-A3B")
 	if officialSource.Revision != "c06f0c19d9411aba77f8d5948f69ae825c7161cb" {
 		t.Fatalf("qwen4 official revision = %q", officialSource.Revision)
@@ -488,6 +423,7 @@ func TestIluvatarQwen4DistinguishesLocalQuantizedWeights(t *testing.T) {
 	if slices.Contains(officialLaunch.Argv, "--default-chat-template-kwargs.enable_thinking=false") {
 		t.Fatalf("official qwen4 profile inherited the local thinking override: %v", officialLaunch.Argv)
 	}
+	checkIluvatarDuoCompatProfile(t, localTP2, compat)
 
 	fp8Spec := iluvatarSpec(t, qwen4, "fp8-vllm-iluvatar-mr-v100-tp4")
 	if fp8Spec.Weights.Quantization != "fp8" || len(fp8Spec.Weights.Sources) != 2 || fp8Spec.WeightBytes != 60165780266 {

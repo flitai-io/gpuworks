@@ -22,8 +22,8 @@ release_date: '2025-10-11'
 architecture: model_type=qwen3_vl
 specs:
 - name: bf16-vllm-iluvatar-mr-v100
-  display_name_zh_cn: MR-V100 · BF16 · 单卡
-  display_name_en: MR-V100 · BF16 · single card
+  display_name_zh_cn: MR-V100 / MR-V100 DUO · BF16 · 单卡
+  display_name_en: MR-V100 / MR-V100 DUO · BF16 · single card
   scenario: balanced
   engine: vllm
   image: registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa
@@ -39,7 +39,7 @@ specs:
   weight_bytes: 8875719344
   gpus:
     vendor: iluvatar
-    name: ^MR-V100$
+    name: '^MR-V100( DUO)?$'
   entrypoint:
   - /usr/local/bin/vllm
   - serve
@@ -64,7 +64,7 @@ specs:
     resolver: |
       def resolve(gpu):
           if gpu.count != 1 or gpu.nnodes != 1:
-              return reject("requires exactly one whole MR-V100 GPU on one node")
+              return reject("requires exactly one whole MR-V100 or MR-V100 DUO GPU on one node")
           if gpu.min_memory_gib < 32:
               return reject("requires at least 32 GiB per GPU")
           return {}
