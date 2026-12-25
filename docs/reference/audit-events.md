@@ -157,6 +157,8 @@
 | `seed` | `apikeys.manage` | 首次创建默认 API key。已有 key 时不记 |
 | `reset_password` | `auth.password` | 离线命令 `gpuworks reset-password` 重设账号密码并清除其第二因素 |
 | `admin_session` | `auth.sign_in` | 经本地套接字签发本机管理员会话（带新建会话的 `credential_ref`）；调用方传入的自由文本 `actor` 只记在日志里，不写进审计表 |
+| `retention` | `audit.trim` / `audit.trim_size` | 主节点按保留天数或容量上限分批修剪旧事件时，在同一事务内写入的起点锚点（对象为被删的最后一行 `audit_event`，带 `anchor_hash`） |
+| `restore` | `audit.restore` | 从备份恢复含 `audit` 标记的数据库时追加的恢复标记（对象为恢复出的链头 `audit_event`，表为空时无对象），提示后续 `id` 将从备份时刻重新续写 |
 
 - `gpuworks reset-password` 与 `serve` 共用同一份审计开关与审计存储配置。事件存在主库且写不进时，密码改动随事务回滚、命令报错；事件存在独立存储且写不进时，密码改动生效、命令记录告警日志并成功返回。
 - 初始密码、重设的新密码、默认 API key 与哈希都不写进任何一列。
@@ -260,11 +262,17 @@
 
 ## 修剪
 
-修剪只从最早的一端删除，按 `id` 递增，每个事务最多 200 行，遇到第一条未过期的行就停下。它后面即使有 `at` 更早的行（写入时系统时钟回拨过），也要等它过期后才删。链上的最后一行从不删除。
+审计保留天数独立存在设置键 `audit_retention_days`（默认 180 天，范围 30–1825 天，与社区 `data_retention` 隔离），修剪只在集群主节点（单机即本进程）的 `opsstats` 维护循环里运行，单机 SQLite 与副本库（`dqlite`）均适用：
 
-`at` 比当前时间晚一小时以上的行是时钟超前时写下的。它后面有过期的行时，它随那些行一起删除；没有时保留。
+- **按天数修剪**：只从最早的一端删除，按 `id` 递增，每个事务最多 200 行，遇到第一条未过期的行就停下。它后面即使有 `at` 更早的行（写入时系统时钟回拨过），也要等它过期后才删。链上的最后一行从不删除。`at` 比当前时间晚一小时以上的行是时钟超前时写下的：它后面有过期的行时随那些行一起删除，没有时保留。
+- **时钟跳变保护**：Linux 上主节点用 `CLOCK_BOOTTIME`（计入休眠/挂起时间）与墙钟对照。若任期内墙钟比实际经过时间超前一小时以上，则暂停按天数修剪并在保留状态与日志里报告 `AUDIT_TRIM_PAUSED{clock_jump_seconds}`，直至差值回到一小时以内、换届，或经过 24 小时稳定时间后重置基准继续。
+- **按大小修剪与告警**：核心常量 `AuditMaxRows = 500,000`、`AuditWarnRows = 350,000`（实测真实 schema 含 9 个索引常规约 433 B/行、极端长文本约 2.77 KB/行，保证主库连同其他表留在集群 1 GiB 离线备份上限内）。行数达到告警线时报告 `AUDIT_SIZE_NEAR_LIMIT{rows, limit_rows}`；按天数修剪完成（或因时钟暂停跳过）后行数仍超过上限时，按满批 200 行从最旧端删除直至不超过上限，写入动作 `audit.trim_size` 的锚点，并在保留期内报告 `AUDIT_TRIMMED_EARLY{retention_days, kept_days, last_trim_at}`。缺少 `TrimBySize` 能力的存储不设行数上限且不输出行数/字节估算。
+- **锚点与损坏**：每批在同一个事务里追加一行锚点（操作者 `system`/`retention`，动作 `audit.trim` 或 `audit.trim_size`，对象是被删的最后一行，`anchor_hash` 是那一行的 `hash`）。删除之前先按上面的规则重算这一批；对不上时照样删除，但锚点的 `result` 是 `failed`、`code` 是 `AUDIT_CHAIN_BROKEN`，校验会单独列出这样的锚点。
 
-每批在同一个事务里追加一行锚点：操作者是 `system` 的 `retention`，动作是 `audit.trim`，对象是删掉的最后一行，`anchor_hash` 是那一行的 `hash`。删除之前先按上面的规则重算这一批。对不上时照样删除，但锚点的 `result` 是 `failed`，`code` 是 `AUDIT_CHAIN_BROKEN`，校验会单独列出这样的锚点。
+## 流式导出与恢复标记
+
+- **流式导出**：支持 `ndjson` 与 `csv`。平台管理员无额外筛选的时间段 NDJSON 导出用 `(at, id)`（带 +1 小时未来时钟余量）定出连续 `[from_id, to_id)` 范围，按 `id` 升序写出全部列（含十六进制链列与显式 `null`），完整结束时附带汇总行 `{"summary":true,"count":...,"from_id":...,"to_id":...,"first_id":...,"last_id":...,"last_hash":...}`，可直接交给独立校验器验证，且前段 `to_id` 等于后段 `from_id` 时相邻导出首尾相接；并发修剪越过导出位置时立即报错中止、不写汇总行。租户管理员导出仅含本租户且剥离链列与 `peer_addr`；带筛选的导出与 CSV 不能独立校验。
+- **备份恢复标记**：集群恢复在 `TakeRestoredImage` 同事务里为带 `audit` 标记的镜像追加 `audit.restore`；单机恢复在动数据库文件前先落盘 `.audit-restore-pending` 标记文件，由后续首次带写入打开（启动、维护命令、SQLite 转换或集群初始化）在写入任何其他审计行前幂等追加并删除标记文件（若恢复出不带 `audit` 标记的旧库，则只删文件不追加）。
 
 ## 哈希链发现不了什么
 
