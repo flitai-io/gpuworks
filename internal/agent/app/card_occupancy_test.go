@@ -1,10 +1,13 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -20,11 +23,18 @@ import (
 // occupiedProber reports the compute processes it is given.
 type occupiedProber struct {
 	gpu.FixedProber
-	procs []gpu.ComputeProcess
-	err   error
+	procs   []gpu.ComputeProcess
+	err     error
+	partial bool
+
+	began, at time.Time
 }
 
-func (p *occupiedProber) ComputeProcesses(context.Context) ([]gpu.ComputeProcess, error) {
+func (p *occupiedProber) ComputeProcesses(ctx context.Context) ([]gpu.ComputeProcess, error) {
+	gpu.RecordResultSpan(ctx, p.began, p.at)
+	if p.partial {
+		gpu.MarkPartialResult(ctx)
+	}
 	return p.procs, p.err
 }
 
@@ -208,6 +218,108 @@ func TestARoundThatCannotFindOutRestatesTheLastAnswer(t *testing.T) {
 	n.CardHealthFindings(context.Background(), cards, true)
 	if len(cards[1].ForeignProcesses) != 0 {
 		t.Fatalf("a later failed round brought back %+v", cards[1].ForeignProcesses)
+	}
+}
+
+// A slow process query can first be reported on a later poll. Its
+// collection times belong to that query, not to the reporting poll.
+func TestForeignProcessChangeLogIdentifiesPartialReadings(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	finished := time.Now().UTC().Add(-time.Minute)
+	started := finished.Add(-15 * time.Second)
+	for _, tc := range []struct {
+		name      string
+		partial   bool
+		began, at time.Time
+	}{
+		{"complete", false, started, finished},
+		{"delayed", true, started, finished},
+		{"only completion known", true, time.Time{}, finished},
+		{"only start known", true, started, time.Time{}},
+		{"no times known", true, time.Time{}, time.Time{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs.Reset()
+			n := occupancyNode(t, twoOwnedCards(), []gpu.ComputeProcess{
+				{PID: 4242, Name: "private-worker", PCIeBDF: "0000:40:00.0"},
+			}, nil)
+			p := n.prober.(*occupiedProber)
+			p.partial, p.began, p.at = tc.partial, tc.began, tc.at
+			// A repeated report of the same job must not log it twice.
+			readCards(n)
+			readCards(n)
+
+			var got map[string]any
+			if err := json.Unmarshal(logs.Bytes(), &got); err != nil {
+				t.Fatalf("want exactly one change log: %v", err)
+			}
+			delete(got, slog.TimeKey)
+			want := map[string]any{
+				slog.LevelKey: "INFO", slog.MessageKey: "card is in use outside the platform",
+				"card": "pci:0000:40:00.0", "processes": float64(1),
+			}
+			if tc.partial {
+				want["partial"] = true
+				if !tc.began.IsZero() {
+					want["query_started_at"] = tc.began.Format(time.RFC3339Nano)
+				}
+				if !tc.at.IsZero() {
+					want["query_finished_at"] = tc.at.Format(time.RFC3339Nano)
+				}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("occupancy log = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// A delayed answer lists a job on card 0, but the latest query timed
+// out. That is evidence for card 0, not another free reading of card 1.
+func TestAPartialProcessListCannotReleaseAnotherCard(t *testing.T) {
+	n := occupancyNode(t, twoOwnedCards(), nil, nil)
+	prober := n.prober.(*occupiedProber)
+	check := func(want0, want1 int) {
+		t.Helper()
+		cards := twoOwnedCards()
+		n.CardHealthFindings(t.Context(), cards, true)
+		a, b := len(cards[0].ForeignProcesses), len(cards[1].ForeignProcesses)
+		if a != want0 || b != want1 {
+			t.Fatalf("process counts = %d, %d; want %d, %d", a, b, want0, want1)
+		}
+	}
+	prober.procs = []gpu.ComputeProcess{{PID: 20, Name: "trainer", PCIeBDF: "0000:40:00.0"}}
+	check(0, 1)
+	prober.procs = nil
+	for i := 1; i < occupancyReleaseRounds; i++ {
+		check(0, 1)
+	}
+	prober.procs = []gpu.ComputeProcess{{PID: 21, Name: "worker", PCIeBDF: "0000:3f:00.0"}}
+	prober.partial = true
+	check(1, 1)
+	// A complete reading can still release the card on schedule.
+	prober.partial = false
+	check(1, 0)
+}
+
+func TestAPartialProcessListRetainsALeavingEngine(t *testing.T) {
+	n, prober := reclaimNode(t, ourFirstCard())
+	n.cards.heldCards = func() engine.HeldCards { return engine.HeldCards{} }
+	if got := readCards(n)[0].ForeignProcesses; len(got) != 1 || got[0].PID != leavingWorker.PID {
+		t.Fatal("expected the departing engine to still hold card 0")
+	}
+	prober.procs = []gpu.ComputeProcess{{PID: 21, Name: "worker", PCIeBDF: "0000:40:00.0"}}
+	prober.partial = true
+	if got := readCards(n)[0].ForeignProcesses; len(got) != 1 || got[0].PID != leavingWorker.PID {
+		t.Fatal("a reading from card 1 released the departing engine on card 0")
+	}
+	prober.partial = false
+	if got := readCards(n)[0].ForeignProcesses; len(got) != 0 {
+		t.Fatal("a complete reading without the departing engine did not release card 0")
 	}
 }
 

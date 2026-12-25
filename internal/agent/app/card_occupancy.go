@@ -119,7 +119,7 @@ const partitionOwnershipBudget = 10 * time.Second
 // it free, whether or not one of this node's own instances is on it now: a
 // partition placed beside those processes was admitted against what they
 // held, and the card is not to read as free the moment they stop showing.
-func (o *cardOccupancy) remember(gpus []proto.GPUInfo) (changed []proto.GPUInfo) {
+func (o *cardOccupancy) remember(gpus []proto.GPUInfo, complete bool) (changed []proto.GPUInfo) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.freeRounds == nil {
@@ -138,7 +138,12 @@ func (o *cardOccupancy) remember(gpus []proto.GPUInfo) (changed []proto.GPUInfo)
 				delete(o.freeRounds, ident)
 				continue
 			}
-			if o.freeRounds[ident]++; o.freeRounds[ident] >= occupancyReleaseRounds {
+			// A partial list can identify work on one card without
+			// saying whether work on any other card has stopped.
+			if complete {
+				o.freeRounds[ident]++
+			}
+			if o.freeRounds[ident] >= occupancyReleaseRounds {
 				delete(o.freeRounds, ident)
 				slog.Info("card no longer in use outside the platform", "card", accelerator.CardIdent(card.UUID, card.PCIeBDF))
 				continue
@@ -389,12 +394,21 @@ func (c *nodeCards) applyForeignProcesses(ctx context.Context, gpus []proto.GPUI
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, partitionOwnershipBudget)
 	defer cancel()
+	partial := produced.Partial()
 	sleeping := c.sleepingCardPIDs()
 	eng := c.deps.engine()
 	for i := range gpus {
 		card := &gpus[i]
 		ident := accelerator.CardIdent(card.UUID, card.PCIeBDF)
 		if !accelerator.CardUsable(card.Ownership) {
+			continue
+		}
+		// Do not forget the identity of a departing engine on a
+		// card this result did not observe. The next complete list
+		// can still release it as soon as the engine is gone.
+		if partial && !slices.ContainsFunc(procs, func(proc gpu.ComputeProcess) bool {
+			return proc.OnCard(card.PCIeBDF, card.Index)
+		}) {
 			continue
 		}
 		if c.smoke.Load().runnerOrNil().Touched(ident, smokeOccupancyGrace+asked.Sub(listed)) {
@@ -446,9 +460,21 @@ func (c *nodeCards) applyForeignProcesses(ctx context.Context, gpus []proto.GPUI
 			c.occupancy.releaseLeft(ident, leaving, *card)
 		}
 	}
-	for _, card := range c.occupancy.remember(gpus) {
-		slog.Info("card is in use outside the platform",
-			"card", accelerator.CardIdent(card.UUID, card.PCIeBDF), "processes", len(card.ForeignProcesses))
+	for _, card := range c.occupancy.remember(gpus, !partial) {
+		args := []any{
+			"card", accelerator.CardIdent(card.UUID, card.PCIeBDF),
+			"processes", len(card.ForeignProcesses),
+		}
+		if partial {
+			args = append(args, "partial", true)
+			if began := produced.Began(); !began.IsZero() {
+				args = append(args, "query_started_at", began)
+			}
+			if finished := produced.Oldest(); !finished.IsZero() {
+				args = append(args, "query_finished_at", finished)
+			}
+		}
+		slog.Info("card is in use outside the platform", args...)
 	}
 }
 
