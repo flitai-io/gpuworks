@@ -212,7 +212,7 @@ func TestNVLinkMigrationFromMainline(t *testing.T) {
 			t.Fatalf("seed mainline database: %v", err)
 		}
 	}
-	m := migrationByVersion(t, 335)
+	m := migrationByVersion(t, 341)
 	for range 2 {
 		if err := migrateDB(db, []migration{m}); err != nil {
 			t.Fatal(err)
@@ -247,7 +247,7 @@ func TestNVLinkMigrationFromMainline(t *testing.T) {
 func TestNVLinkMigrationRollsBackSchemaAndMarker(t *testing.T) {
 	_, db := nvlinkDatabaseThrough266(t)
 	t.Cleanup(func() { closeGorm(t, db) })
-	m := migrationByVersion(t, 335)
+	m := migrationByVersion(t, 341)
 	injected := errors.New("injected migration failure")
 	failing := m
 	failing.Apply = func(tx *gorm.DB) error {
