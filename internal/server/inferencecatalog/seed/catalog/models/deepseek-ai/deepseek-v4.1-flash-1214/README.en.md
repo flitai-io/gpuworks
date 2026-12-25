@@ -15,6 +15,8 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20 (141 GB) × 8 | vLLM 0.34, **low latency**: TP8, Engram tables on the GPUs, DSpark speculative decoding (`--speculative-config {"method":"dspark"}`), about 72 GiB of weights per GPU; fastest single stream, use the DP8 recipe above 64 concurrent requests |
 | `fp4-vllm-nvidia-a100-tp8-dspark` | A100 / A800 80 GB × 8 | vLLM 0.35 (`cuda13.2-vllm0.35.0-r1`), **low latency**: TP8, Engram tables in host memory, DSpark speculative decoding whose draft width falls from 5 to 1 as concurrency grows; about 44 GiB of weights per GPU, up to 256 concurrent sequences. Use it up to 256 concurrent requests |
 | `fp4-vllm-nvidia-a100-dp8-ep` | A100 / A800 80 GB × 8 | vLLM 0.35, **throughput**: DP8 + EP8, one copy of the Engram tables in `/dev/shm` (`shm_bytes` 224 GiB), about 58 GiB of weights per GPU, memory share 0.95, about 76.7 million tokens of KV over the eight GPUs; for more than 256 concurrent requests where time to first token matters less |
+| `fp4-callable-h200-1p1d` | H200 SXM × 8 | SGLang PD A, 4 GPUs for prefill and 4 for decode, 1M context, image input |
+| `fp4-callable-h200-1p1d-optimized` | H200 SXM × 8 | Optimized SGLang PD, 4 GPUs for prefill and 4 for decode, 1M context, image input |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell (96 GB) × 4 | SGLang 1.0 nightly (`nightly-dev-20261214-42783e2d`, image `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`): EP4, Engram tables in host memory (`--engram-config {"placement":"cpu"}`), 128K context, up to 64 concurrent requests |
 | `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell (96 GB) × 4, one node | NVIDIA Hyperflare 0.7.5 (`cuda13.2-flare0.7.5-r1`) + Local Inference Lab's signed 1214 `gb202` runtime core: TP4, 64 request slots, DSpark speculative decoding (up to 7 draft tokens), 1M context, text and images; Engram tables in host memory (the server uses about 260 GiB). About 747 tok/s for one coding request, 4,300 tok/s at 64, and 45,000 tok/s cold prefill; speed depends on GPU-to-GPU communication, see below |
 | `vq-ds4-nvidia-gb10-single` | DGX Spark (GB10, 128 GB unified memory) × 1 | ds4-dfm-rs (`b9a630f0`, image `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`) with Baekpica's 1214 VQ GGUF: VQ-coded routed experts, Q4_K elsewhere, native MTP head, 113.6 GB resident; Engram tables read from NVMe; vision tower included for image input. Serves one sequence at a time. About 317.6 GB of weights from Hugging Face or ModelScope (`gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF`) |
@@ -124,6 +126,60 @@ Vast 8 × H200 SXM (all-to-all NVSwitch, 2 × Xeon Platinum 8568Y+, 2 TB memory)
 - A100 supports neither `--moe-backend humming` (it needs FP8 activations) nor DSpark adaptive verification; both fail at startup. Adding `--enable-expert-parallel` to TP8 is 8–13% slower.
 - Engram tables on the GPUs take 67 GiB of weights per GPU and leave too little KV for a 1M context. A limit of 512 sequences in the low-latency recipe also starves KV, through the draft-verification buffers.
 - Accuracy: all 1,319 GSM8K questions, 96.5% on the low-latency recipe and 96.6% on the throughput recipe.
+
+## Disaggregated prefill and decode on eight H200 GPUs (December 21–22, 2026)
+
+Each template starts a router and two groups of SGLang workers in one instance. Use `fp4-callable-h200-1p1d` for the PD A baseline. The optimized `fp4-callable-h200-1p1d-optimized` adjusts the MoE tiles and the padding of expert matrices on decode for H200. For the profiled FP8 projections it writes the column-major scale factors expected by DeepGEMM directly, removing a separate transpose. For full 32,768-token chunks, prefill sorts the Engram indices, packs the FP8 table values and exponents, and uses reduce-scatter to return the rows to each CP rank. The worker checks the result against the native lookup on first use.
+
+Prefill uses TP4 and interleaved CP4. Decode uses TP4 with attention DP4. Both run DSPARK (block size 5 for PD A and 4 for the optimized profile) and use Mooncake for KV transfer. The 1,000,000-token limit covers prompt and generation together. The router admits up to 128 in-flight requests and limits each body to 8 MiB. KV capacity limits how many long requests can run together.
+
+Tested on one NVSwitch node with eight H200 SXM GPUs, two Xeon Platinum 8558 CPUs, 2 TiB of RAM and driver 580.196.11. Both worker groups store Engram tables in host RAM. The pinned r2 image runs SGLang 0.5.23. Prefill uses 32,768-token chunks. Static memory fractions are 0.85 for prefill and 0.88 for decode. GPU prefix caching is enabled and HiCache is off.
+
+Both launcher archives were started directly on the same host with identical randomized streaming prompts and exactly 220 output tokens per request. Each point averages two timed runs after one warm-up. Timed requests had zero prefix hits. TTFT includes queueing. TPOT averages the interval from first to last token divided by 219 for each request. Output throughput divides total output tokens by batch wall time for each run. Draft acceptance varies across runs and affects TPOT.
+
+The optimized profile delivered higher output throughput at all 14 points, lower TTFT at 12 and lower TPOT at 13. Using the geometric mean of per-point ratios to PD A, TTFT fell by 10.73%, TPOT by 7.78% and output throughput rose by 11.79%. All three metrics improved at every 140K and 200K point. With 8,192 input tokens, TTFT increased at concurrency 1 and 4, and TPOT increased at 64.
+
+| Input tokens | Concurrency | PD A TTFT (s) | Optimized TTFT (s) | PD A TPOT (ms) | Optimized TPOT (ms) | PD A output (token/s) | Optimized output (token/s) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 1 | 0.329 | 0.365 | 7.015 | 6.806 | 118.32 | 118.48 |
+| 8,192 | 4 | 0.750 | 0.752 | 7.263 | 6.137 | 350.34 | 377.63 |
+| 8,192 | 16 | 2.225 | 1.964 | 8.991 | 7.999 | 722.11 | 761.76 |
+| 8,192 | 32 | 3.541 | 3.053 | 9.300 | 9.235 | 930.58 | 1077.07 |
+| 8,192 | 64 | 5.791 | 5.031 | 9.308 | 9.659 | 1226.21 | 1328.52 |
+| 8,192 | 128 | 10.228 | 8.871 | 9.800 | 9.485 | 1382.89 | 1569.94 |
+| 140,000 | 1 | 2.547 | 2.235 | 6.693 | 6.678 | 54.82 | 59.52 |
+| 140,000 | 4 | 6.683 | 5.817 | 5.593 | 4.331 | 81.50 | 95.01 |
+| 140,000 | 16 | 20.128 | 17.389 | 5.051 | 4.605 | 95.88 | 110.13 |
+| 140,000 | 32 | 37.476 | 32.342 | 4.946 | 4.632 | 98.87 | 114.19 |
+| 200,000 | 1 | 3.713 | 3.245 | 6.668 | 6.057 | 42.58 | 48.14 |
+| 200,000 | 4 | 9.373 | 8.143 | 5.711 | 5.004 | 59.80 | 68.56 |
+| 200,000 | 16 | 28.552 | 24.579 | 5.044 | 4.610 | 66.79 | 77.76 |
+| 200,000 | 32 | 53.713 | 46.319 | 5.101 | 4.701 | 68.63 | 79.52 |
+
+### Managed deployment in GPUWorks
+
+GPUWorks deployed the optimized template with its default settings on the same node using Docker and NVIDIA Container Toolkit. A single container ran the router and two four-GPU workers. The playground passed Chinese text, streaming and image requests. The benchmark called the local router directly, so the numbers exclude network time through the management gateway.
+
+Triton and DeepGEMM can compile kernels on the first encounter with a new shape. During the initial sweep with 8,192 input tokens and concurrency 4, the two measured TTFTs were 4.325 s and 0.704 s. The table shows a second full sweep in the same order on the same instance. Each row averages two timed batches after one warm-up. All 702 timed requests completed with 220 output tokens each and zero cached input tokens. Compiled kernels and the prefix KV cache have separate lifetimes.
+
+| Input tokens | Concurrency | TTFT (s) | TPOT (ms/token) | Batch output (tokens/s) |
+| ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 1 | 0.318 | 6.846 | 121.30 |
+| 8,192 | 4 | 0.726 | 6.504 | 378.56 |
+| 8,192 | 16 | 1.912 | 8.293 | 825.92 |
+| 8,192 | 32 | 3.056 | 8.849 | 1044.70 |
+| 8,192 | 64 | 5.043 | 9.027 | 1380.51 |
+| 8,192 | 128 | 8.783 | 9.769 | 1569.40 |
+| 140,000 | 1 | 2.240 | 6.533 | 59.91 |
+| 140,000 | 4 | 5.819 | 4.825 | 93.56 |
+| 140,000 | 16 | 17.428 | 4.834 | 109.73 |
+| 140,000 | 32 | 32.385 | 4.592 | 114.43 |
+| 200,000 | 1 | 3.288 | 7.290 | 45.00 |
+| 200,000 | 4 | 8.129 | 5.141 | 68.62 |
+| 200,000 | 16 | 24.452 | 4.967 | 77.16 |
+| 200,000 | 32 | 46.309 | 4.835 | 79.56 |
+
+On nodes without Docker, runveil in PRoot P1 mode incurs system call tracing overhead. Only in P1 mode does the launcher cap the default CPU thread pools and perform nested weight copies inline. Shard reads remain parallel. To reproduce these measurements, select Docker and check the active runtime and GPU plugin before deploying.
 
 ## Features
 
