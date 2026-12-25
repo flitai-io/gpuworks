@@ -24,10 +24,10 @@ export default function DiagnosticSettingsCards() {
     return () => { active = false; };
   }, [attempt]);
   return <>
+    <DiagnosticsBundleCard />
+    <DebugSessionCard />
     {error
       ? <div id="background-debug-settings"><Notice tone="danger" title={t("settings:diagnostics.background.loadFailed")} action={<Button onClick={() => setAttempt(attempt + 1)}>{t("actions.retry")}</Button>}>{apiErrorText(t, error)}</Notice></div>
       : <BackgroundDebugSettings policy={policy} onSaved={setPolicy} />}
-    <DiagnosticsBundleCard />
-    <DebugSessionCard />
   </>;
 }

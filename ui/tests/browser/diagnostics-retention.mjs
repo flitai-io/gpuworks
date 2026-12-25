@@ -54,6 +54,9 @@ try {
   assert.equal(original.enabled, true);
   assert.deepEqual([original.retention_minutes, original.server_max_mib, original.agent_max_mib], [60, 100, 30]);
   const bgCard = page.locator('#background-debug-settings');
+  await bgCard.getByRole('heading', { name: background.title, exact: true }).waitFor();
+  const titles = [bundle.title, debug.title, background.title];
+  assert.deepEqual((await page.getByRole('heading').allTextContents()).filter(text => titles.includes(text)), titles);
   await bgCard.getByRole('button', { name: background.edit, exact: true }).click();
   const dialog = page.getByRole('dialog');
   const serverField = dialog.getByRole('spinbutton', { name: background.server, exact: true });
