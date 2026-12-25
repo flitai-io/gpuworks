@@ -63,8 +63,8 @@ context_length: 1048576
 release_date: '2026-12-03'
 specs:
 - name: w4a8-vllm-iluvatar-mr-v100-tp4
-  display_name_zh_cn: 天数 MR-V100 · W4A8 · 四卡 TP=4
-  display_name_en: Iluvatar MR-V100 · W4A8 · four cards TP=4
+  display_name_zh_cn: MR-V100 · W4A8 · 四卡 TP=4
+  display_name_en: MR-V100 · W4A8 · four cards TP=4
   scenario: balanced
   engine: vllm
   image: dev-community-acr-registry.cn-shanghai.cr.aliyuncs.com/dev-community/vllm-iluvatar@sha256:14f35bd3a4c85b2972c22c3be98c5d6a809cc9a75b160993f11d70c8e30a2022
@@ -111,8 +111,8 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 - name: bf16-vllm-iluvatar-mr-v100-tp4
-  display_name_zh_cn: 天数 MR-V100 · BF16 · 四卡 TP=4
-  display_name_en: Iluvatar MR-V100 · BF16 · four cards TP=4
+  display_name_zh_cn: MR-V100 · BF16 · 四卡 TP=4
+  display_name_en: MR-V100 · BF16 · four cards TP=4
   scenario: balanced
   engine: vllm
   image: dev-community-acr-registry.cn-shanghai.cr.aliyuncs.com/dev-community/vllm-iluvatar@sha256:14f35bd3a4c85b2972c22c3be98c5d6a809cc9a75b160993f11d70c8e30a2022
@@ -161,8 +161,8 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 - name: w4a8-vllm-iluvatar-mr-v100-tp2
-  display_name_zh_cn: 天数 MR-V100 · W4A8 · 双卡 TP=2（本地权重，默认关闭思考）
-  display_name_en: Iluvatar MR-V100 · W4A8 · two cards TP=2 (local weights, thinking off)
+  display_name_zh_cn: MR-V100 · W4A8 · 双卡 TP=2（本地权重，默认关闭思考）
+  display_name_en: MR-V100 · W4A8 · two cards TP=2 (local weights, thinking off)
   scenario: balanced
   engine: vllm
   image: dev-community-acr-registry.cn-shanghai.cr.aliyuncs.com/dev-community/vllm-iluvatar@sha256:14f35bd3a4c85b2972c22c3be98c5d6a809cc9a75b160993f11d70c8e30a2022
@@ -211,8 +211,8 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 - name: fp8-vllm-iluvatar-mr-v100-tp4
-  display_name_zh_cn: 天数 MR-V100 · FP8 · 四卡 TP=4
-  display_name_en: Iluvatar MR-V100 · FP8 · four cards TP=4
+  display_name_zh_cn: MR-V100 · FP8 · 四卡 TP=4
+  display_name_en: MR-V100 · FP8 · four cards TP=4
   scenario: balanced
   engine: vllm
   image: dev-community-acr-registry.cn-shanghai.cr.aliyuncs.com/dev-community/vllm-iluvatar@sha256:14f35bd3a4c85b2972c22c3be98c5d6a809cc9a75b160993f11d70c8e30a2022

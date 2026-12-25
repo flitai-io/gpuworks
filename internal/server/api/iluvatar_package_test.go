@@ -17,6 +17,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -159,7 +160,20 @@ func checkIluvatarImport(t *testing.T, before, after map[string]*store.Inference
 		}
 		for _, profile := range model.Specs {
 			if !slices.ContainsFunc(saved.Specs, func(row store.InferenceSpecRow) bool {
-				return row.Source == "user" && row.Name == profile.Name && row.Image == profile.Image && row.Args != "" && row.Env != "" && row.WeightBytes == profile.WeightBytes
+				if row.Source != "user" || row.Name != profile.Name {
+					return false
+				}
+				if want, ok := iluvatarRetrieval[model.ModelID]; ok {
+					var contract inferenceapi.Contract
+					if err := json.Unmarshal([]byte(row.APIContract), &contract); err != nil {
+						t.Fatal(err)
+					}
+					if len(contract.Operations) != 1 || contract.Operations[0].Type != want.operation || contract.Operations[0].Endpoint != want.endpoint {
+						t.Fatalf("wrong API after importing %s: %s", model.ModelID, row.APIContract)
+					}
+				}
+				return row.Image == profile.Image && row.Args != "" && row.Env != "" &&
+					row.WeightBytes == profile.WeightBytes && row.RuntimeWeightBytes == profile.RuntimeWeightBytes
 			}) {
 				t.Fatalf("missing imported profile %s/%s", model.ModelID, profile.Name)
 			}
@@ -172,11 +186,18 @@ func checkIluvatarImport(t *testing.T, before, after map[string]*store.Inference
 // similarly named card from another vendor must not inherit these profiles.
 func checkIluvatarMatches(t *testing.T, model store.InferenceModel, count int) {
 	t.Helper()
+	duo := 0
+	if _, ok := iluvatarRetrieval[model.ModelID]; ok {
+		duo = 1
+	}
 	for _, tc := range []struct {
 		vendor, name string
 		want         int
 	}{
-		{"iluvatar", "MR-V100", count}, {"iluvatar", "MR-V50", 0}, {"nvidia", "MR-V100", 0}, {"kunlunxin", "P800 PCIe", 0}, {"ascend", "910B", 0},
+		{"iluvatar", "MR-V100", count}, {"iluvatar", "MR-V100 DUO", duo},
+		{"iluvatar", "MR-V50", 0}, {"iluvatar", "MR-V100 DUO PRO", 0},
+		{"nvidia", "MR-V100", 0}, {"nvidia", "MR-V100 DUO", 0},
+		{"kunlunxin", "P800 PCIe", 0}, {"ascend", "910B", 0},
 	} {
 		filter := deployment.TemplateFilter{GPU: tc.name, Vendor: tc.vendor, Source: "user"}
 		models, err := filter.Apply([]store.InferenceModel{model})
@@ -275,7 +296,7 @@ func checkIluvatarAdmission(t *testing.T, st *store.Store, node *store.Node, mod
 	}
 	result := input.Evaluate(st).Result
 	if !result.OK || result.Plan == nil {
-		t.Fatalf("admission with four free 32 GiB cards: %+v", result.Message)
+		t.Fatalf("admission with %d free %s cards: %+v", len(node.GPUs), node.GPUs[0].Name, result.Message)
 	}
 	if got := len(result.Plan.GPUIndexes); got != want {
 		t.Fatalf("planner assigned %d cards, want %d", got, want)
@@ -297,7 +318,7 @@ func TestIluvatarPackageResolvesEveryProfileOnOneNode(t *testing.T) {
 		node.GPUs = append(node.GPUs, store.GPU{Index: i, UUID: fmt.Sprintf("gpu-%d", i), Name: "MR-V100", ArchID: "MR-V100", MemoryTotal: 32 << 30, Vendor: node.GPUVendor})
 	}
 	_, pkg := loadIluvatarPackage(t)
-	if len(pkg.Catalog.Models) != 22 || pkg.Manifest.Specs != 28 {
+	if len(pkg.Catalog.Models) != 24 || pkg.Manifest.Specs != 30 {
 		t.Fatalf("unexpected manifest: %+v", pkg.Manifest)
 	}
 	for _, model := range pkg.Catalog.Models {
@@ -317,11 +338,20 @@ func TestIluvatarPackageResolvesEveryProfileOnOneNode(t *testing.T) {
 					t.Fatal("missing placement or API")
 				}
 				op := spec.API.Operations[0]
-				if model.ModelID != "zai-org/glm-4-9b-hf" && (op.Type != "openai.chat" || op.Endpoint != "/v1/chat/completions" || op.Mode != "stream") {
+				_, pooling := iluvatarRetrieval[model.ModelID]
+				if !pooling && model.ModelID != "zai-org/glm-4-9b-hf" && (op.Type != "openai.chat" || op.Endpoint != "/v1/chat/completions" || op.Mode != "stream") {
 					t.Fatalf("unexpected chat operation %+v", op)
 				}
 				checkIluvatarRejectedPlacements(t, spec.Placement.Resolver, count)
 				checkIluvatarAdmission(t, st, node, model, spec, count)
+				if pooling {
+					duo := *node
+					duo.GPUs = slices.Clone(node.GPUs[:2])
+					for i := range duo.GPUs {
+						duo.GPUs[i].Name, duo.GPUs[i].ArchID = "MR-V100 DUO", "MR-V100 DUO"
+					}
+					checkIluvatarAdmission(t, st, &duo, model, spec, 1)
+				}
 				launch := resolveIluvatarLaunch(t, &spec, count)
 				requireIluvatarFlag(t, launch, "--tensor-parallel-size", strconv.Itoa(count))
 				if launch.Env["LD_LIBRARY_PATH"] != iluvatarLibraryPath || launch.Env["LIBRARY_PATH"] != iluvatarBuildPath {
@@ -494,5 +524,64 @@ func TestIluvatarGLMUsesTextCompletions(t *testing.T) {
 	requireIluvatarFlag(t, upstreamLaunch, "--gpu-memory-utilization", "0.7")
 	if !slices.Contains(upstreamLaunch.Argv, "--trust-remote-code") {
 		t.Fatalf("glm-4-9b upstream profile lost trust-remote-code: %v", upstreamLaunch.Argv)
+	}
+}
+
+var iluvatarRetrieval = map[string]struct {
+	repo, operation, endpoint string
+	inputs                    []string
+}{
+	"baai/bge-m3":             {"BAAI/bge-m3", "openai.embeddings", "/v1/embeddings", []string{"input"}},
+	"baai/bge-reranker-v2-m3": {"BAAI/bge-reranker-v2-m3", "openai.rerank", "/v1/rerank", []string{"query", "documents"}},
+}
+
+// A pooling service can be healthy while the example still sends a chat
+// request. Exercise the same request builder as the template detail page.
+func TestIluvatarRetrievalProfilesServeTheirDeclaredInputs(t *testing.T) {
+	_, pkg := loadIluvatarPackage(t)
+	for id, want := range iluvatarRetrieval {
+		t.Run(id, func(t *testing.T) {
+			model := iluvatarModel(t, pkg, id)
+			spec := iluvatarSpec(t, model, "bf16-vllm-iluvatar-mr-v100")
+			if spec.API == nil || len(spec.API.Operations) != 1 {
+				t.Fatal("expected a single retrieval operation")
+			}
+			op := spec.API.Operations[0]
+			if op.Type != want.operation || op.Mode != "sync" || op.RequestEncoding != "json" {
+				t.Fatalf("unexpected operation: %+v", op)
+			}
+			example, err := inferenceapi.BuildExample(op, want.repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(example.Request.Body, &body); err != nil {
+				t.Fatal(err)
+			}
+			if example.Request.Endpoint != want.endpoint || body["model"] != want.repo || body["messages"] != nil {
+				t.Fatalf("unexpected retrieval request: %+v", example.Request)
+			}
+			for _, input := range want.inputs {
+				if body[input] == nil {
+					t.Fatalf("example omits %s", input)
+				}
+			}
+			sources := map[string]string{}
+			for _, src := range spec.Weights.Sources {
+				if src.RepoID != want.repo {
+					t.Fatalf("wrong weights: %s", src.RepoID)
+				}
+				sources[src.Provider] = src.Revision
+			}
+			if len(sources["huggingface"]) != 40 || len(sources["modelscope"]) != 40 {
+				t.Fatal("both providers need a pinned revision")
+			}
+			launch := resolveIluvatarLaunch(t, spec, 1)
+			requireIluvatarFlag(t, launch, "--runner", "pooling")
+			requireIluvatarFlag(t, launch, "--dtype", "bfloat16")
+			if slices.Contains(launch.Argv, "--task") || slices.Contains(launch.Argv, "--trust-remote-code") {
+				t.Fatalf("unexpected legacy task or remote code in %v", launch.Argv)
+			}
+		})
 	}
 }

@@ -103,7 +103,7 @@ func TestParseIluvatarMetricsReadsMemoryInBytes(t *testing.T) {
 }
 
 func TestIluvatarTopologyReadsTheRecordedMatrix(t *testing.T) {
-	t.Setenv("IXSMI_FIXTURE", filepath.Join(wd(t), "testdata", "iluvatar-topo-m.txt"))
+	t.Setenv("IXSMI_FIXTURE", filepath.Join(wd(t), "testdata", "ixsmi-mr-v100-topo-m.txt"))
 	useIxsmiCase(t, `#!/bin/sh
 [ "$*" = 'topo -m' ] || exit 2
 exec /bin/cat "$IXSMI_FIXTURE"

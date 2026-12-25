@@ -20,8 +20,8 @@ context_length: 8192
 release_date: '2025-01-16'
 specs:
 - name: bf16-vllm-iluvatar-mr-v100
-  display_name_zh_cn: 天数 MR-V100 · BF16 · 单卡（上游权重，补全接口）
-  display_name_en: Iluvatar MR-V100 · BF16 · single card (upstream weights, completions)
+  display_name_zh_cn: MR-V100 · BF16 · 单卡（上游权重，补全接口）
+  display_name_en: MR-V100 · BF16 · single card (upstream weights, completions)
   scenario: balanced
   engine: vllm
   image: registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa

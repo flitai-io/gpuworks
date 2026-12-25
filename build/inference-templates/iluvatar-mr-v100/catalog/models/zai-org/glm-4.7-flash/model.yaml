@@ -19,11 +19,11 @@ kv_bytes_per_token:
   sglang: 54144
 release_date: '2026-01-19'
 architecture: model_type=glm4_moe_lite
-parameter_count: 30B-A3B / 58.156 GiB BF16
+parameter_count: 30B-A3B
 specs:
 - name: bf16-vllm-iluvatar-mr-v100-tp4
-  display_name_zh_cn: 天数 MR-V100 · BF16 · 四卡 TP=4
-  display_name_en: Iluvatar MR-V100 · BF16 · four cards TP=4
+  display_name_zh_cn: MR-V100 · BF16 · 四卡 TP=4
+  display_name_en: MR-V100 · BF16 · four cards TP=4
   scenario: balanced
   engine: vllm
   image: registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa

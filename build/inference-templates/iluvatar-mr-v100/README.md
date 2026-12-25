@@ -1,8 +1,9 @@
 # 天数 MR-V100 可选推理目录
 
-用这个包给单机 MR-V100 节点补充 22 个模型的 28 个 vLLM 档位。每张卡至少需要 32 GiB 显存。
-单卡有 12 档，双卡有 6 档，四卡有 10 档。具体模型、权重来源和卡数见
+用这个包给单机 MR-V100 节点补充 24 个模型的 30 个 vLLM 档位。每张卡至少需要 32 GiB 显存。
+单卡有 14 档，双卡有 6 档，四卡有 10 档。具体模型、权重来源和卡数见
 [`catalog/models`](catalog/models) 下各模型的 `model.yaml`。
+MR-V100 DUO 仅匹配下表中的两个文本检索档位，其他档位仍限定 MR-V100。
 
 ## 打包和导入
 
@@ -24,27 +25,47 @@ go run ./cmd/gpuworks-pack-catalog \
   `/usr/local/corex/lib64` 下的驱动库。模板沿用该库路径，设备编号由 Agent 分配。
 - 权重源为 `local` 的档位要求预先登记对应的本地权重。例如 Qwen4-35B-A3B 的 W4A8
   双卡和四卡档使用本地量化权重，登记时请将来源 ID 设为 `Qwen/Qwen4-35B-A3B-W4A8`。
-  BF16 四卡档使用上游 `Qwen/Qwen4-35B-A3B`。如果旧版已将 W4A8 登记为这个上游 ID，
+  BF16 和 FP8 均为四卡档，分别使用上游 `Qwen/Qwen4-35B-A3B` 和
+  `Qwen/Qwen4-35B-A3B-FP8`。如果旧版已将 W4A8 登记为 BF16 的上游 ID，
   请先核实本地文件的精度并更正 W4A8 的来源 ID，再覆盖导入。只改显示名仍会混用权重。
   权重、镜像均需单独准备。
   带 `--trust-remote-code` 的档位会执行模型代码，部署前请核对权重来源和版本。
 - 同一仓库和卡数只保留一份 BF16 档位，已登记的同源权重可直接匹配。W4A8 使用独立的本地来源。
-  Qwen4 的 FP8、BF16 和 W4A8 都在同一模型下。导入过旧包时，请停用原先单列的 FP8 模型和
-  已合并的本地档位。同名覆盖不会删除旧名称。GLM-4.7-Flash 请使用四卡档。
-- GLM-4-9B 使用 `/v1/completions`，请求体传 `prompt`。其余档位使用 `/v1/chat/completions`。
+  Qwen4 的 FP8、BF16 和 W4A8 都在同一模型下。GLM-4.7-Flash 请使用四卡档。
+  覆盖导入后，旧包中单列的 FP8 和已合并的本地档位仍可选择。如需下线，请按
+  [覆盖导入会保留什么](../../../docs/reference/inference-catalog-package.md#覆盖导入会保留什么)
+  处理。仍被部署引用的档位不能删除。
+- 文本生成中，GLM-4-9B 使用 `/v1/completions`，请求体传 `prompt`。其他生成档位使用
+  `/v1/chat/completions`。
   模型声明的最大上下文与档位中为显存预留空间的启动上限分别配置。
+
+## 文本检索
+
+| 任务 | 权重仓库 | 请求路径 | JSON 主输入 |
+| --- | --- | --- | --- |
+| 稠密向量 | `BAAI/bge-m3` | `/v1/embeddings` | `input`，单条文本或文本列表 |
+| 文档重排 | `BAAI/bge-reranker-v2-m3` | `/v1/rerank` | `query` 和 `documents`，可用 `top_n` 限制返回条数 |
+
+两个档位均为单机单卡 BF16，使用 vLLM 的 pooling 模式和同步 JSON 响应。每条输入最多
+512 个 token，重排时查询和单篇文档合并计算。BGE-M3 每条输入返回一个 1024 维向量。
+重排结果中的 `index` 对应原始文档列表中的位置。
 
 ## 验证范围
 
 2026-12-10 至 12 日在单机四张 MR-V100 32 GiB、CoreX 5.0.0 环境做过部分档位验证。
-当时用厂商运行时和宿主机 SDK 目录挂载。当前目录沿用那批权重和镜像，按主线的普通
-Docker 驱动库挂载调整了库搜索路径。下面两个镜像均按摘要固定。
+当时使用厂商运行时并挂载宿主机 SDK 目录。生成档位保留原有卡数组合，不据此推断其他
+并行度可用。当前目录按普通 Docker 驱动库挂载调整了库搜索路径，镜像均按摘要固定。
 
 - Qwen4 系列使用 `dev-community-acr-registry.cn-shanghai.cr.aliyuncs.com/dev-community/vllm-iluvatar@sha256:14f35bd3a4c85b2972c22c3be98c5d6a809cc9a75b160993f11d70c8e30a2022`。
 - 其余模型使用 `registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa`。
 
-当前版本的离线测试覆盖目录导入、卡型筛选、四张空闲卡的单机调度及启动参数解析。镜像启动、
-设备隔离、模型加载与推理需在目标节点逐档验证。可用以下命令重跑目录测试。
+2026-12-25 在单机两张 MR-V100 DUO 32 GiB、CoreX 5.0.0 上分别选一张卡实测两个检索档位。
+使用上面的常规镜像（vLLM 0.27.1），按 GPUWorks 解析的命令运行普通 Docker，只读挂载
+模型、`libcuda.so.1` 和 `libixml.so`。批量向量、中文相关性排序、重排和 `top_n` 均已验证。
+检索档位只验证了单卡，因此限定为单卡。尚未在普通 MR-V100 上复测这两个模型。
+
+离线测试覆盖目录导入、卡型筛选、单机调度及启动参数解析。真机测试未覆盖网关部署和全部
+生成档位。可用以下命令重跑目录测试。
 
 ```sh
 go test -count=1 -run '^TestIluvatar' ./internal/server/api

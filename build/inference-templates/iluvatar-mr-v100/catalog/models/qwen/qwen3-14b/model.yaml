@@ -16,11 +16,10 @@ kv_bytes_per_token:
   sglang: 163840
 release_date: '2025-04-27'
 architecture: model_type=qwen3
-parameter_count: 27.5 GiB weights
 specs:
 - name: bf16-vllm-iluvatar-mr-v100-tp2
-  display_name_zh_cn: 天数 MR-V100 · BF16 · 双卡 TP=2
-  display_name_en: Iluvatar MR-V100 · BF16 · two cards TP=2
+  display_name_zh_cn: MR-V100 · BF16 · 双卡 TP=2
+  display_name_en: MR-V100 · BF16 · two cards TP=2
   scenario: balanced
   engine: vllm
   image: registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa

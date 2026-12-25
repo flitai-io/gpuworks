@@ -22,13 +22,13 @@ fixtures cover the whole inventory; the deployment used a subset.
 ## Four-card host
 
 Captured on a separate Linux host with four 32 GiB MR-V100 cards and
-ixsmi 5.0.0 on 2026-12-10. The topology capture omits trailing spaces.
+ixsmi 5.0.0 on 2026-12-10.
 
 - `ixsmi-mr-v100-apps.txt` is `ixsmi
   --query-compute-apps=pid,process_name,gpu_bus_id,used_gpu_memory
   --format=csv,noheader,nounits` captured on 2026-12-10. The second row is
   the command line ixsmi prints verbatim, including its comma and quotes.
-- `iluvatar-topo-m.txt` is `ixsmi topo -m` from the same 2026-12-10 session:
+- `ixsmi-mr-v100-topo-m.txt` is `ixsmi topo -m` from the same 2026-12-10 session:
   four MR-V100 cards on NUMA 3, all PXB links, CPU affinity 24-31,88-95.
 
 ## Two-card MR-V100 DUO host
@@ -41,7 +41,9 @@ mode were changed for the captures.
   --query-compute-apps=pid,process_name,gpu_bus_id,used_gpu_memory
   --format=csv,noheader,nounits` on the idle host: exit status 0, empty stderr,
   and exactly zero bytes on stdout.
-- `iluvatar-duo-topo-m.txt` is `ixsmi topo -m` from the same host. The header
-  ANSI underline sequences are preserved as captured; trailing spaces were
-  removed to match `iluvatar-topo-m.txt`. It records `INTE` between the two
-  cards, both on NUMA 1 with CPU affinity `32-63,96-127`.
+- `ixsmi-mr-v100-duo-topo-m.txt` is `ixsmi topo -m` from the same host. It records
+  `INTE` between the two cards, both on NUMA 1 with CPU affinity `32-63,96-127`.
+
+Both topology fixtures retain the ANSI underlining. To pass the repository
+whitespace check, only the four trailing spaces on the header line were
+removed. Adding them back before the first newline reproduces the captures.
