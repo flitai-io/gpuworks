@@ -104,5 +104,6 @@ func (a *apiHandlers) changeVFPool(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusConflict, messages.ErrorVFPoolUnverified, "The agent could not verify the requested VF layout. Check the driver and refresh before retrying.", nil)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.NodeAuditObject(node), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, dto.VFPool{Count: *req.To})
 }
