@@ -203,6 +203,32 @@ func TestBuildRunArgsMakesHostNetworkReachableOnDockerDesktop(t *testing.T) {
 	assertNotContains(t, args, "host")
 }
 
+func TestBuildRunArgsInit(t *testing.T) {
+	plain := buildRunArgs(runtime.WorkloadSpec{Name: "gpuworks-plain", Image: "fake"})
+	assertNotContains(t, plain, "--init")
+
+	withInit := buildRunArgs(runtime.WorkloadSpec{Name: "gpuworks-init", Image: "fake", Init: true})
+	if !slices.Contains(withInit, "--init") {
+		t.Fatalf("args missing --init: %+v", withInit)
+	}
+
+	explicitFalse := buildRunArgs(runtime.WorkloadSpec{Name: "gpuworks-no-init", Image: "fake", Init: true, DockerArgs: []string{"--init=false"}})
+	assertNotContains(t, explicitFalse, "--init")
+	if !slices.Contains(explicitFalse, "--init=false") {
+		t.Fatalf("explicit --init=false dropped: %+v", explicitFalse)
+	}
+
+	explicitTrue := buildRunArgs(runtime.WorkloadSpec{Name: "gpuworks-dup-init", Image: "fake", Init: true, DockerArgs: []string{"--init"}})
+	count := 0
+	for _, a := range explicitTrue {
+		if a == "--init" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("--init appeared %d times in %+v, want 1", count, explicitTrue)
+	}
+}
 func assertContainsPair(t *testing.T, args []string, wantKey, wantValue string) {
 	t.Helper()
 	for i := 0; i+1 < len(args); i++ {

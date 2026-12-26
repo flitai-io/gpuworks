@@ -368,7 +368,11 @@ func buildRunArgs(spec runtime.WorkloadSpec) []string {
 		}
 	}
 
-	args = append(args, spec.DockerRunArgs()...)
+	dockerRunArgs := spec.DockerRunArgs()
+	if spec.Init && !hasInitFlag(dockerRunArgs) {
+		args = append(args, "--init")
+	}
+	args = append(args, dockerRunArgs...)
 	args = append(args, runtime.LabelArgs(spec.Labels)...)
 
 	args = append(args, spec.Resources.DockerArgs()...)
@@ -390,6 +394,15 @@ func buildRunArgs(spec runtime.WorkloadSpec) []string {
 	}
 	args = append(args, spec.Cmd...)
 	return args
+}
+
+func hasInitFlag(args []string) bool {
+	for _, arg := range args {
+		if arg == "--init" || strings.HasPrefix(arg, "--init=") {
+			return true
+		}
+	}
+	return false
 }
 
 // Stop stops a container (10s graceful window).

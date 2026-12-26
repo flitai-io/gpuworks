@@ -323,3 +323,47 @@ func (e *Engine) ServingCardsBesides(uuid string) HeldCards {
 	}
 	return serving
 }
+
+// ActiveCardsBesides is what other instances currently serving OR actively
+// starting/loading on this node occupy, leaving out uuid. Unlike HeldCards it
+// excludes instances that already failed and are no longer reconciling, so a
+// card whose workloads all died is still re-checked while a replacement or
+// sibling launch already in progress is never probed over.
+func (e *Engine) ActiveCardsBesides(uuid string) HeldCards {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var active HeldCards
+	seen := map[string]bool{}
+	add := func(spec proto.InstanceDesiredState) {
+		if len(spec.GPUIdents) > 0 && len(spec.GPUIdents) == len(spec.GPUIndexes) {
+			active.Idents = append(active.Idents, spec.GPUIdents...)
+			return
+		}
+		active.Indexes = append(active.Indexes, spec.GPUIndexes...)
+	}
+	for other, epoch := range e.servingEpoch {
+		if other == uuid {
+			continue
+		}
+		spec, ok := e.watchableLocked(other, epoch)
+		if !ok {
+			continue
+		}
+		seen[other] = true
+		add(spec)
+	}
+	for other, busy := range e.inFlight {
+		if !busy || other == uuid || seen[other] {
+			continue
+		}
+		if _, hasCleanup := e.cleanupRequired[other]; hasCleanup {
+			continue
+		}
+		spec, ok := e.desired[other]
+		if !ok || spec.DesiredState != "running" {
+			continue
+		}
+		add(spec)
+	}
+	return active
+}

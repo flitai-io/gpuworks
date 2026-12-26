@@ -218,11 +218,11 @@ GPUWorks 单机 Docker 部署，8 张 gfx928，驱动 `6.3.30-V1.4.1a`，DTK 26.
 
 面向单机 8 × 64 GiB 昇腾 910B（Atlas A2，全互联 HCCS，主机内存建议 ≥ 384 GiB），均使用已发布至 ModelScope 的昇腾 W4A8 量化权重 `gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend`（492.49 GiB / 528.81 GB，基于 `msmodelslim` QuaRot + FlexAWQ-SSZ + FlexSmoothQuant 量化）、内置多架构公网镜像 `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1`（CANN `9.3.0`、vLLM `0.34.0`，支持华为 SWR 与 `quay.io` 公网直拉）及可重现资产包 `assets/dsv41-ascend-910b.tar.gz`（源码见 `build/inference-templates/deepseek-v41-ascend-910b`），提供两个互补档位：
 
-- **`w4a8-vllm-ascend-910b-dp8-dspark`（默认均衡 / 高并发吞吐）**：采用 DP8 + TP1 + EP8 + DSpark `K=5`、`--kv-cache-memory-bytes 4850000000`、`HCCL_BUFFSIZE=512`、`lmhead_tensor_parallel_size: 8`、`--no-swa-bounded-replay` 及资产包中的融合 Triton `ENGRAM_ROTATED_GATE` 与混合 MoE 路由，8 个 DP 副本共提供 843 万 HBM KV tokens，共享一份约 189.42 GiB 的主机内存 INT8 Engram 表。
+- **`w4a8-vllm-ascend-910b-dp8-dspark`（默认均衡 / 高并发吞吐）**：采用 DP8 + TP1 + EP8 + DSpark `K=5`、`--kv-cache-memory-bytes 4850000000`、`--max-num-batched-tokens 2048`、`HCCL_BUFFSIZE=256`、`lmhead_tensor_parallel_size: 8`、`--no-swa-bounded-replay` 及资产包中的融合 Triton `ENGRAM_ROTATED_GATE` 与混合 MoE 路由，8 个 DP 副本共提供 843 万 HBM KV tokens，共享一份约 189.42 GiB 的主机内存 INT8 Engram 表。默认将单批预填预算收敛至 `2048` 并将 `HCCL_BUFFSIZE` 设为 `256`，为 64 GiB 910B 各型号卡型与驱动在并发冷启 Prefill（EP8 `ALLTOALL`）下留足 HBM 峰值余量。
   - **4 KiB 页内核与透明大页（THP）注意**：在 4 KiB 页大小的宿主机上，Docker 默认挂载的 `/dev/shm` tmpfs 不带 `huge=` 选项，不会继承宿主机 `shmem_enabled=advise`；若 206 GiB Engram 表退化为约 5,400 万个 4 KiB 小页，注册阶段会耗尽 NPU 设备侧 `devmm` 页表内存并报 `aclrtHostRegisterV2 failed: rc=207001`（`dmesg` 见 `devmm_shm_send_info_to_dev ... ret=-12`）。内置资产包在 4 KiB 页主机上若检测到 `/dev/shm` 未带 `huge=` 而宿主机 `/sys/kernel/mm/transparent_hugepage/shmem_enabled` 为 `advise`/`always`/`within_size`，会自动回退到 2 MiB 对齐的 SysV SHM 以命中透明大页；若宿主机 `shmem_enabled` 为 `never`/`deny`，需在宿主机开启 `echo advise > /sys/kernel/mm/transparent_hugepage/shmem_enabled`（或 `force`），或改选下方 `tp8-dspark` 档位。
 - **`w4a8-vllm-ascend-910b-tp8-dspark`（低延迟 / 单路与长输入预填最快）**：采用 TP8 + EP8 + DSpark `K=5`（`FULL_DECODE_ONLY` ACL Graph）、`HCCL_BUFFSIZE=1024`、`enable_fused_mc2: 2` 与 `enable_flashcomm1: true`。INT8 Engram 表按 TP8 切分卸载至主机内存，每 rank 仅锁页约 25.75 GiB、不依赖 `dp_shared_memory` 或宿主机 shmem 透明大页。单路解码、中低并发 Agent 与单路长输入 Prefill 速度显著优于 DP8，64 路以上高并发场景选 `dp8-dspark`。
 
-实测于 2026-12-15（8 × 昇腾 910B3 64 GiB，aarch64，CANN `9.3.0.P257`，vLLM `0.34.0`，vLLM-Ascend `v0.34.0rc1`）：
+实测于 2026-12-15，环境为 8 × 昇腾 910B3 64 GiB、aarch64、CANN `9.3.0.P257`、vLLM `0.34.0`、vLLM-Ascend `v0.34.0rc1`。表中 `dp8-dspark` 数据测自 `--max-num-batched-tokens 4096` 与 `HCCL_BUFFSIZE=512`，随后内置配方将默认值下调至 `2048` 与 `256` 以留足并发冷启预填显存余量：
 
 | 场景 | 指标 | `tp8-dspark`（低延迟） | `dp8-dspark`（均衡 / 高并发） |
 | --- | --- | ---: | ---: |
