@@ -445,6 +445,11 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	if targetErr != nil {
 		return ResolvedLaunch{}, nil, targetErr
 	}
+	if params.Quick.KVDiskOffload {
+		if err := validateKVDiskConfig(params.Quick); err != nil {
+			return ResolvedLaunch{}, nil, err
+		}
+	}
 	warnings := append(launchWarnings(launch, params, input.Image, compat, engram), resourceWarnings...)
 	if warning, ok := allocatorRewrite.warning(launch.Env); ok {
 		warnings = append(warnings, warning)
