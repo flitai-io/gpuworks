@@ -1,4 +1,5 @@
 import { forwardRef, type ComponentPropsWithoutRef } from "react";
+import { Link } from "react-router-dom";
 import { useIcon } from "../../lib/icon-context";
 import { Button } from "../ui/button";
 import { MenuItem, type MenuItemProps } from "../ui/menu-item";
@@ -12,6 +13,8 @@ type Props = Omit<ComponentPropsWithoutRef<typeof Button>, "children" | "variant
   danger?: boolean;
   hint?: string;
   href?: string;
+  /** A console page the action opens. */
+  to?: string;
   download?: boolean;
 };
 
@@ -22,17 +25,17 @@ function BusyIcon() {
 
 /** Forward trigger events and the anchor ref for dropdowns and confirmations. */
 export const TableAction = forwardRef<HTMLButtonElement, Props>(function TableAction(
-  { label, icon, hint, danger = icon === "delete", href, download, disabled, ...props }, ref,
+  { label, icon, hint, danger = icon === "delete", href, to, download, disabled, ...props }, ref,
 ) {
   const Icon = icon === "down" ? ConsoleIcon.chevronDown : typeof icon === "string" ? ConsoleIcon[icon] : icon;
   const order = icon === "up" || icon === "down";
   const content = props["aria-busy"] ? <BusyIcon /> : Icon ? <Icon size={16} aria-hidden /> : label;
   const button = (
-    <Button ref={ref} type={href ? undefined : "button"} size="sm" variant={order ? "secondary" : Icon ? "ghost" : "link"}
-      iconOnly={!!Icon} aria-label={label} asChild={!!href} disabled={disabled}
+    <Button ref={ref} type={href || to ? undefined : "button"} size="sm" variant={order ? "secondary" : Icon ? "ghost" : "link"}
+      iconOnly={!!Icon} aria-label={label} asChild={!!(href || to)} disabled={disabled}
       className={danger ? "text-fg-danger hover:text-fg-danger" : Icon ? "text-fg-muted" : "text-body font-normal text-fg-brand"}
       {...props}>
-      {href ? <a href={href} download={download}>{content}</a> : content}
+      {to ? <Link to={to}>{content}</Link> : href ? <a href={href} download={download}>{content}</a> : content}
     </Button>
   );
   // An enclosing DisabledReason already supplies the tooltip and guards activation.

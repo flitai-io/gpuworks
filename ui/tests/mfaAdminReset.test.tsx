@@ -77,6 +77,21 @@ test("the reset is confirmed first, then sent, and the updated account is handed
   assert.deepEqual(sent, ["POST /api/v1/users/7/mfa/reset"]);
 });
 
+test("the reset passes ?tenant_id= when a platform administrator acts in another tenant", async () => {
+  const sent: string[] = [];
+  const updated = { ...user(false, []) };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    sent.push(`${init?.method} ${String(input)}`);
+    return new Response(JSON.stringify(updated), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  view(<ResetUserMFAAction user={user(true)} tenantId={2} onReset={() => {}} />);
+  const events = userEvent.setup({ delay: null });
+  await events.click(screen.getByRole("button", { name: auth.reset }));
+  const dialog = await screen.findByRole("dialog");
+  await events.click(within(dialog).getByRole("button", { name: auth.resetConfirm }));
+  await waitFor(() => assert.deepEqual(sent, ["POST /api/v1/users/7/mfa/reset?tenant_id=2"]));
+});
+
 test("a refusal is shown in the confirmation and nothing is handed back", async () => {
   globalThis.fetch = (async () => new Response(JSON.stringify({ code: "LOCAL_ADMIN_MFA_RESET", error: "local admin" }), { status: 409, headers: { "Content-Type": "application/json" } })) as typeof fetch;
   const got: ManagedUser[] = [];

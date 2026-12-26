@@ -1,7 +1,9 @@
-import { getJSON, sendJSON } from "../http";
+import { getJSON, sendJSON, type List } from "../http";
 import type { CreatedTenant, CreateTenantRequest, Tenant, TenantDisableReason, TenantPage } from "../tenants";
 
 export const tenantsApi = {
+  /** Every tenant, in creation order; a platform administrator's only. */
+  tenants: (signal?: AbortSignal) => getJSON<List<Tenant>>("/api/v1/tenants", signal),
   /** One page of the tenants, in creation order; a platform administrator's only. */
   tenantPage: (page: number, pageSize: number, search = "", signal?: AbortSignal) =>
     getJSON<TenantPage>(`/api/v1/tenants?page=${page}&page_size=${pageSize}${search ? `&q=${encodeURIComponent(search)}` : ""}`, signal),

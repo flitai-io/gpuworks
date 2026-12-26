@@ -34,10 +34,10 @@ export default function TenantsPage() {
   if (!settled) return <Spinner label={t("title")} />;
   const offered = manifest.state === "answered" && manifest.offers?.has("tenants") === true;
   if (!actions.has("tenants.manage") || !offered) return <NotFoundPage />;
-  return <TenantList />;
+  return <TenantList canReadUsers={actions.has("users.read")} />;
 }
 
-function TenantList() {
+function TenantList({ canReadUsers }: { canReadUsers: boolean }) {
   const { t } = useTranslation("tenants");
   const { t: tCommon } = useTranslation("common");
   const [page, setPage] = useState(1);
@@ -68,8 +68,9 @@ function TenantList() {
     { key: "sign_in_path", title: t("column.signInPage"), width: 220, render: (_, tenant) => <code>{tenant.sign_in_path}</code> },
     { key: "state", title: t("column.state"), width: 200, render: (_, tenant) => <TenantState tenant={tenant} /> },
     { key: "created_at", title: t("column.created"), width: 180, render: (_, tenant) => formatTime(tenant.created_at) },
-    { key: "actions", role: "actions", title: t("column.actions"), width: 110, render: (_, tenant) => (
+    { key: "actions", role: "actions", title: t("column.actions"), width: 140, render: (_, tenant) => (
       <div className="flex gap-1">
+        {canReadUsers && <TableAction icon="account" label={t("accounts")} aria-label={t("accountsOf", { name: tenant.name })} to={`/accounts?tenant_id=${tenant.id}`} />}
         {tenant.actions.can_rename && <TableAction icon="edit" label={t("rename")} aria-label={t("renameTenant", { name: tenant.name })} onClick={() => setRenaming(tenant)} />}
         {tenant.actions.can_disable && <TableAction icon="block" label={t("disable")} aria-label={t("disableTenant", { name: tenant.name })} onClick={() => setDisabling(tenant)} />}
         {tenant.actions.can_enable && (

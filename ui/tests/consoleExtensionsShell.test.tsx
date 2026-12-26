@@ -634,6 +634,7 @@ const mainRoutes: Record<string, string[]> = {
   "/batches": ["/api/v1/batches"], "/playground/chat": ["/api/v1/playground/models"], "/evaluations": ["/api/v1/benchmarks"],
   "/apikeys": ["/api/v1/apikeys", "/api/v1/platform-tokens"], "/logs": ["/api/v1/logs/search"], "/settings": ["/api/v1/settings"],
   "/tenants": ["/api/v1/tenants"],
+  "/accounts": ["/api/v1/users"],
 };
 
 test("each menu entry names exactly the actions of the routes its page's main view reads, as the server's route table gives them", async () => {

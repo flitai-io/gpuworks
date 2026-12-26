@@ -88,7 +88,13 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
  * /login, the server says which page (return_path); onReturn goes there, and
  * that page shows the refusal.
  */
-function SignInMethods({ onLogin, tenant, onReturn }: { onLogin: () => void; tenant?: string; onReturn: (path: string) => void }) {
+export function SignInMethods({ onLogin, tenant, onReturn, mode = "page", onExternalStart }: {
+  onLogin: () => void;
+  tenant?: string;
+  onReturn?: (path: string) => void;
+  mode?: "page" | "modal";
+  onExternalStart?: () => void;
+}) {
   const { t } = useTranslation("auth");
   const { t: tCommon } = useTranslation("common");
   const [options, setOptions] = useState<SignInOptions | null>(null);
@@ -96,6 +102,9 @@ function SignInMethods({ onLogin, tenant, onReturn }: { onLogin: () => void; ten
   const [missing, setMissing] = useState<APIError | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
+  const onReturnRef = useRef(onReturn);
+  onReturnRef.current = onReturn;
+  const inModal = mode === "modal";
   useEffect(() => {
     let alive = true;
     setFailed(false);
@@ -103,8 +112,9 @@ function SignInMethods({ onLogin, tenant, onReturn }: { onLogin: () => void; ten
     api.signInOptions(tenant)
       .then((o) => {
         if (!alive) return;
-        // Only a tenant's sign-in page of this console is followed.
-        if (o.return_path && tenant === undefined && signInPageTenant(o.return_path) !== undefined) onReturn(o.return_path);
+        // Only a tenant's sign-in page of this console is followed, and never
+        // from the in-page expired-session modal, which keeps the user's page.
+        if (!inModal && onReturnRef.current && o.return_path && tenant === undefined && signInPageTenant(o.return_path) !== undefined) onReturnRef.current(o.return_path);
         else setOptions(o);
       })
       .catch((err: unknown) => {
@@ -115,10 +125,11 @@ function SignInMethods({ onLogin, tenant, onReturn }: { onLogin: () => void; ten
         else setFailed(true);
       });
     return () => { alive = false; };
-  }, [attempt, tenant]);
+  }, [attempt, inModal, tenant]);
 
+  const linkTarget = inModal ? { target: "_blank", rel: "noopener noreferrer" } : {};
   const defaultTenantLink = (
-    <Button asChild variant="tertiary" size="lg" className="w-full"><a href="/login">{t("defaultTenantSignIn")}</a></Button>
+    <Button asChild variant="tertiary" size="lg" className="w-full"><a href="/login" {...linkTarget}>{t("defaultTenantSignIn")}</a></Button>
   );
   if (missing) return (
     <>
@@ -158,7 +169,7 @@ function SignInMethods({ onLogin, tenant, onReturn }: { onLogin: () => void; ten
           {passwordOffered && <p className="text-label text-fg-muted text-center">{t("signInWithOthers")}</p>}
           {entries.map((e) => (
             <Button key={e.source} asChild variant="tertiary" size="lg">
-              <a href={e.url}>{e.label}</a>
+              <a href={e.url} {...linkTarget} onClick={inModal ? () => onExternalStart?.() : undefined}>{e.label}</a>
             </Button>
           ))}
         </nav>

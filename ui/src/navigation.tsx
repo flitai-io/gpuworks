@@ -91,6 +91,8 @@ export const navGroups: NavGroup[] = [
     // tenant can be created or one besides the default exists (ADR 0136
     // decision 11.7, amended 2026-12-13).
     { key: "/tenants", icon: icon(ConsoleIcon.tenants), labelKey: "tenants:menu", action: "tenants.manage", offer: "tenants" },
+    // Tenant and platform administrators manage accounts (ADR 0136 decision 1).
+    { key: "/accounts", icon: icon(ConsoleIcon.account), labelKey: "accounts:menu", action: "users.read" },
   ] },
 ];
 

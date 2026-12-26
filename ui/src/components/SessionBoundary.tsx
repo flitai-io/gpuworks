@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { APIError, apiResponseError } from "../apiError";
-import LoginPage, { LoginForm, signInPageTenant } from "../pages/LoginPage";
+import LoginPage, { SignInMethods, signInPageTenant } from "../pages/LoginPage";
 import type { AuthUser } from "../api";
 import { SessionUserContext, SessionUserUpdateContext } from "./sessionUser";
 import { forgetConsoleManifest, loadConsoleManifest } from "../extensions/featureAccess";
-import { notifySessionAuthenticated, notifySessionExpired, startSessionActivity, subscribeSessionChanges } from "../session";
+import { announceAuthenticatedIfExpired, notifySessionAuthenticated, notifySessionExpired, startSessionActivity, subscribeSessionChanges } from "../session";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Notice } from "../ui-kit/Notice";
@@ -24,6 +24,7 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
   const [checking, setChecking] = useState(false);
   const [user, setUser] = useState<AuthUser>();
   const request = useRef<AbortController>(undefined);
+  const externalSignInOpened = useRef(false);
   // signedIn is who /auth/me last said is signed in, kept through a sign-out
   // or an expiry, so a sign-in as someone else is noticed however it came:
   // this page's form, the expired-session modal or another tab.
@@ -60,6 +61,8 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
       setUser(me && typeof me.username === "string" ? me : undefined);
       setAuthenticated(true);
       setExpired(false);
+      externalSignInOpened.current = false;
+      announceAuthenticatedIfExpired();
     } catch {
       if (!controller.signal.aborted) setError("sessionUnavailable");
     } finally {
@@ -82,6 +85,18 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
   useEffect(() => {
     if (authenticated && !expired) return startSessionActivity();
   }, [authenticated, expired]);
+
+  useEffect(() => {
+    if (!expired) { externalSignInOpened.current = false; return; }
+    // Fallback when browser storage events are unavailable: once the viewer
+    // opened an identity source in another tab and returns here, check whether
+    // the session is valid again.
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && externalSignInOpened.current) void checkSession();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [checkSession, expired]);
 
   async function logout() {
     try {
@@ -143,7 +158,14 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
           <DialogTitle>{t("sessionExpiredTitle")}</DialogTitle>
           <DialogDescription>{t("sessionExpiredDescription")}</DialogDescription>
         </DialogHeader>
-        <LoginForm onLogin={loggedIn} tenant={user?.tenant?.slug ?? signInPageTenant()} />
+        {expired && (
+          <SignInMethods
+            mode="modal"
+            onLogin={loggedIn}
+            tenant={user?.tenant?.sign_in_path === "/login" ? undefined : (user?.tenant?.slug ?? signInPageTenant())}
+            onExternalStart={() => { externalSignInOpened.current = true; }}
+          />
+        )}
       </DialogContent>
     </Dialog>
   </>;
