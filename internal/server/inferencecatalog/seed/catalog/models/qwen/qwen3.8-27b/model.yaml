@@ -750,6 +750,112 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Apple silicon (M3 or newer, macOS 26.4+) through Splash with incoai's DFlash-2
+# drafter; M1/M2 Macs match the vllm-metal profile. Measured on an M4 Max Mac Studio (128 GB):
+# 55-129 tokens/s single stream, 169 tokens/s in total at 16 concurrent requests
+# with TTFT P50 1.65 s, prefill 552 tokens/s on a 6.9K-token prompt.
+- name: mlx4-splash-apple-dflash2
+  display_name_zh_cn: Apple 芯片 · MLX 4bit + DFlash-2 · Splash
+  display_name_en: Apple silicon · MLX 4bit + DFlash-2 · Splash
+  scenario: latency
+  engine: callable
+  image: gpuworks/gpuworks-runner:metal26.4-splash1.9.2-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal26.4-splash1.9.2-r1
+  - quay.io/gpuworks/gpuworks-runner:metal26.4-splash1.9.2-r1
+  - gpuworks/gpuworks-runner:metal26.4-splash1.9.2-r1
+  weights:
+    quantization: mlx-4bit
+    sources:
+    - modelscope:
+        repo_id: mlx-community/Qwen3.8-27B-4bit
+        revision: c8df3ca8e7c5355809cccb74ed6c110f69634b5d
+    - huggingface:
+        repo_id: mlx-community/Qwen3.8-27B-4bit
+        revision: b935172e4bb5dcd0543774a34748fb92422e3027
+  weight_bytes: 16074311605
+  gpus:
+    vendor: apple
+    name: (^|[^A-Za-z0-9])M([3-9]|[1-9][0-9])([^A-Za-z0-9]|$)
+  entrypoint:
+  - splash
+  args:
+  - serve
+  - --model
+  - mlx-community/Qwen3.8-27B-4bit
+  - --model-dir
+  - /models/target
+  - --draft-model
+  - /models/draft
+  - --offline
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-model-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  - --announce-served-name
+  - --no-webui
+  - --max-memory
+  - ${GPUWORKS_SPLASH_MAX_MEMORY_GIB}G
+  - --max-concurrent-requests
+  - '16'
+  - --idle-release
+  - 'off'
+  components:
+  - name: target
+    role: primary
+    weights:
+      quantization: mlx-4bit
+      sources:
+      - modelscope:
+          repo_id: mlx-community/Qwen3.8-27B-4bit
+          revision: c8df3ca8e7c5355809cccb74ed6c110f69634b5d
+      - huggingface:
+          repo_id: mlx-community/Qwen3.8-27B-4bit
+          revision: b935172e4bb5dcd0543774a34748fb92422e3027
+    weight_bytes: 16074311605
+    mount_path: /models/target
+  - name: draft
+    role: speculative_draft
+    model_id: incoai/qwen3.8-27b-dflash2
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: incoai/Qwen3.8-27B-DFlash2
+          revision: 5cfe71fd56ed83d5ca27f04c1345cc7d862bbe4f
+      - huggingface:
+          repo_id: incoai/Qwen3.8-27B-DFlash2
+          revision: 015e795645c74b1a0eeef3b570031fb62e769bc5
+    weight_bytes: 3849113571
+    mount_path: /models/draft
+  start_timeout_sec: 900
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          # 19.5 GB resident plus 16 lanes and a 256K-token context.
+          if gpu.min_memory_gib < 34:
+              return reject("needs a 48 GB Mac or larger: Splash keeps about 20 GB of weights and drafter plus KV within 32 GiB")
+          return accept(gpu_memory_mib_per_device=32768, variables={"SPLASH_MAX_MEMORY_GIB": 32})
+  api:
+    health_endpoint: /ready
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    # Running requests are Splash's active decode lanes and waiting ones its
+    # scheduler queue (splash_frontend_* count the chat page's sessions).
+    metrics:
+      endpoint: /metrics
+      map:
+        splash_state_active_lanes: requests_running
+        splash_scheduler_queued: requests_waiting
+        splash_cache_prompt_tokens_total: prompt_tokens_total
+        splash_cache_reused_tokens_total: prompt_tokens_cache_hit_total
+        splash_decode_output_tokens_total: generation_tokens_total
+        splash_accepted_draft_tokens_total: spec_accepted_tokens_total
 - name: bf16-vllm-kunlun-p800-xre502146
   display_name_zh_cn: P800 PCIe · BF16 / FP16 · 单卡通用
   display_name_en: P800 PCIe · BF16 / FP16 · Single GPU

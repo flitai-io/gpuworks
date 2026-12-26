@@ -140,11 +140,17 @@ Metal entries distribute Apple silicon host environments built from Python packa
 | Runner tag | Platforms | Upstream input | GPUWorks changes |
 |---|---|---|---|
 | `metal15.0-vllm0.31.0-r2` | macOS arm64 | `vllm-metal==0.31.0` | Host package with vLLM-Metal 0.31.0, matching CPU core and MLX. r2 includes upstream Jinja templates and the `/vllm-workspace` convention. |
+| `metal15.0-vllm0.35.0-r1` | macOS arm64 | `vllm-metal==0.35.0` | Host package with vLLM-Metal 0.35.0, matching CPU core and MLX; mlx-lm is built as a wheel from the commit upstream pins. Used by Nemotron, LFM3, MiniCPM5-2B and EmbeddingGemma 2. |
 | `metal15.0-mlx-vlm0.7.8-r2` | macOS arm64 | `mlx-vlm==0.7.8` | MLX-VLM Python package plus a host adapter. r2 fixes streaming truncation. |
+| `metal15.0-mlx-vlm0.8.6-r1` | macOS arm64 | `mlx-vlm==0.8.6` | MLX-VLM Python package plus a host adapter, for PaddleOCR-VL-1.8. |
 | `metal15.0-mlx-vlm0.8.1.dev20261121-r1` | macOS arm64 | `Blaizzy/mlx-vlm@f1618d6d52be4ef25d3fe65270f7528a59c55df3` | Pins upstream `f1618d6` for Inkling 2 Mini. The host adapter restores the requested model name. |
 | `metal15.0-mlx-audio0.5.9-r1` | macOS arm64 | `mlx-audio==0.5.9` | Adds `webrtcvad-wheels`, English frontend resources and a `/health` entry point that preloads the model. |
+| `metal15.0-mlx-audio0.6.13-r1` | macOS arm64 | `mlx-audio==0.6.13` | Same host conventions as 0.5.9, for Cohere Transcribe 2.0. |
 | `metal15.0-llama.cpp-b11617-r1` | macOS arm64 | `ggml-org/llama.cpp@b11617` | Packages upstream macOS arm64 `llama-server` and dylibs with the Metal shaders, for Qwen3.8-Flash-Next. |
 | `metal15.0-llama.cpp-b12631-r1` | macOS arm64 | `ggml-org/llama.cpp@b12631` | Packages the distinct upstream b12631 binaries for Inkling 2 Mini, including the recurrent-layer expert-scale fix. |
+| `metal15.0-llama.cpp-b13584-r1` | macOS arm64 | `ggml-org/llama.cpp@b13584` | Packages the distinct upstream b13584 binaries, for Mistral 5 Nano. |
+| `metal26.4-splash1.9.1-r1` | macOS arm64 | `incoai/splash@1.9.1` | Packages upstream's macOS runtime archive unchanged after checking its SHA-256; needs macOS 26.4 and M3 or newer. Used by Muse Glimmer 1.5, Qwen4-35B-A3B and Inkling 2 Mini. |
+| `metal26.4-splash1.9.2-r1` | macOS arm64 | `incoai/splash@1.9.2` | Built like 1.9.1, with the same requirements. Used by Flint, Qwen3.8-27B, Qwen3.8-Flash-Next and Ornith-1.5-122B. |
 
 ## Known artifacts outside the matrix
 
@@ -242,7 +248,7 @@ These are the publicly reproducible acceptance constraints. Concrete hardware re
 
 <!-- translation-source-sha256: 0f4427d9685e434ac3a90011be97988aded36d8e64120bb3e976b53b26647a4a ## Kunlun XRE -->
 
-<!-- translation-source-sha256: d50579c435b4ac55dfae1918016ad50924698b7be142cf258207c9748462df19 ## Apple Metal host packages -->
+<!-- translation-source-sha256: f9ac19bfa67e542226c9b7e66190eb454b0261b89774599fa92a133944a2a9e9 ## Apple Metal host packages -->
 
 <!-- translation-source-sha256: b33e268c296250ff468691cd79dcef76a5d6cb3ccdacc4bcd22116f1e2cf5823 ## Known artifacts outside the matrix -->
 

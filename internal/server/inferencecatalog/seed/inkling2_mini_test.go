@@ -26,10 +26,10 @@ const inkling2MiniDSpark = `{"method":"dspark","num_speculative_tokens":7,"draft
 
 func TestInkling2MiniSpecsPinTheNightlyAndTheCheckpoint(t *testing.T) {
 	model, _ := catalogSpec(t, inkling2MiniModel, inkling2MiniSpecs[0])
-	// The vLLM specs, the Apple silicon one (inkling2_mini_mlx_test.go) and
-	// the V100 one (volta_vllm_test.go).
-	if len(model.Specs) != len(inkling2MiniSpecs)+2 {
-		t.Fatalf("specs = %d, want %d", len(model.Specs), len(inkling2MiniSpecs)+2)
+	// The vLLM specs, the two Apple silicon ones (Splash and mlx-vlm,
+	// inkling2_mini_mlx_test.go) and the V100 one (volta_vllm_test.go).
+	if len(model.Specs) != len(inkling2MiniSpecs)+3 {
+		t.Fatalf("specs = %d, want %d", len(model.Specs), len(inkling2MiniSpecs)+3)
 	}
 	if model.ContextLength != 1048576 || !slices.Equal(model.InputModalities, []string{"text", "image"}) {
 		t.Errorf("context = %d, modalities = %v", model.ContextLength, model.InputModalities)

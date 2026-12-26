@@ -15,6 +15,7 @@ Meta's 29.6B dense multimodal reasoning model supporting text and image inputs, 
 | `bf16-vllm-ppu-810e` | 1 or 2 × T-Head PPU-ZW810E (96 GiB) | vLLM 0.34.0 | BF16 | Non-speculative baseline with full 1M native context out of the box on 1 or 2 cards |
 | `int4-vllm-amd-gfx1100-w7900` | One AMD Radeon PRO W7900 / W7900D (gfx1100, 48 GB) | vLLM 0.33.0 (`rocm10.0-vllm0.33.0-r2`) | INT4 W4A16 AWQ | Community AWQ checkpoint (RDNA3 has no FP8/FP4 matrix units), 32K context; tool-call and reasoning parsers `muse_glimmer` |
 | `int4-vllm-amd-gfx1201-r9700` | One AMD Radeon AI PRO R9700 (gfx1201, 32 GB) | vLLM 0.33.0 (`rocm10.0-vllm0.33.0-r2`) | INT4 W4A16 AWQ | Same AWQ checkpoint as the W7900 spec, 32K context, up to 16 concurrent requests, no video input; tool-call and reasoning parsers `muse_glimmer` |
+| `q4k-splash-apple-dflash2` | Mac with Apple M3 or newer, macOS 26.4+, 48 GB+ memory | Splash 1.9.1 | Q4_K + DFlash-2 | Local inference on a Mac: Metal kernels, DFlash-2 speculative decoding and Neural Engine-assisted prefill; with 4-bit KV a 32 GiB memory budget holds the 1M context, 16 concurrent lanes |
 
 ## Benchmark results (NVIDIA GPU & Huawei Ascend 910B)
 
@@ -62,6 +63,25 @@ Engine `vLLM 0.34.0` (`cuda13.0-vllm0.34.0-r1`, FP8 KV cache):
 - Concurrent aggregate throughput: C=16 **1,013.7–1,029.7 tok/s**
 - Prefill: 4K–64K **4,387–5,782 tok/s**, 100% NIAH pass across 4K/16K/32K/64K
 - Functional checks: tool calling passed, vision input passed
+
+## Benchmark results (Apple Mac Studio M4 Max 128 GB) · `q4k-splash-apple-dflash2`
+
+Measured on 2026-12-21 on a Mac Studio (M4 Max, 16-core CPU / 40-core GPU, 128 GB unified memory, macOS 26.5) with the environment package `gpuworks/gpuworks-runner:metal26.4-splash1.9.1-r1`, streaming through the GPUWorks gateway (default sampling with reasoning, 1,024 output tokens per single-stream request, 512 per concurrent request). The baseline is llama.cpp b13584 (Metal, `-fa on -ctk q8_0 -ctv q8_0 -np 4`) on the same Mac with the same weights.
+
+| Metric | Splash 1.9.1 + DFlash-2 (this profile) | llama.cpp b13584, no speculation | llama.cpp b13584 + DFlash-2 |
+|---|---|---|---|
+| Single-stream decode (code / math / JSON / Chinese chat) | **77–84 / 89 / 100–102 / 55–59 tok/s** | 28.6 tok/s | 24–40 tok/s |
+| Single-stream TTFT | 0.13–0.37 s | 0.21–0.51 s | 0.22–0.53 s |
+| Aggregate throughput at 4 / 8 / 16 concurrent | **117 / 132 / 141 tok/s** | 56 / 60 / 60 tok/s | 32 / 36 / 34 tok/s |
+| TTFT P50 at 16 concurrent | **1.7 s** | 51.5 s | 82.7 s |
+| Prefill at 7K / 27K / 107K tokens | **519 / 493 / 378 tok/s** | 242 tok/s (7K) | 243 tok/s (7K) |
+
+- Single-stream decode is **2–3.6×** non-speculative llama.cpp. Reading the 15.7 GB of Q4_K weights caps plain decode on an M4 Max at about 30–35 tok/s, which llama.cpp already reaches; the gain comes from Splash's DFlash-2, which accepts about 3 tokens per decode cycle.
+- Prefill is about **2×** llama.cpp: Splash calibrates the Neural Engine at start and hands it part of the FFN for long prompts.
+- `--max-concurrent-requests 16`: with Splash's default 4 lanes, 16 concurrent requests queue (TTFT P50 23.5 s); with 16 lanes TTFT P50 drops to 1.7 s and aggregate throughput rises from 118 to 141 tok/s, with no change to a single stream.
+- `--kv-format q4_gs32_zpf16` stores the 4-bit KV the model was trained with; decode measured the same as INT8 KV, a 107K-token prompt completed within the 32 GiB budget, and Splash reports the full 1M context.
+- Splash 1.9.0 (same as 1.9.1) and MLX 4-bit weights (`mlx-community/Muse-Glimmer-1.5-30B-MLX-4bit`, same as GGUF Q4_K) were also measured on this Mac; the profile uses Meta's GGUF, which ships the vision projector.
+- From Deploy to ready took about 2 minutes (pulling the 121 MB package, warm-up and Neural Engine calibration, weights already on the node). Tool calls, image input (`image_url`) and turning thinking off with `reasoning_effort` all passed.
 
 ## Benchmark results (T-Head PPU-ZW810E 96 GiB HBM3)
 
@@ -112,4 +132,5 @@ Recorded on 2026-12-22 through GPUWorks on one Radeon AI PRO R9700 32 GB (RDNA4,
 - **TP degrees restricted to 1 or 2**: the model has 2 KV heads (`num_key_value_heads: 2`), so TP=1 and TP=2 avoid KV head replication overhead.
 - **Video disabled by default**: `--limit-mm-per-prompt '{"image":4,"video":0}'` skips the 76,800-token video encoder warmup budget to maximize KV cache capacity; remove or override it if video input is needed.
 - **DFlash-2 concurrency cap**: `--max-num-seqs 64` on the PPU profile avoids a vLLM 0.34 DFlash-2 warmup bug at higher default sequence caps.
+- **Mac hardware and OS requirements**: Splash supports Apple M3 or newer on macOS 26.4 or later; the profile only matches M3 and newer chips, and Splash refuses to start on a node below macOS 26.4, so update macOS first. Splash also refuses to start while macOS reports critical memory pressure: when other large models run on the same Mac, keep at least 32 GiB free.
 - **Ascend 910B profile selection**: `bf16-vllm-ascend-910b-dflash2` targets single-stream and low-to-moderate concurrency latency (minimum 4 × 32 GiB or 2 × 64 GiB HBM); for higher concurrency (C ≥ 8) where aggregate throughput and low TTFT are prioritized, use the non-speculative `bf16-vllm-ascend-910b` profile.

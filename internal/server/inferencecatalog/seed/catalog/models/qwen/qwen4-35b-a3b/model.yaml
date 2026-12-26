@@ -6690,3 +6690,119 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Apple silicon (M3 or newer, macOS 26.4+) through Splash: mlx-community's
+# 4-bit MLX conversion with incoai's DFlash-2 drafter. Splash streams the 11 GB
+# PLE n-gram table from the SSD (a 200 MiB row cache stays in memory), keeps
+# about 24 GB resident, and spills long requests' KV to its SSD cache, so a
+# 32 GiB budget serves the full 1M context. --kv-format nvfp4 stores the KV the
+# model was trained with; it measured the same as INT8 KV. Measured on an M4
+# Max Mac Studio (128 GB): 174-343 tokens/s single stream, 610 tokens/s in
+# total at 16 concurrent requests with TTFT P50 0.32 s, prefill about 2,000
+# tokens/s on 7K and 27K-token prompts. --max-memory holds Splash to the budget
+# placement reserves; --idle-release off keeps the weights wired.
+- name: mlx4-splash-apple-dflash2
+  display_name_zh_cn: Apple 芯片 · MLX 4bit + DFlash-2 · Splash
+  display_name_en: Apple silicon · MLX 4bit + DFlash-2 · Splash
+  scenario: latency
+  engine: callable
+  image: gpuworks/gpuworks-runner:metal26.4-splash1.9.1-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal26.4-splash1.9.1-r1
+  - quay.io/gpuworks/gpuworks-runner:metal26.4-splash1.9.1-r1
+  - gpuworks/gpuworks-runner:metal26.4-splash1.9.1-r1
+  weights:
+    quantization: mlx-4bit
+    sources:
+    - modelscope:
+        repo_id: mlx-community/Qwen4-35B-A3B-4bit
+        revision: 40ce256aaa190ebdccc9b04cdacebfd1c1617181
+    - huggingface:
+        repo_id: mlx-community/Qwen4-35B-A3B-4bit
+        revision: 8f55c0174eea7d6ee46ccaefdc1b59b219800209
+  weight_bytes: 32179115760
+  gpus:
+    vendor: apple
+    name: (^|[^A-Za-z0-9])M([3-9]|[1-9][0-9])([^A-Za-z0-9]|$)
+  entrypoint:
+  - splash
+  args:
+  - serve
+  - --model
+  - Qwen/Qwen4-35B-A3B
+  - --model-dir
+  - /models/target
+  - --draft-model
+  - /models/draft
+  - --offline
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-model-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  - --announce-served-name
+  - --no-webui
+  - --max-memory
+  - ${GPUWORKS_SPLASH_MAX_MEMORY_GIB}G
+  - --kv-format
+  - nvfp4
+  - --max-concurrent-requests
+  - '16'
+  - --idle-release
+  - 'off'
+  components:
+  - name: target
+    role: primary
+    weights:
+      quantization: mlx-4bit
+      sources:
+      - modelscope:
+          repo_id: mlx-community/Qwen4-35B-A3B-4bit
+          revision: 40ce256aaa190ebdccc9b04cdacebfd1c1617181
+      - huggingface:
+          repo_id: mlx-community/Qwen4-35B-A3B-4bit
+          revision: 8f55c0174eea7d6ee46ccaefdc1b59b219800209
+    weight_bytes: 32179115760
+    mount_path: /models/target
+  - name: draft
+    role: speculative_draft
+    model_id: incoai/qwen4-35b-a3b-dflash2
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: incoai/Qwen4-35B-A3B-DFlash2
+          revision: 25f7ea3b722fbbba1b85ec6815f8dbf865a8f90e
+      - huggingface:
+          repo_id: incoai/Qwen4-35B-A3B-DFlash2
+          revision: c5a9152602aa9af9165e518f1df3aa09688217fe
+    weight_bytes: 790630934
+    mount_path: /models/draft
+  start_timeout_sec: 900
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          # About 24 GB resident (weights less the SSD-streamed PLE table, the
+          # drafter) plus 16 lanes; long KV spills to the SSD cache. 32 GiB of
+          # Metal memory: a 48 GB Mac (36 GiB for Metal) or larger.
+          if gpu.min_memory_gib < 34:
+              return reject("needs a 48 GB Mac or larger: Splash keeps about 24 GB resident plus 16 lanes within 32 GiB")
+          return accept(gpu_memory_mib_per_device=32768, variables={"SPLASH_MAX_MEMORY_GIB": 32})
+  api:
+    health_endpoint: /ready
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    # Running requests are Splash's active decode lanes and waiting ones its
+    # scheduler queue (splash_frontend_* count the chat page's sessions).
+    metrics:
+      endpoint: /metrics
+      map:
+        splash_state_active_lanes: requests_running
+        splash_scheduler_queued: requests_waiting
+        splash_cache_prompt_tokens_total: prompt_tokens_total
+        splash_cache_reused_tokens_total: prompt_tokens_cache_hit_total
+        splash_decode_output_tokens_total: generation_tokens_total
+        splash_accepted_draft_tokens_total: spec_accepted_tokens_total

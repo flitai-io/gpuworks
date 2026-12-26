@@ -56,4 +56,41 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Apple silicon (macOS 15+, M1-M5) through vllm-metal. Measured on an M4 Max Mac
+# Studio (128 GB): 99 tokens/s single stream, 313 tokens/s in total at 16
+# concurrent requests with TTFT P50 0.94 s, prefill 1,473 tokens/s on a 6.9K-token
+# prompt. The context is capped so one sequence's KV cache fits a 32-48 GB Mac; a deployment
+# may raise it.
+- name: mlx4-vllm-apple
+  display_name_zh_cn: Apple 芯片 · MLX 4bit
+  display_name_en: Apple silicon · MLX 4bit
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:metal15.0-vllm0.35.0-r1
+  weights:
+    quantization: mlx-4bit
+    sources:
+    - modelscope:
+        repo_id: mlx-community/Nemotron-Labs-Cascade-3-30B-A3B-MLX-4bit
+        revision: f9fbd036f379e571e38db65d318875a3acc41e45
+    - huggingface:
+        repo_id: mlx-community/Nemotron-Labs-Cascade-3-30B-A3B-MLX-4bit
+        revision: 4c140920741482913ea9cc9071387fba1395e226
+  weight_bytes: 17792589845
+  gpus:
+    vendor: apple
+  args:
+  - --reasoning-parser
+  - nemotron_v3
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --max-model-len
+  - '65536'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 input_modalities: [text]

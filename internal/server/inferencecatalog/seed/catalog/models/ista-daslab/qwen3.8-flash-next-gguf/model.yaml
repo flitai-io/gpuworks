@@ -169,4 +169,116 @@ specs:
     request_stats:
       timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
       timings.predicted_ms: {to: decode_seconds, scale: 0.001}
+# Apple silicon (M3 or newer, macOS 26.4+) through Splash: ISTA's Q2_0 GGUF with
+# incoai's DFlash-2 drafter, text only (the Q2_0 folder carries no projector).
+# Measured on an M4 Max Mac Studio (128 GB): 92-185 tokens/s single stream,
+# 314 tokens/s in total at 16 concurrent requests with TTFT P50 0.60 s, prefill
+# 1,028 tokens/s on a 6.9K-token prompt; about 41 GB resident.
+- name: q2-splash-apple-dflash2
+  display_name_zh_cn: Apple 芯片 · GGUF Q2_0 + DFlash-2 · Splash · ≥96G
+  display_name_en: Apple silicon · GGUF Q2_0 + DFlash-2 · Splash · 96G+
+  scenario: latency
+  engine: callable
+  image: gpuworks/gpuworks-runner:metal26.4-splash1.9.2-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal26.4-splash1.9.2-r1
+  - quay.io/gpuworks/gpuworks-runner:metal26.4-splash1.9.2-r1
+  - gpuworks/gpuworks-runner:metal26.4-splash1.9.2-r1
+  weights:
+    quantization: GSQ-RCO Q2_0
+    sources:
+    - modelscope:
+        repo_id: ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF
+        revision: a8adce3aa4137817f15462bcbf28608c34ec42ab
+        subfolder: Q2_0
+    - huggingface:
+        repo_id: ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF
+        revision: c3e6af47c7b11706ce9e81bf93044468c696c2aa
+        subfolder: Q2_0
+  weight_bytes: 66423878624
+  gpus:
+    vendor: apple
+    name: (^|[^A-Za-z0-9])M([3-9]|[1-9][0-9])([^A-Za-z0-9]|$)
+  entrypoint:
+  - splash
+  args:
+  - serve
+  - --model
+  - ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF
+  - --model-dir
+  - /models/target/Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-Q2_0-00001-of-00002.gguf
+  - --draft-model
+  - /models/draft
+  - --offline
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-model-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  - --announce-served-name
+  - --no-webui
+  - --max-memory
+  - ${GPUWORKS_SPLASH_MAX_MEMORY_GIB}G
+  - --language-only
+  - --max-concurrent-requests
+  - '16'
+  - --idle-release
+  - 'off'
+  components:
+  - name: target
+    role: primary
+    weights:
+      quantization: GSQ-RCO Q2_0
+      sources:
+      - modelscope:
+          repo_id: ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF
+          revision: a8adce3aa4137817f15462bcbf28608c34ec42ab
+          subfolder: Q2_0
+      - huggingface:
+          repo_id: ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF
+          revision: c3e6af47c7b11706ce9e81bf93044468c696c2aa
+          subfolder: Q2_0
+    weight_bytes: 66423878624
+    mount_path: /models/target
+  - name: draft
+    role: speculative_draft
+    model_id: incoai/qwen3.8-flash-next-dflash2
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: incoai/Qwen3.8-Flash-Next-DFlash2
+          revision: e22d55d146d48d8f0623b719a364ca5f73119b8b
+      - huggingface:
+          repo_id: incoai/Qwen3.8-Flash-Next-DFlash2
+          revision: a22a1744e85c17364dcc54a6a420af7135d4c7f6
+    weight_bytes: 1206438325
+    mount_path: /models/draft
+  start_timeout_sec: 900
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          # 41 GB resident; the n-gram table streams from the SSD. 64 GiB is the budget measured.
+          if gpu.min_memory_gib < 66:
+              return reject("needs a 96 GB Mac or larger: Splash keeps about 41 GB resident plus 16 lanes within 64 GiB")
+          return accept(gpu_memory_mib_per_device=65536, variables={"SPLASH_MAX_MEMORY_GIB": 64})
+  api:
+    health_endpoint: /ready
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    # Running requests are Splash's active decode lanes and waiting ones its
+    # scheduler queue (splash_frontend_* count the chat page's sessions).
+    metrics:
+      endpoint: /metrics
+      map:
+        splash_state_active_lanes: requests_running
+        splash_scheduler_queued: requests_waiting
+        splash_cache_prompt_tokens_total: prompt_tokens_total
+        splash_cache_reused_tokens_total: prompt_tokens_cache_hit_total
+        splash_decode_output_tokens_total: generation_tokens_total
+        splash_accepted_draft_tokens_total: spec_accepted_tokens_total
 input_modalities: [text]
