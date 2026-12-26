@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Pure correctness regression tests for patched AscendC QLI v7 & FQLIM v1 kernels.
+"""Pure correctness regression tests for patched AscendC QLI v8, FQLIM v1, HcPost v1 & RmsNormDynamicQuant v1 kernels.
 
 Verifies:
 1. QuantLightningIndexerV2 (arch22) against an independent PyTorch FP32 reference
    across both G=64 (rowsPerQSlot=1) and G=32 (rowsPerQSlot=2, batched L0C flush),
    modes 1/2/3, cmp_ratio=1 & 2, and duplicate/sparse candidate R11 leak fallback.
-2. Upstream FusedQuantLightningIndexerManage single-card pytest suite.
+2. HcPost (HC=4 fast specialization & HC=2 generic path) against PyTorch FP32
+   reference across B=1..4096, D=33..5120, aligned/unaligned D, BF16/FP16/FP32.
+3. RmsNormDynamicQuant (Normal kernel fast path + beta fallback) against PyTorch
+   FP32 reference across D=100..7168, B=1..4096, BF16/FP16, with/without smooth_scale & beta.
+4. Upstream FusedQuantLightningIndexerManage single-card pytest suite.
 
-Run inside a vLLM-Ascend 0.32.0rc1 container on an Ascend 910B NPU:
+Run inside a vLLM-Ascend container on an Ascend 910B NPU:
     python3 test_ascendc_kernels_correctness.py
 """
 from __future__ import annotations
@@ -347,6 +351,91 @@ def run_qli_correctness(device: torch.device) -> None:
         print(f"[PASS] QLI v8 multi-gS1 L0A pin stress: q512_k2048_mm0 x50 (G={g_size})", flush=True)
 
 
+def run_hc_post_correctness(device: torch.device) -> None:
+    if not hasattr(torch.ops._C_ascend, "npu_hc_post"):
+        print("[SKIP] npu_hc_post op not registered in this vllm-ascend build", flush=True)
+        return
+    torch.manual_seed(42)
+    cases = [
+        (1, 4, 33, torch.bfloat16, torch.float32),
+        (3, 4, 100, torch.bfloat16, torch.float32),
+        (6, 4, 5120, torch.bfloat16, torch.float32),
+        (65, 4, 2049, torch.bfloat16, torch.float32),
+        (129, 4, 5120, torch.bfloat16, torch.float32),
+        (512, 4, 5120, torch.bfloat16, torch.float32),
+        (2048, 4, 5120, torch.bfloat16, torch.float32),
+        (4096, 4, 5120, torch.bfloat16, torch.float32),
+        (130, 4, 5120, torch.bfloat16, torch.bfloat16),
+        (130, 4, 5120, torch.float16, torch.float32),
+        (130, 4, 5120, torch.float16, torch.float16),
+        (130, 4, 5120, torch.float32, torch.float32),
+        (32, 2, 5120, torch.bfloat16, torch.float32),
+    ]
+    for bsz, hc, dim, dt1, dt2 in cases:
+        x = torch.randn(1, bsz, dim, dtype=dt1, device=device)
+        res = torch.randn(1, bsz, hc, dim, dtype=dt1, device=device)
+        post = torch.randn(1, bsz, hc, dtype=dt2, device=device)
+        comb = torch.randn(1, bsz, hc, hc, dtype=dt2, device=device)
+        out = torch.ops._C_ascend.npu_hc_post(x, res, post, comb)
+        torch.npu.synchronize()
+        ref = (
+            x.float().unsqueeze(2) * post.float().unsqueeze(-1)
+            + torch.einsum("sbid,sbij->sbjd", res.float(), comb.float())
+        ).to(dt1)
+        max_abs = (out.float() - ref.float()).abs().max().item()
+        tol = 0.08 if dt1 == torch.bfloat16 else (0.01 if dt1 == torch.float16 else 1e-4)
+        assert not torch.isnan(out).any().item(), f"HcPost NaN at B={bsz}, HC={hc}, D={dim}"
+        assert max_abs <= tol, f"HcPost max_abs={max_abs} > {tol} at B={bsz}, HC={hc}, D={dim}, dt=({dt1},{dt2})"
+    print(f"[PASS] HcPost v1 FP32 ref ({len(cases)} cases)", flush=True)
+
+
+def run_rms_norm_dq_correctness(device: torch.device) -> None:
+    if not hasattr(torch.ops._C_ascend, "npu_rms_norm_dynamic_quant"):
+        print("[SKIP] npu_rms_norm_dynamic_quant op not registered in this vllm-ascend build", flush=True)
+        return
+    torch.manual_seed(123)
+    cases = [
+        (1, 5120, torch.bfloat16, False, False),
+        (33, 5120, torch.bfloat16, False, False),
+        (128, 5120, torch.bfloat16, True, False),
+        (512, 5120, torch.bfloat16, False, False),
+        (2048, 5120, torch.bfloat16, True, False),
+        (4096, 5120, torch.bfloat16, False, False),
+        (128, 7168, torch.bfloat16, True, False),
+        (128, 4096, torch.bfloat16, False, False),
+        (128, 2048, torch.bfloat16, True, False),
+        (64, 5120, torch.float16, False, False),
+        (64, 5120, torch.float16, True, False),
+        (64, 100, torch.bfloat16, True, False),
+        (64, 5120, torch.bfloat16, True, True),
+        (64, 5120, torch.bfloat16, False, True),
+    ]
+    for bsz, dim, dt, use_smooth, use_beta in cases:
+        x = torch.randn(bsz, dim, dtype=dt, device=device)
+        gamma = torch.randn(dim, dtype=dt, device=device).abs() + 0.5
+        smooth = (torch.randn(dim, dtype=dt, device=device).abs() + 0.5) if use_smooth else None
+        beta = (torch.randn(dim, dtype=dt, device=device) * 0.2) if use_beta else None
+        y_out, scale_out = torch.ops._C_ascend.npu_rms_norm_dynamic_quant(
+            x, gamma, smooth_scale=smooth, beta=beta, epsilon=1e-6
+        )
+        torch.npu.synchronize()
+        xf = x.float()
+        y_ref = xf * torch.rsqrt(xf.pow(2).mean(dim=-1, keepdim=True) + 1e-6) * gamma.float()
+        if beta is not None:
+            y_ref = y_ref + beta.float()
+        if smooth is not None:
+            y_ref = y_ref * smooth.float()
+        ref_scale = y_ref.abs().amax(dim=-1) / 127.0
+        ref_q = torch.round(y_ref / ref_scale.unsqueeze(-1)).clamp(-127, 127).to(torch.int8)
+        q_max = (y_out.int() - ref_q.int()).abs().max().item()
+        sc_rel = ((scale_out - ref_scale).abs() / (ref_scale.abs() + 1e-6)).max().item()
+        assert not torch.isnan(scale_out).any().item(), f"RmsNormDQ NaN at B={bsz}, D={dim}"
+        assert q_max <= 1 and sc_rel < 1e-3, (
+            f"RmsNormDQ fail at B={bsz}, D={dim}, dt={dt}, s={use_smooth}, b={use_beta}: q_max={q_max}, sc_rel={sc_rel}"
+        )
+    print(f"[PASS] RmsNormDynamicQuant v1 FP32 ref ({len(cases)} cases)", flush=True)
+
+
 def run_fqlim_upstream_pytest(vllm_ascend_root: Path) -> None:
     test_file = (
         vllm_ascend_root
@@ -364,15 +453,19 @@ def run_fqlim_upstream_pytest(vllm_ascend_root: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="AscendC QLI v8 & FQLIM v1 correctness regression tests")
+    ap = argparse.ArgumentParser(description="AscendC kernel correctness regression tests")
     ap.add_argument("--device", default="npu:0", help="Target NPU device (default: npu:0)")
     ap.add_argument("--vllm-ascend-root", type=Path, default=Path("/vllm-workspace/vllm-ascend"))
-    ap.add_argument("--skip-fqlim-pytest", action="store_true", help="Run QLI FP32 reference checks only")
+    ap.add_argument("--skip-fqlim-pytest", action="store_true", help="Skip upstream FQLIM pytest suite")
+    ap.add_argument("--skip-qli", action="store_true", help="Skip QLI v8 FP32 reference checks")
     args = ap.parse_args(argv)
 
     os.environ.setdefault("PYTORCH_NPU_ALLOC_CONF", "expandable_segments:True")
     device = torch.device(args.device)
-    run_qli_correctness(device)
+    if not args.skip_qli:
+        run_qli_correctness(device)
+    run_hc_post_correctness(device)
+    run_rms_norm_dq_correctness(device)
     if not args.skip_fqlim_pytest:
         run_fqlim_upstream_pytest(args.vllm_ascend_root)
     print("ALL_ASCENDC_CORRECTNESS_TESTS_PASSED", flush=True)

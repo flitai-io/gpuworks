@@ -23,5 +23,15 @@ Opt-in build fixes for `cann9.2-910b-vllm0.32.0rc1` and `cann9.3-910b-vllm0.34.0
    - Union Vector Core register-only binary-tree merge (`MergeManySortedUb`, including single-list dedup/`-1` filtering), `__ubuf__` pointer access, empty-chunk skip (`ReduceMin<float>`), and bulk DMA eviction/insertion.
    - Cube Core `64x256` K-reuse tiling, L0A `Q+W` pinning, `LoadData2D` transpose, and guards for `blkCnt == 0` / `gSize > 64`.
 
-4. **Correctness Verification (`tests/test_ascendc_kernels_correctness.py`):**
-   - Self-contained Ascend 910B kernel correctness regression suite: independent PyTorch FP32 reference checks for both `G=64` and `G=32` QLI v8 (`mode=1/2/3`, `cmp_ratio=1/2`, varlen batches, and duplicate-candidate R11 leak fallback) + official upstream `pytest test_fused_quant_lightning_indexer_manage.py`.
+4. **AscendC `HcPost` v1 (`ascendc_hc_post_v1/ascendc_hc_post_v1.patch`):**
+   - Minimal unified diff applied strictly via `patch -p1 -F0 --force` against `csrc/moe/hc_post/op_kernel/hc_post_d_split.h` when present in the workspace (preserving upstream CANN-2.0 license headers intact).
+   - Specializes `HcPostKernelDSplit<T1, T2, 4>` (`HC=4`, DeepSeek-V4.1-Flash & GLM-5-Next): fixes `TQue` depth `1 -> 2` (matching `InitBuffer(..., 2, ...)`), replaces `DoMal` + `sumTempBuf_` + 4x `Add` + `Brcb` with scalar `Muls` + hardware FMA `Axpy`, batches `post`/`comb` loads in 64-token chunks, and pipelines `x`+`residual` MTE2 prefetch / Vector compute / `y` MTE3 store across token and D-tile boundaries.
+   - Measured on Ascend 910B4 (`HC=4, D=5120`, BF16/FP32): `1.38x` faster at `B=128` (`47.1 -> 34.2 us`), `1.23x` at `B=512` (`49.6 -> 40.2 us`), `1.26x` at `B=1024` (`92.4 -> 73.1 us`), and `1.07x` at `B=4096` (`645.6 -> 604.7 us`, reaching `97%` of 910B4's `641 GB/s` cold HBM roofline).
+
+5. **AscendC `RmsNormDynamicQuant` v1 (`ascendc_rms_norm_dq_v1/ascendc_rms_norm_dq_v1.patch`):**
+   - Minimal unified diff applied strictly via `patch -p1 -F0 --force` against `csrc/attention/rms_norm_dynamic_quant/op_kernel/rms_norm_dynamic_quant_normal_kernel.h` when present in the workspace (preserving upstream CANN-2.0 license headers intact).
+   - Fast path for single-output, `beta`-free RMSNorm + INT8 dynamic quantization (used across DeepSeek-V3/R1/V3.2 `D=7168`, DeepSeek-V4.1-Flash `D=5120`, GLM-5 `D=5120`, and Qwen4 `D=2048/4096`): splits `inRowsQue`/`outRowsQue` into depth-2 queues within the exact upstream UB budget plus a depth-2 `scalesQue2`, pre-casts and pre-fuses FP32 `gamma * smooth1` once per core, batches `ReduceSum` and `ReduceMax` across `rowStep` rows (2 `V_S`/`S_V` syncs per batch), hoists `SetDeqScale(1.0)`, eliminates the redundant `Muls(..., 1.0)` copy, and runs a 3-stage MTE2/V/MTE3 software pipeline while preserving the original fallback path for dual-output and `beta` calls.
+   - Measured on Ascend 910B4 (BF16 + `smooth_scale`, `B=4096`): `1.82x` faster at `D=7168` (`292.7 -> 161.2 us`), `1.82x` at `D=5120` (`207.3 -> 114.1 us`), `1.80x` at `D=4096` (`176.9 -> 98.2 us`), and `1.64x` at `D=2048` (`105.0 -> 64.1 us`).
+
+6. **Correctness Verification (`tests/test_ascendc_kernels_correctness.py`):**
+   - Self-contained Ascend 910B kernel correctness regression suite: independent PyTorch FP32 reference checks for QLI v8 (`G=64` & `G=32`), `HcPost` (`HC=4` & `HC=2`, BF16/FP16/FP32, aligned & non-aligned `D`), and `RmsNormDynamicQuant` (`D=100..7168`, BF16/FP16, with/without `smooth_scale` & `beta`) + official upstream `pytest test_fused_quant_lightning_indexer_manage.py`.

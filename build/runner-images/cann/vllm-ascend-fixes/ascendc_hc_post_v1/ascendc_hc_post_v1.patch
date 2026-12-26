@@ -1,0 +1,317 @@
+--- a/csrc/moe/hc_post/op_kernel/hc_post_d_split.h
++++ b/csrc/moe/hc_post/op_kernel/hc_post_d_split.h
+@@ -420,5 +420,314 @@
+     }
+ }
+ 
++
++template <typename T1, typename T2>
++class HcPostKernelDSplit<T1, T2, 4> {
++public:
++    static constexpr int64_t HEADS = 4;
++    static constexpr int64_t COEFF_CHUNK = 64;
++
++    __aicore__ inline HcPostKernelDSplit() {}
++
++    __aicore__ inline void Init(GM_ADDR x, GM_ADDR residual, GM_ADDR post, GM_ADDR comb, GM_ADDR y, GM_ADDR workspace,
++                                const HcPostTilingData* tilingData, TPipe* pipe)
++    {
++        blkIdx_ = GetBlockIdx();
++        if (blkIdx_ >= tilingData->usedCoreNum) {
++            return;
++        }
++        tiling_ = tilingData;
++        pipe_ = pipe;
++        dParam_ = tilingData->dParam;
++        batchOneCoreTail_ = tilingData->batchOneCoreTail;
++        batchOneCore_ = tilingData->batchOneCore;
++        dOnceDealing_ = tilingData->dOnceDealing;
++        dLastDealing_ = tilingData->dLastDealing;
++        dSplitTime_ = tilingData->dSplitTime;
++        isFrontCore_ = blkIdx_ < tilingData->frontCore;
++        int64_t frontCore = tilingData->frontCore;
++
++        int64_t batchStart = isFrontCore_ ? (blkIdx_ * batchOneCore_) : (blkIdx_ * batchOneCoreTail_ + frontCore);
++        xGm_.SetGlobalBuffer((__gm__ T1*)x + batchStart * dParam_);
++        residualGm_.SetGlobalBuffer((__gm__ T1*)residual + batchStart * HEADS * dParam_);
++        postGm_.SetGlobalBuffer((__gm__ T2*)post + batchStart * HEADS);
++        combGm_.SetGlobalBuffer((__gm__ T2*)comb + batchStart * HEADS * HEADS);
++        yGm_.SetGlobalBuffer((__gm__ T1*)y + batchStart * HEADS * dParam_);
++
++        int64_t dAlignT1 = RoundUp<T1>(dOnceDealing_);
++        int64_t dAlignF32 = RoundUp<float>(dOnceDealing_);
++
++        pipe_->InitBuffer(xQue_, 2, dAlignT1 * sizeof(T1));
++        pipe_->InitBuffer(resQue_, 2, HEADS * dAlignT1 * sizeof(T1));
++        pipe_->InitBuffer(outQue_, 2, HEADS * dAlignT1 * sizeof(T1));
++
++        pipe_->InitBuffer(postChunkBuf_, CeilAlign(COEFF_CHUNK * HEADS * static_cast<int32_t>(sizeof(T2)), BLOCK_SIZE));
++        pipe_->InitBuffer(combChunkBuf_,
++                          CeilAlign(COEFF_CHUNK * HEADS * HEADS * static_cast<int32_t>(sizeof(T2)), BLOCK_SIZE));
++        if constexpr (sizeof(T2) == 2) {
++            pipe_->InitBuffer(postFp32Buf_, COEFF_CHUNK * HEADS * sizeof(float));
++            pipe_->InitBuffer(combFp32Buf_, COEFF_CHUNK * HEADS * HEADS * sizeof(float));
++        }
++
++        if constexpr (sizeof(T1) == 2) {
++            pipe_->InitBuffer(xCastBuf_, dAlignF32 * sizeof(float));
++            pipe_->InitBuffer(resCastBuf_, HEADS * dAlignF32 * sizeof(float));
++            pipe_->InitBuffer(outCastBuf_, HEADS * dAlignF32 * sizeof(float));
++        }
++    }
++
++    __aicore__ inline void Process()
++    {
++        if (blkIdx_ >= tiling_->usedCoreNum) {
++            return;
++        }
++        int64_t batchSize = isFrontCore_ ? batchOneCore_ : batchOneCoreTail_;
++        if (batchSize <= 0) {
++            return;
++        }
++        DoProcess(batchSize);
++    }
++
++private:
++    __aicore__ inline void DecodeTile(int64_t tileIdx, int64_t dTotalLoops, int64_t& bLocal, int64_t& dLoop,
++                                      int64_t& dealNum) const
++    {
++        bLocal = tileIdx / dTotalLoops;
++        dLoop = tileIdx - bLocal * dTotalLoops;
++        dealNum = (dLoop < dSplitTime_) ? dOnceDealing_ : dLastDealing_;
++    }
++
++    __aicore__ inline void IssueCopyInTile(int64_t batchIndex, int64_t dLoop, int64_t dealNum)
++    {
++        LocalTensor<T1> xUb = xQue_.AllocTensor<T1>();
++        DataCopyExtParams xParams{1, static_cast<uint32_t>(dealNum * sizeof(T1)), 0, 0, 0};
++        DataCopyPadExtParams<T1> padParams{false, 0, 0, 0};
++        DataCopyPad(xUb, xGm_[batchIndex * dParam_ + dLoop * dOnceDealing_], xParams, padParams);
++        xQue_.EnQue<T1>(xUb);
++
++        LocalTensor<T1> resUb = resQue_.AllocTensor<T1>();
++        DataCopyExtParams resParams{
++            static_cast<uint16_t>(HEADS),
++            static_cast<uint32_t>(dealNum * sizeof(T1)),
++            static_cast<uint32_t>((dParam_ - dealNum) * sizeof(T1)),
++            0,
++            0,
++        };
++        DataCopyPad(resUb, residualGm_[batchIndex * HEADS * dParam_ + dLoop * dOnceDealing_], resParams, padParams);
++        resQue_.EnQue<T1>(resUb);
++    }
++
++    __aicore__ inline void IssueCopyOutTile(int64_t batchIndex, int64_t dLoop, int64_t dealNum)
++    {
++        LocalTensor<T1> outUb = outQue_.DeQue<T1>();
++        DataCopyExtParams outParams{
++            static_cast<uint16_t>(HEADS),
++            static_cast<uint32_t>(dealNum * sizeof(T1)),
++            0,
++            static_cast<uint32_t>((dParam_ - dealNum) * sizeof(T1)),
++            0,
++        };
++        AscendC::DataCopyPad(yGm_[batchIndex * HEADS * dParam_ + dLoop * dOnceDealing_], outUb, outParams);
++        outQue_.FreeTensor(outUb);
++    }
++
++    __aicore__ inline void LoadCoeffChunk(int64_t chunkStart, int64_t chunkLen, LocalTensor<float>& postFp32,
++                                          LocalTensor<float>& combFp32)
++    {
++        LocalTensor<T2> postRaw = postChunkBuf_.Get<T2>();
++        LocalTensor<T2> combRaw = combChunkBuf_.Get<T2>();
++        DataCopyPadExtParams<T2> padParams{false, 0, 0, 0};
++        DataCopyExtParams postParams{1, static_cast<uint32_t>(chunkLen * HEADS * sizeof(T2)), 0, 0, 0};
++        DataCopyExtParams combParams{1, static_cast<uint32_t>(chunkLen * HEADS * HEADS * sizeof(T2)), 0, 0, 0};
++        DataCopyPad(postRaw, postGm_[chunkStart * HEADS], postParams, padParams);
++        DataCopyPad(combRaw, combGm_[chunkStart * HEADS * HEADS], combParams, padParams);
++
++        if constexpr (sizeof(T2) == 2) {
++            event_t evM2V = static_cast<event_t>(pipe_->FetchEventID(HardEvent::MTE2_V));
++            SetFlag<HardEvent::MTE2_V>(evM2V);
++            WaitFlag<HardEvent::MTE2_V>(evM2V);
++
++            postFp32 = postFp32Buf_.Get<float>();
++            combFp32 = combFp32Buf_.Get<float>();
++            Cast(postFp32, postRaw, RoundMode::CAST_NONE, static_cast<int32_t>(chunkLen * HEADS));
++            Cast(combFp32, combRaw, RoundMode::CAST_NONE, static_cast<int32_t>(chunkLen * HEADS * HEADS));
++
++            event_t evVS = static_cast<event_t>(pipe_->FetchEventID(HardEvent::V_S));
++            SetFlag<HardEvent::V_S>(evVS);
++            WaitFlag<HardEvent::V_S>(evVS);
++        } else {
++            event_t evM2S = static_cast<event_t>(pipe_->FetchEventID(HardEvent::MTE2_S));
++            SetFlag<HardEvent::MTE2_S>(evM2S);
++            WaitFlag<HardEvent::MTE2_S>(evM2S);
++            postFp32 = postRaw;
++            combFp32 = combRaw;
++        }
++    }
++
++    __aicore__ inline void ComputeTile(const float postVal[HEADS], const float combVal[HEADS][HEADS],
++                                       int64_t batchIndex, int64_t dLoop, int64_t dealNum)
++    {
++        LocalTensor<T1> xUb = xQue_.DeQue<T1>();
++        LocalTensor<T1> resUb = resQue_.DeQue<T1>();
++
++        int32_t inAlign = RoundUp<T1>(dealNum);
++        int32_t outAlign = RoundUp<float>(dealNum);
++        bool contiguous = (dealNum == inAlign) && (dealNum == outAlign);
++
++        if constexpr (sizeof(T1) == 2) {
++            LocalTensor<float> xFp32 = xCastBuf_.Get<float>();
++            LocalTensor<float> resFp32 = resCastBuf_.Get<float>();
++            LocalTensor<float> outFp32 = outCastBuf_.Get<float>();
++
++            Cast(xFp32, xUb, RoundMode::CAST_NONE, static_cast<int32_t>(dealNum));
++            if (contiguous) {
++                Cast(resFp32, resUb, RoundMode::CAST_NONE, static_cast<int32_t>(HEADS * dealNum));
++            } else {
++#pragma unroll
++                for (int32_t i = 0; i < HEADS; i++) {
++                    Cast(resFp32[i * outAlign], resUb[i * inAlign], RoundMode::CAST_NONE,
++                         static_cast<int32_t>(dealNum));
++                }
++            }
++            PipeBarrier<PIPE_V>();
++            xQue_.FreeTensor(xUb);
++            resQue_.FreeTensor(resUb);
++
++#pragma unroll
++            for (int32_t j = 0; j < HEADS; j++) {
++                Muls(outFp32[j * outAlign], xFp32, postVal[j], static_cast<int32_t>(dealNum));
++            }
++            PipeBarrier<PIPE_V>();
++
++#pragma unroll
++            for (int32_t i = 0; i < HEADS; i++) {
++                LocalTensor<float> resHead = resFp32[i * outAlign];
++#pragma unroll
++                for (int32_t j = 0; j < HEADS; j++) {
++                    Axpy(outFp32[j * outAlign], resHead, combVal[i][j], static_cast<int32_t>(dealNum));
++                }
++                PipeBarrier<PIPE_V>();
++            }
++
++            LocalTensor<T1> outUb = outQue_.AllocTensor<T1>();
++            if (contiguous) {
++                Cast(outUb, outFp32, RoundMode::CAST_RINT, static_cast<int32_t>(HEADS * dealNum));
++            } else {
++#pragma unroll
++                for (int32_t j = 0; j < HEADS; j++) {
++                    Cast(outUb[j * inAlign], outFp32[j * outAlign], RoundMode::CAST_RINT,
++                         static_cast<int32_t>(dealNum));
++                }
++            }
++            outQue_.EnQue<T1>(outUb);
++            IssueCopyOutTile(batchIndex, dLoop, dealNum);
++        } else {
++            LocalTensor<T1> outUb = outQue_.AllocTensor<T1>();
++#pragma unroll
++            for (int32_t j = 0; j < HEADS; j++) {
++                Muls(outUb[j * inAlign], xUb, postVal[j], static_cast<int32_t>(dealNum));
++            }
++            PipeBarrier<PIPE_V>();
++            xQue_.FreeTensor(xUb);
++
++#pragma unroll
++            for (int32_t i = 0; i < HEADS; i++) {
++                LocalTensor<T1> resHead = resUb[i * inAlign];
++#pragma unroll
++                for (int32_t j = 0; j < HEADS; j++) {
++                    Axpy(outUb[j * inAlign], resHead, combVal[i][j], static_cast<int32_t>(dealNum));
++                }
++                PipeBarrier<PIPE_V>();
++            }
++            resQue_.FreeTensor(resUb);
++            outQue_.EnQue<T1>(outUb);
++            IssueCopyOutTile(batchIndex, dLoop, dealNum);
++        }
++    }
++
++    __aicore__ inline void DoProcess(int64_t batchSize)
++    {
++        int64_t dTotalLoops = dSplitTime_ + (dLastDealing_ != 0 ? 1 : 0);
++        if (dTotalLoops <= 0) {
++            return;
++        }
++        for (int64_t chunkStart = 0; chunkStart < batchSize; chunkStart += COEFF_CHUNK) {
++            int64_t chunkLen = (chunkStart + COEFF_CHUNK <= batchSize) ? COEFF_CHUNK : (batchSize - chunkStart);
++            LocalTensor<float> postFp32;
++            LocalTensor<float> combFp32;
++            LoadCoeffChunk(chunkStart, chunkLen, postFp32, combFp32);
++
++            int64_t totalTiles = chunkLen * dTotalLoops;
++            int64_t curB = 0, curD = 0, curDeal = 0;
++            DecodeTile(0, dTotalLoops, curB, curD, curDeal);
++            IssueCopyInTile(chunkStart + curB, curD, curDeal);
++
++            int64_t loadedB = -1;
++            float postVal[HEADS];
++            float combVal[HEADS][HEADS];
++
++            for (int64_t tileIdx = 0; tileIdx < totalTiles; tileIdx++) {
++                DecodeTile(tileIdx, dTotalLoops, curB, curD, curDeal);
++                if (tileIdx + 1 < totalTiles) {
++                    int64_t nextB = 0, nextD = 0, nextDeal = 0;
++                    DecodeTile(tileIdx + 1, dTotalLoops, nextB, nextD, nextDeal);
++                    IssueCopyInTile(chunkStart + nextB, nextD, nextDeal);
++                }
++                if (curB != loadedB) {
++                    loadedB = curB;
++                    int32_t postBase = static_cast<int32_t>(curB * HEADS);
++                    int32_t combBase = static_cast<int32_t>(curB * HEADS * HEADS);
++#pragma unroll
++                    for (int32_t j = 0; j < HEADS; j++) {
++                        postVal[j] = postFp32.GetValue(postBase + j);
++                    }
++#pragma unroll
++                    for (int32_t i = 0; i < HEADS; i++) {
++#pragma unroll
++                        for (int32_t j = 0; j < HEADS; j++) {
++                            combVal[i][j] = combFp32.GetValue(combBase + i * HEADS + j);
++                        }
++                    }
++                }
++                ComputeTile(postVal, combVal, chunkStart + curB, curD, curDeal);
++            }
++            if (chunkStart + COEFF_CHUNK < batchSize) {
++                event_t evSM2 = static_cast<event_t>(pipe_->FetchEventID(HardEvent::S_MTE2));
++                SetFlag<HardEvent::S_MTE2>(evSM2);
++                WaitFlag<HardEvent::S_MTE2>(evSM2);
++            }
++        }
++    }
++
++    TPipe* pipe_;
++    const HcPostTilingData* tiling_;
++
++    int32_t blkIdx_ = -1;
++    int64_t dParam_ = 0;
++    int64_t dOnceDealing_ = 0;
++    int64_t dLastDealing_ = 0;
++    int64_t batchOneCoreTail_ = 0;
++    int64_t batchOneCore_ = 0;
++    int64_t dSplitTime_ = 0;
++    int64_t isFrontCore_ = 0;
++
++    GlobalTensor<T1> xGm_;
++    GlobalTensor<T1> residualGm_;
++    GlobalTensor<T2> postGm_;
++    GlobalTensor<T2> combGm_;
++    GlobalTensor<T1> yGm_;
++
++    TQue<QuePosition::VECIN, 2> xQue_;
++    TQue<QuePosition::VECIN, 2> resQue_;
++    TQue<QuePosition::VECOUT, 2> outQue_;
++    TBuf<QuePosition::VECCALC> postChunkBuf_;
++    TBuf<QuePosition::VECCALC> combChunkBuf_;
++    TBuf<QuePosition::VECCALC> postFp32Buf_;
++    TBuf<QuePosition::VECCALC> combFp32Buf_;
++    TBuf<QuePosition::VECCALC> xCastBuf_;
++    TBuf<QuePosition::VECCALC> resCastBuf_;
++    TBuf<QuePosition::VECCALC> outCastBuf_;
++};
++
+ } // namespace HcPost
+ #endif
