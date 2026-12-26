@@ -523,6 +523,8 @@
     "weightSize": "权重大小"
   },
   "detail": {
+    "noPlanGuide": "该方案暂无单独标注的说明或实测数据。",
+    "allPlansGuide": "查看所有方案的完整说明",
     "operations": "推理能力", "inputModalities": "输入模态",
     "sizePending": "体积待补充", "loadFailed": "推理模板详情加载失败：{{detail}}", "cloneFailed": "克隆失败：{{detail}}", "notFound": "没有找到该推理模板", "back": "返回列表", "clone": "克隆", "deploy": "部署", "modelID": "模型 ID", "engine": "引擎", "source": "模型信息来源", "vendorGroup": "{{vendor}} · {{count}} 个方案", "configuration": "运行配置", "usage": "使用说明", "instructions": "模型说明", "noInstructions": "该模型没有附带本地化使用说明", "noOperations": "该方案没有可用于试验场的接口", "openPlayground": "在试验场中打开"
   }

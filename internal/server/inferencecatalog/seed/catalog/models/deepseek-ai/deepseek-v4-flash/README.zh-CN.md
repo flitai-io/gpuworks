@@ -1,6 +1,6 @@
 # DeepSeek-V4-Flash
 
-## 海光 K100_AI · INT8 W8A8 · TP8
+## 海光 K100_AI · INT8 W8A8 · TP8（`int8-sglang-hygon-k100-tp8`）
 
 本档位使用海光 SGLang 镜像和模板固定版本的 ModelScope W8A8 权重。TP8 可以选择单节点 8 卡或双节点各 4 卡。本次实测采用双节点各 4 张 K100_AI，每卡约 64 GiB，跨节点通信使用 TCP（`NCCL_IB_DISABLE=1`）。
 

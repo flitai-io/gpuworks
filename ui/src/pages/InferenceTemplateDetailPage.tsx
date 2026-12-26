@@ -3,6 +3,7 @@ import { LocalRecordBar } from "./inferenceTemplates/LocalRecordBar";
 import { TemplateDetail, MoreActions, Preparation, Properties, useTemplateServices, type DetailSection } from "./inferenceTemplates/TemplateDetail";
 import { CatalogRuntime, CatalogFiles } from "./inferenceTemplates/CatalogPanels";
 import { ReleaseGuide } from "./inferenceTemplates/ReleasePreview";
+import SpecGuide from "./inferenceTemplates/SpecGuide";
 import SpecUsage from "./inferenceTemplates/SpecUsage";
 import { CommunityCopies } from "./inferenceTemplates/CommunityCopies";
 import { catalogView } from "./inferenceTemplates/communityLinks";
@@ -346,7 +347,9 @@ function CatalogDetail() {
         {model.detected_support?.warnings.map((item, index) => <Notice key={index} tone="warning" title={item.reason}>{item.alternative_available && t("flat.alternativeAvailable")}</Notice>)}
         {hasCopies && <CommunityCopies key={model.model_id} modelKey={model.model_id} />}
         {!hasCopies && !spec && <EmptyState compact description={t("flat.emptySpecs")} />}
-        {readme ? <ReleaseGuide text={readme} /> : spec && <article className="grid gap-3 text-body">
+        {readme ? <SpecGuide key={spec?.id} model={model} spec={spec} text={readme}>
+          {text => <ReleaseGuide text={text} />}
+        </SpecGuide> : spec && <article className="grid gap-3 text-body">
           <h2 className="text-heading font-semibold">{t("record.guide")}</h2>
           <p>{t("record.info", { model: model.display_title || model.model_id, engine: engineDisplayName(spec.engine), spec: specDisplayName(spec, i18n.language) })}</p>
           <Preparation spec={spec} />

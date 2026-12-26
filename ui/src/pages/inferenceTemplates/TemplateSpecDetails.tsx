@@ -4,6 +4,7 @@ import EmptyState from "../../components/EmptyState";
 import MarkdownContent from "../../components/MarkdownContent";
 import { Tabs, TabsList, TabItem, TabPanel } from "../../components/ui/tabs";
 import { SpecMonitoring } from "./SpecFacts";
+import SpecGuide from "./SpecGuide";
 import SpecRuntime from "./SpecRuntime";
 import SpecUsage from "./SpecUsage";
 
@@ -26,6 +27,8 @@ export default function TemplateSpecDetails({ model, spec, preview, loading = fa
     <TabPanel value="details" keepMounted><SpecRuntime key={spec.id} spec={spec} preview={preview} loading={loading} online={online} /></TabPanel>
     <TabPanel value="usage" keepMounted><SpecUsage spec={spec} templateID={online ? undefined : model.id} /></TabPanel>
     <TabPanel value="monitoring"><SpecMonitoring spec={spec} /></TabPanel>
-    <TabPanel value="readme">{readme ? <MarkdownContent content={readme} /> : <EmptyState compact description={t("detail.noInstructions")} />}</TabPanel>
+    <TabPanel value="readme">{readme ? <SpecGuide key={spec.id} model={model} spec={spec} text={readme}>
+      {text => <MarkdownContent content={text} />}
+    </SpecGuide> : <EmptyState compact description={t("detail.noInstructions")} />}</TabPanel>
   </Tabs>;
 }
