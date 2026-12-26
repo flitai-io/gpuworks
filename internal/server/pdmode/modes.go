@@ -9,7 +9,33 @@ import (
 // hands KV to HCCL sets the same variables an ordinary multi-node rank gets.
 var ascendCards, _ = accelerator.CardNetworkOf(accelerator.VendorAscend)
 
+func nvidiaMooncakeRDMA() Mode {
+	mode := nvidiaMooncake("sglang-nvidia-mooncake-rdma", TransportMooncakeRDMA)
+	mode.pickerOrder = 3
+	mode.PeerMemory = true
+	mode.RuntimeFeature = accelerator.RuntimeFeatureMooncakeRDMA
+	return mode
+}
+
+// nvidiaMooncake describes the SGLang Mooncake bootstrap and engine ports shared by its transports.
+func nvidiaMooncake(name string, transport Transport) Mode {
+	return Mode{
+		Name: name, Engine: engines.SGLang, Vendors: []string{accelerator.VendorNVIDIA},
+		Roles: []string{RoleDecode, RolePrefill}, SameVendor: true,
+		Wire: WireConcurrent, Connector: "mooncake", Transport: transport, TP: TPAny,
+		ConnectorRoles:  map[string]string{RolePrefill: "prefill", RoleDecode: "decode"},
+		TwoStagePaths:   []string{"/v1/chat/completions", "/v1/completions", "/generate"},
+		ExtraPortsFixed: map[string]int{RolePrefill: 1}, DecodePipelineMatchesOrOne: true,
+		TransferMetricsRole: RoleDecode, DecodeDPPorts: true, Unverified: true,
+		AddressEnv:       []string{"SGLANG_HOST_IP"},
+		RequiresMooncake: true,
+		// Health probes run on a single role, without a PD handoff.
+		Env: map[string]string{"SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0"},
+	}
+}
+
 var modes = map[string]Mode{
+	"sglang-nvidia-mooncake-nvlink": nvidiaMooncakeNVLink(),
 	"vllm-nixl-ucx": {
 		pickerOrder: 3,
 		Name:        "vllm-nixl-ucx",
@@ -110,7 +136,7 @@ var modes = map[string]Mode{
 	// ZW810E (RoCE, mlx5) with TP 1 on both roles; other pairings are
 	// SGLang's to accept (TPAny).
 	"sglang-ppu-mooncake-rdma": {
-		pickerOrder:         5,
+		pickerOrder:         6,
 		Name:                "sglang-ppu-mooncake-rdma",
 		legacyName:          "sglang-ppu-mooncake",
 		Engine:              engines.SGLang,
@@ -205,22 +231,7 @@ var modes = map[string]Mode{
 		RequiresMooncake:     true,
 		HybridKVCacheManager: true,
 	},
-	"sglang-nvidia-mooncake-rdma": {
-		pickerOrder: 3,
-		Name:        "sglang-nvidia-mooncake-rdma", Engine: engines.SGLang, Vendors: []string{accelerator.VendorNVIDIA},
-		Roles: []string{RoleDecode, RolePrefill}, SameVendor: true,
-		Wire: WireConcurrent, Connector: "mooncake", Transport: TransportMooncakeRDMA, TP: TPAny,
-		ConnectorRoles:  map[string]string{RolePrefill: "prefill", RoleDecode: "decode"},
-		TwoStagePaths:   []string{"/v1/chat/completions", "/v1/completions", "/generate"},
-		ExtraPortsFixed: map[string]int{RolePrefill: 1}, DecodePipelineMatchesOrOne: true,
-		TransferMetricsRole: RoleDecode, DecodeDPPorts: true, Unverified: true,
-		AddressEnv:       []string{"SGLANG_HOST_IP"},
-		RuntimeFeature:   accelerator.RuntimeFeatureMooncakeRDMA,
-		RequiresMooncake: true,
-		PeerMemory:       true,
-		// Health probes run on a single role, without a PD handoff.
-		Env: map[string]string{"SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0"},
-	},
+	"sglang-nvidia-mooncake-rdma": nvidiaMooncakeRDMA(),
 	// SGLang on Hygon DCU with Mooncake's RDMA transport between the hosts'
 	// RDMA NICs (Hygon's SGLang builds for DTK carry the Mooncake transfer
 	// engine). The roles pair by SGLang's own rules: by attention TP, which
@@ -265,7 +276,7 @@ var modes = map[string]Mode{
 	// queue a fake transfer on the prefill side. Verified on PPU ZW810E with
 	// TP 1 on both roles; other pairings are the engine's (TPAny).
 	"sglang-ppu-mooncake-ipc": {
-		pickerOrder:         4,
+		pickerOrder:         5,
 		Name:                "sglang-ppu-mooncake-ipc",
 		legacyName:          "sglang-ppu-ipc",
 		Engine:              engines.SGLang,

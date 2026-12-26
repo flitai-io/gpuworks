@@ -52,13 +52,10 @@ type NodeWork struct {
 // the controller may still recover with a rank on it.
 func (w NodeWork) Working() bool { return w.ActiveInstances > 0 || w.RecoverableInstances > 0 }
 
-// activeInstanceWhere is the SQL test of an active instance over the
-// instances table, with its arguments: proto.InstanceClaimsCards written in
-// the same shape, state <> stopped AND (state <> failed OR phase = sleep),
-// so a state the Go rule does not name (an empty one, one added later) is
-// active in both or in neither (TestActiveInstanceWhereIsTheClaimRule).
+// Unconfirmed NVLink grants hold the group even after the process stops.
+// Other instances follow proto.InstanceClaimsCards.
 func activeInstanceWhere() (string, []any) {
-	return "instances.state <> ? AND (instances.state <> ? OR instances.phase = ?)", []any{proto.InstStopped, proto.InstFailed, proto.PhaseSleep}
+	return "(instances.nvlink_grant_active = 1 OR (instances.state <> ? AND (instances.state <> ? OR instances.phase = ?)))", []any{proto.InstStopped, proto.InstFailed, proto.PhaseSleep}
 }
 
 type nodeWorkRow struct {

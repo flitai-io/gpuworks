@@ -236,6 +236,7 @@ Mode IDs follow engine, vendor, connector, and transport order. A mode shared by
 | `sglang-ppu-mooncake-ipc` | SGLang / PPU | Mooncake IPC (between cards in one host) | **Verified**: two PPU ZW810E cards on one host, TP 1; P and D must be on the same node |
 | `sglang-ppu-mooncake-rdma` | SGLang / PPU | Mooncake RDMA (over a host RDMA compute network) | **Verified**: PPU ZW810E over RoCE NICs, TP 1; nodes need `alixpu_peermem` loaded |
 | `vllm-ppu-mooncake-rdma` | vLLM / PPU | Mooncake RDMA (over a host RDMA compute network) | **Verified**: PPU ZW810E over RoCE NICs, TP 1; nodes need `alixpu_peermem` loaded |
+| `sglang-nvidia-mooncake-nvlink` | SGLang / NVIDIA | Single-host NVLink CUDA IPC | Validated with Docker on two H20 GPUs on one host, 1P+1D, TP1 per role. Requires administrator approval for host IPC and PID |
 
 `sglang-ppu-mooncake-ipc` moves the KV only between cards of one host, so a placement across several nodes is rejected (`PD_SAME_NODE_REQUIRED`);
 it needs the PPU SGLang image with the PD patches (`hggc13.0-sglang0.5.13-r3` and later) and turns off the overlap scheduler.
@@ -372,7 +373,7 @@ For combinations not listed here, use the errors and warnings returned by evalua
 
 <!-- translation-source-sha256: 3f861ab1188d62b3a50b2220399276029f6ec59ab2a42b87eae51b68db17a42c ## Replica Count and Gateway Routing Policies -->
 
-<!-- translation-source-sha256: 0efeb9b3a0619828e36159e6eca4c81aaaeeba3d22b7c2083fe760806bac59ff ## PD Disaggregation -->
+<!-- translation-source-sha256: ee59377f4e624b61748aa102f49fccf595aba85f754a83336fff9b132b3b3d5c ## PD Disaggregation -->
 
 <!-- translation-source-sha256: 1775595ca0fd9fea22050fa684d2ab99514c3baa828c1f42987ac79028066cef ## Rented Cloud Machines and Your Own Nodes -->
 

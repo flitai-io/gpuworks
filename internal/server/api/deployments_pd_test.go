@@ -1,18 +1,22 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/placement"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
@@ -428,5 +432,154 @@ func TestPDLockedChangeAcceptsOnlyAliasesOfTheStoredMode(t *testing.T) {
 	req.Placement.PD.Mode = "vllm-mooncake"
 	if field := lockedChange(draft, &req); field != "placement" {
 		t.Fatalf("transport change locked %q", field)
+	}
+}
+
+func nvlinkPDAPIFixture(t *testing.T) (*apiHandlers, uint, *store.Store, uint) {
+	t.Helper()
+	h, modelID, st := pdAPIFixture(t)
+	n, err := st.NodeByUUID("pd-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := nodeStatusTwoGPUs("pd-a", 0)
+	for i := range report.GPUs {
+		report.GPUs[i].UUID = fmt.Sprintf("GPU-A%d", i)
+		report.GPUs[i].PCIeBDF = fmt.Sprintf("0000:%02x:00.0", i+1)
+	}
+	if err := st.UpdateNodeStatus(n.UUID, report); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Model(n).Updates(map[string]any{"runtime_driver": "docker", "topo_json": `{"NVLinkCliques":[[0,1]]}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	return h, modelID, st, n.ID
+}
+
+func TestNVLinkCreationPinsUnspecifiedRoleCards(t *testing.T) {
+	h, modelID, st, _ := nvlinkPDAPIFixture(t)
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"name":"unpinned","model_id":%d,"engine":"sglang","image":"gpuworks/gpuworks-runner:cuda13.0-sglang0.5.21-r2","placement":{"pd":{"mode":"sglang-nvidia-mooncake-nvlink","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"pd-a"}]},"decode":{"tp":1,"units":[{"node_uuid":"pd-a"}]}}}}}`, modelID)
+	rec := httptest.NewRecorder()
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body)
+	}
+	var created dto.Deployment
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.GetDeployment(created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pd, err := planning.PDOf(dep.Placement)
+	if err != nil || pd == nil || !slices.Equal(pd.NVLinkIndexes(), []int{0, 1}) {
+		t.Fatalf("expected both roles pinned to distinct cards: %s, %v", dep.Placement, err)
+	}
+}
+
+func TestNVLinkPDRequiresContainerHostAccess(t *testing.T) {
+	h, modelID, st, nodeID := nvlinkPDAPIFixture(t)
+	const placement = `{"mode":"sglang-nvidia-mooncake-nvlink","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"pd-a","gpus":[0]}]},"decode":{"tp":1,"units":[{"node_uuid":"pd-a","gpus":[1]}]}}}`
+	body := fmt.Sprintf(`{"name":"nvlink","model_id":%d,"engine":"sglang","image":"gpuworks/gpuworks-runner:cuda13.0-sglang0.5.21-r2","placement":{"pd":%s}}`, modelID, placement)
+	claims := auth.Claims{UserID: 2, Username: "member", Role: "user", TenantID: uint(store.DefaultTenantID)}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))
+	req = req.WithContext(context.WithValue(req.Context(), identityKey{}, identity{claims: claims}))
+	rec := httptest.NewRecorder()
+	h.createDeployment(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorDockerArgHostAccessRefused) {
+		t.Fatalf("member create = %d %s, want refusal", rec.Code, rec.Body)
+	}
+	_, raw := evaluateForFieldErrors(t, h, body)
+	for _, flag := range []string{"--ipc=host", "--pid=host"} {
+		found := false
+		for _, e := range fieldErrorsOf(t, raw) {
+			if e.Code == messages.ErrorDockerArgHostAccessRefused && e.Params["arg"] == flag {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("evaluate omitted refusal for %s: %v", flag, raw)
+		}
+	}
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, raw = evaluateForFieldErrors(t, h, body)
+	assertHostAccessWarnings(t, raw, "--ipc=host", "--pid=host")
+	rec = httptest.NewRecorder()
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body)
+	}
+	var created dto.Deployment
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	id := created.ID
+	automatic := strings.Replace(body, "{", `{"placement_mode":"auto",`, 1)
+	rec = httptest.NewRecorder()
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(automatic))))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorPDNVLinkExclusive) {
+		t.Fatalf("automatic creation: %d %s", rec.Code, rec.Body)
+	}
+	rec = pdOpsRequest(h.setPlacementMode, http.MethodPut, id, `{"mode":"auto"}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorPDNVLinkExclusive) {
+		t.Fatalf("automatic placement would discard GPU pins: %d %s", rec.Code, rec.Body)
+	}
+	base, _ := getDraft(t, h, id)
+	for flag, code := range map[string]string{
+		"--ipc=private":         "PD_NVLINK_NAMESPACE",
+		"--device=/dev/nvidia7": "PD_NVLINK_DEVICE_OVERRIDE",
+		"--gpus=all":            "DOCKER_ARG_PLATFORM_MANAGED",
+	} {
+		edit := base.Deployment
+		edit.Placement = nil
+		edit.ContainerOverrides = map[string]any{"docker_args": []string{flag}}
+		status, out := putEdit(t, h, id, dto.DeploymentEditRequest{Deployment: edit, BaseRevision: base.Revision}, false)
+		if status != http.StatusBadRequest || !strings.Contains(out, code) {
+			t.Fatalf("edit %s: want %s, got %d %s", flag, code, status, out)
+		}
+	}
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{}); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	h.cloneDeployment(rec, asDeploymentCaller(withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", id), strings.NewReader("{}")), id)))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorDockerArgHostAccessRefused) {
+		t.Fatalf("clone: %d %s", rec.Code, rec.Body)
+	}
+	draft, _ := getDraft(t, h, id)
+	encoded, err := json.Marshal(draft.Deployment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := strings.TrimSuffix(string(encoded), "}") + fmt.Sprintf(`,"deployment_id":%d}`, id)
+	status, raw := evaluateForFieldErrors(t, h, preview)
+	if status != http.StatusOK || len(fieldErrorsOf(t, raw)) > 0 {
+		t.Fatalf("unchanged edit: %d %s", status, raw["errors"])
+	}
+	assertHostAccessWarnings(t, raw, "--ipc=host", "--pid=host")
+	draft.Deployment.Sleepable = true
+	draft.Deployment.Placement = nil
+	status, out := putEdit(t, h, id, dto.DeploymentEditRequest{Deployment: draft.Deployment, BaseRevision: draft.Revision}, false)
+	if status != http.StatusBadRequest || !strings.Contains(out, messages.ErrorPDNVLinkExclusive) {
+		t.Fatalf("sleepable edit: %d %s", status, out)
+	}
+	worker := store.Instance{UUID: "nvlink-await-cleanup", DeploymentID: id, NodeID: nodeID, TenantID: store.DefaultTenantID, State: "failed", NVLinkGrantActive: true}
+	if err := st.DB().Create(&worker).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = pdOpsRequest(h.updatePD, http.MethodPut, id, `{"roles":{"decode":{"units":[{"node_uuid":"pd-a","gpus":[2]}]}}}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), messages.ErrorPDNVLinkBusy) {
+		t.Fatalf("live resize: %d %s", rec.Code, rec.Body)
+	}
+	rec = httptest.NewRecorder()
+	h.deleteDeployment(rec, asDeploymentCaller(withID(httptest.NewRequest(http.MethodDelete, "/?force=true", nil), id)))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), messages.ErrorPDNVLinkBusy) {
+		t.Fatalf("force delete: %d %s", rec.Code, rec.Body)
 	}
 }

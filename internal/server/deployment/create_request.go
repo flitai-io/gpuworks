@@ -62,7 +62,11 @@ func (c *createState) checkRequest() error {
 	if err != nil {
 		return invalid(DockerArgErrorFor(c.caller.Tenant, err))
 	}
-	if err := c.s.CheckContainerHostAccess(c.caller.Tenant, overrides, nil); err != nil {
+	pd, err := placementPD(c.req)
+	if err != nil {
+		return invalid(err)
+	}
+	if err := c.s.checkContainerHostAccess(c.caller.Tenant, overrides, pd, nil); err != nil {
 		return err
 	}
 	c.pdReq, err = c.s.preparePDDeployRequest(c.req, "")

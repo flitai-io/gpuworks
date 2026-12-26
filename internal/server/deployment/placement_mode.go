@@ -46,6 +46,9 @@ func (s *Settings) SetPlacementMode(req dto.PlacementModeRequest) (*store.Deploy
 	auto := req.Mode == placementModeAuto
 	placement := "" // keeps the stored one
 	if pd, _ := planning.PDOf(s.dep.Placement); pd != nil && auto {
+		if err := ValidateAutoPDPlacement(pd); err != nil {
+			return nil, invalid(err)
+		}
 		encoded, err := planning.WithPD(s.dep.Placement, withoutPinnedGPUs(pd))
 		if err != nil {
 			return nil, internal(err)

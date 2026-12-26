@@ -1477,6 +1477,7 @@ var migrations = []migration{
 	{Version: 338, Name: "community_release_pins", Apply: addCommunityReleasePins},
 	{Version: 339, Name: "inference_clone_model_key", Apply: addInferenceCloneModelKey},
 	{Version: 340, Name: "audit_events", Audit: true, Apply: addAuditEvents},
+	{Version: 341, Name: "instance_nvlink_grant_snapshot", Apply: migrateNVLinkGrants},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
