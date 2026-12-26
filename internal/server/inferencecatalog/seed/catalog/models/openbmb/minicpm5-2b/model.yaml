@@ -1,0 +1,47 @@
+# 值来源: openbmb/MiniCPM5-2B config.json(架构、上下文)与模型卡(工具调用格式)。
+model_id: openbmb/minicpm5-2b
+source: upstream
+display_title: MiniCPM5-2B
+parameter_count: 2.5B
+architecture: dense
+context_length: 131072
+release_date: '2026-09-06'
+model_config: {model_type: llama, num_hidden_layers: 42, hidden_size: 2048, num_attention_heads: 16, num_key_value_heads: 2, head_dim: 128, max_position_embeddings: 131072}
+specs:
+# Apple silicon (macOS 15+, M1-M5) through vllm-metal, the publisher's BF16
+# weights. Measured on an M4 Max Mac Studio (128 GB): 85 tokens/s single stream,
+# 694 tokens/s in total at 16 concurrent requests with TTFT P50 0.15 s, prefill
+# 2,362 tokens/s on a 6.9K-token prompt.
+- name: bf16-vllm-apple
+  display_name_zh_cn: Apple 芯片 · BF16
+  display_name_en: Apple silicon · BF16
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:metal15.0-vllm0.35.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - modelscope:
+        repo_id: openbmb/MiniCPM5-2B
+        revision: e8a9f69b012d905623510562de42931a40fb43d1
+    - huggingface:
+        repo_id: openbmb/MiniCPM5-2B
+        revision: d51d4c66ed6602a87bb6db31e61f0517e04cac22
+  weight_bytes: 5043808885
+  gpus:
+    vendor: apple
+  args:
+  - --reasoning-parser
+  - qwen3
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - minicpm5
+  - --max-model-len
+  - '32768'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text]
