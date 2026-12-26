@@ -1,0 +1,6 @@
+model_id: incoai/flint-dflash2
+source: upstream
+display_title: Flint-DFlash2
+release_date: '2026-10-26'
+specs: []
+input_modalities: [text]
