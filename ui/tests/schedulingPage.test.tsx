@@ -333,6 +333,23 @@ test("opening a node reads it in full: each GPU as a bar with its holders, and i
   assert.equal(screen.getByTestId("loc").textContent, "/deployments?deployment=7");
 });
 
+for (const missing of ["404", "empty board"]) {
+  test(`a missing node in a shared link shows not found without a retry action (${missing})`, async () => {
+    serve();
+    const base = schedulingApi.board;
+    schedulingApi.board = async (query) => {
+      if (!("node" in query)) return base(query);
+      if (missing === "404") throw new APIError("NOT_FOUND", {}, "not found", 404);
+      return queues();
+    };
+    mount("/scheduling?node=00000000000000000000000000000000");
+    const drawer = within(await screen.findByRole("dialog"));
+    assert.ok(await drawer.findByText(s.drawer.notFound));
+    assert.equal(drawer.queryByText(s.drawer.loadFailed), null);
+    assert.equal(drawer.queryByRole("button", { name: s.page.retry }), null);
+  });
+}
+
 test("a node that cannot be read says so in its drawer and retries", async () => {
   serve();
   let calls = 0;
