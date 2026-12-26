@@ -284,6 +284,14 @@ if err != nil {
 
 `AuditStorage` and `AuditVocabulary` hold no events, need no caller and can be called at any time. The vocabulary lists the core's events only; a module adds its own actions and object kinds. The English and Chinese texts of every value are in the console namespace `auditEvents`: `action.<action>`, `objectKind.<kind>`, `result.<result>`, `actorKind.<kind>`.
 
+Beyond descending `(at, id)` reads, the Host exposes to compiled modules:
+
+- **Cross-tenant ascending read**: `Host.AuditEventsAcrossTenants(ctx, afterID, limit)` returns `auditlog.ChainRow` pages in ascending `id` order (up to 200 rows/page) with chain columns (`id`, `hash_version`, `prev_hash`, `hash`, `anchor_hash`) for background archiving, signing, or shipping; returns `AUDIT_STORAGE_UNSUPPORTED` when storage lacks `Chain`.
+- **Streaming export**: `Host.ExportAuditEvents(ctx, filter, format, w)` streams `ndjson` or `csv` from the read pool while enforcing `audit.read`. Tenant-administrator exports cover only the caller's tenant and strip chain columns and `peer_addr`; unfiltered platform NDJSON exports write a contiguous `id` range ending with a summary line (`count`, `from_id`, `to_id`, `first_id`, `last_id`, `last_hash`) that external verifiers can verify standalone, aborting without a summary line if concurrent trimming overtakes the export. Exports record an `audit.read` self-audit event and mark the request recorded.
+- **Online paged verification**: `Host.VerifyAuditChain(ctx, cursor, limit)` enforces platform admin + `audit.verify`, checks up to 100,000 rows per call on the read pool, returns breaks and a resumption cursor, records an `audit.verify` event (`failed` + `AUDIT_CHAIN_BROKEN` when breaks are found), and marks the request recorded so route middleware does not emit a duplicate `ok`.
+- **Retention and capacity status**: `Host.AuditRetention(ctx)` (platform admin + `audit.read`) returns the retention days, O(1) row/limit/byte estimates, oldest row timestamp, and active warnings (`AUDIT_SIZE_NEAR_LIMIT`, `AUDIT_TRIMMED_EARLY`, `AUDIT_TRIM_PAUSED`); `Host.SetAuditRetention(ctx, days)` (platform admin + `audit.retention_set`) updates the dedicated `audit_retention_days` key (30–1825 days) and appends `audit.retention_set` in the same transaction (no-op when unchanged).
+- **Offline maintenance and cluster backup verification**: `cli.Env.ReadMaintenanceStore` opens the data directory read-only (SQLite works stopped or running; single-node replicated databases open via `app.ServingBackend` and `server.lock` while stopped); `cli.Env.ReadClusterBackupStore(ctx, archivePath)` verifies archive and manifest integrity before extracting the database image to a private temporary directory cleaned up on close. Both check the `audit` marker (`PLUGIN_STATE_TOO_NEW`, `AUDIT_REQUIRED`, `AUDIT_NOT_ENABLED`) and reuse `(*store.Store).VerifyAuditChain`. Both single-node SQLite and replicated databases (`dqlite`) support audit storage.
+
 ## Writing audit events
 
 A compiled module records its own audit events in two ways ([ADR 0104](../adr/0104-audit-events.md) decision 5):
@@ -756,7 +764,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: 63b1fad827c71af8350cfc32563f2ef3626aa24fa245cf3c10575c00bf753d6e ## Tenants -->
 
-<!-- translation-source-sha256: aae1d4a8c5bef8dc3454b2ac7d5738784fde996701a6fd0cdf7441d79ba18261 ## Reading audit events -->
+<!-- translation-source-sha256: a1affcd23e6cb61f13560aae20aaddb17a7f25b0d6506cd1b83aa65fb95e6487 ## Reading audit events -->
 
 <!-- translation-source-sha256: 4d635383f8b927ee98532ca1739b507cececf66487238337e3c57226442f6021 ## Writing audit events -->
 

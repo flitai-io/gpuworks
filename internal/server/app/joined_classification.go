@@ -70,6 +70,9 @@ func (a *App) classifyJoinedStore(ctx context.Context) error {
 			return err
 		}
 	}
+	if audited, ok := a.joinedRaft.(interface{ SetClusterUpgradeAudit(bool) }); ok {
+		audited.SetClusterUpgradeAudit(AuditEnabled(a.cfg.Extensions))
+	}
 	announced := false
 	waiting := classificationWait{log: a.log, step: "classification"}
 	for {

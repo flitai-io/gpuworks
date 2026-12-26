@@ -22,7 +22,7 @@ type UsageReport interface {
 	Counters() *usagereport.Counters
 	Status() dto.UsageReportStatus
 	// SetEnabled saves usage_report in server.yaml and applies it at once.
-	SetEnabled(on bool) error
+	SetEnabled(ctx context.Context, by store.Audit, on bool) error
 	// Preview is the next report exactly as it would be sent.
 	Preview(ctx context.Context) ([]byte, error)
 }
@@ -74,7 +74,7 @@ func (a *apiHandlers) putUsageReportEnabled(w http.ResponseWriter, r *http.Reque
 		writeProductError(w, http.StatusConflict, ErrorUsageReportReadOnly, "the server was started without server.yaml", nil)
 		return
 	}
-	if err := a.d.UsageReport.SetEnabled(*req.Enabled); err != nil {
+	if err := a.d.UsageReport.SetEnabled(r.Context(), a.audit(r), *req.Enabled); err != nil {
 		writeServerSettingsError(w, err)
 		return
 	}

@@ -22,7 +22,8 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorModelIDInvalid, "invalid model id", nil)
 		return
 	}
-	if _, err := a.d.Store.GetModel(modelID); err != nil {
+	model, err := a.d.Store.GetModel(modelID)
+	if err != nil {
 		writeStoreErr(w, r, err)
 		return
 	}
@@ -63,7 +64,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 			writeModelFileChanged(w)
 			return
 		}
-		if err := a.recoverRetiredNodeCache(r, storage, node, mf); err != nil {
+		if err := a.recoverRetiredNodeCache(r, model, storage, node, mf); err != nil {
 			writeSharedModelRemovalError(w, r, err)
 			return
 		}
@@ -121,6 +122,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if mf == nil {
+		a.audit(r).Mark.NoteUnchanged()
 		writeJSON(w, http.StatusOK, dto.ModelFileEviction{})
 		return
 	}
@@ -133,7 +135,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 			writeUnavailable(w, ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
 			return
 		}
-		if err := a.verifyNodeStorageCopy(r.Context(), mf, node, params); err != nil {
+		if err := a.verifyNodeStorageCopy(r, model, mf, node, params); err != nil {
 			writeSharedModelRemovalError(w, r, err)
 			return
 		}
@@ -200,10 +202,11 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 			writeSharedModelRemovalError(w, r, err)
 			return
 		}
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.ModelAuditObject(model), store.AuditResultOK, "")
 		writeJSON(w, http.StatusOK, dto.ModelFileEviction{LogicalBytes: mf.SizeBytes, PhysicalBytes: mf.Downloaded})
 		return
 	}
-	result, err := a.d.Store.EvictConfirmedModelFile(ref, mf)
+	result, err := a.d.Store.EvictConfirmedModelFileAudited(r.Context(), a.audit(r), model, ref, mf)
 	if errors.Is(err, store.ErrStateChanged) {
 		writeModelFileChanged(w)
 		return
@@ -313,9 +316,13 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var removal dirRemoval
-	if err := a.removeSharedModel(r.Context(), storage, row, writer, files, &removal); err != nil {
+	audit := a.audit(r)
+	if err := a.removeSharedModelAudited(r.Context(), &audit, storage, row, writer, files, &removal); err != nil {
 		writeSharedModelRemovalError(w, r, err)
 		return
+	}
+	if removal == removeDir {
+		_ = a.d.Store.AppendAudit(r.Context(), audit, a.auditModelObject(modelID), store.AuditResultOK, "")
 	}
 	writeJSON(w, http.StatusOK, dto.StorageModelDeleted{Deleted: row.Path, SizeBytes: row.SizeBytes, FilesKept: removal == keepDir})
 }

@@ -70,7 +70,7 @@ func TestInventoryTakesAnAbsentDetailAsPendingAndKeepsLinkAndEscapeVerdicts(t *t
 			}
 			t.Cleanup(func() { _ = st.Close() })
 			run := &store.BenchmarkRun{Name: "detail", LoadOrigin: "server", KeepDetail: true, State: "running"}
-			if _, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(run, store.BenchmarkConflictStart); err != nil {
+			if _, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), run, store.BenchmarkConflictStart); err != nil {
 				t.Fatal(err)
 			}
 			if err := st.InTenant(store.DefaultTenantID).UpsertBenchmarkPoint(&store.BenchmarkPoint{RunID: run.ID, Seq: 1, DetailPath: tc.detail(artifacts)}); err != nil {

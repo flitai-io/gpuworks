@@ -1,6 +1,7 @@
 package network
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -188,6 +189,41 @@ func (t *Tests) Start(req TestRequest) (StartedTest, error) {
 		Bandwidth: plan.Bandwidth, Seconds: plan.Seconds,
 		Nodes: string(nodes), NodeCount: len(plan.NodeUUIDs),
 	})
+	switch {
+	case errors.Is(err, store.ErrNetworkTestRunning):
+		return StartedTest{}, withKind(KindConflict, messages.NewProductError(messages.ErrorNetworkTestRunning, "a test of this network is already running", nil))
+	case errors.Is(err, store.ErrNotFound):
+		return StartedTest{}, networkNotFound()
+	case err != nil:
+		return StartedTest{}, internal(err)
+	}
+	return StartedTest{Run: run, State: plan.State}, nil
+}
+
+// auditedTestRuns is implemented by *store.Store for audited management writes.
+type auditedTestRuns interface {
+	StartNetworkTestRunAudited(ctx context.Context, by store.Audit, run *store.NetworkTestRun) (*store.NetworkTestRun, error)
+}
+
+// StartAudited is Start recording its audit event in the same transaction.
+func (t *Tests) StartAudited(ctx context.Context, by store.Audit, req TestRequest) (StartedTest, error) {
+	plan, err := t.Plan(req)
+	if err != nil {
+		return StartedTest{}, err
+	}
+	nodes, _ := json.Marshal(plan.NodeUUIDs)
+	row := &store.NetworkTestRun{
+		NetworkID: plan.NetworkID, Kind: plan.Kind, Pattern: plan.Pattern,
+		Scope: plan.Scope, LabelKey: plan.LabelKey, LabelValue: plan.LabelValue,
+		Bandwidth: plan.Bandwidth, Seconds: plan.Seconds,
+		Nodes: string(nodes), NodeCount: len(plan.NodeUUIDs),
+	}
+	var run *store.NetworkTestRun
+	if audited, ok := t.runs.(auditedTestRuns); ok {
+		run, err = audited.StartNetworkTestRunAudited(ctx, by, row)
+	} else {
+		run, err = t.runs.StartNetworkTestRun(row)
+	}
 	switch {
 	case errors.Is(err, store.ErrNetworkTestRunning):
 		return StartedTest{}, withKind(KindConflict, messages.NewProductError(messages.ErrorNetworkTestRunning, "a test of this network is already running", nil))

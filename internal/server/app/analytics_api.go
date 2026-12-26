@@ -91,14 +91,14 @@ func (a *analyticsAPI) Retention() dto.DataRetentionView {
 	return dto.DataRetentionView{Value: retentionDTO(a.ops.Retention()), Limits: limits, ServerTimeZone: a.ops.FallbackTimeZone()}
 }
 
-func (a *analyticsAPI) SetRetention(in dto.DataRetention) (dto.DataRetentionView, error) {
-	err := a.ops.SetRetention(opsstats.Retention{
+func (a *analyticsAPI) SetRetention(ctx context.Context, by store.Audit, in dto.DataRetention) (dto.DataRetentionView, error) {
+	err := a.ops.SetRetentionThrough(ctx, opsstats.Retention{
 		MetricsHours: in.MetricsHours, LogsHours: in.LogsHours,
 		RequestLogDays: in.RequestLogDays, RequestLogMaxMB: in.RequestLogMaxMB,
 		UsageHourlyDays: in.UsageHourlyDays, UsageDailyDays: in.UsageDailyDays,
 		StatsHourlyDays: in.StatsHourlyDays, StatsDailyDays: in.StatsDailyDays,
 		Quality: in.Quality, GPU: in.GPU, GPUTime: in.GPUTime, TimeZone: in.TimeZone,
-	})
+	}, a.store.SettingRowWriterIfChanged(by))
 	if err != nil {
 		return dto.DataRetentionView{}, err
 	}

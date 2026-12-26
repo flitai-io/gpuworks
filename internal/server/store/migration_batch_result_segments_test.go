@@ -103,10 +103,10 @@ func TestBatchResultSegmentsStoreLifecycleAndTenantIsolation(t *testing.T) {
 		InputFileID: "file-000000000000000000000002", CompletionWindow: "24h",
 		Status: BatchInProgress, Total: 5, CreatedAt: now.Add(time.Second), ExpiresAt: now.Add(24 * time.Hour),
 	}
-	if err := t1.CreateBatch(b1, nil); err != nil {
+	if err := t1.CreateBatch(testAudit(), b1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := t2.CreateBatch(b2, nil); err != nil {
+	if err := t2.CreateBatch(testAudit(), b2, nil); err != nil {
 		t.Fatal(err)
 	}
 

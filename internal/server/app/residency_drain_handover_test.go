@@ -72,7 +72,7 @@ func TestAGatewayDrainEndsWithTheTermThatStartedIt(t *testing.T) {
 	if violation != nil {
 		t.Fatal(violation)
 	}
-	if err := st.SetDeploymentYieldPolicy(batch.ID, policy); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), batch.ID, policy); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.Instance{}).Where("uuid = ?", "batch-1").Updates(map[string]any{"api_port": 30000, "ports": "[30000]"}).Error; err != nil {

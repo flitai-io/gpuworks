@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 var ErrClusterEnrollmentOriginInvalid = errors.New("invalid cluster enrollment HTTPS origin")
@@ -45,7 +47,7 @@ func (s *Store) SetClusterEnrollmentOriginForVerifiedKeyChanged(ctx context.Cont
 		return false, err
 	}
 	changed := false
-	err = s.servingClusterWriteTransaction(ctx, func(tx *gorm.DB) error {
+	err = s.auditedTx(ctx, ClusterMemberAudit("", auth.ActionServerConfigure.Name()), s.servingClusterWriteTransaction, func(tx *gorm.DB, rec *auditTx) error {
 		var identity ClusterIdentity
 		if err := tx.First(&identity, 1).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrClusterNotInitialized
@@ -66,6 +68,7 @@ func (s *Store) SetClusterEnrollmentOriginForVerifiedKeyChanged(ctx context.Cont
 			return ErrClusterAdmissionRejected
 		}
 		if admission.EnrollmentOrigin == normalized {
+			rec.unchanged()
 			return nil
 		}
 		result := tx.Model(&ClusterAdmission{}).
@@ -83,7 +86,8 @@ func (s *Store) SetClusterEnrollmentOriginForVerifiedKeyChanged(ctx context.Cont
 			return err
 		}
 		changed = true
-		return nil
+		rec.audit.ActorName = admission.Address
+		return rec.ok(ClusterMemberAuditObject(keyFingerprint, admission.Address))
 	})
 	if err != nil {
 		return false, err

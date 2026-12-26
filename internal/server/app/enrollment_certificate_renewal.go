@@ -39,6 +39,7 @@ func registerCertificateRenewal(router chi.Router, bundle *enrollmentBundle, st 
 			messages.WriteHTTPError(w, status, messages.NewProductError(code, err.Error(), nil))
 			return
 		}
+		st.AppendClusterMemberAudit(r.Context(), certificate.address, certificate.key, certificate.address)
 		if log != nil {
 			log.Info("renewed a member certificate", "member_key", certificate.key, "address", certificate.address, "not_after", certificate.notAfter)
 		}

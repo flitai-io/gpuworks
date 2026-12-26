@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -136,12 +137,27 @@ func (s *Store) AgentUpgradeSlotHolders(heldSince time.Time) ([]AgentUpgradeItem
 // closes. Attempts holding slots do not refuse it: its nodes wait in the
 // queue for a slot (ADR 0090 decision 7).
 func (s *Store) CreateAgentUpgrade(run *AgentUpgradeRun, items []AgentUpgradeItem, now time.Time) (*AgentUpgradeRun, error) {
+	return s.createAgentUpgrade(context.Background(), nil, "", run, items, now)
+}
+
+// CreateAgentUpgradeAudited creates an agent upgrade batch and records the
+// audit event in the same transaction. When nodeUUID is non-empty (single-node
+// upgrade), the event names that node; otherwise it names the created batch.
+// An idempotent replay records no event.
+func (s *Store) CreateAgentUpgradeAudited(ctx context.Context, by Audit, nodeUUID string, run *AgentUpgradeRun, items []AgentUpgradeItem, now time.Time) (*AgentUpgradeRun, error) {
+	return s.createAgentUpgrade(ctx, &by, nodeUUID, run, items, now)
+}
+
+func (s *Store) createAgentUpgrade(ctx context.Context, audit *Audit, nodeUUID string, run *AgentUpgradeRun, items []AgentUpgradeItem, now time.Time) (*AgentUpgradeRun, error) {
 	var saved AgentUpgradeRun
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB, rec *auditTx) error {
 		err := tx.Where("idempotency_key = ?", run.IdempotencyKey).First(&saved).Error
 		if err == nil {
 			if saved.RequestFingerprint != run.RequestFingerprint {
 				return ErrAgentUpgradeRequestChanged
+			}
+			if rec != nil {
+				rec.unchanged()
 			}
 			return nil
 		}
@@ -196,10 +212,32 @@ func (s *Store) CreateAgentUpgrade(run *AgentUpgradeRun, items []AgentUpgradeIte
 			}
 		}
 		saved = *run
+		if rec != nil {
+			obj := AgentUpgradeAuditObject(&saved)
+			if nodeUUID != "" {
+				var node Node
+				if err := tx.Where("uuid = ?", nodeUUID).First(&node).Error; err != nil {
+					if errors.Is(err, gorm.ErrRecordNotFound) {
+						return ErrNotFound
+					}
+					return err
+				}
+				obj = NodeAuditObject(&node)
+			}
+			id := saved.ID
+			rec.afterCommit(func() { s.Bus.PublishChange("agent_upgrade", uintKey(id), "created") })
+			return rec.ok(obj)
+		}
 		return nil
-	})
-	if err == nil {
-		s.Bus.PublishChange("agent_upgrade", uintKey(saved.ID), "created")
+	}
+	var err error
+	if audit != nil {
+		err = s.auditedTx(ctx, *audit, txOn(s.db), write)
+	} else {
+		err = s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
+		if err == nil {
+			s.Bus.PublishChange("agent_upgrade", uintKey(saved.ID), "created")
+		}
 	}
 	return &saved, err
 }
@@ -311,7 +349,18 @@ func (s *Store) PauseAgentUpgrade(id uint, reason string) error {
 }
 
 func (s *Store) StopAgentUpgrade(id uint, now time.Time, actor string) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	return s.stopAgentUpgrade(context.Background(), nil, id, now, actor)
+}
+
+// StopAgentUpgradeAudited stops an agent upgrade batch and records the audit
+// event in the same transaction. An already-stopped batch with nothing left to
+// cancel records no event.
+func (s *Store) StopAgentUpgradeAudited(ctx context.Context, by Audit, id uint, now time.Time, actor string) error {
+	return s.stopAgentUpgrade(ctx, &by, id, now, actor)
+}
+
+func (s *Store) stopAgentUpgrade(ctx context.Context, audit *Audit, id uint, now time.Time, actor string) error {
+	write := func(tx *gorm.DB, rec *auditTx) error {
 		var run AgentUpgradeRun
 		if err := tx.First(&run, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -319,15 +368,32 @@ func (s *Store) StopAgentUpgrade(id uint, now time.Time, actor string) error {
 			}
 			return err
 		}
-		if err := tx.Model(&AgentUpgradeRun{}).Where("id = ? AND stop_requested_at IS NULL", run.ID).Updates(map[string]any{"stop_requested_at": now, "stop_requested_by": actor}).Error; err != nil {
-			return err
+		stopRes := tx.Model(&AgentUpgradeRun{}).Where("id = ? AND stop_requested_at IS NULL", run.ID).Updates(map[string]any{"stop_requested_at": now, "stop_requested_by": actor})
+		if stopRes.Error != nil {
+			return stopRes.Error
 		}
 		// A draining attempt has dispatched nothing yet: it is cancelled with
 		// the queue, so no later step can return it there under a stopped
 		// batch, and its dispatch, which moves it out of the stage by
 		// compare-and-set, cannot happen.
-		return tx.Model(&AgentUpgradeItem{}).Where("run_id = ? AND phase IN ?", id, []string{"queued", "draining"}).Updates(map[string]any{"phase": "cancelled", "reason": "stopped", "finished_at": now, "started_at": nil}).Error
-	})
+		cancelRes := tx.Model(&AgentUpgradeItem{}).Where("run_id = ? AND phase IN ?", id, []string{"queued", "draining"}).Updates(map[string]any{"phase": "cancelled", "reason": "stopped", "finished_at": now, "started_at": nil})
+		if cancelRes.Error != nil {
+			return cancelRes.Error
+		}
+		if rec != nil {
+			if stopRes.RowsAffected == 0 && cancelRes.RowsAffected == 0 {
+				rec.unchanged()
+				return nil
+			}
+			rec.afterCommit(func() { s.Bus.PublishChange("agent_upgrade", uintKey(id), "stopped") })
+			return rec.ok(AgentUpgradeAuditObject(&run))
+		}
+		return nil
+	}
+	if audit != nil {
+		return s.auditedTx(ctx, *audit, txOn(s.db), write)
+	}
+	err := s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
 	if err == nil {
 		s.Bus.PublishChange("agent_upgrade", uintKey(id), "stopped")
 	}
@@ -340,6 +406,38 @@ func (s *Store) VerifyAgentUpgrade(id uint, at time.Time, by, code, note string)
 		s.Bus.PublishChange("agent_upgrade", "", "verified")
 	}
 	return r.RowsAffected > 0, r.Error
+}
+
+// VerifyAgentUpgradeAudited records an operator's release of an unconfirmed
+// upgrade reservation and its audit event (never the note) in the same
+// transaction.
+func (s *Store) VerifyAgentUpgradeAudited(ctx context.Context, audit Audit, id uint, at time.Time, by, code, note string) (bool, error) {
+	var changed bool
+	err := s.auditedTx(ctx, audit, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		var item AgentUpgradeItem
+		if err := tx.First(&item, id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		r := tx.Model(&AgentUpgradeItem{}).Where("id = ? AND phase = ? AND verified_at IS NULL", id, "unconfirmed").Updates(map[string]any{"verified_at": at, "verified_by": by, "verification_code": code, "verification_note": note})
+		if r.Error != nil {
+			return r.Error
+		}
+		if r.RowsAffected == 0 {
+			rec.unchanged()
+			return nil
+		}
+		changed = true
+		var run AgentUpgradeRun
+		if err := tx.First(&run, item.RunID).Error; err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.Bus.PublishChange("agent_upgrade", "", "verified") })
+		return rec.ok(AgentUpgradeAuditObject(&run))
+	})
+	return changed, err
 }
 
 // RecoverAgentUpgrades never repeats I/O that may already have installed a

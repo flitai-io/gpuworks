@@ -108,6 +108,7 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if dryRun := r.URL.Query().Get("dry_run"); dryRun == "1" || dryRun == "true" {
+		a.audit(r).Mark.NoteUnchanged()
 		writeJSON(w, http.StatusOK, plan)
 		return
 	}
@@ -146,6 +147,7 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 	// write. With instances on an earlier configuration, an apply of rolling
 	// or all with no change replaces them (ADR 0128).
 	if len(changes) == 0 && !edit.Start && edit.Apply == store.EditApplyNone {
+		a.audit(r).Mark.NoteUnchanged()
 		writeJSON(w, http.StatusOK, dto.DeploymentEditResult{Plan: plan, Deployment: a.deploymentAnswer(r, dep)})
 		return
 	}
@@ -177,7 +179,7 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 	if !sameRequirementSets(reqs, nextReqs) {
 		edit.Requirements = nextReqs
 	}
-	retired, err := a.d.Store.EditDeployment(dep, reqs, edit)
+	retired, err := a.d.Store.EditDeployment(a.audit(r), dep, reqs, edit)
 	if err != nil {
 		var refusal *messages.ProductError
 		switch {

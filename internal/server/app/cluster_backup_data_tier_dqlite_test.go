@@ -374,7 +374,7 @@ func TestClusterBackupDataTierPeerFetchOmissionAndRestoreBackfill(t *testing.T) 
 		TokenizerRef: "artifact://" + tokName,
 		State:        "pending",
 	}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&run, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &run, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 
@@ -586,6 +586,7 @@ func TestRestoreClusterImageRefusesMissingTrustRoot(t *testing.T) {
 		member.cfg.DataDir,
 		map[string]string{},
 		1,
+		false,
 	)
 	if !errors.Is(err, ErrClusterRestoreRefused) || !strings.Contains(err.Error(), "master.key") {
 		t.Fatalf("restoreClusterImage without master.key = %v, want %v naming master.key", err, ErrClusterRestoreRefused)
@@ -652,7 +653,7 @@ func TestClusterBackupDataTierPackageLocalCopyAndGap(t *testing.T) {
 		TokenizerRef: "artifact://tokenizer-" + unresolvedPrefix + ".json",
 		State:        "pending",
 	}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&unresolvedRun, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &unresolvedRun, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 

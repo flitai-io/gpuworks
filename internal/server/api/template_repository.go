@@ -8,11 +8,16 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store/marketstate"
 )
 
 type templateRepositoryController interface {
 	Settings() dto.TemplateRepository
 	SetRepository(context.Context, dto.TemplateRepositoryUpdate, []byte) (dto.TemplateRepository, error)
+}
+
+type auditedTemplateRepositoryController interface {
+	SetRepositoryWith(context.Context, dto.TemplateRepositoryUpdate, []byte, func(context.Context, marketstate.RepositoryChange) error) (dto.TemplateRepository, error)
 }
 
 func hasLocalCatalog(m CommunityMarketplace) bool {
@@ -65,7 +70,15 @@ func (a *apiHandlers) putTemplateRepository(w http.ResponseWriter, r *http.Reque
 		writeProductError(w, http.StatusForbidden, messages.ErrorCommunityOffline, "repository settings require a standalone controller", nil)
 		return
 	}
-	out, err := repo.SetRepository(r.Context(), settings, catalog)
+	var out dto.TemplateRepository
+	if audited, ok := repo.(auditedTemplateRepositoryController); ok && a.d.Store != nil {
+		by := a.audit(r)
+		out, err = audited.SetRepositoryWith(r.Context(), settings, catalog, func(ctx context.Context, change marketstate.RepositoryChange) error {
+			return a.d.Store.SaveTemplateRepositoryAudited(ctx, by, change)
+		})
+	} else {
+		out, err = repo.SetRepository(r.Context(), settings, catalog)
+	}
 	if err != nil {
 		communityError(w, err)
 		return

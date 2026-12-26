@@ -14,30 +14,9 @@ import (
 // whose path names something no object kind stands for yet: what it is. Their
 // refusals are recorded without an object.
 var auditRoutesWithoutObject = map[string]string{
-	"/api/v1/agent-upgrades/{id}":                    "an upgrade batch",
-	"/api/v1/ai/configs/{id}":                        "a model connection of the assistant",
 	"/api/v1/auth/mfa/{method}":                      "a second factor of the caller's own account",
-	"/api/v1/batches/{id}":                           "a batch",
-	"/api/v1/benchmarks/{id}":                        "a benchmark run",
-	"/api/v1/community/copies/{id}":                  "a copy of a community template",
-	"/api/v1/community/stages/{id}":                  "a staged import",
-	"/api/v1/image-series/{id}":                      "an image series",
-	"/api/v1/images/versions/{id}":                   "an image version",
-	"/api/v1/images/{id}":                            "an image",
 	"/api/v1/inference-templates/channels/{channel}": "a template channel",
-	"/api/v1/instances/{uuid}":                       "an instance",
-	"/api/v1/kube/clusters/{uuid}":                   "a Kubernetes cluster",
-	"/api/v1/networks/{id}":                          "a network",
-	"/api/v1/plugins/overrides/{oid}":                "an override of a plugin",
-	"/api/v1/plugins/{id}":                           "a plugin",
-	"/api/v1/providers/{id}":                         "a cloud account",
-	"/api/v1/pull/credentials/{id}":                  "a pull credential",
-	"/api/v1/pull/proxies/{id}":                      "a pull proxy",
 	"/api/v1/pull/registry-credentials/{id}":         "a pull credential, removed",
-	"/api/v1/pull/source-rules/{id}":                 "a pull source rule",
-	"/api/v1/pull/sync-groups/{id}":                  "a sync group",
-	"/api/v1/slurm/clusters/{uuid}":                  "a Slurm cluster",
-	"/api/v1/storages/{id}":                          "a storage",
 }
 
 // outcomeRoutes are the core routes whose refusals are recorded.
@@ -116,8 +95,14 @@ func TestAuditRouteTablesNameRegisteredRoutes(t *testing.T) {
 		}
 	}
 	samples := map[string]string{
-		"api_key": "gw-0123456789"[:auth.APIKeyPrefixLen], "deployment": "4", "node": "0123456789abcdef0123456789abcdef", "model": "4",
-		"platform_token": "4", "priority_class": "gold", "setting": "network", "tenant": "4", "user": "4",
+		"agent_upgrade": "4", "ai_config": "4", "api_key": "gw-0123456789"[:auth.APIKeyPrefixLen], "batch": "batch_0123456789abcdef01234567", "benchmark": "4",
+		"community_copy": "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "community_stage": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+		"deployment": "4", "image": "4", "image_series": "4", "instance": "0123456789abcdef0123456789abcdef",
+		"kube_cluster": "0123456789abcdef0123456789abcdef", "model": "4", "network": "4", "node": "0123456789abcdef0123456789abcdef",
+		"platform_token": "4", "plugin": "acme_sample", "plugin_override": "4",
+		"priority_class": "gold", "provider": "4", "pull_credential": "4",
+		"pull_proxy": "4", "pull_source_rule": "4", "setting": "network",
+		"slurm_cluster": "0123456789abcdef0123456789abcdef", "storage": "4", "sync_group": "4", "tenant": "4", "user": "4",
 	}
 	for start, kind := range auditRouteObjects {
 		if !slices.ContainsFunc(routes, func(route [2]string) bool { return route[1] == start || strings.HasPrefix(route[1], start+"/") }) {
@@ -133,7 +118,7 @@ func TestAuditRouteTablesNameRegisteredRoutes(t *testing.T) {
 	for _, c := range [][3]string{
 		{"/api/v1/models/{id}/nodes/{uuid}/sync", "model", "id"}, {"/api/v1/images/nodes/{uuid}/preview-archive-path", "node", "uuid"},
 		{"/api/v1/deployments/{id}/schedule/{sid}", "deployment", "id"}, {"/api/v1/users/{id}", "user", "id"},
-		{"/api/v1/images/{id}/nodes/{uuid}", "", ""}, {"/api/v1/users", "", ""},
+		{"/api/v1/images/{id}/nodes/{uuid}", "image", "id"}, {"/api/v1/users", "", ""},
 	} {
 		if kind, param, ok := auditRouteObject(c[0]); kind != c[1] || param != c[2] || ok != (c[1] != "") {
 			t.Errorf("%s = %q by %q, want %q by %q", c[0], kind, param, c[1], c[2])

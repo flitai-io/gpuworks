@@ -272,14 +272,14 @@ func TestIdleNeighboursAreNamedOnlyWithinTheTenant(t *testing.T) {
 	}
 	rig.place(t, rig.sleepy, "sleepy-1", "[0,1]")
 	rig.place(t, theirs, "theirs-1", "[0]")
-	if err := rig.st.SetDeploymentYieldPolicy(theirs.ID, yieldpolicy.Policy{Yield: yieldpolicy.Idle}); err != nil {
+	if err := rig.st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), theirs.ID, yieldpolicy.Policy{Yield: yieldpolicy.Idle}); err != nil {
 		t.Fatal(err)
 	}
 	if rec := rig.do(rig.session, http.MethodPut, schedPath(rig.sleepy, "yield-policy"), `{"policy":"idle"}`); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "idle_neighbours") {
 		t.Fatalf("idle beside another tenant's idle deployment = %d %s, want it unnamed", rec.Code, rec.Body)
 	}
 	rig.place(t, ours, "ours-1", "[1]")
-	if err := rig.st.SetDeploymentYieldPolicy(ours.ID, yieldpolicy.Policy{Yield: yieldpolicy.Idle}); err != nil {
+	if err := rig.st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), ours.ID, yieldpolicy.Policy{Yield: yieldpolicy.Idle}); err != nil {
 		t.Fatal(err)
 	}
 	rec := rig.do(rig.session, http.MethodPut, schedPath(rig.sleepy, "yield-policy"), `{"policy":"idle"}`)

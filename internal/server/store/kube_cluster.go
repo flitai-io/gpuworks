@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -202,6 +203,16 @@ func dropKubeClusterVendor(db *gorm.DB) error {
 // CreateKubeCluster stores a cluster with a fresh enrollment token, and the
 // node pools it selects (only an entry made from a cloud cluster has any).
 func (s *Store) CreateKubeCluster(c KubeCluster, pools ...KubeClusterPool) (*KubeCluster, error) {
+	return s.createKubeCluster(context.Background(), nil, c, pools...)
+}
+
+// CreateKubeClusterAudited creates a Kubernetes cluster entry and records the
+// audit event (never its enrollment token) in the same transaction.
+func (s *Store) CreateKubeClusterAudited(ctx context.Context, by Audit, c KubeCluster, pools ...KubeClusterPool) (*KubeCluster, error) {
+	return s.createKubeCluster(ctx, &by, c, pools...)
+}
+
+func (s *Store) createKubeCluster(ctx context.Context, audit *Audit, c KubeCluster, pools ...KubeClusterPool) (*KubeCluster, error) {
 	if err := checkPoolLabels(pools); err != nil {
 		return nil, err
 	}
@@ -214,7 +225,7 @@ func (s *Store) CreateKubeCluster(c KubeCluster, pools ...KubeClusterPool) (*Kub
 	c.TokenHash = HashToken(c.Token)
 	c.ClusterUID = ""
 	c.RevokedAt = nil
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB, rec *auditTx) error {
 		if c.ProviderID != nil {
 			var n int64
 			if err := tx.Model(&KubeCluster{}).Where("provider_id = ? AND provider_cluster_id = ?", *c.ProviderID, c.ProviderClusterID).Count(&n).Error; err != nil {
@@ -227,8 +238,20 @@ func (s *Store) CreateKubeCluster(c KubeCluster, pools ...KubeClusterPool) (*Kub
 		if err := tx.Create(&c).Error; err != nil {
 			return err
 		}
-		return insertKubeClusterPools(tx, c.ID, pools)
-	})
+		if err := insertKubeClusterPools(tx, c.ID, pools); err != nil {
+			return err
+		}
+		if rec != nil {
+			return rec.ok(KubeClusterAuditObject(&c))
+		}
+		return nil
+	}
+	var err error
+	if audit != nil {
+		err = s.auditedTx(ctx, *audit, txOn(s.db), write)
+	} else {
+		err = s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -307,18 +330,52 @@ func (s *Store) KubeClusterNodeVendors() (map[uint]map[string]int, error) {
 // RevokeKubeCluster stops new nodes joining with the cluster's token. Nodes
 // that already joined keep their own tokens.
 func (s *Store) RevokeKubeCluster(uuid string) error {
+	return s.revokeKubeCluster(context.Background(), nil, uuid)
+}
+
+// RevokeKubeClusterAudited revokes a Kubernetes cluster's enrollment token and
+// records the audit event in the same transaction. Already-revoked clusters
+// record no event.
+func (s *Store) RevokeKubeClusterAudited(ctx context.Context, by Audit, uuid string) error {
+	return s.revokeKubeCluster(ctx, &by, uuid)
+}
+
+func (s *Store) revokeKubeCluster(ctx context.Context, audit *Audit, uuid string) error {
 	now := time.Now().UTC()
-	res := s.db.Model(&KubeCluster{}).Where("uuid = ? AND revoked_at IS NULL", uuid).Update("revoked_at", &now)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		if _, err := s.KubeClusterByUUID(uuid); err != nil {
+	var clearedID uint
+	write := func(tx *gorm.DB, rec *auditTx) error {
+		var c KubeCluster
+		if err := tx.Where("uuid = ?", uuid).First(&c).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
 			return err
 		}
+		clearedID = c.ID
+		if c.RevokedAt != nil {
+			if rec != nil {
+				rec.unchanged()
+			}
+			return nil
+		}
+		if err := tx.Model(&KubeCluster{}).Where("id = ?", c.ID).Update("revoked_at", &now).Error; err != nil {
+			return err
+		}
+		if rec != nil {
+			id := c.ID
+			rec.afterCommit(func() { s.clearCrossSourceConflictCluster(id) })
+			return rec.ok(KubeClusterAuditObject(&c))
+		}
+		return nil
 	}
-	if c, err := s.KubeClusterByUUID(uuid); err == nil && c != nil {
-		s.clearCrossSourceConflictCluster(c.ID)
+	if audit != nil {
+		return s.auditedTx(ctx, *audit, txOn(s.db), write)
+	}
+	if err := s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) }); err != nil {
+		return err
+	}
+	if clearedID != 0 {
+		s.clearCrossSourceConflictCluster(clearedID)
 	}
 	return nil
 }
@@ -329,8 +386,18 @@ var ErrKubeClusterHasNodes = errors.New("the cluster still has nodes")
 
 // DeleteKubeCluster removes a cluster none of whose nodes remain.
 func (s *Store) DeleteKubeCluster(uuid string) error {
+	return s.deleteKubeCluster(context.Background(), nil, uuid)
+}
+
+// DeleteKubeClusterAudited removes a Kubernetes cluster entry and records the
+// audit event in the same transaction.
+func (s *Store) DeleteKubeClusterAudited(ctx context.Context, by Audit, uuid string) error {
+	return s.deleteKubeCluster(ctx, &by, uuid)
+}
+
+func (s *Store) deleteKubeCluster(ctx context.Context, audit *Audit, uuid string) error {
 	var deletedID uint
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB, rec *auditTx) error {
 		var c KubeCluster
 		if err := tx.Where("uuid = ?", uuid).First(&c).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -349,9 +416,21 @@ func (s *Store) DeleteKubeCluster(uuid string) error {
 		if err := tx.Where("kube_cluster_id = ?", c.ID).Delete(&KubeClusterPool{}).Error; err != nil {
 			return err
 		}
+		if err := tx.Delete(&c).Error; err != nil {
+			return err
+		}
 		deletedID = c.ID
-		return tx.Delete(&c).Error
-	})
+		if rec != nil {
+			id := c.ID
+			rec.afterCommit(func() { s.clearCrossSourceConflictCluster(id) })
+			return rec.ok(KubeClusterAuditObject(&c))
+		}
+		return nil
+	}
+	if audit != nil {
+		return s.auditedTx(ctx, *audit, txOn(s.db), write)
+	}
+	err := s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
 	if err == nil && deletedID != 0 {
 		s.clearCrossSourceConflictCluster(deletedID)
 	}
@@ -364,6 +443,18 @@ func (s *Store) DeleteKubeCluster(uuid string) error {
 // or a reinstalled host keeps its labels and model files. The first
 // enrollment binds the token to clusterUID; any other cluster is refused.
 func (s *Store) EnrollKubeNode(token, clusterUID, nodeName string) (*Node, *KubeCluster, error) {
+	return s.enrollKubeNode(context.Background(), nil, token, clusterUID, nodeName)
+}
+
+// EnrollKubeNodeAudited is EnrollKubeNode recording a nodes.enroll audit event
+// (actor_kind = enrollment_token, actor_name = cluster.Name) in the same
+// transaction strictly when created == true. Idempotent re-enrolls mark the
+// request unchanged and write no event (ADR 0104 revision, item 5).
+func (s *Store) EnrollKubeNodeAudited(ctx context.Context, by Audit, token, clusterUID, nodeName string) (*Node, *KubeCluster, error) {
+	return s.enrollKubeNode(ctx, &by, token, clusterUID, nodeName)
+}
+
+func (s *Store) enrollKubeNode(ctx context.Context, audit *Audit, token, clusterUID, nodeName string) (*Node, *KubeCluster, error) {
 	clusterUID, nodeName = strings.TrimSpace(clusterUID), strings.TrimSpace(nodeName)
 	if clusterUID == "" || nodeName == "" || len(nodeName) > 253 || len(clusterUID) > 64 {
 		return nil, nil, errors.New("cluster_uid and node_name are required")
@@ -371,7 +462,7 @@ func (s *Store) EnrollKubeNode(token, clusterUID, nodeName string) (*Node, *Kube
 	var node Node
 	var cluster KubeCluster
 	created := false
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB, rec *auditTx) error {
 		if err := tx.Where("token_hash = ? AND revoked_at IS NULL", HashToken(strings.TrimSpace(token))).First(&cluster).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrKubeTokenUnknown
@@ -397,6 +488,9 @@ func (s *Store) EnrollKubeNode(token, clusterUID, nodeName string) (*Node, *Kube
 		}
 		err := tx.Where("kube_cluster_id = ? AND kube_node_name = ?", cluster.ID, nodeName).First(&node).Error
 		if err == nil {
+			if rec != nil {
+				rec.unchanged()
+			}
 			return nil
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -412,14 +506,35 @@ func (s *Store) EnrollKubeNode(token, clusterUID, nodeName string) (*Node, *Kube
 			KubeClusterID: cluster.ID, KubeNodeName: nodeName,
 		}
 		created = true
-		return s.insertNodeTx(tx, &node)
-	})
-	if err != nil {
-		return nil, nil, err
+		if err := s.insertNodeTx(tx, &node); err != nil {
+			return err
+		}
+		if rec != nil {
+			rec.audit.ActorName = cluster.Name
+			n := node
+			rec.afterCommit(func() {
+				s.publishNode(n.UUID, "pending")
+				s.publishNodeFleet(n.ID, NodeInserted)
+			})
+			return rec.ok(NodeAuditObject(&node))
+		}
+		return nil
 	}
-	if created {
-		s.publishNode(node.UUID, "pending")
-		s.publishNodeFleet(node.ID, NodeInserted)
+	var err error
+	if audit != nil {
+		err = s.auditedTx(ctx, *audit, txOn(s.db), write)
+	} else {
+		err = s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
+		if err == nil && created {
+			s.publishNode(node.UUID, "pending")
+			s.publishNodeFleet(node.ID, NodeInserted)
+		}
+	}
+	if err != nil {
+		if cluster.ID != 0 {
+			return nil, &cluster, err
+		}
+		return nil, nil, err
 	}
 	return &node, &cluster, nil
 }

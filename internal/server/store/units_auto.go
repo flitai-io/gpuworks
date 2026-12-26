@@ -1,6 +1,10 @@
 package store
 
-import "gorm.io/gorm"
+import (
+	"context"
+
+	"gorm.io/gorm"
+)
 
 // addDeploymentUnitsAuto adds whether the platform places a multi-node or PD
 // deployment's units. Existing deployments named their nodes themselves and
@@ -18,22 +22,28 @@ func addDeploymentUnitsAuto(db *gorm.DB) error {
 // drops the PD units' pinned cards), only while the stored one is still from
 // (ErrStateChanged otherwise). A switch that keeps the placement does not
 // compare it.
-func (s *Store) SetDeploymentUnitsAuto(id uint, auto bool, from, placement string) error {
+func (s *Store) SetDeploymentUnitsAuto(a Audit, id uint, auto bool, from, placement string) error {
 	updates := map[string]any{"units_auto": auto}
 	if placement != "" {
 		updates["placement"] = placement
 	}
-	query := acrossTenants(s.db).db.Model(&Deployment{}).Where("id = ?", id)
-	if placement != "" {
-		query = query.Where("placement = ?", from)
-	}
-	tenant, res := updateReturningTenant[Deployment](query, updates)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return placementUnwritten(s.db, id)
-	}
-	s.publishDeployment(tenant, id, "placement")
-	return nil
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		query := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id)
+		if placement != "" {
+			query = query.Where("placement = ?", from)
+		}
+		tenant, res := updateReturningTenant[Deployment](query, updates)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return placementUnwritten(tx, id)
+		}
+		obj, err := deploymentAuditObjectTx(tx, id)
+		if err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.publishDeployment(tenant, id, "placement") })
+		return rec.ok(obj)
+	})
 }

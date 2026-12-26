@@ -71,25 +71,13 @@ func TestEvaluateForecastsTemplateComponents(t *testing.T) {
 		}
 		return resp.Acquisition.Components
 	}
-	modelBySource := func(repo string) *store.Model {
-		t.Helper()
-		models, err := st.ListModels()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i := range models {
-			if models[i].SourceID == repo {
-				return &models[i]
-			}
-		}
-		t.Fatalf("no model row for %s in %+v", repo, models)
-		return nil
-	}
-
 	got := evaluate()
 	if len(got) != 1 || got[0].Name != "draft" || got[0].Role != "speculative_draft" || got[0].SizeBytes != 2<<30 ||
 		got[0].Plan != deployment.ComponentPlanNodeDownload || got[0].Nodes != 1 || got[0].ReadyNodes != 0 || got[0].Storage != "" {
 		t.Fatalf("nothing anywhere: components = %+v", got)
+	}
+	if models, err := st.ListModels(); err != nil || len(models) != 0 {
+		t.Fatalf("evaluate must stay read-only: models=%+v err=%v", models, err)
 	}
 
 	nfs, err := st.CreateStorage(&store.Storage{Name: "models-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
@@ -102,7 +90,10 @@ func TestEvaluateForecastsTemplateComponents(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	primary := modelBySource("Acme/Target")
+	primary, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Acme/Target", Revision: "target-rev", Name: "Acme/Target", WeightBytes: 16 << 30})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: primary.ID, StorageID: nfs.ID, Path: store.SharedModelRelPath(primary), State: proto.MFPresent, SizeBytes: 10}); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +101,10 @@ func TestEvaluateForecastsTemplateComponents(t *testing.T) {
 		t.Fatalf("primary on the NFS: components = %+v", got)
 	}
 
-	component := modelBySource("Acme/Draft")
+	component, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Acme/Draft", Revision: "draft-rev", Name: "Acme/Draft", WeightBytes: 2 << 30})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: component.ID, StorageID: st.DefaultLocalStorageID(), NodeID: node.ID, Path: store.SharedModelRelPath(component), State: proto.MFPresent, SizeBytes: 10}); err != nil {
 		t.Fatal(err)
 	}

@@ -208,7 +208,7 @@ func TestAPDDeploymentKeepsEveryNodeItsUnitsName(t *testing.T) {
 	if rec := pdOpsRequest(h.updatePD, http.MethodPut, out.ID, `{"roles":{"prefill":{"units":[{"node_uuid":"pd-a","gpus":[1]}]}}}`); rec.Code != http.StatusOK {
 		t.Fatalf("scale = %d %s", rec.Code, rec.Body)
 	}
-	if err := st.SetDeploymentState(out.ID, store.DeployStopped); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), out.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	for _, node := range []string{"pd-a", "pd-b"} {

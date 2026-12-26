@@ -51,7 +51,21 @@ func NewStorageCreator(st StorageCreateStore, probe *StorageProber, sync SyncReq
 //
 // Once the storage is saved, a sync is requested for every connected node it
 // applies to, without waiting; nodes that cannot be read are left out.
+// auditedStorageCreateStore is implemented by *store.Store for audited writes.
+type auditedStorageCreateStore interface {
+	CreateStorageAudited(ctx context.Context, by store.Audit, row *store.Storage, targets []store.StorageNode) (*store.Storage, error)
+}
+
+// CreateAudited is Create recording its audit event in the same transaction.
+func (c *StorageCreator) CreateAudited(ctx context.Context, by store.Audit, req dto.StorageRequest) (*store.Storage, error) {
+	return c.create(ctx, &by, req)
+}
+
 func (c *StorageCreator) Create(ctx context.Context, req dto.StorageRequest) (*store.Storage, error) {
+	return c.create(ctx, nil, req)
+}
+
+func (c *StorageCreator) create(ctx context.Context, by *store.Audit, req dto.StorageRequest) (*store.Storage, error) {
 	row, targets, err := c.define(req)
 	if err != nil {
 		return nil, err
@@ -73,7 +87,16 @@ func (c *StorageCreator) Create(ctx context.Context, req dto.StorageRequest) (*s
 		}
 		row.TotalBytes, row.AvailableBytes = probe.TotalBytes, probe.AvailableBytes
 	}
-	created, err := c.store.CreateStorage(row, targets)
+	var created *store.Storage
+	if by != nil {
+		if audited, ok := c.store.(auditedStorageCreateStore); ok {
+			created, err = audited.CreateStorageAudited(ctx, *by, row, targets)
+		} else {
+			created, err = c.store.CreateStorage(row, targets)
+		}
+	} else {
+		created, err = c.store.CreateStorage(row, targets)
+	}
 	if err != nil {
 		return nil, storageNotSaved(err)
 	}

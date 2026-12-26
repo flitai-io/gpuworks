@@ -347,7 +347,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	// The deployment and instance lists, the dashboard, the monitor and the
 	// batches' model list share one snapshot of every deployment and instance.
 	lists := deployment.NewListsWithConnections(st, modelPreparation{h, ctrl}, nil, h.Online)
-	batches := batch.New(a.termStore.BatchRepo(), consoleapi.NewSender(px), batch.Config{Dir: filepath.Join(cfg.DataDir, "batch-files"), APIRepo: st.BatchRepo(), Models: deployment.NewBatchModels(st, modelPreparation{h, ctrl}, lists), PriorityClasses: st.BatchRepo().PriorityClassExists, Log: log,
+	batches := batch.New(a.termStore.BatchRepo(), consoleapi.NewSender(px), batch.Config{Dir: filepath.Join(cfg.DataDir, "batch-files"), APIRepo: st.BatchRepo(), Proxies: proxies, Models: deployment.NewBatchModels(st, modelPreparation{h, ctrl}, lists), PriorityClasses: st.BatchRepo().PriorityClassExists, Log: log,
 		// A cluster member holds a batch whose upload landed on another member.
 		FilesElsewhere: ha != nil, Materials: materials, FinalCheckpoint: termFinalWriteFor(cluster.ProcessStorageTier())})
 	monSvc := newMonitorAPIServiceOn(lists, st, nil, obs.fan, nil, newRequestSource(st, px.LiveRequests, obs.fan), health.Health, modelPreparation{h, ctrl}, h.Online)

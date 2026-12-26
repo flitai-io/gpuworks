@@ -127,6 +127,11 @@ func (c *createState) templateModelForPlanning() (*store.Model, templateSelectio
 // launch again with it, and settles the names, health check and priority.
 func (c *createState) resolveModel() error {
 	var err error
+	// Defer any model registration and catalog metadata backfill to the
+	// deployment create transaction so the deployment, newly registered
+	// models and their audit events commit or roll back together (ADR 0104
+	// decision 2).
+	c.selection.previewWeights = true
 	c.model, err = c.s.resolveDeploymentModelFromTemplate(c.ctx, c.req.ModelID, &c.selection, c.req.TemplateID)
 	if err != nil {
 		return invalid(err)

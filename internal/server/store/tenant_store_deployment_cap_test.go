@@ -17,23 +17,23 @@ func TestADeploymentCapCountsTheTenantsDeploymentsInTheInsert(t *testing.T) {
 	first, second := st.InTenant(DefaultTenantID), secondTenant(t, st)
 	dora, carol := capOwners(t, first, second)
 	for _, name := range []string{"other-a", "other-b", "other-c"} {
-		if _, err := second.CreateDeploymentWithRequirements(&Deployment{Name: name, OwnerAccountID: carol}, nil); err != nil {
+		if _, err := second.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: name, OwnerAccountID: carol}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	capped := first.WithDeploymentCap(2)
-	a, err := capped.CreateDeploymentWithRequirements(&Deployment{Name: "a", OwnerAccountID: dora}, nil)
+	a, err := capped.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "a", OwnerAccountID: dora}, nil)
 	if err != nil {
 		t.Fatalf("the first under a cap of 2 (tenant 2 holds 3): %v", err)
 	}
-	b, err := capped.CreateDeploymentWithRequirements(&Deployment{Name: "b", OwnerAccountID: dora}, nil)
+	b, err := capped.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "b", OwnerAccountID: dora}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentState(b.ID, DeployStopped); err != nil {
+	if err := st.SetDeploymentState(testAudit(), b.ID, DeployStopped); err != nil {
 		t.Fatal(err)
 	}
-	_, err = capped.CreateDeploymentFromTemplate(&Deployment{Name: "c", OwnerAccountID: dora}, nil, 0, "", "")
+	_, err = capped.CreateDeploymentFromTemplate(testAudit(), &Deployment{Name: "c", OwnerAccountID: dora}, nil, TemplateDeploymentSpec{})
 	var capErr *DeploymentCapError
 	if !errors.As(err, &capErr) || *capErr != (DeploymentCapError{Max: 2, Held: 2}) {
 		t.Fatalf("the third (one of two stopped) = %v, want the cap refused with 2 held", err)
@@ -41,16 +41,16 @@ func TestADeploymentCapCountsTheTenantsDeploymentsInTheInsert(t *testing.T) {
 	if deps, _ := first.ListDeployments(); len(deps) != 2 {
 		t.Fatalf("a refused insert wrote a row: %d deployments", len(deps))
 	}
-	if err := st.SetDeploymentState(a.ID, DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(testAudit(), a.ID, DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := capped.CreateDeploymentWithRequirements(&Deployment{Name: "c", OwnerAccountID: dora}, nil); err != nil {
+	if _, err := capped.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "c", OwnerAccountID: dora}, nil); err != nil {
 		t.Fatalf("after one is being deleted: %v", err)
 	}
-	if _, err := first.CreateDeploymentWithRequirements(&Deployment{Name: "d", OwnerAccountID: dora}, nil); err != nil {
+	if _, err := first.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "d", OwnerAccountID: dora}, nil); err != nil {
 		t.Fatalf("the handle without a cap: %v", err)
 	}
-	if _, err := first.WithDeploymentCap(0).CreateDeploymentWithRequirements(&Deployment{Name: "e", OwnerAccountID: dora}, nil); !errors.As(err, &capErr) || capErr.Max != 0 || capErr.Held != 3 {
+	if _, err := first.WithDeploymentCap(0).CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "e", OwnerAccountID: dora}, nil); !errors.As(err, &capErr) || capErr.Max != 0 || capErr.Held != 3 {
 		t.Fatalf("a cap of 0 = %v", err)
 	}
 }
@@ -75,7 +75,7 @@ func TestConcurrentCreatesNeverPassTheCapTogether(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := capped.CreateDeploymentWithRequirements(&Deployment{Name: "d" + string(rune('a'+i)), OwnerAccountID: dora.ID}, nil)
+			_, err := capped.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "d" + string(rune('a'+i)), OwnerAccountID: dora.ID}, nil)
 			mu.Lock()
 			defer mu.Unlock()
 			var capErr *DeploymentCapError
@@ -110,13 +110,13 @@ func TestDeploymentCountsAcrossTenants(t *testing.T) {
 		if h == second {
 			owner = carol
 		}
-		d, err := h.CreateDeploymentWithRequirements(&Deployment{Name: "d" + string(rune('a'+i)), OwnerAccountID: owner}, nil)
+		d, err := h.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "d" + string(rune('a'+i)), OwnerAccountID: owner}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		gone = d
 	}
-	if err := st.SetDeploymentState(gone.ID, DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(testAudit(), gone.ID, DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.DeploymentCountsAcrossTenants()

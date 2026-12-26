@@ -70,7 +70,7 @@ func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
 	if req.BrowserMetadata {
 		browser = &deployment.BrowserMeta{README: req.README, ConfigRaw: req.ConfigRaw, WeightBytes: req.WeightBytes, LogoData: req.LogoData}
 	}
-	registered, err := a.modelRegistrar().Repository(r.Context(), deployment.RepositoryModel{
+	registered, err := a.modelRegistrarFor(r).Repository(r.Context(), deployment.RepositoryModel{
 		Source: req.Source, SourceID: req.SourceID, Revision: req.Revision,
 		Name: req.Name, Arch: req.Arch, Browser: browser, Force: req.Force,
 	})
@@ -106,7 +106,7 @@ func (a *apiHandlers) deleteModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	by := requestDeleter(r)
-	deleted, err := a.d.Store.DeleteModel(id, withIdle, by)
+	deleted, err := a.d.Store.DeleteModelAudited(r.Context(), a.audit(r), id, withIdle, by)
 	if err != nil {
 		if refusal := modelDeleteRefusalOf(r, err); refusal.product {
 			writeProductError(w, refusal.status, refusal.Code, refusal.Message, refusal.Params)
@@ -179,7 +179,7 @@ func (a *apiHandlers) updateModelInferenceConfig(w http.ResponseWriter, r *http.
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	model, err := a.d.Store.SetModelInferenceConfig(parseUint(chi.URLParam(r, "id")), string(operationsJSON), string(modalitiesJSON))
+	model, err := a.d.Store.SetModelInferenceConfigAudited(r.Context(), a.audit(r), parseUint(chi.URLParam(r, "id")), string(operationsJSON), string(modalitiesJSON))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
@@ -253,6 +253,7 @@ func (a *apiHandlers) syncModelToNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, deployment.ModelFilePathProductError(err))
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditModelObject(id), store.AuditResultOK, "")
 	writeJSON(w, http.StatusAccepted, map[string]any{"state": mf.State, "transfer_id": mf.TransferID, "message": mf.Message})
 }
 
@@ -271,10 +272,12 @@ func (a *apiHandlers) probeModelToNode(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorModelSyncUnavailable, "source_node is required for direct model probe", nil)
 		return
 	}
-	if err := a.d.ModelTransfers.Probe(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "uuid"), req.SourceNode); err != nil {
+	id := parseUint(chi.URLParam(r, "id"))
+	if err := a.d.ModelTransfers.Probe(r.Context(), id, chi.URLParam(r, "uuid"), req.SourceNode); err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditModelObject(id), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, map[string]string{"state": "ready"})
 }
 
@@ -290,6 +293,7 @@ func (a *apiHandlers) cancelModelSync(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditModelObject(id), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"state": mf.State, "transfer_id": mf.TransferID, "message": mf.Message,
 	})

@@ -39,10 +39,10 @@ func TestAKeyATenantMakesCallsOnlyItsTenantsModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(&store.Deployment{Name: "mine", ServedName: "mine", ModelID: model.ID, OwnerAccountID: 1, State: store.DeployActive}, nil); err != nil {
+	if _, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{Name: "mine", ServedName: "mine", ModelID: model.ID, OwnerAccountID: 1, State: store.DeployActive}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.CreateDeploymentWithRequirements(&store.Deployment{Name: "theirs", ServedName: "theirs", ModelID: model.ID, OwnerAccountID: erin.ID, State: store.DeployActive}, nil); err != nil {
+	if _, err := second.CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{Name: "theirs", ServedName: "theirs", ModelID: model.ID, OwnerAccountID: erin.ID, State: store.DeployActive}, nil); err != nil {
 		t.Fatal(err)
 	}
 	platform := env.API(t)

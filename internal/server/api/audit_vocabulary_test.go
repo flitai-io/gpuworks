@@ -53,6 +53,11 @@ func TestTheAuditVocabularyCoversWhatIsRecorded(t *testing.T) {
 			if object := newAuditCaseRun(t, route, c).object; !inVocabulary(v, action, object.kind) {
 				t.Errorf("%s: %s on %q is not in the vocabulary", route, action, object.kind)
 			}
+			for _, also := range c.also {
+				if !inVocabulary(v, action, also.kind) {
+					t.Errorf("%s: %s on %q is not in the vocabulary", route, action, also.kind)
+				}
+			}
 		}
 	}
 	for _, name := range auth.AuditOnlyActions() {
@@ -61,11 +66,14 @@ func TestTheAuditVocabularyCoversWhatIsRecorded(t *testing.T) {
 			t.Errorf("%s is not in the vocabulary", name)
 		}
 	}
-	// The administrator routes of the enrollment listener, on another router.
+	// The administrator routes of the enrollment listener, on another router,
+	// and the /v1 batch/file routes.
 	if !inVocabulary(v, auth.ActionServerConfigure.Name(), "") {
 		t.Error("the action of the enrollment routes is not in the vocabulary")
 	}
+	recorded[auth.ActionBatchesSubmit.Name()] = true
 	recorded["audit.trim_size"], recorded["audit.retention_set"] = true, true // the storage's own
+	recorded["audit.read"], recorded["audit.verify"], recorded["audit.restore"] = true, true, true
 	for _, a := range v.Actions {
 		if !recorded[a.Name] {
 			t.Errorf("%s is in the vocabulary, but no route records it", a.Name)
@@ -77,7 +85,8 @@ func TestTheAuditVocabularyCoversWhatIsRecorded(t *testing.T) {
 		}
 	}
 	for _, c := range []struct{ action, kind string }{
-		{"deployments.create", "deployment"}, {"users.disable", "user"}, {"tenants.disable", "tenant"}, {"priority_classes.assign", "api_key"},
+		{"deployments.create", "deployment"}, {"deployments.create", "model"}, {"users.disable", "user"}, {"tenants.disable", "tenant"}, {"priority_classes.assign", "api_key"},
+		{"batches.submit", "batch"}, {"batches.submit", "batch_file"}, {"instances.operate", "instance"}, {"benchmarks.run", "benchmark"},
 		{"nodes.enroll", "node"}, {"nodes.terminal", "node"}, {"auth.sign_in", "user"}, {"audit.trim", "audit_event"},
 	} {
 		if !inVocabulary(v, c.action, c.kind) {

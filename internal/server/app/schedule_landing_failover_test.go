@@ -83,7 +83,7 @@ func TestScheduledSleepHeldBackReplicaSleepsAfterFailover(t *testing.T) {
 		Weekdays: automation.AllWeekdays, Minute: occ.Hour()*60 + occ.Minute(), Timezone: "UTC",
 		SleepLevel: 2, Enabled: true,
 	}
-	if err := st.CreateLifecycleSchedule(sc); err != nil {
+	if err := st.CreateLifecycleSchedule(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), sc); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.LifecycleSchedule{}).Where("id = ?", sc.ID).Update("last_fired_at", prev).Error; err != nil {
@@ -180,7 +180,7 @@ func TestScheduledSleepHeldBackReplicaSleepsAfterFailover(t *testing.T) {
 		Weekdays: automation.AllWeekdays, Minute: occ.Hour()*60 + occ.Minute(), Timezone: "UTC",
 		SleepLevel: 2, Enabled: true,
 	}
-	if err := st.CreateLifecycleSchedule(scWhole); err != nil {
+	if err := st.CreateLifecycleSchedule(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), scWhole); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.LifecycleSchedule{}).Where("id = ?", scWhole.ID).Update("last_fired_at", prev).Error; err != nil {

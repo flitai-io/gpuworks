@@ -230,7 +230,7 @@ func TestScheduleValidation(t *testing.T) {
 			return id
 		}
 		row := &store.LifecycleSchedule{DeploymentID: dep.ID, Action: store.ScheduleActionWake, Weekdays: 1 << 2, Minute: 6 * 60, Enabled: true}
-		if err := rig.st.CreateLifecycleSchedule(row); err != nil {
+		if err := rig.st.CreateLifecycleSchedule(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), row); err != nil {
 			t.Fatal(err)
 		}
 		orders[dep.ID] = row.ID

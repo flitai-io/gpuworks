@@ -19,6 +19,12 @@ func (a *apiHandlers) scaling() planning.Scaling {
 	return planning.Scaling{Store: a.d.Store, Resolve: a.networks().Resolve, Online: a.d.Online, UCXNetlinkHang: a.ucxNetlinkHangOf()}
 }
 
+func (a *apiHandlers) scalingFor(r *http.Request) planning.Scaling {
+	s := a.scaling()
+	s.Audit = a.audit(r)
+	return s
+}
+
 // setPlacementMode answers PUT /deployments/{id}/placement-mode
 // (deployment.Settings.SetPlacementMode).
 func (a *apiHandlers) setPlacementMode(w http.ResponseWriter, r *http.Request) {
@@ -30,7 +36,7 @@ func (a *apiHandlers) setPlacementMode(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	dep, err := settings.SetPlacementMode(req)
+	dep, err := settings.SetPlacementMode(a.audit(r), req)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

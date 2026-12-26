@@ -40,7 +40,7 @@ func benchmarkTenants(t *testing.T) (a *benchmarkAdmission, mine, theirs *store.
 		name   string
 		run    **store.BenchmarkRun
 	}{{store.DefaultTenantID, "mine", &mine}, {2, "theirs", &theirs}} {
-		run, err := a.store.InTenant(c.tenant).CreateBenchmarkRun(&store.BenchmarkRun{Name: c.name, TargetKind: "external", LoadOrigin: "node-" + c.name, State: "done"}, store.BenchmarkConflictStart)
+		run, err := a.store.InTenant(c.tenant).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{Name: c.name, TargetKind: "external", LoadOrigin: "node-" + c.name, State: "done"}, store.BenchmarkConflictStart)
 		if err != nil {
 			t.Fatal(err)
 		}

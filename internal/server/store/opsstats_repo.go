@@ -124,6 +124,37 @@ func (r *OpsStatsRepo) AuditCounters() (opsmodel.AuditCounters, bool) {
 	return r.st.AuditCounters()
 }
 
+// KeepsAudit reports whether the store records audit events.
+func (r *OpsStatsRepo) KeepsAudit() bool {
+	return r != nil && r.st != nil && r.st.KeepsAudit()
+}
+
+// TrimAuditEvents runs one bounded leader trim pass on audit_events.
+func (r *OpsStatsRepo) TrimAuditEvents(
+	ctx context.Context,
+	now time.Time,
+	skipAge bool,
+	budget time.Duration,
+	onBeforeSizeTrim func(rows, limitRows int64),
+) (opsmodel.AuditTrimResult, error) {
+	if r == nil || r.st == nil {
+		return opsmodel.AuditTrimResult{}, errNilOpsStatsStore
+	}
+	res, err := r.st.TrimAuditEvents(ctx, now, skipAge, budget, onBeforeSizeTrim)
+	return opsmodel.AuditTrimResult{
+		AgeDeleted:     res.AgeDeleted,
+		SizeDeleted:    res.SizeDeleted,
+		More:           res.More,
+		RetentionDays:  res.RetentionDays,
+		Rows:           res.Rows,
+		LimitRows:      res.LimitRows,
+		WarnRows:       res.WarnRows,
+		NearLimit:      res.NearLimit,
+		OldestAt:       res.OldestAt,
+		LastSizeTrimAt: res.LastSizeTrimAt,
+	}, err
+}
+
 func (r *OpsStatsRepo) LookupSettingRow(key string) (string, bool, error) {
 	if r == nil || r.st == nil {
 		return "", false, errNilOpsStatsStore

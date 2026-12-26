@@ -9,6 +9,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/materials/materialmodel"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -189,7 +190,9 @@ func (s *Store) SetClusterAdmissionMemberID(ctx context.Context, clusterID, keyF
 		}
 	}
 	idStr := strconv.FormatUint(memberID, 10)
-	return s.membershipWriteTransaction(ctx, func(tx *gorm.DB) error {
+	return s.auditedTx(ctx, ClusterMemberAudit("", auth.ActionServerConfigure.Name()), func(ctx context.Context, fn func(*gorm.DB) error) error {
+		return s.membershipWriteTransaction(ctx, fn)
+	}, func(tx *gorm.DB, rec *auditTx) error {
 		if err := requireClusterIdentity(tx, clusterID); err != nil {
 			return err
 		}
@@ -205,6 +208,7 @@ func (s *Store) SetClusterAdmissionMemberID(ctx context.Context, clusterID, keyF
 			return ErrClusterAdmissionRejected
 		}
 		if uint64(admission.MemberID) == memberID {
+			rec.unchanged()
 			return nil
 		}
 		if admission.MemberID != 0 {
@@ -235,7 +239,8 @@ func (s *Store) SetClusterAdmissionMemberID(ctx context.Context, clusterID, keyF
 			}
 			return res.Error
 		}
-		return nil
+		rec.audit.ActorName = admission.Address
+		return rec.ok(ClusterMemberAuditObject(keyFingerprint, admission.Address))
 	})
 }
 

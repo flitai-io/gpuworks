@@ -127,7 +127,7 @@ func (s *Service) RefreshImageSources(ctx context.Context, caller Caller, id uin
 		if err != nil {
 			return nil, internal(err)
 		}
-		err = tenant.SetDeploymentCatalogSelection(dep.ID, dep.CatalogSelectionSnapshot, string(encoded))
+		err = tenant.SetDeploymentCatalogSelection(caller.Audit, dep.ID, dep.CatalogSelectionSnapshot, string(encoded))
 		if errors.Is(err, store.ErrStateChanged) {
 			if attempt == 0 {
 				continue

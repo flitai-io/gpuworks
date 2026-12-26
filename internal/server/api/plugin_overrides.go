@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // PluginAdministrator is who changes a restriction override: the user id
@@ -15,6 +16,7 @@ import (
 type PluginAdministrator struct {
 	UserID   uint
 	Username string
+	Audit    store.Audit
 }
 
 // pluginOverrideRoutes mounts /api/v1/plugins/overrides: the list on the
@@ -95,7 +97,7 @@ func writeOverrideFieldInvalid(w http.ResponseWriter, field, detail string) {
 // administrator is the signed-in administrator, for the override record
 // and its audit line.
 func (a *apiHandlers) administrator(r *http.Request) PluginAdministrator {
-	return PluginAdministrator{UserID: a.adminID(r), Username: a.adminName(r)}
+	return PluginAdministrator{UserID: a.adminID(r), Username: a.adminName(r), Audit: a.audit(r)}
 }
 
 func (a *apiHandlers) adminID(r *http.Request) uint {

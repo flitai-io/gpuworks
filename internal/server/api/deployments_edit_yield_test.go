@@ -22,7 +22,7 @@ func TestEditCannotTurnSleepOffUnderAYieldPolicy(t *testing.T) {
 	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("sleepable", true).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentYieldPolicy(dep.ID, yieldpolicy.Defaults(yieldpolicy.Idle)); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, yieldpolicy.Defaults(yieldpolicy.Idle)); err != nil {
 		t.Fatal(err)
 	}
 	draft, _ := getDraft(t, h, dep.ID)
@@ -45,7 +45,7 @@ func TestEditCannotTurnSleepOffUnderAYieldPolicy(t *testing.T) {
 		t.Fatalf("an unchanged edit under idle = %d %s", status, body)
 	}
 	// Once the policy is never, sleep may go.
-	if err := st.SetDeploymentYieldPolicy(dep.ID, yieldpolicy.Policy{Yield: yieldpolicy.Never}); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, yieldpolicy.Policy{Yield: yieldpolicy.Never}); err != nil {
 		t.Fatal(err)
 	}
 	draft, _ = getDraft(t, h, dep.ID)

@@ -73,7 +73,7 @@ func (a *apiHandlers) installAgentOnInstance(w http.ResponseWriter, r *http.Requ
 			Checks: []provision.CheckResult{provider.SSHConnectFailedCheck(req.ExternalID, precheckErr)},
 		}
 	}
-	result, err := a.d.Providers.Install(r.Context(), parseUint(chi.URLParam(r, "id")), req.ExternalID, serverURL, provider.InstallOptions{
+	result, err := a.d.Providers.InstallAudited(r.Context(), a.audit(r), parseUint(chi.URLParam(r, "id")), req.ExternalID, serverURL, provider.InstallOptions{
 		SSHKeyPEM: req.SSHKeyPEM, Password: req.Password, SSHConnectionID: req.SSHConnectionID, ConnectMode: req.ConnectMode,
 		ServerDialListen: req.ServerDialListen, HostAddress: req.HostAddress, ServerDialAddress: req.ServerDialAddress,
 		AllowInstanceRestart: req.AllowInstanceRestart,

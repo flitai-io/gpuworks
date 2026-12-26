@@ -105,11 +105,22 @@ const (
 	// generic settings routes neither list nor accept it.
 	SettingDataRetention SettingKey = "data_retention"
 
+	// SettingAuditRetentionDays holds how many days audit events are kept
+	// before age-based trimming (ADR 0104 decision 6, revision 3). Kept
+	// separate from SettingDataRetention so community writes cannot overwrite
+	// it; the generic settings routes neither list nor accept it.
+	SettingAuditRetentionDays SettingKey = "audit_retention_days"
+
 	// SettingAccessAddress holds the platform access address as one JSON value
 	// (store.AccessAddress). Only its own route reads and writes it; the
 	// generic settings routes neither list nor accept it.
 	// Ownership: platform.
 	SettingAccessAddress SettingKey = "access_address"
+
+	// SettingServerListen names server.yaml's listen configuration in audit
+	// events; listen bindings stay per-member in server.yaml and are never
+	// stored in the settings table.
+	SettingServerListen SettingKey = "listen"
 )
 
 // SettingKeys returns every setting key this server writes on its own. The
@@ -133,7 +144,7 @@ func SettingKeys() []SettingKey {
 var otherSettingKeys = []SettingKey{
 	SettingTemplateRepository, SettingImageRegistryRewrites, SettingImageRegistryMirrors, SettingOfficialCatalogs,
 	SettingUsageReportLastDay, SettingControlPlane, SettingStoragePolicy, SettingContainerResources,
-	SettingBenchmarkQueue, SettingSecurityPolicy, SettingBranding,
+	SettingBenchmarkQueue, SettingSecurityPolicy, SettingBranding, SettingAuditRetentionDays, SettingServerListen,
 }
 
 // knownSettingKey reports whether key is one this server declares, a node's

@@ -49,7 +49,7 @@ func TestOrderWakeWritesTheOrderAndItsEntryTogether(t *testing.T) {
 		return rows[0], params
 	}
 
-	if err := st.OrderWake(dep, []string{"replica-a"}, false, WakeRecord{Code: EventWakeOrdered, Params: map[string]any{"actor": "ops"}}); err != nil {
+	if err := st.OrderWake(testAudit(), AuditObject{}, dep, []string{"replica-a"}, false, WakeRecord{Code: EventWakeOrdered, Params: map[string]any{"actor": "ops"}}); err != nil {
 		t.Fatal(err)
 	}
 	if a, _ := sleepIntentOf(t, st, "replica-a"); a != 0 {
@@ -69,7 +69,7 @@ func TestOrderWakeWritesTheOrderAndItsEntryTogether(t *testing.T) {
 	if err := st.OrderDeploymentSleep(dep.ID, 2, proto.SleepModeWait); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.OrderWake(dep, []string{"replica-a", "replica-b"}, true, WakeRecord{Code: "AUTO_WAKE", Params: map[string]any{"trigger": "schedule"}}); err != nil {
+	if err := st.OrderWake(testAudit(), AuditObject{}, dep, []string{"replica-a", "replica-b"}, true, WakeRecord{Code: "AUTO_WAKE", Params: map[string]any{"trigger": "schedule"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := st.GetDeployment(dep.ID); got.DesiredSleep != 0 {
@@ -87,10 +87,10 @@ func TestOrderWakeWritesTheOrderAndItsEntryTogether(t *testing.T) {
 	if err := st.DB().Migrator().DropTable(&InstanceEvent{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.OrderWake(dep, []string{"replica-a"}, false, WakeRecord{Code: EventWakeOrdered}); err == nil {
+	if err := st.OrderWake(testAudit(), AuditObject{}, dep, []string{"replica-a"}, false, WakeRecord{Code: EventWakeOrdered}); err == nil {
 		t.Fatal("a wake whose entry could not be written succeeded")
 	}
-	if err := st.OrderWake(dep, []string{"replica-a", "replica-b"}, true, WakeRecord{Code: "AUTO_WAKE"}); err == nil {
+	if err := st.OrderWake(testAudit(), AuditObject{}, dep, []string{"replica-a", "replica-b"}, true, WakeRecord{Code: "AUTO_WAKE"}); err == nil {
 		t.Fatal("a deployment-wide wake whose entry could not be written succeeded")
 	}
 	for _, uuid := range []string{"replica-a", "replica-b"} {

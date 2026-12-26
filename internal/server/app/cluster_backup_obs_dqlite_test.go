@@ -318,7 +318,7 @@ func TestClusterBackupRestoreObservabilityEndToEnd(t *testing.T) {
 		dataFile{"ux.db", reopenedObs.UX()}, dataFile{"stats.db", reopenedStats}, replicaUX); err != nil {
 		t.Fatalf("readyDataFiles on restored member failed: %v", err)
 	}
-	nextDep, err := reopenedMain.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(&store.Deployment{
+	nextDep, err := reopenedMain.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{
 		Name: "after-restore", ServedName: "after-restore", OwnerAccountID: 1,
 	}, nil)
 	if err != nil {

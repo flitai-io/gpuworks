@@ -9,6 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/outbound"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // urlModelPreview is what the register form shows after a directory URL is
@@ -47,6 +48,7 @@ func (a *apiHandlers) previewURLModel(w http.ResponseWriter, r *http.Request) {
 		writeUseCaseErr(w, deployment.DirectoryRefusal(req.URL, err))
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, urlPreviewDTO(preview))
 }
 
@@ -68,7 +70,7 @@ func (a *apiHandlers) registerURLModel(w http.ResponseWriter, r *http.Request) {
 		defer client.CloseIdleConnections()
 		return modelmeta.PreviewDirectoryWithClient(ctx, rawURL, client)
 	}
-	registered, err := a.modelRegistrar().Directory(r.Context(), read, deployment.DirectoryModel{
+	registered, err := a.modelRegistrarFor(r).Directory(r.Context(), read, deployment.DirectoryModel{
 		SourceURL: req.SourceURL, SourceID: req.SourceID, Name: req.Name,
 	})
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/rpccontext"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // previewImageArchivePath reads tags on the selected node before a catalog
@@ -61,6 +62,7 @@ func (a *apiHandlers) previewImageArchivePath(w http.ResponseWriter, r *http.Req
 		return
 	}
 	imagecatalog.NormalizeArchiveEngines(result.MetadataByTag)
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.NodeAuditObject(node), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, result)
 }
 

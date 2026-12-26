@@ -9,6 +9,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -51,7 +52,8 @@ func (a *apiHandlers) confirmCommunityImport(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		caller := a.deploymentCaller(r)
-		result, err = market.ConfirmOnline(r.Context(), caller.Account, uint(caller.Tenant), communityAccess(r), key, r.Header.Get("If-Match"), metadata, &a.catalogWrite)
+		ctx := inferencecatalog.WithCommunityImportAudit(r.Context(), a.audit(r))
+		result, err = market.ConfirmOnline(ctx, caller.Account, uint(caller.Tenant), communityAccess(r), key, r.Header.Get("If-Match"), metadata, &a.catalogWrite)
 	} else {
 		upload, ok := readCommunityUpload(w, r, true)
 		if !ok {
@@ -72,7 +74,8 @@ func (a *apiHandlers) commitCommunityFile(r *http.Request, key string, upload co
 	caller := a.deploymentCaller(r)
 	a.catalogWrite.Lock()
 	defer a.catalogWrite.Unlock()
-	return a.d.Outside.Marketplace.ConfirmFile(r.Context(), caller.Account, uint(caller.Tenant),
+	ctx := inferencecatalog.WithCommunityImportAudit(r.Context(), a.audit(r))
+	return a.d.Outside.Marketplace.ConfirmFile(ctx, caller.Account, uint(caller.Tenant),
 		canRequest(r, auth.ActionDeploymentsCreate), key, r.Header.Get("If-Match"), upload.metadata, upload.file)
 }
 

@@ -25,7 +25,7 @@ func (a *apiHandlers) sleepOrders(r *http.Request, match deployment.UnitMatcher)
 	orders := a.orders()
 	return deployment.NewSleepOrders(deployment.SleepOrderDeps{
 		Read: a.inTenant(r), Store: a.d.Store, Lock: orders, TermWait: sleepTermReadyWait,
-		Sightings: orders.Sightings(), HostMemory: a.hostMemory, Match: match,
+		Sightings: orders.Sightings(), HostMemory: a.hostMemory, Match: match, Audit: a.audit(r),
 	})
 }
 

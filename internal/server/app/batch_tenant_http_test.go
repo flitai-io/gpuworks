@@ -41,10 +41,10 @@ func TestBatchAPIStaysInTheKeysTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(&store.Deployment{Name: "mine", ServedName: "mine", ModelID: model.ID, OwnerAccountID: 1, State: store.DeployStopped}, nil); err != nil {
+	if _, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{Name: "mine", ServedName: "mine", ModelID: model.ID, OwnerAccountID: 1, State: store.DeployStopped}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.CreateDeploymentWithRequirements(&store.Deployment{Name: "theirs", ServedName: "theirs", ModelID: model.ID, OwnerAccountID: carol.ID, State: store.DeployStopped}, nil); err != nil {
+	if _, err := second.CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{Name: "theirs", ServedName: "theirs", ModelID: model.ID, OwnerAccountID: carol.ID, State: store.DeployStopped}, nil); err != nil {
 		t.Fatal(err)
 	}
 	admin := env.API(t)
@@ -203,10 +203,10 @@ func TestConsoleBatchCreateStaysInTheSessionsTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(&store.Deployment{Name: "mine", ServedName: "mine", ModelID: model.ID, OwnerAccountID: 1, State: store.DeployStopped}, nil); err != nil {
+	if _, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{Name: "mine", ServedName: "mine", ModelID: model.ID, OwnerAccountID: 1, State: store.DeployStopped}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.CreateDeploymentWithRequirements(&store.Deployment{Name: "theirs", ServedName: "theirs", ModelID: model.ID, OwnerAccountID: dora.ID, State: store.DeployStopped}, nil); err != nil {
+	if _, err := second.CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{Name: "theirs", ServedName: "theirs", ModelID: model.ID, OwnerAccountID: dora.ID, State: store.DeployStopped}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.CreatePriorityClass(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.PriorityClass{Name: "acme-high", Value: 100}); err != nil {

@@ -17,7 +17,7 @@ type StartStopReader interface {
 // is one. It does not check the tenant: a deployment reaches it only after
 // the StartStopReader found it.
 type StopWriter interface {
-	SetDeploymentState(id uint, state store.DeploymentState) error
+	SetDeploymentState(a store.Audit, id uint, state store.DeploymentState) error
 }
 
 // Stopper is the use case of stopping a deployment. It needs the store
@@ -37,14 +37,14 @@ func NewStopper(read StartStopReader, write StopWriter) *Stopper {
 // instances. Stopping a stopped one writes the same state again. It is
 // KindNotFound when there is none with this id, or it is another tenant's,
 // and KindConflict when it is being deleted.
-func (s *Stopper) Stop(id uint) error {
+func (s *Stopper) Stop(a store.Audit, id uint) error {
 	// The deployment is read in the caller's tenant first: the write below
 	// goes by id across tenants, so another tenant's deployment answers as a
 	// missing one does (ADR 0099 decision 6).
 	if _, err := s.read.Deployment(id); err != nil {
 		return missingOrInternal(err)
 	}
-	if err := s.write.SetDeploymentState(id, store.DeployStopped); err != nil {
+	if err := s.write.SetDeploymentState(a, id, store.DeployStopped); err != nil {
 		if errors.Is(err, store.ErrStateChanged) {
 			return beingDeleted()
 		}
@@ -57,7 +57,7 @@ func (s *Stopper) Stop(id uint) error {
 // it is in afterwards; *store.Store is one. It does not check the tenant: a
 // deployment reaches it only after the StartStopReader found it.
 type StartWriter interface {
-	StartDeployment(id uint) (store.DeploymentState, error)
+	StartDeployment(a store.Audit, id uint) (store.DeploymentState, error)
 }
 
 // StartChecks are what a start is judged by before it is written, in the
@@ -93,7 +93,7 @@ func NewStarter(read StartStopReader, write StartWriter, checks StartChecks) *St
 // It is KindNotFound when there is none with this id, or it is another
 // tenant's, and KindConflict when it is being deleted or its tenant is
 // disabled.
-func (s *Starter) Start(id uint) (*store.Deployment, error) {
+func (s *Starter) Start(a store.Audit, id uint) (*store.Deployment, error) {
 	dep, err := s.read.Deployment(id)
 	if err != nil {
 		return nil, missingOrInternal(err)
@@ -104,7 +104,7 @@ func (s *Starter) Start(id uint) (*store.Deployment, error) {
 	if err := s.checks.CheckStartCounts(dep); err != nil {
 		return nil, err
 	}
-	state, err := s.write.StartDeployment(id)
+	state, err := s.write.StartDeployment(a, id)
 	if errors.Is(err, store.ErrTenantDisabled) {
 		return nil, conflict(messages.TenantDisabled())
 	}

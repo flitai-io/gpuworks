@@ -139,7 +139,7 @@ func TestARollingRestartWaitsWhileTheTenantIsDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Configure(WithInstanceViews(fakeDrainProbe{}, nil))
-	if err := st.RequestRollingRestart(dep.ID, time.Now().UTC()); err != nil {
+	if err := st.RequestRollingRestart(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
@@ -229,7 +229,7 @@ func TestARollingRestartsDrainReadsTheTenantsRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Configure(WithInstanceViews(fakeDrainProbe{}, nil))
-	if err := st.RequestRollingRestart(dep.ID, time.Now().UTC()); err != nil {
+	if err := st.RequestRollingRestart(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.LoadTenantStates(context.Background()); err != nil {
@@ -270,7 +270,7 @@ func TestADisabledTenantsScaleDownDrainsWhileAPartitionChangeWaits(t *testing.T)
 	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("VRAMLimitBytes", int64(8<<30)).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ScaleDeploymentReplicas(dep.ID, 2, 1, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 2, 1, nil); err != nil {
 		t.Fatalf("a scale-down of a disabled tenant = %v, want it served", err)
 	}
 	reconcileTimes(t, c, dep, 2)

@@ -76,6 +76,10 @@ func (a *apiHandlers) legacyRemovalTarget(file *store.ModelFile, node *store.Nod
 }
 
 func (a *apiHandlers) removeSharedModel(ctx context.Context, storage *store.Storage, row *store.ModelFile, node *store.Node, files []store.ModelFile, removal *dirRemoval) error {
+	return a.removeSharedModelAudited(ctx, nil, storage, row, node, files, removal)
+}
+
+func (a *apiHandlers) removeSharedModelAudited(ctx context.Context, audit *store.Audit, storage *store.Storage, row *store.ModelFile, node *store.Node, files []store.ModelFile, removal *dirRemoval) error {
 	if strings.HasPrefix(filepath.Clean(row.Path), proto.StorageMetaDir) {
 		return store.ErrStateChanged
 	}
@@ -116,6 +120,13 @@ func (a *apiHandlers) removeSharedModel(ctx context.Context, storage *store.Stor
 			}
 			if err := a.checkModelStorageRevision(storage); err != nil {
 				return err
+			}
+			if audit != nil {
+				m, err := a.d.Store.GetModel(row.ModelID)
+				if err != nil {
+					return err
+				}
+				return a.d.Store.DeleteModelFileRowAudited(ctx, *audit, m, row.ID)
 			}
 			return a.d.Store.DeleteModelFileRow(row.ID)
 		}
@@ -302,5 +313,6 @@ func (a *apiHandlers) verifyPendingModelRemoval(w http.ResponseWriter, r *http.R
 		writeSharedModelRemovalError(w, r, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditModelObject(initial.ModelID), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, dto.StorageModelDeleted{Deleted: file.Path, SizeBytes: file.SizeBytes})
 }

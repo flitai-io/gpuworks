@@ -144,7 +144,7 @@ func TestReadyDataFilesKeepsARestoredDatabaseFromGivingTheFilesIDsOut(t *testing
 	}
 	next := func(db *raiseRecorder) uint {
 		t.Helper()
-		d, err := db.InTenant(created.Tenant.ID).CreateDeploymentWithRequirements(&store.Deployment{
+		d, err := db.InTenant(created.Tenant.ID).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{
 			Name: fmt.Sprintf("d-%d", time.Now().UnixNano()), ServedName: fmt.Sprintf("s-%d", time.Now().UnixNano()),
 			OwnerAccountID: created.Admin.ID,
 		}, nil)

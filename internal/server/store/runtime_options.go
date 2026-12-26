@@ -40,7 +40,9 @@ func OpenExpandedRuntimeWith(ctx context.Context, path string, b *bus.Bus, o Ope
 	if err := checkRuntimeDirectoryPolicy(path, o.Policies...); err != nil {
 		return nil, err
 	}
-	st, err := OpenExpandedRuntime(ctx, path, b, o.Backend)
+	st, err := openRuntimeWith(ctx, path, b, true, func(ctx context.Context, path string, b *bus.Bus, existing bool) (*Store, error) {
+		return o.Backend.runtimeDatabase().openEstablishedClusterWith(ctx, path, b, existing, o)
+	})
 	if err != nil {
 		return nil, err
 	}

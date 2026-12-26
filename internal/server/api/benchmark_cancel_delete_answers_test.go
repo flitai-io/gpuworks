@@ -89,7 +89,7 @@ func (s benchmarkStop) Cancel(id uint) error { return s(id) }
 
 func (f *benchmarkAnswers) run(t *testing.T, state, origin string) uint {
 	t.Helper()
-	run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "answers", TargetKind: "external", LoadOrigin: origin, State: state}, store.BenchmarkConflictStart)
+	run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{Name: "answers", TargetKind: "external", LoadOrigin: origin, State: state}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

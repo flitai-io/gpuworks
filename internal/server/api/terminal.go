@@ -197,12 +197,13 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	cols := termDimension(r.URL.Query().Get("cols"), 80)
 
 	sess, err := a.d.Terminal.Begin(webterm.Request{
-		UserID:   id.claims.UserID,
-		Username: id.claims.Username,
-		NodeUUID: node.UUID,
-		Target:   target,
-		Ref:      ref,
-		ClientIP: clientIP(r),
+		UserID:       id.claims.UserID,
+		Username:     id.claims.Username,
+		NodeUUID:     node.UUID,
+		Target:       target,
+		Ref:          ref,
+		ClientIP:     clientIP(r),
+		BindSessions: store.BindWebTermAudit(r.Context(), a.audit(r)),
 	})
 	if err != nil {
 		writeErr(w, terminalStatus(err), err)

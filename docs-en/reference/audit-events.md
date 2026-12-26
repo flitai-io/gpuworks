@@ -157,6 +157,8 @@ Writes the platform makes without an HTTP request are recorded with `actor_kind 
 | `seed` | `apikeys.manage` | A default API key was created for an empty key set. Nothing is recorded when a key already exists |
 | `reset_password` | `auth.password` | Offline `gpuworks reset-password` reset an account's password and removed its second factors |
 | `admin_session` | `auth.sign_in` | A local administrator session was issued over the local socket (carries the new session's `credential_ref`); the caller's free-text `actor` stays in the log line and is not written to any column |
+| `retention` | `audit.trim` / `audit.trim_size` | A starting anchor written in the same transaction when the leader trims expired or over-limit rows in batches (object is the last deleted `audit_event`, carrying `anchor_hash`) |
+| `restore` | `audit.restore` | A restore marker appended when restoring a backup that carries the `audit` marker (object is the restored chain head `audit_event`, or none when empty), explaining that subsequent `id`s resume from the backup head |
 
 - `gpuworks reset-password` and `serve` share the same audit setting and audit storage. When the event is stored in the main database and cannot be written, the password change rolls back and the command fails; when a separate storage cannot keep it, the password change stands, the command logs a warning and succeeds.
 - The initial password, the new password, the default API key and their hashes are not written to any column.
@@ -260,11 +262,17 @@ Anyone who can change the database file can turn the CHECK constraints off and w
 
 ## Pruning
 
-A prune deletes only at the oldest end, in ascending `id`, at most 200 rows per transaction, and stops at the first row that has not expired. A row behind it with an earlier `at` (the system clock had gone back when it was written) is deleted only once that row has expired. The last row of the chain is never deleted.
+Audit retention days are stored in the dedicated setting key `audit_retention_days` (default 180 days, range 30–1825, isolated from community `data_retention`). Trimming runs only in the leader's `opsstats` maintenance loop (single-node SQLite and replicated `dqlite` alike):
 
-A row whose `at` is more than an hour later than the present was written while the clock ran ahead. It is deleted together with expired rows that follow it, and kept when there are none.
+- **Age trimming**: deletes only from the oldest end in ascending `id`, at most 200 rows per transaction, stopping at the first row that has not expired. A row behind it with an earlier `at` (written after a backward clock jump) waits until the earlier row expires. The last row of the chain is never deleted. A row whose `at` is more than an hour ahead of now is deleted together with expired rows that follow it, and kept when none follow.
+- **Clock-jump guard**: on Linux the leader compares wall time against `CLOCK_BOOTTIME` (which includes suspend time). If wall time advances more than an hour ahead of elapsed boot time within a term, age trimming pauses and reports `AUDIT_TRIM_PAUSED{clock_jump_seconds}` in both retention status and logs until the skew drops within an hour, a new term begins, or 24 steady hours elapse and reset the baseline.
+- **Size trimming and warnings**: core constants `AuditMaxRows = 500,000` and `AuditWarnRows = 350,000` (measured on the real 9-index schema at ~433 B/row realistic and ~2.77 KB/row long-text so the database stays under the 1 GiB cluster offline backup limit). Reaching the warning line surfaces `AUDIT_SIZE_NEAR_LIMIT{rows, limit_rows}`. When rows still exceed the cap after age trimming (or while age trimming is paused for clock skew), full 200-row batches are deleted from the oldest end until rows are at or below the cap, writing `audit.trim_size` anchors and surfacing `AUDIT_TRIMMED_EARLY{retention_days, kept_days, last_trim_at}` for the configured retention window. Storage without `TrimBySize` omits row limits and row/byte estimates.
+- **Anchors and damage**: each batch appends one anchor in the same transaction (`system`/`retention`, action `audit.trim` or `audit.trim_size`, object set to the last deleted row, `anchor_hash` set to its `hash`). Before deleting, the batch is re-verified against the prior anchor; on mismatch, deletion proceeds but the anchor records `result = failed` and `code = AUDIT_CHAIN_BROKEN`, which verification lists separately.
 
-Each batch appends one anchor in the same transaction: the actor is `retention` of the kind `system`, the action is `audit.trim`, the object is the last row deleted, and `anchor_hash` is the `hash` of that row. Before it deletes, the prune computes the batch again by the rules above. When the batch does not match, it is still deleted, but the anchor has the `result` `failed` and the `code` `AUDIT_CHAIN_BROKEN`, and a verification lists such anchors separately.
+## Streaming export and restore marker
+
+- **Streaming export**: supports `ndjson` and `csv`. An unfiltered platform time-range NDJSON export resolves a contiguous `[from_id, to_id)` range via `(at, id)` (with a +1 hour future-clock guard), streams all columns in ascending `id` order (hex chain columns and explicit `null` values), and finishes with a summary line `{"summary":true,"count":...,"from_id":...,"to_id":...,"first_id":...,"last_id":...,"last_hash":...}` that an independent verifier can check standalone; adjacent exports join end-to-end when the earlier `to_id` equals the later `from_id`. If concurrent trimming overtakes the export, streaming aborts with an error and omits the summary line. Tenant exports cover only the caller's tenant and strip chain columns and `peer_addr`; filtered exports and CSV cannot be verified standalone.
+- **Backup restore marker**: cluster restores append `audit.restore` in the same transaction as `TakeRestoredImage` whenever the restored image carries the `audit` marker. Single-node restores write and fsync `.audit-restore-pending` in the data directory before replacing database files; the next write-capable open (server startup, maintenance command, SQLite conversion, or cluster initialization) idempotently appends `audit.restore` before any other audit row and removes the marker file (removing it without appending if the restored database lacks the `audit` marker).
 
 ## What the hash chain cannot detect
 
@@ -294,7 +302,7 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: 6a21739f8c6611e0b3008651a6168602ba711ce749e56766fa304b21d2e4b0f5 ## Platform tokens and API keys -->
 
-<!-- translation-source-sha256: 629619ece344314300fa170c54a33695c083399e427f3bec0e6e3ad4e40fe604 ## System sources -->
+<!-- translation-source-sha256: a747c116e457bb34c0ec44882c1c7026ab542ca20065f1eb03c7261dd4972817 ## System sources -->
 
 <!-- translation-source-sha256: eb3dee4026c58918c76378dda8170a8f234e5959744c42b9464089837bade44b ## Extension routes -->
 
@@ -306,6 +314,8 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: 397a1c57775070a2da33292028741910ff363d9dfdf5bddaf62fd90959d1538d ## Rows with a wrong storage class -->
 
-<!-- translation-source-sha256: b67764c27375adc014c7cc1d49bb70c47f3e255d5180ff41d9bbc5563a8c3db5 ## Pruning -->
+<!-- translation-source-sha256: 4ca6d0b9d94316af4e4292ff3a09b6a06702ab6d2152a47b66d29f8e06432bb4 ## Pruning -->
+
+<!-- translation-source-sha256: 4ecec3147f394dabeb658a7836ed27e4e170dcf5c4d85ed8db1581e5622eeb15 ## Streaming export and restore marker -->
 
 <!-- translation-source-sha256: f30a4784588220682473a3e8e7f73e30c51387e9cc9fa80bc2ef8b4c0aaefbec ## What the hash chain cannot detect -->

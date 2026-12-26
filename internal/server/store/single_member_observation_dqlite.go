@@ -71,12 +71,12 @@ func (o *SingleMemberObservation) ReadLocalQuorumFactsForCluster(ctx context.Con
 	if err := observedClusterIdentity(o.db, expected); err != nil {
 		return false, MaintenancePhaseState{}, nil, cluster.QuorumProof{}, err
 	}
-	return readLocalQuorumFacts(ctx, o.db, o.db.Address, o.raftDir, requesterKey)
+	return readLocalQuorumFacts(ctx, o.db, o.db.Address, o.raftDir, requesterKey, o.st.keepsAudit())
 }
 
 // ReadQuorumDiscoveryForCluster reads the members' public dial hints.
 func (o *SingleMemberObservation) ReadQuorumDiscoveryForCluster(ctx context.Context, expected ClusterIdentity, requesterKey string) (ClusterAdmission, []ClusterTransportMember, error) {
-	return readQuorumDiscovery(ctx, o.db, expected, requesterKey)
+	return readQuorumDiscovery(ctx, o.db, expected, requesterKey, o.st.keepsAudit())
 }
 
 // ClusterUpgrade answers the upgrade status for an admitted member and
@@ -88,7 +88,7 @@ func (o *SingleMemberObservation) ClusterUpgrade(ctx context.Context, expected C
 		return status, false, false, err
 	}
 	leader = current.ID == o.db.ID
-	if err := admitClusterUpgradeCaller(ctx, o.st, expected, requesterKey); err != nil {
+	if _, err := admitClusterUpgradeCaller(ctx, o.st, expected, requesterKey); err != nil {
 		return status, leader, false, err
 	}
 	status, err = o.st.ClusterUpgradeFor(o.sets).Status(ctx)
