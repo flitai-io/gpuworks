@@ -602,6 +602,11 @@ func TestAuditCoverageFailsAGap(t *testing.T) {
 	}
 	// A route that succeeds and says nothing, as one whose event is forgotten.
 	expectProblem(t, auditCaseProblems(t, "POST /api/v1/nodes", auditCase{
+		customRouter: func(_ *testing.T, _ *tokenRig) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			})
+		},
 		request: func(*testing.T, *tokenRig) (string, string, auditCaseObject) {
 			return "/api/v1/nodes", `{"name":"node-a","server_url":"https://127.0.0.1:8080"}`, auditCaseObject{}
 		},

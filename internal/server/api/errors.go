@@ -221,7 +221,7 @@ const (
 	ErrorNetworkTypeInvalid               = "NETWORK_TYPE_INVALID"
 	ErrorNetworkTypeRoleInvalid           = "NETWORK_TYPE_ROLE_INVALID"
 	ErrorNetworkSelectorInvalid           = "NETWORK_SELECTOR_INVALID"
-	ErrorNetworkAttachmentTargetInvalid   = messages.ErrorNetworkAttachmentTargetInvalid
+	ErrorNetworkAttachmentTargetInvalid   = "NETWORK_ATTACHMENT_TARGET_INVALID"
 	ErrorNetworkAttachmentExists          = "NETWORK_ATTACHMENT_EXISTS"
 	ErrorNetworkAttachmentNotFound        = "NETWORK_ATTACHMENT_NOT_FOUND"
 	ErrorNetworkOverrideInvalid           = "NETWORK_OVERRIDE_INVALID"
