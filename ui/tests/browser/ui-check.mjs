@@ -63,7 +63,7 @@ if (args.affected) {
 const expectedFailures = [
   { status: 401, path: /^\/api\/v1\/auth\/me$/ }, // asked before signing in
   // The experience environment refuses these (EXPERIENCE_UNSUPPORTED), and its cloud account is made up.
-  { status: 403, path: /^\/api\/v1\/(updates(\/prefetch)?|ssh-key)$/ },
+  { status: 403, path: /^\/api\/v1\/(updates(\/prefetch)?|ssh-key|users)$/ },
   { status: 424, path: /^\/api\/v1\/providers\/\d+\/(hpc-)?clusters$/ },
 ];
 function consoleFault(message) {
