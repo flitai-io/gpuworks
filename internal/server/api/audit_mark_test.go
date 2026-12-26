@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/go-chi/chi/v5"
 
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
@@ -98,8 +100,23 @@ func TestCoreRoutesCarryAMark(t *testing.T) {
 	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/priority-classes", `{"name":"gold","value":30}`); rec.Code != http.StatusCreated || unreported(st) != 0 {
 		t.Fatalf("a recorded write = %d, %d unreported", rec.Code, unreported(st))
 	}
-	// The MCP settings record no event yet.
-	if rec := rig.do(rig.session, http.MethodPut, "/api/v1/mcp/settings", `{"enabled":true}`); rec.Code/100 != 2 || unreported(st) != 1 {
+	// Every core route now records its writes.
+	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/nodes", `{"name":"node-a","server_url":"https://127.0.0.1:8080"}`); rec.Code/100 != 2 || unreported(st) != 0 {
+		t.Fatalf("a recorded node write = %d, %d unreported, want 0", rec.Code, unreported(st))
+	}
+	// A write route wired through coreRoutes that records nothing is caught by the mark.
+	r := chi.NewRouter()
+	r.Use(answerScope)
+	coreRoutes{Router: r, store: st}.Post("/api/v1/nodes", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/nodes", nil)
+	req = req.WithContext(context.WithValue(req.Context(), identityKey{}, identity{
+		claims: auth.Claims{UserID: 1, Username: "admin", Role: auth.RoleAdmin, TenantID: uint(store.DefaultTenantID)},
+	}))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code/100 != 2 || unreported(st) != 1 {
 		t.Fatalf("a write that records nothing = %d, %d unreported, want 1", rec.Code, unreported(st))
 	}
 

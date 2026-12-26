@@ -143,11 +143,11 @@ func TestUsageBackfillTakesTheDeploymentsTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	theirs, err := second.CreateDeploymentWithRequirements(&Deployment{Name: "theirs", ServedName: "theirs", OwnerAccountID: carol.ID, State: DeployStopped}, nil)
+	theirs, err := second.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "theirs", ServedName: "theirs", OwnerAccountID: carol.ID, State: DeployStopped}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gone, err := second.CreateDeploymentWithRequirements(&Deployment{Name: "gone", ServedName: "gone", OwnerAccountID: carol.ID, State: DeployStopped}, nil)
+	gone, err := second.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "gone", ServedName: "gone", OwnerAccountID: carol.ID, State: DeployStopped}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

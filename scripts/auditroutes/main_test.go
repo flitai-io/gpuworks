@@ -283,10 +283,11 @@ func TestAnUnknownBaselineCannotBeCompared(t *testing.T) {
 
 // The lists of this repository are where the check looks for them.
 func TestTheRepositorysListsAreRead(t *testing.T) {
-	for _, kind := range []string{pending, exempt} {
-		if code, out, errOut := check("../..", kind, ""); code != 0 || out == "0\n" {
-			t.Errorf("-count %s = %d %q %q", kind, code, out, errOut)
-		}
+	if code, out, errOut := check("../..", pending, ""); code != 0 || errOut != "" || out != "0\n" {
+		t.Errorf("-count %s = %d %q %q, want 0", pending, code, out, errOut)
+	}
+	if code, out, errOut := check("../..", exempt, ""); code != 0 || errOut != "" || out == "0\n" {
+		t.Errorf("-count %s = %d %q %q, want >0", exempt, code, out, errOut)
 	}
 }
 

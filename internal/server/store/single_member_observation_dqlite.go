@@ -88,7 +88,7 @@ func (o *SingleMemberObservation) ClusterUpgrade(ctx context.Context, expected C
 		return status, false, false, err
 	}
 	leader = current.ID == o.db.ID
-	if err := admitClusterUpgradeCaller(ctx, o.st, expected, requesterKey); err != nil {
+	if _, err := admitClusterUpgradeCaller(ctx, o.st, expected, requesterKey); err != nil {
 		return status, leader, false, err
 	}
 	status, err = o.st.ClusterUpgradeFor(o.sets).Status(ctx)

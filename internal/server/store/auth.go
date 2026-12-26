@@ -120,7 +120,7 @@ func apiKeyOwnerRefused(db *gorm.DB, tenant TenantID, userID uint) (apiKeyOwner,
 		return apiKeyOwner{}, nil
 	}
 	var owners []User
-	if err := tenantUsers(markTenant(db, tenant), tenant).Select(slices.Concat(accountStateColumns, []string{"role"})).Where("id = ?", userID).Limit(1).Find(&owners).Error; err != nil {
+	if err := tenantUsers(markTenant(db, tenant), tenant).Select(slices.Concat(accountStateColumns, []string{"role", "username"})).Where("id = ?", userID).Limit(1).Find(&owners).Error; err != nil {
 		return apiKeyOwner{}, fmt.Errorf("read API key owner: %w", err)
 	}
 	if len(owners) == 0 {
@@ -130,13 +130,14 @@ func apiKeyOwnerRefused(db *gorm.DB, tenant TenantID, userID uint) (apiKeyOwner,
 	if errors.Is(AccountRefusal(&owners[0], AccountUseAPIKey, time.Now().UTC()), ErrUserDisabled) {
 		return apiKeyOwner{}, errAPIKeyOwnerDisabled
 	}
-	return apiKeyOwner{role: owners[0].Role}, nil
+	return apiKeyOwner{role: owners[0].Role, username: owners[0].Username}, nil
 }
 
 // apiKeyOwner is what the key check reads of a key's owner beside its
-// state: its stored role.
+// state: its stored role and username.
 type apiKeyOwner struct {
-	role string
+	role     string
+	username string
 }
 
 // SetUserPassword replaces a user's password hash, in the default tenant.
@@ -242,7 +243,10 @@ func (s *Store) ListAPIKeysAcrossTenants() ([]APIKey, error) {
 // cache and must not be modified.
 type APIKeyIdentity struct {
 	KeyID  uint
+	Prefix string
 	UserID uint
+	// Username is the owner's username, for /v1 audit events.
+	Username string
 	// Role is the owner's stored role, read from the owner's row (none for
 	// a key without an account), and TenantID the key's tenant, which is
 	// its owner's (ADR 0099 decision 4). The role ceiling and the action

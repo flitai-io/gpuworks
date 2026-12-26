@@ -19,7 +19,7 @@ func (a *apiHandlers) updateModel(w http.ResponseWriter, r *http.Request) {
 	}}) {
 		return
 	}
-	model, err := deployment.ChangeModelSourceID(a.d.Store, parseUint(chi.URLParam(r, "id")), req.SourceID)
+	model, err := deployment.ChangeModelSourceID(a.auditedModelStore(r), parseUint(chi.URLParam(r, "id")), req.SourceID)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

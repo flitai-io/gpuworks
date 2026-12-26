@@ -14,18 +14,24 @@ import (
 // whoever the object belongs to.
 func TestRequestedAuditObjects(t *testing.T) {
 	uuid := strings.Repeat("0a", 16)
+	communityID := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	for kind, ids := range map[string]struct{ good, bad []string }{
-		auditObjectUser:          {[]string{"1", "42"}, []string{"0", "007", "+7", "-1", "x", "7 ", "99999999999999999999"}},
-		auditObjectPlatformToken: {[]string{"5"}, []string{"gwp_0123456789"}},
-		auditObjectDeployment:    {[]string{"8"}, []string{"chat"}},
-		auditObjectModel:         {[]string{"3"}, []string{"qwen"}},
-		auditObjectTenant:        {[]string{"2"}, []string{"acme"}},
-		auditObjectNode:          {[]string{uuid}, []string{"n-1", strings.ToUpper(uuid), uuid + "0"}},
-		auditObjectAPIKey:        {[]string{"gw-012345678"}, []string{"gw-0123456789", "gw-01", "sk-012345678"}},
-		auditObjectSetting:       {[]string{"network", "auth_policy", "branding"}, []string{"scheduling.owner", "my_password"}},
-		auditObjectPriorityClass: {[]string{"gold"}, []string{"Not a name"}},
-		auditObjectEvent:         {nil, []string{"1"}},
-		"gadget":                 {nil, []string{"1"}},
+		auditObjectUser:              {[]string{"1", "42"}, []string{"0", "007", "+7", "-1", "x", "7 ", "99999999999999999999"}},
+		auditObjectPlatformToken:     {[]string{"5"}, []string{"gwp_0123456789"}},
+		auditObjectDeployment:        {[]string{"8"}, []string{"chat"}},
+		auditObjectModel:             {[]string{"3"}, []string{"qwen"}},
+		auditObjectImage:             {[]string{"12"}, []string{"vllm"}},
+		auditObjectImageSeries:       {[]string{"13"}, []string{"series"}},
+		auditObjectInferenceTemplate: {[]string{"14"}, []string{"tpl"}},
+		auditObjectCommunityCopy:     {[]string{communityID}, []string{"copy-1", strings.ToLower(communityID), communityID + "A"}},
+		auditObjectCommunityStage:    {[]string{communityID}, []string{"stage-1", "01234567890123456789012345"}},
+		auditObjectTenant:            {[]string{"2"}, []string{"acme"}},
+		auditObjectNode:              {[]string{uuid}, []string{"n-1", strings.ToUpper(uuid), uuid + "0"}},
+		auditObjectAPIKey:            {[]string{"gw-012345678"}, []string{"gw-0123456789", "gw-01", "sk-012345678"}},
+		auditObjectSetting:           {[]string{"network", "auth_policy", "branding"}, []string{"scheduling.owner", "my_password"}},
+		auditObjectPriorityClass:     {[]string{"gold"}, []string{"Not a name"}},
+		auditObjectEvent:             {nil, []string{"1"}},
+		"gadget":                     {nil, []string{"1"}},
 	} {
 		for _, id := range ids.good {
 			obj, ok := RequestedAuditObject(kind, id)

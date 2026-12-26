@@ -59,6 +59,7 @@ func (s *Service) ClearAddress(ctx context.Context, callerKey string, memberID u
 	if err := s.remove(ctx, occupant.ID, "", false); err != nil {
 		return s.mapRemovalError(ctx, err, without(st.members, occupant.ID))
 	}
+	s.recordAudit(ctx, caller.Address, strconv.FormatUint(occupant.ID, 10), occupant.Address)
 	return nil
 }
 

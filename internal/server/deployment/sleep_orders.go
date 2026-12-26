@@ -35,9 +35,10 @@ type SleepOrderStore interface {
 	planning.YieldSleepStore
 	planning.OrderWakeStore
 	planning.YieldTargetsReader
-	ReleaseSleepHolds(depID uint) ([]string, error)
+	ReleaseSleepHolds(a store.Audit, depID uint) ([]string, error)
 	MarkWakeWaiting(depID uint, uuids []string, at time.Time) error
-	EndWakeWaiting(depID uint, uuids []string) error
+	MarkWakeWaitingAudited(a store.Audit, obj store.AuditObject, dep *store.Deployment, uuids []string, at time.Time) error
+	EndWakeWaitingAudited(a store.Audit, dep *store.Deployment, uuids []string) error
 }
 
 // SleepOrderDeps is what SleepOrders work with.
@@ -55,6 +56,8 @@ type SleepOrderDeps struct {
 	// Match is needed by the wakes alone: it reads the agent sessions, which
 	// a sleep, a release and the end of a wait do without.
 	Match UnitMatcher
+	// Audit records the sleep/wake write in the same transaction.
+	Audit store.Audit
 }
 
 // SleepOrders is the use case of an operator's sleep and wake orders, for a
@@ -222,14 +225,21 @@ func (s *SleepTarget) Sleep(want SleepWanted, actor string) (Slept, error) {
 // members are one engine. The caller found that the replica may take the
 // order (planning.InstanceSleepRefusal). It is refused as Sleep is, and
 // KindConflict too when a member is gone.
-func (t *OrderTurn) SleepReplica(dep *store.Deployment, members []store.Instance, want SleepWanted, actor string) (Slept, error) {
+func (t *OrderTurn) SleepReplica(dep *store.Deployment, target *store.Instance, members []store.Instance, want SleepWanted, actor string) (Slept, error) {
 	wakes := want.wakes(dep)
 	if err := t.supported(dep, members); err != nil {
 		return Slept{}, err
 	}
 	uuids := InstanceUUIDs(members)
+	var obj store.AuditObject
+	if target != nil {
+		obj = store.InstanceAuditObject(target)
+	} else if len(members) > 0 {
+		obj = store.InstanceAuditObject(&members[0])
+	}
 	ordered, err := t.orderSleep(dep, planning.SleepOrder{
 		Pref: planning.SleepPreference(want.Level), Mode: want.Mode, Held: !wakes, Instances: uuids, Whole: true,
+		AuditObject: obj,
 		Record: func(planning.SleepOrdered) store.EventRecord {
 			return sleepOrderedRecord(want, "replica", uuids, wakes, actor)
 		},
@@ -246,7 +256,7 @@ func (t *OrderTurn) SleepReplica(dep *store.Deployment, members []store.Instance
 // are. It returns the instances released, never nil, and records the release
 // only when there are any.
 func (s *SleepTarget) ReleaseHold(actor string) ([]string, error) {
-	released, err := s.t.d.Store.ReleaseSleepHolds(s.dep.ID)
+	released, err := s.t.d.Store.ReleaseSleepHolds(s.t.d.Audit, s.dep.ID)
 	if err != nil {
 		return nil, internal(err)
 	}
@@ -278,6 +288,7 @@ func (t *OrderTurn) supported(dep *store.Deployment, insts []store.Instance) err
 // makes of it.
 func (t *OrderTurn) orderSleep(dep *store.Deployment, order planning.SleepOrder, failed func(error) error) (planning.SleepOrdered, error) {
 	order.Sightings = t.d.Sightings
+	order.Audit = t.d.Audit
 	ordered, refusal, err := planning.OrderSleep(t.d.Store, dep, order, t.d.HostMemory)
 	if err != nil {
 		return planning.SleepOrdered{}, failed(err)

@@ -127,7 +127,7 @@ func TestBenchmarkDetailEndpointsOnDemandFetchAndMaterialRefusal(t *testing.T) {
 			},
 		}
 	})
-	run, err := r.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+	run, err := r.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 		Name:        "detail-fetch",
 		TargetKind:  "external",
 		BaseURL:     "http://127.0.0.1:8000",

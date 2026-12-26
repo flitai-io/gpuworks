@@ -21,12 +21,33 @@ func (a *apiHandlers) audit(r *http.Request) store.Audit {
 	return auditOf(r, id, a.requestOrigin(r), routeActionName(r))
 }
 
+// appendAudit records an after-effect OK audit event for r (logged and
+// counted by the store on failure).
+func (a *apiHandlers) appendAudit(r *http.Request, obj store.AuditObject) {
+	if a.d.Store == nil {
+		return
+	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), obj, store.AuditResultOK, "")
+}
+
 // enrollmentAudit is audit for the administrator routes of the enrollment
 // listener, which all take act and only a login session (enrollmentAction).
 func enrollmentAudit(proxies *auth.ProxyTrust, act auth.Action) func(*http.Request) store.Audit {
 	return func(r *http.Request) store.Audit {
 		claims, _ := r.Context().Value(enrollmentClaimsContextKey{}).(auth.Claims)
 		return auditOf(r, identity{claims: claims}, originOf(proxies, r), act.Name())
+	}
+}
+
+// clusterEnrollmentAudit is audit for POST /api/v1/cluster/enrollment/certificate,
+// authenticated by a one-use invitation token rather than a user session.
+func clusterEnrollmentAudit(proxies *auth.ProxyTrust, r *http.Request) store.Audit {
+	origin := originOf(proxies, r)
+	mark, _ := r.Context().Value(auditMarkKey{}).(*store.AuditMark)
+	return store.Audit{
+		Tenant: store.DefaultTenantID, ActorKind: store.AuditActorEnrollmentToken,
+		Action: auth.ActionServerConfigure.Name(), RequestID: middleware.GetReqID(r.Context()),
+		ClientAddr: origin.client, PeerAddr: origin.peer, Mark: mark,
 	}
 }
 
@@ -56,6 +77,19 @@ func (a *apiHandlers) publicAudit(r *http.Request, ext *auditedExtension) store.
 	return store.Audit{
 		Tenant: store.DefaultTenantID, ActorKind: store.AuditActorExtension, ActorName: ext.name, Action: ext.action,
 		RequestID: middleware.GetReqID(r.Context()), ClientAddr: origin.client, PeerAddr: origin.peer, Mark: mark,
+	}
+}
+
+// enrollmentTokenAudit is audit for a node enrolling with a cluster's
+// enrollment token (ADR 0104 revision, item 5). ActorName is filled once the
+// token resolves to a cluster; the token itself is never recorded.
+func (a *apiHandlers) enrollmentTokenAudit(r *http.Request, clusterName string) store.Audit {
+	origin := a.requestOrigin(r)
+	mark, _ := r.Context().Value(auditMarkKey{}).(*store.AuditMark)
+	return store.Audit{
+		Tenant: store.DefaultTenantID, ActorKind: store.AuditActorEnrollmentToken, ActorName: clusterName,
+		Action: auth.ActionNodesEnroll.Name(), RequestID: middleware.GetReqID(r.Context()),
+		ClientAddr: origin.client, PeerAddr: origin.peer, Mark: mark,
 	}
 }
 

@@ -34,10 +34,11 @@ func deploymentFlatFixture() store.InferenceModel {
 // ParseArgsText reparse must land the JSON blob in argv verbatim. When the
 // wizard still emitted the bare join, this round trip stripped the double
 // quotes and vLLM rejected --speculative-config.
-// The preview falls back to the catalog spec's weight total for a legacy model
-// row that has none, and the evaluate handler is what persists it: the write
-// used to happen inside the estimator, which made planning a writer.
-func TestEvaluatePersistsTheCatalogWeightItPreviewedWith(t *testing.T) {
+// The preview falls back to the catalog spec's weight total in memory for a
+// legacy model row that has none without writing to the database (ADR 0104,
+// evaluate is read-only compute); creating the deployment is what persists the
+// catalog weight in the create transaction.
+func TestEvaluatePreviewsCatalogWeightWithoutWritingAndCreatePersistsIt(t *testing.T) {
 	st, err := store.Open(memdb.DSN(t, "api_evaluate_weight_backfill"), bus.New())
 	if err != nil {
 		t.Fatal(err)
@@ -77,8 +78,8 @@ func TestEvaluatePersistsTheCatalogWeightItPreviewedWith(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.WeightBytes != fixture.Specs[0].WeightBytes {
-		t.Fatalf("stored weight = %d, want the catalog figure %d", stored.WeightBytes, fixture.Specs[0].WeightBytes)
+	if stored.WeightBytes != 0 {
+		t.Fatalf("evaluate wrote stored weight = %d, want 0 (read-only)", stored.WeightBytes)
 	}
 }
 

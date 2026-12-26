@@ -1,6 +1,10 @@
 package store
 
-import "gorm.io/gorm"
+import (
+	"context"
+
+	"gorm.io/gorm"
+)
 
 // addDeploymentNodeReplaceAfter adds how long a node may stay offline before
 // a deployment's replicas on it move. Existing deployments take the default
@@ -14,16 +18,22 @@ func addDeploymentNodeReplaceAfter(db *gorm.DB) error {
 
 // SetDeploymentNodeReplaceAfter sets how long a node may stay offline before
 // the deployment's replicas on it move elsewhere; 0 never moves them.
-func (s *Store) SetDeploymentNodeReplaceAfter(id uint, afterSec int) error {
-	tenant, res := updateReturningTenant[Deployment](acrossTenants(s.db).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{"node_replace_after_sec": afterSec})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	s.publishDeployment(tenant, id, "node-replace")
-	return nil
+func (s *Store) SetDeploymentNodeReplaceAfter(a Audit, id uint, afterSec int) error {
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		tenant, res := updateReturningTenant[Deployment](acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{"node_replace_after_sec": afterSec})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		obj, err := deploymentAuditObjectTx(tx, id)
+		if err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.publishDeployment(tenant, id, "node-replace") })
+		return rec.ok(obj)
+	})
 }
 
 // EventKindAutomation is the timeline kind of the scheduling center's events:

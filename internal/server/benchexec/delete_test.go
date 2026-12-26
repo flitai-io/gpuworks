@@ -59,7 +59,7 @@ func TestDeleteOrder(t *testing.T) {
 					t.Errorf("the node is told while the detail is still there (%v)", err)
 				}
 			}
-			if err := NewDeleter(f, dir, f).Delete(runRequest(t), 7); err != nil {
+			if err := NewDeleter(f, dir, f).Delete(runRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7); err != nil {
 				t.Fatal(err)
 			}
 			f.wantCalls(t, tc.calls...)
@@ -80,7 +80,7 @@ func TestDeleteIgnoresWhatItCannotRemove(t *testing.T) {
 	if err := errors.Join(os.Remove(stuck), os.Mkdir(stuck, 0o700), os.WriteFile(filepath.Join(stuck, "file"), nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewDeleter(f, dir, f).Delete(runRequest(t), 7); err != nil {
+	if err := NewDeleter(f, dir, f).Delete(runRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7); err != nil {
 		t.Fatal(err)
 	}
 	f.wantCalls(t, "read", "points", "delete", "sync node-1")
@@ -92,7 +92,7 @@ func TestDeleteIgnoresWhatItCannotRemove(t *testing.T) {
 	dir = runFiles(t, f)
 	before := names(t, dir)
 	t.Chdir(dir) // an empty directory is not the working one
-	if err := NewDeleter(f, "", nil).Delete(runRequest(t), 7); err != nil {
+	if err := NewDeleter(f, "", nil).Delete(runRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7); err != nil {
 		t.Fatal(err)
 	}
 	f.wantCalls(t, "read", "points", "delete")
@@ -127,7 +127,7 @@ func TestDeleteRefusals(t *testing.T) {
 			dir := runFiles(t, f)
 			before := names(t, dir)
 			tc.edit(f)
-			wantKind(t, NewDeleter(f, dir, f).Delete(runRequest(t), tc.id), tc.kind, tc.cause)
+			wantKind(t, NewDeleter(f, dir, f).Delete(runRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), tc.id), tc.kind, tc.cause)
 			f.wantCalls(t, tc.calls...)
 			if after := names(t, dir); f.gone || after != before {
 				t.Fatalf("a refused delete left %q (gone %v), want %q", after, f.gone, before)

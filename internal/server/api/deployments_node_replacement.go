@@ -17,7 +17,7 @@ func (a *apiHandlers) setNodeReplacement(w http.ResponseWriter, r *http.Request)
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	if err := settings.SetNodeReplacement(req); err != nil {
+	if err := settings.SetNodeReplacement(a.audit(r), req); err != nil {
 		writeUseCaseErr(w, err)
 		return
 	}

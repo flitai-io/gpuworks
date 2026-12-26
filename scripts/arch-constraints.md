@@ -927,7 +927,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `stats_query.go` `StatsRowCounts`（c）：数据保留状态接口统计复制库里服务质量与调度活动的总行数（ADR 0120 决策 4.3）。
 - `stats_writes.go` `deploymentTenantsForStats`（c）：回填、本地 `stats.db` 导入与调度活动写入时按部署 id 读所属租户（含 `deleted_deployments`），随后经该租户的句柄写回（ADR 0120 决策 4.3）。
 - `storage.go` `deploymentsUsingStorage`（c）：存储在用：读保存到它的部署。
-- `storage_delete.go` `DeleteStorage`（c）：删除存储前读引用它的部署。
+- `storage_delete.go` `deleteStorageTx`（c）：删除存储前读引用它的部署。
 - `storage_references.go` `StorageModelReferences`（c）：删除存储前读它上面的模型被哪些部署引用。
 - `storage_references.go` `StorageUsers`（c）：存储在用的拒绝。
 - `storage_references.go` `storageDirectUsers`（c）：删除存储前读引用它的部署。
@@ -2220,6 +2220,11 @@ go run ./scripts/auditroutes -count exempt
 初值 59：API 23 条，成员之间 31 条，有副作用的 GET 5 条。只读但测试跑不到底的 GET 列在 `auditUnprovenGets`，逐条写明它做什么，不计入本条
 （缺夹具的那部分另由 `read_routes_excluded_for_a_missing_fixture` 计数）。看不到的：理由是否成立靠评审；推理网关、控制台文件的挂载、
 AI 助手与通知在测试里是替身。
+
+调整记录：
+
+- 豁免 `POST /api/v1/evaluate`（GWKS-0104）：按 ADR 0104 修订第 5 条，部署表单预览改为纯内存只读计算（权重模型登记与配置/权重回填移至 `POST /api/v1/deployments` 事务内），仅允许向目标节点发送只读 `image.exists` 以展示镜像缓存状态。
+- 放宽 `audit_exempt_routes` 59→60（GWKS-0104）：`POST /api/v1/evaluate` 移除数据库写入后按 ADR 0104 修订第 5 条从待办清单迁入 `ReadOnlyComputePost` 豁免清单；回落条件：若未来 `POST /api/v1/evaluate` 退役或改为 GET，从豁免清单移除并降回 59。
 
 ### delete_tables_pending（初值 69，2026-12-08）
 

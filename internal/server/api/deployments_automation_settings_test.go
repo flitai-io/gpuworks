@@ -13,7 +13,7 @@ func TestScheduleRoutesRequireAuthAndFindTheirTarget(t *testing.T) {
 	own := &store.LifecycleSchedule{DeploymentID: rig.sleepable.ID, Action: store.ScheduleActionWake, Weekdays: 1 << 1, Minute: 8 * 60, Enabled: true}
 	other := &store.LifecycleSchedule{DeploymentID: rig.plain.ID, Action: store.ScheduleActionWake, Weekdays: 1 << 1, Minute: 9 * 60, Enabled: true}
 	for _, row := range []*store.LifecycleSchedule{own, other} {
-		if err := rig.st.CreateLifecycleSchedule(row); err != nil {
+		if err := rig.st.CreateLifecycleSchedule(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), row); err != nil {
 			t.Fatal(err)
 		}
 	}

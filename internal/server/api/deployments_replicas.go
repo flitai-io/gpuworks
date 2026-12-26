@@ -32,7 +32,7 @@ type replicasRequest struct {
 // it is once its replicas are changed (deployment.ReplicaChanges).
 func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 	change, err := deployment.NewReplicaChanges(deployment.ReplicaDeps{
-		Read: a.inTenant(r), Store: a.d.Store, Scaling: a.scaling(), Checks: a.deployments(), Hints: a.orders(),
+		Read: a.inTenant(r), Store: a.d.Store, Scaling: a.scalingFor(r), Checks: a.deployments(), Hints: a.orders(),
 		Match: a.deploymentUnitMatch, Online: a.d.Online, Resolve: a.networks().Resolve,
 	}).Of(parseUint(chi.URLParam(r, "id")))
 	if err != nil {
@@ -43,7 +43,7 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	scaled, err := change.Apply(r.Context(), deployment.ReplicasWanted(req), platformReducingRefusal(r.Context()), a.operatorName(r))
+	scaled, err := change.Apply(r.Context(), a.audit(r), deployment.ReplicasWanted(req), platformReducingRefusal(r.Context()), a.operatorName(r))
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

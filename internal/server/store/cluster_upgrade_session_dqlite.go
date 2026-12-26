@@ -93,7 +93,8 @@ func (s *LegacyJoinedRaftSession) ClusterUpgrade(ctx context.Context, expected C
 	if err != nil {
 		return status, false, false, err
 	}
-	if err := admitClusterUpgradeCaller(ctx, st, expected, requesterKey); err != nil {
+	callerAddr, err := admitClusterUpgradeCaller(ctx, st, expected, requesterKey)
+	if err != nil {
 		return status, leader, false, err
 	}
 	steps := s.clusterUpgradeSteps(st)
@@ -103,9 +104,13 @@ func (s *LegacyJoinedRaftSession) ClusterUpgrade(ctx context.Context, expected C
 		s.migration.mu.Unlock()
 	}
 	if action == "lead" {
+		wasLeader := leader
 		status, leader, err = leadClusterUpgradeStep(ctx, steps.Status, leader, func(ctx context.Context) error {
 			return TakeDatabaseLeadership(ctx, s.live.Load())
 		})
+		if err == nil && !wasLeader && leader {
+			_ = st.AppendClusterUpgradeAudit(ctx, callerAddr, expected.ClusterID)
+		}
 		return status, leader, false, err
 	}
 	if action != "status" && !leader {
@@ -115,15 +120,23 @@ func (s *LegacyJoinedRaftSession) ClusterUpgrade(ctx context.Context, expected C
 		}
 		return status, leader, false, err
 	}
+	var before ClusterUpgradeStatus
+	if action != "status" {
+		before, _ = steps.Status(ctx)
+	}
+	changed := false
 	switch action {
 	case "status":
 		status, err = steps.Status(ctx)
 	case "begin":
 		status, err = steps.Begin(ctx)
+		changed = err == nil && before.Phase.Phase != MaintenanceUpgrading && status.Phase.Phase == MaintenanceUpgrading
 	case "finish":
 		status, err = steps.Finish(ctx)
+		changed = err == nil && before.Phase.Phase != MaintenanceServing && status.Phase.Phase == MaintenanceServing
 	case "abort":
 		status, err = steps.Abort(ctx)
+		changed = err == nil && before.Phase.Phase != MaintenanceServing && status.Phase.Phase == MaintenanceServing
 	case "migrate":
 		migrating, err = s.runClusterMigration(ctx, steps)
 		if observed, statusErr := steps.Status(ctx); statusErr == nil {
@@ -131,30 +144,34 @@ func (s *LegacyJoinedRaftSession) ClusterUpgrade(ctx context.Context, expected C
 		} else if err == nil && !migrating {
 			err = statusErr
 		}
+		changed = err == nil && !migrating && (status.Applied != before.Applied || status.AppliedExtensions != before.AppliedExtensions)
 	default:
 		err = errors.New("unknown cluster upgrade step")
+	}
+	if changed {
+		_ = st.AppendClusterUpgradeAudit(ctx, callerAddr, expected.ClusterID)
 	}
 	return status, leader, migrating, err
 }
 
 // admitClusterUpgradeCaller checks who asks for an upgrade step: the request
 // names this database's cluster, and the key is one the cluster admits now.
-func admitClusterUpgradeCaller(ctx context.Context, st *Store, expected ClusterIdentity, requesterKey string) error {
+func admitClusterUpgradeCaller(ctx context.Context, st *Store, expected ClusterIdentity, requesterKey string) (string, error) {
 	actual, err := st.ClusterIdentity(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if actual.ClusterID != expected.ClusterID || actual.CAFingerprint != expected.CAFingerprint || actual.Protocol != expected.Protocol {
-		return ErrClusterIdentityConflict
+		return "", ErrClusterIdentityConflict
 	}
-	var admitted int
-	if err := st.db.WithContext(ctx).Raw(`SELECT count(*) FROM cluster_admissions WHERE key_fingerprint = ? AND revoked_at IS NULL`, requesterKey).Row().Scan(&admitted); err != nil {
-		return err
+	var admissions []ClusterAdmission
+	if err := st.db.WithContext(ctx).Select("address").Where("key_fingerprint = ? AND revoked_at IS NULL", requesterKey).Limit(1).Find(&admissions).Error; err != nil {
+		return "", err
 	}
-	if admitted != 1 {
-		return ErrClusterAdmissionRejected
+	if len(admissions) != 1 {
+		return "", ErrClusterAdmissionRejected
 	}
-	return nil
+	return admissions[0].Address, nil
 }
 
 // runClusterMigration starts the migration unless one is running, and waits a

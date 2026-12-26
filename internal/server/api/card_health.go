@@ -250,12 +250,14 @@ func (a *apiHandlers) recheckCard(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
+	uuid := chi.URLParam(r, "uuid")
 	detail, err := cardhealth.Recheck(r.Context(), cardHealthStore{a.d.Store}, a.cardCheckSessions(), a.d.CallNode,
-		chi.URLParam(r, "uuid"), accelerator.CardIdent(req.UUID, req.PCIeBDF))
+		uuid, accelerator.CardIdent(req.UUID, req.PCIeBDF))
 	if err != nil {
 		writeCardHealthErr(w, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.nodeAuditObject(uuid), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, toCardCheckDetail(detail))
 }
 

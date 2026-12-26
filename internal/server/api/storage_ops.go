@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -32,6 +33,7 @@ func (a *apiHandlers) probeStorage(w http.ResponseWriter, r *http.Request) {
 		writeUseCaseErr(w, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -100,24 +102,25 @@ func (a *apiHandlers) patchStorageSettings(w http.ResponseWriter, r *http.Reques
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	if req.ControlPlaneName != nil {
-		if !validateName(w, *req.ControlPlaneName) {
-			return
-		}
-		if _, err := a.d.Store.SetControlPlaneName(*req.ControlPlaneName); err != nil {
-			writeProductError(w, http.StatusBadRequest, ErrorStorageNameInvalid, err.Error(), nil)
-			return
-		}
+	if req.ControlPlaneName != nil && !validateName(w, *req.ControlPlaneName) {
+		return
 	}
-	if req.ReserveFreeBytes != nil {
-		policy := a.d.Store.StoragePolicy()
-		policy.ReserveFreeBytes = *req.ReserveFreeBytes
-		if err := a.d.Store.SetStoragePolicy(policy); err != nil {
-			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, err.Error(), map[string]any{"field": "reserve_free_bytes", "detail": err.Error()})
-			return
-		}
+	identity, policy, err := a.d.Store.PatchStorageSettingsAudited(r.Context(), a.audit(r), req.ControlPlaneName, req.ReserveFreeBytes)
+	switch {
+	case errors.Is(err, store.ErrStorageControlPlaneNameInvalid):
+		writeProductError(w, http.StatusBadRequest, ErrorStorageNameInvalid, err.Error(), nil)
+		return
+	case errors.Is(err, store.ErrStorageReserveFreeInvalid):
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, err.Error(), map[string]any{"field": "reserve_free_bytes", "detail": err.Error()})
+		return
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, err)
+		return
 	}
-	a.getStorageSettings(w, r)
+	defaults := store.DefaultStorageDirs()
+	writeJSON(w, http.StatusOK, dto.StorageSettings{ControlPlaneID: identity.ID, ControlPlaneName: identity.Name,
+		ReserveFreeBytes: policy.ReserveFreeBytes,
+		Defaults:         dto.StorageDefaults{LocalPath: defaults.LocalPath, MountRoot: defaults.MountRoot, CacheRoot: defaults.CacheRoot}})
 }
 
 // clearStorageCache answers DELETE /storages/{id}/cache
@@ -135,6 +138,11 @@ func (a *apiHandlers) clearStorageCache(w http.ResponseWriter, r *http.Request) 
 	}
 	body := map[string]any{"removed": cleared.Removed, "freed_bytes": cleared.FreedBytes, "failed": failures}
 	if len(failures) == 0 {
+		var obj store.AuditObject
+		if cleared.Storage != nil {
+			obj = store.StorageAuditObject(cleared.Storage)
+		}
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), obj, store.AuditResultOK, "")
 		writeJSON(w, http.StatusOK, body)
 		return
 	}

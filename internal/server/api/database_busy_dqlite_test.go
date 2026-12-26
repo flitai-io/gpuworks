@@ -314,7 +314,7 @@ func TestNativeBenchmarkAndPlatformTokenRoutesRespectReadPoolAndAdmissionWait(t 
 	}); err != nil {
 		t.Fatal(err)
 	}
-	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 		CreatedBy: adminUser.ID, Name: "existing-run", TargetKind: "instance",
 		DeploymentID: dep.ID, InstanceUUID: "gwks-904-inst", Model: dep.ServedName,
 		LoadOrigin: "server", Mode: "grid", State: "done",

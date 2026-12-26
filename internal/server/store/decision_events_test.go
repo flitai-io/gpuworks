@@ -65,7 +65,7 @@ func TestWriteSleepOrderAtomicity(t *testing.T) {
 
 	// Deployment-wide sleep rolls back when SLEEP_ORDERED cannot be inserted.
 	dropSleepOrdered := rejectEventCode(t, st, EventSleepOrdered)
-	err := st.WriteSleepOrder(dep, nil, 1, proto.SleepModeWait, true, EventRecord{
+	err := st.WriteSleepOrder(testAudit(), AuditObject{}, dep, nil, 1, proto.SleepModeWait, true, EventRecord{
 		Code:   EventSleepOrdered,
 		Params: map[string]any{"level": 1, "mode": proto.SleepModeWait, "scope": "deployment", "wake_on_request": false},
 	})
@@ -89,7 +89,7 @@ func TestWriteSleepOrderAtomicity(t *testing.T) {
 
 	// Once writable, both deployment sleep and SLEEP_ORDERED commit together.
 	dropSleepOrdered()
-	if err := st.WriteSleepOrder(dep, nil, 2, proto.SleepModeWait, true, EventRecord{
+	if err := st.WriteSleepOrder(testAudit(), AuditObject{}, dep, nil, 2, proto.SleepModeWait, true, EventRecord{
 		Code:   EventSleepOrdered,
 		Params: map[string]any{"level": 2, "mode": proto.SleepModeWait, "scope": "deployment", "wake_on_request": false},
 	}); err != nil {
@@ -108,7 +108,7 @@ func TestWriteSleepOrderAtomicity(t *testing.T) {
 	}
 	for _, code := range []string{EventAutoSleep, EventYieldedForWake} {
 		drop := rejectEventCode(t, st, code)
-		err := st.WriteSleepOrder(dep, []string{"dec-a"}, 1, proto.SleepModeWait, false, EventRecord{
+		err := st.WriteSleepOrder(testAudit(), AuditObject{}, dep, []string{"dec-a"}, 1, proto.SleepModeWait, false, EventRecord{
 			Kind:   EventKindAutomation,
 			Code:   code,
 			Params: map[string]any{"trigger": "preempt", "instances": []string{"dec-a"}, "level": 1},

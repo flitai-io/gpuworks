@@ -64,7 +64,7 @@ func TestUnchangedEditRefusesAnApplyThePlanDoesNotOffer(t *testing.T) {
 func TestUnchangedEditOfAStoppedDeploymentStartsIt(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	dep := editableDeployment(t, h, automaticPlacementModel(t, st))
-	if err := st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	draft, _ := getDraft(t, h, dep.ID)

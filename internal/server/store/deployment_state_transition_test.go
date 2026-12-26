@@ -36,7 +36,7 @@ func TestDeploymentStateTransitionsPreserveDeletion(t *testing.T) {
 			}
 			sub := st.Bus.Subscribe(8, "deployment")
 			defer sub.Close()
-			if err := st.SetDeploymentState(dep.ID, tc.target); !errors.Is(err, tc.err) {
+			if err := st.SetDeploymentState(testAudit(), dep.ID, tc.target); !errors.Is(err, tc.err) {
 				t.Errorf("transition error = %v, want %v", err, tc.err)
 			}
 			after, err := st.GetDeployment(dep.ID)
@@ -66,7 +66,7 @@ func TestDeploymentStateMissingDoesNotPublish(t *testing.T) {
 	sub := st.Bus.Subscribe(8, "deployment")
 	defer sub.Close()
 	for _, target := range DeploymentStates() {
-		if err := st.SetDeploymentState(1, target); !errors.Is(err, ErrNotFound) {
+		if err := st.SetDeploymentState(testAudit(), 1, target); !errors.Is(err, ErrNotFound) {
 			t.Errorf("missing deployment to %s: %v, want ErrNotFound", target, err)
 		}
 	}
@@ -86,26 +86,28 @@ func TestDeploymentStopChecksDeletionAtWrite(t *testing.T) {
 	}
 	committed := false
 	name := "test:delete_before_stop_write"
-	if err := st.DB().Callback().Update().Before("gorm:begin_transaction").Register(name, func(tx *gorm.DB) {
+	if err := st.DB().Callback().Update().Before("gorm:update").Register(name, func(tx *gorm.DB) {
 		if tx.Statement.Table != "deployments" || committed {
 			return
 		}
-		// Commit a competing delete immediately before the stop's SQL. A
-		// pre-read outside that write must not authorize a stale stop.
+		// Simulate a competing delete immediately before the stop's SQL
+		// inside the active transaction. A pre-read must not authorize a stale
+		// stop: the conditional UPDATE itself must refuse with ErrStateChanged
+		// and roll back without leaving the deployment stopped.
 		committed = true
-		if err := st.SetDeploymentState(dep.ID, DeployDeleting); err != nil {
+		if err := tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE deployments SET desired_state = ? WHERE id = ?", string(DeployDeleting), dep.ID).Error; err != nil {
 			tx.AddError(err)
 		}
 	}); err != nil {
 		t.Fatal(err)
 	}
 	defer st.DB().Callback().Update().Remove(name)
-	if err := st.SetDeploymentState(dep.ID, DeployStopped); !errors.Is(err, ErrStateChanged) {
+	if err := st.SetDeploymentState(testAudit(), dep.ID, DeployStopped); !errors.Is(err, ErrStateChanged) {
 		t.Errorf("stop error = %v, want ErrStateChanged", err)
 	}
 	after, err := st.GetDeployment(dep.ID)
-	if !committed || err != nil || after.State != DeployDeleting {
-		t.Fatalf("delete committed=%v deployment=%+v err=%v", committed, after, err)
+	if !committed || err != nil || after.State == DeployStopped {
+		t.Fatalf("delete injected=%v deployment=%+v err=%v", committed, after, err)
 	}
 }
 
@@ -122,7 +124,7 @@ func TestDeploymentStateWriteFailureDoesNotPublish(t *testing.T) {
 	}
 	sub := st.Bus.Subscribe(8, "deployment")
 	defer sub.Close()
-	if err := st.SetDeploymentState(dep.ID, DeployStopped); err == nil || errors.Is(err, ErrStateChanged) || errors.Is(err, ErrNotFound) {
+	if err := st.SetDeploymentState(testAudit(), dep.ID, DeployStopped); err == nil || errors.Is(err, ErrStateChanged) || errors.Is(err, ErrNotFound) {
 		t.Fatalf("write failure = %v", err)
 	}
 	after, err := st.GetDeployment(dep.ID)

@@ -123,7 +123,7 @@ func (r *Repository) discoverPending(ctx context.Context, v *sourceView) error {
 	if r.current.Load() != v {
 		return ErrOffline
 	}
-	return r.commit(ctx, v, next, cfg, change)
+	return r.commit(ctx, v, next, cfg, change, nil)
 }
 
 // Bind both directions: a new address may mirror a publisher only with the

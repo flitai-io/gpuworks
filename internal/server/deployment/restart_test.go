@@ -95,7 +95,7 @@ func (f *restartFake) ask(id uint) error {
 	return nil
 }
 
-func (f *restartFake) RequestRollingRestart(id uint, at time.Time) error {
+func (f *restartFake) RequestRollingRestart(_ store.Audit, id uint, at time.Time) error {
 	f.step("rolling")
 	if err := f.ask(id); err != nil {
 		return err
@@ -104,7 +104,7 @@ func (f *restartFake) RequestRollingRestart(id uint, at time.Time) error {
 	return nil
 }
 
-func (f *restartFake) RestartDeploymentNow(id uint) (int, error) {
+func (f *restartFake) RestartDeploymentNow(_ store.Audit, id uint) (int, error) {
 	f.step("all")
 	if err := f.ask(id); err != nil {
 		return 0, err
@@ -124,7 +124,7 @@ func (f *restartFake) run(t *testing.T, strategy, actor string) (*store.Deployme
 	if err != nil {
 		t.Fatal(err)
 	}
-	return restart.Run(strategy, actor)
+	return restart.Run(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), strategy, actor)
 }
 
 func (f *restartFake) wantNothingWritten(t *testing.T) {

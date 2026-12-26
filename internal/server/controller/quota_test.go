@@ -82,7 +82,7 @@ func TestDGPULimitChangeIsPushedInPlace(t *testing.T) {
 	// marks the deployment and queues it.
 	sub := st.Bus.Subscribe(16, "deployment")
 	defer sub.Close()
-	if err := st.SetDeploymentDGPUQuota(dep.ID, 6<<30, []string{old.UUID}); err != nil {
+	if err := st.SetDeploymentDGPUQuota(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 6<<30, []string{old.UUID}); err != nil {
 		t.Fatal(err)
 	}
 	ev := <-sub.C()
@@ -119,7 +119,7 @@ func TestDGPULimitChangeIsPushedInPlace(t *testing.T) {
 
 	// A push that fails is tried again on a later pass; an offline node is
 	// not pushed to (its reconnect hands it the full desired state).
-	if err := st.SetDeploymentDGPUQuota(dep.ID, 7<<30, []string{old.UUID}); err != nil {
+	if err := st.SetDeploymentDGPUQuota(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 7<<30, []string{old.UUID}); err != nil {
 		t.Fatal(err)
 	}
 	c.dgpuPushes.mark(dep.ID)
@@ -140,7 +140,7 @@ func TestDGPULimitChangeIsPushedInPlace(t *testing.T) {
 
 	// Left out (here: a lower limit it could not take at once), it keeps
 	// its limit and is not replaced; nothing is pushed for it.
-	if err := st.SetDeploymentDGPUQuota(dep.ID, 3<<30, nil); err != nil {
+	if err := st.SetDeploymentDGPUQuota(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 3<<30, nil); err != nil {
 		t.Fatal(err)
 	}
 	c.dgpuPushes.mark(dep.ID)

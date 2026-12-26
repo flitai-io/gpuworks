@@ -22,7 +22,7 @@ func (a *apiHandlers) setTokenize(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	dep, err := settings.SetTokenize(req)
+	dep, err := settings.SetTokenize(a.audit(r), req)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

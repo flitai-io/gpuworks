@@ -152,7 +152,7 @@ func TestEditRequirementsRefusals(t *testing.T) {
 	if status, body := putRequirements(t, h, multi.ID, `{"node_requirements":{}}`); status != http.StatusBadRequest || !strings.Contains(body, `"code":"`+ErrorNodeRequirementsNotEditable+`"`) || !strings.Contains(body, `"shape":"multi_node"`) {
 		t.Errorf("multi-node = %d %s", status, body)
 	}
-	if err := st.SetDeploymentState(dep.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	if status, body := putRequirements(t, h, dep.ID, `{"node_requirements":{}}`); status != http.StatusConflict || !strings.Contains(body, ErrorDeploymentDeleting) {

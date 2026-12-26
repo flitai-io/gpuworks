@@ -114,7 +114,7 @@ func newSweepRig(t *testing.T, with ...func(*Deps)) *sweepRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "sweep", State: "done", Mode: "grid", Model: "sweep-model", KeepDetail: true, DetailCapMB: 1}, store.BenchmarkConflictStart)
+	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{Name: "sweep", State: "done", Mode: "grid", Model: "sweep-model", KeepDetail: true, DetailCapMB: 1}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

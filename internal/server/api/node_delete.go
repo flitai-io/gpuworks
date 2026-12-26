@@ -37,7 +37,7 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	deleter := deployment.NewNodeDeleter(a.d.Store, a.agentUninstall(), a.d.NodeSync)
-	err := deleter.Delete(r.Context(), chi.URLParam(r, "uuid"), deployment.NodeDeletion{Force: force, WithIdle: withIdle, By: requestDeleter(r)})
+	err := deleter.Delete(r.Context(), chi.URLParam(r, "uuid"), deployment.NodeDeletion{Force: force, WithIdle: withIdle, By: requestDeleter(r), Audit: a.audit(r)})
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

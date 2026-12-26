@@ -58,7 +58,7 @@ func TestASleepingSharersCardsAreReservedAgainstLevelsItDoesNotShareWith(t *test
 		t.Fatal("a reservation without any deployment sharing by yield policy")
 	}
 
-	if err := st.SetDeploymentYieldPolicy(dep.ID, yieldpolicy.Policy{Yield: yieldpolicy.Idle, IdleSec: 300}); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, yieldpolicy.Policy{Yield: yieldpolicy.Idle, IdleSec: 300}); err != nil {
 		t.Fatal(err)
 	}
 	for level, want := range map[string]bool{

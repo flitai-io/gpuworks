@@ -508,6 +508,7 @@ func (a *apiHandlers) mkdirStorageFile(w http.ResponseWriter, r *http.Request) {
 		writeStorageFilesErr(w, r, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.StorageAuditObject(target.storage), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, dto.StorageFilePath{Path: rel})
 }
 
@@ -539,6 +540,7 @@ func (a *apiHandlers) renameStorageFile(w http.ResponseWriter, r *http.Request) 
 		writeStorageFilesErr(w, r, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.StorageAuditObject(target.storage), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, dto.StorageFilePath{Path: to})
 }
 
@@ -558,5 +560,6 @@ func (a *apiHandlers) deleteStorageFile(w http.ResponseWriter, r *http.Request) 
 		writeStorageFilesErr(w, r, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.StorageAuditObject(target.storage), store.AuditResultOK, "")
 	w.WriteHeader(http.StatusNoContent)
 }

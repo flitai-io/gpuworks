@@ -90,6 +90,10 @@ type SleepOrder struct {
 	// were held back, the instances put to sleep) and returns the entry to
 	// write; an empty Code writes the order alone.
 	Record func(SleepOrdered) store.EventRecord
+	// Audit and AuditObject record the sleep order in the same transaction.
+	// When AuditObject is zero, WriteSleepOrder files it against dep.
+	Audit       store.Audit
+	AuditObject store.AuditObject
 }
 
 // SleepOrdered is a sleep order written: the level it resolved to, and the
@@ -120,14 +124,18 @@ type SleepOrdered struct {
 // every sleep passes the guard against a wake in flight.
 func OrderSleep(st SleepOrderStore, dep *store.Deployment, order SleepOrder, host HostMemory) (SleepOrdered, *SleepRefusal, error) {
 	plan, refusal, err := prepareSleep(st, dep, order, host)
-	if refusal != nil || err != nil || plan.result.Level == 0 {
+	if refusal != nil || err != nil {
 		return SleepOrdered{}, refusal, err
+	}
+	if plan.result.Level == 0 {
+		order.Audit.Mark.NoteUnchanged()
+		return SleepOrdered{}, nil, nil
 	}
 	var rec store.EventRecord
 	if plan.order.Record != nil {
 		rec = plan.order.Record(plan.result)
 	}
-	err = st.WriteSleepOrder(dep, plan.order.Instances, plan.result.Level, plan.order.Mode, plan.order.Held, rec)
+	err = st.WriteSleepOrder(plan.order.Audit, plan.order.AuditObject, dep, plan.order.Instances, plan.result.Level, plan.order.Mode, plan.order.Held, rec)
 	if err != nil {
 		if refusal := sleepImageRefusal(err); refusal != nil {
 			return SleepOrdered{}, refusal, nil

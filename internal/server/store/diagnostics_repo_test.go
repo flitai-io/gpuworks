@@ -65,7 +65,7 @@ func startupDeployment(t *testing.T) (st *Store, dep *Deployment, node *Node, ba
 	t.Helper()
 	st = newTestStore(t)
 	tenant := st.InTenant(DefaultTenantID)
-	dep, err := tenant.CreateDeploymentWithRequirements(&Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: timelineOwner(t, tenant)}, nil)
+	dep, err := tenant.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: timelineOwner(t, tenant)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,11 +158,11 @@ func TestDiagnosticsSuggestScopePrioritizesFailuresAndFallsBackToActive(t *testi
 	st := newTestStore(t)
 	tenant := st.InTenant(DefaultTenantID)
 	owner := timelineOwner(t, tenant)
-	depFail, err := tenant.CreateDeploymentWithRequirements(&Deployment{Name: "dep-fail", ServedName: "dep-fail", OwnerAccountID: owner}, nil)
+	depFail, err := tenant.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "dep-fail", ServedName: "dep-fail", OwnerAccountID: owner}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	depHealthy, err := tenant.CreateDeploymentWithRequirements(&Deployment{Name: "dep-ok", ServedName: "dep-ok", OwnerAccountID: owner}, nil)
+	depHealthy, err := tenant.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "dep-ok", ServedName: "dep-ok", OwnerAccountID: owner}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestDiagnosticsSuggestScopeFitsInOneCollection(t *testing.T) {
 	owner := timelineOwner(t, tenant)
 	now := time.Now().UTC()
 	add := func(name string, replicas int) uint {
-		dep, err := tenant.CreateDeploymentWithRequirements(&Deployment{Name: name, ServedName: name, OwnerAccountID: owner}, nil)
+		dep, err := tenant.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: name, ServedName: name, OwnerAccountID: owner}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

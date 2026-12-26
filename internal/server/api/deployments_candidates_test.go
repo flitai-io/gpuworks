@@ -219,7 +219,7 @@ func TestDeploymentCandidatesRequiresGlobalModelOnlyForEligibleTargets(t *testin
 						t.Fatal(err)
 					}
 				}
-			} else if err := st.SetDeploymentRequirements(dep.ID, nodelabel.Requirements{"gpuworks.ai/node": {"missing-node"}}, store.PlacementSpread); err != nil {
+			} else if err := st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, nodelabel.Requirements{"gpuworks.ai/node": {"missing-node"}}, store.PlacementSpread); err != nil {
 				t.Fatal(err)
 			}
 			reads := countCandidateModelReads(t, st)
@@ -254,7 +254,7 @@ func TestDeploymentCandidatesRequiresGlobalModelOnlyForEligibleTargets(t *testin
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if err := st.SetDeploymentRequirements(dep.ID, nodelabel.Requirements{"gpuworks.ai/vendor": {"amd"}}, store.PlacementSpread); err != nil {
+		if err := st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, nodelabel.Requirements{"gpuworks.ai/vendor": {"amd"}}, store.PlacementSpread); err != nil {
 			t.Fatal(err)
 		}
 		setMissingModel(t, st, dep)
@@ -306,7 +306,7 @@ func TestDeploymentCandidatesWireAcceleratorRefusal(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentRequirements(dep.ID, nodelabel.Requirements{"gpuworks.ai/vendor": {"amd"}}, store.PlacementSpread); err != nil {
+	if err := st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, nodelabel.Requirements{"gpuworks.ai/vendor": {"amd"}}, store.PlacementSpread); err != nil {
 		t.Fatal(err)
 	}
 	h.d.Online = func(uuid string) bool { return uuid == "n-amd" }

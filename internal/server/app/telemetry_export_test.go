@@ -115,7 +115,8 @@ func TestTelemetryServiceStoresAndAppliesTheSetting(t *testing.T) {
 		t.Fatal("the stored ratio 1 does not sample")
 	}
 
-	out, err := svc.UpdateExport(dto.TelemetryExportUpdate{
+	testAudit := store.SystemAudit(store.AuditSourceSeed, "tests.prepare")
+	out, err := svc.UpdateExport(context.Background(), testAudit, dto.TelemetryExportUpdate{
 		Enabled: true, Endpoint: " " + sink.server.URL + " ", SampleRatio: ptr(0.0), TraceLink: "https://grafana.example/explore?traceId={trace_id}",
 		Headers: []dto.TelemetryHeaderUpdate{{Name: "authorization"}, {Name: "X-Scope-OrgID", Value: ptr("lab")}},
 	})
@@ -148,7 +149,7 @@ func TestTelemetryServiceStoresAndAppliesTheSetting(t *testing.T) {
 	}
 
 	// Off: nothing is sampled; the endpoint may be anything.
-	if _, err := svc.UpdateExport(dto.TelemetryExportUpdate{Endpoint: "not yet"}); err != nil {
+	if _, err := svc.UpdateExport(context.Background(), testAudit, dto.TelemetryExportUpdate{Endpoint: "not yet"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := svc.Export(); got.Status.Active || got.Enabled || got.SampleRatio != 1 || len(got.Headers) != 0 {
@@ -167,7 +168,7 @@ func TestTelemetryServiceRefusesWhatItCannotUse(t *testing.T) {
 		api.ErrorTelemetrySampleRatioInvalid:  {SampleRatio: ptr(1.5)},
 		api.ErrorTelemetryTraceLinkInvalid:    {TraceLink: "https://grafana/explore"},
 	} {
-		_, err := svc.UpdateExport(u)
+		_, err := svc.UpdateExport(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), u)
 		var te *api.TelemetryError
 		if !errors.As(err, &te) || te.Code != code {
 			t.Errorf("%s: err = %v", code, err)
@@ -201,10 +202,11 @@ func TestTelemetryServiceReportsAnUnusableStoredSetting(t *testing.T) {
 		t.Fatalf("export = %+v", got)
 	}
 	// Saving a good setting clears it (the header needs its value again).
-	if _, err := svc.UpdateExport(dto.TelemetryExportUpdate{Headers: []dto.TelemetryHeaderUpdate{{Name: "A"}}}); err == nil {
+	testAudit := store.SystemAudit(store.AuditSourceSeed, "tests.prepare")
+	if _, err := svc.UpdateExport(context.Background(), testAudit, dto.TelemetryExportUpdate{Headers: []dto.TelemetryHeaderUpdate{{Name: "A"}}}); err == nil {
 		t.Fatal("a header whose stored value is unreadable was kept")
 	}
-	if got, err := svc.UpdateExport(dto.TelemetryExportUpdate{Endpoint: "http://c"}); err != nil || got.Status.SettingError != "" {
+	if got, err := svc.UpdateExport(context.Background(), testAudit, dto.TelemetryExportUpdate{Endpoint: "http://c"}); err != nil || got.Status.SettingError != "" {
 		t.Fatalf("after a good save: %+v, %v", got.Status, err)
 	}
 }

@@ -40,7 +40,7 @@ func wakeReplicaOrder(f *sleepFake, want WakeWanted) (Woken, error) {
 		return Woken{}, err
 	}
 	defer turn.Unlock()
-	return turn.WakeReplica(f.deps[7], []store.Instance{*f.instance("a")}, want.WakeWait, "ann")
+	return turn.WakeReplica(f.deps[7], nil, []store.Instance{*f.instance("a")}, want.WakeWait, "ann")
 }
 
 func wokenBy(actor string) store.WakeRecord {

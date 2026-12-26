@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	"gorm.io/gorm"
-
 	"gpuworks.ai/gpuworks/internal/server/accessaddress"
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -44,15 +42,6 @@ func (a *App) configureServerSettings(
 		ReadSaved: func() (string, bool, error) {
 			v, ok, err := st.ReadAccessAddress()
 			return v.URL, ok, err
-		},
-		SaveURL: func(ctx context.Context, normalizedURL string) (int, error) {
-			staying := 0
-			err := st.SetAccessAddress(ctx, normalizedURL, func(tx *gorm.DB) error {
-				var rerr error
-				staying, rerr = store.RewriteEntryServerURLsTx(tx, normalizedURL)
-				return rerr
-			})
-			return staying, err
 		},
 		ClearURL: st.ClearAccessAddress,
 	})
@@ -133,22 +122,24 @@ func (s *serverSettings) CheckAccessAddress(ctx context.Context, rawURL string) 
 	return toDTOCheckResult(s.accessAddress.Check(ctx, rawURL))
 }
 
-func (s *serverSettings) SaveAccessAddress(ctx context.Context, rawURL, actor string) (dto.AccessAddressSaveResponse, bool, error) {
+func (s *serverSettings) SaveAccessAddress(ctx context.Context, by store.Audit, rawURL, actor string) (dto.AccessAddressSaveResponse, bool, error) {
 	if s.accessAddress == nil {
 		return dto.AccessAddressSaveResponse{}, false, nil
 	}
-	out, ok, err := s.accessAddress.Save(ctx, rawURL, actor)
+	out, ok, err := s.accessAddress.SaveWith(ctx, rawURL, actor, func(ctx context.Context, u string) (int, error) {
+		return s.store.SetAccessAddressWithEntries(ctx, by, u)
+	})
 	if err != nil {
 		return dto.AccessAddressSaveResponse{}, false, err
 	}
 	return toDTOSaveOutcome(out), ok, nil
 }
 
-func (s *serverSettings) ClearAccessAddress(ctx context.Context, actor string) error {
+func (s *serverSettings) ClearAccessAddress(ctx context.Context, by store.Audit, actor string) error {
 	if s.accessAddress == nil {
 		return nil
 	}
-	return s.accessAddress.Clear(ctx, actor)
+	return s.accessAddress.ClearWith(ctx, actor, func(ctx context.Context) error { return s.store.ClearAccessAddressAudited(ctx, by) })
 }
 
 func (s *serverSettings) RetryAccessAddressReverted(ctx context.Context, req dto.AccessAddressRetryRequest, actor string) (dto.AccessAddressRetryResponse, error) {

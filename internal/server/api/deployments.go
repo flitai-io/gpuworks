@@ -87,7 +87,7 @@ func (a *apiHandlers) setRoutingPolicy(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
-	dep, err := settings.SetRoutingPolicy(body.RoutingPolicy)
+	dep, err := settings.SetRoutingPolicy(a.audit(r), body.RoutingPolicy)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return
@@ -99,7 +99,7 @@ func (a *apiHandlers) setRoutingPolicy(w http.ResponseWriter, r *http.Request) {
 // The use case needs the store alone, so it is built apart from
 // a.deployments, which reaches the agent sessions (ADR 0126 decision 3).
 func (a *apiHandlers) stopDeployment(w http.ResponseWriter, r *http.Request) {
-	if err := deployment.NewStopper(a.inTenant(r), a.d.Store).Stop(parseUint(chi.URLParam(r, "id"))); err != nil {
+	if err := deployment.NewStopper(a.inTenant(r), a.d.Store).Stop(a.audit(r), parseUint(chi.URLParam(r, "id"))); err != nil {
 		writeUseCaseErr(w, err)
 		return
 	}
@@ -112,14 +112,14 @@ func (a *apiHandlers) deleteDeployment(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
 	deleter := deployment.NewDeleter(a.inTenant(r), a.d.Store, a.d.NodeSync, a.d.Log)
 	if r.URL.Query().Get("force") == "true" {
-		if err := deleter.ForceDelete(r.Context(), id); err != nil {
+		if err := deleter.ForceDelete(r.Context(), a.audit(r), id); err != nil {
 			writeUseCaseErr(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 		return
 	}
-	if err := deleter.Delete(r.Context(), id); err != nil {
+	if err := deleter.Delete(r.Context(), a.audit(r), id); err != nil {
 		writeUseCaseErr(w, err)
 		return
 	}
