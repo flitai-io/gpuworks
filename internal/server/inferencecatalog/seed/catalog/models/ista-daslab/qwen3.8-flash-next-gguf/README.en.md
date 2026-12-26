@@ -1,4 +1,6 @@
-# Qwen3.8-Flash-Next 125B (GGUF · llama.cpp)
+# Qwen3.8-Flash-Next 125B (GGUF)
+
+On an M3 or newer Mac with 96 GB of memory or more, prefer the Splash profile `q2-splash-apple-dflash2`: single-stream decode is about 2–4 times the llama.cpp profiles' (measurements at the end). Other Macs use the llama.cpp profiles below.
 
 Runs the 125B Qwen3.8-Flash-Next on an Apple silicon Mac. The engine is upstream llama.cpp, which supports the model's architecture (qwen4exp, its n-gram embedding table included) since b10660; the environment package is the b11617 macOS release. The weights are the ones the Strata template uses on NVIDIA cards: ISTA-DASLab's GSQ-RCO IQ2_XS quantization, about 68 GB in two shards.
 
@@ -22,3 +24,18 @@ A callable spec has no parameter dictionary: append llama-server options under C
 - Upstream's n-gram embedding convolution carries no state across ubatches, so it is exact only for prefills starting at position 0; chunked prefill state is marked unfinished upstream.
 - Text input only: the vision projector is not part of the download.
 - Engine sleep and multi-node inference are not available on Mac nodes.
+
+## Apple silicon (Splash 1.9.2)
+
+Measured on 2026-12-27 on a Mac Studio (M4 Max, 16-core CPU / 40-core GPU, 128 GB, macOS 26.5) through a GPUWorks deployment and its gateway, with the environment package `metal26.4-splash1.9.2-r1` and the profile `q2-splash-apple-dflash2`. Single-stream and concurrent requests output at most 512 tokens each with default sampling; prefill is cold (no prefix-cache reuse); GSM8K is one attempt per question.
+
+| Metric | Result |
+| --- | --- |
+| Single-stream decode (code / math / JSON / Chinese chat) | 120–127 / 158–181 / 177–179 / 86–92 tok/s |
+| Aggregate at 4 / 8 / 16 concurrent | 219 / 254 / 311 tok/s |
+| TTFT P50 at 16 concurrent | 0.62 s |
+| Cold prefill at 6.9K / 27.5K tokens | 1,025 / 999 tok/s |
+| GSM8K, first 100 questions | 98/100 |
+
+- Needs an M3 or newer chip, macOS 26.4 or later and at least 66 GiB (a 96 GB Mac) of Metal working set. Tool calls and reasoning were checked through the gateway; with the weights already on the node, ready about 124 seconds after Deploy.
+- Uses the `Q2_0` folder of the same repository (66 GB), about 41 GB resident. Text only.

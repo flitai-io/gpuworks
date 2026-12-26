@@ -1,0 +1,48 @@
+# 值来源: LiquidAI/LFM3-1.7B config.json(架构、上下文)与模型卡(工具调用格式)。
+model_id: liquidai/lfm3-1.7b
+source: upstream
+display_title: LFM3 1.7B
+parameter_count: 1.7B
+architecture: dense
+context_length: 262144
+release_date: '2026-10-23'
+model_config: {model_type: lfm3, num_hidden_layers: 24, hidden_size: 2048, num_attention_heads: 16, num_key_value_heads: 4, head_dim: 128, max_position_embeddings: 262144}
+specs:
+# Apple silicon (macOS 15+, M1-M5) through vllm-metal, the publisher's BF16
+# weights. Tool calls use the <function=…><parameter=…> XML qwen3_coder parses.
+# Measured on an M4 Max Mac Studio (128 GB): 58 tokens/s single stream, 331
+# tokens/s in total at 16 concurrent requests with TTFT P50 0.25 s, prefill
+# 4,188 tokens/s on a 7.3K-token prompt.
+- name: bf16-vllm-apple
+  display_name_zh_cn: Apple 芯片 · BF16
+  display_name_en: Apple silicon · BF16
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:metal15.0-vllm0.35.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - modelscope:
+        repo_id: LiquidAI/LFM3-1.7B
+        revision: 78edd0426f4d0ec6d4c2c0ee612be5d5e0ac9d9e
+    - huggingface:
+        repo_id: LiquidAI/LFM3-1.7B
+        revision: f72dfe953f534820b0cbbbff63b003fd2d43ced5
+  weight_bytes: 3476073585
+  gpus:
+    vendor: apple
+  args:
+  - --reasoning-parser
+  - qwen3
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --max-model-len
+  - '32768'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text]

@@ -102,11 +102,17 @@ organized into 16 series by engine × framework:
 | vLLM · HGGC | PPU / hggc | `vllm` | `gpuworks/gpuworks-runner:hggc13.0-vllm0.23.0-r2` | amd64 |
 | SGLang · HGGC | PPU / hggc | `sglang` | `gpuworks/gpuworks-runner:hggc13.0-sglang0.5.13-r3` | amd64 |
 | vLLM · Metal | Apple / metal | `vllm` | `gpuworks/gpuworks-runner:metal15.0-vllm0.31.0-r2` | arm64 (darwin environment package) |
+| vLLM · Metal | Apple / metal | `vllm` | `gpuworks/gpuworks-runner:metal15.0-vllm0.35.0-r1` | arm64 (darwin environment package) |
 | MLX-VLM · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-vlm0.7.8-r2` | arm64 (darwin environment package) |
+| MLX-VLM · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-vlm0.8.6-r1` | arm64 (darwin environment package) |
 | MLX-VLM · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-vlm0.8.1.dev20261121-r1` | arm64 (darwin environment package) |
 | MLX Audio · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-audio0.5.9-r1` | arm64 (darwin environment package) |
+| MLX Audio · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r1` | arm64 (darwin environment package) |
 | llama.cpp · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-llama.cpp-b11617-r1` | arm64 (darwin environment package) |
 | llama.cpp · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-llama.cpp-b12631-r1` | arm64 (darwin environment package) |
+| llama.cpp · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-llama.cpp-b13584-r1` | arm64 (darwin environment package) |
+| Splash · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal26.4-splash1.9.1-r1` | arm64 (darwin environment package) |
+| Splash · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal26.4-splash1.9.2-r1` | arm64 (darwin environment package) |
 
 The tag syntax is `<framework><framework-version>[-<model>]-<engine><engine-version>-<revision>`; llama.cpp follows the upstream form `llama.cpp-b<build-number>`. The engine, engine version, framework, and
 framework version are all parsed from the tag. The Ascend model segment (`910b`, `a3`, `310p`, `950`) appears only in the tag and version notes, not as a separate field;
@@ -303,7 +309,7 @@ runtime explanation.
 
 <!-- translation-source-sha256: 883ab9f8b2d790c67dcf7570053662a81dc49f9ffb70f511ff169cbee4275bd2 ## Node Image Identity and Periodic Inventory -->
 
-<!-- translation-source-sha256: 6f21119ffc9643814be18aebe0c8285711d469f525a4a8d879c265a79f2b9040 ## System Images -->
+<!-- translation-source-sha256: 5931a10e4e6b2a5c0be831bc43b219f4b4c53e2bf07e1d3e4d626bbee53d2181 ## System Images -->
 
 <!-- translation-source-sha256: 39168c329fca1b60b4dac45940c92fb95a7eac8dab8b30e86e9ea76fcc060e2a ### Startup Sync -->
 

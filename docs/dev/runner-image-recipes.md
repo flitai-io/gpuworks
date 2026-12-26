@@ -140,11 +140,17 @@ Metal 条目发布的是 Apple silicon 宿主环境，输入为 Python 包、源
 | Runner 标签 | 平台 | 上游输入 | GPUWorks 改动 |
 |---|---|---|---|
 | `metal15.0-vllm0.31.0-r2` | macOS arm64 | `vllm-metal==0.31.0` | 宿主包为 vLLM-Metal 0.31.0、同版 CPU core 和 MLX；r2 附上游 Jinja 模板及 `/vllm-workspace` 约定。 |
+| `metal15.0-vllm0.35.0-r1` | macOS arm64 | `vllm-metal==0.35.0` | 宿主包为 vLLM-Metal 0.35.0、同版 CPU core 和 MLX；mlx-lm 按上游钉住的提交构建成 wheel。用于 Nemotron、LFM3、MiniCPM5-2B 与 EmbeddingGemma 2。 |
 | `metal15.0-mlx-vlm0.7.8-r2` | macOS arm64 | `mlx-vlm==0.7.8` | MLX-VLM Python 包加宿主 adapter；r2 修正流式输出截断。 |
+| `metal15.0-mlx-vlm0.8.6-r1` | macOS arm64 | `mlx-vlm==0.8.6` | MLX-VLM Python 包加宿主 adapter，用于 PaddleOCR-VL-1.8。 |
 | `metal15.0-mlx-vlm0.8.1.dev20261121-r1` | macOS arm64 | `Blaizzy/mlx-vlm@f1618d6d52be4ef25d3fe65270f7528a59c55df3` | 固定上游 `f1618d6` 提供 Inkling 2 Mini 支持；宿主 adapter 恢复请求的 model 名。 |
 | `metal15.0-mlx-audio0.5.9-r1` | macOS arm64 | `mlx-audio==0.5.9` | MLX-Audio 加 `webrtcvad-wheels`、英语前端资源和预加载模型的 `/health` 入口。 |
+| `metal15.0-mlx-audio0.6.13-r1` | macOS arm64 | `mlx-audio==0.6.13` | 与 0.5.9 相同的宿主约定，用于 Cohere Transcribe 2.0。 |
 | `metal15.0-llama.cpp-b11617-r1` | macOS arm64 | `ggml-org/llama.cpp@b11617` | 打包上游 macOS arm64 `llama-server` 和 dylib，沿用 Metal 着色器；用于 Qwen3.8-Flash-Next。 |
 | `metal15.0-llama.cpp-b12631-r1` | macOS arm64 | `ggml-org/llama.cpp@b12631` | 保留独立上游 b12631 预编译件，供 Inkling 2 Mini 使用，包含循环层专家 scale 修复。 |
+| `metal15.0-llama.cpp-b13584-r1` | macOS arm64 | `ggml-org/llama.cpp@b13584` | 独立的上游 b13584 预编译件，供 Mistral 5 Nano 使用。 |
+| `metal26.4-splash1.9.1-r1` | macOS arm64 | `incoai/splash@1.9.1` | 上游 macOS 运行时归档按 SHA-256 校验后原样打包；要求 macOS 26.4 与 M3 及以上。用于 Muse Glimmer 1.5、Qwen4-35B-A3B 与 Inkling 2 Mini。 |
+| `metal26.4-splash1.9.2-r1` | macOS arm64 | `incoai/splash@1.9.2` | 构建方式与要求同 1.9.1。用于 Flint、Qwen3.8-27B、Qwen3.8-Flash-Next 与 Ornith-1.5-122B。 |
 
 ## 矩阵以外的已知制品
 

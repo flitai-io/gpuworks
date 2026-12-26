@@ -165,9 +165,13 @@ download_sizes:
   metal15.0-llama.cpp-b11617-r1: {darwin/arm64: 12158302}
   metal15.0-llama.cpp-b12631-r1: {darwin/arm64: 16601621}
   metal15.0-mlx-audio0.5.9-r1: {darwin/arm64: 299757988}
+  metal15.0-mlx-audio0.6.13-r1: {darwin/arm64: 308879890}
   metal15.0-mlx-vlm0.7.8-r2: {darwin/arm64: 231149761}
   metal15.0-mlx-vlm0.8.1.dev20261121-r1: {darwin/arm64: 215014159}
+  metal15.0-mlx-vlm0.8.6-r1: {darwin/arm64: 222026469}
   metal15.0-vllm0.31.0-r2: {darwin/arm64: 425340908}
+  metal15.0-vllm0.35.0-r1: {darwin/arm64: 500314995}
+  metal26.4-splash1.9.2-r1: {darwin/arm64: 127752230}
   rocm7.2.3-vllm0.30.0-r1: {linux/amd64: 11663055302}
   xre5.0.21.46-vllm0.25.1-r1: {linux/amd64: 18544375312}
   xre5.37.1.0-sglang0.5.18-r2: {linux/amd64: 36694850499}
@@ -1928,6 +1932,20 @@ items:
       并以 /vllm-workspace 为工作目录（与 Linux runner 一致，模板的 --chat-template 可原样引用）。
       不支持 sleep、多机、KV 磁盘层（accelerator.Supports）。
 
+  - id: metal15.0-vllm0.35.0
+    revision: r1
+    backend: metal
+    engine: vllm
+    builder: host-env
+    platforms: [darwin/arm64]
+    args:
+      ENGINE_VERSION: "0.35.0"
+      FRAMEWORK_VERSION: "15.0"
+    note: >-
+      Apple silicon（M1–M5，macOS 15+）的 vllm-metal 0.35.0 档（vLLM 0.35.0 CPU 核心 + MLX），
+      与 0.31.0 档并存。Nemotron Cascade 3、Nemotron 3.5 Lightning、LFM3、MiniCPM5-2B 与 EmbeddingGemma 2 的 Mac 模板用它。
+      上游把 mlx-lm 钉在一个 git 提交上，build.sh 先把该提交构建成 wheel 再安装。
+      构建：build/host-envs/build.sh vllm-metal 0.35.0 r1。
   - id: metal15.0-mlx-vlm0.7.8
     revision: r2
     backend: metal
@@ -1961,6 +1979,18 @@ items:
       构建：GPUWORKS_HOSTENV_COMMIT=f1618d6d52be4ef25d3fe65270f7528a59c55df3
       build/host-envs/build.sh mlx-vlm 0.8.1.dev20261121 r1。
 
+  - id: metal15.0-mlx-vlm0.8.6
+    revision: r1
+    backend: metal
+    engine: callable
+    builder: host-env
+    platforms: [darwin/arm64]
+    args:
+      ENGINE_VERSION: "0.8.6"
+      FRAMEWORK_VERSION: "15.0"
+    note: >-
+      Apple silicon 的 mlx-vlm 0.8.6 档，与 0.7.8 档并存；PaddleOCR-VL-1.8 的 Mac 模板用它。
+      构建：build/host-envs/build.sh mlx-vlm 0.8.6 r1。
   - id: metal15.0-mlx-audio0.5.9
     revision: r1
     backend: metal
@@ -1976,6 +2006,18 @@ items:
       webrtcvad-wheels（原包只有源码），misaki[en] 与 spaCy 英文模型预装，运行时不联网。
       构建：build/host-envs/build.sh mlx-audio 0.5.9 r1。
 
+  - id: metal15.0-mlx-audio0.6.13
+    revision: r1
+    backend: metal
+    engine: callable
+    builder: host-env
+    platforms: [darwin/arm64]
+    args:
+      ENGINE_VERSION: "0.6.13"
+      FRAMEWORK_VERSION: "15.0"
+    note: >-
+      Apple silicon 的 mlx-audio 0.6.13 档，与 0.5.9 档并存；Cohere Transcribe 2.0 的 Mac 模板用它。
+      构建：build/host-envs/build.sh mlx-audio 0.6.13 r1。
   - id: metal15.0-llama.cpp-b11617
     revision: r1
     backend: metal
@@ -2042,6 +2084,22 @@ items:
       Muse Glimmer 1.5 30B 的 q4k-splash-apple-dflash2 模板，从拉取到就绪约 2 分钟，
       对话、工具调用与图片输入正常，单流 55–100 tok/s，16 并发 141 tok/s。
       构建：build/host-envs/build.sh splash 1.9.1 r1。
+
+  - id: metal26.4-splash1.9.2
+    revision: r1
+    backend: metal
+    engine: callable
+    builder: host-env
+    platforms: [darwin/arm64]
+    args:
+      ENGINE_VERSION: "1.9.2"
+      FRAMEWORK_VERSION: "26.4"
+    note: >-
+      Apple silicon 的 Splash 档，与 1.9.1 档并存（Muse Glimmer 1.5、Qwen4-35B-A3B、Inkling 2 Mini
+      的 Mac 模板仍用 1.9.1，它们在那一档上实测过）。Flint、Qwen3.8-27B、Qwen3.8-Flash-Next 与
+      Ornith-1.5-122B 的 Mac 模板用这档。真机直连引擎实测（2026-12-27，Mac Studio M4 Max 128 GB，
+      macOS 26.5）：四个模型 16 并发合计 629 / 169 / 314 / 284 tok/s。
+      构建：build/host-envs/build.sh splash 1.9.2 r1。
 
 # Existing nonstandard names accepted by the publishing and template checks.
 # These declarations grant no system catalog entry.

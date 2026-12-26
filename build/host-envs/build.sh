@@ -44,6 +44,7 @@ fi
 PBS_RELEASE=20261009
 PBS_PYTHON=3.12.15
 UV_VERSION=0.13.0
+MLX_LM_DEV_VERSION=0.32.3.dev0 # an mlx-lm commit vllm-metal pins: the development version after the last release, 0.32.2
 MACOS_TARGET=15.0 # vllm-metal's floor; also MLX's. Equals accelerator.MinimumMacOSMajor (a test checks)
 # Splash's release runtime is built for macOS 26.4 and refuses older systems
 # and M1/M2 GPUs at start; its package carries that floor in its tag.
@@ -52,6 +53,7 @@ SPLASH_MACOS_TARGET=26.4
 # release's SHA256SUMS lists it: a release asset can be replaced, a pin cannot.
 declare -A SPLASH_SHA256=(
   [1.9.1]=67166819ab453bf2ffa222d77ff50bfbe1e08e7b7c54a100a3606fe1c158df94
+  [1.9.2]=1fd96f5e4d5b213935544f7e42aefe32bd24be57c0cc1a780292638e532b419c
 )
 # Wheel tags derived from the pins above.
 cp_tag=cp${PBS_PYTHON%.*} cp_tag=${cp_tag//./}  # cp312
@@ -154,13 +156,31 @@ vllm-metal)
   # release, as its own installer does.
   vllm_tag=$(curl -fsSL "https://raw.githubusercontent.com/vllm-project/vllm-metal/v$version/.github/vllm-release-tag.commit" | tr -d '[:space:]')
   vllm_version=${vllm_tag#v}
-  # vLLM's CPU wheel is tagged with its own floor (macOS 11), not ours.
-  core=$cache/vllm-$vllm_version+cpu-$cp_tag-$cp_tag-macosx_11_0_arm64.whl
+  # vLLM's CPU wheel is tagged with its own floor (macOS 11), not ours, and
+  # since 0.35.0 with the stable ABI in place of one Python version.
+  core_abi=$cp_tag-$cp_tag
+  [[ $(printf '0.35.0\n%s\n' "$vllm_version" | sort -V | head -1) == 0.35.0 ]] && core_abi=cp38-abi3
+  core=$cache/vllm-$vllm_version+cpu-$core_abi-macosx_11_0_arm64.whl
   plugin=$cache/vllm_metal-$version-$cp_tag-$cp_tag-${macos_tag}_arm64.whl
-  fetch "https://github.com/vllm-project/vllm/releases/download/$vllm_tag/vllm-$vllm_version%2Bcpu-$cp_tag-$cp_tag-macosx_11_0_arm64.whl" "$core"
+  fetch "https://github.com/vllm-project/vllm/releases/download/$vllm_tag/vllm-$vllm_version%2Bcpu-$core_abi-macosx_11_0_arm64.whl" "$core"
   fetch "https://github.com/vllm-project/vllm-metal/releases/download/v$version/vllm_metal-$version-$cp_tag-$cp_tag-${macos_tag}_arm64.whl" "$plugin"
   # gguf: vllm-metal loads GGUF weights through it but does not declare it.
   requirements=("$core" "$plugin" gguf)
+  # A release may pin mlx-lm to an upstream commit. mlx-lm is pure Python:
+  # build that commit's wheel here (--no-build below refuses a git
+  # requirement) and let it stand for the pin.
+  mlx_lm_commit=$(unzip -p "$plugin" '*.dist-info/METADATA' |
+    sed -nE 's|^Requires-Dist: mlx-lm *@ *git\+https://github.com/ml-explore/mlx-lm(\.git)?@([0-9a-f]{40}).*|\2|p' | head -1)
+  if [[ -n $mlx_lm_commit ]]; then
+    mlx_lm_src=$cache/mlx-lm-$mlx_lm_commit.tar.gz
+    fetch "https://github.com/ml-explore/mlx-lm/archive/$mlx_lm_commit.tar.gz" "$mlx_lm_src"
+    mkdir -p "$work/mlx-lm-src" "$work/wheels"
+    tar -xzf "$mlx_lm_src" -C "$work/mlx-lm-src" --strip-components 1
+    # Its version comes from git tags, which an archive does not carry.
+    SETUPTOOLS_SCM_PRETEND_VERSION_FOR_MLX_LM="$MLX_LM_DEV_VERSION+g${mlx_lm_commit:0:9}" \
+      UV_CACHE_DIR=$cache/uv-cache "$uv" build --quiet --wheel -o "$work/wheels" "$work/mlx-lm-src"
+    overrides+=("mlx-lm @ file://$(ls "$work"/wheels/mlx_lm-*.whl)")
+  fi
   # Templates name vLLM's bundled chat templates relative to the working
   # directory, as examples/<file>.jinja, which the Linux runners run in
   # (/vllm-workspace). The wheel does not ship them; take them from the

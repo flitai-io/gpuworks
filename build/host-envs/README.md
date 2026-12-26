@@ -22,6 +22,8 @@ Engines: `vllm-metal` (version = its GitHub release), `mlx-vlm` and `mlx-audio` 
 When a model needs mlx-vlm code merged after its latest PyPI release, `GPUWORKS_HOSTENV_COMMIT=<40-hex sha>`
 builds the wheel from that upstream commit instead; the version is then the PEP 440 development version the
 matrix names the package by (`0.8.1.dev20261121`), and `/gpuworks-env.json` records the commit.
+When a vllm-metal release pins mlx-lm to an upstream commit instead of a PyPI release, `build.sh` builds
+that commit's wheel itself; its version is `MLX_LM_DEV_VERSION` plus the commit.
 Splash's runtime is built for macOS 26.4 and M3 or newer GPUs, so its package is tagged `metal26.4-…`
 (`SPLASH_MACOS_TARGET`); every other package runs on the platform's minimum, macOS 15.
 Packages the inference templates use are published as `gpuworks/gpuworks-runner:metal<minimum macOS>-<engine><version>-rN`
