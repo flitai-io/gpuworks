@@ -2,6 +2,7 @@ package seed
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,9 +14,13 @@ import (
 // splashSpecs are the built-in profiles served by the Splash environment
 // package, keyed by model.
 var splashSpecs = map[string]string{
-	museGlimmer15ModelID: museGlimmer15AppleSplashSpec,
-	inkling2MiniModel:    "nvfp4-splash-apple-dflash2",
-	"qwen/qwen4-35b-a3b": "mlx4-splash-apple-dflash2",
+	museGlimmer15ModelID:                  museGlimmer15AppleSplashSpec,
+	inkling2MiniModel:                     "nvfp4-splash-apple-dflash2",
+	"qwen/qwen4-35b-a3b":                  "mlx4-splash-apple-dflash2",
+	"qwen/qwen3.8-27b":                    "mlx4-splash-apple-dflash2",
+	"ista-daslab/qwen3.8-flash-next-gguf": "q2-splash-apple-dflash2",
+	"recursivesi/flint":                   "mlx-mixed34-splash-apple-dflash2",
+	"ornith-ai/ornith-1.5-122b":           "mlx4-splash-apple-dflash2",
 }
 
 // Every profile that runs the Splash package shares its contract: Splash
@@ -96,8 +101,8 @@ func TestSplashProfilesShareTheEngineContract(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		if i := slices.Index(args, "--max-memory"); i < 0 || args[i+1] != "32G" {
-			t.Errorf("%s: launch does not hold Splash to 32G: %v", name, args)
+		if i := slices.Index(args, "--max-memory"); i < 0 || args[i+1] != fmt.Sprintf("%dG", result.GPUMemoryMiBPerDevice/1024) {
+			t.Errorf("%s: --max-memory is not the reserved memory (%+v): %v", name, result, args)
 		}
 	}
 }
