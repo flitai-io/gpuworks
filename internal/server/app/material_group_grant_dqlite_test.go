@@ -290,7 +290,7 @@ func TestNativeRemoteMaterialProgressWithOnePublishedSource(t *testing.T) {
 	// has served real writes.
 	leader, leaderKey, pinned := bootstrapNativeLeaderDial(t, ctx, f, 1)
 	progress := func(requesterKey string) (int, int64, error) {
-		return store.ReadRemoteMaterialProgress(ctx, expected, leader, leaderKey, requesterKey, "gpuworks.db", pinned)
+		return store.ReadRemoteMaterialProgress(ctx, expected, leader, leaderKey, requesterKey, "gpuworks.db", pinned, false)
 	}
 	var recorded int64
 	if err := f.stores[0].DB().WithContext(ctx).Model(&store.MaterialRemoteReceipt{}).Count(&recorded).Error; err != nil {
@@ -300,14 +300,14 @@ func TestNativeRemoteMaterialProgressWithOnePublishedSource(t *testing.T) {
 	if err != nil || sources != 1 || receipts != recorded || receipts == 0 {
 		t.Fatalf("progress with one published source: sources=%d receipts=%d (recorded %d) err=%v", sources, receipts, recorded, err)
 	}
-	if _, _, _, err := store.ReadRemoteClusterMaterials(ctx, expected, leader, leaderKey, f.keys[1], "gpuworks.db", pinned); err == nil {
+	if _, _, _, err := store.ReadRemoteClusterMaterials(ctx, expected, leader, leaderKey, f.keys[1], "gpuworks.db", pinned, false); err == nil {
 		t.Fatal("the bootstrap reader accepted one published source of three")
 	}
 	stranger := strings.Repeat("7", 64)
 	if _, _, err := progress(stranger); !errors.Is(err, store.ErrClusterAdmissionRejected) {
 		t.Fatalf("progress for a requester that is not admitted: %v", err)
 	}
-	if _, _, _, err := store.ReadRemoteClusterMaterials(ctx, expected, leader, leaderKey, stranger, "gpuworks.db", pinned); !errors.Is(err, store.ErrClusterAdmissionRejected) {
+	if _, _, _, err := store.ReadRemoteClusterMaterials(ctx, expected, leader, leaderKey, stranger, "gpuworks.db", pinned, false); !errors.Is(err, store.ErrClusterAdmissionRejected) {
 		t.Fatalf("bootstrap read for a requester that is not admitted: %v", err)
 	}
 }

@@ -85,8 +85,11 @@ type Service struct {
 	minuteKeys meteringMinuteKeys
 	// gpuSampleInterval overrides gpuTimeEvery in tests when positive;
 	// snapshotGPUTime overrides store.GPUTimeSnapshot in tests when non-nil.
-	gpuSampleInterval time.Duration
-	snapshotGPUTime   func(context.Context) (GPUTimeSnapshot, error)
+	gpuSampleInterval   time.Duration
+	snapshotGPUTime     func(context.Context) (GPUTimeSnapshot, error)
+	auditBootClock      func() time.Duration
+	auditTrimPassBudget time.Duration
+	auditClockJump      atomic.Int64
 
 	// fallback is what the configuration asks for, used when the setting
 	// row is broken.

@@ -57,3 +57,63 @@ type AuditAction struct {
 	Name        string   `json:"name"`
 	ObjectKinds []string `json:"object_kinds"`
 }
+
+// ChainedAuditEvent is an event returned by the privileged cross-tenant
+// ascending read (Host.AuditEventsAcrossTenants; ADR 0104 decision 7). It
+// includes the chain position and hex-encoded hashes for off-database
+// archiving, signing and forwarding.
+type ChainedAuditEvent struct {
+	PlatformAuditEvent
+	ID          uint64 `json:"id"`
+	HashVersion int    `json:"hash_version"`
+	PrevHash    string `json:"prev_hash"`
+	Hash        string `json:"hash"`
+	AnchorHash  string `json:"anchor_hash,omitempty"`
+}
+
+// AuditRetentionWarning is one product-coded retention warning derived from
+// the current table state and leader clock guard (ADR 0104 decision 6).
+type AuditRetentionWarning struct {
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Params  map[string]any `json:"params,omitempty"`
+}
+
+// AuditRetentionStatus is the current audit retention setting, table usage
+// estimate and active warnings (Host.AuditRetention; ADR 0104 decision 6 & 11).
+// When the storage lacks TrimBySize, Rows, LimitRows and EstimatedBytes are
+// nil (omitted, never 0).
+type AuditRetentionStatus struct {
+	RetentionDays  int                     `json:"retention_days"`
+	MinDays        int                     `json:"min_days"`
+	MaxDays        int                     `json:"max_days"`
+	Rows           *int64                  `json:"rows,omitempty"`
+	LimitRows      *int64                  `json:"limit_rows,omitempty"`
+	EstimatedBytes *int64                  `json:"estimated_bytes,omitempty"`
+	OldestAt       *time.Time              `json:"oldest_at,omitempty"`
+	Warnings       []AuditRetentionWarning `json:"warnings"`
+}
+
+// AuditChainBreak is one row that failed hash-chain verification (ADR 0104
+// decision 10).
+type AuditChainBreak struct {
+	Code string `json:"code"`
+	ID   uint64 `json:"id"`
+}
+
+// AuditVerifyResult is what one online verification page found
+// (Host.VerifyAuditChain; ADR 0104 decision 10).
+type AuditVerifyResult struct {
+	Checked                  int64             `json:"checked"`
+	Done                     bool              `json:"done"`
+	NextCursor               string            `json:"next_cursor,omitempty"`
+	Broken                   []AuditChainBreak `json:"broken"`
+	TrimmedDuringVerify      int64             `json:"trimmed_during_verify"`
+	FailedAnchors            []uint64          `json:"failed_anchors"`
+	OldestAt                 *time.Time        `json:"oldest_at,omitempty"`
+	StartAnchorAt            *time.Time        `json:"start_anchor_at,omitempty"`
+	StartAnchorAction        string            `json:"start_anchor_action,omitempty"`
+	StartAnchorRemainingRows int64             `json:"start_anchor_remaining_rows,omitempty"`
+	HeadID                   uint64            `json:"head_id,omitempty"`
+	HeadHash                 string            `json:"head_hash,omitempty"`
+}

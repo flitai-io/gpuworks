@@ -359,7 +359,7 @@ func bootstrapNativeReaderFrom(t *testing.T, f *candidateGrantFixture, index int
 			}
 		}
 		before := bootstrapNativeGrantSequences(t, ctx, f)
-		phase, members, pointers, err := store.ReadRemoteClusterMaterials(ctx, expected, leader, leaderKey, requesterKey, "gpuworks.db", pinned)
+		phase, members, pointers, err := store.ReadRemoteClusterMaterials(ctx, expected, leader, leaderKey, requesterKey, "gpuworks.db", pinned, false)
 		if after := bootstrapNativeGrantSequences(t, ctx, f); !maps.Equal(before, after) {
 			t.Error("read-only native snapshots modified durable material grants")
 		}

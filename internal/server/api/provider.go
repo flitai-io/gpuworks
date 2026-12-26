@@ -389,6 +389,8 @@ func (a *apiHandlers) getSettings(w http.ResponseWriter, r *http.Request) {
 	delete(out, store.SettingBranding.String())
 	// Data retention has its bounds and status beside it on its own route.
 	delete(out, store.SettingDataRetention.String())
+	// Audit retention is managed through Host.AuditRetention / SetAuditRetention only.
+	delete(out, store.SettingAuditRetentionDays.String())
 	// Access address is validated and converged through its own route only.
 	delete(out, store.SettingAccessAddress.String())
 	// The business settings a cluster keeps here instead of server.yaml that
@@ -447,6 +449,10 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 	}
 	if key == store.SettingDataRetention.String() {
 		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "data_retention is set through PUT /api/v1/data-retention", map[string]any{"setting": key, "route": "/api/v1/data-retention"})
+		return
+	}
+	if key == store.SettingAuditRetentionDays.String() {
+		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "audit_retention_days is managed through the audit retention endpoint", map[string]any{"setting": key, "route": "/api/v1/audit-events/retention"})
 		return
 	}
 	if key == store.SettingAccessAddress.String() {

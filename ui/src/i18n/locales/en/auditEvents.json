@@ -10,9 +10,12 @@
       "manage": "Manage inference tokens"
     },
     "audit": {
+      "read": "Export audit events",
+      "restore": "Restore database from backup",
       "retention_set": "Change how long audit events are kept",
       "trim": "Remove expired audit events",
-      "trim_size": "Remove the oldest audit events to free space"
+      "trim_size": "Remove the oldest audit events to free space",
+      "verify": "Verify audit hash chain"
     },
     "auth": {
       "display_name": "Change own display name",

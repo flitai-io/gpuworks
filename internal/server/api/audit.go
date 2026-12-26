@@ -96,6 +96,37 @@ func ModuleAudit(ctx context.Context, module, action string) store.ModuleAudit {
 	})
 }
 
+// RequestAudit builds a core store.Audit from the signed-in caller in ctx for
+// core actions invoked through app.Host (audit.retention_set, audit.verify,
+// audit.read on export), carrying the request's id, addresses, credential
+// reference and audit mark so the extension middleware does not add a second
+// route-level ok event.
+func RequestAudit(ctx context.Context, action string) store.Audit {
+	origin, _ := ctx.Value(requestOriginKey{}).(requestOrigin)
+	mark, _ := ctx.Value(auditMarkKey{}).(*store.AuditMark)
+	reqID := middleware.GetReqID(ctx)
+	if id, ok := ctx.Value(identityKey{}).(identity); ok {
+		kind := store.AuditActorSession
+		if id.token != nil {
+			kind = store.AuditActorPlatformToken
+		}
+		tenant := store.TenantID(id.claims.TenantID)
+		if id.claims.InDefaultTenant() {
+			tenant = store.DefaultTenantID
+		}
+		return store.Audit{
+			Tenant: tenant, ActorKind: kind, ActorUserID: id.claims.UserID, ActorName: id.claims.Username,
+			OnBehalfOf: origin.agent, Action: action, RequestID: reqID,
+			ClientAddr: origin.client, PeerAddr: origin.peer, CredentialRef: id.credentialRef(),
+			Mark: mark,
+		}
+	}
+	return store.Audit{
+		Tenant: store.DefaultTenantID, Action: action, RequestID: reqID,
+		ClientAddr: origin.client, PeerAddr: origin.peer, Mark: mark,
+	}
+}
+
 // requestOrigin is where a request came from.
 type requestOrigin struct {
 	// agent is what sent it for the user (the store.AuditBy values), empty for

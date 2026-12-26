@@ -26,6 +26,8 @@ type auditState struct {
 	inner    bool
 	counters *auditCounters // shared with the stores bound from this one
 	refusals *auditRefusals // nil in a bound store, which records nothing
+	maxRows  int64
+	warnRows int64
 }
 
 // newAuditState is the state of a store opened with o.
@@ -34,7 +36,13 @@ func newAuditState(o OpenOptions) *auditState {
 		return nil
 	}
 	counters := &auditCounters{}
-	return &auditState{storage: o.AuditStorage, counters: counters, refusals: newAuditRefusals(counters)}
+	return &auditState{
+		storage:  o.AuditStorage,
+		counters: counters,
+		refusals: newAuditRefusals(counters),
+		maxRows:  AuditMaxRows,
+		warnRows: AuditWarnRows,
+	}
 }
 
 // close gives the waiting refusals their last attempt. The store's pools are
@@ -52,7 +60,7 @@ func (a *auditState) bound() *auditState {
 	if a == nil {
 		return nil
 	}
-	return &auditState{storage: a.storage, inner: true, counters: a.counters}
+	return &auditState{storage: a.storage, inner: true, counters: a.counters, maxRows: a.maxRows, warnRows: a.warnRows}
 }
 
 // keepsAudit reports whether s's database keeps audit events. A Store built
@@ -115,17 +123,17 @@ func (o OpenOptions) validateAudit() error {
 	if _, ok := o.AuditStorage.(transactionalAudit); o.AuditStorage.Capabilities().Transactional && !ok {
 		return errors.New("the audit storage declares that it appends in the business transaction, but it cannot take one")
 	}
+	if _, ok := o.AuditStorage.(sizeTrimmedAudit); o.AuditStorage.Capabilities().TrimBySize && !ok {
+		return errors.New("the audit storage declares size trimming, but it cannot trim by size")
+	}
 	return nil
 }
 
 // ValidateRuntime refuses options no runtime open can honour, before anything
-// is opened. The replicated database does not keep audit events yet.
+// is opened.
 func (o OpenOptions) ValidateRuntime() error {
 	if err := validateMigrationSets(o.Extensions); err != nil {
 		return err
-	}
-	if o.Audit && o.Backend.Replicated() {
-		return errors.New("audit events are not supported on the replicated database yet")
 	}
 	return o.validateAudit()
 }

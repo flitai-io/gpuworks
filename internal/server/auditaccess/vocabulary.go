@@ -35,6 +35,9 @@ func Vocabulary(routes map[string][]string, kinds []string) dto.AuditVocabulary 
 	of[auditlog.ActionTrim] = []string{kindEvent}
 	of[auditlog.ActionTrimSize] = []string{kindEvent}
 	of[auditlog.ActionRetentionSet] = []string{kindSetting}
+	of[auditlog.ActionRestore] = []string{kindEvent}
+	of[auth.ActionAuditRead.Name()] = []string{}
+	of[auth.ActionAuditVerify.Name()] = []string{kindEvent}
 
 	out := dto.AuditVocabulary{
 		Actions: make([]dto.AuditAction, 0, len(of)), ObjectKinds: kinds, Results: auditlog.Results(), ActorKinds: auditlog.ActorKinds(),

@@ -1,9 +1,11 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/glebarez/sqlite"
@@ -109,6 +111,14 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 	if err := checkAuditMarker(gdb, o.Audit); err != nil {
 		return nil, err
 	}
+	var restoreDataDir string
+	if !inMemory && dsn != "" {
+		restoreDataDir = filepath.Dir(dsn)
+	}
+	pendingRestore, err := prepareAuditRestoreMarker(gdb, restoreDataDir, o.Audit)
+	if err != nil {
+		return nil, err
+	}
 
 	if !inMemory {
 		// Opened with mode=ro (belt) and query_only (braces, see readOnlyDSN)
@@ -146,6 +156,9 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 		migrate = s.migrateInMemory
 	}
 	if err := migrate(); err != nil {
+		return nil, err
+	}
+	if err := completeAuditRestoreMarker(context.Background(), s, pendingRestore); err != nil {
 		return nil, err
 	}
 	if err := migrateNamespaces(s.db, o.Extensions); err != nil {

@@ -106,6 +106,7 @@ files:
   backups/
   backups/v1.0.0-20260304T050607Z.tar.gz
   data/
+  data/.audit-restore-pending
   data/gpuworks.db
   data/install-history.jsonl
   data/master.key

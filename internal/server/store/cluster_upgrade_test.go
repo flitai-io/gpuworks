@@ -73,7 +73,7 @@ func tableExists(t *testing.T, st *Store, name string) bool {
 
 func TestPendingMigrationsRequireAPrefix(t *testing.T) {
 	f := newUpgradeFixture(t)
-	if pending, err := pendingSchemaMigrations(f.st.db); err != nil || pending != 0 {
+	if pending, err := pendingSchemaMigrations(f.st.db, false); err != nil || pending != 0 {
 		t.Fatalf("current schema: pending = %d, %v; want 0", pending, err)
 	}
 	if pending, err := pendingMigrationsOf(f.st.db, f.next.list); err != nil || pending != 2 {
@@ -243,24 +243,24 @@ func TestJoinedSchemaBehindTheExecutableWaits(t *testing.T) {
 	if err := st.db.Create(&expected).Error; err != nil {
 		t.Fatal(err)
 	}
-	if class, err := classifyJoinedSchemaClass(ctx, st.db, expected); err != nil || class != joinedSchemaCurrent {
+	if class, err := classifyJoinedSchemaClass(ctx, st.db, expected, false); err != nil || class != joinedSchemaCurrent {
 		t.Fatalf("current schema: class %d, %v", class, err)
 	}
 	head := plainMigrations[len(plainMigrations)-1]
 	if err := st.db.Exec(`DELETE FROM schema_migrations WHERE version = ?`, head.Version).Error; err != nil {
 		t.Fatal(err)
 	}
-	if class, err := classifyJoinedSchemaClass(ctx, st.db, expected); err != nil || class != joinedSchemaPending {
+	if class, err := classifyJoinedSchemaClass(ctx, st.db, expected, false); err != nil || class != joinedSchemaPending {
 		t.Fatalf("schema one migration behind: class %d, %v; want pending", class, err)
 	}
-	if legacy, err := classifyJoinedSchema(ctx, st.db, expected); !errors.Is(err, ErrSchemaUpgradePending) || legacy {
+	if legacy, err := classifyJoinedSchema(ctx, st.db, expected, false); !errors.Is(err, ErrSchemaUpgradePending) || legacy {
 		t.Fatalf("owner of a schema behind: legacy %v, %v; want ErrSchemaUpgradePending", legacy, err)
 	}
 	if err := st.db.Exec(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, CURRENT_TIMESTAMP), (?, 'from_a_newer_executable', CURRENT_TIMESTAMP)`,
 		head.Version, head.Name, head.Version+1).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := classifyJoinedSchemaClass(ctx, st.db, expected); !errors.Is(err, ErrSchemaIncompatible) {
+	if _, err := classifyJoinedSchemaClass(ctx, st.db, expected, false); !errors.Is(err, ErrSchemaIncompatible) {
 		t.Fatalf("schema ahead of the executable: %v; want ErrSchemaIncompatible", err)
 	}
 }

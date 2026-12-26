@@ -137,7 +137,7 @@ func TestRestoreDatabaseImageKeepsASchemaMissingAMigrationBelowItsHighest(t *tes
 	if err := target.RestoreDatabaseImage(t.Context(), image); err != nil {
 		t.Fatalf("an image without migration %d was refused: %v", below, err)
 	}
-	if pending, err := pendingSchemaMigrations(target.db); err != nil || pending != 1 {
+	if pending, err := pendingSchemaMigrations(target.db, false); err != nil || pending != 1 {
 		t.Fatalf("restored schema: pending = %d, %v; want the one migration below the highest", pending, err)
 	}
 }

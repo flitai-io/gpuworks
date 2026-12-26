@@ -111,12 +111,14 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
    - 自动化每天写 10 万次的站点，180 天是 1800 万行，这时调短保留期，否则由大小上限先删掉最旧的行（决策 6）；所以下限是 30 天，行数与大小在保留状态里看得到。
    - 集群里大小有硬限制：副本库在每个成员的内存里（[ADR 0120](0120-member-local-data-in-a-cluster.md)），集群备份拒绝超过 1 GiB 的数据库（`cluster/offline_preview_linux.go` 的 `maxOfflineDatabaseBytes`，经 `ReadDatabaseImage`）。按上面的估算，默认的 180 天就可能到达它；备份失败，要求先有新备份的升级也随之被挡住。所以要有决策 6 的大小上限。编码前用真实 schema 量出每行字节数（含索引，另量文本列都很长的行），填下表，再定行数上限与告警线：表到达上限时，连同库里其他数据与两轮修剪之间的写入，备份仍要成功；告警线到上限之间，按表中最大的写入量也要留给管理员处理的时间：
 
-     | 保留期与写入量 | 行数 | 库大小 | 每个成员的内存 | Raft 快照 | 备份用时 | 恢复用时 |
-     |---|---|---|---|---|---|---|
-     | 180 天，每天 1 万行 | 180 万 | 待测 | 待测 | 待测 | 待测 | 待测 |
-     | 180 天，每天 10 万行 | 1800 万 | 待测 | 待测 | 待测 | 待测 | 待测 |
-     | 1825 天，每天 1 万行 | 1825 万 | 待测 | 待测 | 待测 | 待测 | 待测 |
-     | 1825 天，每天 10 万行 | 1.825 亿 | 待测 | 待测 | 待测 | 待测 | 待测 |
+     实测基准（`store/audit_retention_test.go` 的 `TestMeasureAuditEventRowSizes`，真实 `audit_events` 表含全部 9 个索引与主表 B 树页开销）：常规写入（90% `ok`、10% `refused`，典型长度字段，5,000 行）每行约 **433.4 字节**（约 0.41 KiB/行）；极端长文本行（所有文本列接近上限、100% 拒绝记录，2,000 行）每行约 **2,773.0 字节**（约 2.71 KiB/行）。据此定核心常量 **`AuditMaxRows = 500_000`** 与 **`AuditWarnRows = 350_000`**：常规写入在上限处约 217 MB（含页重用与其余表余量约 270 MiB），重文本负载在 1.5 KiB/行下约 750 MB，仍安全低于 1 GiB 集群离线备份限制；告警线到上限的 150,000 行缓冲在每天 10 万行时留出 36 小时、在每天 1 万行时留出 15 天处置窗口。下表列无上限时的估算与 `AuditMaxRows` 上限后的实测规模：
+
+     | 保留期与写入量 | 无上限行数 | 无上限库大小（常规 ~433 B/行） | 无上限库大小（极端长文本 ~2.77 KB/行） | 到达 `AuditMaxRows = 500,000` 后实际规模 |
+     |---|---|---|---|---|
+     | 180 天，每天 1 万行 | 180 万 | ~780 MB | ~4.99 GB | 截断至 ≤ 50 万行（约 50 天），库约 217 MB（常规） |
+     | 180 天，每天 10 万行 | 1800 万 | ~7.80 GB | ~49.9 GB | 截断至 ≤ 50 万行（约 5 天），库约 217 MB（常规） |
+     | 1825 天，每天 1 万行 | 1825 万 | ~7.91 GB | ~50.6 GB | 截断至 ≤ 50 万行（约 50 天），库约 217 MB（常规） |
+     | 1825 天，每天 10 万行 | 1.825 亿 | ~79.1 GB | ~506 GB | 截断至 ≤ 50 万行（约 5 天），库约 217 MB（常规） |
 
      验收用例：审计表到达大小上限、并已按大小修剪过多轮的集群能备份（删除只让页可以重用，不缩小库文件），备份能恢复，恢复后校验通过。
    - 索引：`(tenant_id, at)` 服务租户的列表与时间范围；`(at)` 服务跨租户视图与导出的起点、终点；修剪按主键从最旧的一行删起，不用二级索引。`(actor_user_id, at)` 服务按操作者过滤：一个账号的行数有限，带 `tenant_id` 时在这一段里再筛租户，平台管理员跨租户查一个人做过什么也走它；`(tenant_id, action, at)` 与 `(tenant_id, object_kind, object_id, at)` 服务按动作与按对象的过滤，跨租户视图里这两种过滤必须带 `tenant_id`，不带以 `FIELD_INVALID` 拒绝，否则只能沿 `(at)` 走过所有租户的行；`(client_addr, at)` 与 `(credential_ref, at)` 服务平台管理员按地址与按凭证的过滤（带 `tenant_id` 时在这一段里再筛租户，一个地址或一个会话的行数有限）。租户管理员不能按这两列过滤，所以不建以 `tenant_id` 打头的 `(tenant_id, client_addr, at)`。`(tenant_id, result, at)` 与 `(result, at)` 是部分索引，都带 `WHERE result <> 'ok'`，服务按结果查拒绝与失败：没有它们，失败很少时列出全部失败要走完整个时间索引；成功的写入不碰这两个索引。`id` 是 rowid，二级索引自带，所以（`at`、`id`）的排序不需要额外的列。每种查询、修剪以及行数与大小的读取的 `EXPLAIN QUERY PLAN` 由测试钉住：用索引，没有 `USE TEMP B-TREE`，没有全表扫描。
@@ -185,7 +187,7 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 
 ## 实施状态
 
-部分实施（2026-12-25）。已有：步骤 1 的存储接口、表、链与校验；步骤 2 的 `store.Audit`、请求记号与设置的写入；步骤 3 的覆盖检查；步骤 6 的两个读取（一个租户的与平台的）和它们的加密游标，在 `internal/server/auditaccess`，经 `Host.AuditEvents` 与 `Host.QueryAuditEventsPlatform` 交给编译模块，由宿主接口检查 `audit.read`，租户管理员从此有这个动作；`Host.AuditStorage`，以及步骤里没有写的 `Host.AuditVocabulary`（核心事件的动作、对象种类、结果与操作者种类，控制台文案在命名空间 `auditEvents`）。步骤 6 的跨租户读、校验、导出与离线接口还没有。步骤 4 里，核心路由与扩展路由的拒绝与失败、扩展路由补记的 `ok`、`RouteSpec.AuditExempt` 与 `Host.MarkAuditUnchanged` 已有，账号与凭据事件里已有登录（含第二因素与对应到账号的登录拒绝）、登出、用户对自己账号的改动、管理员对账号的改动、平台管理员对租户的改动、平台令牌与 API key 的改动，以及 `seed` 与 `reset_password` 系统来源事件；经外部身份源的账号写入与拒绝还没有。核心的成功写入里留下事件的包括请求优先级类的四条路由、`PUT /api/v1/settings/{key}`，以及上述登录、账号、租户、平台令牌与 API key 路由，其余写入路由逐条列在 `auditRoutesPending` 与 `memberRoutesPending` 里，由预算 `audit_routes_pending` 守护，不收新路由。
+部分实施（2026-12-26）。已有：步骤 1 的存储接口、表、链与校验；步骤 2 的 `store.Audit`、请求记号与设置的写入；步骤 3 的覆盖检查；步骤 5 的独立保留设置（`store.SettingAuditRetentionDays`）、仅 leader 运行的分批按天数与按大小修剪（`AuditMaxRows = 500,000`、`AuditWarnRows = 350,000`）、Linux `CLOCK_BOOTTIME` 时钟跳变暂停保护、O(1) 行数与估算大小及三条告警（`AUDIT_SIZE_NEAR_LIMIT`、`AUDIT_TRIMMED_EARLY`、`AUDIT_TRIM_PAUSED`）、`Host.AuditRetention` 与 `Host.SetAuditRetention`；步骤 6 的租户/平台倒序读取与加密游标（`Host.AuditEvents`、`Host.QueryAuditEventsPlatform`）、跨租户升序读取（`Host.AuditEventsAcrossTenants`）、流式导出（`Host.ExportAuditEvents`，支持可独立校验的平台全量 NDJSON 与汇总记录及筛选/CSV 导出）、在线分段校验（`Host.VerifyAuditChain`）、离线维护与集群备份归档只读校验入口（`cli.Env.ReadMaintenanceStore`、`cli.Env.ReadClusterBackupStore`）、单机与集群备份恢复标记（`audit.restore`）、副本库（`dqlite`）完整审计写入/修剪/转换/备份/恢复与远端读取兼容支持，`Host.AuditStorage`，以及步骤里没有写的 `Host.AuditVocabulary`（核心事件的动作、对象种类、结果与操作者种类，控制台文案在命名空间 `auditEvents`）。步骤 4 里，核心路由与扩展路由的拒绝与失败、扩展路由补记的 `ok`、`RouteSpec.AuditExempt` 与 `Host.MarkAuditUnchanged` 已有，账号与凭据事件里已有登录（含第二因素与对应到账号的登录拒绝）、登出、用户对自己账号的改动、管理员对账号的改动、平台管理员对租户的改动、平台令牌与 API key 的改动，以及 `seed`、`reset_password`、`retention` 与 `restore` 系统来源事件；经外部身份源的账号写入与拒绝还没有。核心的成功写入里留下事件的包括请求优先级类的四条路由、`PUT /api/v1/settings/{key}`，以及上述登录、账号、租户、平台令牌与 API key 路由，其余写入路由逐条列在 `auditRoutesPending` 与 `memberRoutesPending` 里，由预算 `audit_routes_pending` 守护，不收新路由。
 
 读取落地时与上文决策 8 有一处不同，另有两点说明：
 

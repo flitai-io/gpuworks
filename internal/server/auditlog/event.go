@@ -46,6 +46,9 @@ const (
 	// ActionRetentionSet is the only action whose event carries the
 	// retention days.
 	ActionRetentionSet = "audit.retention_set"
+	// ActionRestore records that a backup restored the database to an earlier
+	// chain head (ADR 0104 decision 9).
+	ActionRestore = "audit.restore"
 )
 
 // The length limits of the text fields, in bytes.

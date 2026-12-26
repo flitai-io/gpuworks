@@ -284,6 +284,14 @@ if err != nil {
 
 `AuditStorage` 与 `AuditVocabulary` 不含事件，不需要调用方，任何时候都可调用。词汇只列核心的事件，模块自己的动作与对象种类由模块补充；每个值的中英文文案在控制台的命名空间 `auditEvents` 里：`action.<动作>`、`objectKind.<种类>`、`result.<结果>`、`actorKind.<种类>`。
 
+除按 `(at, id)` 倒序分页的常规读取外，宿主接口还向编译模块开放：
+
+- **跨租户升序读取**：`Host.AuditEventsAcrossTenants(ctx, afterID, limit)` 按 `id` 升序返回带链列（`id`、`hash_version`、`prev_hash`、`hash`、`anchor_hash`）的 `auditlog.ChainRow`（每页至多 200 条），供后台归档、签名或外送按游标追尾；缺少 `Chain` 能力时返回 `AUDIT_STORAGE_UNSUPPORTED`。
+- **流式导出**：`Host.ExportAuditEvents(ctx, filter, format, w)` 支持 `ndjson` 与 `csv`，走读连接池分批写出并校验 `audit.read`。租户管理员导出仅含本租户且剥离链列与 `peer_addr`；平台管理员无额外筛选的 NDJSON 导出按连续 `id` 范围写出并附带最终汇总行（`count`、`from_id`、`to_id`、`first_id`、`last_id`、`last_hash`），可由外部校验器独立校验；遇并发修剪越过当前位置时直接中断不写汇总行。导出结束记一条 `audit.read` 事件并置位请求记号。
+- **在线分段校验**：`Host.VerifyAuditChain(ctx, cursor, limit)` 校验平台管理员与 `audit.verify`，单次最多校验 100,000 行，走读连接池，返回断点和游标供分段续跑，并记一条 `audit.verify`（有断点时为 `failed` + `AUDIT_CHAIN_BROKEN`）同时置位请求记号避免路由中间件重复补记 `ok`。
+- **保留期与容量状态**：`Host.AuditRetention(ctx)`（平台管理员 + `audit.read`）返回保留天数、O(1) 估算行数/上限/字节数、最旧行时刻与告警（`AUDIT_SIZE_NEAR_LIMIT`、`AUDIT_TRIMMED_EARLY`、`AUDIT_TRIM_PAUSED`）；`Host.SetAuditRetention(ctx, days)`（平台管理员 + `audit.retention_set`）在 30–1825 天内同事务更新独立键 `audit_retention_days` 并写 `audit.retention_set`（值未变时不写事件）。
+- **离线维护与集群备份只读校验**：`cli.Env.ReadMaintenanceStore` 只读打开当前数据目录（SQLite 停机或运行中均可，单机副本库经 `app.ServingBackend` 与 `server.lock` 仅停机可用）；`cli.Env.ReadClusterBackupStore(ctx, archivePath)` 先校验归档与清单摘要，再把数据库镜像解到私有临时目录只读打开并在关闭时清理。两者均核对 `audit` 标记（过新报 `PLUGIN_STATE_TOO_NEW`，未启用报 `AUDIT_REQUIRED`，无标记报 `AUDIT_NOT_ENABLED`），复用 `(*store.Store).VerifyAuditChain`。单机 SQLite 与副本库（`dqlite`）均已支持审计存储。
+
 ## 审计事件的写入
 
 编译模块经两种方式记录自己的审计事件（[ADR 0104](../adr/0104-audit-events.md) 决策 5）：

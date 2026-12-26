@@ -133,15 +133,15 @@ func imageMigrationMarkers(ctx context.Context, source *sql.DB) ([]markerKey, er
 // The part need not be a prefix: a release without a migration merged out of
 // numbering order records the higher ones only (GWKS-940). Markers this
 // executable does not know, or knows under another name, are refused.
-func validateRestoreImageMigrations(ctx context.Context, source *sql.DB) error {
-	if err := checkSourceAuditMarker(ctx, source, false); err != nil {
+func validateRestoreImageMigrations(ctx context.Context, source *sql.DB, audit bool) error {
+	if err := checkSourceAuditMarker(ctx, source, audit); err != nil {
 		return err
 	}
 	applied, err := imageMigrationMarkers(ctx, source)
 	if err != nil {
 		return err
 	}
-	known := coreMigrations(false)
+	known := coreMigrations(audit)
 	if len(applied) == 0 || len(applied) > len(known) {
 		return fmt.Errorf("%w: %d markers, this executable knows %d", ErrRestoreImageSchema, len(applied), len(known))
 	}
@@ -166,7 +166,9 @@ func (s *Store) RestoreDatabaseImage(ctx context.Context, imagePath string) erro
 		return fmt.Errorf("database image: %w", err)
 	}
 	defer source.Close()
-	schema, err := inspectSQLiteSource(ctx, source, validateRestoreImageMigrations)
+	schema, err := inspectSQLiteSource(ctx, source, func(ctx context.Context, db *sql.DB) error {
+		return validateRestoreImageMigrations(ctx, db, s.keepsAudit())
+	})
 	if err != nil {
 		return fmt.Errorf("database image: %w", err)
 	}
@@ -291,6 +293,13 @@ func (s *Store) takeRestoredImage(ctx context.Context, clusterID, key string, ma
 		seeded, err := takeClusterSeedAdmission(tx, *kept)
 		if err != nil {
 			return err
+		}
+		if hasAudit, err := hasAuditMarker(tx); err != nil {
+			return err
+		} else if hasAudit {
+			if err := s.appendAuditRestoreRow(tx, now); err != nil {
+				return err
+			}
 		}
 		if len(addresses) == 0 && !seeded {
 			return nil

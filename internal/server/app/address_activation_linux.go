@@ -144,12 +144,13 @@ func activateDatabaseAddress(ctx context.Context, cfg Config, address string, ch
 				return member, err
 			}
 			member = cluster.Member{ID: db.ID, Address: db.Address, Role: "voter"}
-			verifyErr := verifyAddressActivation(ctx, db, expected)
+			audit := AuditEnabled(cfg.Extensions)
+			verifyErr := verifyAddressActivation(ctx, db, expected, audit)
 			if db.Address != address {
 				verifyErr = errors.Join(verifyErr, errors.New("existing transport address differs; refusing a second conversion"))
 			}
 			if verifyErr == nil {
-				verifyErr = initializeAddressAdmission(ctx, db, expected, keyFingerprint, address)
+				verifyErr = initializeAddressAdmission(ctx, db, expected, keyFingerprint, address, audit)
 			}
 			return member, errors.Join(verifyErr, db.Close())
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -169,7 +170,7 @@ func activateDatabaseAddress(ctx context.Context, cfg Config, address string, ch
 		if err != nil {
 			return member, err
 		}
-		verifyErr := verifyAddressActivation(ctx, db, expected)
+		verifyErr := verifyAddressActivation(ctx, db, expected, AuditEnabled(cfg.Extensions))
 		if db.Address == address {
 			verifyErr = errors.Join(verifyErr, errors.New("conversion requires a different database address"))
 		}
@@ -254,7 +255,7 @@ func activateDatabaseAddress(ctx context.Context, cfg Config, address string, ch
 		if err != nil {
 			return member, err
 		}
-		if err := errors.Join(initializeAddressAdmission(ctx, db, expected, keyFingerprint, address), db.Close()); err != nil {
+		if err := errors.Join(initializeAddressAdmission(ctx, db, expected, keyFingerprint, address, AuditEnabled(cfg.Extensions)), db.Close()); err != nil {
 			return member, err
 		}
 		if err := syncAddressActivationTree(ctx, target.Dir); err != nil {
@@ -286,11 +287,11 @@ func activateDatabaseAddress(ctx context.Context, cfg Config, address string, ch
 	return publishAddressActivation(ctx, path, intent, ready, checkpoint)
 }
 
-func verifyAddressActivation(ctx context.Context, db *cluster.Database, expected store.ClusterIdentity) error {
+func verifyAddressActivation(ctx context.Context, db *cluster.Database, expected store.ClusterIdentity, audit bool) error {
 	if id, pin := db.TransportIdentity(); id != "" && (id != expected.ClusterID || pin != expected.CAFingerprint) {
 		return store.ErrClusterIdentityConflict
 	}
-	st, err := store.OpenReplicated(ctx, db.SQL, db.Scheduling, bus.New(), store.ReplicatedBackend())
+	st, err := store.OpenReplicatedWith(ctx, db.SQL, db.Scheduling, bus.New(), store.ReplicatedBackend(), store.OpenOptions{Audit: audit})
 	if err != nil {
 		return err
 	}
@@ -301,14 +302,14 @@ func verifyAddressActivation(ctx context.Context, db *cluster.Database, expected
 
 // The established seed participates in the same durable authorization set as
 // invited members. This explicit offline write is never part of normal startup.
-func initializeAddressAdmission(ctx context.Context, db *cluster.Database, expected store.ClusterIdentity, key, address string) error {
+func initializeAddressAdmission(ctx context.Context, db *cluster.Database, expected store.ClusterIdentity, key, address string, audit bool) error {
 	if db.TransportMemberKey() != key {
 		return store.ErrClusterAdmissionRejected
 	}
-	if err := verifyAddressActivation(ctx, db, expected); err != nil {
+	if err := verifyAddressActivation(ctx, db, expected, audit); err != nil {
 		return err
 	}
-	st, err := store.OpenReplicated(ctx, db.SQL, db.Scheduling, bus.New(), store.ReplicatedBackend())
+	st, err := store.OpenReplicatedWith(ctx, db.SQL, db.Scheduling, bus.New(), store.ReplicatedBackend(), store.OpenOptions{Audit: audit})
 	if err != nil {
 		return err
 	}
