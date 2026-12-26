@@ -38,11 +38,14 @@ type smokeRuntime struct {
 	// stillRunning are listed containers whose check never ended: another
 	// agent's in flight, or one stuck in the driver.
 	stillRunning map[string]bool
+	// onRun runs inside Run before returning the created container ID.
+	onRun func(context.Context)
 	// onStatus runs on every inspection, before it answers.
 	onStatus func()
 
 	mu      sync.Mutex
 	runs    []runtime.WorkloadSpec
+	stopped []string
 	removed []string
 	gone    map[string]bool
 	checked []string
@@ -68,8 +71,13 @@ func (r *smokeRuntime) ListContainers(context.Context) ([]string, error) {
 	}
 	return names, nil
 }
-func (r *smokeRuntime) RunningContainers(context.Context) ([]string, error)    { return nil, nil }
-func (r *smokeRuntime) Stop(context.Context, string) error                     { return nil }
+func (r *smokeRuntime) RunningContainers(context.Context) ([]string, error) { return nil, nil }
+func (r *smokeRuntime) Stop(_ context.Context, id string) error {
+	r.mu.Lock()
+	r.stopped = append(r.stopped, id)
+	r.mu.Unlock()
+	return nil
+}
 func (r *smokeRuntime) Exec(context.Context, string, []string) ([]byte, error) { return nil, nil }
 func (r *smokeRuntime) ImageExists(_ context.Context, image string) (bool, error) {
 	r.mu.Lock()
@@ -77,7 +85,10 @@ func (r *smokeRuntime) ImageExists(_ context.Context, image string) (bool, error
 	r.mu.Unlock()
 	return r.images[image], r.imageErr
 }
-func (r *smokeRuntime) Run(_ context.Context, spec runtime.WorkloadSpec) (string, error) {
+func (r *smokeRuntime) Run(ctx context.Context, spec runtime.WorkloadSpec) (string, error) {
+	if r.onRun != nil {
+		r.onRun(ctx)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.runs = append(r.runs, spec)
@@ -454,5 +465,43 @@ func TestACancelledCheckRemovesItsContainer(t *testing.T) {
 	}
 	if c.running(r.runs[0].Name) {
 		t.Fatal("the ended check's container is still counted as in flight")
+	}
+	if len(r.stopped) != 0 {
+		t.Fatalf("stopped %v, want direct Remove without a 10 s Stop grace period", r.stopped)
+	}
+}
+
+// When WaitIdle cancels the check while d.Run is still in flight (the 76 ms
+// replacement window), d.Run must not receive a cancelled ctx that detaches
+// cleanup into the background; try waits for d.Run to return the container ID
+// and synchronously force-removes it before returning so WaitIdle never
+// releases the replacement instance while the probe container still exists.
+func TestContainerSmokeCancelledDuringRunCleansUpSynchronously(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	var runCtxErr error
+	r := &smokeRuntime{
+		name:   "docker",
+		images: map[string]bool{ppuImage: true},
+		hang:   true,
+		onRun: func(runCtx context.Context) {
+			cancel()
+			runCtxErr = runCtx.Err()
+		},
+	}
+	c := newPPUSmoke(r, ppuImage)
+	if reason := c.pick(t.Context()); reason != "" {
+		t.Fatal(reason)
+	}
+	if err := c.try(ctx, "2"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if runCtxErr != nil {
+		t.Fatalf("d.Run ctx was cancelled (%v); cancelling RunDetached detaches cleanup from WaitIdle", runCtxErr)
+	}
+	if len(r.runs) != 1 || !r.gone["id-"+r.runs[0].Name] {
+		t.Fatalf("runs=%d removed=%v, want the created container synchronously removed", len(r.runs), r.removed)
+	}
+	if len(r.stopped) != 0 {
+		t.Fatalf("stopped %v, want direct Remove without Stop", r.stopped)
 	}
 }

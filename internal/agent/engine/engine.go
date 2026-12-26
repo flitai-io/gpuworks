@@ -419,6 +419,11 @@ func toWorkloadSpec(spec proto.InstanceDesiredState, name string) runtime.Worklo
 		Ports:       spec.Ports,
 		DockerArgs:  spec.DockerArgs,
 		Resources:   workloadResources(spec.Resources),
+		// Request the runtime's built-in PID 1 init (Docker --init) so
+		// multi-process inference engines and probe containers receive
+		// signals and reap crashed children instead of leaving a zombie
+		// PID 1 that blocks docker stop.
+		Init: true,
 	}
 	for _, m := range spec.Mounts {
 		ws.Mounts = append(ws.Mounts, runtime.Mount{Source: m.Source, Volume: m.Volume, Target: m.Target, ReadOnly: m.ReadOnly})
