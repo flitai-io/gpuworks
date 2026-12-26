@@ -468,3 +468,16 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - **`q4k-maya-mthreads-s4000-1x`**（`musa5.2.0-s4000-maya1.2.35-r2`，单卡）：运行 `unsloth/Qwen4-35B-A3B-GGUF` `UD-Q4_K_M`（35.2 GB，10,240 专家全常驻单卡 22.7 GiB VRAM），集成 `mp_22` 硬件 `DOT8` 流水线、全混量化 `uint4` 反量化 + Split-K `mublasGemmEx` Tensor Core 与单卡连续批处理（`B=1..64`）。单卡内置 `MTP+lookup` 实测 **45.9–50.4 tok/s**（底座 `28.7 tok/s`，Prefill `N=2048` 达 **361.9 tok/s**）；单卡 `B=64` 达 **157.2–162.1 tok/s**，8 卡部署 8 副本（DP8）实测 `c=8` **397.5 tok/s**、`c=256` **1,031.3 tok/s**、`c=512` **1,255.1–1,297.1 tok/s**（99.6% 线性扩展）。
 - **`bf16-vllm-mthreads-s4000-tp8-mtp`**（`musa5.2.0-s4000-vllm-omni0.31.0-r1`，8 卡低延迟）：运行官方完整 BF16 权重 `Qwen/Qwen4-35B-A3B`（113.68 GB），集成原生 PyTorch `TORCH_LIBRARY` `mp_22` 融合扩展（`uint4` BF16 MoE、`hc_down`/`hc_up`、1-Kernel `GemmaRMSNorm`、融合 `shared_expert`）与零 MCCL 三级通信栈（`SHM-v3` + `A1` 双岛混合 P2P/SHM）。`TP8+EP8 + MTP K=3` 实测单路代码 **55.3 tok/s**（`QSA-2K` 模式 **59.0 tok/s**）、数学 **48.1–52.3 tok/s**，较原厂基线单路提速 **3.06×**。
 - **`bf16-vllm-mthreads-s4000-tp4`**（`musa5.2.0-s4000-vllm-omni0.31.0-r1`，4 卡高吞吐）：同 PCIe Switch 下 4 卡 `TP4+EP4` 启用纯 4 卡 1-Shot PUSH P2P AllReduce（`34.1 µs`）；8 卡整机部署 2 副本（`DP2 × TP4+EP4`），`ISL=128 / OSL=128` 实测 `c=64` 端到端 **440.3 tok/s**（纯 Decode **506 tok/s**）、`c=128` 纯 Decode 峰值 **606 tok/s**（TTFT `3.47 s`）、`c=256` 端到端 **474.6 tok/s**。
+
+## 沐曦 MetaX MXC550（64 GiB HBM，单卡）
+
+2026-12-25 在单卡 MetaX MXC550 64 GiB（MACA 3.9.0.31、`torch 2.10.0+metax3.9.0.8`、`mcoplib 0.4.15`）上实测，对应镜像 `maca3.9.0-vllm0.32.0-r1`（`vLLM 0.32.0` + `vLLM-metax 0.32.0+g97189b` + MXC550 快速 QSA + 按需 `METAX_W8A8_LMHEAD=1`）。38.19 GiB 的 PLE n-gram 表通过 `--engram-config '{"cpu_offload":true}'` 卸载至主机内存，GDN 状态采用 `--mamba-ssm-cache-dtype bfloat16`（APC 块大小由 1,088 减半至 576 token），并启用 FULL CUDA Graph 与原生 MTP-4。官方 BF16 权重（`Qwen/Qwen4-35B-A3B`）即便卸载 PLE 后 GPU 端仍需 `67.65 GiB`（超过单卡 64 GiB HBM），需 2× MXC550（`TP=2`）；单卡提供 W8A8（`w8a8-vllm-metax-mxc550`）与 W4A8（`w4a8-vllm-metax-mxc550`）两档。
+
+| 档位 | 卡上权重 | KV 池（32K 倍数） | 单流解码（`2K / 8K / 25K`） | 稳态 `OSL=512` 峰值 | 引擎 10s 峰值 | GSM8K 全集（`N=1,319`, T=0） | 工具调用 + 思考链 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `w8a8-vllm-metax-mxc550`（`util=0.93`） | 37.93 GiB | 495,516（`15.12×`） | 138–179 tok/s | **1,468.8 tok/s**（C=48） | **1,591.2 tok/s** | **1,275 / 1,319（96.66%）** | **4/4 通过**（`qwen3_coder` + `qwen3`） |
+| `w4a8-vllm-metax-mxc550`（`util=0.88`） | 22.93 GiB | 874,346（`26.68×`） | 163–197.5 tok/s（25K 下 TPOT `5.06 ms`） | **1,895.1 tok/s**（C=96） | **2,256.6 tok/s**（C=80） | **1,276 / 1,319（96.74%）** | **4/4 通过**（`qwen3_coder` + `qwen3`） |
+
+- **冷启动多长度扩展（`256 → 28,672` token，C=1）**：112× 长度跨度内预填线性保持 `5,450–6,000 tok/s`（28K TTFT：W8A8 `5.18 s` / W4A8 `5.26 s`），单流解码无明显衰减。
+- **自动前缀缓存（APC）冷/热对比（`8K / 16K`）**：单流热命中 TTFT 在 8K 降 `12.6×`（`1.4 s → 110–112 ms`）、16K 降 `19.3×–20.3×`（`2.9 s → 143–148 ms`）；并发聚合吞吐在 8K C=16 提升 `7.0×–8.1×`（`516–593 tok/s`），16K C=8 提升 `10.1×–10.7×`（`387–407 tok/s`）。
+- **W8A8 与 W4A8 选型建议**：MXC550 上原生 `INT8×INT8` MoE 预填比需寄存器解包的 W4A8 快 `1.36×`（2,880 token 预填 `34.7 ms` vs `47.1 ms`），因此中并发（`C ≤ 48`）、偏重预填与高频短请求场景 W8A8 表现突出（异步 GSM8K C=48 达 `1,382 tok/s`）；W4A8 节省 `15 GiB` 显存、KV 池扩容 `1.76×`（`874K` token），GSM8K 全集精度与 W8A8 持平（`96.74%` vs `96.66%`），在高并发（`C = 64..96`）与单流极限解码（`197.5 tok/s`）上优势明显。
