@@ -135,7 +135,7 @@ var auditObjectEntities = map[string]string{
 	auditObjectDebugSession: "DebugSessionRecord", auditObjectKubeCluster: "KubeCluster", auditObjectSlurmCluster: "SlurmCluster",
 	auditObjectNetwork: "Network", auditObjectProvider: "Provider", auditObjectPullCredential: "SourceCredential",
 	auditObjectPullProxy: "PullProxy", auditObjectPullSourceRule: "PullSourceRule", auditObjectSyncGroup: "SyncGroup",
-	auditObjectStorage: "Storage",
+	auditObjectStorage:  "Storage",
 	auditObjectAIConfig: "AIConfig", auditObjectPlatformSSHKey: "PlatformSSHKey",
 	auditObjectClusterInvitation: "ClusterInvitation", auditObjectClusterMember: "ClusterAdmission", auditObjectCluster: "ClusterIdentity",
 }
