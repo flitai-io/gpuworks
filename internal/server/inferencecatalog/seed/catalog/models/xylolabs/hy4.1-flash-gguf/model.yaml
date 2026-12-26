@@ -37,7 +37,7 @@ specs:
           subfolder: Hy4.1-flash-Q3_K_M-00001-of-00002.gguf
   - name: embedding
     role: auxiliary
-    mount_path: /embedding
+    mount_path: /models/embedding
     weight_bytes: 35640346656
     weights:
       quantization: Q3_K_M
@@ -65,9 +65,9 @@ specs:
     # llama.cpp locates the second shard next to the first. Both mounts are read-only.
     mkdir -p /tmp/hy41-q3km
     test -s "${GPUWORKS_MODEL_PATH}/Hy4.1-flash-Q3_K_M-00001-of-00002.gguf"
-    test -s "/embedding/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf"
+    test -s "/models/embedding/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf"
     ln -sfT "${GPUWORKS_MODEL_PATH}/Hy4.1-flash-Q3_K_M-00001-of-00002.gguf" /tmp/hy41-q3km/Hy4.1-flash-Q3_K_M-00001-of-00002.gguf
-    ln -sfT "/embedding/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf" /tmp/hy41-q3km/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf
+    ln -sfT "/models/embedding/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf" /tmp/hy41-q3km/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf
   entrypoint:
   - /app/llama-server
   args:
@@ -158,7 +158,7 @@ specs:
           subfolder: Hy4.1-flash-Q3_K_M-00001-of-00002.gguf
   - name: embedding
     role: auxiliary
-    mount_path: /embedding
+    mount_path: /models/embedding
     weight_bytes: 35640346656
     weights:
       quantization: Q3_K_M
@@ -186,9 +186,9 @@ specs:
     # llama.cpp locates the second shard next to the first. Both mounts are read-only.
     mkdir -p /tmp/hy41-q3km
     test -s "${GPUWORKS_MODEL_PATH}/Hy4.1-flash-Q3_K_M-00001-of-00002.gguf"
-    test -s "/embedding/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf"
+    test -s "/models/embedding/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf"
     ln -sfT "${GPUWORKS_MODEL_PATH}/Hy4.1-flash-Q3_K_M-00001-of-00002.gguf" /tmp/hy41-q3km/Hy4.1-flash-Q3_K_M-00001-of-00002.gguf
-    ln -sfT "/embedding/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf" /tmp/hy41-q3km/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf
+    ln -sfT "/models/embedding/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf" /tmp/hy41-q3km/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf
   entrypoint:
   - /app/llama-server
   args:
@@ -281,7 +281,7 @@ specs:
           subfolder: Hy4.1-flash-Q3_K_M-00001-of-00002.gguf
   - name: embedding
     role: auxiliary
-    mount_path: /embedding
+    mount_path: /models/embedding
     weight_bytes: 35640346656
     weights:
       quantization: Q3_K_M
@@ -309,9 +309,9 @@ specs:
     # llama.cpp locates the second shard next to the first. Both mounts are read-only.
     mkdir -p /tmp/hy41-q3km
     test -s "${GPUWORKS_MODEL_PATH}/Hy4.1-flash-Q3_K_M-00001-of-00002.gguf"
-    test -s "/embedding/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf"
+    test -s "/models/embedding/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf"
     ln -sfT "${GPUWORKS_MODEL_PATH}/Hy4.1-flash-Q3_K_M-00001-of-00002.gguf" /tmp/hy41-q3km/Hy4.1-flash-Q3_K_M-00001-of-00002.gguf
-    ln -sfT "/embedding/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf" /tmp/hy41-q3km/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf
+    ln -sfT "/models/embedding/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf" /tmp/hy41-q3km/Hy4.1-flash-Q3_K_M-00002-of-00002.gguf
   entrypoint:
   - /app/llama-server
   args:
