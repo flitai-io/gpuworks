@@ -36,17 +36,25 @@ const (
 	// hop: enough for the audio encoder of both the standard and the Tiny
 	// checkpoint, while the base64 entry stays short enough to read in a snippet.
 	minimalWAVSampleCount = 800
+	exampleWAVSampleRate  = 8000
 	placeholderWAVComment = "# Replace the placeholder data:audio/wav;base64,... entry with your own WAV audio.\n"
 )
 
 var exampleWAVDataURL = buildMinimalWAVDataURL(minimalWAVSampleCount)
+
+// Qwen3-TTS Base rejects reference audio shorter than one second.
+var speechReferenceWAV = buildMinimalWAVDataURL(exampleWAVSampleRate)
+
+func hasPlaceholderWAV(body []byte) bool {
+	return bytes.Contains(body, []byte(exampleWAVDataURL)) || bytes.Contains(body, []byte(speechReferenceWAV))
+}
 
 func minimalWAVDataURL() string {
 	return exampleWAVDataURL
 }
 
 func buildMinimalWAVDataURL(samples int) string {
-	const sampleRate = 8000
+	const sampleRate = exampleWAVSampleRate
 	buf := make([]byte, 44+samples)
 	copy(buf[0:4], "RIFF")
 	binary.LittleEndian.PutUint32(buf[4:8], uint32(36+samples))
@@ -221,6 +229,10 @@ func buildExample(operation Operation, model string, at exampleAddress) (Example
 	}
 	example.Curl = renderCurl(example, model, at, uploads, audioFiles, audioOutput)
 	example.Python = renderPython(example, model, definition, at, audioFiles, audioOutput)
+	if hasPlaceholderWAV(request.Body) {
+		example.Curl = placeholderWAVComment + example.Curl
+		example.Python = placeholderWAVComment + example.Python
+	}
 	return example, nil
 }
 
@@ -265,7 +277,11 @@ func exampleInputs(operation Operation) map[string]any {
 				values[field.Name] = field.Options[0]
 			}
 		case "audio":
-			values[field.Name] = "data:audio/wav;base64,AA=="
+			if operation.Type == OperationAudioSpeech {
+				values[field.Name] = speechReferenceWAV
+			} else {
+				values[field.Name] = "data:audio/wav;base64,AA=="
+			}
 		case "image":
 			values[field.Name] = "data:image/png;base64,AA=="
 		case "file":
@@ -397,9 +413,6 @@ func renderCurl(example Example, model string, at exampleAddress, uploads map[st
 		return renderSpeechCurl(strings.Join(lines, " \\\n"), request.Body, audioFiles, audioOutput)
 	}
 	result := strings.Join(lines, " \\\n")
-	if bytes.Contains(request.Body, []byte(exampleWAVDataURL)) {
-		result = placeholderWAVComment + result
-	}
 	if len(example.FollowUps) > 0 {
 		followUps := []string{"# Use the returned id for status, content, or cancellation:"}
 		for _, followUp := range example.FollowUps {
@@ -447,9 +460,6 @@ func renderPython(example Example, model string, definition Definition, at examp
 		}, "\n")
 	}
 	var lines []string
-	if bytes.Contains(request.Body, []byte(exampleWAVDataURL)) {
-		lines = append(lines, strings.TrimSuffix(placeholderWAVComment, "\n"))
-	}
 	if request.ContentType == "application/json" {
 		lines = append(lines, "import json")
 	}
