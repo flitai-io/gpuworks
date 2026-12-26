@@ -52,11 +52,11 @@ func TestPluginMaintenanceRecordsSystemAuditEvents(t *testing.T) {
 	clk := &settableClock{wall: ahead}
 
 	b, stop := openOnClock(t, w, clk, nil)
-	install(t, b, w.pkg("acme_ops", "1.0.0", func(s *extsign.Spec) {
+	install(t, b, w.pkg("acme_backup", "1.0.0", func(s *extsign.Spec) {
 		s.Manifest.Permissions = []string{"push:node_holds"}
 		s.Manifest.Uses = map[string]int{"table.node_holds": 1}
 	}), false)
-	pushAs(t, w, b, "acme_ops", []string{"push:node_holds"}, []string{"ACME_HOLD"},
+	pushAs(t, w, b, "acme_backup", []string{"push:node_holds"}, []string{"ACME_HOLD"},
 		`{"body":{"nodes":{"12":{"code":"ACME_HOLD"}}},"generation":1,"kind":"node_holds","schema":1}`)
 	stop()
 
@@ -66,7 +66,7 @@ func TestPluginMaintenanceRecordsSystemAuditEvents(t *testing.T) {
 		V: MaintenanceVersion, Op: MaintenanceClockReset, At: right, By: "root", To: right, Reason: secretReason,
 	})
 	w.record(MaintenanceEntry{
-		V: MaintenanceVersion, Op: MaintenancePstateClear, At: right, By: "root", Owner: "acme_ops", Kind: extapi.KindNodeHolds, Reason: secretReason,
+		V: MaintenanceVersion, Op: MaintenancePstateClear, At: right, By: "root", Owner: "acme_backup", Kind: extapi.KindNodeHolds, Reason: secretReason,
 	})
 
 	_, stop = openOnClock(t, w, clk, nil)
@@ -81,9 +81,9 @@ func TestPluginMaintenanceRecordsSystemAuditEvents(t *testing.T) {
 		rows[0].Action != "plugins.manage" || derefAudit(rows[0].ObjectKind) != "" || derefAudit(rows[0].ObjectID) != "" || rows[0].Result != store.AuditResultOK {
 		t.Errorf("clock_reset audit = %+v", rows[0])
 	}
-	// Second: pstate_clear (plugin object acme_ops).
+	// Second: pstate_clear (plugin object acme_backup).
 	if rows[1].ActorKind != auditlog.ActorSystem || rows[1].ActorName != store.AuditSourcePluginMaintenance ||
-		rows[1].Action != "plugins.manage" || derefAudit(rows[1].ObjectKind) != "plugin" || derefAudit(rows[1].ObjectID) != "acme_ops" || derefAudit(rows[1].ObjectName) != "acme_ops" || rows[1].Result != store.AuditResultOK {
+		rows[1].Action != "plugins.manage" || derefAudit(rows[1].ObjectKind) != "plugin" || derefAudit(rows[1].ObjectID) != "acme_backup" || derefAudit(rows[1].ObjectName) != "acme_backup" || rows[1].Result != store.AuditResultOK {
 		t.Errorf("pstate_clear audit = %+v", rows[1])
 	}
 	for _, ev := range rows {
