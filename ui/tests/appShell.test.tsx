@@ -519,9 +519,9 @@ test("the menu shows what the manifest lets each viewer use, and the console ope
     // page only while a tenant can be created or one besides the default
     // exists, and says so with tenants_available.
     { name: "an administrator not offered the tenants page", role: "admin", tenant: 1, actions: adminActions, entries: everyEntry.filter((key) => key !== "/tenants"), opens: "/dashboard" },
-    { name: "a member", role: "user", tenant: 1, actions: memberActions, entries: everyEntry.filter((key) => key !== "/tenants"), opens: "/dashboard" },
+    { name: "a member", role: "user", tenant: 1, actions: memberActions, entries: everyEntry.filter((key) => key !== "/tenants" && key !== "/accounts"), opens: "/dashboard" },
     { name: "an administrator of another tenant", role: "admin", tenant: 2, actions: tenantAdminActions,
-      entries: ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/evaluations", "/apikeys"], opens: "/models" },
+      entries: ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/evaluations", "/apikeys", "/accounts"], opens: "/models" },
   ]) {
     resetConsoleManifestForTest();
     serve({
@@ -578,7 +578,7 @@ test("a manifest that answers after its deadline: the console opens without it, 
       answer();
       // The answer comes: the menu keeps only what it grants ...
       await waitFor(() => assert.ok(within(menu()).queryByRole("link", { name: common.navigation.nodes }) === null, "the nodes entry goes"));
-      assert.deepEqual(within(menu()).getAllByRole("link").map((link) => link.getAttribute("href")), ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/evaluations", "/apikeys"]);
+      assert.deepEqual(within(menu()).getAllByRole("link").map((link) => link.getAttribute("href")), ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/evaluations", "/apikeys", "/accounts"]);
       // ... and a start page chosen without it moves, unless the viewer has gone on.
       await waitFor(() => assert.equal(router.state.location.pathname, followsALink ? "/batches" : "/models"));
       cleanup();
@@ -595,7 +595,7 @@ test("a manifest that cannot be read hides no page's entry but the tenants one, 
   serve({ "/api/v1/console/manifest": () => Response.json({ code: "SERVICE_UNAVAILABLE", error: "busy" }, { status: 503 }) });
   const router = await mountAt("/");
   await waitFor(() => assert.equal(router.state.location.pathname, "/dashboard"));
-  const keys = navGroups.flatMap((group) => group.items).filter((item) => item.key !== "/tenants").map((item) => i18n.t(item.labelKey));
+  const keys = navGroups.flatMap((group) => group.items).filter((item) => item.key !== "/tenants" && item.key !== "/accounts").map((item) => i18n.t(item.labelKey));
   await waitFor(() => assert.deepEqual(within(menu()).getAllByRole("link").map((link) => link.textContent), keys));
   resetConsoleManifestForTest();
 });
