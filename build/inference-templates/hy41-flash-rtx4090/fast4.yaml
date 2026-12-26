@@ -1,0 +1,131 @@
+# Template input. Import the rendered fast4.yaml from build-runtime.sh.
+models:
+- model_id: xylolabs/hy4.1-flash-gguf-fast4
+  source: upstream
+  display_title: Hy4.1-Flash (GGUF · Fast4)
+  parameter_count: 220B
+  architecture: moe
+  input_modalities:
+  - text
+  context_length: 1048576
+  release_date: '2026-12-24'
+  specs:
+  - name: q3km-llamacpp-rtx4090-48g-4gpu-1m-fast4
+    display_name_zh_cn: RTX 4090 48GB · Q3_K_M · 4 卡 · 1M 上下文 · 低 TPOT
+    display_name_en: RTX 4090 48GB · Q3_K_M · 4 GPUs · 1M context · Low TPOT
+    scenario: latency
+    engine: callable
+    image: ghcr.io/ggml-org/llama.cpp@sha256:8ea427ae20c168110d9c6cbbcb0bc9f0d4578ca9223d402906aa1910103e69e5
+    weights:
+      quantization: Q3_K_M
+      sources:
+      - local:
+          repo_id: local/Hy41-Q3KM-IQ4NL
+    weight_bytes: 114220311584
+    runtime_weight_bytes: 78579964928
+    gpus:
+      vendor: nvidia
+      cc: '>=8.9'
+      name: (?i)RTX[ _-]*4090([^A-Za-z0-9]|$)
+    shm_bytes: 4294967296
+    start_timeout_sec: 3600
+    placement:
+      language: starlark
+      resolver: |
+        def resolve(gpu):
+            if gpu.count != 4 or gpu.nnodes != 1:
+                return reject("Requires 4 RTX 4090 GPUs on one node per replica")
+            if gpu.min_memory_gib < 44:
+                return reject("Requires the 48 GB variant")
+            return accept(gpu_memory_mib_per_device=44032)
+    pre_start_script: |
+      # Stage only the files pinned by the operator at build time.
+      runtime="${GPUWORKS_MODEL_PATH}/hy41-fast4"
+      umask 077
+      mkdir -p /tmp/hy41-fast4
+      cd /tmp/hy41-fast4
+      cp "$runtime/SHA256SUMS" .
+      printf '%s  SHA256SUMS\n' '__FAST4_SHA256__' | sha256sum -c -
+      while read -r hash file; do
+          cp -- "$runtime/$file" "./$file"
+      done < SHA256SUMS
+      sha256sum -c SHA256SUMS
+      chmod 0755 llama-server
+    entrypoint:
+    - /tmp/hy41-fast4/llama-server
+    args:
+    - -m
+    - ${GPUWORKS_MODEL_PATH}/Hy4.1-flash-Q3_K_M-00001-of-00002.gguf
+    - --alias
+    - ${GPUWORKS_SERVED_MODEL_NAME}
+    - --host
+    - ${GPUWORKS_API_HOST}
+    - --port
+    - ${GPUWORKS_API_PORT}
+    - --n-gpu-layers
+    - '99'
+    - --split-mode
+    - layer
+    - --tensor-split
+    - 1,1,1,1
+    - --override-tensor
+    - ^per_layer_token_embd\.weight$=CPU
+    - --ctx-size
+    - '1048576'
+    - --parallel
+    - '1'
+    - --no-kv-unified
+    - --batch-size
+    - '4096'
+    - --ubatch-size
+    - '1024'
+    - --threads-http
+    - '24'
+    - --cont-batching
+    - --flash-attn
+    - auto
+    - --jinja
+    - --metrics
+    - --no-context-shift
+    - --threads
+    - '8'
+    - --threads-batch
+    - '8'
+    - --poll
+    - '0'
+    env:
+      HY41_POOL4: '1'
+      HY41_DENSE_POOL: '1'
+      HY41_INC_POOL: '1'
+      HY41_MASK_FAST: '1'
+      HY41_COMPACT: '1'
+    api:
+      health_endpoint: /health
+      operations:
+      - type: openai.chat
+        endpoint: /v1/chat/completions
+        mode: stream
+      metrics:
+        map:
+          llamacpp:requests_processing: requests_running
+          llamacpp:requests_deferred: requests_waiting
+          llamacpp:prompt_tokens_total: prompt_tokens_total
+          llamacpp:prompt_tokens_cached_total: prompt_tokens_cache_hit_total
+          llamacpp:tokens_predicted_total: generation_tokens_total
+      request_stats:
+        timings.prompt_ms:
+          to: prefill_seconds
+          scale: 0.001
+        timings.predicted_ms:
+          to: decode_seconds
+          scale: 0.001
+  readme_zh_cn: |-
+    只支持文本。将两个 Q3_K_M 分片和由管理员构建的 hy41-fast4 目录一起登记为 local/Hy41-Q3KM-IQ4NL。
+    每个副本四张 48GB RTX 4090，单槽 1,048,576 token。八卡部署两个副本，额外请求排队。
+    200,000 输入、220 输出，C1 实测平均 TTFT 148.420 秒，TPOT 18.590 ms。C8 为 379.464 秒、18.720 ms。
+    优先首字或短回复时请同时对比标准档。
+  readme_en: |-
+    Text only. Register both Q3_K_M shards and the operator-built hy41-fast4 directory as local/Hy41-Q3KM-IQ4NL.
+    Each replica needs four 48GB RTX 4090s and offers one slot with 1,048,576 tokens. Two replicas on eight GPUs queue excess requests.
+    At 200,000 input and 220 output tokens, mean TTFT / TPOT were 148.420 s / 18.590 ms at C1 and 379.464 s / 18.720 ms at C8.
+    Compare the standard profile for time to first token or short answers.
