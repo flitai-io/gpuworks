@@ -76,7 +76,7 @@ func checkHy41ShardLinks(t *testing.T, s inferencecatalog.InferenceSpec) {
 	work := t.TempDir()
 	script := strings.NewReplacer(
 		"${GPUWORKS_MODEL_PATH}", "$PWD/primary",
-		"/embedding/", "$PWD/auxiliary/",
+		s.Components[1].MountPath+"/", "$PWD/auxiliary/",
 		"/tmp/hy41-q3km", "links",
 	).Replace(s.PreStartScript)
 	run := func() error {
