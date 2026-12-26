@@ -85,8 +85,11 @@ type Service struct {
 	minuteKeys meteringMinuteKeys
 	// gpuSampleInterval overrides gpuTimeEvery in tests when positive;
 	// snapshotGPUTime overrides store.GPUTimeSnapshot in tests when non-nil.
-	gpuSampleInterval time.Duration
-	snapshotGPUTime   func(context.Context) (GPUTimeSnapshot, error)
+	gpuSampleInterval   time.Duration
+	snapshotGPUTime     func(context.Context) (GPUTimeSnapshot, error)
+	auditBootClock      func() time.Duration
+	auditTrimPassBudget time.Duration
+	auditClockJump      atomic.Int64
 
 	// fallback is what the configuration asks for, used when the setting
 	// row is broken.
@@ -259,6 +262,13 @@ func (s *Service) SetRetention(r Retention) error {
 	ctx, cancel := context.WithTimeout(context.Background(), opsStatsFlushTime)
 	defer cancel()
 	return s.retention.Save(ctx, r)
+}
+
+// SetRetentionThrough validates, stores and applies a new setting through write.
+func (s *Service) SetRetentionThrough(ctx context.Context, r Retention, write replicated.Write) error {
+	ctx, cancel := context.WithTimeout(ctx, opsStatsFlushTime)
+	defer cancel()
+	return s.retention.SaveThrough(ctx, r, write)
 }
 
 // FollowRetention reads the setting now and applies it when another member

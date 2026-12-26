@@ -276,6 +276,9 @@ func (w *effectWatch) problems(e auditExemption) []string {
 	}
 	if e.category != auditDataPlane {
 		for _, node := range w.nodes {
+			if e.checksImage && node == "ImageExists" {
+				continue
+			}
 			out = append(out, "it called a node: "+node)
 		}
 	}

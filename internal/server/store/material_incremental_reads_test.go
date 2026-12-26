@@ -291,7 +291,7 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 
 	// New batch file inserted after watermark is returned alone.
 	extra := BatchFile{ID: "file-999999999999999999999999", TenantID: t2ID, Purpose: BatchFilePurposeInput, Filename: "new.jsonl", Bytes: 42, SHA256: digestB}
-	if err := st.InTenant(t2ID).CreateBatchFile(&extra); err != nil {
+	if err := st.InTenant(t2ID).CreateBatchFile(testAudit(), &extra); err != nil {
 		t.Fatal(err)
 	}
 	deltaBatch, batchWM3, fullRefresh, err := st.BatchFileRowsSince(ctx, batchWM2)
@@ -308,7 +308,7 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	reused := BatchFile{ID: "file-888888888888888888888888", TenantID: t2ID, Purpose: BatchFilePurposeInput, Filename: "reused.jsonl", Bytes: 55, SHA256: digestB}
-	if err := st.InTenant(t2ID).CreateBatchFile(&reused); err != nil {
+	if err := st.InTenant(t2ID).CreateBatchFile(testAudit(), &reused); err != nil {
 		t.Fatal(err)
 	}
 	reusedBatch, _, reusedFull, err := st.BatchFileRowsSince(ctx, batchWM3)
@@ -424,7 +424,7 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 		Status: BatchInProgress, Total: totalSegs + 1,
 		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
 	}
-	if err := st.InTenant(t2ID).CreateBatch(segBatch, nil); err != nil {
+	if err := st.InTenant(t2ID).CreateBatch(testAudit(), segBatch, nil); err != nil {
 		t.Fatal(err)
 	}
 	segRows := make([]BatchResultSegment, 0, totalSegs)
@@ -459,7 +459,7 @@ func TestMaterialIncrementalReadsPaginationAndWatermarks(t *testing.T) {
 		Status: BatchInProgress, Total: 2,
 		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
 	}
-	if err := st.InTenant(t2ID).CreateBatch(segBatch2, nil); err != nil {
+	if err := st.InTenant(t2ID).CreateBatch(testAudit(), segBatch2, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.AppendBatchResultSegment(ctx, segBatch2.ID, BatchResultSegment{SHA256: digestB, Bytes: 77}, 0); err != nil {

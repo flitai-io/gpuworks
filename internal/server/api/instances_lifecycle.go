@@ -74,7 +74,7 @@ func (a *apiHandlers) restartInstance(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	err = a.d.Store.RestartReplica(dep.ID, uuids, to)
+	err = a.d.Store.RestartReplica(a.audit(r), dep.ID, uuids, to, inst)
 	if writeTenantDisabled(w, err) {
 		return
 	}

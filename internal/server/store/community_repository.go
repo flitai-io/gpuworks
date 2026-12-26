@@ -18,7 +18,21 @@ func (s *Store) TemplateRepository(ctx context.Context) (string, error) {
 // SaveTemplateRepository serializes a settings change with the three verified
 // stream heads and all release bindings. A concurrent refresh fails the CAS.
 func (s *Store) SaveTemplateRepository(ctx context.Context, change marketstate.RepositoryChange) error {
-	err := s.withBusinessWriteTx(ctx, func(tx *gorm.DB) error {
+	return s.saveTemplateRepository(ctx, nil, change)
+}
+
+// SaveTemplateRepositoryAudited is SaveTemplateRepository recording the change
+// in the same business write transaction.
+func (s *Store) SaveTemplateRepositoryAudited(ctx context.Context, a Audit, change marketstate.RepositoryChange) error {
+	return s.saveTemplateRepository(ctx, &a, change)
+}
+
+func (s *Store) saveTemplateRepository(ctx context.Context, a *Audit, change marketstate.RepositoryChange) error {
+	var by Audit
+	if a != nil {
+		by = *a
+	}
+	return s.auditedTx(ctx, by, s.withBusinessWriteTx, func(tx *gorm.DB, rec *auditTx) error {
 		var prior Setting
 		err := tx.First(&prior, "key = ?", string(SettingTemplateRepository)).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -49,10 +63,17 @@ func (s *Store) SaveTemplateRepository(ctx context.Context, change marketstate.R
 				}
 			}
 		}
-		return saveBusinessSetting(tx, SettingTemplateRepository, change.Next)
+		if err := saveBusinessSetting(tx, SettingTemplateRepository, change.Next); err != nil {
+			return err
+		}
+		rec.afterCommit(func() {
+			if s.Bus != nil {
+				s.Bus.PublishChange("setting", string(SettingTemplateRepository), "updated")
+			}
+		})
+		if a == nil {
+			return nil
+		}
+		return rec.ok(SettingAuditObject(SettingTemplateRepository))
 	})
-	if err == nil && s.Bus != nil {
-		s.Bus.PublishChange("setting", string(SettingTemplateRepository), "updated")
-	}
-	return err
 }

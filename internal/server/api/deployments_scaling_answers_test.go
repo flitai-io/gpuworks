@@ -131,7 +131,7 @@ func TestScaleReplicasRefusalAnswers(t *testing.T) {
 		})
 	}
 	// A deployment being deleted is refused before the count is judged.
-	if err := st.SetDeploymentState(dep.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	wantScaling(t, askScaling(h.scaleReplicas, dep.ID, `{"replicas":0}`, "", platformReducingKey{}), http.StatusConflict, lifecycleDeleting)

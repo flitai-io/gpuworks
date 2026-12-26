@@ -1,5 +1,5 @@
 import { TableAction } from "@/components/resourceTable/TableAction";
-import { useRef, useState } from "react";
+import { useReducer, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -22,7 +22,6 @@ import { formSubmit } from "../../ui-kit/form/submit";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import { Notice } from "../../ui-kit/Notice";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
-import SecretModal from "./SecretModal";
 
 /** The tag colour of each scope, least to most powerful. The create dialog
  * lists the scopes as a literal options array: the browser coverage inventory
@@ -35,15 +34,16 @@ const EXPIRY_DAYS = [0, 30, 90, 365];
 /**
  * PlatformTokensCard manages the signed-in user's platform API tokens: the
  * credential for the management API and MCP, as opposed to the gateway keys
- * that call deployed models.
+ * that call deployed models. The page shows a created token, once.
  */
-export default function PlatformTokensCard() {
+export default function PlatformTokensCard({ onCreated }: { onCreated: (token: string) => void }) {
   const { t } = useTranslation("apikeys");
   const { t: tCommon } = useTranslation("common");
   const consoleOrigin = useDefaultAddress("console");
-  const { data, refetch, loading, error, updatedAt } = usePolling<List<PlatformToken>>(api.platformTokens, 15000);
+  // Refresh through the polling effect so a late response cannot fetch after unmount.
+  const [listVersion, refreshList] = useReducer((version: number) => version + 1, 0);
+  const { data, refetch, loading, error, updatedAt } = usePolling<List<PlatformToken>>(api.platformTokens, 15000, [listVersion]);
   const [createOpen, setCreateOpen] = useState(false);
-  const [secret, setSecret] = useState<string | null>(null);
 
   const columns: ResourceColumn<PlatformToken>[] = [
     { key: "name", role: "name", title: t("table.name"), width: 200, sortValue: (k) => k.name, render: (_: unknown, k: PlatformToken) => k.name },
@@ -69,7 +69,7 @@ export default function PlatformTokensCard() {
             try {
               await api.deletePlatformToken(k.id);
               message.success(t("platform.revoked"));
-              refetch();
+              refreshList();
             } catch (e) {
               message.error(apiErrorText(tCommon, e));
             }
@@ -108,11 +108,10 @@ export default function PlatformTokensCard() {
         onClose={() => setCreateOpen(false)}
         onCreated={(token) => {
           setCreateOpen(false);
-          setSecret(token);
-          refetch();
+          onCreated(token);
+          refreshList();
         }}
       />
-      <SecretModal secret={secret} onClose={() => setSecret(null)} />
     </>
   );
 }

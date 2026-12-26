@@ -70,7 +70,7 @@ func (f *scheduleFake) LifecycleSchedule(deploymentID, id uint) (*store.Lifecycl
 	return &order, nil
 }
 
-func (f *scheduleFake) CreateLifecycleSchedule(order *store.LifecycleSchedule) error {
+func (f *scheduleFake) CreateLifecycleSchedule(_ store.Audit, order *store.LifecycleSchedule) error {
 	f.writes = append(f.writes, "create")
 	if f.writeErr != nil {
 		return f.writeErr
@@ -80,7 +80,7 @@ func (f *scheduleFake) CreateLifecycleSchedule(order *store.LifecycleSchedule) e
 	return nil
 }
 
-func (f *scheduleFake) UpdateLifecycleSchedule(tenant store.TenantID, order *store.LifecycleSchedule) error {
+func (f *scheduleFake) UpdateLifecycleSchedule(_ store.Audit, tenant store.TenantID, order *store.LifecycleSchedule) error {
 	f.writes = append(f.writes, "update")
 	if tenant != f.dep.TenantID {
 		return fmt.Errorf("update names tenant %d, the deployment is tenant %d's", tenant, f.dep.TenantID)
@@ -96,7 +96,7 @@ func (f *scheduleFake) UpdateLifecycleSchedule(tenant store.TenantID, order *sto
 	return nil
 }
 
-func (f *scheduleFake) DeleteLifecycleSchedule(tenant store.TenantID, deploymentID, id uint) error {
+func (f *scheduleFake) DeleteLifecycleSchedule(_ store.Audit, tenant store.TenantID, deploymentID, id uint) error {
 	f.writes = append(f.writes, "delete")
 	if tenant != f.dep.TenantID {
 		return fmt.Errorf("delete names tenant %d, the deployment is tenant %d's", tenant, f.dep.TenantID)
@@ -212,8 +212,8 @@ func TestARefusedScheduleOrderWritesNothing(t *testing.T) {
 			}
 			req := wakeRequest()
 			tc.edit(&req)
-			for name, write := range map[string]func(dto.LifecycleScheduleRequest) (*store.LifecycleSchedule, error){"create": schedule.Create, "replace": order.Replace} {
-				row, err := write(req)
+			for name, write := range map[string]func(store.Audit, dto.LifecycleScheduleRequest) (*store.LifecycleSchedule, error){"create": schedule.Create, "replace": order.Replace} {
+				row, err := write(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), req)
 				var product *messages.ProductError
 				if row != nil || KindOf(err) != KindInvalid || !errors.As(err, &product) {
 					t.Fatalf("%s = %+v, %v (kind %d); want a wrong request", name, row, err, KindOf(err))
@@ -235,7 +235,7 @@ func TestAScheduleOrderIsStoredAsAsked(t *testing.T) {
 	f := newScheduleFake(store.Deployment{Engine: "vllm", Sleepable: true, UnitsAuto: true, Placement: scheduleTestPD})
 	schedule := scheduleOf(t, f)
 
-	created, err := schedule.Create(dto.LifecycleScheduleRequest{Action: store.ScheduleActionReplicas, Weekdays: []int{0, 6}, Time: " 07:05 ", Timezone: " UTC ", Replicas: scheduleInt(0), Role: " prefill "})
+	created, err := schedule.Create(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.LifecycleScheduleRequest{Action: store.ScheduleActionReplicas, Weekdays: []int{0, 6}, Time: " 07:05 ", Timezone: " UTC ", Replicas: scheduleInt(0), Role: " prefill "})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestAScheduleOrderIsStoredAsAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 	disabled := false
-	replaced, err := order.Replace(dto.LifecycleScheduleRequest{Action: store.ScheduleActionSleep, Weekdays: []int{1}, Time: "21:00", SleepLevel: scheduleInt(2), Enabled: &disabled})
+	replaced, err := order.Replace(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.LifecycleScheduleRequest{Action: store.ScheduleActionSleep, Weekdays: []int{1}, Time: "21:00", SleepLevel: scheduleInt(2), Enabled: &disabled})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestAScheduleOrderIsStoredAsAsked(t *testing.T) {
 	}
 
 	reads := f.orderReads
-	if err := schedule.Delete(2); err != nil {
+	if err := schedule.Delete(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2); err != nil {
 		t.Fatal(err)
 	}
 	if f.orderReads != reads {
@@ -325,8 +325,8 @@ func TestAFailedScheduleWriteNamesItsKind(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.writeErr = tc.err
-			created, createErr := schedule.Create(wakeRequest())
-			replaced, replaceErr := order.Replace(wakeRequest())
+			created, createErr := schedule.Create(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), wakeRequest())
+			replaced, replaceErr := order.Replace(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), wakeRequest())
 			if created != nil || replaced != nil {
 				t.Fatalf("failed writes answered rows: %+v, %+v", created, replaced)
 			}
@@ -334,7 +334,7 @@ func TestAFailedScheduleWriteNamesItsKind(t *testing.T) {
 				what string
 				err  error
 				kind Kind
-			}{{"create", createErr, tc.create}, {"replace", replaceErr, tc.rewrite}, {"delete", schedule.Delete(1), tc.rewrite}} {
+			}{{"create", createErr, tc.create}, {"replace", replaceErr, tc.rewrite}, {"delete", schedule.Delete(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 1), tc.rewrite}} {
 				if KindOf(got.err) != got.kind || !errors.Is(got.err, tc.err) {
 					t.Fatalf("%s = %v (kind %d), want kind %d for %v", got.what, got.err, KindOf(got.err), got.kind, tc.err)
 				}

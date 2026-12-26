@@ -98,7 +98,7 @@ func TestBatchFileDigestReadsAndTakeOver(t *testing.T) {
 		{ID: "file-000000000000000000000002", Purpose: BatchFilePurposeInput, Filename: "old.jsonl"},
 		{ID: "file-000000000000000000000003", Purpose: BatchFilePurposeOutput, Filename: "old-out.jsonl"},
 	} {
-		if err := s.InTenant(DefaultTenantID).CreateBatchFile(&f); err != nil {
+		if err := s.InTenant(DefaultTenantID).CreateBatchFile(testAudit(), &f); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -48,7 +48,13 @@ func (c *repositoryConfig) selectSource(in dto.TemplateRepositoryUpdate) error {
 }
 
 func (r *Repository) SetRepository(ctx context.Context, in dto.TemplateRepositoryUpdate, data []byte) (dto.TemplateRepository, error) {
-	result, err := r.apply(ctx, in, data)
+	return r.SetRepositoryWith(ctx, in, data, nil)
+}
+
+// SetRepositoryWith is SetRepository committing the repository change through
+// save when non-nil (for example an audited store write).
+func (r *Repository) SetRepositoryWith(ctx context.Context, in dto.TemplateRepositoryUpdate, data []byte, save func(context.Context, marketstate.RepositoryChange) error) (dto.TemplateRepository, error) {
+	result, err := r.applyWith(ctx, in, data, save)
 	if errors.Is(err, ErrHub) {
 		return result, messages.NewProductError(messages.ErrorCommunityRequest, "invalid repository configuration", nil)
 	}
@@ -59,6 +65,10 @@ func (r *Repository) SetRepository(ctx context.Context, in dto.TemplateRepositor
 }
 
 func (r *Repository) apply(ctx context.Context, in dto.TemplateRepositoryUpdate, data []byte) (dto.TemplateRepository, error) {
+	return r.applyWith(ctx, in, data, nil)
+}
+
+func (r *Repository) applyWith(ctx context.Context, in dto.TemplateRepositoryUpdate, data []byte, save func(context.Context, marketstate.RepositoryChange) error) (dto.TemplateRepository, error) {
 	r.update.Lock()
 	defer r.update.Unlock()
 	old := r.current.Load()
@@ -106,7 +116,7 @@ func (r *Repository) apply(ctx context.Context, in dto.TemplateRepositoryUpdate,
 			return empty, err
 		}
 	}
-	if err = r.commit(ctx, old, next, cfg, change); err != nil {
+	if err = r.commit(ctx, old, next, cfg, change, save); err != nil {
 		if data != nil && cfg.BundleSHA != old.config.BundleSHA {
 			_ = os.Remove(r.bundlePath(cfg.BundleSHA))
 		}
@@ -196,16 +206,19 @@ func (c *repositoryConfig) validateBundle(ctx context.Context, b offlineBundle, 
 
 // commit saves the configuration and its signed documents in one transaction
 // and then switches to the new generation. The caller holds r.update.
-func (r *Repository) commit(ctx context.Context, old, next *sourceView, cfg repositoryConfig, change marketstate.RepositoryChange) error {
+func (r *Repository) commit(ctx context.Context, old, next *sourceView, cfg repositoryConfig, change marketstate.RepositoryChange, save func(context.Context, marketstate.RepositoryChange) error) error {
 	encoded, err := json.Marshal(cfg)
 	if err != nil {
 		return err
 	}
 	change.Next = string(encoded)
 	next.config, next.raw = cfg, change.Next
+	if save == nil {
+		save = r.db.SaveTemplateRepository
+	}
 	// An old sync flight cannot initiate another request after this point.
 	r.sends.Lock()
-	err = r.db.SaveTemplateRepository(ctx, change)
+	err = save(ctx, change)
 	if err == nil {
 		r.current.Store(next)
 		close(old.changed)

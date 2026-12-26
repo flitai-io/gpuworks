@@ -55,7 +55,7 @@ func refused(t *testing.T, what string, err error) {
 func TestTenantGuardRefusesStatementsThatLeaveTheirTenant(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	first, second := probe(t, st)
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestTenantGuardRefusesStatementsThatLeaveTheirTenant(t *testing.T) {
 func TestTenantGuardPassesTheAccountMethodsInASecondTenant(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	_, second := probe(t, st)
-	carol, link, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, link, err := second.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,13 +188,13 @@ func TestTenantGuardPassesTheAccountMethodsInASecondTenant(t *testing.T) {
 	if _, _, err := second.AccountsBySource("acme", 0, 10); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.RenameLinkedAccount("acme", "corp:9", "carol2"); err != nil {
+	if _, err := second.RenameLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:9", "carol2"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.DisableLinkedAccount("acme", "corp:9"); err != nil {
+	if _, err := second.DisableLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:9"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.EnableLinkedAccount("acme", "corp:9"); err != nil {
+	if _, err := second.EnableLinkedAccount(SystemAudit(AuditSourceSeed, "tests.prepare"), "acme", "corp:9"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := second.UnlinkIdentity(SystemAudit(AuditSourceSeed, "tests.prepare"), carol.ID, link.ID); err != nil {

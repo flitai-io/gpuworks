@@ -15,6 +15,9 @@ const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter, Route, Routes, useLocation, useNavigate } = await import("react-router-dom");
 const { api } = await import("../src/api.ts");
 const { analyticsApi } = await import("../src/analyticsApi.ts");
+const { consoleManifestApi } = await import("../src/consoleManifest.ts");
+const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
+const originalManifest = consoleManifestApi.manifest;
 const { APIError } = await import("../src/apiError.ts");
 const { default: AnalyticsPage } = await import("../src/pages/analytics/AnalyticsPage.tsx");
 type Params = import("../src/analyticsApi.ts").AnalyticsParams;
@@ -26,7 +29,8 @@ const originalApi = { dataRetention: api.dataRetention, deployments: api.deploym
 const calls = { usage: [] as Params[], quality: [] as Params[], gpus: [] as Params[], gpuTime: [] as Params[] };
 let retention = fx.retentionView();
 
-function stub() {
+function stub(actions = ["usage.read", "fleet.read"]) {
+  consoleManifestApi.manifest = async () => ({ edition: "community", features: [], nav: [], banners: [], actions });
   api.apiKeys = async () => ({ items: [], total: 0 });
   for (const list of Object.values(calls)) list.length = 0;
   retention = fx.retentionView();
@@ -71,6 +75,8 @@ const compact = (n: number) => new Intl.NumberFormat("en", { notation: "compact"
 
 afterEach(() => {
   cleanup();
+  resetConsoleManifestForTest();
+  consoleManifestApi.manifest = originalManifest;
   Object.assign(analyticsApi, originalAnalytics);
   Object.assign(api, originalApi);
 });
@@ -216,7 +222,7 @@ test("analytics tab focus leaves history alone and each activation adds one entr
     await waitFor(() => assert.equal(where(), "/analytics/quality"));
     assert.ok(Boolean(quality()));
   };
-  await user.click(quality());
+  await user.click(await screen.findByRole("tab", { name: a.tabs.quality, selected: true }));
   await user.keyboard("{ArrowRight}");
   await waitFor(() => assert.equal(document.activeElement === screen.getByRole("tab", { name: a.tabs.gpus }), true));
   assert.equal(where(), "/analytics/quality");
@@ -226,6 +232,26 @@ test("analytics tab focus leaves history alone and each activation adds one entr
   await choose(user, a.tabs.gpus);
   await waitFor(() => assert.equal(where(), "/analytics/gpus"));
   await back();
+});
+
+test("usage readers without fleet access can switch tabs without seeing the GPU tab", async () => {
+  stub(["usage.read"]);
+  const user = mount("/analytics");
+  await user.click(await screen.findByRole("tab", { name: a.tabs["gpu-time"] }));
+  await waitFor(() => assert.equal(calls.gpuTime.length, 1));
+  assert.equal(where(), "/analytics/gpu-time");
+  assert.equal(screen.queryByRole("tab", { name: a.tabs.gpus }), null);
+  assert.equal(calls.gpus.length, 0);
+});
+
+test("fleet-only readers can open GPUs without links to usage tabs", async () => {
+  stub(["fleet.read"]);
+  mount("/analytics/gpus");
+  await waitFor(() => assert.equal(calls.gpus.length, 1));
+  assert.ok(await screen.findByRole("tab", { name: a.tabs.gpus, selected: true }));
+  // The GPU view has tabs of its own for its charts.
+  assert.equal(within(screen.getByRole("tablist", { name: a.title })).getAllByRole("tab").length, 1);
+  assert.equal(calls.usage.length, 0);
 });
 
 test("switching tabs changes the URL, keeps the shared filters and drops the tab's own", async () => {

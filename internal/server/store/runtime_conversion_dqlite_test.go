@@ -346,7 +346,7 @@ func TestConvertRuntimeSQLiteMigratesAnOlderSchemaFirst(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if missing, err := sqliteMissingMigrations(dbPath); err != nil || missing != 2 {
+	if missing, err := sqliteMissingMigrations(dbPath, false); err != nil || missing != 2 {
 		t.Fatalf("fixture misses %d migrations (%v); want 2", missing, err)
 	}
 

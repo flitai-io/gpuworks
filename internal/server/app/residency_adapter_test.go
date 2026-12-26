@@ -36,7 +36,7 @@ func residencyFixture(t *testing.T) (*residencyAdapter, *automationAdapter, *sto
 		t.Fatal(err)
 	}
 	offline, _ := yieldpolicy.Parse(yieldpolicy.Anytime, yieldpolicy.Overrides{})
-	if err := st.SetDeploymentYieldPolicy(other.ID, offline); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), other.ID, offline); err != nil {
 		t.Fatal(err)
 	}
 	spec, _ := json.Marshal(proto.InstanceDesiredState{UUID: "batch-1", DesiredState: "running", Sleepable: true})
@@ -58,7 +58,7 @@ func (noServingNetworks) ServingEndpoints() (map[string]network.ServingEndpoint,
 func TestResidencyBlocksAnAffectedHolderBeforeYielding(t *testing.T) {
 	res, auto, st, dep, holder := residencyFixture(t)
 	policy := yieldpolicy.Build(yieldpolicy.Anytime, yieldpolicy.Overrides{SleepLevel: yieldpolicy.LevelL2})
-	if err := st.SetDeploymentYieldPolicy(holder.ID, policy); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), holder.ID, policy); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.Instance{}).Where("uuid = ?", "batch-1").
@@ -73,7 +73,7 @@ func TestResidencyBlocksAnAffectedHolderBeforeYielding(t *testing.T) {
 		t.Fatalf("affected occupant: %+v %v", blocking, err)
 	}
 	policy.SleepLevel = yieldpolicy.LevelL1
-	if err := st.SetDeploymentYieldPolicy(holder.ID, policy); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), holder.ID, policy); err != nil {
 		t.Fatal(err)
 	}
 	blocking, err = res.Blocking(dep.ID)
@@ -106,7 +106,7 @@ func TestYieldGroupRereadsEachPolicyAndNeverPartiallySleeps(t *testing.T) {
 		{DeploymentID: affected.ID, Instances: []string{"batch-1"}},
 	}
 	policy := yieldpolicy.Build(yieldpolicy.Anytime, yieldpolicy.Overrides{SleepLevel: yieldpolicy.LevelL2})
-	if err := st.SetDeploymentYieldPolicy(affected.ID, policy); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), affected.ID, policy); err != nil {
 		t.Fatal(err)
 	}
 	_, failed, err := res.YieldGroup(orders)
@@ -116,7 +116,7 @@ func TestYieldGroupRereadsEachPolicyAndNeverPartiallySleeps(t *testing.T) {
 		t.Fatalf("one invalid holder should refuse the group: index=%d err=%v", failed, err)
 	}
 	policy.SleepLevel = yieldpolicy.LevelL1
-	if err := st.SetDeploymentYieldPolicy(affected.ID, policy); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), affected.ID, policy); err != nil {
 		t.Fatal(err)
 	}
 	levels, _, err := res.YieldGroup(orders)
@@ -315,7 +315,7 @@ func TestResidencyAdapterYieldFollowsTheHoldersSleepLevelPreference(t *testing.T
 		t.Run(c.name, func(t *testing.T) {
 			res, auto, st, dep, other := residencyFixture(t)
 			res.host = c.host
-			if err := st.SetDeploymentYieldPolicy(other.ID, yieldpolicy.Policy{Yield: yieldpolicy.Anytime, SleepLevel: c.pref, Unfinished: yieldpolicy.UnfinishedAbort, HoldMaxSec: 1800}); err != nil {
+			if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), other.ID, yieldpolicy.Policy{Yield: yieldpolicy.Anytime, SleepLevel: c.pref, Unfinished: yieldpolicy.UnfinishedAbort, HoldMaxSec: 1800}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := auto.Wake(dep.ID, false, nil); err != nil {

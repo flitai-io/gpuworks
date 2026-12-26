@@ -18,7 +18,7 @@ func (a *apiHandlers) setHealthCheck(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	dep, err := settings.SetHealthCheck(req)
+	dep, err := settings.SetHealthCheck(a.audit(r), req)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

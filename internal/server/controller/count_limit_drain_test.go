@@ -123,7 +123,7 @@ func TestAReplicaAddedDuringADrainIsNotCredited(t *testing.T) {
 	if insts := activeInstances(t, st, dep.ID); len(insts) != 2 {
 		t.Fatalf("the premise: the replacement started, got %+v (refusal %s)", insts, lastSchedule(t, st, dep))
 	}
-	if err := st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 1, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	reconcileTimes(t, c, dep, 2)
@@ -158,7 +158,7 @@ func TestAReplicaAddedAfterTheReplacementRunsIsNotCredited(t *testing.T) {
 			setRunning(t, st, inst.UUID)
 		}
 	}
-	if err := st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 1, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	reconcileTimes(t, c, dep, 2)
@@ -195,7 +195,7 @@ func TestAReplicaAddedDuringADrainIsJudgedOnWhatTheDrainFrees(t *testing.T) {
 	if view, _ := counter.View(1); view[0].Used != 2 || view[0].OverBy != 0 {
 		t.Fatalf("the premise: the tenant exactly at its limit, got %+v", view)
 	}
-	if err := st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 1, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	reconcileTimes(t, c, dep, 1)
@@ -244,7 +244,7 @@ func TestAnUnwrittenReplacementDoesNotHoldTheDrain(t *testing.T) {
 	if got := activeInstances(t, st, dep.ID); len(got) != 1 {
 		t.Fatalf("the premise: nowhere to go, got %d active", len(got))
 	}
-	if err := st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 1, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, uuid := range others {
@@ -317,7 +317,7 @@ func TestANewTermReadsTheReplacementFromItsRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.failover.reset()
-	if err := st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 1, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	reconcileTimes(t, c, dep, 2)
@@ -348,7 +348,7 @@ func TestAReplicaAddedOutsideTheLimitsStartsBeforeTheRelease(t *testing.T) {
 	if err := counter.Rebuild(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 1, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	reconcileTimes(t, c, dep, 1)
@@ -479,7 +479,7 @@ func TestAScaleUpAtTheLimitStillWaits(t *testing.T) {
 	if _, err := st.SetNodeScheduling(nodeUUIDOf(t, st, original.NodeID), store.NodeSchedulable); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 1, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	reconcileTimes(t, c, dep, 2)

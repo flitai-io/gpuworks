@@ -457,7 +457,7 @@ func TestTenantChildTablesAreCheckedWhenTheCheckStarts(t *testing.T) {
 func TestTenantGuardRefusesUpsertsThatCouldOverwriteAnotherTenant(t *testing.T) {
 	st, first, second := openChildFixture(t)
 	h := probeTenantGuard(first.db())
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -578,7 +578,7 @@ func TestTenantGuardChecksChildrenOfTextParents(t *testing.T) {
 		h  *TenantStore
 		id string
 	}{{first, "batch_mine"}, {second, "batch_theirs"}} {
-		if err := c.h.CreateBatch(&Batch{ID: c.id, UserID: 1, Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h",
+		if err := c.h.CreateBatch(testAudit(), &Batch{ID: c.id, UserID: 1, Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h",
 			Status: BatchInProgress, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, map[string]string{"team": c.id}); err != nil {
 			t.Fatalf("tenant %d's batch with metadata was refused: %v", c.h.Tenant(), err)
 		}

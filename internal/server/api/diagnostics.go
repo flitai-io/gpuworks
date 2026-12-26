@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // Diagnostics runs debug sessions and diagnostics collections (package
@@ -98,9 +99,11 @@ func (a *apiHandlers) postDebugSession(w http.ResponseWriter, r *http.Request) {
 		invalid(w, nil)
 		return
 	}
+	by := a.audit(r)
 	session, err := a.d.Diagnostics.StartDebug(r.Context(), diagnostics.DebugRequest{
 		Duration: time.Duration(req.DurationSeconds) * time.Second, MaxBytes: req.MaxBytes,
 		DeploymentIDs: req.DeploymentIDs, NodeUUIDs: req.NodeUUIDs, StartedBy: a.agentUpgradeActor(r),
+		BindRecords: store.BindDiagnosticsAudit(by),
 	})
 	var pe *messages.ProductError
 	switch {
@@ -113,21 +116,45 @@ func (a *apiHandlers) postDebugSession(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, err)
 	default:
+		if !by.Mark.Recorded() {
+			_ = a.d.Store.AppendAudit(r.Context(), by, store.DebugSessionAuditObject(session.ID), store.AuditResultOK, "")
+		}
 		writeJSON(w, http.StatusCreated, a.debugSessionState(session, true))
 	}
 }
 
 // deleteDebugSession stops the open session; with none open it answers the
 // last one, so a stop that raced the deadline is not an error.
-func (a *apiHandlers) deleteDebugSession(w http.ResponseWriter, _ *http.Request) {
+func (a *apiHandlers) deleteDebugSession(w http.ResponseWriter, r *http.Request) {
 	if a.d.Diagnostics == nil {
 		writeProductError(w, http.StatusNotFound, ErrorDiagnosticsUnavailable, "diagnostics are not available on this server", nil)
 		return
 	}
-	if session, ok := a.d.Diagnostics.StopDebug(); ok {
+	by := a.audit(r)
+	var (
+		session diagnostics.DebugSession
+		ok      bool
+		err     error
+	)
+	if stopper, has := a.d.Diagnostics.(interface {
+		StopDebugWith(context.Context, func(diagnostics.Records) diagnostics.Records) (diagnostics.DebugSession, bool, error)
+	}); has {
+		session, ok, err = stopper.StopDebugWith(r.Context(), store.BindDiagnosticsAudit(by))
+	} else {
+		session, ok = a.d.Diagnostics.StopDebug()
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if ok {
+		if !by.Mark.Recorded() {
+			_ = a.d.Store.AppendAudit(r.Context(), by, store.DebugSessionAuditObject(session.ID), store.AuditResultOK, "")
+		}
 		writeJSON(w, http.StatusOK, a.debugSessionState(session, true))
 		return
 	}
+	by.Mark.NoteUnchanged()
 	writeJSON(w, http.StatusOK, a.debugSessionState(a.d.Diagnostics.DebugStatus()))
 }
 
@@ -291,6 +318,7 @@ func (a *apiHandlers) postDiagnosticsBundle(w http.ResponseWriter, r *http.Reque
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, err)
 	default:
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.DiagnosticsBundleAuditObject(b.ID), store.AuditResultOK, "")
 		writeJSON(w, http.StatusAccepted, bundleDTO(b))
 	}
 }

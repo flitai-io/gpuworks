@@ -137,25 +137,25 @@ func TestBatchRepoMapsStoreErrors(t *testing.T) {
 		t.Errorf("finish missing = %v", err)
 	}
 	now := time.Now().UTC()
-	if err := repo.CreateFile(batch.File{ID: "file-1", Purpose: batch.PurposeBatch, Filename: "f", CreatedAt: now}); err != nil {
+	if err := repo.CreateFile(batch.Audit{}, batch.File{ID: "file-1", Purpose: batch.PurposeBatch, Filename: "f", CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.CreateBatch(batch.Batch{ID: "batch_1", InputFileID: "file-1", Endpoint: batch.EndpointChat, CompletionWindow: "24h", Status: batch.StatusInProgress, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := repo.CreateBatch(batch.Audit{}, batch.Batch{ID: "batch_1", InputFileID: "file-1", Endpoint: batch.EndpointChat, CompletionWindow: "24h", Status: batch.StatusInProgress, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.DeleteFile(1, "file-1"); err != batch.ErrFileInUse {
+	if err := repo.DeleteFile(batch.Audit{}, 1, "file-1"); err != batch.ErrFileInUse {
 		t.Errorf("delete in use = %v", err)
 	}
-	if b, err := repo.RequestCancel(1, "batch_1", now); err != nil || b.Status != batch.StatusCancelling {
+	if b, err := repo.RequestCancel(batch.Audit{}, 1, "batch_1", now); err != nil || b.Status != batch.StatusCancelling {
 		t.Errorf("cancel = %+v %v", b, err)
 	}
 	if err := repo.Finish("batch_1", batch.Finish{Status: batch.StatusCancelled, At: now}); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := repo.RequestCancel(1, "batch_1", now); err != batch.ErrTerminal || b.Status != batch.StatusCancelled {
+	if b, err := repo.RequestCancel(batch.Audit{}, 1, "batch_1", now); err != batch.ErrTerminal || b.Status != batch.StatusCancelled {
 		t.Errorf("cancel finished = %+v %v", b, err)
 	}
-	if _, err := repo.RequestCancel(1, "batch_x", now); err != batch.ErrNotFound {
+	if _, err := repo.RequestCancel(batch.Audit{}, 1, "batch_x", now); err != batch.ErrNotFound {
 		t.Errorf("cancel missing = %v", err)
 	}
 }

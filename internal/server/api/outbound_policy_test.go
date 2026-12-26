@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 type editableOutboundSettings struct {
@@ -21,7 +23,7 @@ type editableOutboundSettings struct {
 func (s *editableOutboundSettings) OutboundPolicy() (dto.ServerOutboundPolicy, error) {
 	return s.value, s.err
 }
-func (s *editableOutboundSettings) UpdateOutboundPolicy(u dto.ServerOutboundPolicyUpdate) (dto.ServerOutboundPolicy, error) {
+func (s *editableOutboundSettings) UpdateOutboundPolicy(_ context.Context, _ store.Audit, u dto.ServerOutboundPolicyUpdate) (dto.ServerOutboundPolicy, error) {
 	s.writes++
 	if s.err != nil {
 		return dto.ServerOutboundPolicy{}, s.err

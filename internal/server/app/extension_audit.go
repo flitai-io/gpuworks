@@ -2,10 +2,13 @@ package app
 
 import (
 	"context"
+	"io"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auditaccess"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -57,4 +60,69 @@ func (h *Host) AuditStorage() auditaccess.StorageInfo {
 // audit event can have, the same on every server of this build.
 func (h *Host) AuditVocabulary() dto.AuditVocabulary {
 	return auditaccess.Vocabulary(api.AuditRouteActions(), store.AuditObjectKinds())
+}
+
+// ModuleAudit builds the audit context of action ("<module>.<verb>") for
+// Tables().WriteAudited (ADR 0104 decision 5). The module never states the
+// actor: in a signed-in request it is the caller (with OnBehalfOf set to the
+// module unless an agent already acts for the user), and without one it is the
+// module in the default tenant. A compiled module may name any existing tenant
+// on its ModuleObject and answers itself for who may cause the event; never
+// place secrets in object IDs or names.
+func (h *Host) ModuleAudit(ctx context.Context, action string) store.ModuleAudit {
+	return api.ModuleAudit(ctx, h.name, action)
+}
+
+// AppendAudit records one event of this module outside a main-database
+// transaction (ADR 0104 decision 5), in one attempt of at most 2 seconds.
+// Action and object-kind prefixes and named tenant existence are checked
+// whether audit is enabled or not. An error returned after validation means
+// the event was lost and counted; the module must not undo its work for it.
+// On a public route, events a module writes itself are not rate-limited by the
+// core; never place secrets in object IDs or names.
+func (h *Host) AppendAudit(ctx context.Context, e store.ModuleEvent) error {
+	return h.st.AppendModuleAudit(ctx, h.ModuleAudit(ctx, e.Action), e)
+}
+
+// AuditEventsAcrossTenants reads up to limit events across all tenants in
+// ascending id order after afterID with chain columns (ADR 0104 decision 7).
+func (h *Host) AuditEventsAcrossTenants(ctx context.Context, afterID uint64, limit int) ([]dto.ChainedAuditEvent, error) {
+	return auditaccess.ChainEventsAfter(ctx, afterID, limit, h.st.ReadAuditChainAfter)
+}
+
+// ExportAuditEvents streams audit events in NDJSON or CSV to w, enforcing
+// caller scope and recording an audit.read self-audit event (ADR 0104).
+func (h *Host) ExportAuditEvents(ctx context.Context, f auditaccess.ExportFilter, format auditaccess.ExportFormat, w io.Writer) error {
+	return auditaccess.ExportAndAudit(ctx, h.st, f, format, w, time.Time{}, func(ctx context.Context, result, code string) {
+		_ = h.st.AppendAudit(ctx, api.RequestAudit(ctx, auth.ActionAuditRead.Name()), store.AuditObject{}, result, code)
+	})
+}
+
+// VerifyAuditChain checks up to limit rows of the hash chain on the read pool
+// for a platform admin with audit.verify, recording an audit.verify event.
+func (h *Host) VerifyAuditChain(ctx context.Context, cursor string, limit int) (dto.AuditVerifyResult, error) {
+	return auditaccess.VerifyAndAudit(ctx, cursor, limit, store.AuditVerifyMaxRows, h.st.VerifyAuditChainPage, func(ctx context.Context, startID uint64, result, code string) {
+		_ = h.st.AppendAudit(ctx, api.RequestAudit(ctx, auth.ActionAuditVerify.Name()), store.AuditEventObject(startID), result, code)
+	})
+}
+
+// AuditRetention returns audit retention settings, usage estimate and warnings.
+func (h *Host) AuditRetention(ctx context.Context) (dto.AuditRetentionStatus, error) {
+	return auditaccess.RetentionForOps(ctx, h.st, h.auditRetentionOps())
+}
+
+// SetAuditRetention updates audit retention days in the same tx as
+// audit.retention_set and kicks leader trimming when changed.
+func (h *Host) SetAuditRetention(ctx context.Context, days int) (dto.AuditRetentionStatus, error) {
+	return auditaccess.SetRetentionForOps(ctx, func(ctx context.Context) (bool, error) {
+		_, _, changed, err := h.st.SetAuditRetentionDays(ctx, api.RequestAudit(ctx, auth.ActionAuditRetentionSet.Name()), days)
+		return changed, err
+	}, h.st, h.auditRetentionOps())
+}
+
+func (h *Host) auditRetentionOps() auditaccess.RetentionOps {
+	if h.app == nil || h.app.ops == nil {
+		return nil
+	}
+	return h.app.ops
 }

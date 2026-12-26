@@ -21,11 +21,11 @@ func seedBenchmarkRunPage(t *testing.T, st *Store) (first, second *TenantStore) 
 		if i%3 == 0 {
 			state = "failed"
 		}
-		if _, err := first.CreateBenchmarkRun(&BenchmarkRun{Name: fmt.Sprintf("run-%02d", i), LoadOrigin: "server", State: state, Mode: "grid"}, BenchmarkConflictStart); err != nil {
+		if _, err := first.CreateBenchmarkRun(testAudit(), &BenchmarkRun{Name: fmt.Sprintf("run-%02d", i), LoadOrigin: "server", State: state, Mode: "grid"}, BenchmarkConflictStart); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := second.CreateBenchmarkRun(&BenchmarkRun{Name: "theirs", LoadOrigin: "server", State: "done", Mode: "grid"}, BenchmarkConflictStart); err != nil {
+	if _, err := second.CreateBenchmarkRun(testAudit(), &BenchmarkRun{Name: "theirs", LoadOrigin: "server", State: "done", Mode: "grid"}, BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 	return first, second
@@ -250,7 +250,7 @@ func TestBenchmarkRunPageSearch(t *testing.T) {
 		{TargetKind: "endpoint", TargetSnapshot: "", BaseURL: "https://llm.example.com/v1"},
 	} {
 		run.LoadOrigin, run.State, run.Mode = "server", "done", "grid"
-		if _, err := first.CreateBenchmarkRun(&run, BenchmarkConflictStart); err != nil {
+		if _, err := first.CreateBenchmarkRun(testAudit(), &run, BenchmarkConflictStart); err != nil {
 			t.Fatal(err)
 		}
 	}

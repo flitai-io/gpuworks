@@ -75,7 +75,7 @@ func TestNativePermanentlyMissingTokenizerFailsRunWithCodedErrorWhileClusterKeep
 	}); err != nil {
 		t.Fatalf("member 2 keep tokenizer: %v", err)
 	}
-	run, err := b.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+	run, err := b.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 		Name:         "gwks-1098-missing-tokenizer",
 		TargetKind:   "external",
 		BaseURL:      "http://127.0.0.1:18000",

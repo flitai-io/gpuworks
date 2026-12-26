@@ -282,7 +282,7 @@ func TestMonitorServiceReportsTheDeploymentHealthCheck(t *testing.T) {
 		t.Fatalf("health check off: row = %+v, health asked for %v; want off and the checker not consulted", off.Services, asked)
 	}
 
-	if err := fx.st.SetDeploymentHealthCheck(fx.dep.ID, true, 15); err != nil {
+	if err := fx.st.SetDeploymentHealthCheck(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), fx.dep.ID, true, 15); err != nil {
 		t.Fatalf("SetDeploymentHealthCheck: %v", err)
 	}
 	on, err := newSvc().Overview(context.Background(), time.Hour)

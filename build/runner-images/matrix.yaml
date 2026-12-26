@@ -592,6 +592,36 @@ items:
       (mx-smi/KMD 3.100.0, host MACA 3.8.5.14, 2026-12-12): Qwen3-0.6B answered a real chat
       request through the platform gateway. Single card only; no multi-card, PD or dGPU claim.
 
+  - id: maca3.9.0-vllm0.32.0
+    revision: r1
+    backend: maca
+    engine: vllm-032
+    catalog: false
+    platforms: [linux/amd64]
+    base: cr.metax-tech.com/public-ai-release/maca/vllm-metax@sha256:326a0ba09611a39b4f342e54fc6dd3f4a8340038ca250ef89c3f12b4acbdadeb
+    args:
+      ENGINE_VERSION: "0.32.0"
+      FRAMEWORK_VERSION: "3.9.0"
+      VLLM_METAX_WHEEL_URL: "https://repos.metax-tech.com/r/maca-pypi/packages/vllm-metax/0.32.0+g97189b.d20261204.maca3.10.1.10.torch2.10.0/vllm_metax-0.32.0+g97189b.d20261204.maca3.10.1.10.torch2.10.0-cp312-cp312-linux_x86_64.whl"
+      VLLM_METAX_WHEEL_SHA256: "595380dd598d7c41895bcc052acd2d7622a4aa340005b2d9d00049e4295b81f0"
+    requires: [engine, engine_import]
+    base_note: >-
+      Built on the digest-pinned MACA 3.9.0 vendor base with vLLM 0.32.0 and SHA-256-verified
+      vllm-metax 0.32.0+g97189b from repos.metax-tech.com/r/maca-pypi; preserves the base's
+      MXC550 fast QSA backend before upgrade and applies MACA 3.9 compat shims plus opt-in
+      METAX_W8A8_LMHEAD=1 acceleration.
+    note: >-
+      vLLM 0.32.0 + vLLM-metax 0.32.0 on MACA 3.9.0 (MXC550 tuned, Linux amd64). Unlocks FULL
+      CUDA graphs for hybrid GDN/QSA models, native --engram-config cpu_offload, BF16 GDN SSM
+      cache (--mamba-ssm-cache-dtype bfloat16), MXC550 fast QSA dispatch (5.6x-87.8x faster than
+      upstream v0.32 split-K QSA on MXC550, cos=0.999994), and opt-in METAX_W8A8_LMHEAD=1
+      (cos=0.999918, top1=100%). Validated on one MXC550 (64 GiB HBM, MACA 3.9.0.31,
+      torch 2.10.0+metax3.9.0.8, 2026-12-25) serving Qwen4-35B-A3B W4A8 (197.5 tok/s C=1 @ 25K,
+      1,522 tok/s C=64, 1,895 tok/s C=96 sustained, 874,346 KV tokens, GSM8K 96.74%) and W8A8
+      (138-179 tok/s C=1, 1,221 tok/s C=32, 1,469 tok/s C=48 sustained, 495,516 KV tokens,
+      GSM8K 96.66%); published to Huawei SWR (sha256:12a16875e47f), kept catalog: false until
+      platform gateway acceptance completes.
+
   # =======================================================================
   # Moore Threads MUSA
   # =======================================================================
@@ -1317,6 +1347,24 @@ items:
       原始运行日志未记录内核；同两台节点 2026-12-03 上报内核为
       4.19.90-89.46.v2401.ky10.aarch64 和 4.19.90-52.39.v2207.ky10.aarch64。
 
+  - id: cann9.2-910b-vllm0.32.0rc1
+    revision: r3
+    backend: cann
+    builder: prebuilt
+    engine: vllm
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:d4aa2da8f1cec4633070ef08dfde28b5d3f7f435c4f517c0d6370f86a57fb2be
+    platforms: [linux/arm64]
+    catalog: false
+    args: {ENGINE_VERSION: "0.32.0rc1"}
+    note: >-
+      DeepSeek-V4.1-Flash-1017 W8A8 在四台 910B（A2，64 GiB）上使用的 1P1D 专用镜像
+      （预填充 PCP8 × TP2，生成 DP8 × TP2），基于 cann9.2-910b-vllm0.32.0rc1-r1 追加
+      459.5 KiB 单层，合入 QLI v8 L0A 事件冲突与 mode=2 同步竞态修复、FQLIM v1 与通用 Python V5 钩子。
+      真机证据：2026-12-25 在 Ascend 910B4（aarch64，驱动 26.0.rc1）上验证
+      cann9.2-910b-vllm0.32.0rc1-r3（sha256:d4aa2da8...）：QLI v8 18/18 FP32 参照测试、
+      上游 FQLIM v1 93/93 pytest 与 400/400 次 mode=2 竞态回归（G=32/64，q=16/259，k=32768）全通，
+      并在真实 W4A8 权重上完成 PCP=2 + DSpark A/B 一致性验证。
+
   - id: cann9.2-a3-vllm0.32.0rc1
     revision: r1
     backend: cann
@@ -1328,22 +1376,26 @@ items:
       A3（910C）的 vllm 0.32.0 档，其余同 910b 档。
 
   - id: cann9.3-910b-vllm0.34.0rc1
-    revision: r1
+    revision: r2
     backend: cann
     builder: prebuilt
     engine: vllm
     manual_only: true
-    registry_sources: [quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1]
-    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:d1e08b0bf3d85124c20a253adfa9d8ff10754367c432fd1e8cfb27bd8a8e070e
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:f5bf9e886f999fa87d2d1e404f53ca20e2b1989461aeb7c51f78ea4fd9271e10
     args: {ENGINE_VERSION: "0.34.0rc1"}
     note: >-
-      上游 quay.io/ascend/vllm-ascend:v0.34.0rc1 多架构原样发布（amd64 与 arm64），
-      已同步至华为 SWR 与 quay.io 公网仓库及离线网盘，CANN 9.3.0，vLLM 0.34.0，不含 mooncake；
+      基于 cann9.3-910b-vllm0.34.0rc1-r1（上游 quay.io/ascend/vllm-ascend:v0.34.0rc1，
+      CANN 9.3.0，vLLM 0.34.0，不含 mooncake）多架构（amd64 与 arm64）追加 992 KiB 单层：
+      合入 ascendc_qli_v8_v034.patch（修复 QLI v8 mode=2 空首块 MTE2->MTE1 竞态与跨 gS1 位图槽位竞态、
+      128 块快速 PA DMA 与双层位图跳过）、ascendc_fqlim_v1.patch 与通用 Python V5 运行时钩子，
+      已以相同多架构摘要同步至华为 SWR 与 quay.io 公网仓库；
       需较新 910B 驱动（实测 26.2.RC1），标记为 manual_only 以免覆盖存量 CANN 9.1/9.2 机队的自动选档，
-      由 deepseek-ai/deepseek-v4.1-flash-1214 模板的 w4a8-vllm-ascend-910b-dp8-dspark 固定引用。
-      真机证据：2026-12-15 在 8 × Ascend 910B3（64 GiB，aarch64，驱动 26.2.RC1，CANN 9.3.0.P257）
-      验证 DeepSeek-V4.1-Flash-1214 W4A8（DP8+EP8+DSpark K=5+1M 上下文）：
-      64/256 并发持续输出 4,034.5 / 8,507.9 tok/s，GSM8K-100 98/100，4K-285K NIAH 100%。
+      由 deepseek-ai/deepseek-v4.1-flash-1214 与 meta-models/muse-glimmer-1.5-30b 昇腾 910B 模板固定引用。
+      真机证据：2026-12-25 在 Ascend 910B4 上通过 QLI v8 18/18 FP32 参照测试、FQLIM v1 87/87 上游 pytest
+      与 400/400 次 mode=2 竞态回归（G=32/64，q=16/259，k=32768）；r1 基线于 2026-12-15 在
+      8 × Ascend 910B3（64 GiB，aarch64，驱动 26.2.RC1，CANN 9.3.0.P257）验证 DeepSeek-V4.1-Flash-1214 W4A8
+      （DP8+EP8+DSpark K=5+1M 上下文）：64/256 并发持续输出 4,034.5 / 8,507.9 tok/s，GSM8K-100 98/100，4K-285K NIAH 100%。
 
   - id: cann9.3-910b-vllm0.35.0.dev1
     revision: r1

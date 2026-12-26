@@ -32,13 +32,44 @@ func TestAuditObjectsAreFiledWhereTheyBelong(t *testing.T) {
 		{PlatformTokenAuditObject(&PlatformToken{ID: 5, Name: "ci", TenantID: 2}), "platform_token", "5", "ci", 2},
 		{APIKeyAuditObject(&APIKey{ID: 6, Prefix: "gw-abc", Name: "app", TenantID: 2}), "api_key", "gw-abc", "app", 2},
 		{DeploymentAuditObject(&Deployment{ID: 8, Name: "chat", TenantID: 2}), "deployment", "8", "chat", 2},
+		{InstanceAuditObject(&Instance{UUID: "i-1", TenantID: 2}), "instance", "i-1", "", 2},
+		{BatchAuditObject(&Batch{ID: "batch_0123456789abcdef01234567", TenantID: 2}), "batch", "batch_0123456789abcdef01234567", "", 2},
+		{BatchFileAuditObject(&BatchFile{ID: "file-0123456789abcdef01234567", Filename: "in.jsonl", TenantID: 2}), "batch_file", "file-0123456789abcdef01234567", "in.jsonl", 2},
+		{BenchmarkRunAuditObject(&BenchmarkRun{ID: 9, Name: "run-1", TenantID: 2}), "benchmark", "9", "run-1", 2},
 		{NodeAuditObject(&Node{UUID: "n-1", Name: "rack-1", Hostname: "host-a"}), "node", "n-1", "rack-1", DefaultTenantID},
 		{NodeAuditObject(&Node{UUID: "n-1", Hostname: "host-a"}), "node", "n-1", "host-a", DefaultTenantID},
 		{ModelAuditObject(model), "model", "3", "qwen", DefaultTenantID},
 		{RegisteredModelAuditObject(model), "model", "3", "qwen", caller},
+		{ImageAuditObject(&Image{ID: 12, Name: "v0.10", ImageRef: "vllm/vllm-openai:v0.10"}), "image", "12", "vllm/vllm-openai:v0.10", DefaultTenantID},
+		{ImageSeriesAuditObject(&ImageSeries{ID: 13, Name: "vllm-cuda"}), "image_series", "13", "vllm-cuda", DefaultTenantID},
+		{InferenceTemplateAuditObject(&InferenceModel{ID: 14, ModelID: "qwen/qwen3-8b"}), "inference_template", "14", "qwen/qwen3-8b", DefaultTenantID},
+		{PrivateInferenceTemplateAuditObject(&InferenceModel{ID: 15, ModelID: "qwen/qwen3-8b-copy"}), "inference_template", "15", "qwen/qwen3-8b-copy", caller},
+		{CommunityCopyAuditObject(&CommunityCopy{CopyID: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", PlanID: "plan-1"}), "community_copy", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "plan-1", DefaultTenantID},
+		{CommunityStageAuditObject(2, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "plan-1"), "community_stage", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "plan-1", 2},
 		{SettingAuditObject("auth_policy"), "setting", "auth_policy", "auth_policy", DefaultTenantID},
 		{PriorityClassAuditObject("gold"), "priority_class", "gold", "gold", DefaultTenantID},
 		{TenantAuditObject(&Tenant{ID: 2, Slug: "acme"}), "tenant", "2", "acme", DefaultTenantID},
+		{TerminalSessionAuditObject(&TerminalSession{ID: 9, NodeUUID: "n-1"}), "terminal_session", "9", "n-1", DefaultTenantID},
+		{AgentUpgradeAuditObject(&AgentUpgradeRun{ID: 11, TargetVersion: "v26.12.0"}), "agent_upgrade", "11", "v26.12.0", DefaultTenantID},
+		{DebugSessionAuditObject("20261225-000000-abcdef01"), "debug_session", "20261225-000000-abcdef01", "20261225-000000-abcdef01", DefaultTenantID},
+		{DiagnosticsBundleAuditObject("20261225-000000-12345678"), "diagnostics_bundle", "20261225-000000-12345678", "20261225-000000-12345678", DefaultTenantID},
+		{KubeClusterAuditObject(&KubeCluster{UUID: "k-1", Name: "prod-k8s"}), "kube_cluster", "k-1", "prod-k8s", DefaultTenantID},
+		{SlurmClusterAuditObject(&SlurmCluster{UUID: "s-1", Name: "prod-slurm"}), "slurm_cluster", "s-1", "prod-slurm", DefaultTenantID},
+		{NetworkAuditObject(&Network{ID: 9, Name: "rdma-a"}), "network", "9", "rdma-a", DefaultTenantID},
+		{ManagementNetworkAuditObject(), "network", "0", "management", DefaultTenantID},
+		{ProviderAuditObject(&Provider{ID: 10, Name: "cloud-a", CredsCipher: "secret"}), "provider", "10", "cloud-a", DefaultTenantID},
+		{PullCredentialAuditObject(&SourceCredential{ID: 11, Host: "ghcr.io", Username: "bot", SecretCipher: "secret"}), "pull_credential", "11", "ghcr.io", DefaultTenantID},
+		{PullProxyAuditObject(&PullProxy{ID: 12, HTTPProxy: "http://user:pass@proxy.corp:3128", Username: "u", SecretCipher: "secret", Note: "note"}), "pull_proxy", "12", "http://proxy.corp:3128", DefaultTenantID},
+		{PullSourceRuleAuditObject(&PullSourceRule{ID: 13, Match: "docker.io/*", Note: "note"}), "pull_source_rule", "13", "docker.io/*", DefaultTenantID},
+		{SyncGroupAuditObject(&SyncGroup{ID: 14, Name: "rack-a"}), "sync_group", "14", "rack-a", DefaultTenantID},
+		{StorageAuditObject(&Storage{ID: 15, Name: "shared-nfs", MountOptions: "nfsvers=4"}), "storage", "15", "shared-nfs", DefaultTenantID},
+		{AIConfigAuditObject(&AIConfig{ID: 7, Name: "deepseek", APIKey: "secret"}), "ai_config", "7", "deepseek", DefaultTenantID},
+		{PlatformSSHKeyAuditObject(PlatformSSHKey{ID: 1, Fingerprint: "SHA256:abc", PrivateKeyCipher: "secret"}), "platform_ssh_key", "1", "SHA256:abc", DefaultTenantID},
+		{PluginAuditObject("acme.ext"), "plugin", "acme.ext", "acme.ext", DefaultTenantID},
+		{PluginOverrideAuditObject(12, "acme.ext"), "plugin_override", "12", "acme.ext", DefaultTenantID},
+		{ClusterInvitationAuditObject("hash-1"), "cluster_invitation", ClusterInvitationRef("hash-1"), ClusterInvitationRef("hash-1"), DefaultTenantID},
+		{ClusterMemberAuditObject("fp-1", "10.0.0.1:9443"), "cluster_member", "fp-1", "10.0.0.1:9443", DefaultTenantID},
+		{ClusterAuditObject("cluster-1"), "cluster", "cluster-1", "cluster-1", DefaultTenantID},
 	} {
 		tenant, err := c.obj.filedIn(caller)
 		if err != nil || tenant != c.tenant || c.obj.kind != c.kind || c.obj.id != c.id || c.obj.name != c.name {
@@ -95,15 +126,27 @@ func TestSystemAuditSources(t *testing.T) {
 // the platform's.
 var auditObjectEntities = map[string]string{
 	auditObjectUser: "User", auditObjectPlatformToken: "PlatformToken", auditObjectAPIKey: "APIKey", auditObjectDeployment: "Deployment",
-	auditObjectNode: "Node", auditObjectModel: "Model", auditObjectSetting: "Setting", auditObjectPriorityClass: "PriorityClass",
-	auditObjectTenant: "Tenant",
+	auditObjectInstance: "Instance", auditObjectBatch: "Batch", auditObjectBatchFile: "BatchFile", auditObjectBenchmark: "BenchmarkRun",
+	auditObjectNode: "Node", auditObjectModel: "Model", auditObjectImage: "Image", auditObjectImageSeries: "ImageSeries",
+	auditObjectInferenceTemplate: "InferenceModel", auditObjectCommunityCopy: "CommunityCopy", auditObjectCommunityStage: "CommunityOperation",
+	auditObjectSetting: "Setting", auditObjectPriorityClass: "PriorityClass",
+	auditObjectTenant: "Tenant", auditObjectIdentitySource: "UserIdentity",
+	auditObjectTerminalSession: "TerminalSession", auditObjectAgentUpgrade: "AgentUpgradeRun",
+	auditObjectDebugSession: "DebugSessionRecord", auditObjectKubeCluster: "KubeCluster", auditObjectSlurmCluster: "SlurmCluster",
+	auditObjectNetwork: "Network", auditObjectProvider: "Provider", auditObjectPullCredential: "SourceCredential",
+	auditObjectPullProxy: "PullProxy", auditObjectPullSourceRule: "PullSourceRule", auditObjectSyncGroup: "SyncGroup",
+	auditObjectStorage:  "Storage",
+	auditObjectAIConfig: "AIConfig", auditObjectPlatformSSHKey: "PlatformSSHKey",
+	auditObjectClusterInvitation: "ClusterInvitation", auditObjectClusterMember: "ClusterAdmission", auditObjectCluster: "ClusterIdentity",
 }
 
 // A kind belongs to whom its entity says it does.
 func TestAuditObjectOwnersMatchTheEntities(t *testing.T) {
 	owners := entityOwners(t)
 	for kind, owner := range auditObjectOwners {
-		if kind == auditObjectEvent {
+		if kind == auditObjectEvent || kind == auditObjectDiagnosticsBundle || kind == auditObjectPlugin || kind == auditObjectPluginOverride {
+			// audit_event is about the record itself; diagnostics bundles and
+			// plugins live on disk, and plugin overrides live in store/pstate.
 			continue
 		}
 		want := map[string]auditOwner{"tenant.": auditOwnerTenant, "platform.": auditOwnerPlatform}[owners[auditObjectEntities[kind]]]

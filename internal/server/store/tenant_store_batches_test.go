@@ -22,10 +22,10 @@ func TestTenantBatchesStayInTheirTenant(t *testing.T) {
 		h          *TenantStore
 		file, name string
 	}{{first, "file-mine", "batch_mine"}, {second, "file-theirs", "batch_theirs"}} {
-		if err := c.h.CreateBatchFile(&BatchFile{ID: c.file, UserID: 1, Purpose: BatchFilePurposeInput, Filename: "in.jsonl", Lines: 1, CreatedAt: now}); err != nil {
+		if err := c.h.CreateBatchFile(testAudit(), &BatchFile{ID: c.file, UserID: 1, Purpose: BatchFilePurposeInput, Filename: "in.jsonl", Lines: 1, CreatedAt: now}); err != nil {
 			t.Fatal(err)
 		}
-		if err := c.h.CreateBatch(&Batch{ID: c.name, UserID: 1, Endpoint: "/v1/chat/completions", InputFileID: c.file, CompletionWindow: "24h",
+		if err := c.h.CreateBatch(testAudit(), &Batch{ID: c.name, UserID: 1, Endpoint: "/v1/chat/completions", InputFileID: c.file, CompletionWindow: "24h",
 			Status: BatchInProgress, Total: 1, CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour)}, map[string]string{"team": c.name}); err != nil {
 			t.Fatal(err)
 		}
@@ -63,10 +63,10 @@ func TestTenantBatchesStayInTheirTenant(t *testing.T) {
 		if _, err := c.h.GetBatchFile(c.otherFile); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d reads the other tenant's file: %v", c.h.Tenant(), err)
 		}
-		if err := c.h.DeleteBatchFile(c.otherFile); !errors.Is(err, ErrNotFound) {
+		if err := c.h.DeleteBatchFile(testAudit(), c.otherFile); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d deletes the other tenant's file: %v", c.h.Tenant(), err)
 		}
-		if _, err := c.h.RequestBatchCancel(c.other, now); !errors.Is(err, ErrNotFound) {
+		if _, err := c.h.RequestBatchCancel(testAudit(), c.other, now); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d cancels the other tenant's batch: %v", c.h.Tenant(), err)
 		}
 	}

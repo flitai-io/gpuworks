@@ -85,6 +85,7 @@ type clusterEnrollment struct {
 	liveMembers             func(ctx context.Context) ([]store.ClusterLiveMember, error)
 	checkAdmissionInUse     func(ctx context.Context, key string, now time.Time) (bool, error)
 	clusterClock            func() time.Time
+	proxies                 *auth.ProxyTrust
 }
 
 // ClusterEnrollmentRouter exposes enrollment's public-certificate operations.
@@ -121,6 +122,7 @@ func ClusterEnrollmentRouter(ctx context.Context, d ClusterEnrollmentDeps) (http
 		liveMembers:             d.LiveMembers,
 		checkAdmissionInUse:     d.CheckAdmissionInUse,
 		clusterClock:            d.ClusterClock,
+		proxies:                 d.Proxies,
 	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.Recoverer)
@@ -157,7 +159,7 @@ func ClusterEnrollmentRouter(ctx context.Context, d ClusterEnrollmentDeps) (http
 	if d.Membership != nil {
 		// Changing the membership configures the server, as inviting a
 		// member does (docs/adr/0137 decision 6).
-		members := &clusterMembers{membership: d.Membership}
+		members := &clusterMembers{membership: d.Membership, store: d.Store, audit: enrollmentAudit(d.Proxies, auth.ActionServerConfigure)}
 		route(r.With(configure), http.MethodGet, "/api/v1/cluster/members", members.list)
 		route(r.With(configure), http.MethodPost, "/api/v1/cluster/members/remove", members.remove)
 		route(r.With(configure), http.MethodPost, "/api/v1/cluster/members/replace", members.replace)
@@ -201,6 +203,7 @@ func (a *clusterEnrollment) invite(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, 401, ErrorAuthenticationRequired, "authentication required", nil)
 		return
 	}
+	by := enrollmentAudit(a.proxies, auth.ActionServerConfigure)(r)
 	var invitation store.ClusterInvitation
 	var token string
 	var err error
@@ -217,9 +220,9 @@ func (a *clusterEnrollment) invite(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		invitation, token, err = a.store.IssueClusterInvitationWithReplacement(r.Context(), a.identity.ClusterID, claims.UserID, time.Duration(seconds)*time.Second, req.AuthorizedEnrollmentOrigin, req.ReplacesKeyFingerprint, live)
+		invitation, token, err = a.store.IssueClusterInvitationWithReplacementAudited(r.Context(), by, a.identity.ClusterID, claims.UserID, time.Duration(seconds)*time.Second, req.AuthorizedEnrollmentOrigin, req.ReplacesKeyFingerprint, live)
 	} else {
-		invitation, token, err = a.store.IssueClusterInvitationWithOrigin(r.Context(), a.identity.ClusterID, claims.UserID, time.Duration(seconds)*time.Second, req.AuthorizedEnrollmentOrigin)
+		invitation, token, err = a.store.IssueClusterInvitationWithOriginAudited(r.Context(), by, a.identity.ClusterID, claims.UserID, time.Duration(seconds)*time.Second, req.AuthorizedEnrollmentOrigin)
 	}
 	if err != nil {
 		clusterOperationError(w, err)
@@ -275,7 +278,7 @@ func (a *clusterEnrollment) enroll(w http.ResponseWriter, r *http.Request) {
 	if a.liveMembers != nil {
 		live, liveErr = a.liveMembers(r.Context())
 	}
-	admission, err := a.store.ClaimClusterInvitationWithReplacement(r.Context(), req.ClusterID, strings.TrimPrefix(values[0], "Bearer "), key, address, req.EnrollmentOrigin, live, liveErr)
+	admission, err := a.store.ClaimClusterInvitationWithReplacementAudited(r.Context(), clusterEnrollmentAudit(a.proxies, r), req.ClusterID, strings.TrimPrefix(values[0], "Bearer "), key, address, req.EnrollmentOrigin, live, liveErr)
 	if err != nil {
 		if errors.Is(err, store.ErrClusterLiveMembersUnavailable) {
 			enrollmentUnavailable(w, err, "live cluster membership is temporarily unavailable to validate replacement binding")

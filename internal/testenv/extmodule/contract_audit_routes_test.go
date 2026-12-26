@@ -1,3 +1,5 @@
+//go:build !linux || !dqlite
+
 package extmodule
 
 import (

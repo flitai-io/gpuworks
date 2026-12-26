@@ -11,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/automation"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/lifecycle"
@@ -144,7 +145,10 @@ func (a *automationAdapter) Sleep(deploymentID uint, level int, held bool, insta
 	if err != nil {
 		return automation.SleepResult{}, err
 	}
-	order := planning.SleepOrder{Pref: planning.SleepPreference(level), Mode: proto.SleepModeWait, Held: held, Sightings: a.orders.Sightings()}
+	order := planning.SleepOrder{
+		Pref: planning.SleepPreference(level), Mode: proto.SleepModeWait, Held: held, Sightings: a.orders.Sightings(),
+		Audit: store.SystemAudit(store.AuditSourceAutomation, auth.ActionDeploymentsOperate.Name()),
+	}
 	if instances != nil {
 		insts, err := a.store.InstancesForDeployment(deploymentID)
 		if err != nil {
@@ -222,7 +226,7 @@ func (a *automationAdapter) Wake(deploymentID uint, held bool, record map[string
 	var woken []store.Instance
 	var refused []planning.WakeRefusal
 	if len(sleepers) > 0 {
-		woken, refused, err = planning.OrderWake(a.store, dep, match, sleepers, true, whole && len(kept) == 0, autoWake(record))
+		woken, refused, err = planning.OrderWake(a.store, store.SystemAudit(store.AuditSourceAutomation, auth.ActionDeploymentsOperate.Name()), store.DeploymentAuditObject(dep), dep, match, sleepers, true, whole && len(kept) == 0, autoWake(record))
 		if err != nil {
 			return automation.WakeResult{}, err
 		}
@@ -305,7 +309,7 @@ func (a *automationAdapter) WakeWaiting(deploymentID uint, uuids []string, recor
 	if len(waiting) == 0 {
 		return nil, nil
 	}
-	woken, _, err := planning.OrderWake(a.store, dep, match, waiting, true, false, autoWake(record))
+	woken, _, err := planning.OrderWake(a.store, store.SystemAudit(store.AuditSourceAutomation, auth.ActionDeploymentsOperate.Name()), store.DeploymentAuditObject(dep), dep, match, waiting, true, false, autoWake(record))
 	if errors.Is(err, store.ErrTenantDisabled) {
 		// A disabled tenant wakes nothing (ADR 0100 decision 5): the wait
 		// goes on, woken by nothing, until the tenant is enabled again or

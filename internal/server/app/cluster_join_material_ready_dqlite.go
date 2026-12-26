@@ -57,7 +57,7 @@ func openJoinedMaterialStore(ctx context.Context, session *ClusterRaftSession) (
 		materials.RecordCandidateProofStage(ctx, materials.ProofStageInputsIncomplete, nil)
 		return nil, false, nil
 	}
-	st, err := store.OpenJoinedMemberStore(ctx, session.db, bus.New())
+	st, err := store.OpenJoinedMemberStoreWith(ctx, session.db, bus.New(), store.OpenOptions{Audit: session.audit})
 	if err != nil {
 		materials.RecordCandidateProofStage(ctx, materials.ProofStageJoinedStore, err)
 		ready, err := materialReadinessFailure(ctx, err)

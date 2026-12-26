@@ -42,11 +42,17 @@ var (
 )
 
 func consoleOwner(c api.BatchCaller) batch.Owner {
+	a := c.Audit
 	return batch.Owner{
 		TenantID:             normalizeTenant(uint(c.Tenant)),
 		UserID:               c.UserID,
 		All:                  c.All,
 		ChoosesPriorityClass: c.ChoosesPriorityClass,
+		Audit: batch.Audit{
+			TenantID: uint(a.Tenant), ActorKind: a.ActorKind, ActorUserID: a.ActorUserID, ActorName: a.ActorName,
+			OnBehalfOf: a.OnBehalfOf, Action: a.Action, RequestID: a.RequestID,
+			ClientAddr: a.ClientAddr, PeerAddr: a.PeerAddr, CredentialRef: a.CredentialRef, Mark: a.Mark,
+		},
 	}
 }
 
@@ -312,9 +318,9 @@ func GatewayAuth(px *proxy.Proxy, classify func(error) error, restrictions func(
 		if restrictions != nil {
 			activeRestrictions = restrictions()
 		}
-		claims := auth.Claims{UserID: key.UserID, Role: key.Role, TenantID: key.TenantID, Restrictions: activeRestrictions}
+		claims := auth.Claims{UserID: key.UserID, Username: key.Username, Role: key.Role, TenantID: key.TenantID, Restrictions: activeRestrictions}
 		// The batch acts in the key's tenant; a request the gateway accepted
 		// without a key acts in the default tenant.
-		return batch.Owner{TenantID: normalizeTenant(key.TenantID), UserID: caller.UserID, APIKeyID: caller.APIKeyID}, claims, nil
+		return batch.Owner{TenantID: normalizeTenant(key.TenantID), UserID: caller.UserID, APIKeyID: caller.APIKeyID, APIKeyPrefix: key.Prefix}, claims, nil
 	}
 }

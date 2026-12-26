@@ -276,7 +276,11 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		// And clusterReadTransaction, for two lookups that ran in an exempt
 		// write transaction before: ClusterCertificateAuthorization and
 		// ClusterAdmissionReplacesKey, First and Find on the identity, the
-		// admission and its invitation, on the read pool.
+		// admission and its invitation, on the read pool. And the audit
+		// retention snapshot (AuditRetentionStatus: min/max id, recent row
+		// sample, last trim_size) and chained export range/page reads
+		// (ResolveAuditExportRange, ReadAuditChainRange: oldest row + chain
+		// page of one moment on the read pool).
 		`sql\.TxOptions\{ReadOnly: true\}`: {
 			"store/session.go": 1, "store/account_mfa_challenge.go": 1, "store/yield_policy.go": 1,
 			"store/pushed_state.go": 1, "store/node_work.go": 2, "store/kept_instances.go": 1,
@@ -284,6 +288,7 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 			"uxstore/named_ids.go": 1, "store/closed_cluster_discovery_dqlite.go": 1, "store/uninstall_inventory.go": 1,
 			"store/backup_sqlite_schema.go": 1, "cluster/quorum_snapshot.go": 1, "store/legacy_joined_runtime_dqlite.go": 1,
 			"store/material_read_tx_dqlite.go": 1, "store/audit_verify.go": 1, "store/cluster_admission.go": 1,
+			"store/audit_chain_read.go": 2, "store/audit_retention.go": 1,
 		},
 		// Every Store on a cluster's database. Those bound to the member's key
 		// are checked: the runtime, a joined member, the legacy joined runtime
@@ -292,7 +297,7 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		// activation), the upgrade session, which acts for the operator, and a
 		// backup's read of its own database image: a closed file opened
 		// read-only and immutable, never a member's database (GWKS-750).
-		`OpenReplicated\(`: {"store/replicated.go": 1, "store/runtime_dqlite.go": 2, "store/cluster_join_store_dqlite.go": 2, "store/legacy_joined_runtime_dqlite.go": 1,
+		`OpenReplicated(With)?\(`: {"store/replicated.go": 3, "store/runtime_dqlite.go": 2, "store/cluster_join_store_dqlite.go": 2, "store/legacy_joined_runtime_dqlite.go": 1,
 			"store/import_runtime_dqlite.go": 1, "store/cluster_upgrade_session_dqlite.go": 1, "app/cluster_restore_linux.go": 2, "app/address_activation_linux.go": 2,
 			"store/restore_image.go": 1},
 	}

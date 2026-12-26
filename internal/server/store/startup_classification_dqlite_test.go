@@ -60,7 +60,7 @@ func newClassificationFixture(t *testing.T) classificationFixture {
 }
 
 func (f classificationFixture) observe(ctx context.Context, db *gorm.DB) (bool, error) {
-	return observeEstablishedRuntimeSnapshot(ctx, db, f.expected, f.key, f.address, f.raftDir)
+	return observeEstablishedRuntimeSnapshot(ctx, db, f.expected, f.key, f.address, f.raftDir, false)
 }
 
 // holdWriter takes the database's one writer on the local scheduling pool,

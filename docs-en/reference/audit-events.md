@@ -2,7 +2,7 @@
 
 A build that keeps audit events stores each event as one row of the table `audit_events` in the main database, and the rows form one hash chain ([ADR 0104](../adr/0104-audit-events.md)). This page is the exact description of the table, the encoding of the chain and the rules for verifying it, for tools that compute the hashes again elsewhere.
 
-Only a build that compiles in a module which enables audit has this table ([Extension Points](../dev/extensions.md)). Other builds do not have it and refuse to open a database that does (`AUDIT_REQUIRED`). The replicated database does not support audit events yet. So far the only successful writes that leave audit events are creating, changing and deleting request priority classes, choosing the default one, `PUT /api/v1/settings/{key}`, signing in and out ([see below](#登录与登出)), what users change of their own account ([see below](#用户对自己账号的改动)), what administrators change of accounts ([see below](#管理员对账号的改动)), what platform administrators change of tenants ([see below](#平台管理员对租户的改动)), changes of platform tokens and API keys ([see below](#平台令牌与-api-key)), and account or credential writes from system sources ([see below](#系统来源)); the routes of extensions are described [below](#扩展的路由), and refused and failed writes under [Refused and failed requests](#被拒绝与失败的请求). The core itself has no route or page that reads them: compiled modules read and show them through the Host ([Reading audit events](../dev/extensions.md#审计事件的读取)). Nothing prunes them on a schedule yet.
+Only a build that compiles in a module which enables audit has this table ([Extension Points](../dev/extensions.md)). Other builds do not have it and refuse to open a database that does (`AUDIT_REQUIRED`). The replicated database does not support audit events yet. So far the only successful writes that leave audit events are creating, changing and deleting request priority classes, choosing the default one, `PUT /api/v1/settings/{key}`, signing in and out ([see below](#登录与登出)), what users change of their own account ([see below](#用户对自己账号的改动)), what administrators change of accounts ([see below](#管理员对账号的改动)), changes and refused sign-ins from identity connectors through `host.accounts` ([see below](#外部身份与目录同步)), what platform administrators change of tenants ([see below](#平台管理员对租户的改动)), changes of platform tokens and API keys ([see below](#平台令牌与-api-key)), and account or credential writes from system sources ([see below](#系统来源)); the routes of extensions are described [below](#扩展的路由), and refused and failed writes under [Refused and failed requests](#被拒绝与失败的请求). The core itself has no route or page that reads them: compiled modules read and show them through the Host ([Reading audit events](../dev/extensions.md#审计事件的读取)). Nothing prunes them on a schedule yet.
 
 ## What a row holds
 
@@ -16,7 +16,7 @@ A fact that is absent is stored as NULL, never as an empty string; only `actor_n
 | `actor_kind` | text | One of `session`, `platform_token`, `api_key`, `system`, `extension`, `enrollment_token`, `cluster_member` |
 | `actor_user_id` | integer, nullable | The user id of the actor; only the first three kinds have one |
 | `actor_name` | text, 255 | The username at the time, or the name of the system source, extension or cluster; an empty string when none is known |
-| `on_behalf_of` | text, 64, nullable | Who sent the request for the user: `assistant` (the AI assistant) or `mcp` (an MCP client); empty when the user sent it. The server sets it by the entry the request came through, never from a request header |
+| `on_behalf_of` | text, 64, nullable | Who sent the request for the user: `assistant` (the AI assistant), `mcp` (an MCP client), or the compiled module writing on behalf of a signed-in user (kept behind an agent when one is already acting); empty when the user sent it. The server sets it by the entry the request came through, never from a request header |
 | `action` | text, 128 | The action, such as `deployments.delete` |
 | `object_kind`, `object_id`, `object_name` | text, 128, 128 and 255, nullable | The kind of the object, its stable identifier and its name at the time |
 | `result` | text | `ok`, `refused` or `failed` |
@@ -95,6 +95,28 @@ The actor is the administrator and the object is the account that was changed. T
 - Passwords, the text of the display name, API keys, the reason and the end of a lock, and the source and the subject of an external identity are not written to any column.
 - A refused or failed request has the same action name and is filed in the administrator's own tenant, as described [above](#被拒绝与失败的请求).
 
+## External identities and directory sync
+
+When an identity connector changes an account through `host.accounts` (`Host.Accounts` and `Host.AccountsFor`), the actor is the connector module (`actor_kind = extension`, `actor_name` set to the module name), the object is that account, and the event is filed in the account's tenant:
+
+| Operation | Action | When |
+|---|---|---|
+| Provision on sign-in, create in `Upsert` | `users.create` | A new external account was created |
+| Rename in `Upsert` | `users.rename` | The linked account's username changed. Nothing is recorded when it is the same |
+| Display name in `Upsert` | `users.set_display_name` | The linked account's display name changed. Nothing is recorded when it is the same; changing both username and display name in one `Upsert` leaves two events |
+| `Disable`, `Enable` | `users.disable`, `users.enable` | The account was disabled or enabled. Nothing is recorded when it already was |
+| `Lock`, `Unlock` | `users.lock`, `users.unlock` | The account was locked or unlocked. Nothing is recorded when nothing was written |
+| `RevokeSessions` | `auth.sign_out` | Active sessions of the account ended. Nothing is recorded when there were none |
+
+- Calls through `Host.AccountsFor(ctx)` carry the request's `request_id`, `client_addr` and `peer_addr` (resolved under trusted proxy rules) and count as the request's audit report, so the core does not add a route-level `ok` event beside them. `Host.CompleteSignIn` uses it automatically; a background directory sync without a request (`Host.Accounts()`) leaves the request id and addresses empty.
+- A directory sync that changes nothing leaves no event. When a write returns an unknown commit outcome (`CLUSTER_WRITE_OUTCOME_UNKNOWN`), the adapter appends one `failed` event directly, naming the account if known before the write or otherwise the identity source (`identity_source`).
+- **Refused connector sign-ins** (action `auth.sign_in`, result `refused`):
+  - A linked account that is disabled or locked (`USER_DISABLED`, `ACCOUNT_LOCKED`): the actor is the connector module, the object is the account, and the event is filed in the account's tenant.
+  - A linked account whose tenant is disabled (`TENANT_DISABLED`): recorded when the ticket is redeemed at `GET /api/v1/auth/complete`, with the account (`session`) as actor and object, in the account's tenant.
+  - An unlinked identity refused with `TENANT_DISABLED`, `IDENTITY_NOT_PROVISIONED` or `IDENTITY_USERNAME_TAKEN`: the actor is the connector module, the object is the identity source (`object_kind = identity_source`, `object_id` and `object_name` set to the source name), and the event is filed in the view's tenant; when the tenant does not exist (`TENANT_NOT_FOUND`, or a view of a missing tenant), it is filed in the default tenant. Unlinked refusals share the per-tenant and overall sign-in rate budgets, keyed by client address (or module and source name when there is no address).
+  - Refusals at the identity source (`IDENTITY_SIGN_IN_FAILED`, `RefuseSignIn`), invalid tickets or handles, and ordinary database errors (other than an unknown commit outcome) leave no event.
+- External identity subjects and proposed usernames for accounts that were not created are never written to any column.
+
 ## What platform administrators change of tenants
 
 The actor is the platform administrator and the object is the tenant, named by its slug. A tenant is platform data, so the event is filed in the default tenant.
@@ -135,6 +157,8 @@ Writes the platform makes without an HTTP request are recorded with `actor_kind 
 | `seed` | `apikeys.manage` | A default API key was created for an empty key set. Nothing is recorded when a key already exists |
 | `reset_password` | `auth.password` | Offline `gpuworks reset-password` reset an account's password and removed its second factors |
 | `admin_session` | `auth.sign_in` | A local administrator session was issued over the local socket (carries the new session's `credential_ref`); the caller's free-text `actor` stays in the log line and is not written to any column |
+| `retention` | `audit.trim` / `audit.trim_size` | A starting anchor written in the same transaction when the leader trims expired or over-limit rows in batches (object is the last deleted `audit_event`, carrying `anchor_hash`) |
+| `restore` | `audit.restore` | A restore marker appended when restoring a backup that carries the `audit` marker (object is the restored chain head `audit_event`, or none when empty), explaining that subsequent `id`s resume from the backup head |
 
 - `gpuworks reset-password` and `serve` share the same audit setting and audit storage. When the event is stored in the main database and cannot be written, the password change rolls back and the command fails; when a separate storage cannot keep it, the password change stands, the command logs a warning and succeeds.
 - The initial password, the new password, the default API key and their hashes are not written to any column.
@@ -147,6 +171,7 @@ When a write route of an extension (a compiled module or a plugin package) answe
 - Routes that need a sign-in: the actor is the caller, the event is filed in the caller's tenant, and there is no limit.
 - Routes that need no sign-in: `actor_kind` is `extension`, `actor_name` is the extension's name, and the event is filed in the default tenant with the client's address. The limits in the table below apply; what is over them is dropped and counted as `rate_limited`. Only successes are recorded: refusals, failures, unknown outcomes and requests whose client left midway are neither recorded nor counted.
 - A compiled module can declare on a route why its successes leave no event (a POST that only computes, or a chunk of a session that is audited itself). Its refusals and failures are recorded all the same.
+- A compiled module can also record its own events via `Tables().WriteAudited(ctx, host.ModuleAudit(ctx, action), fn)` (same transaction on the main storage, one attempt after commit on a separate storage; returning no objects marks unchanged) or `host.AppendAudit(ctx, event)` (one attempt of at most 2 seconds, counted on failure; the module must not undo its work for an append error). Actions must carry the `<module>.` prefix (`AUDIT_ACTION_NOT_OWNED`), non-empty object kinds must be `<module>.<type>` (`AUDIT_OBJECT_KIND_NOT_OWNED`), and a named tenant must exist (`TENANT_NOT_FOUND`); all three checks run whether audit is enabled or not. The core derives the actor from `ctx`: the caller with `on_behalf_of` set to the module (keeping `assistant`/`mcp` when already set) on signed-in requests, and the module itself (`actor_kind = extension`) on public routes and background goroutines. Both raise the request mark (including on public routes) to suppress the route-level `ok`; `AppendAudit` with `refused` or `failed` also sets `notOK`.
 
 This event is appended after the extension's write, within at most 2 seconds; it is lost when the server crashes between the two.
 
@@ -237,11 +262,17 @@ Anyone who can change the database file can turn the CHECK constraints off and w
 
 ## Pruning
 
-A prune deletes only at the oldest end, in ascending `id`, at most 200 rows per transaction, and stops at the first row that has not expired. A row behind it with an earlier `at` (the system clock had gone back when it was written) is deleted only once that row has expired. The last row of the chain is never deleted.
+Audit retention days are stored in the dedicated setting key `audit_retention_days` (default 180 days, range 30–1825, isolated from community `data_retention`). Trimming runs only in the leader's `opsstats` maintenance loop (single-node SQLite and replicated `dqlite` alike):
 
-A row whose `at` is more than an hour later than the present was written while the clock ran ahead. It is deleted together with expired rows that follow it, and kept when there are none.
+- **Age trimming**: deletes only from the oldest end in ascending `id`, at most 200 rows per transaction, stopping at the first row that has not expired. A row behind it with an earlier `at` (written after a backward clock jump) waits until the earlier row expires. The last row of the chain is never deleted. A row whose `at` is more than an hour ahead of now is deleted together with expired rows that follow it, and kept when none follow.
+- **Clock-jump guard**: on Linux the leader compares wall time against `CLOCK_BOOTTIME` (which includes suspend time). If wall time advances more than an hour ahead of elapsed boot time within a term, age trimming pauses and reports `AUDIT_TRIM_PAUSED{clock_jump_seconds}` in both retention status and logs until the skew drops within an hour, a new term begins, or 24 steady hours elapse and reset the baseline.
+- **Size trimming and warnings**: core constants `AuditMaxRows = 500,000` and `AuditWarnRows = 350,000` (measured on the real 9-index schema at ~433 B/row realistic and ~2.77 KB/row long-text so the database stays under the 1 GiB cluster offline backup limit). Reaching the warning line surfaces `AUDIT_SIZE_NEAR_LIMIT{rows, limit_rows}`. When rows still exceed the cap after age trimming (or while age trimming is paused for clock skew), full 200-row batches are deleted from the oldest end until rows are at or below the cap, writing `audit.trim_size` anchors and surfacing `AUDIT_TRIMMED_EARLY{retention_days, kept_days, last_trim_at}` for the configured retention window. Storage without `TrimBySize` omits row limits and row/byte estimates.
+- **Anchors and damage**: each batch appends one anchor in the same transaction (`system`/`retention`, action `audit.trim` or `audit.trim_size`, object set to the last deleted row, `anchor_hash` set to its `hash`). Before deleting, the batch is re-verified against the prior anchor; on mismatch, deletion proceeds but the anchor records `result = failed` and `code = AUDIT_CHAIN_BROKEN`, which verification lists separately.
 
-Each batch appends one anchor in the same transaction: the actor is `retention` of the kind `system`, the action is `audit.trim`, the object is the last row deleted, and `anchor_hash` is the `hash` of that row. Before it deletes, the prune computes the batch again by the rules above. When the batch does not match, it is still deleted, but the anchor has the `result` `failed` and the `code` `AUDIT_CHAIN_BROKEN`, and a verification lists such anchors separately.
+## Streaming export and restore marker
+
+- **Streaming export**: supports `ndjson` and `csv`. An unfiltered platform time-range NDJSON export resolves a contiguous `[from_id, to_id)` range via `(at, id)` (with a +1 hour future-clock guard), streams all columns in ascending `id` order (hex chain columns and explicit `null` values), and finishes with a summary line `{"summary":true,"count":...,"from_id":...,"to_id":...,"first_id":...,"last_id":...,"last_hash":...}` that an independent verifier can check standalone; adjacent exports join end-to-end when the earlier `to_id` equals the later `from_id`. If concurrent trimming overtakes the export, streaming aborts with an error and omits the summary line. Tenant exports cover only the caller's tenant and strip chain columns and `peer_addr`; filtered exports and CSV cannot be verified standalone.
+- **Backup restore marker**: cluster restores append `audit.restore` in the same transaction as `TakeRestoredImage` whenever the restored image carries the `audit` marker. Single-node restores write and fsync `.audit-restore-pending` in the data directory before replacing database files; the next write-capable open (server startup, maintenance command, SQLite conversion, or cluster initialization) idempotently appends `audit.restore` before any other audit row and removes the marker file (removing it without appending if the restored database lacks the `audit` marker).
 
 ## What the hash chain cannot detect
 
@@ -253,9 +284,9 @@ The chain detects changes made without computing the hashes again: a row in the 
 
 The first two are found with a chain head kept outside the database (the `id` and `hash` of the last row of a verification): in later verifications the `hash` of that `id` must be the same. The third is found only with a copy of the events kept outside the database. Restoring a backup also takes the chain back to its head at the time of the backup, and later rows use those `id`s again.
 
-<!-- translation-source-sha256: 6d316ca0a541806950830d00259c4721ec9db13e9305bbcb2700376ec7f105e1 # Audit Event Storage and Hash Chain -->
+<!-- translation-source-sha256: 74532f77f8a3c9886df0b5f02c7aecccfd1ad3f3393a9ced5cee478e439a424e # Audit Event Storage and Hash Chain -->
 
-<!-- translation-source-sha256: 618cb487a33f9c704d24f3c6641c725c0e9b2f08941544ee373ef6722877e5f9 ## What a row holds -->
+<!-- translation-source-sha256: 818f65183e9b9196941b182b7644c10d571ee781fb5d41fed85a8663ace071dc ## What a row holds -->
 
 <!-- translation-source-sha256: 012f1a8e190da9a1ef9611c685ddddc4faf9fe7e5dc6fea58dfda39bb87f88bd ## Refused and failed requests -->
 
@@ -265,13 +296,15 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: c47fee0cddcd3c8e1b792997b8ad4d863277075d7fc8091265131eac9cae7ffd ## What administrators change of accounts -->
 
+<!-- translation-source-sha256: 8cd8f6f191cbda5231f4c4498b9f3aa0808e397263dffc80403de3a9889943fc ## External identities and directory sync -->
+
 <!-- translation-source-sha256: d464bd6ce5a4c5f3cddd5b295975d159ce1c499c5c624143cd757e166b61ab96 ## What platform administrators change of tenants -->
 
 <!-- translation-source-sha256: 6a21739f8c6611e0b3008651a6168602ba711ce749e56766fa304b21d2e4b0f5 ## Platform tokens and API keys -->
 
-<!-- translation-source-sha256: 629619ece344314300fa170c54a33695c083399e427f3bec0e6e3ad4e40fe604 ## System sources -->
+<!-- translation-source-sha256: a747c116e457bb34c0ec44882c1c7026ab542ca20065f1eb03c7261dd4972817 ## System sources -->
 
-<!-- translation-source-sha256: 3552082f4a9d2ce3bb8f62b52678a72df5bcefa5b953f23d089370973bd89be3 ## Extension routes -->
+<!-- translation-source-sha256: eb3dee4026c58918c76378dda8170a8f234e5959744c42b9464089837bade44b ## Extension routes -->
 
 <!-- translation-source-sha256: aa1edb4654c056fb5c8a04afc84fb641bf78d4df710362b7f29c6dcf5f387ed5 ## Events that were not recorded -->
 
@@ -281,6 +314,8 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: 397a1c57775070a2da33292028741910ff363d9dfdf5bddaf62fd90959d1538d ## Rows with a wrong storage class -->
 
-<!-- translation-source-sha256: b67764c27375adc014c7cc1d49bb70c47f3e255d5180ff41d9bbc5563a8c3db5 ## Pruning -->
+<!-- translation-source-sha256: 4ca6d0b9d94316af4e4292ff3a09b6a06702ab6d2152a47b66d29f8e06432bb4 ## Pruning -->
+
+<!-- translation-source-sha256: 4ecec3147f394dabeb658a7836ed27e4e170dcf5c4d85ed8db1581e5622eeb15 ## Streaming export and restore marker -->
 
 <!-- translation-source-sha256: f30a4784588220682473a3e8e7f73e30c51387e9cc9fa80bc2ef8b4c0aaefbec ## What the hash chain cannot detect -->

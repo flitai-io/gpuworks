@@ -291,7 +291,7 @@ func TestStoppedDeploymentWithSleepOrderStaysStopped(t *testing.T) {
 	}
 	for i := range deps {
 		if deps[i].Name == "asleep" {
-			if err := f.st.SetDeploymentState(deps[i].ID, store.DeployStopped); err != nil {
+			if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), deps[i].ID, store.DeployStopped); err != nil {
 				t.Fatal(err)
 			}
 		}

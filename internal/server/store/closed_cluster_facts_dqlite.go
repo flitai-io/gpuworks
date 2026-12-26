@@ -33,7 +33,7 @@ func (s *LegacyJoinedRaftSession) ReadLocalQuorumFacts(ctx context.Context, requ
 	if db == nil || db.ID != id || db.Address != address || id == 0 {
 		return fail(errors.New("native session is unavailable"))
 	}
-	legacy, phase, admissions, proof, err := readLocalQuorumFacts(ctx, db, address, raftDir, requesterKey)
+	legacy, phase, admissions, proof, err := readLocalQuorumFacts(ctx, db, address, raftDir, requesterKey, s.clusterAudit())
 	if err != nil {
 		return fail(err)
 	}
@@ -56,7 +56,7 @@ func (s *LegacyJoinedRaftSession) ReadLocalQuorumFacts(ctx context.Context, requ
 // snapshot, bracketed by the quorum proof. It is what an established
 // member's session reads and what a member running as a single member
 // reads through its open store.
-func readLocalQuorumFacts(ctx context.Context, db *cluster.Database, address, raftDir, requesterKey string) (bool, MaintenancePhaseState, []ClusterAdmission, cluster.QuorumProof, error) {
+func readLocalQuorumFacts(ctx context.Context, db *cluster.Database, address, raftDir, requesterKey string, audit bool) (bool, MaintenancePhaseState, []ClusterAdmission, cluster.QuorumProof, error) {
 	clusterID, pin := db.TransportIdentity()
 	expected := ClusterIdentity{ClusterID: clusterID, CAFingerprint: pin, Protocol: ClusterProtocolVersion}
 	providerKey := db.TransportMemberKey()
@@ -70,10 +70,10 @@ func readLocalQuorumFacts(ctx context.Context, db *cluster.Database, address, ra
 		}
 		// A member whose executable is ahead of the schema still observes
 		// the cluster for its peers.
-		if _, err := classifyEstablishedRuntimeSnapshot(ctx, gormTx, expected, providerKey, address, raftDir); err != nil && !errors.Is(err, ErrSchemaUpgradePending) {
+		if _, err := classifyEstablishedRuntimeSnapshot(ctx, gormTx, expected, providerKey, address, raftDir, audit); err != nil && !errors.Is(err, ErrSchemaUpgradePending) {
 			return err
 		}
-		legacy, phase, admissions, err = readClosedClusterFactsDB(ctx, gormTx, expected, providerKey, requesterKey, first)
+		legacy, phase, admissions, err = readClosedClusterFactsDB(ctx, gormTx, expected, providerKey, requesterKey, first, audit)
 		return err
 	})
 	return legacy, phase, admissions, proof, err

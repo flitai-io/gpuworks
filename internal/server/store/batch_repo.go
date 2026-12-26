@@ -138,11 +138,23 @@ func batchesOf(rows []Batch, metadata func([]string) (map[string]map[string]stri
 	return out, nil
 }
 
-func (r *BatchRepo) CreateFile(f batch.File) error {
+func batchAudit(a batch.Audit) Audit {
+	mark, _ := a.Mark.(*AuditMark)
+	return Audit{
+		Tenant: batchTenant(a.TenantID), ActorKind: a.ActorKind, ActorUserID: a.ActorUserID, ActorName: a.ActorName,
+		OnBehalfOf: a.OnBehalfOf, Action: a.Action, RequestID: a.RequestID,
+		ClientAddr: a.ClientAddr, PeerAddr: a.PeerAddr, CredentialRef: a.CredentialRef, Mark: mark,
+	}
+}
+
+func (r *BatchRepo) CreateFile(a batch.Audit, f batch.File) error {
 	if r == nil || r.st == nil {
 		return errNilBatchStore
 	}
-	return r.in(f.TenantID).CreateBatchFile(batchFileRow(f))
+	if a.Action == "" {
+		return r.in(f.TenantID).createBatchFile(batchFileRow(f))
+	}
+	return r.in(f.TenantID).CreateBatchFile(batchAudit(a), batchFileRow(f))
 }
 
 func (r *BatchRepo) GetFile(tenant uint, id string) (batch.File, error) {
@@ -168,18 +180,21 @@ func (r *BatchRepo) ListFiles(o batch.Owner, purpose, after string, limit int) (
 	return out, err
 }
 
-func (r *BatchRepo) DeleteFile(tenant uint, id string) error {
+func (r *BatchRepo) DeleteFile(a batch.Audit, tenant uint, id string) error {
 	if r == nil || r.st == nil {
 		return errNilBatchStore
 	}
-	return batchErr(r.in(tenant).DeleteBatchFile(id))
+	if a.Action == "" {
+		return batchErr(r.in(tenant).deleteBatchFile(id))
+	}
+	return batchErr(r.in(tenant).DeleteBatchFile(batchAudit(a), id))
 }
 
-func (r *BatchRepo) CreateBatch(b batch.Batch) error {
+func (r *BatchRepo) CreateBatch(a batch.Audit, b batch.Batch) error {
 	if r == nil || r.st == nil {
 		return errNilBatchStore
 	}
-	return batchErr(r.in(b.TenantID).CreateBatch(&Batch{
+	return batchErr(r.in(b.TenantID).CreateBatch(batchAudit(a), &Batch{
 		ID: b.ID, UserID: b.UserID, APIKeyID: b.APIKeyID, Endpoint: b.Endpoint, InputFileID: b.InputFileID,
 		CompletionWindow: b.CompletionWindow, ModelOverride: b.Model, PriorityClass: b.PriorityClass, Status: b.Status, Total: b.Total, CreatedAt: b.CreatedAt, ExpiresAt: b.ExpiresAt,
 	}, b.Metadata))
@@ -265,12 +280,12 @@ func (r *BatchRepo) AppendResultSegment(ctx context.Context, id string, seg batc
 	return batchErr(r.st.AppendBatchResultSegment(ctx, id, BatchResultSegment{SHA256: seg.SHA256, Bytes: seg.Bytes}, expectedCount))
 }
 
-func (r *BatchRepo) RequestCancel(tenant uint, id string, at time.Time) (batch.Batch, error) {
+func (r *BatchRepo) RequestCancel(a batch.Audit, tenant uint, id string, at time.Time) (batch.Batch, error) {
 	if r == nil || r.st == nil {
 		return batch.Batch{}, errNilBatchStore
 	}
 	in := r.in(tenant)
-	row, err := in.RequestBatchCancel(id, at)
+	row, err := in.RequestBatchCancel(batchAudit(a), id, at)
 	if row == nil {
 		return batch.Batch{}, batchErr(err)
 	}

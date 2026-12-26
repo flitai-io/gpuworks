@@ -190,7 +190,7 @@ func TestRefreshImageSourcesRefusals(t *testing.T) {
 // date, and its snapshot stays as it was.
 func TestRefreshImageSourcesRefusesADeploymentBeingDeleted(t *testing.T) {
 	svc, st, dep := sourcesFixture(t)
-	if err := st.SetDeploymentState(dep.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	_, err := svc.RefreshImageSources(t.Context(), testCaller, dep.ID)
@@ -223,13 +223,13 @@ func interveneBeforeSnapshotWrites(t *testing.T, st *store.Store, id uint, snaps
 }
 
 // interveneBeforeConditionalWrites runs write i just before the refresh's
-// i-th conditional write of the snapshot, on a session of its own; it
-// returns how many conditional writes ran.
+// i-th conditional write of the snapshot, outside its transaction, on a
+// session of its own; it returns how many conditional writes ran.
 func interveneBeforeConditionalWrites(t *testing.T, st *store.Store, interventions ...func(*gorm.DB) error) *int {
 	t.Helper()
-	writes := 0
-	name := "test:intervene-before-snapshot-write"
-	if err := st.DB().Callback().Update().Before("gorm:update").Register(name, func(tx *gorm.DB) {
+	writes, triggered := 0, 0
+	updateHook := "test:count-snapshot-write"
+	if err := st.DB().Callback().Update().Before("gorm:update").Register(updateHook, func(tx *gorm.DB) {
 		values, ok := tx.Statement.Dest.(map[string]any)
 		if !ok || tx.Statement.Table != "deployments" {
 			return
@@ -238,16 +238,27 @@ func interveneBeforeConditionalWrites(t *testing.T, st *store.Store, interventio
 			return
 		}
 		writes++
-		if writes > len(interventions) {
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DB().Callback().Update().Remove(updateHook) })
+
+	// Intervene right after the refresh reads the spec (just before it opens
+	// SetDeploymentCatalogSelection's write transaction) so the concurrent
+	// write commits outside the transaction that rolls back on conflict.
+	queryHook := "test:intervene-before-snapshot-write"
+	if err := st.DB().Callback().Query().After("gorm:query").Register(queryHook, func(tx *gorm.DB) {
+		if tx.Statement.Table != "inference_specs" || triggered >= len(interventions) {
 			return
 		}
-		if err := interventions[writes-1](tx.Session(&gorm.Session{NewDB: true})); err != nil {
+		triggered++
+		if err := interventions[triggered-1](tx.Session(&gorm.Session{NewDB: true})); err != nil {
 			t.Errorf("intervening write: %v", err)
 		}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = st.DB().Callback().Update().Remove(name) })
+	t.Cleanup(func() { _ = st.DB().Callback().Query().Remove(queryHook) })
 	return &writes
 }
 

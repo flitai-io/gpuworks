@@ -66,10 +66,11 @@ func (s *SleepTarget) Wake(want WakeWanted, actor string) (Woken, error) {
 		return Woken{}, internal(err)
 	}
 	whole := want.Role == ""
+	obj := store.DeploymentAuditObject(s.dep)
 	if want.waits() {
-		return s.t.wakeAndWait(s.dep, match, named, whole, want.WakeWait, actor)
+		return s.t.wakeAndWait(s.dep, obj, match, named, whole, want.WakeWait, actor)
 	}
-	woken, refused, err := planning.OrderWake(s.t.d.Store, s.dep, match, named, want.Partial, whole, WakeOrdered(actor))
+	woken, refused, err := planning.OrderWake(s.t.d.Store, s.t.d.Audit, obj, s.dep, match, named, want.Partial, whole, WakeOrdered(actor))
 	if err != nil {
 		return Woken{}, wakeFailed(err, internal)
 	}
@@ -88,7 +89,7 @@ func (s *SleepTarget) Wake(want WakeWanted, actor string) (Woken, error) {
 // caller found that the replica may take the order
 // (planning.InstanceSleepRefusal). It is refused as Wake is, and KindConflict
 // too when a member is gone from a wake that does not wait.
-func (t *OrderTurn) WakeReplica(dep *store.Deployment, members []store.Instance, how WakeWait, actor string) (Woken, error) {
+func (t *OrderTurn) WakeReplica(dep *store.Deployment, target *store.Instance, members []store.Instance, how WakeWait, actor string) (Woken, error) {
 	insts, err := t.d.Read.InstancesForDeployment(dep.ID)
 	if err != nil {
 		return Woken{}, internal(err)
@@ -97,10 +98,16 @@ func (t *OrderTurn) WakeReplica(dep *store.Deployment, members []store.Instance,
 	if err != nil {
 		return Woken{}, internal(err)
 	}
-	if how.waits() {
-		return t.wakeAndWait(dep, match, members, false, how, actor)
+	var obj store.AuditObject
+	if target != nil {
+		obj = store.InstanceAuditObject(target)
+	} else if len(members) > 0 {
+		obj = store.InstanceAuditObject(&members[0])
 	}
-	_, refused, err := planning.OrderWake(t.d.Store, dep, match, members, false, false, WakeOrdered(actor))
+	if how.waits() {
+		return t.wakeAndWait(dep, obj, match, members, false, how, actor)
+	}
+	_, refused, err := planning.OrderWake(t.d.Store, t.d.Audit, obj, dep, match, members, false, false, WakeOrdered(actor))
 	if err != nil {
 		return Woken{}, wakeFailed(err, replicaOrderFailed)
 	}
@@ -124,7 +131,7 @@ func (t *OrderTurn) EndWakeWaiting(dep *store.Deployment) ([]string, error) {
 			waiting = append(waiting, in.UUID)
 		}
 	}
-	if err := t.d.Store.EndWakeWaiting(dep.ID, waiting); err != nil {
+	if err := t.d.Store.EndWakeWaitingAudited(t.d.Audit, dep, waiting); err != nil {
 		return nil, internal(err)
 	}
 	slices.Sort(waiting)

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 func TestOutboundPolicyWithoutFileIsReadOnlyAndUsesRawStartupValues(t *testing.T) {
@@ -18,7 +20,7 @@ func TestOutboundPolicyWithoutFileIsReadOnlyAndUsesRawStartupValues(t *testing.T
 		t.Fatalf("view=%+v err=%v", view, err)
 	}
 	off := false
-	_, err = settings.UpdateOutboundPolicy(dto.ServerOutboundPolicyUpdate{RestrictPrivateHosts: &off, AllowPrivateHosts: []string{}, Revision: "ignored"})
+	_, err = settings.UpdateOutboundPolicy(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.ServerOutboundPolicyUpdate{RestrictPrivateHosts: &off, AllowPrivateHosts: []string{}, Revision: "ignored"})
 	policyErr, ok := err.(*api.ServerSettingsError)
 	if !ok || policyErr.Code != api.ErrorServerOutboundPolicyReadOnly {
 		t.Fatalf("write error=%v", err)

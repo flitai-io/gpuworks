@@ -15,7 +15,7 @@ import (
 // keyless requests.
 func TestTenantScopesHoldOnlyTheTenantsDeploymentsAndKeys(t *testing.T) {
 	st, first, second, mine, theirs := twoTenantDeployments(t)
-	gone, err := first.CreateDeploymentWithRequirements(&Deployment{Name: "gone", ServedName: "gone", OwnerAccountID: mine.OwnerAccountID}, nil)
+	gone, err := first.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "gone", ServedName: "gone", OwnerAccountID: mine.OwnerAccountID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

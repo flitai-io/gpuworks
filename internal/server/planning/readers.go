@@ -152,7 +152,7 @@ type SleepOrderStore interface {
 	DeploymentInstancesReader
 	wakeOrderReads
 	eventWrites
-	WriteSleepOrder(dep *store.Deployment, uuids []string, level int, mode string, held bool, rec store.EventRecord) error
+	WriteSleepOrder(a store.Audit, obj store.AuditObject, dep *store.Deployment, uuids []string, level int, mode string, held bool, rec store.EventRecord) error
 }
 
 // YieldSleepStore is the store surface OrderYieldGroup and YieldForWake need
@@ -179,7 +179,7 @@ type DeploymentMatchReader interface {
 // OrderWakeStore is the store surface OrderWake needs to admit and record a wake order.
 type OrderWakeStore interface {
 	WakeAdmissionReader
-	OrderWake(dep *store.Deployment, uuids []string, whole bool, rec store.WakeRecord) error
+	OrderWake(a store.Audit, obj store.AuditObject, dep *store.Deployment, uuids []string, whole bool, rec store.WakeRecord) error
 }
 
 // YieldTargetsReader reads occupancy, deployments, and wake orders for yielding wakes.
@@ -249,10 +249,10 @@ type ScalingStore interface {
 	NodeWithGPUs(uuid string) (*store.Node, error)
 	InstanceByUUID(uuid string) (*store.Instance, error)
 	TenantRefusal(id store.TenantID) error
-	ScaleDeploymentReplicas(id uint, from, replicas int, drain []string) error
-	ScheduleDeploymentReplicas(ctx context.Context, id uint, from, replicas int) error
-	SetDeploymentReplicaUnits(id uint, patch store.ReplicaUnitsPatch) error
-	ScheduleDeploymentReplicaUnits(ctx context.Context, id uint, patch store.ReplicaUnitsPatch, events ...store.EventRecord) error
-	SetDeploymentPlacement(id uint, from, placement, nodeIDs string, nodeID uint) error
-	ScheduleDeploymentPlacement(ctx context.Context, id uint, from, placement, nodeIDs string, nodeID uint, events ...store.EventRecord) error
+	ScaleDeploymentReplicas(a store.Audit, id uint, from, replicas int, drain []string) error
+	ScheduleDeploymentReplicas(ctx context.Context, a store.Audit, id uint, from, replicas int) error
+	SetDeploymentReplicaUnits(a store.Audit, id uint, patch store.ReplicaUnitsPatch) error
+	ScheduleDeploymentReplicaUnitsAudited(ctx context.Context, a store.Audit, id uint, patch store.ReplicaUnitsPatch, events ...store.EventRecord) error
+	SetDeploymentPlacement(a store.Audit, id uint, from, placement, nodeIDs string, nodeID uint) error
+	ScheduleDeploymentPlacementAudited(ctx context.Context, a store.Audit, id uint, from, placement, nodeIDs string, nodeID uint, events ...store.EventRecord) error
 }

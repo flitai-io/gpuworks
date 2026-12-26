@@ -16,7 +16,7 @@ func editFixture(t *testing.T, state DeploymentState, insts ...Instance) (*Store
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeploymentWithRequirements(&Deployment{
+	dep, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{
 		Name: "edit", ModelID: 1, NodeID: node.ID, Engine: "vllm", State: state, Replicas: 2,
 		QuickParams: `{"max_model_len":8192}`, RoutingPolicy: "round_robin", PlacementStrategy: PlacementSpread,
 	}, nodelabel.Requirements{"gpuworks.ai/vendor": {"nvidia"}})
@@ -54,7 +54,7 @@ func TestEditDeploymentRollingWritesConfigAndRequestsRoll(t *testing.T) {
 	next.QuickParams = `{"max_model_len":16384}`
 	next.RoutingPolicy = "least_loaded"
 	reqs := nodelabel.Requirements{"gpuworks.ai/vendor": {"nvidia"}, "zone": {"a", "b"}}
-	if _, err := st.EditDeployment(read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Requirements: reqs, Apply: EditApplyRolling}); err != nil {
+	if _, err := st.EditDeployment(testAudit(), read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Requirements: reqs, Apply: EditApplyRolling}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := st.GetDeployment(read.ID)
@@ -76,7 +76,7 @@ func TestEditDeploymentApplyAllAndNone(t *testing.T) {
 	st, read := editFixture(t, DeployActive, Instance{UUID: "a-ok", State: proto.InstRunning})
 	next := *read
 	next.ExtraArgs = "--enforce-eager"
-	if _, err := st.EditDeployment(read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyNone}); err != nil {
+	if _, err := st.EditDeployment(testAudit(), read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyNone}); err != nil {
 		t.Fatal(err)
 	}
 	if inst, _ := st.InstanceByUUID("a-ok"); inst.State != proto.InstRunning {
@@ -85,7 +85,7 @@ func TestEditDeploymentApplyAllAndNone(t *testing.T) {
 	read, _ = st.GetDeployment(read.ID)
 	next = *read
 	next.ExtraArgs = ""
-	if _, err := st.EditDeployment(read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyAll}); err != nil {
+	if _, err := st.EditDeployment(testAudit(), read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyAll}); err != nil {
 		t.Fatal(err)
 	}
 	if inst, _ := st.InstanceByUUID("a-ok"); inst.State != proto.InstRemoving {
@@ -101,12 +101,12 @@ func TestEditDeploymentApplyAllAndNone(t *testing.T) {
 func TestEditDeploymentRefusesWhenTheDeploymentMovedOn(t *testing.T) {
 	st, read := editFixture(t, DeployActive)
 	reqs := readReqs(t, st, read.ID)
-	if err := st.SetDeploymentRoutingPolicy(read.ID, "least_loaded"); err != nil {
+	if err := st.SetDeploymentRoutingPolicy(testAudit(), read.ID, "least_loaded"); err != nil {
 		t.Fatal(err)
 	}
 	next := *read
 	next.QuickParams = `{"max_model_len":4096}`
-	if _, err := st.EditDeployment(read, reqs, DeploymentEdit{Next: &next}); !errors.Is(err, ErrStateChanged) {
+	if _, err := st.EditDeployment(testAudit(), read, reqs, DeploymentEdit{Next: &next}); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("edit over a changed routing policy: err = %v", err)
 	}
 	if got, _ := st.GetDeployment(read.ID); got.QuickParams != read.QuickParams {
@@ -114,27 +114,27 @@ func TestEditDeploymentRefusesWhenTheDeploymentMovedOn(t *testing.T) {
 	}
 
 	read, _ = st.GetDeployment(read.ID)
-	if err := st.SetDeploymentRequirements(read.ID, nodelabel.Requirements{"zone": {"c"}}, PlacementSpread); err != nil {
+	if err := st.SetDeploymentRequirements(testAudit(), read.ID, nodelabel.Requirements{"zone": {"c"}}, PlacementSpread); err != nil {
 		t.Fatal(err)
 	}
 	next = *read
-	if _, err := st.EditDeployment(read, reqs, DeploymentEdit{Next: &next}); !errors.Is(err, ErrStateChanged) {
+	if _, err := st.EditDeployment(testAudit(), read, reqs, DeploymentEdit{Next: &next}); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("edit over changed requirements: err = %v", err)
 	}
 
 	// What the controller keeps moving is not a conflict.
 	read, _ = st.GetDeployment(read.ID)
 	reqs = readReqs(t, st, read.ID)
-	if err := st.RequestRollingRestart(read.ID, read.CreatedAt); err != nil {
+	if err := st.RequestRollingRestart(testAudit(), read.ID, read.CreatedAt); err != nil {
 		t.Fatal(err)
 	}
 	next = *read
 	next.Replicas = 3
-	if _, err := st.EditDeployment(read, reqs, DeploymentEdit{Next: &next}); err != nil {
+	if _, err := st.EditDeployment(testAudit(), read, reqs, DeploymentEdit{Next: &next}); err != nil {
 		t.Fatalf("a rolling restart in progress refused the edit: %v", err)
 	}
 
-	if _, err := st.EditDeployment(&Deployment{ID: 9999}, nil, DeploymentEdit{Next: &Deployment{ID: 9999}}); !errors.Is(err, ErrNotFound) {
+	if _, err := st.EditDeployment(testAudit(), &Deployment{ID: 9999}, nil, DeploymentEdit{Next: &Deployment{ID: 9999}}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown deployment: err = %v", err)
 	}
 }
@@ -145,13 +145,13 @@ func TestEditDeploymentStoppedSavesOrStarts(t *testing.T) {
 	st, read := editFixture(t, DeployStopped)
 	next := *read
 	next.QuickParams = `{"max_model_len":4096}`
-	if _, err := st.EditDeployment(read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyRolling}); !errors.Is(err, ErrStateChanged) {
+	if _, err := st.EditDeployment(testAudit(), read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyRolling}); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("rolling a stopped deployment: err = %v", err)
 	}
 	if got, _ := st.GetDeployment(read.ID); got.QuickParams != read.QuickParams {
 		t.Fatalf("the refused apply kept its configuration write: %s", got.QuickParams)
 	}
-	if _, err := st.EditDeployment(read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyNone}); err != nil {
+	if _, err := st.EditDeployment(testAudit(), read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyNone}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := st.GetDeployment(read.ID); got.State != DeployStopped || got.QuickParams != next.QuickParams {
@@ -160,7 +160,7 @@ func TestEditDeploymentStoppedSavesOrStarts(t *testing.T) {
 	read, _ = st.GetDeployment(read.ID)
 	next = *read
 	next.StartTimeoutSec = 900
-	if _, err := st.EditDeployment(read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Start: true}); err != nil {
+	if _, err := st.EditDeployment(testAudit(), read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Start: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := st.GetDeployment(read.ID); got.State != DeployActive || got.StartTimeoutSec != 900 {
@@ -178,7 +178,7 @@ func TestEditDeploymentWakeWithdrawsSleepOrder(t *testing.T) {
 	read, _ = st.GetDeployment(read.ID)
 	next := *read
 	next.QuickParams = `{"max_model_len":4096}`
-	if _, err := st.EditDeployment(read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyAll, Wake: true}); err != nil {
+	if _, err := st.EditDeployment(testAudit(), read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyAll, Wake: true}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := st.GetDeployment(read.ID)
@@ -198,7 +198,7 @@ func TestEditDeploymentRollsBackOnFailure(t *testing.T) {
 	reqs := readReqs(t, st, read.ID)
 	next := *read
 	next.QuickParams = `{"max_model_len":1024}`
-	_, err := st.EditDeployment(read, reqs, DeploymentEdit{Next: &next, Requirements: nodelabel.Requirements{"zone": {"z"}}, Apply: "sideways"})
+	_, err := st.EditDeployment(testAudit(), read, reqs, DeploymentEdit{Next: &next, Requirements: nodelabel.Requirements{"zone": {"z"}}, Apply: "sideways"})
 	if err == nil {
 		t.Fatal("unknown apply accepted")
 	}
@@ -211,7 +211,7 @@ func TestEditDeploymentRollsBackOnFailure(t *testing.T) {
 	if inst, _ := st.InstanceByUUID("r-ok"); inst.State != proto.InstRunning {
 		t.Fatalf("instance moved despite the failure: %s", inst.State)
 	}
-	if _, err := st.EditDeployment(read, reqs, DeploymentEdit{Next: &Deployment{ID: read.ID + 1}}); err == nil {
+	if _, err := st.EditDeployment(testAudit(), read, reqs, DeploymentEdit{Next: &Deployment{ID: read.ID + 1}}); err == nil {
 		t.Fatal("an edit of another row accepted")
 	}
 }
@@ -225,7 +225,7 @@ func TestEditDeploymentRecordsWhenTheLaunchConfigurationChanged(t *testing.T) {
 			st, read := editFixture(t, DeployActive, Instance{UUID: "c-" + string(apply), State: proto.InstRunning})
 			next := *read
 			next.ExtraArgs = "--enforce-eager"
-			if _, err := st.EditDeployment(read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: apply, LaunchConfigChanged: true}); err != nil {
+			if _, err := st.EditDeployment(testAudit(), read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: apply, LaunchConfigChanged: true}); err != nil {
 				t.Fatal(err)
 			}
 			got, _ := st.GetDeployment(read.ID)
@@ -235,7 +235,7 @@ func TestEditDeploymentRecordsWhenTheLaunchConfigurationChanged(t *testing.T) {
 			recorded := *got.LaunchConfigChangedAt
 			live := *got
 			live.RoutingPolicy = "least_loaded"
-			if _, err := st.EditDeployment(got, readReqs(t, st, read.ID), DeploymentEdit{Next: &live, Apply: EditApplyNone}); err != nil {
+			if _, err := st.EditDeployment(testAudit(), got, readReqs(t, st, read.ID), DeploymentEdit{Next: &live, Apply: EditApplyNone}); err != nil {
 				t.Fatal(err)
 			}
 			if after, _ := st.GetDeployment(read.ID); after.LaunchConfigChangedAt == nil || !after.LaunchConfigChangedAt.Equal(recorded) {

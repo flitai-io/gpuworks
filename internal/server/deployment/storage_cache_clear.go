@@ -48,6 +48,7 @@ func NewStorageCacheClearer(st StorageCacheStore, online func(uuid string) bool,
 
 // StorageCacheCleared is what a clear removed and what it could not.
 type StorageCacheCleared struct {
+	Storage    *store.Storage
 	Removed    int
 	FreedBytes int64
 	// Failures are in the order they happened: one for a node that could
@@ -97,6 +98,7 @@ func (c *StorageCacheClearer) Clear(ctx context.Context, id uint, onlyNode strin
 	if err != nil {
 		return out, internal(err)
 	}
+	out.Storage = row
 	if row.Type != proto.StorageNFSCache {
 		return out, invalid(productError(messages.ErrorStorageTypeInvalid, "only an nfs_cache storage has node caches", nil))
 	}

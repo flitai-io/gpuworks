@@ -19,7 +19,7 @@ mineru -p ./example.pdf -o ./output \
 ```
 
 不要把计算节点的引擎端口或平台管理令牌填入上面的网关配置。
-MinerU 4.x 的 CLI 与本示例不同。平台不接收 PDF，也不管理解析任务或输出文件。
+使用 MinerU 4.5 时选择 MinerU2.5-Pro-2605-1.2B 模板，它的 CLI 与本示例不同。平台不接收 PDF，也不管理解析任务或输出文件。
 
 模型来源：[OpenDataLab MinerU2.5-2509-1.2B](https://huggingface.co/opendatalab/MinerU2.5-2509-1.2B)。
 

@@ -133,7 +133,7 @@ func TestRestartDeploymentRefusals(t *testing.T) {
 		t.Fatalf("unknown field = %d %s", rec.Code, rec.Body.String())
 	}
 	for _, state := range []store.DeploymentState{store.DeployStopped, store.DeployDeleting} {
-		if err := st.SetDeploymentState(created.ID, state); err != nil {
+		if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), created.ID, state); err != nil {
 			t.Fatal(err)
 		}
 		rec := pdOpsRequest(h.restartDeployment, http.MethodPost, created.ID, ``)
@@ -150,7 +150,7 @@ func TestRestartDeploymentRefusals(t *testing.T) {
 // active one changes nothing, and a deployment on its way out cannot start.
 func TestStartDeployment(t *testing.T) {
 	h, st, created := createPDForOps(t)
-	if err := st.SetDeploymentState(created.ID, store.DeployStopped); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), created.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	before := mustDeployment(t, st, created.ID)
@@ -165,7 +165,7 @@ func TestStartDeployment(t *testing.T) {
 	if rec := pdOpsRequest(h.startDeployment, http.MethodPost, created.ID, ``); rec.Code != http.StatusOK || mustDeployment(t, st, created.ID).State != store.DeployActive {
 		t.Fatalf("start active = %d %s", rec.Code, rec.Body.String())
 	}
-	if err := st.SetDeploymentState(created.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), created.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	rec = pdOpsRequest(h.startDeployment, http.MethodPost, created.ID, ``)

@@ -43,8 +43,8 @@ type RestartSources interface {
 // deployment reaches it only after the RestartReader found it.
 type RestartStore interface {
 	RestartSources
-	RequestRollingRestart(id uint, at time.Time) error
-	RestartDeploymentNow(id uint) (int, error)
+	RequestRollingRestart(a store.Audit, id uint, at time.Time) error
+	RestartDeploymentNow(a store.Audit, id uint) (int, error)
 	AddDeploymentEventCode(tenant store.TenantID, deploymentID uint, kind, code string, params map[string]any)
 }
 
@@ -91,7 +91,7 @@ func (r *Restarts) Of(deploymentID uint) (*Restart, error) {
 // It is KindInvalid for a strategy that does not exist, and KindConflict
 // when the deployment is not active, its tenant is disabled or
 // CheckRestartStorage refuses. A refused restart writes and records nothing.
-func (r *Restart) Run(strategy, actor string) (*store.Deployment, error) {
+func (r *Restart) Run(a store.Audit, strategy, actor string) (*store.Deployment, error) {
 	if strategy == "" {
 		strategy = RestartRolling
 	}
@@ -110,12 +110,12 @@ func (r *Restart) Run(strategy, actor string) (*store.Deployment, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := r.r.store.RequestRollingRestart(r.dep.ID, time.Now().UTC()); err != nil {
+		if err := r.r.store.RequestRollingRestart(a, r.dep.ID, time.Now().UTC()); err != nil {
 			return nil, r.refused(err)
 		}
 		r.record(store.EventDeploymentRollingRestarted, "replicas", replicas, actor)
 	} else {
-		restarted, err := r.r.store.RestartDeploymentNow(r.dep.ID)
+		restarted, err := r.r.store.RestartDeploymentNow(a, r.dep.ID)
 		if err != nil {
 			return nil, r.refused(err)
 		}

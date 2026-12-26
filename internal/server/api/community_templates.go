@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 func (a *apiHandlers) communityRoutes(r chi.Router) {
@@ -58,7 +59,7 @@ func (a *apiHandlers) communityPlans(w http.ResponseWriter, r *http.Request) {
 func (a *apiHandlers) cancelCommunityStage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	err := a.templateLibrary().Update(func(*inferencecatalog.Change) error {
-		return a.inTenant(r).CancelCommunityStage(r.Context(), a.deploymentCaller(r).Account, chi.URLParam(r, "id"))
+		return a.inTenant(r).CancelCommunityStageAudited(r.Context(), a.audit(r), a.deploymentCaller(r).Account, chi.URLParam(r, "id"))
 	})
 	if err != nil {
 		communityError(w, err)
@@ -135,6 +136,7 @@ func (a *apiHandlers) resolveCommunityLink(w http.ResponseWriter, r *http.Reques
 		communityError(w, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, ref)
 }
 
@@ -184,6 +186,7 @@ func (a *apiHandlers) previewCommunityImport(w http.ResponseWriter, r *http.Requ
 	if preview.ResolutionSource != "" {
 		w.Header().Set("X-Community-Resolution", preview.ResolutionSource)
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, preview)
 }
 

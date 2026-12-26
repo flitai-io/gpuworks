@@ -76,11 +76,15 @@ func evaluationLaunchRequest(env evaluatePlanEnv, node *store.Node) planning.Lau
 // partial hardware pin.
 func (s *Service) evaluateTemplateSelection(req *dto.DeployRequest, hardware templateHardware, placementFailed bool) (templateSelection, error) {
 	if !placementFailed || req.TemplateID == 0 {
-		return s.applyTemplateDefaults(req, hardware)
+		sel, err := s.applyTemplateDefaults(req, hardware)
+		sel.previewWeights = true
+		return sel, err
 	}
 	if strings.TrimSpace(req.TemplateSpecName) != "" {
 		// The named contract resolves independently of a partial pin.
-		return s.applyTemplateDefaults(req, templateHardware{})
+		sel, err := s.applyTemplateDefaults(req, templateHardware{})
+		sel.previewWeights = true
+		return sel, err
 	}
 	model, err := s.loadTemplateModel(req.TemplateID)
 	if err != nil {

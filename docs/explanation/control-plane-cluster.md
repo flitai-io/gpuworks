@@ -105,6 +105,7 @@ flowchart LR
 
   - **后台业务库读取**：readyz 报告的业务库读取由成员在后台做，用它自己的数据库连接，不排在业务的连接后面；每次以档位的续期时限为限（`standard` 1.5 秒，`slow-storage` 5 秒），超过时 readyz 回 503 `request_deadline`，最近一次读取失败、本代际第一次读取尚未完成或读取者未运行时回 503，带 `X-Gpuworks-Refusal: business_reads_unavailable` 与 `Retry-After: 2`（仍属「应答」类，不会被入口当成失联成员）。没超过时限的慢读取不让 readyz 变 503，`fall 3` 让慢存储上一次卡顿不摘掉成员。
   - **失去多数的判定与摘除**：失去多数的成员由它自己的数据库节点判定——节点因收不到多数的回答而让位，或没有 leader 超过 `max(选举超时, 2 秒)`（`standard` 与 `slow-storage` 2 秒，`slow-storage@160ms` 2.4 秒，`slow-storage@200ms` 3 秒）时，readyz 立即回 503 `no_known_leader`，每次都在 2 秒内回答。不投票的成员（stand-by、spare）不受影响。
+  - **重启后的数据库追上检查**：成员每次启动数据库进程后，在本地日志重放追上 leader 的已落盘索引（若 10 秒内问不到 leader 或 leader 不支持格式 3，则退回本地规则 `applied >= min(首次 stored, 当前 stored)`）之前，`/api/v1/readyz` 回 503 `database_catching_up`（位于 `no_known_leader` 之后、`leader_unreachable` 之前），带鉴权的 `/api/v1/healthz` 中 `business_ready` 与 `entry_candidate` 同样为 false；条件一经满足即在该数据库进程整个生命期内保持满足，不因后续存储卡顿重新触发，也不拒绝已到达该成员的业务转发。不投票的成员（stand-by、spare）立即视为满足。全集群冷启动时各成员可在重放期间同时回 503 `database_catching_up`（[ADR 0109](../adr/0109-member-serving-state.md) 决策 20）。
   - **多成员停机与慢存储表现**：另两个成员都停掉时，留下的原 leader 在一到两个选举超时后让位（`slow-storage` 0.75–1.5 秒，`@160ms` 2.4–4.8 秒），原 follower 或被切进少数派的 follower 在一到两个选举超时后开始竞选、再过上面的保持时间（`slow-storage` 2.75–3.5 秒，`@160ms` 4.8–7.2 秒；有慢写进行中时再加上那次写的时长），入口随后在 `fall` 次检查内摘掉它。慢存储上只停一个成员时，leader 也可能因一次慢写而让位，在新 leader 选出之前短暂回 `no_known_leader`；只要短于 `fall × inter`，入口不摘它。日志里记一行 `this member's database node knows no leader; readyz answers no_known_leader`，恢复时记 `this member's database node knows a leader again`。
   - **少数派关闭 vs 共用存储卡顿**：少数派的对等方都不回答它，没有答复的续期不再延续资格确认：`standard` 上次成功后约 10 秒、`slow-storage` 约 22 秒起 readyz 回 `proof_headroom`，约 15 秒、约 29 秒时业务关闭，此后只有一次成功的续期能重新开放。共用存储卡顿时对等方照常回答，没有答复的续期仍延续资格确认，最多到上次成功后 4 个资格确认窗口（`standard` 60 秒，`slow-storage` 116 秒），卡顿不让入口池整体被摘。推导见 [ADR 0109](../adr/0109-member-serving-state.md) 决策 10 与决策 14。
 - **失去多数成员**：剩下的成员拒绝管理写入，返回 503；不会缩小成员集合来继续写。
@@ -158,7 +159,7 @@ flowchart LR
   | `storage_full` | 本成员是 leader、数据目录余量为 `critical` 且没有 `ok` 的投票成员可交出领导权时，管理接口的写入（`business_write`）回 507 `SERVER_STORAGE_FULL`；读、推理（`/v1`）、登录（`/api/v1/auth/`）、agent 接入与 `/api/v1/readyz` 照常 |
   | `forward_peer_unidentified`、`forward_not_ready`、`forward_peer_undecided`、`forward_peer_not_admitted` | leader 一侧：转发方没有成员证书；成员通道未就绪；对转发方的资格得不到答复；转发方未被接纳（403） |
   | `stopping` | server 进程，或接纳这个请求的业务代际，正在停止；不计入 `business_refusals`，因为回答它的进程或代际正在离开，之后没有人读这个计数 |
-  | `proof_headroom`、`request_deadline` | 只出现在 `/api/v1/readyz`：资格确认的剩余时间少于就绪余量（成员快要停止接纳）；后台的业务库读取超过了档位的时限 |
+  | `proof_headroom`、`database_catching_up`、`request_deadline` | 只出现在 `/api/v1/readyz`：资格确认的剩余时间少于就绪余量（成员快要停止接纳）；本成员启动后的数据库日志尚未重放追上（一次性条件，追上后本进程不再出现，不拦业务转发）；后台的业务库读取超过了档位的时限 |
   | `business_reads_unavailable` | 只出现在 `/api/v1/readyz`（非持久，带 `Retry-After: 2`）：后台业务库读取最近一次失败；本代际的第一次读取尚未完成；后台读取者没有在运行；或单机上 `Store` / `AuthSigner` 尚未就绪 |
   | `other` | 表中没有的原因 |
 - **成员为什么关闭了业务**：成员关闭业务接纳时，在日志里留一行 `closed business admission`，其中 `caller` 是下表中的一个原因，`first_of_period` 说明它是不是这一段关闭期的第一次。同一段关闭期里每个原因只记一行；成员已经关闭之后，资格确认自己的失败不再记这一行，而是记在 `candidate material proof failed while business admission is closed` 里。恢复时记一行 `candidate material proof succeeded after business admission closed`，其中 `close_callers` 是这段时间里出现过的原因个数。`caller` 的值只会是表里的词，不含函数名和行号；按旧形式（例如 `caller=app.(*materialEligibility).Reprove:422`）匹配日志的采集脚本需要改成匹配这些词。与拒绝代码一样，它们是诊断信息，可能随版本变化。
@@ -452,7 +453,7 @@ sequenceDiagram
   1. 开始：维护阶段从 `serving` 进到 `upgrading`。从这一刻起任何成员都不再接受业务写入，包括还在运行旧程序的成员。
   2. 迁移：核心的迁移和各扩展模块自己的迁移中未执行的部分依次执行一次，每个迁移与它的标记在同一个事务里提交。新版本多出一个模块时，它的表也在这一步建立。中途换主或失败后，在新的主成员上重做这一步，已提交的迁移会被跳过。
   3. 完成：维护阶段回到 `serving`，成员不需要重启，各自重新打开业务。
-- **窗口内的回答**：每个成员对业务请求（包括 `/api/v1/readyz`）回 503，产品码 `CLUSTER_UPGRADE_IN_PROGRESS`，带 `Retry-After`。`/healthz` 照常回 200，正文是业务关闭时的那一份。因升级关闭过业务的成员读到维护阶段回到 `serving` 之后，在业务真正打开之前仍这样回答资格确认、代际与 leader 的过渡拒绝（`proof_*`、`no_business_generation`、`no_known_leader`、`leader_unreachable`，以及经转发回来的 leader 的 `no_known_leader`、`not_the_leader`、`forward_peer_undecided`），至多一个资格确认窗口。「真正打开」指代际已装上、资格确认有效，并且转发的成员到 leader 的成员通道已经得到一次计数的回答；经转发得到一次正常回答也算；出现否定结论或要运维处理的状态时立即改回各自的代码。
+- **窗口内的回答**：每个成员对业务请求（包括 `/api/v1/readyz`）回 503，产品码 `CLUSTER_UPGRADE_IN_PROGRESS`，带 `Retry-After`。`/healthz` 照常回 200，正文是业务关闭时的那一份。因升级关闭过业务的成员读到维护阶段回到 `serving` 之后，在业务真正打开之前仍这样回答资格确认、代际与 leader 的过渡拒绝（`proof_*`、`no_business_generation`、`no_known_leader`、`database_catching_up`、`leader_unreachable`，以及经转发回来的 leader 的 `no_known_leader`、`not_the_leader`、`forward_peer_undecided`），至多一个资格确认窗口。「真正打开」指代际已装上、资格确认有效，并且转发的成员到 leader 的成员通道已经得到一次计数的回答；经转发得到一次正常回答也算；出现否定结论或要运维处理的状态时立即改回各自的代码。
 - **窗口内看进度**：
   - **免登录进度接口**：每个成员在业务监听上回答 `GET /api/v1/cluster/upgrade-progress`（业务开关均答，无需登录，因为窗口内无法查业务库校验会话）。内容仅含状态码（`idle`、`rolling`、`waiting`、`window`、`migrating`、`unobserved`）、本成员业务是否打开、已应用与目标迁移数、成员总数与已就位数，不含地址、版本和错误原文，同一秒内共用一次读取。表结构不变的滚动升级期间，应答成员经成员路由询问他成员构建：存在不同构建时回 `rolling`，已就位数为运行同构建的成员数（不含重启无应答者，见 [ADR 0123](../adr/0123-member-file-stream.md) 决策 6）。
   - **控制台展示**：已打开的控制台收到带 `CLUSTER_UPGRADE_IN_PROGRESS` 的 503 后，自动切到「控制面正在升级」页并轮询上述进度接口，成员恢复服务后自动重新加载；窗口内用浏览器直接新打开控制台时，成员会返回一张自带全部内容的进度页，HTTP 状态码仍为 503。

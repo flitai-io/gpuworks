@@ -39,7 +39,7 @@ func TestNativeABenchmarkDetailClosesNoMemberThroughTheReplicationLoop(t *testin
 		}
 	}
 	run := &store.BenchmarkRun{Name: "server-origin keep-detail", LoadOrigin: "server", KeepDetail: true, State: "running"}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(run, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), run, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 	for i := range f.bundles {

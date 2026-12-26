@@ -130,7 +130,7 @@ func discoverSparseQuorumFacts(parent context.Context, cfg Config, bundle *enrol
 			}
 			return conn, err
 		}
-		_, members, err := store.ReadRemoteClusterDiscovery(ctx, expected, provider, providerKey, info.KeyFingerprint, filepath.Base(path), pinned)
+		_, members, err := store.ReadRemoteClusterDiscovery(ctx, expected, provider, providerKey, info.KeyFingerprint, filepath.Base(path), pinned, AuditEnabled(cfg.Extensions))
 		if err != nil {
 			return nil, err
 		}

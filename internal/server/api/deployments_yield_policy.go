@@ -18,7 +18,7 @@ func (a *apiHandlers) setYieldPolicy(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	change, err := settings.SetYieldPolicy(req)
+	change, err := settings.SetYieldPolicy(a.audit(r), req)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

@@ -23,7 +23,9 @@ const snapshotEventsPerScope = 5000
 // checks, and collection snapshots without leaking GORM entities into
 // diagnostics.
 type DiagnosticsRepo struct {
-	st *Store
+	st      *Store
+	audit   Audit
+	audited bool
 }
 
 // DiagnosticsRepo returns the store-backed repository for diagnostics.
@@ -32,6 +34,17 @@ func (s *Store) DiagnosticsRepo() *DiagnosticsRepo {
 		return nil
 	}
 	return &DiagnosticsRepo{st: s}
+}
+
+// BindDiagnosticsAudit binds a caller's audit context to a store-backed
+// diagnostics.Records for one debug-session start or stop.
+func BindDiagnosticsAudit(by Audit) func(diagnostics.Records) diagnostics.Records {
+	return func(r diagnostics.Records) diagnostics.Records {
+		if repo, ok := r.(*DiagnosticsRepo); ok {
+			return &DiagnosticsRepo{st: repo.st, audit: by, audited: true}
+		}
+		return r
+	}
 }
 
 var (
@@ -44,14 +57,21 @@ func (r *DiagnosticsRepo) OpenDebugSession(ctx context.Context, rec diagnostics.
 	if r == nil || r.st == nil {
 		return errNilDiagnosticsStore
 	}
-	return r.st.OpenDebugSession(ctx, DebugSessionRecord{
+	row := DebugSessionRecord{
 		ID: rec.ID, StartedBy: rec.StartedBy, StartedAt: rec.StartedAt, Until: rec.Until,
-	})
+	}
+	if r.audited {
+		return r.st.OpenDebugSessionAudited(ctx, r.audit, row)
+	}
+	return r.st.OpenDebugSession(ctx, row)
 }
 
 func (r *DiagnosticsRepo) EndDebugSession(ctx context.Context, id string, reason diagnostics.EndReason, at time.Time) error {
 	if r == nil || r.st == nil {
 		return errNilDiagnosticsStore
+	}
+	if r.audited {
+		return r.st.EndDebugSessionAudited(ctx, r.audit, id, string(reason), at)
 	}
 	return r.st.EndDebugSession(ctx, id, string(reason), at)
 }

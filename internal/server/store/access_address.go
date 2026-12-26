@@ -65,44 +65,119 @@ func (s *Store) AccessAddress() string {
 // same transaction so setting and Kubernetes/Slurm entry updates commit or
 // roll back together (ADR 0153 decision 9).
 func (s *Store) SetAccessAddress(ctx context.Context, rawURL string, rewriteEntries func(tx *gorm.DB) error) error {
-	raw, err := json.Marshal(AccessAddress{URL: strings.TrimSpace(rawURL)})
+	return s.setAccessAddress(ctx, nil, rawURL, func(tx *gorm.DB) (bool, error) {
+		if rewriteEntries == nil {
+			return false, nil
+		}
+		return true, rewriteEntries(tx)
+	})
+}
+
+// SetAccessAddressWithEntries stores the platform access address and rewrites
+// Kubernetes/Slurm entries in one audited business write transaction.
+func (s *Store) SetAccessAddressWithEntries(ctx context.Context, a Audit, rawURL string) (int, error) {
+	staying := 0
+	err := s.setAccessAddress(ctx, &a, rawURL, func(tx *gorm.DB) (bool, error) {
+		var updated int64
+		var rerr error
+		staying, updated, rerr = rewriteEntryServerURLsTx(tx, rawURL)
+		return updated > 0, rerr
+	})
+	return staying, err
+}
+
+func (s *Store) setAccessAddress(ctx context.Context, a *Audit, rawURL string, rewriteEntries func(tx *gorm.DB) (bool, error)) error {
+	trimmed := strings.TrimSpace(rawURL)
+	raw, err := json.Marshal(AccessAddress{URL: trimmed})
 	if err != nil {
 		return err
 	}
-	if err := s.withBusinessWriteTx(ctx, func(tx *gorm.DB) error {
+	var by Audit
+	if a != nil {
+		by = *a
+	}
+	return s.auditedTx(ctx, by, s.withBusinessWriteTx, func(tx *gorm.DB, rec *auditTx) error {
+		var prior Setting
+		hadPrior := false
+		if err := tx.First(&prior, "key = ?", string(SettingAccessAddress)).Error; err == nil {
+			hadPrior = true
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		sameURL := false
+		if hadPrior {
+			if decoded, err := decodeAccessAddress(prior.Value); err == nil && decoded.URL == trimmed {
+				sameURL = true
+			}
+		}
+		entriesChanged := false
+		if rewriteEntries != nil {
+			var rerr error
+			entriesChanged, rerr = rewriteEntries(tx)
+			if rerr != nil {
+				return rerr
+			}
+		}
+		if sameURL && !entriesChanged && a != nil {
+			rec.unchanged()
+			return nil
+		}
 		if err := saveBusinessSetting(tx, SettingAccessAddress, string(raw)); err != nil {
 			return err
 		}
-		if rewriteEntries != nil {
-			return rewriteEntries(tx)
+		rec.afterCommit(func() {
+			if s.Bus != nil {
+				s.Bus.PublishChange("setting", string(SettingAccessAddress), "updated")
+			}
+		})
+		if a == nil {
+			return nil
 		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	if s.Bus != nil {
-		s.Bus.PublishChange("setting", string(SettingAccessAddress), "updated")
-	}
-	return nil
+		return rec.ok(SettingAuditObject(SettingAccessAddress))
+	})
 }
 
 // ClearAccessAddress removes the platform access address setting row inside a
 // replicated business write transaction.
 func (s *Store) ClearAccessAddress(ctx context.Context) error {
-	if err := s.withBusinessWriteTx(ctx, func(tx *gorm.DB) error {
-		if err := tx.Where("key = ?", string(SettingAccessAddress)).Delete(&Setting{}).Error; err != nil {
+	return s.clearAccessAddress(ctx, nil)
+}
+
+// ClearAccessAddressAudited removes the platform access address setting row in
+// an audited business write transaction, marking a unchanged if already unset.
+func (s *Store) ClearAccessAddressAudited(ctx context.Context, a Audit) error {
+	return s.clearAccessAddress(ctx, &a)
+}
+
+func (s *Store) clearAccessAddress(ctx context.Context, a *Audit) error {
+	var by Audit
+	if a != nil {
+		by = *a
+	}
+	return s.auditedTx(ctx, by, s.withBusinessWriteTx, func(tx *gorm.DB, rec *auditTx) error {
+		res := tx.Where("key = ?", string(SettingAccessAddress)).Delete(&Setting{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 && a != nil {
+			rec.unchanged()
+			return nil
+		}
+		if err := saveUnpublishedNotification(tx, CommittedNotification{
+			RequestKey: settingNotifyKey(string(SettingAccessAddress)), ResourceID: string(SettingAccessAddress), Topic: "setting", Reason: "deleted",
+		}); err != nil {
 			return err
 		}
-		return saveUnpublishedNotification(tx, CommittedNotification{
-			RequestKey: settingNotifyKey(string(SettingAccessAddress)), ResourceID: string(SettingAccessAddress), Topic: "setting", Reason: "deleted",
+		rec.afterCommit(func() {
+			if s.Bus != nil {
+				s.Bus.PublishChange("setting", string(SettingAccessAddress), "deleted")
+			}
 		})
-	}); err != nil {
-		return err
-	}
-	if s.Bus != nil {
-		s.Bus.PublishChange("setting", string(SettingAccessAddress), "deleted")
-	}
-	return nil
+		if a == nil {
+			return nil
+		}
+		return rec.ok(SettingAuditObject(SettingAccessAddress))
+	})
 }
 
 // NodeServerURLRow is a narrow projection of a node's stored server_url and
@@ -165,33 +240,42 @@ func (s *Store) SetNodeHandshakeInfo(uuid, version, remoteAddr, connectMode, ser
 // Saving an https address rewrites every entry. Saving an http address leaves
 // existing https entries untouched and returns how many stayed on https.
 func RewriteEntryServerURLsTx(tx *gorm.DB, targetURL string) (httpsEntriesStaying int, err error) {
+	staying, _, err := rewriteEntryServerURLsTx(tx, targetURL)
+	return staying, err
+}
+
+func rewriteEntryServerURLsTx(tx *gorm.DB, targetURL string) (httpsEntriesStaying int, updated int64, err error) {
 	targetURL = strings.TrimSpace(targetURL)
 	isHTTPS := strings.HasPrefix(strings.ToLower(targetURL), "https://")
 	now := time.Now().UTC()
 
 	rewriteTable := func(model any) error {
 		if isHTTPS {
-			return tx.Model(model).Where("1 = 1").Updates(map[string]any{
+			res := tx.Model(model).Where("server_url <> ?", targetURL).Updates(map[string]any{
 				"server_url": targetURL,
 				"updated_at": now,
-			}).Error
+			})
+			updated += res.RowsAffected
+			return res.Error
 		}
 		var staying int64
 		if err := tx.Model(model).Where("LOWER(server_url) LIKE ?", "https://%").Count(&staying).Error; err != nil {
 			return err
 		}
 		httpsEntriesStaying += int(staying)
-		return tx.Model(model).Where("LOWER(server_url) NOT LIKE ?", "https://%").Updates(map[string]any{
+		res := tx.Model(model).Where("LOWER(server_url) NOT LIKE ? AND server_url <> ?", "https://%", targetURL).Updates(map[string]any{
 			"server_url": targetURL,
 			"updated_at": now,
-		}).Error
+		})
+		updated += res.RowsAffected
+		return res.Error
 	}
 
 	if err := rewriteTable(&KubeCluster{}); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if err := rewriteTable(&SlurmCluster{}); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return httpsEntriesStaying, nil
+	return httpsEntriesStaying, updated, nil
 }

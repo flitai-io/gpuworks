@@ -2385,10 +2385,10 @@ specs:
   display_name_en: Ascend 910B · W4A8 · 8 cards TP8 · DSPARK · 1M
   scenario: latency
   engine: vllm
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
-  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2
+  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2
   weights:
     quantization: w4a8
     sources:
@@ -2415,12 +2415,16 @@ specs:
     if [ -f /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh ]; then
       . /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh
     fi
-    for jemalloc in /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so; do
-      if [ -f "$jemalloc" ]; then
-        export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
-        break
-      fi
-    done
+    # CANN's jemalloc is built for 4 KiB pages; preloading it on a host with
+    # larger pages aborts Python initialization ("Unsupported system page size").
+    if [ "$(getconf PAGESIZE 2>/dev/null || echo 4096)" = 4096 ]; then
+      for jemalloc in /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so; do
+        if [ -f "$jemalloc" ]; then
+          export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+          break
+        fi
+      done
+    fi
   args:
   - --trust-remote-code
   - --quantization
@@ -2507,10 +2511,10 @@ specs:
   display_name_en: Ascend 910B · W4A8 · 8 cards · Engram offload · DSPARK · 1M context
   scenario: balanced
   engine: vllm
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
-  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2
+  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2
   weights:
     quantization: w4a8
     sources:
@@ -2561,7 +2565,7 @@ specs:
   - --max-model-len
   - '1048576'
   - --max-num-batched-tokens
-  - '4096'
+  - '2048'
   - --max-num-seqs
   - '32'
   - --gpu-memory-utilization
@@ -2594,7 +2598,7 @@ specs:
   env:
     VLLM_USE_FASTOKENS: '1'
     VLLM_ENGINE_READY_TIMEOUT_S: '36000'
-    HCCL_BUFFSIZE: '512'
+    HCCL_BUFFSIZE: '256'
     HCCL_CONNECT_TIMEOUT: '1200'
     HCCL_EXEC_TIMEOUT: '3600'
     HCCL_OP_EXPANSION_MODE: AIV

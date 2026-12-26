@@ -78,6 +78,16 @@ func (s *Store) IssueClusterInvitation(ctx context.Context, clusterID string, is
 // hostname before the bearer leaves the server. Empty means a database-host
 // certificate only; a member cannot widen this binding with its CSR.
 func (s *Store) IssueClusterInvitationWithOrigin(ctx context.Context, clusterID string, issuedBy uint, validFor time.Duration, origin string) (ClusterInvitation, string, error) {
+	return s.issueClusterInvitationWithOrigin(ctx, nil, clusterID, issuedBy, validFor, origin)
+}
+
+// IssueClusterInvitationWithOriginAudited is IssueClusterInvitationWithOrigin
+// recording the non-secret invitation reference in the same transaction.
+func (s *Store) IssueClusterInvitationWithOriginAudited(ctx context.Context, a Audit, clusterID string, issuedBy uint, validFor time.Duration, origin string) (ClusterInvitation, string, error) {
+	return s.issueClusterInvitationWithOrigin(ctx, &a, clusterID, issuedBy, validFor, origin)
+}
+
+func (s *Store) issueClusterInvitationWithOrigin(ctx context.Context, a *Audit, clusterID string, issuedBy uint, validFor time.Duration, origin string) (ClusterInvitation, string, error) {
 	if validFor <= 0 || validFor > MaxClusterInvitationTTL {
 		return ClusterInvitation{}, "", errors.New("cluster invitation lifetime must be positive and at most one hour")
 	}
@@ -93,9 +103,13 @@ func (s *Store) IssueClusterInvitationWithOrigin(ctx context.Context, clusterID 
 		return ClusterInvitation{}, "", errors.New("generate cluster invitation")
 	}
 	var invitation ClusterInvitation
+	var by Audit
+	if a != nil {
+		by = *a
+	}
 	// Issuing is an administrator's request served by a member: its
 	// statements check the administrator, so the member is checked here.
-	err := s.clusterWriteTransaction(ctx, func(tx *gorm.DB) error {
+	err := s.auditedTx(ctx, by, s.clusterWriteTransaction, func(tx *gorm.DB, rec *auditTx) error {
 		if err := requireClusterIdentity(tx, clusterID); err != nil {
 			return err
 		}
@@ -113,7 +127,13 @@ func (s *Store) IssueClusterInvitationWithOrigin(ctx context.Context, clusterID 
 		}
 		now := tx.NowFunc().UTC()
 		invitation = ClusterInvitation{TokenHash: HashToken(token), ClusterID: clusterID, IssuedBy: issuedBy, AuthorizedEnrollmentOrigin: origin, CreatedAt: now, ExpiresAt: now.Add(validFor)}
-		return tx.Create(&invitation).Error
+		if err := tx.Create(&invitation).Error; err != nil {
+			return err
+		}
+		if a == nil {
+			return nil
+		}
+		return rec.ok(ClusterInvitationAuditObject(invitation.TokenHash))
 	})
 	if err != nil {
 		return ClusterInvitation{}, "", err

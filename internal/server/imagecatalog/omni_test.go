@@ -116,7 +116,7 @@ func TestCatalogSyncWithdrawsOmniEvidenceFromRetainedImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(&store.Deployment{Name: "uses-withdrawn-image", OwnerAccountID: 1, Image: ref}, nil); err != nil {
+	if _, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{Name: "uses-withdrawn-image", OwnerAccountID: 1, Image: ref}, nil); err != nil {
 		t.Fatal(err)
 	}
 

@@ -101,6 +101,7 @@ func (a *apiHandlers) exportCatalogTemplate(w http.ResponseWriter, r *http.Reque
 			out.SaveToken = a.d.AuthSigner.CatalogSaveToken(a.deploymentCaller(r).Account, store.DeploymentSaveKey(dep, origin), out.SaveDigest)
 		}
 	}
+	a.appendAudit(r, store.DeploymentAuditObject(dep))
 	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, out)
 }

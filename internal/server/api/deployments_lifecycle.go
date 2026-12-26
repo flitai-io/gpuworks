@@ -11,7 +11,7 @@ import (
 // startDeployment answers POST /deployments/{id}/start with the deployment
 // as it is once started (deployment.Starter).
 func (a *apiHandlers) startDeployment(w http.ResponseWriter, r *http.Request) {
-	started, err := deployment.NewStarter(a.inTenant(r), a.d.Store, a.deployments()).Start(parseUint(chi.URLParam(r, "id")))
+	started, err := deployment.NewStarter(a.inTenant(r), a.d.Store, a.deployments()).Start(a.audit(r), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return
@@ -37,7 +37,7 @@ func (a *apiHandlers) restartDeployment(w http.ResponseWriter, r *http.Request) 
 	if !decodeJSONBodyAs(w, r, &req, jsonBody{Optional: true}) {
 		return
 	}
-	restarted, err := restart.Run(req.Strategy, a.operatorName(r))
+	restarted, err := restart.Run(a.audit(r), req.Strategy, a.operatorName(r))
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

@@ -31,13 +31,16 @@ type auditExemption struct {
 	category auditExemptCategory
 	reason   string
 	// writes are the tables the handler, or the work it starts, may write all
-	// the same, resolves says that it may ask DNS, and fetches that it may
-	// read the release channel. TestAuditExemptRoutesChangeNothing allows
-	// nothing else, and scripts/auditroutes asks for a record in
-	// scripts/arch-constraints.md when any of them changes.
-	writes   []string
-	resolves bool
-	fetches  bool
+	// the same, resolves says that it may ask DNS, fetches that it may read
+	// the release channel, and checksImage that it may ask a node read-only
+	// image.exists (ADR 0104, 2026-12-20 revision, item 5).
+	// TestAuditExemptRoutesChangeNothing allows nothing else, and
+	// scripts/auditroutes asks for a record in scripts/arch-constraints.md
+	// when any of them changes.
+	writes      []string
+	resolves    bool
+	fetches     bool
+	checksImage bool
 }
 
 // auditExemptRoutes is the closed list of write routes whose success leaves no
@@ -60,6 +63,8 @@ var auditExemptRoutes = map[string]auditExemption{
 		reason: "judges from the server's facts which nodes of a batch an upgrade would take again; starts nothing"},
 	"POST /api/v1/deployments/{id}/units/suggest": {category: auditReadOnlyCompute,
 		reason: "proposes nodes for one more replica from the server's facts"},
+	"POST /api/v1/evaluate": {category: auditReadOnlyCompute, checksImage: true,
+		reason: "estimates and schedules a deployment draft without writing; asks the target node read-only image.exists so the form shows whether the image is cached"},
 	"POST /api/v1/inference-templates/evaluate": {category: auditReadOnlyCompute,
 		reason: "judges templates against the server's facts; imports nothing"},
 	"POST /api/v1/kube/precheck": {category: auditReadOnlyCompute,

@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // ClusterMembership lists the control-plane cluster's members and removes or
@@ -72,6 +73,8 @@ func writeClusterMembershipError(w http.ResponseWriter, err error) {
 
 type clusterMembers struct {
 	membership ClusterMembership
+	store      *store.Store
+	audit      func(*http.Request) store.Audit
 }
 
 func (a *clusterMembers) list(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +110,30 @@ func (a *clusterMembers) remove(w http.ResponseWriter, r *http.Request) {
 		writeClusterMembershipError(w, err)
 		return
 	}
+	if len(result.Steps) == 0 {
+		MarkAuditUnchanged(r.Context())
+	} else if a.store != nil && a.audit != nil {
+		id := req.KeyFingerprint
+		if id == "" {
+			id = req.MemberID
+		}
+		_ = a.store.AppendAudit(r.Context(), a.audit(r), store.ClusterMemberAuditObject(id, clusterMemberAddress(result, id)), store.AuditResultOK, "")
+	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func clusterMemberAddress(result dto.ClusterMembershipChangeResponse, id string) string {
+	for _, m := range result.Members.Members {
+		if m.KeyFingerprint == id || m.ID == id {
+			return m.Address
+		}
+	}
+	for _, m := range result.Members.AdmissionsOutsideMembership {
+		if m.KeyFingerprint == id {
+			return m.Address
+		}
+	}
+	return id
 }
 
 func clusterMemberDecimalID(raw string) bool {
@@ -128,6 +154,11 @@ func (a *clusterMembers) replace(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeClusterMembershipError(w, err)
 		return
+	}
+	if len(result.Steps) == 0 {
+		MarkAuditUnchanged(r.Context())
+	} else if a.store != nil && a.audit != nil {
+		_ = a.store.AppendAudit(r.Context(), a.audit(r), store.ClusterMemberAuditObject(req.KeyFingerprint, clusterMemberAddress(result, req.KeyFingerprint)), store.AuditResultOK, "")
 	}
 	writeJSON(w, http.StatusOK, result)
 }

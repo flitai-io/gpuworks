@@ -68,7 +68,7 @@ func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 		if tc.units == "" {
 			tc.units = defaultUnits
 		}
-		tc.dep, err = tenant.CreateDeploymentWithRequirements(&store.Deployment{
+		tc.dep, err = tenant.CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{
 			OwnerAccountID: created.Admin.ID, ModelID: 1, Engine: "vllm", Name: tc.name, ServedName: tc.name,
 			NodeID: nodes["a"].ID, NodeIDs: string(encodedNodes), NNodes: 2, Replicas: 2,
 			Placement: `{"tp":2,` + tc.legacy + "," + tc.units + "}", UnitsAuto: tc.automatic,
@@ -118,7 +118,7 @@ func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 			} {
 				bad := patch
 				bad.Placement = altered
-				if err := st.SetDeploymentReplicaUnits(tc.dep.ID, bad); !errors.Is(err, store.ErrTenantDisabled) {
+				if err := st.SetDeploymentReplicaUnits(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), tc.dep.ID, bad); !errors.Is(err, store.ErrTenantDisabled) {
 					t.Fatalf("replacement %s = %v, want ErrTenantDisabled", bad.Placement, err)
 				}
 				after, err := tenant.Deployment(tc.dep.ID)
@@ -148,7 +148,7 @@ func TestDisabledTenantCanReduceLegacyReplicaUnits(t *testing.T) {
 				if err := scaling.ApplyReplicaUnits(tc.dep, units); err != nil {
 					t.Fatalf("reduce the automatic deployment to one retained replica: %v", err)
 				}
-			} else if err := st.SetDeploymentReplicaUnits(tc.dep.ID, patch); err != nil {
+			} else if err := st.SetDeploymentReplicaUnits(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), tc.dep.ID, patch); err != nil {
 				t.Fatalf("keep the running replica on its existing cards: %v", err)
 			}
 			after, err := tenant.Deployment(tc.dep.ID)

@@ -121,27 +121,27 @@ func (f *settingsFake) writeFound(id uint, set func(*store.Deployment)) error {
 	return nil
 }
 
-func (f *settingsFake) SetDeploymentRoutingPolicy(id uint, policy string) error {
+func (f *settingsFake) SetDeploymentRoutingPolicy(_ store.Audit, id uint, policy string) error {
 	return f.write(id, func(d *store.Deployment) { d.RoutingPolicy = policy })
 }
 
-func (f *settingsFake) SetDeploymentHealthCheck(id uint, enabled bool, thresholdSec int) error {
+func (f *settingsFake) SetDeploymentHealthCheck(_ store.Audit, id uint, enabled bool, thresholdSec int) error {
 	return f.write(id, func(d *store.Deployment) { d.HealthCheck, d.HealthCheckThresholdSec = enabled, thresholdSec })
 }
 
-func (f *settingsFake) SetDeploymentTokenize(id uint, enabled bool) error {
+func (f *settingsFake) SetDeploymentTokenize(_ store.Audit, id uint, enabled bool) error {
 	return f.write(id, func(d *store.Deployment) { d.TokenizeDisabled = !enabled })
 }
 
-func (f *settingsFake) SetDeploymentNodeReplaceAfter(id uint, afterSec int) error {
+func (f *settingsFake) SetDeploymentNodeReplaceAfter(_ store.Audit, id uint, afterSec int) error {
 	return f.writeFound(id, func(d *store.Deployment) { d.NodeReplaceAfterSec = afterSec })
 }
 
-func (f *settingsFake) SetDeploymentYieldPolicy(id uint, p yieldpolicy.Policy) error {
+func (f *settingsFake) SetDeploymentYieldPolicy(_ store.Audit, id uint, p yieldpolicy.Policy) error {
 	return f.writeFound(id, func(d *store.Deployment) { d.SetPolicy(p) })
 }
 
-func (f *settingsFake) SetDeploymentUnitsAuto(id uint, auto bool, from, placement string) error {
+func (f *settingsFake) SetDeploymentUnitsAuto(_ store.Audit, id uint, auto bool, from, placement string) error {
 	if f.beforeUnitsAuto != nil {
 		f.beforeUnitsAuto()
 	}
@@ -185,31 +185,42 @@ func (f *settingsFake) settings(t *testing.T) *Settings {
 type settingChange func(*Settings) error
 
 func routingChange(policy string) settingChange {
-	return func(s *Settings) error { _, err := s.SetRoutingPolicy(policy); return err }
+	return func(s *Settings) error {
+		_, err := s.SetRoutingPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), policy)
+		return err
+	}
 }
 
 func healthChange(enabled bool, thresholdSec int) settingChange {
 	return func(s *Settings) error {
-		_, err := s.SetHealthCheck(dto.HealthCheckRequest{Enabled: enabled, ThresholdSec: thresholdSec})
+		_, err := s.SetHealthCheck(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.HealthCheckRequest{Enabled: enabled, ThresholdSec: thresholdSec})
 		return err
 	}
 }
 
 func tokenizeChange(enabled *bool) settingChange {
-	return func(s *Settings) error { _, err := s.SetTokenize(dto.TokenizeRequest{Enabled: enabled}); return err }
+	return func(s *Settings) error {
+		_, err := s.SetTokenize(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.TokenizeRequest{Enabled: enabled})
+		return err
+	}
 }
 
 func replacementChange(afterSec int) settingChange {
-	return func(s *Settings) error { return s.SetNodeReplacement(dto.NodeReplacement{AfterSec: afterSec}) }
+	return func(s *Settings) error {
+		return s.SetNodeReplacement(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.NodeReplacement{AfterSec: afterSec})
+	}
 }
 
 func yieldChange(req dto.YieldPolicyRequest) settingChange {
-	return func(s *Settings) error { _, err := s.SetYieldPolicy(req); return err }
+	return func(s *Settings) error {
+		_, err := s.SetYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), req)
+		return err
+	}
 }
 
 func modeChange(mode string) settingChange {
 	return func(s *Settings) error {
-		_, err := s.SetPlacementMode(dto.PlacementModeRequest{Mode: mode})
+		_, err := s.SetPlacementMode(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.PlacementModeRequest{Mode: mode})
 		return err
 	}
 }
@@ -359,7 +370,7 @@ func TestSettingStepFailures(t *testing.T) {
 func TestSetRoutingPolicy(t *testing.T) {
 	for policy, want := range map[string]string{" prefix_affinity ": "prefix_affinity", "failover": "failover", "": "least_request", "  ": "least_request"} {
 		f := newSettingsFake()
-		dep, err := f.settings(t).SetRoutingPolicy(policy)
+		dep, err := f.settings(t).SetRoutingPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), policy)
 		if err != nil || dep.RoutingPolicy != want || f.dep.RoutingPolicy != want {
 			t.Fatalf("%q answered %+v, %v and stored %q; want %q", policy, dep, err, f.dep.RoutingPolicy, want)
 		}
@@ -385,7 +396,7 @@ func TestSetHealthCheck(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSettingsFake()
 			f.dep.ModelID, f.dep.HealthCheck = tc.modelID, !tc.req.Enabled
-			dep, err := f.settings(t).SetHealthCheck(tc.req)
+			dep, err := f.settings(t).SetHealthCheck(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), tc.req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -404,7 +415,7 @@ func TestSetHealthCheck(t *testing.T) {
 func TestSetTokenize(t *testing.T) {
 	f := newSettingsFake()
 	for _, enabled := range []bool{false, true} {
-		dep, err := f.settings(t).SetTokenize(dto.TokenizeRequest{Enabled: &enabled})
+		dep, err := f.settings(t).SetTokenize(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.TokenizeRequest{Enabled: &enabled})
 		if err != nil || dep.TokenizeDisabled == enabled || f.dep.TokenizeDisabled == enabled {
 			t.Fatalf("enabled %v answered %+v, %v and stored disabled %v", enabled, dep, err, f.dep.TokenizeDisabled)
 		}
@@ -416,7 +427,7 @@ func TestSetTokenize(t *testing.T) {
 func TestSetNodeReplacement(t *testing.T) {
 	for _, afterSec := range []int{0, 60, 604800} {
 		f := newSettingsFake()
-		if err := f.settings(t).SetNodeReplacement(dto.NodeReplacement{AfterSec: afterSec}); err != nil || f.dep.NodeReplaceAfterSec != afterSec {
+		if err := f.settings(t).SetNodeReplacement(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.NodeReplacement{AfterSec: afterSec}); err != nil || f.dep.NodeReplaceAfterSec != afterSec {
 			t.Fatalf("%d s = %v, stored %d", afterSec, err, f.dep.NodeReplaceAfterSec)
 		}
 	}

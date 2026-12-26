@@ -38,9 +38,15 @@ function stub(list: () => Promise<Token[]>) {
 
 const isChecked = (control: HTMLElement) => control.getAttribute("aria-checked") === "true";
 
+/** The card with the one-time dialog its page shows a created token in. */
+function PlatformTokens() {
+  const [secret, setSecret] = React.useState<string | null>(null);
+  return <><PlatformTokensCard onCreated={setSecret} /><SecretModal secret={secret} onClose={() => setSecret(null)} /></>;
+}
+
 function renderCard() {
   const user = userEvent.setup();
-  render(<I18nextProvider i18n={i18n}><FeedbackHost /><PlatformTokensCard /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><PlatformTokens /></I18nextProvider>);
   return user;
 }
 
@@ -207,7 +213,7 @@ test("Chinese names use the trimmed UTF-8 byte limit, not character count", asyn
   const { i18n: zh, locale: zhLocale } = await createI18n(["apikeys"], "zh");
   const labels = zhLocale.apikeys;
   const user = userEvent.setup();
-  render(<I18nextProvider i18n={zh}><PlatformTokensCard /></I18nextProvider>);
+  render(<I18nextProvider i18n={zh}><PlatformTokens /></I18nextProvider>);
   await user.click(screen.getByRole("button", { name: labels.platform.create }));
   const dialog = await screen.findByRole("dialog");
   const input = within(dialog).getByRole("textbox");

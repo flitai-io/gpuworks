@@ -51,6 +51,17 @@ func (s *Store) SingleMemberObservation(sets []MigrationSet) (*SingleMemberObser
 	return &SingleMemberObservation{st: s, db: single.db, raftDir: single.raftDir, sets: append([]MigrationSet(nil), sets...)}, true
 }
 
+// DatabaseCatchUp reports whether this single member's database process has
+// caught up after starting (ADR 0109 decision 20) and its last catch-up error
+// while it has not.
+func (o *SingleMemberObservation) DatabaseCatchUp() (caughtUp bool, lastErr string, ok bool) {
+	if o == nil || o.db == nil {
+		return false, "", false
+	}
+	n := o.db.NodeLeader()
+	return !n.CatchingUp(), n.CatchUpError, true
+}
+
 // Close satisfies the session's shape; the store owns the database.
 func (o *SingleMemberObservation) Close() error { return nil }
 
@@ -60,12 +71,12 @@ func (o *SingleMemberObservation) ReadLocalQuorumFactsForCluster(ctx context.Con
 	if err := observedClusterIdentity(o.db, expected); err != nil {
 		return false, MaintenancePhaseState{}, nil, cluster.QuorumProof{}, err
 	}
-	return readLocalQuorumFacts(ctx, o.db, o.db.Address, o.raftDir, requesterKey)
+	return readLocalQuorumFacts(ctx, o.db, o.db.Address, o.raftDir, requesterKey, o.st.keepsAudit())
 }
 
 // ReadQuorumDiscoveryForCluster reads the members' public dial hints.
 func (o *SingleMemberObservation) ReadQuorumDiscoveryForCluster(ctx context.Context, expected ClusterIdentity, requesterKey string) (ClusterAdmission, []ClusterTransportMember, error) {
-	return readQuorumDiscovery(ctx, o.db, expected, requesterKey)
+	return readQuorumDiscovery(ctx, o.db, expected, requesterKey, o.st.keepsAudit())
 }
 
 // ClusterUpgrade answers the upgrade status for an admitted member and
@@ -77,7 +88,7 @@ func (o *SingleMemberObservation) ClusterUpgrade(ctx context.Context, expected C
 		return status, false, false, err
 	}
 	leader = current.ID == o.db.ID
-	if err := admitClusterUpgradeCaller(ctx, o.st, expected, requesterKey); err != nil {
+	if _, err := admitClusterUpgradeCaller(ctx, o.st, expected, requesterKey); err != nil {
 		return status, leader, false, err
 	}
 	status, err = o.st.ClusterUpgradeFor(o.sets).Status(ctx)

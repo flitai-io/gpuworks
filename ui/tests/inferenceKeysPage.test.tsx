@@ -16,7 +16,7 @@ const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { default: APIKeysPage } = await import("../src/pages/APIKeysPage.tsx");
 const k = locale.apikeys;
 const { consoleManifestApi } = await import("../src/consoleManifest.ts");
-const { resetConsoleManifestForTest, loadConsoleManifest } = await import("../src/extensions/featureAccess.ts");
+const { resetConsoleManifestForTest, loadConsoleManifest, refreshConsoleManifest } = await import("../src/extensions/featureAccess.ts");
 const originalManifest = consoleManifestApi.manifest;
 const original = { apiKeys: api.apiKeys, platformTokens: api.platformTokens, createApiKey: api.createApiKey, revokeApiKey: api.revokeApiKey, setApiKeyScope: api.setApiKeyScope, deployments: api.deployments };
 const all = { all_deployments: true, deployments: [] };
@@ -31,9 +31,16 @@ const deployments = [
   { id: 9, name: "llama", served_name: "llama" },
 ] as unknown as import("../src/api.ts").Deployment[];
 const isChecked = (control: HTMLElement) => control.getAttribute("aria-checked") === "true";
-function setup(items: import("../src/api.ts").ApiKey[] = [], actions: string[] | null = ["apikeys.read", "apikeys.manage"], entry = "/apikeys") {
+function setup(items: import("../src/api.ts").ApiKey[] = [], actions: string[] | null | Error = ["apikeys.read", "apikeys.manage"], entry = "/apikeys") {
   resetConsoleManifestForTest();
-  consoleManifestApi.manifest = async () => ({ edition: "community", features: [], nav: [], banners: [], ...(actions === null ? {} : { actions }) });
+  consoleManifestApi.manifest = async () => {
+    if (actions instanceof Error) throw actions;
+    return { edition: "community", features: [], nav: [], banners: [], ...(actions === null ? {} : { actions }) };
+  };
+  async function refreshActions(next: string[]) {
+    actions = next;
+    await act(async () => { assert.equal(await refreshConsoleManifest(), true); });
+  }
   let keyReads = 0;
   let platformTokenReads = 0;
   api.apiKeys = async () => { keyReads++; return { items, total: items.length }; };
@@ -53,7 +60,7 @@ function setup(items: import("../src/api.ts").ApiKey[] = [], actions: string[] |
     return null;
   }
   render(<MemoryRouter initialEntries={[entry]}><Location /><I18nextProvider i18n={i18n}><FeedbackHost /><APIKeysPage /></I18nextProvider></MemoryRouter>);
-  return { platformTokenReads: () => platformTokenReads, created, search: () => search, go: (delta: number) => act(async () => { await navigate(delta); }), user: userEvent.setup(), keyReads: () => keyReads };
+  return { platformTokenReads: () => platformTokenReads, created, refreshActions, search: () => search, go: (delta: number) => act(async () => { await navigate(delta); }), user: userEvent.setup(), keyReads: () => keyReads };
 }
 afterEach(() => {
   cleanup();
@@ -400,6 +407,61 @@ test("a refused revoke says why and keeps the token", async () => {
   assert.ok(await screen.findByText(/revoke refused/));
   assert.ok(screen.getByText("live-app"));
 });
+
+test("a failed first manifest read keeps inference keys readable and hides management controls until recovery", async () => {
+  const item = { name: "svc", prefix: "gw-svc000000", user_id: 7, created_at: "2026-12-01T00:00:00Z", ...all };
+  const { user, refreshActions, platformTokenReads } = setup([item], new Error("offline"));
+  assert.ok(await screen.findByText(item.prefix));
+  assert.equal(screen.queryByRole("button", { name: k.create.button }), null);
+  assert.equal(screen.queryByRole("button", { name: k.actions.revoke }), null);
+  assert.equal(screen.queryByRole("button", { name: i18n.t("apikeys:scope.editAria", { name: item.name }) }), null);
+  assert.equal(screen.queryByText(k.platform.title), null);
+  assert.equal(platformTokenReads(), 0);
+
+  await refreshActions(["apikeys.read", "apikeys.manage", "platform_tokens.manage"]);
+  assert.ok(screen.getByRole("button", { name: k.create.button }));
+  assert.ok(screen.getByRole("button", { name: k.actions.revoke }));
+  await user.click(screen.getByRole("tab", { name: k.platform.title }));
+  assert.ok(screen.getByRole("button", { name: k.platform.create }));
+  assert.ok(platformTokenReads() > 0);
+});
+
+for (const timing of ["during creation", "while the secret is visible"]) {
+  test(`the one-time platform token survives loss of manage access ${timing}`, async () => {
+    const { user, refreshActions, platformTokenReads } = setup([], ["apikeys.read", "platform_tokens.manage"], "/apikeys?tab=platform");
+    const originalCreate = api.createPlatformToken;
+    const secret = "gwp_ONCE";
+    let finishCreate: (() => void) | undefined;
+    api.createPlatformToken = ({ name, scope }) => new Promise((resolve) => {
+      finishCreate = () => resolve({ token: secret, item: { id: 1, name, scope, prefix: "gwp_ONCE", created_at: "2026-12-01T00:00:00Z", expires_at: null, last_used_at: null } });
+    });
+    try {
+      await user.click(await screen.findByRole("button", { name: k.platform.create }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await user.type(dialog.getByRole("textbox"), "ci");
+      await user.click(dialog.getByRole("button", { name: k.actions.create }));
+      await waitFor(() => assert.ok(finishCreate));
+      const beforeCreate = platformTokenReads();
+      if (timing === "while the secret is visible") {
+        await act(async () => finishCreate!());
+        assert.ok(await screen.findByText(secret));
+        await waitFor(() => assert.ok(platformTokenReads() > beforeCreate, "a successful create refreshes the mounted list"));
+      }
+
+      const before = platformTokenReads();
+      await refreshActions(["apikeys.read"]);
+      assert.ok(screen.queryByText(k.platform.title) === null, "the platform tab is gone");
+      await waitFor(() => assert.ok(screen.queryByRole("dialog", { name: k.platform.createTitle }) === null));
+      if (timing === "during creation") await act(async () => finishCreate!());
+      assert.ok(await screen.findByText(secret));
+      assert.equal(platformTokenReads(), before, "a late create must not refresh the unmounted list");
+      await user.click(screen.getByRole("button", { name: k.secret.saved }));
+      await waitFor(() => assert.ok(!document.body.innerHTML.includes(secret)));
+    } finally {
+      api.createPlatformToken = originalCreate;
+    }
+  });
+}
 
 test("a tenant's administrator manages keys without the priority control or a link to Usage analytics, and the classes are never read", async () => {
   const originalClasses = api.priorityClasses;

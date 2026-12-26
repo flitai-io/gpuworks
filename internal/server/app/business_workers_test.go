@@ -212,10 +212,10 @@ func TestAFollowerGenerationDoesNotExecuteRunningBatches(t *testing.T) {
 	a := newMemberApp(t, ha)
 	watch := watchTerms(a)
 	now := time.Now().UTC()
-	if err := a.store.InTenant(store.DefaultTenantID).CreateBatchFile(&store.BatchFile{ID: "file-elsewhere", UserID: 1, Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Bytes: 10, Lines: 1, CreatedAt: now}); err != nil {
+	if err := a.store.InTenant(store.DefaultTenantID).CreateBatchFile(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BatchFile{ID: "file-elsewhere", UserID: 1, Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Bytes: 10, Lines: 1, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.store.InTenant(store.DefaultTenantID).CreateBatch(&store.Batch{ID: "batch_running", UserID: 1, Endpoint: batch.EndpointChat, InputFileID: "file-elsewhere",
+	if err := a.store.InTenant(store.DefaultTenantID).CreateBatch(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Batch{ID: "batch_running", UserID: 1, Endpoint: batch.EndpointChat, InputFileID: "file-elsewhere",
 		CompletionWindow: "24h", Status: store.BatchInProgress, Total: 1, ExpiresAt: now.Add(24 * time.Hour), InProgressAt: &now}, nil); err != nil {
 		t.Fatal(err)
 	}

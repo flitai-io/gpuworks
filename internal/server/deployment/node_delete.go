@@ -53,6 +53,9 @@ type NodeDeletion struct {
 	// By is who asks: whose deployments a refusal names, and whether
 	// another tenant's idle ones may go too.
 	By store.Deleter
+	// Audit, when its Action is set, records the node deletion event in the
+	// same transaction as removing the node.
+	Audit store.Audit
 }
 
 // Delete uninstalls the agent of node uuid, unless how says not to, and
@@ -105,7 +108,14 @@ func (d *NodeDeleter) Delete(ctx context.Context, uuid string, how NodeDeletion)
 			return err
 		}
 	}
-	deleted, err := d.store.DeleteNodeAndDeployments(uuid, how.WithIdle, how.By)
+	var deleted []store.DeploymentReference
+	if auditer, ok := d.store.(interface {
+		DeleteNodeAndDeploymentsAudited(context.Context, store.Audit, string, bool, store.Deleter) ([]store.DeploymentReference, error)
+	}); ok && how.Audit.Action != "" {
+		deleted, err = auditer.DeleteNodeAndDeploymentsAudited(ctx, how.Audit, uuid, how.WithIdle, how.By)
+	} else {
+		deleted, err = d.store.DeleteNodeAndDeployments(uuid, how.WithIdle, how.By)
+	}
 	if err != nil {
 		return keptNode(err, how.By, uninstall)
 	}

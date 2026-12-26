@@ -136,10 +136,13 @@ const (
 	AuditMFARemove        = "auth.mfa_remove"
 	AuditNoticesRead      = "auth.notices_read"
 	AuditTrim             = "audit.trim"
+	AuditTrimSize         = "audit.trim_size"
+	AuditRestore          = "audit.restore"
 
 	// Each part of users.manage by itself: who disabled an account must not
 	// read like who renamed it.
 	AuditUserCreate         = "users.create"
+	AuditUserRename         = "users.rename"
 	AuditUserDisable        = "users.disable"
 	AuditUserEnable         = "users.enable"
 	AuditUserLock           = "users.lock"
@@ -164,8 +167,8 @@ const (
 func AuditOnlyActions() []string {
 	return []string{
 		AuditSignIn, AuditMFASignIn, AuditPasswordAccepted, AuditSignOut, AuditPassword, AuditDisplayName,
-		AuditMFAEnrollStart, AuditMFAEnrollConfirm, AuditMFARemove, AuditNoticesRead, AuditTrim,
-		AuditUserCreate, AuditUserDisable, AuditUserEnable, AuditUserLock, AuditUserUnlock, AuditUserGrantAdmin, AuditUserRevokeAdmin,
+		AuditMFAEnrollStart, AuditMFAEnrollConfirm, AuditMFARemove, AuditNoticesRead, AuditTrim, AuditTrimSize, AuditRestore,
+		AuditUserCreate, AuditUserRename, AuditUserDisable, AuditUserEnable, AuditUserLock, AuditUserUnlock, AuditUserGrantAdmin, AuditUserRevokeAdmin,
 		AuditUserResetPassword, AuditUserResetMFA, AuditUserRevokeAPIKeys, AuditUserSetDisplayName, AuditUserLinkIdentity, AuditUserUnlinkIdentity,
 		AuditTenantCreate, AuditTenantRename, AuditTenantDisable, AuditTenantEnable,
 	}

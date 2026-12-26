@@ -50,7 +50,7 @@ func TestARequestsWriteOnAReplicatedStoreIsMarkedByTheConnector(t *testing.T) {
 	}})
 	defer stop()
 
-	if err := st.DeleteDeploymentContext(request, dep.ID); err != nil {
+	if err := st.DeleteDeploymentContext(request, testAudit(), dep.ID); err != nil {
 		t.Fatal(err)
 	}
 	store, connector := observed.Load(), ledger.Marks(rpccontext.CommitSend)-observed.Load()

@@ -69,7 +69,7 @@ func InitializeEnrollmentWithTier(ctx context.Context, cfg Config, listen, publi
 	if err != nil {
 		return result, err
 	}
-	st, err := store.OpenExistingRuntime(ctx, cfg.DBPath, bus.New(), store.ReplicatedBackend())
+	st, err := store.OpenExistingRuntimeWith(ctx, cfg.DBPath, bus.New(), store.OpenOptions{Backend: store.ReplicatedBackend(), Audit: AuditEnabled(cfg.Extensions)})
 	if err != nil {
 		return result, err
 	}

@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 
+	"gpuworks.ai/gpuworks/internal/server/auditlog"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/rpccontext"
@@ -171,6 +173,25 @@ func (h *v1) owner(r *http.Request) Owner {
 	return owner
 }
 
+// auditedOwner is the caller of a /v1 write route with its api_key audit
+// fields populated (ADR 0104 decision 4).
+func (h *v1) auditedOwner(r *http.Request, action string) Owner {
+	owner := h.owner(r)
+	claims, _ := r.Context().Value(claimsKey{}).(auth.Claims)
+	client := h.s.cfg.Proxies.ClientAddr(r)
+	peer := ""
+	if p := auth.PeerAddr(r); p != client {
+		peer = p
+	}
+	owner.Audit = Audit{
+		TenantID: owner.TenantID, ActorKind: auditlog.ActorAPIKey,
+		ActorUserID: owner.UserID, ActorName: claims.Username,
+		Action: action, RequestID: middleware.GetReqID(r.Context()),
+		ClientAddr: client, PeerAddr: peer, CredentialRef: owner.APIKeyPrefix,
+	}
+	return owner
+}
+
 // v1Error is OpenAI's error object, plus the line of an input file a
 // validation error is about.
 type v1Error struct {
@@ -221,7 +242,7 @@ func (h *v1) uploadFile(w http.ResponseWriter, r *http.Request) {
 		writeV1Error(w, invalid("invalid_multipart", "", "the multipart body cannot be read: "+err.Error()))
 		return
 	}
-	file, err := h.s.UploadMultipart(r.Context(), h.owner(r), mr)
+	file, err := h.s.UploadMultipart(r.Context(), h.auditedOwner(r, auth.ActionBatchesSubmit.Name()), mr)
 	if err != nil {
 		finishRejectedBatchUpload(w, r)
 		h.fail(w, r, err)
@@ -279,7 +300,7 @@ func (s *Service) UploadMultipart(ctx context.Context, owner Owner, mr *multipar
 
 func (s *Service) discard(owner Owner, f *File) {
 	if f != nil {
-		_ = s.DeleteFile(owner, f.ID)
+		_ = s.DeleteFile(owner.withoutAudit(), f.ID)
 	}
 }
 
@@ -355,7 +376,7 @@ func (h *v1) fileContent(w http.ResponseWriter, r *http.Request) {
 func (h *v1) deleteFile(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	rpccontext.MarkOutcomeUnknown(r.Context())
-	if err := h.s.DeleteFile(h.owner(r), id); err != nil {
+	if err := h.s.DeleteFile(h.auditedOwner(r, auth.ActionBatchesSubmit.Name()), id); err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -381,7 +402,7 @@ func (h *v1) createBatch(w http.ResponseWriter, r *http.Request) {
 	// A key's batch runs at the batch class: the key's binding says what its
 	// own requests may ask for, and the OpenAI request names no class.
 	rpccontext.MarkOutcomeUnknown(r.Context())
-	b, err := h.s.CreateBatch(h.owner(r), CreateRequest{
+	b, err := h.s.CreateBatch(h.auditedOwner(r, auth.ActionBatchesSubmit.Name()), CreateRequest{
 		InputFileID: body.InputFileID, Endpoint: body.Endpoint, CompletionWindow: body.CompletionWindow, Metadata: body.Metadata, Model: body.Model,
 	})
 	if err != nil {
@@ -426,7 +447,7 @@ func (h *v1) listBatches(w http.ResponseWriter, r *http.Request) {
 
 func (h *v1) cancelBatch(w http.ResponseWriter, r *http.Request) {
 	rpccontext.MarkOutcomeUnknown(r.Context())
-	b, err := h.s.Cancel(h.owner(r), chi.URLParam(r, "id"))
+	b, err := h.s.Cancel(h.auditedOwner(r, auth.ActionBatchesSubmit.Name()), chi.URLParam(r, "id"))
 	if err != nil {
 		h.fail(w, r, err)
 		return

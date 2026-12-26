@@ -91,6 +91,11 @@ type CreateRequest struct {
 	IdempotencyKey              string
 	SourceRunID                 uint
 	RequestedBy                 string
+	// BindStore optionally binds caller audit state to the store for the write.
+	BindStore func(upgrademodel.Store) upgrademodel.Store
+	// OnUnchanged is called when an idempotent replay finds the batch already
+	// created and writes nothing.
+	OnUnchanged func()
 }
 
 type Counts struct {

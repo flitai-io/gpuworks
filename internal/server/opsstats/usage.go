@@ -45,6 +45,8 @@ func (s *Service) RunUsageMaintenance(ctx context.Context) {
 
 	var usageThrough rollup.Day
 	var retained time.Time
+	auditTerm := newAuditTrimTerm(s.now(), s.bootTime())
+	auditMore := false
 	force := true
 	for {
 		s.RollupUsageDays(ctx, &usageThrough)
@@ -52,9 +54,27 @@ func (s *Service) RunUsageMaintenance(ctx context.Context) {
 		if force || s.now().Sub(retained) >= retainEvery {
 			retained = s.now()
 			s.RetainReplicated(ctx)
+			auditMore = s.retainAudit(ctx, auditTerm)
+		} else if auditMore {
+			auditMore = s.retainAudit(ctx, auditTerm)
+		}
+		if auditMore && ctx.Err() == nil {
+			// Yield to scheduling flush or cancellation, then continue trimming
+			// immediately without waiting an hour for retainEvery.
+			select {
+			case <-ctx.Done():
+			case <-statsTick.C:
+				s.flushScheduling(ctx, false)
+			default:
+			}
+			if ctx.Err() == nil {
+				force = false
+				continue
+			}
 		}
 		select {
 		case <-ctx.Done():
+			s.auditClockJump.Store(0)
 			recomputeWG.Wait()
 			s.TermEndFlush()
 			if s.sched != nil {

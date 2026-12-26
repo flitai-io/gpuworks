@@ -10,9 +10,12 @@
       "manage": "管理推理令牌"
     },
     "audit": {
+      "read": "导出审计事件",
+      "restore": "从备份恢复数据库",
       "retention_set": "修改审计事件的保留天数",
       "trim": "删除过期的审计事件",
-      "trim_size": "删除最早的审计事件以腾出空间"
+      "trim_size": "删除最早的审计事件以腾出空间",
+      "verify": "校验审计哈希链"
     },
     "auth": {
       "display_name": "修改自己的显示名",
@@ -28,7 +31,8 @@
     },
     "batches": {
       "cancel": "取消批处理任务",
-      "create": "创建批处理任务"
+      "create": "创建批处理任务",
+      "submit": "提交批处理任务"
     },
     "benchmarks": {
       "delete": "删除评测",
@@ -123,6 +127,7 @@
       "grant_admin": "授予管理员权限",
       "link_identity": "关联外部身份",
       "lock": "锁定用户",
+      "rename": "重命名用户",
       "reset_mfa": "重置用户的两步验证",
       "reset_password": "重置用户密码",
       "revoke_admin": "收回管理员权限",
@@ -133,15 +138,45 @@
     }
   },
   "objectKind": {
+    "agent_upgrade": "Agent 升级",
+    "ai_config": "AI 服务",
     "api_key": "推理令牌",
     "audit_event": "审计事件",
+    "batch": "批处理任务",
+    "batch_file": "批处理文件",
+    "benchmark": "评测",
+    "cluster": "控制面集群",
+    "cluster_invitation": "集群邀请",
+    "cluster_member": "集群成员",
+    "community_copy": "社区模板副本",
+    "community_stage": "暂存模板导入",
+    "debug_session": "调试会话",
     "deployment": "部署",
+    "diagnostics_bundle": "诊断包",
+    "identity_source": "身份源",
+    "image": "镜像",
+    "image_series": "镜像系列",
+    "inference_template": "推理模板",
+    "instance": "实例",
+    "kube_cluster": "Kubernetes 集群",
     "model": "模型",
+    "network": "网络",
     "node": "节点",
+    "platform_ssh_key": "平台 SSH 密钥",
     "platform_token": "平台 API 令牌",
+    "plugin": "插件",
+    "plugin_override": "插件限制覆盖",
     "priority_class": "请求优先级类",
+    "provider": "云账号",
+    "pull_credential": "拉取凭据",
+    "pull_proxy": "拉取代理",
+    "pull_source_rule": "拉取源规则",
     "setting": "设置",
+    "slurm_cluster": "Slurm 集群",
+    "storage": "存储",
+    "sync_group": "同步组",
     "tenant": "租户",
+    "terminal_session": "终端会话",
     "user": "用户"
   },
   "result": {

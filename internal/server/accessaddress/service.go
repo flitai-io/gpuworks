@@ -153,6 +153,11 @@ func (s *Service) Check(ctx context.Context, rawURL string) CheckResult {
 // Save re-checks rawURL in the same request, refuses without saving on failure,
 // persists on pass, updates the pin union, notifies convergence, and audits.
 func (s *Service) Save(ctx context.Context, rawURL, actor string) (SaveOutcome, bool, error) {
+	return s.SaveWith(ctx, rawURL, actor, s.deps.SaveURL)
+}
+
+// SaveWith is Save persisting through saveURL when non-nil.
+func (s *Service) SaveWith(ctx context.Context, rawURL, actor string, saveURL func(context.Context, string) (int, error)) (SaveOutcome, bool, error) {
 	res := s.deps.Checker.Check(ctx, rawURL)
 	if !res.OK {
 		return SaveOutcome{URL: res.URL, Check: res}, false, nil
@@ -162,8 +167,11 @@ func (s *Service) Save(ctx context.Context, rawURL, actor string) (SaveOutcome, 
 		prevURL, _, _ = s.deps.ReadSaved()
 	}
 	httpsEntriesStaying := 0
-	if s.deps.SaveURL != nil {
-		n, err := s.deps.SaveURL(ctx, res.URL)
+	if saveURL == nil {
+		saveURL = s.deps.SaveURL
+	}
+	if saveURL != nil {
+		n, err := saveURL(ctx, res.URL)
 		if err != nil {
 			return SaveOutcome{}, false, err
 		}
@@ -211,12 +219,20 @@ func (s *Service) Save(ctx context.Context, rawURL, actor string) (SaveOutcome, 
 // Clear removes the saved access address setting, resets cached check and pins,
 // notifies convergence, and writes an audit line.
 func (s *Service) Clear(ctx context.Context, actor string) error {
+	return s.ClearWith(ctx, actor, s.deps.ClearURL)
+}
+
+// ClearWith is Clear removing the saved access address through clearURL when non-nil.
+func (s *Service) ClearWith(ctx context.Context, actor string, clearURL func(context.Context) error) error {
 	prevURL := ""
 	if s.deps.ReadSaved != nil {
 		prevURL, _, _ = s.deps.ReadSaved()
 	}
-	if s.deps.ClearURL != nil {
-		if err := s.deps.ClearURL(ctx); err != nil {
+	if clearURL == nil {
+		clearURL = s.deps.ClearURL
+	}
+	if clearURL != nil {
+		if err := clearURL(ctx); err != nil {
 			return err
 		}
 	}

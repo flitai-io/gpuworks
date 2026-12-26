@@ -40,6 +40,9 @@ export default function APIKeysPage() {
   const { t } = useTranslation("apikeys");
   const { actions, manifest } = useConsoleActions();
   const [params, setParams] = useSearchParams();
+  // A create can finish after access is withdrawn. Its one-time result is kept
+  // outside the platform tab so it stays visible until the user dismisses it.
+  const [platformSecret, setPlatformSecret] = useState<string | null>(null);
   const keysShown = manifestGrants(manifest, "apikeys.read");
   const platformShown = actions.has("platform_tokens.manage");
   const tab = platformShown && params.get("tab") === "platform" ? "platform" : "inference";
@@ -60,14 +63,15 @@ export default function APIKeysPage() {
           </TabsList>
           {/* Browser history can change the tab while a draft or one-time secret is open. */}
           <TabPanel value="inference" keepMounted><InferenceKeys /></TabPanel>
-          {platformShown && <TabPanel value="platform" keepMounted><PlatformTokensCard /></TabPanel>}
+          {platformShown && <TabPanel value="platform" keepMounted><PlatformTokensCard onCreated={setPlatformSecret} /></TabPanel>}
         </Tabs>
       ) : platformShown && (
         <>
           <h2 className="mb-2 text-body font-semibold">{t("platform.title")}</h2>
-          <PlatformTokensCard />
+          <PlatformTokensCard onCreated={setPlatformSecret} />
         </>
       )}
+      <SecretModal secret={platformSecret} onClose={() => setPlatformSecret(null)} />
     </>
   );
 }

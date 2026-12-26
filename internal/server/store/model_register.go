@@ -55,11 +55,15 @@ func modelIdentityQuery(db *gorm.DB, m *Model) *gorm.DB {
 // was created, or the model that holds the identity (left as it was) with
 // created false, including when another insert won a race for it.
 func (s *Store) insertModel(m *Model) (model *Model, created bool, err error) {
+	return insertModelTx(s.db, m)
+}
+
+func insertModelTx(db *gorm.DB, m *Model) (model *Model, created bool, err error) {
 	normalizeModelIdentity(m)
 	if err := checkModelSubfolder(m); err != nil {
 		return nil, false, err
 	}
-	result := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(m)
+	result := db.Clauses(clause.OnConflict{DoNothing: true}).Create(m)
 	if result.Error != nil {
 		return nil, false, result.Error
 	}
@@ -67,7 +71,7 @@ func (s *Store) insertModel(m *Model) (model *Model, created bool, err error) {
 		return m, true, nil
 	}
 	var existing Model
-	if err := modelIdentityQuery(s.db, m).First(&existing).Error; err != nil {
+	if err := modelIdentityQuery(db, m).First(&existing).Error; err != nil {
 		return nil, false, err
 	}
 	return &existing, false, nil

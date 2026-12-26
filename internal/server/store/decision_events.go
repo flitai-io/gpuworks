@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"slices"
@@ -171,10 +172,13 @@ func (s *Store) observePreparedEvents(prepared []preparedEvent) {
 // instances otherwise (as OrderInstancesSleepHeld does). A failure to write
 // either rolls both back and is returned. An empty rec.Code writes the order
 // alone.
-func (s *Store) WriteSleepOrder(dep *Deployment, uuids []string, level int, mode string, held bool, rec EventRecord) error {
+func (s *Store) WriteSleepOrder(a Audit, obj AuditObject, dep *Deployment, uuids []string, level int, mode string, held bool, rec EventRecord) error {
+	if obj == (AuditObject{}) {
+		obj = DeploymentAuditObject(dep)
+	}
 	prepared := s.prepareDeploymentEvents([]EventRecord{rec})
-	var tenant TenantID
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, arec *auditTx) error {
+		var tenant TenantID
 		var err error
 		if uuids == nil {
 			tenant, err = orderDeploymentSleep(tx, dep.ID, level, mode)
@@ -184,18 +188,19 @@ func (s *Store) WriteSleepOrder(dep *Deployment, uuids []string, level int, mode
 		if err != nil {
 			return err
 		}
-		return writePreparedEvents(tx, dep.TenantID, dep.ID, prepared)
+		if err := writePreparedEvents(tx, dep.TenantID, dep.ID, prepared); err != nil {
+			return err
+		}
+		arec.afterCommit(func() {
+			if uuids == nil {
+				s.publishDeployment(tenant, dep.ID, "sleep")
+			} else {
+				s.publishInstancesSleep(tenant, dep.ID, uuids)
+			}
+			s.observePreparedEvents(prepared)
+		})
+		return arec.ok(obj)
 	})
-	if err != nil {
-		return err
-	}
-	if uuids == nil {
-		s.publishDeployment(tenant, dep.ID, "sleep")
-	} else {
-		s.publishInstancesSleep(tenant, dep.ID, uuids)
-	}
-	s.observePreparedEvents(prepared)
-	return nil
 }
 
 // RetireInstancesWithEvents marks the named instances of dep removing and

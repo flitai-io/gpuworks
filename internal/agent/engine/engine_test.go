@@ -53,6 +53,16 @@ func TestApplyPreStartArgvWrapsEngineCommand(t *testing.T) {
 	}
 }
 
+func TestToWorkloadSpecRequestsContainerInit(t *testing.T) {
+	ws := toWorkloadSpec(proto.InstanceDesiredState{
+		UUID:  "inst-1",
+		Image: "vllm/vllm-openai:latest",
+	}, "gpuworks-inst-1")
+	if !ws.Init {
+		t.Fatal("toWorkloadSpec did not set Init = true")
+	}
+}
+
 func TestApplyPreStartValidatesContract(t *testing.T) {
 	tests := []struct {
 		name string

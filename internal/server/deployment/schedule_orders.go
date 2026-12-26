@@ -26,9 +26,9 @@ type ScheduleReader interface {
 // is one. It does not check the tenant: a deployment reaches it only after
 // the ScheduleReader found it.
 type ScheduleWriter interface {
-	CreateLifecycleSchedule(order *store.LifecycleSchedule) error
-	UpdateLifecycleSchedule(tenant store.TenantID, order *store.LifecycleSchedule) error
-	DeleteLifecycleSchedule(tenant store.TenantID, deploymentID, id uint) error
+	CreateLifecycleSchedule(a store.Audit, order *store.LifecycleSchedule) error
+	UpdateLifecycleSchedule(a store.Audit, tenant store.TenantID, order *store.LifecycleSchedule) error
+	DeleteLifecycleSchedule(a store.Audit, tenant store.TenantID, deploymentID, id uint) error
 }
 
 // Schedules is the use cases of deployments' schedules: the orders given in
@@ -71,12 +71,12 @@ func (d *Schedule) List() ([]store.LifecycleSchedule, error) {
 }
 
 // Create validates req and adds it to the schedule as a new order.
-func (d *Schedule) Create(req dto.LifecycleScheduleRequest) (*store.LifecycleSchedule, error) {
+func (d *Schedule) Create(a store.Audit, req dto.LifecycleScheduleRequest) (*store.LifecycleSchedule, error) {
 	row, err := scheduleFromRequest(d.dep, req)
 	if err != nil {
 		return nil, err
 	}
-	if err := d.s.write.CreateLifecycleSchedule(row); err != nil {
+	if err := d.s.write.CreateLifecycleSchedule(a, row); err != nil {
 		return nil, internal(err)
 	}
 	return row, nil
@@ -99,13 +99,13 @@ func (d *Schedule) Order(id uint) (*ScheduledOrder, error) {
 }
 
 // Replace validates req and rewrites the whole order with it, keeping its id.
-func (o *ScheduledOrder) Replace(req dto.LifecycleScheduleRequest) (*store.LifecycleSchedule, error) {
+func (o *ScheduledOrder) Replace(a store.Audit, req dto.LifecycleScheduleRequest) (*store.LifecycleSchedule, error) {
 	row, err := scheduleFromRequest(o.schedule.dep, req)
 	if err != nil {
 		return nil, err
 	}
 	row.ID = o.id
-	if err := o.schedule.s.write.UpdateLifecycleSchedule(o.schedule.dep.TenantID, row); err != nil {
+	if err := o.schedule.s.write.UpdateLifecycleSchedule(a, o.schedule.dep.TenantID, row); err != nil {
 		return nil, scheduleWriteError(err)
 	}
 	return row, nil
@@ -113,8 +113,8 @@ func (o *ScheduledOrder) Replace(req dto.LifecycleScheduleRequest) (*store.Lifec
 
 // Delete removes one order of the schedule; KindNotFound when it has none
 // with this id.
-func (d *Schedule) Delete(id uint) error {
-	if err := d.s.write.DeleteLifecycleSchedule(d.dep.TenantID, d.dep.ID, id); err != nil {
+func (d *Schedule) Delete(a store.Audit, id uint) error {
+	if err := d.s.write.DeleteLifecycleSchedule(a, d.dep.TenantID, d.dep.ID, id); err != nil {
 		return scheduleWriteError(err)
 	}
 	return nil

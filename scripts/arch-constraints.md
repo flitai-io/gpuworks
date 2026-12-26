@@ -786,10 +786,16 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `auth.go` `ListAPIKeysAcrossTenants`（a）：监控按 id 取 key 的名字、启动提示看有没有可用的 key、用量分析的整台安装视图（`GET /api/v1/analytics/usage`）给 key 取名字；各 key 的用量（`GET /api/v1/analytics/key-usage`）只列调用方租户的 key（`TenantStore.ListAPIKeys`）。
 - `auth.go` `apiKeyByPrefix`（b）：网关按请求出示的前缀找没有吊销的 key，那时还不知道它的租户；找到之后按 key 的租户读属主（决策 4）。
 - `audit_chain.go` `readAuditHead`（c）：审计事件整台安装一条哈希链，插入前在同一事务里读链头，不分租户；行经各自租户的句柄插入（ADR 0104 决策 9）。
+- `audit_chain_read.go` `readAuditChainAfter`（a）：跨租户按 id 升序分页读审计链（`Host.AuditEventsAcrossTenants`），供归档、签名与外送（ADR 0104 决策 7）。
+- `audit_chain_read.go` `readAuditChainRange`（a）：平台管理员无筛选导出按连续 id 范围分页读审计链，含当前最旧行检查修剪越界（ADR 0104 决策 10）。
+- `audit_chain_read.go` `resolveAuditExportRange`（a）：平台管理员无筛选导出经 `(at)` 索引查找起止 `id` 与当前链头（ADR 0104 决策 10）。
 - `audit_query.go` `auditRowsAcrossTenants`（a）：审计事件的跨租户视图，只用于明确写了所有租户的查询（ADR 0104 决策 7、11）。
 - `audit_prune.go` `chooseAuditCut`（c）：修剪审计事件时从整条链最早的一端选出要删的行（ADR 0104 决策 6）。
-- `audit_prune.go` `cutAuditRows`（c）：同上，在写事务里重算这一批、追加锚点（经默认租户的句柄）并删除。
+- `audit_prune.go` `cutAuditRowsWithAction`（c）：同上，在写事务里重算这一批、追加锚点（`audit.trim` 或 `audit.trim_size`，经默认租户的句柄）并删除。
 - `audit_prune.go` `expiredAuditRowAfter`（c）：同上，读这一批后面第一条时间没有超前的行。
+- `audit_restore.go` `hasCommittedRestoreAfter`（c）：恢复标记幂等检查，读链头之后的一行判断 `audit.restore` 是否已在崩溃前提交（ADR 0104 决策 9）。
+- `audit_retention.go` `auditTableStats`（c）：保留期状态 O(1) 读最旧/最新 `id` 与近期至多 200 行估算大小，不扫全表（ADR 0104 决策 6）。
+- `audit_retention.go` `chooseAuditSizeCut`（c）：按大小修剪时从整条链最早的一端选出满批要删的行（ADR 0104 决策 6）。
 - `audit_verify.go` `readAuditPage`（c）：校验哈希链按 id 读所有租户的行（ADR 0104 决策 10）。
 - `batch_file_digests.go` `BatchFilesWithoutDigest`（c）：持有字节的成员按本机磁盘上的文件 id 找出还没记摘要的存量文件行（ADR 0120 决策 1 的存量接管）。
 - `batch_file_digests.go` `TakeOverBatchFileDigest`（c）：同上，按 id 记下摘要，只有第一个成员写入。
@@ -997,7 +1003,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `stats_query.go` `StatsRowCounts`（c）：数据保留状态接口统计复制库里服务质量与调度活动的总行数（ADR 0120 决策 4.3）。
 - `stats_writes.go` `deploymentTenantsForStats`（c）：回填、本地 `stats.db` 导入与调度活动写入时按部署 id 读所属租户（含 `deleted_deployments`），随后经该租户的句柄写回（ADR 0120 决策 4.3）。
 - `storage.go` `deploymentsUsingStorage`（c）：存储在用：读保存到它的部署。
-- `storage_delete.go` `DeleteStorage`（c）：删除存储前读引用它的部署。
+- `storage_delete.go` `deleteStorageTx`（c）：删除存储前读引用它的部署。
 - `storage_references.go` `StorageModelReferences`（c）：删除存储前读它上面的模型被哪些部署引用。
 - `storage_references.go` `StorageUsers`（c）：存储在用的拒绝。
 - `storage_references.go` `storageDirectUsers`（c）：删除存储前读引用它的部署。
@@ -2290,6 +2296,11 @@ go run ./scripts/auditroutes -count exempt
 初值 59：API 23 条，成员之间 31 条，有副作用的 GET 5 条。只读但测试跑不到底的 GET 列在 `auditUnprovenGets`，逐条写明它做什么，不计入本条
 （缺夹具的那部分另由 `read_routes_excluded_for_a_missing_fixture` 计数）。看不到的：理由是否成立靠评审；推理网关、控制台文件的挂载、
 AI 助手与通知在测试里是替身。
+
+调整记录：
+
+- 豁免 `POST /api/v1/evaluate`（GWKS-0104）：按 ADR 0104 修订第 5 条，部署表单预览改为纯内存只读计算（权重模型登记与配置/权重回填移至 `POST /api/v1/deployments` 事务内），仅允许向目标节点发送只读 `image.exists` 以展示镜像缓存状态。
+- 放宽 `audit_exempt_routes` 59→60（GWKS-0104）：`POST /api/v1/evaluate` 移除数据库写入后按 ADR 0104 修订第 5 条从待办清单迁入 `ReadOnlyComputePost` 豁免清单；回落条件：若未来 `POST /api/v1/evaluate` 退役或改为 GET，从豁免清单移除并降回 59。
 
 ### delete_tables_pending（初值 69，2026-12-08）
 

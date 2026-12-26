@@ -21,7 +21,7 @@ func (a *apiHandlers) updateSlurmCluster(w http.ResponseWriter, r *http.Request)
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	updated, changed, err := slurmcluster.Edit(a.d.Store.SlurmClusterRepo(), chi.URLParam(r, "uuid"), slurmcluster.Changes{
+	updated, changed, err := slurmcluster.Edit(a.d.Store.SlurmClusterRepo().WithAudit(r.Context(), a.audit(r)), chi.URLParam(r, "uuid"), slurmcluster.Changes{
 		Name: req.Name, AccountUser: req.AccountUser, SbatchArgs: req.SbatchArgs,
 		IdleReturnSeconds: req.IdleReturnSeconds, PendingTimeoutSeconds: req.PendingTimeoutSeconds,
 	})

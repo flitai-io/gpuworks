@@ -18,7 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/materials/materialmodel"
 )
 
-func readClosedClusterFactsDB(ctx context.Context, db *gorm.DB, expected ClusterIdentity, providerKey, requesterKey string, first cluster.QuorumProof) (bool, MaintenancePhaseState, []ClusterAdmission, error) {
+func readClosedClusterFactsDB(ctx context.Context, db *gorm.DB, expected ClusterIdentity, providerKey, requesterKey string, first cluster.QuorumProof, audit bool) (bool, MaintenancePhaseState, []ClusterAdmission, error) {
 	fail := func(err error) (bool, MaintenancePhaseState, []ClusterAdmission, error) {
 		return false, MaintenancePhaseState{}, nil, err
 	}
@@ -31,7 +31,7 @@ func readClosedClusterFactsDB(ctx context.Context, db *gorm.DB, expected Cluster
 	if first.Term == 0 || first.Index == 0 || first.ConfigurationIndex == 0 || first.ConfigurationIndex > first.Index || first.LeaderID == 0 {
 		return fail(ErrClusterIdentityConflict)
 	}
-	class, err := classifyJoinedSchemaClass(ctx, db, expected)
+	class, err := classifyJoinedSchemaClass(ctx, db, expected, audit)
 	if err != nil {
 		return fail(err)
 	}

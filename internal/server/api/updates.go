@@ -253,7 +253,7 @@ func (a *apiHandlers) putUpdateAutoCheck(w http.ResponseWriter, r *http.Request)
 		invalid(w, nil)
 		return
 	}
-	if err := a.serverSettings().SetAutoCheckUpdates(*req.Enabled); err != nil {
+	if err := a.serverSettings().SetAutoCheckUpdates(r.Context(), a.audit(r), *req.Enabled); err != nil {
 		writeServerSettingsError(w, err)
 		return
 	}
@@ -450,6 +450,9 @@ func (a *apiHandlers) upgradeServerWithAgentGuard(w http.ResponseWriter, r *http
 	if accepted != nil {
 		*accepted = true
 	}
+	if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
+	}
 	if target.Attempt != "" {
 		a.setUpgradeProgress(dto.ServerUpgradeProgress{Attempt: target.Attempt, Phase: "restart", From: started.From, To: started.To})
 	}
@@ -479,7 +482,7 @@ func (a *apiHandlers) putUpdateChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer a.serverUpgradeMu.Unlock()
-	if err := a.serverSettings().SetUpdateChannel(strings.TrimSpace(req.Channel)); err != nil {
+	if err := a.serverSettings().SetUpdateChannel(r.Context(), a.audit(r), strings.TrimSpace(req.Channel)); err != nil {
 		writeServerSettingsError(w, err)
 		return
 	}
