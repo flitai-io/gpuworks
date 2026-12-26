@@ -114,7 +114,7 @@ func TestTheFloorFollowsTheStoresTenancyMarker(t *testing.T) {
 // release chosen from the refusal must open the data, and the one the tenancy
 // marker needs does not.
 func TestReleaseRefusedForDataWithAuditEvents(t *testing.T) {
-	audit := extapi.Marker{Name: "audit", Version: 1, WrittenBy: "v26.14.0"}
+	audit := extapi.Marker{Name: "audit", Version: 1, WrittenBy: "v26.13.1"}
 	tenancy := func(v int) extapi.Marker { return extapi.Marker{Name: TenancyMarker, Version: v} }
 	for name, c := range map[string]struct {
 		markers []extapi.Marker

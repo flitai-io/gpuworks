@@ -22,6 +22,7 @@ data
 
 | Version | Release date | Type | Highlights |
 |---|---|---|---|
+| [v26.13.1](v26.13.1.md) | 2026-12-27 | Patch release | Full API audit logging and verification, core Accounts page and external identity sign-in methods, action-based console route guards, pairwise topology-matrix GPU selection and all-vendor request priority, plus GLM-5.4 / Hy4.1-Flash / MinerU 2.5 Pro / V100 1CatRT / AMD RDNA4 / Ascend 910B4 / MetaX MXC550 templates and images |
 | [v26.13.0](v26.13.0.md) | 2026-12-20 | First release of the line | Account two-step verification (TOTP MFA), unified platform access-address validation and automatic node sync, AI assistant and MCP management operations, default container host-access refusal, container CPU/memory limits, benchmark queueing, custom watched-chip & cross-channel template import, Moore Threads MTT S4000 / Iluvatar MR-V100 / MetaX MXC550 / NVIDIA Ampere FP8, and DeepSeek-V4.1-Flash-1214 / Qwen4 / Muse Glimmer 1.5 templates |
 | [v26.12.0](v26.12.0.md) | 2026-11-26 | First release of the line | Kubernetes and Slurm clusters connect as a whole, AMD and Kunlunxin accelerators, request priority, `/v1` requires an API key by default, save a deployment as an inference template |
 | [v26.11.4](v26.11.4.md) | 2026-11-18 | Patch release | SGLang instances no longer retired as unresponsive during long prefills (decode no longer loses its prefill under PD disaggregation), official inference template catalog read tolerantly, template platform variables accept the `GPUWORKS_` prefix |
@@ -45,7 +46,7 @@ and `SHA256SUMS` in the same directory lists the checksum of each platform's arc
 
 <!-- translation-source-sha256: 7fbaa324f9767ac98a9752a9ec9df3561eeed7f48b6b18239692cc7d038f0e86 # Release Notes -->
 
-<!-- translation-source-sha256: a4c31e5bd13fb29bfad9b2b8c8688f32caa432be3dc8a5a50324338e1bd6f02d ## Versions -->
+<!-- translation-source-sha256: de1fcf281da87ae742f7b66714b3dc1563f526b395e3892414e3d33cf39e47dc ## Versions -->
 
 <!-- translation-source-sha256: aa7e3b044e7b8e647dbd381f34c26a845cfda4df594ed9941c686a6a5cd85436 ## Version Numbers -->
 
