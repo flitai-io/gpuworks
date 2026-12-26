@@ -21,7 +21,8 @@ mineru -p ./example.pdf -o ./output \
 ```
 
 Do not substitute a worker's engine port or a platform management token for
-the gateway configuration above. MinerU 4.x has a different CLI. GPUWorks does
+the gateway configuration above. For MinerU 4.5, use the
+MinerU2.5-Pro-2605-1.2B template; its CLI differs from this example. GPUWorks does
 not accept PDFs or manage parsing tasks and output files.
 
 Model source: [OpenDataLab MinerU2.5-2509-1.2B](https://huggingface.co/opendatalab/MinerU2.5-2509-1.2B).
