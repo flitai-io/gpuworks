@@ -1,7 +1,7 @@
 {
   "schema_version": 10,
-  "catalog_version": "2026-12-25.18b61cad",
-  "sha256": "950952bae4530af8adeee6ab1a8bff481a254790fb0f3016306eace9f2f4d0b4",
+  "catalog_version": "2026-12-26.c97738e3",
+  "sha256": "cd6fae5741c51d2b70a8f08445bcfd5510d1e777a0cb89c492ec9d3ac37c919e",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -355,7 +355,8 @@
           "framework_version": "13.0",
           "arch": "amd64",
           "registry_sources": [
-            "quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1"
+            "quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1",
+            "gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1"
           ],
           "download_size_bytes": 11929411617,
           "registry_digest": "sha256:7ec12ff4e3072c50a935ddb68d1fd7b95b658c94115bc3676908f4ced03712a3",
