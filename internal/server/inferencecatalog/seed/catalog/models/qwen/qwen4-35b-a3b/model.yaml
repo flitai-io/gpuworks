@@ -6062,7 +6062,7 @@ specs:
   display_name_en: MXC550 · W8A8 INT8 · 1 GPU · 32K · MTP
   scenario: balanced
   engine: vllm
-  image: quay.io/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
+  image: gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
   image_sources:
   - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
   weights:
@@ -6149,7 +6149,7 @@ specs:
   display_name_en: MXC550 · W4A8 INT4 · 1 GPU · 32K · MTP
   scenario: throughput
   engine: vllm
-  image: quay.io/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
+  image: gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
   image_sources:
   - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
   weights:

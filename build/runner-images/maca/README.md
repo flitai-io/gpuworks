@@ -132,13 +132,15 @@ cd build/runner-images
 ./verify.sh registry.zstack.ai/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
 ```
 
-Built and passed `./verify.sh` on 2026-12-25 for
-`registry.zstack.ai/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1`
-(image id `sha256:57e746fd15cb`, built from the pinned base whose config digest
-is `02c5c0f75a15`): `/opt/gpuworks/image.json` matched, `vllm 0.32.0` and
+Built, verified (`./verify.sh`), and published to Huawei SWR on 2026-12-26 for
+`maca3.9.0-vllm0.32.0-r1`
+(`swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1`,
+manifest digest `sha256:12a16875e47f951e886425aae6930a76065970b838d335d4624a9d45d016268c`,
+config/image id `sha256:29b087b9b740`, built from the pinned base whose config
+digest is `02c5c0f75a15`): `/opt/gpuworks/image.json` matched, `vllm 0.32.0` and
 `vllm_metax 0.32.0+g97189b` installed with SHA-256 verification, all four
 runtime fixes and the `.pth` hook verified inside the image, `engine` and
 `engine_import` gates passed, no patch leftovers or inline credentials appeared,
-and added layers stayed well below the 1 GB target (`873 MB` uncompressed for
-`vllm==0.32.0`, `12.4 MB` for `vllm_metax` + `qsa_mxc550_fast.py`, `186 KB` for
-patches/manifest).
+and added layers stayed well below the 1 GB target (`839.4 MB` compressed /
+`873 MB` uncompressed for `vllm==0.32.0`, `12.5 MB` for `vllm_metax` +
+`qsa_mxc550_fast.py`, `0.2 MB` for patches/manifest).
