@@ -345,6 +345,9 @@ class TemplateCatalogLayout(unittest.TestCase):
                 expect(info.get_by_text('MOCK-second-profile', exact=True).first).to_be_visible()
 
                 header = page.get_by_role('columnheader', name='Output tokens / request 11')
+                expect(page.get_by_text('No separate guide or benchmark data is labeled for this plan.', exact=True)).to_be_visible()
+                expect(header).to_have_count(0)
+                page.get_by_text('View the full guide for all plans', exact=True).click()
                 expect(header).to_be_visible()
                 container = page.locator('[data-slot="table-container"]').filter(has=header)
                 expect(container).to_have_css('overflow-x', 'auto')
