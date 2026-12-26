@@ -14,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/kubemanifest"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -237,7 +238,7 @@ func (a *apiHandlers) createKubeCluster(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
-	created, err := a.d.Store.CreateKubeCluster(c, pools...)
+	created, err := a.d.Store.CreateKubeClusterAudited(r.Context(), a.audit(r), c, pools...)
 	if errors.Is(err, store.ErrKubeClusterSourceTaken) {
 		writeProductError(w, http.StatusConflict, ErrorKubeClusterSourceTaken, err.Error(), map[string]any{"cluster": c.ProviderClusterID})
 		return
@@ -259,7 +260,7 @@ func (a *apiHandlers) createKubeCluster(w http.ResponseWriter, r *http.Request) 
 
 func (a *apiHandlers) revokeKubeCluster(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
-	if err := a.d.Store.RevokeKubeCluster(uuid); err != nil {
+	if err := a.d.Store.RevokeKubeClusterAudited(r.Context(), a.audit(r), uuid); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
 			return
@@ -284,7 +285,7 @@ func (a *apiHandlers) revokeKubeCluster(w http.ResponseWriter, r *http.Request) 
 func (a *apiHandlers) deleteKubeCluster(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
 	existing, _ := a.d.Store.KubeClusterByUUID(uuid)
-	switch err := a.d.Store.DeleteKubeCluster(uuid); {
+	switch err := a.d.Store.DeleteKubeClusterAudited(r.Context(), a.audit(r), uuid); {
 	case err == nil:
 		if existing != nil {
 			a.kubeConflicts.ClearCluster(existing.ID)
@@ -357,15 +358,27 @@ func (a *apiHandlers) kubeEnroll(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 4096, FromAgent: true}) {
 		return
 	}
-	node, cluster, err := a.d.Store.EnrollKubeNode(req.Token, req.ClusterUID, req.NodeName)
+	node, cluster, err := a.d.Store.EnrollKubeNodeAudited(r.Context(), a.enrollmentTokenAudit(r, ""), req.Token, req.ClusterUID, req.NodeName)
+	recordRefusal := func(c *store.KubeCluster, code string) {
+		if c == nil {
+			c, _ = a.d.Store.KubeClusterByToken(req.Token)
+		}
+		if c != nil {
+			a.d.Store.RecordRefusal(a.enrollmentTokenAudit(r, c.Name), store.AuditObject{}, store.AuditResultRefused, code, store.RefusalOfCluster(c.ID))
+		}
+	}
 	switch {
 	case errors.Is(err, store.ErrKubeTokenUnknown):
 		writeProductError(w, http.StatusForbidden, ErrorKubeEnrollRefused, err.Error(), map[string]any{"reason": "unknown_token"})
 		return
 	case errors.Is(err, store.ErrKubeClusterMismatch):
-		if c, lookupErr := a.d.Store.KubeClusterByToken(req.Token); lookupErr == nil && c != nil {
+		if cluster != nil {
+			a.kubeConflicts.Record(cluster.ID, req.NodeName, dto.KubeConflictOtherCluster, "")
+		} else if c, lookupErr := a.d.Store.KubeClusterByToken(req.Token); lookupErr == nil && c != nil {
+			cluster = c
 			a.kubeConflicts.Record(c.ID, req.NodeName, dto.KubeConflictOtherCluster, "")
 		}
+		recordRefusal(cluster, ErrorKubeEnrollRefused)
 		writeProductError(w, http.StatusForbidden, ErrorKubeEnrollRefused, err.Error(), map[string]any{"reason": "other_cluster"})
 		return
 	case errors.Is(err, store.ErrKubeNodeTaken):
@@ -373,17 +386,25 @@ func (a *apiHandlers) kubeEnroll(w http.ResponseWriter, r *http.Request) {
 		// stops rather than take another entry's identity.
 		var taken *store.KubeNodeTakenError
 		errors.As(err, &taken)
-		if c, lookupErr := a.d.Store.KubeClusterByToken(req.Token); lookupErr == nil && c != nil {
+		if cluster != nil {
+			a.kubeConflicts.Record(cluster.ID, req.NodeName, dto.KubeConflictNodeTaken, taken.Entry)
+		} else if c, lookupErr := a.d.Store.KubeClusterByToken(req.Token); lookupErr == nil && c != nil {
+			cluster = c
 			a.kubeConflicts.Record(c.ID, req.NodeName, dto.KubeConflictNodeTaken, taken.Entry)
 		}
+		recordRefusal(cluster, ErrorKubeEnrollRefused)
 		writeProductError(w, http.StatusForbidden, ErrorKubeEnrollRefused, err.Error(), map[string]any{"reason": "node_taken", "entry": taken.Entry})
 		return
 	case errors.Is(err, store.ErrNodeEnrollmentRefused):
 		// Final for the agent (any reason but unknown_token is): the node
 		// stays out until an operator makes room and restarts its pod.
+		recordRefusal(cluster, ErrorKubeEnrollRefused)
 		writeProductError(w, http.StatusForbidden, ErrorKubeEnrollRefused, err.Error(), enrollRefusalParams(err))
 		return
 	case err != nil:
+		if cluster == nil {
+			recordRefusal(nil, messages.GenericErrorCode(http.StatusBadRequest))
+		}
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}

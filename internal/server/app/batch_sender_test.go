@@ -14,6 +14,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/batch"
+	"gpuworks.ai/gpuworks/internal/server/batch/consoleapi"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/proxy"
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
@@ -30,7 +31,7 @@ func TestBatchAuthTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("batch", 0)
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "batch", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +50,7 @@ func TestBatchAuthTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
 	px := proxy.New(storeplane.New(st), noServingNetworks{}, nil, nil, 0)
 	t.Cleanup(px.Close)
 	var restrictions *auth.ActionRestrictions
-	authenticate := batchAuth(px, func() *auth.ActionRestrictions { return restrictions })
+	authenticate := consoleapi.GatewayAuth(px, store.ClassifyBatchAuthError, func() *auth.ActionRestrictions { return restrictions })
 	request := func(key string) *http.Request {
 		r := httptest.NewRequest(http.MethodGet, "/v1/batches", nil)
 		if key != "" {
@@ -71,7 +72,7 @@ func TestBatchAuthTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
 	if err := st.DB().Create(&owner).Error; err != nil {
 		t.Fatal(err)
 	}
-	disabledKey, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("dora", owner.ID)
+	disabledKey, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "dora", owner.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +84,7 @@ func TestBatchAuthTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
 	}
 	// The key of a disabled account is batch's ErrUserDisabled, not an
 	// invalid key and not a store failure.
-	if _, err := st.DisableUser(owner.ID); err != nil {
+	if _, err := st.DisableUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), owner.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := authenticate(request(disabledKey)); !errors.Is(err, batch.ErrUserDisabled) || errors.Is(err, batch.ErrInvalidAPIKey) {
@@ -94,15 +95,15 @@ func TestBatchAuthTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
 	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	tess, err := st.InTenant(2).CreateLocalUser("tess", "", "tenant-two-password-2026")
+	tess, err := st.InTenant(2).CreateLocalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "tess", "", "tenant-two-password-2026")
 	if err != nil {
 		t.Fatal(err)
 	}
-	tenantKey, err := st.InTenant(2).CreateAPIKey("tess", tess.ID)
+	tenantKey, err := st.InTenant(2).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "tess", tess.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DisableTenant(context.Background(), 2, store.LockReasonAdmin); err != nil {
+	if _, err := st.DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonAdmin); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := authenticate(request(tenantKey)); !errors.Is(err, batch.ErrTenantDisabled) || errors.Is(err, batch.ErrInvalidAPIKey) {
@@ -110,7 +111,7 @@ func TestBatchAuthTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
 	}
 	armed.Store(true)
 	// A key not checked before, so no cached check can answer for it.
-	other, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("batch-other", 0)
+	other, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "batch-other", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,7 @@ import (
 
 func TestRevokeAPIKeyUnknownTargetDoesNotChangeExistingKey(t *testing.T) {
 	st := openAPIKeyStore(t)
-	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("keep", 0)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "keep", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +23,7 @@ func TestRevokeAPIKeyUnknownTargetDoesNotChangeExistingKey(t *testing.T) {
 	sub := st.Bus.Subscribe(4, "apikey")
 	defer sub.Close()
 	for _, target := range []string{"gw-unknown000", key, ""} {
-		if err := st.InTenant(DefaultTenantID).RevokeAPIKey(target); !errors.Is(err, ErrNotFound) {
+		if err := st.InTenant(DefaultTenantID).RevokeAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), target); !errors.Is(err, ErrNotFound) {
 			t.Errorf("unknown target returned %v, want ErrNotFound", err)
 		}
 	}
@@ -40,7 +40,7 @@ func TestRevokeAPIKeyUnknownTargetDoesNotChangeExistingKey(t *testing.T) {
 
 func TestRevokeAPIKeyConcurrentRetriesPublishOnce(t *testing.T) {
 	st := openAPIKeyStore(t)
-	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("revoke", 0)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "revoke", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestRevokeAPIKeyConcurrentRetriesPublishOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results <- st.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(key))
+			results <- st.InTenant(DefaultTenantID).RevokeAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), auth.PrefixOf(key))
 		}()
 	}
 	wg.Wait()
@@ -85,7 +85,7 @@ func TestRevokeAPIKeyConcurrentRetriesPublishOnce(t *testing.T) {
 
 func TestRevokeAPIKeyWriteFailureRollsBackBeforePublishing(t *testing.T) {
 	st := openAPIKeyStore(t)
-	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("retain-on-failure", 0)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "retain-on-failure", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestRevokeAPIKeyWriteFailureRollsBackBeforePublishing(t *testing.T) {
 	t.Cleanup(func() { _ = st.db.Callback().Update().Remove(callback) })
 	sub := st.Bus.Subscribe(4, "apikey")
 	defer sub.Close()
-	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(key)); !errors.Is(err, injected) {
+	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), auth.PrefixOf(key)); !errors.Is(err, injected) {
 		t.Fatalf("revoke error = %v, want injected failure", err)
 	}
 	keys, err := st.InTenant(DefaultTenantID).ListAPIKeys()

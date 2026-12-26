@@ -25,7 +25,20 @@ import (
 // cluster's database process.
 func replicatedOnSQLite(t *testing.T) *Store {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "guard.db")
+	st := replicatedOver(t, filepath.Join(t.TempDir(), "guard.db"))
+	if err := st.db.Exec("CREATE TABLE cluster_admissions (key_fingerprint TEXT PRIMARY KEY, revoked_at DATETIME)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.db.Exec("CREATE TABLE things (id INTEGER PRIMARY KEY, n INTEGER)").Error; err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// replicatedOver is a replicated Store over two SQLite pools on the file at
+// path, whatever it holds.
+func replicatedOver(t *testing.T, path string) *Store {
+	t.Helper()
 	open := func() *sql.DB {
 		db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 		if err != nil {
@@ -37,12 +50,6 @@ func replicatedOnSQLite(t *testing.T) *Store {
 	}
 	st, err := OpenReplicated(t.Context(), open(), open(), bus.New(), RuntimeBackend{})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.db.Exec("CREATE TABLE cluster_admissions (key_fingerprint TEXT PRIMARY KEY, revoked_at DATETIME)").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := st.db.Exec("CREATE TABLE things (id INTEGER PRIMARY KEY, n INTEGER)").Error; err != nil {
 		t.Fatal(err)
 	}
 	return st
@@ -197,8 +204,8 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		`withoutWriterGuard\(`: {"store/cluster_admission.go": 2, "store/replicated_writer_guard.go": 1, "store/restore_image.go": 1, "store/import_sqlite.go": 1},
 		// The writes that decide membership, through the one exempt pair of
 		// helpers. Any other write of a member goes through a checked one.
-		`\.membership(Write)?Transaction\(`: {"store/cluster_admission.go": 3, "store/cluster_authorizations.go": 3, "store/cluster_material_grant_read.go": 1,
-			"store/cluster_membership_binding.go": 2, "store/cluster_replacement_binding.go": 2, "store/cluster_transport_grant.go": 1, "store/cluster_seed.go": 2, "store/restore_image.go": 1},
+		`\.membership(Write)?Transaction\(`: {"store/cluster_admission.go": 2, "store/cluster_authorizations.go": 3, "store/cluster_material_grant_read.go": 1,
+			"store/cluster_membership_binding.go": 2, "store/cluster_replacement_binding.go": 1, "store/cluster_transport_grant.go": 1, "store/cluster_seed.go": 2, "store/restore_image.go": 1},
 		// A held connection: a consistent read of the schema for a backup, the
 		// read-only discovery of a closed cluster, and the guarded pool's own
 		// admission-bounded connection checkout helper (called only by
@@ -262,14 +269,26 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		// SharingInstancesKept (SELECT sharing instance versions and rows),
 		// UserPage (Count + Find on tenant users), ExtensionTables.Read (read
 		// snapshot on the read pool, where readOnlyTx refuses any write), and
-		// withCards (preload read of nodes and cards on the read pool).
+		// withCards (preload read of nodes and cards on the read pool). And
+		// a page of the audit chain (readAuditPage): the oldest row, its
+		// anchor and the rows, all Finds on the read pool, of one moment, so
+		// that a prune comes before the whole page or after it.
+		// And clusterReadTransaction, for two lookups that ran in an exempt
+		// write transaction before: ClusterCertificateAuthorization and
+		// ClusterAdmissionReplacesKey, First and Find on the identity, the
+		// admission and its invitation, on the read pool. And the audit
+		// retention snapshot (AuditRetentionStatus: min/max id, recent row
+		// sample, last trim_size) and chained export range/page reads
+		// (ResolveAuditExportRange, ReadAuditChainRange: oldest row + chain
+		// page of one moment on the read pool).
 		`sql\.TxOptions\{ReadOnly: true\}`: {
 			"store/session.go": 1, "store/account_mfa_challenge.go": 1, "store/yield_policy.go": 1,
 			"store/pushed_state.go": 1, "store/node_work.go": 2, "store/kept_instances.go": 1,
 			"store/user_identities.go": 1, "store/extension_tables.go": 1, "store/node_accelerator_report.go": 1,
 			"uxstore/named_ids.go": 1, "store/closed_cluster_discovery_dqlite.go": 1, "store/uninstall_inventory.go": 1,
 			"store/backup_sqlite_schema.go": 1, "cluster/quorum_snapshot.go": 1, "store/legacy_joined_runtime_dqlite.go": 1,
-			"store/material_read_tx_dqlite.go": 1,
+			"store/material_read_tx_dqlite.go": 1, "store/audit_verify.go": 1, "store/cluster_admission.go": 1,
+			"store/audit_chain_read.go": 2, "store/audit_retention.go": 1,
 		},
 		// Every Store on a cluster's database. Those bound to the member's key
 		// are checked: the runtime, a joined member, the legacy joined runtime
@@ -278,7 +297,7 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		// activation), the upgrade session, which acts for the operator, and a
 		// backup's read of its own database image: a closed file opened
 		// read-only and immutable, never a member's database (GWKS-750).
-		`OpenReplicated\(`: {"store/replicated.go": 1, "store/runtime_dqlite.go": 2, "store/cluster_join_store_dqlite.go": 2, "store/legacy_joined_runtime_dqlite.go": 1,
+		`OpenReplicated(With)?\(`: {"store/replicated.go": 3, "store/runtime_dqlite.go": 2, "store/cluster_join_store_dqlite.go": 2, "store/legacy_joined_runtime_dqlite.go": 1,
 			"store/import_runtime_dqlite.go": 1, "store/cluster_upgrade_session_dqlite.go": 1, "app/cluster_restore_linux.go": 2, "app/address_activation_linux.go": 2,
 			"store/restore_image.go": 1},
 	}

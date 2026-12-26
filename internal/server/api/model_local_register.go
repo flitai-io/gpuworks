@@ -12,6 +12,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -50,16 +51,22 @@ func (a *apiHandlers) previewLocalModel(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req struct {
-		NodeUUID string `json:"node_uuid"`
-		Path     string `json:"path"`
+		NodeUUID  string `json:"node_uuid"`
+		StorageID uint   `json:"storage_id"`
+		Path      string `json:"path"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	preview, _, err := a.buildLocalModelPreview(r.Context(), req.NodeUUID, req.Path, admitStrict)
+	preview, _, err := a.buildLocalModelPreview(r.Context(), req.NodeUUID, req.Path, admitStrict, req.StorageID)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	if node, nodeErr := a.d.Store.NodeByUUID(req.NodeUUID); nodeErr == nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.NodeAuditObject(node), store.AuditResultOK, "")
+	} else {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
 	}
 	writeJSON(w, http.StatusOK, preview)
 }
@@ -67,7 +74,7 @@ func (a *apiHandlers) previewLocalModel(w http.ResponseWriter, r *http.Request) 
 // buildLocalModelPreview inspects and admits a node directory in mode, and
 // describes the model it holds. It also returns the findings a forced
 // admission went past.
-func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path string, mode admissionMode) (localModelPreview, []dto.ModelDirFinding, error) {
+func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path string, mode admissionMode, storageID uint) (localModelPreview, []dto.ModelDirFinding, error) {
 	path = strings.TrimSpace(path)
 	if nodeUUID == "" || path == "" {
 		return localModelPreview{}, nil, productError(ErrorLocalModelFieldsRequired, "node_uuid and path are required", nil)
@@ -76,7 +83,7 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 	if err != nil {
 		return localModelPreview{}, nil, err
 	}
-	inspection, err := a.inspectModelDir(ctx, nodeUUID, path, 0)
+	inspection, err := a.inspectLocalModelDir(ctx, nodeUUID, path, storageID)
 	if err != nil {
 		return localModelPreview{}, nil, err
 	}
@@ -89,7 +96,7 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 	if err != nil {
 		return localModelPreview{}, nil, err
 	}
-	return localModelPreview{NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Name: name, SourceIDHint: hint, Arch: archOfConfig(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: inferredModelModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
+	return localModelPreview{NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Name: name, SourceIDHint: hint, Arch: modelmeta.Arch(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: deployment.InferredInputModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
 }
 
 // localModelIdentity is the model ID and name a node's directory registers
@@ -161,24 +168,14 @@ func modelDirFromReport(report modelmetadata.Report) modelDir {
 // model is the model row a directory describes, under the identity given.
 func (d modelDir) model(source, sourceID, revision, name string, weightBytes int64) *store.Model {
 	operations, _ := json.Marshal(inferenceapi.OperationsForTasks(d.tasks))
-	modalities, _ := json.Marshal(inferredModelModalities(d.config))
+	modalities, _ := json.Marshal(deployment.InferredInputModalities(d.config))
 	precision := modelmeta.Precision(d.config, d.configRaw)
 	return &store.Model{
-		Source: source, SourceID: sourceID, Revision: revision, Name: name, Arch: archOfConfig(d.config),
+		Source: source, SourceID: sourceID, Revision: revision, Name: name, Arch: modelmeta.Arch(d.config),
 		WeightBytes: weightBytes, Dtype: precision, Meta: d.configRaw, Operations: string(operations),
 		InputModalities: string(modalities), README: d.readme, ContextLength: modelmeta.ContextLength(d.config, d.configRaw),
 		Precision: precision,
 	}
-}
-
-func archOfConfig(cfg *modelconfig.Config) string {
-	if cfg == nil {
-		return ""
-	}
-	if len(cfg.Architectures) > 0 {
-		return cfg.Architectures[0]
-	}
-	return cfg.ModelType
 }
 
 func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request) {
@@ -193,7 +190,8 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 		Name      string `json:"name"`
 		StorageID uint   `json:"storage_id"`
 
-		Force bool `json:"force,omitempty"`
+		Force      bool `json:"force,omitempty"`
+		CreateOnly bool `json:"create_only,omitempty"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -201,7 +199,15 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 	if !validateName(w, req.Name) {
 		return
 	}
-	preview, findings, err := a.buildLocalModelPreview(r.Context(), req.NodeUUID, req.Path, admissionModeFor(req.Force))
+	var storageID uint
+	if req.CreateOnly {
+		if req.StorageID == 0 {
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "storage_id is required for directory recovery", map[string]any{"field": "storage_id", "detail": "required"})
+			return
+		}
+		storageID = req.StorageID
+	}
+	preview, findings, err := a.buildLocalModelPreview(r.Context(), req.NodeUUID, req.Path, admissionModeFor(req.Force), storageID)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -232,11 +238,26 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 	}
 	// Metadata read past findings never replaces what an earlier
 	// registration committed about the model.
-	register := a.d.Store.RegisterLocalModel
-	if len(findings) > 0 {
-		register = a.d.Store.RegisterLocalModelKeepingMetadata
+	m, _, err := a.d.Store.RegisterLocalModelAudited(r.Context(), a.audit(r), entity, store.FileRef{StorageID: storage.ID, NodeID: node.ID}, preview.Path, preview.WeightBytes, len(findings) == 0, req.CreateOnly)
+	var taken *store.ModelSourceIDTakenError
+	if errors.As(err, &taken) {
+		writeProductError(w, http.StatusConflict, ErrorModelSourceIDTaken, "choose a different model ID for this architecture", map[string]any{"model_id": taken.ModelID})
+		return
 	}
-	m, _, err := register(entity, store.FileRef{StorageID: storage.ID, NodeID: node.ID}, preview.Path, preview.WeightBytes)
+	var registered *store.ModelRegisteredError
+	if errors.As(err, &registered) {
+		writeUseCaseErr(w, deployment.ModelAlreadyRegistered(registered.Model))
+		return
+	}
+	if errors.Is(err, store.ErrCacheDeletionPending) {
+		writeStoreErr(w, r, err)
+		return
+	}
+	var occupied *store.ModelFilePathOccupiedError
+	if errors.As(err, &occupied) || errors.Is(err, store.ErrStateChanged) || errors.Is(err, store.ErrSharedStorageBoundary) {
+		writeErr(w, http.StatusConflict, deployment.ModelFilePathProductError(err))
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -279,7 +300,7 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 	// source has no metadata yet: the directory being registered can fill it
 	// in the same call. Always inspect it to validate the selected directory,
 	// even when the model already has metadata.
-	inspection, err := a.inspectModelDir(r.Context(), node.UUID, req.Path, 0)
+	inspection, err := a.inspectLocalModelDir(r.Context(), node.UUID, req.Path, 0)
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return
@@ -294,12 +315,37 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		writeProductError(w, http.StatusBadRequest, ErrorStorageTypeInvalid, "a node's directory is registered into a local storage", nil)
 		return
 	}
-	if _, err := a.d.Store.RegisterModelFile(store.FileRef{ModelID: m.ID, StorageID: storage.ID, NodeID: node.ID}, inspection.Path, inspection.SizeBytes); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
+	ref := store.FileRef{ModelID: m.ID, StorageID: storage.ID, NodeID: node.ID}
+	complete := modelPathCompletion(m, inspection)
+	err = a.d.Store.RegisterModelPathAudited(r.Context(), a.audit(r), m, ref, 0, inspection.Path, inspection.SizeBytes, complete)
+	var occupied *store.ModelFilePathOccupiedError
+	if req.StorageID != 0 && errors.As(err, &occupied) && occupied.ModelID == m.ID &&
+		occupied.StorageID != storage.ID && occupied.Path == inspection.Path {
+		// A previous version could file an absolute path under another
+		// storage. Only repair an exact match after a fresh scoped preview.
+		preview, _, verifyErr := a.buildLocalModelPreview(r.Context(), node.UUID, inspection.Path, admitStrict, storage.ID)
+		if verifyErr != nil {
+			writeErr(w, http.StatusConflict, verifyErr)
+			return
+		}
+		if preview.Path != inspection.Path {
+			writeProductError(w, http.StatusConflict, messages.ErrorModelFileChanged, "the verified path changed", nil)
+			return
+		}
+		if m.Arch != "" && preview.Arch != "" && preview.Arch != m.Arch {
+			writeProductError(w, http.StatusConflict, ErrorModelSourceIDTaken, "model architecture differs", map[string]any{"model_id": m.ID})
+			return
+		}
+		err = a.d.Store.RegisterModelPathAudited(r.Context(), a.audit(r), m, ref, occupied.StorageID, inspection.Path, inspection.SizeBytes, complete)
 	}
-	if err := a.completeFromLocalCopy(m, inspection); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+	if err != nil {
+		if errors.As(err, &occupied) || errors.Is(err, store.ErrStateChanged) || errors.Is(err, store.ErrSharedStorageBoundary) {
+			writeErr(w, http.StatusConflict, deployment.ModelFilePathProductError(err))
+		} else if errors.Is(err, store.ErrReferenced) {
+			writeModelFileReferenced(w, r, err)
+		} else {
+			writeStoreErr(w, r, err)
+		}
 		return
 	}
 	writeJSON(w, http.StatusOK, dto.ModelPathRegistered{Status: "registered", RegistrationFindings: findings})

@@ -43,6 +43,7 @@ func (a *apiHandlers) retryModelCache(w http.ResponseWriter, r *http.Request) {
 	var blocked *planning.CacheRetryBlocked
 	switch err := a.d.ModelTransfers.RetryCacheCopy(r.Context(), ref); {
 	case err == nil:
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditModelObject(ref.ModelID), store.AuditResultOK, "")
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
 	case errors.As(err, &blocked):
 		writeProductError(w, http.StatusConflict, ErrorModelCacheRetryBlocked, blocked.Detail, nil)

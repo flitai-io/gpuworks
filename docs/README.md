@@ -43,6 +43,7 @@
 - [接入 ZStack Cloud](how-to/onboard-zstack-cloud.md)
 - [接入 Kubernetes 集群](how-to/connect-kubernetes.md)
 - [接入公有云托管 Kubernetes（阿里云 ACK、DigitalOcean、Nebius）](how-to/connect-managed-kubernetes.md)
+- [在阿里云 ACS 上部署 GPUWorks 并接入平头哥 PPU](how-to/aliyun-acs-ppu.md)
 - [接入 Slurm 集群（含阿里云 E-HPC）](how-to/connect-slurm-nodes.md)
 
 **模型与镜像**
@@ -92,6 +93,7 @@
 - [配置与环境变量](reference/configuration.md)
 - [控制面安装布局](reference/install-layout.md)（含节点上的 agent 配置文件）
 - [安全默认值清单](reference/security.md)
+- [审计事件的存储与哈希链](reference/audit-events.md)
 - [GPU、探测、部署与 dGPU 支持矩阵](reference/support-matrix.md)
 - [昇腾 CANN 组合矩阵](reference/ascend-support-matrix.md)
 - [镜像目录与推理镜像家族](reference/image-families.md)

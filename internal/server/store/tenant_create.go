@@ -122,9 +122,13 @@ type CreatedTenant struct {
 //     (decision 8; never lowered, nothing written when it is already
 //     there).
 //
+// The tenant and its administrator leave an audit event each, stored
+// together: the tenant's in the default tenant's record, the administrator's in
+// the new tenant's, which so begins with who created it.
+//
 // The standalone data files' tenancy records are the caller's to raise
 // after the commit (decision 11.6).
-func (s *Store) CreateTenant(ctx context.Context, n NewTenant, limit func() *TenantLimit) (CreatedTenant, error) {
+func (s *Store) CreateTenant(ctx context.Context, a Audit, n NewTenant, limit func() *TenantLimit) (CreatedTenant, error) {
 	if !validTenantSlug(n.Slug) {
 		return CreatedTenant{}, ErrTenantSlugInvalid
 	}
@@ -150,7 +154,7 @@ func (s *Store) CreateTenant(ctx context.Context, n NewTenant, limit func() *Ten
 		return CreatedTenant{}, fmt.Errorf("%w: %w", ErrTenantCapacityNotRead, l.Refuse)
 	}
 	var out CreatedTenant
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.auditedTx(ctx, a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		out = CreatedTenant{}
 		// Asked again here, so the judgement is of the capacity in force
 		// at the count; it may have stopped being known since.
@@ -178,6 +182,9 @@ func (s *Store) CreateTenant(ctx context.Context, n NewTenant, limit func() *Ten
 			return err
 		}
 		out.Tenant = TenantSummary{ID: row.ID, Slug: row.Slug, Name: row.Name, CreatedAt: row.CreatedAt}
+		if err := rec.ok(TenantAuditObject(&row)); err != nil {
+			return err
+		}
 		if admin != nil {
 			t, ttx := s.InTenant(row.ID), markTenant(tx, row.ID)
 			u, err := t.insertLocalUserTx(ttx, *admin)
@@ -188,6 +195,9 @@ func (s *Store) CreateTenant(ctx context.Context, n NewTenant, limit func() *Ten
 				return err
 			}
 			out.Admin = u
+			if err := rec.ok(UserAuditObject(u)); err != nil {
+				return err
+			}
 		}
 		return writeCoreMarker(tx, TenancyMarker, TenancyMarkerVersion)
 	})

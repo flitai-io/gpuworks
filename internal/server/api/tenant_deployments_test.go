@@ -35,13 +35,13 @@ func tenantFixture(t *testing.T) (h *apiHandlers, st *store.Store, mine, theirs 
 	t.Cleanup(func() { _ = st.Close() })
 	// Account 1 is the default tenant's administrator, the owner the
 	// fixtures name by default.
-	if _, _, _, err := st.EnsureAdmin("admin", "admin-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "admin-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if carol, _, err = st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9"); err != nil {
+	if carol, _, err = st.InTenant(2).CreateExternalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9"); err != nil {
 		t.Fatal(err)
 	}
 	if mine, err = createDeployment(st, &store.Deployment{Name: "chat", ServedName: "chat", State: store.DeployActive}); err != nil {
@@ -208,7 +208,7 @@ func TestEvictingANodeRecordsEachDeploymentsEventInItsTenant(t *testing.T) {
 	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := st.InTenant(2).CreateExternalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

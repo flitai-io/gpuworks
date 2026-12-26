@@ -39,7 +39,7 @@ func newDetailFixture(t *testing.T, capMB int) detailFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "detail", State: "running", LoadOrigin: node.UUID, KeepDetail: true, DetailCapMB: capMB}, store.BenchmarkConflictStart)
+	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{Name: "detail", State: "running", LoadOrigin: node.UUID, KeepDetail: true, DetailCapMB: capMB}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,15 +312,15 @@ func TestDetailSinkSettlesStagingWhenItIsAssembled(t *testing.T) {
 	if err := f.store.ApplyBenchmarkStatus(mustNodeID(t, f), proto.BenchmarkStatus{ID: f.run.ID, State: "done"}); err != nil {
 		t.Fatal(err)
 	}
-	live, err := f.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{State: "running", LoadOrigin: f.node, KeepDetail: true}, store.BenchmarkConflictStart)
+	live, err := f.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{State: "running", LoadOrigin: f.node, KeepDetail: true}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := f.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{State: "done", LoadOrigin: "server", KeepDetail: true}, store.BenchmarkConflictStart)
+	server, err := f.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{State: "done", LoadOrigin: "server", KeepDetail: true}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
-	published, err := f.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{State: "done", LoadOrigin: f.node, KeepDetail: true}, store.BenchmarkConflictStart)
+	published, err := f.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{State: "done", LoadOrigin: f.node, KeepDetail: true}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,12 +432,12 @@ type failingCommits struct {
 	failures int
 }
 
-func (f *failingCommits) SetBenchmarkPointDetail(runID uint, seq int, path string) error {
+func (f *failingCommits) SetBenchmarkPointDetail(tenant store.TenantID, runID uint, seq int, path string) error {
 	if f.failures > 0 {
 		f.failures--
 		return errors.New("database is locked")
 	}
-	return f.Store.SetBenchmarkPointDetail(runID, seq, path)
+	return f.Store.SetBenchmarkPointDetail(tenant, runID, seq, path)
 }
 
 func (f detailFixture) end(t *testing.T, sink *agentBenchmarkDetailSink) {
@@ -532,7 +532,7 @@ func TestDetailSinkReplacesAnOlderMembersFragment(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, fixed), chunks[2].DetailChunk, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.SetBenchmarkPointDetail(f.run.ID, 1, fragment); err != nil {
+	if err := f.store.SetBenchmarkPointDetail(f.run.TenantID, f.run.ID, 1, fragment); err != nil {
 		t.Fatal(err)
 	}
 	sink.NodeLeft(f.node)
@@ -543,7 +543,7 @@ func TestDetailSinkReplacesAnOlderMembersFragment(t *testing.T) {
 	}
 	// A published name is kept even when its bytes live on another member.
 	elsewhere := filepath.Join(old, fmt.Sprintf("run-%d-point-1-%s.jsonl.gz", f.run.ID, strings.Repeat("ab", 32)))
-	if err := f.store.SetBenchmarkPointDetail(f.run.ID, 1, elsewhere); err != nil {
+	if err := f.store.SetBenchmarkPointDetail(f.run.TenantID, f.run.ID, 1, elsewhere); err != nil {
 		t.Fatal(err)
 	}
 	f.send(sink, chunks[:2]...)

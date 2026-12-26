@@ -1,11 +1,14 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // Bounds for TerminalSettings. Exported so the API layer validates against the
@@ -135,6 +138,26 @@ func (s *Store) CreateTerminalSession(sess *TerminalSession) (*TerminalSession, 
 		return nil, err
 	}
 	s.Bus.PublishChange("terminal", uintKey(sess.ID), "started")
+	return sess, nil
+}
+
+// CreateTerminalSessionAudited inserts the TerminalSession row and appends the
+// nodes.terminal audit event naming that session in the same transaction
+// (ADR 0104 decision 4).
+func (s *Store) CreateTerminalSessionAudited(ctx context.Context, by Audit, sess *TerminalSession) (*TerminalSession, error) {
+	if sess.StartedAt.IsZero() {
+		sess.StartedAt = time.Now().UTC()
+	}
+	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		if err := tx.Create(sess).Error; err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.Bus.PublishChange("terminal", uintKey(sess.ID), "started") })
+		return rec.ok(TerminalSessionAuditObject(sess))
+	})
+	if err != nil {
+		return nil, err
+	}
 	return sess, nil
 }
 

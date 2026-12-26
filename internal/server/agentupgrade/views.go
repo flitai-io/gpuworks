@@ -4,13 +4,13 @@ import (
 	"context"
 	"strings"
 
-	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/server/agentupgrade/upgrademodel"
 )
 
 func activePhase(phase string) bool {
 	return phase == "draining" || phase == "transferring" || phase == "waiting_registration" || phase == "observing_recovery"
 }
-func countItems(items []store.AgentUpgradeItem) Counts {
+func countItems(items []upgrademodel.Item) Counts {
 	c := Counts{Total: len(items)}
 	for _, i := range items {
 		switch i.Phase {
@@ -37,7 +37,7 @@ func countItems(items []store.AgentUpgradeItem) Counts {
 	c.Processed = c.Total - c.Queued - c.Active
 	return c
 }
-func (s *Service) view(run store.AgentUpgradeRun) (RunView, error) {
+func (s *Service) view(run upgrademodel.Run) (RunView, error) {
 	items, err := s.apiSt.AgentUpgradeItems(run.ID)
 	if err != nil {
 		return RunView{}, err
@@ -47,7 +47,7 @@ func (s *Service) view(run store.AgentUpgradeRun) (RunView, error) {
 	v.Slots = Slots{Limit: s.cfg.Slots, InUse: len(holders)}
 	return v, err
 }
-func runView(run store.AgentUpgradeRun, items []store.AgentUpgradeItem) RunView {
+func runView(run upgrademodel.Run, items []upgrademodel.Item) RunView {
 	v := RunView{Record: run, Counts: countItems(items), State: "finished"}
 	switch {
 	case run.InterruptedReason != "":
@@ -97,7 +97,7 @@ func (s *Service) List(ctx context.Context, page, size int) (RunPage, error) {
 	if err != nil {
 		return RunPage{}, err
 	}
-	byRun := map[uint][]store.AgentUpgradeItem{}
+	byRun := map[uint][]upgrademodel.Item{}
 	for _, item := range all {
 		byRun[item.RunID] = append(byRun[item.RunID], item)
 	}
@@ -126,7 +126,7 @@ func (s *Service) Items(ctx context.Context, id uint, page, size int, state stri
 	if err != nil {
 		return ItemPage{}, err
 	}
-	selected := make([]store.AgentUpgradeItem, 0, len(items))
+	selected := make([]upgrademodel.Item, 0, len(items))
 	for _, i := range items {
 		if state == "" || i.Phase == state {
 			selected = append(selected, i)
@@ -154,7 +154,7 @@ func (s *Service) Items(ctx context.Context, id uint, page, size int, state stri
 
 // queueWaits is why the queued nodes among shown wait (waits), judged over
 // the platform's pending upgrades; nothing is read when none is queued.
-func (s *Service) queueWaits(shown []store.AgentUpgradeItem) (map[uint]*Wait, error) {
+func (s *Service) queueWaits(shown []upgrademodel.Item) (map[uint]*Wait, error) {
 	queued := false
 	for _, i := range shown {
 		queued = queued || i.Phase == "queued"
@@ -174,9 +174,17 @@ func (s *Service) queueWaits(shown []store.AgentUpgradeItem) (map[uint]*Wait, er
 }
 
 func (s *Service) Stop(ctx context.Context, id uint, actor string) (RunView, error) {
+	return s.StopWith(ctx, id, actor, nil)
+}
+
+func (s *Service) StopWith(ctx context.Context, id uint, actor string, bind func(upgrademodel.Store) upgrademodel.Store) (RunView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.apiSt.StopAgentUpgrade(id, s.now(), actor); err != nil {
+	st := s.apiSt
+	if bind != nil {
+		st = bind(st)
+	}
+	if err := st.StopAgentUpgrade(id, s.now(), actor); err != nil {
 		return RunView{}, err
 	}
 	s.notify()
@@ -211,6 +219,10 @@ func (s *Service) ContinuePreview(ctx context.Context, id uint) (Preview, error)
 	return p, err
 }
 func (s *Service) Release(ctx context.Context, id uint, uuid, actor, note string) error {
+	return s.ReleaseWith(ctx, id, uuid, actor, note, nil)
+}
+
+func (s *Service) ReleaseWith(ctx context.Context, id uint, uuid, actor, note string, bind func(upgrademodel.Store) upgrademodel.Store) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -226,7 +238,11 @@ func (s *Service) Release(ctx context.Context, id uint, uuid, actor, note string
 	if item.Phase != "unconfirmed" {
 		return &Error{Code: "AGENT_UPGRADE_INVALID_REQUEST", Detail: "only an unconfirmed reservation can be released"}
 	}
-	_, err = s.apiSt.VerifyAgentUpgrade(item.ID, s.now(), actor, "operator_verified", strings.TrimSpace(note))
+	st := s.apiSt
+	if bind != nil {
+		st = bind(st)
+	}
+	_, err = st.VerifyAgentUpgrade(item.ID, s.now(), actor, "operator_verified", strings.TrimSpace(note))
 	if err == nil {
 		s.notify()
 	}

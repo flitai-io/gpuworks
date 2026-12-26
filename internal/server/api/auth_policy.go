@@ -21,10 +21,10 @@ type AuthSessionSettings interface {
 
 // AuthSessionPolicyManager saves auth_policy and session_policy through the
 // server's live settings (replicated DB on a cluster member, server.yaml on a
-// single server).
+// single server), which record the change as a's.
 type AuthSessionPolicyManager interface {
-	SetAuthPolicy(ctx context.Context, localPassword, externalProvision string) error
-	SetSessionPolicy(ctx context.Context, idleTimeout, maxLifetime time.Duration) error
+	SetAuthPolicy(ctx context.Context, a store.Audit, localPassword, externalProvision string) error
+	SetSessionPolicy(ctx context.Context, a store.Audit, idleTimeout, maxLifetime time.Duration) error
 }
 
 func (a *apiHandlers) currentSessionPolicy() auth.SessionPolicy {
@@ -68,28 +68,34 @@ func (a *apiHandlers) overlayAuthSessionSettings(out map[string]json.RawMessage)
 	}
 }
 
+// authSessionSettingSaves are the settings that are not an ordinary row, by key,
+// and how each is saved from its JSON body. A key added here needs a case of
+// its own in auditCases: its event is recorded where it is stored.
+var authSessionSettingSaves = map[store.SettingKey]func(context.Context, AuthSessionPolicyManager, store.Audit, []byte) error{
+	store.SettingAuthPolicy: func(ctx context.Context, mgr AuthSessionPolicyManager, by store.Audit, body []byte) error {
+		p, err := auth.DecodePolicySetting(string(body))
+		if err != nil {
+			return err
+		}
+		return mgr.SetAuthPolicy(ctx, by, p.LocalPassword, p.ExternalProvision)
+	},
+	store.SettingSessionPolicy: func(ctx context.Context, mgr AuthSessionPolicyManager, by store.Audit, body []byte) error {
+		p, err := auth.DecodeSessionPolicySetting(string(body))
+		if err != nil {
+			return err
+		}
+		return mgr.SetSessionPolicy(ctx, by, p.IdleTimeout, p.MaxLifetime)
+	},
+}
+
 // saveAuthOrSessionSetting routes auth_policy and session_policy saves through
 // the server's live settings when wired so the saving cluster member enforces
 // the change immediately and a single server persists it to server.yaml.
-func (a *apiHandlers) saveAuthOrSessionSetting(ctx context.Context, key store.SettingKey, body []byte) (handled bool, err error) {
+func (a *apiHandlers) saveAuthOrSessionSetting(ctx context.Context, by store.Audit, key store.SettingKey, body []byte) (handled bool, err error) {
 	mgr, ok := a.d.Server.(AuthSessionPolicyManager)
-	if !ok {
+	save, special := authSessionSettingSaves[key]
+	if !ok || !special {
 		return false, nil
 	}
-	switch key {
-	case store.SettingAuthPolicy:
-		p, err := auth.DecodePolicySetting(string(body))
-		if err != nil {
-			return true, err
-		}
-		return true, mgr.SetAuthPolicy(ctx, p.LocalPassword, p.ExternalProvision)
-	case store.SettingSessionPolicy:
-		p, err := auth.DecodeSessionPolicySetting(string(body))
-		if err != nil {
-			return true, err
-		}
-		return true, mgr.SetSessionPolicy(ctx, p.IdleTimeout, p.MaxLifetime)
-	default:
-		return false, nil
-	}
+	return true, save(ctx, mgr, by, body)
 }

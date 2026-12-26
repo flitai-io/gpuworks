@@ -362,10 +362,10 @@ specs:
   display_name_en: Hygon BW · W4A8 · 8 GPUs · DFly2.1 Low Latency
   scenario: latency
   engine: sglang
-  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
-  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
+  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
   weights:
     quantization: w4a8
     sources:
@@ -474,10 +474,10 @@ specs:
   display_name_en: Hygon BW · W4A8 · 8 GPUs · Native 1M FP8 KV
   scenario: balanced
   engine: sglang
-  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
-  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
+  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
   weights:
     quantization: w4a8
     sources:
@@ -585,10 +585,10 @@ specs:
   display_name_en: Hygon BW · W4A8 · 4 GPUs · High Throughput / 2 Replicas
   scenario: throughput
   engine: sglang
-  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
-  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
+  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
   weights:
     quantization: w4a8
     sources:
@@ -699,10 +699,10 @@ specs:
   display_name_en: Hygon K100_AI · W4A8 · 4 GPUs · DFly2.1 Low Latency
   scenario: latency
   engine: sglang
-  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
-  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
+  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
   weights:
     quantization: w4a8
     sources:
@@ -816,10 +816,10 @@ specs:
   display_name_en: Hygon K100_AI · W4A8 · 4 GPUs · 847K FP8 LUT KV
   scenario: balanced
   engine: sglang
-  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
-  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
+  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
   weights:
     quantization: w4a8
     sources:
@@ -932,10 +932,10 @@ specs:
   display_name_en: Hygon K100_AI · W4A8 · 4 GPUs · High Throughput
   scenario: throughput
   engine: sglang
-  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
-  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
+  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
   weights:
     quantization: w4a8
     sources:
@@ -1051,10 +1051,10 @@ specs:
   display_name_en: Ascend 910B · W4A8 · 8 GPUs · DFly2.1 Low Latency + 1.47M Native KV
   scenario: latency
   engine: vllm
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2@sha256:d96a88f99f8f9ad85316cfd612a47f010040331106693a6f9ca1ae64739b3ba3
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2
-  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2@sha256:d96a88f99f8f9ad85316cfd612a47f010040331106693a6f9ca1ae64739b3ba3
+  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2@sha256:d96a88f99f8f9ad85316cfd612a47f010040331106693a6f9ca1ae64739b3ba3
   weights:
     quantization: w4a8
     sources:
@@ -1173,10 +1173,10 @@ specs:
   display_name_en: Ascend 910B · W4A8 · 4 GPUs · DFly2.1 Balanced / Half-Node
   scenario: balanced
   engine: vllm
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2@sha256:d96a88f99f8f9ad85316cfd612a47f010040331106693a6f9ca1ae64739b3ba3
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2
-  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2@sha256:d96a88f99f8f9ad85316cfd612a47f010040331106693a6f9ca1ae64739b3ba3
+  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2@sha256:d96a88f99f8f9ad85316cfd612a47f010040331106693a6f9ca1ae64739b3ba3
   weights:
     quantization: w4a8
     sources:
@@ -1293,10 +1293,10 @@ specs:
   display_name_en: Ascend 910B · W4A8 · 8 GPUs · High Throughput + 1.46M Native KV
   scenario: throughput
   engine: vllm
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2@sha256:d96a88f99f8f9ad85316cfd612a47f010040331106693a6f9ca1ae64739b3ba3
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2
-  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2@sha256:d96a88f99f8f9ad85316cfd612a47f010040331106693a6f9ca1ae64739b3ba3
+  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2@sha256:d96a88f99f8f9ad85316cfd612a47f010040331106693a6f9ca1ae64739b3ba3
   weights:
     quantization: w4a8
     sources:

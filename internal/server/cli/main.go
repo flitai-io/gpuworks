@@ -15,8 +15,6 @@
 //	expose          publish this server through a Cloudflare quick tunnel
 //	version         print version
 //	edition         print the edition this binary was built as
-//
-// Running the binary without a subcommand prints the usage.
 package cli
 
 import (
@@ -62,7 +60,7 @@ func Main(args []string, opt Options) int {
 var builtinCommands = []string{
 	"serve", "version", "-v", "--version", "database-migration", databaseMigrationsCommand, selfinstall.EditionCommand, selfinstall.ConsoleUpgradeProtocolCommand,
 	"install", "upgrade", "uninstall", "restart", "stop", "support-bundle",
-	"reset-password", "admin-session", "migrate", "plugin", "expose", experiencelaunch.Command, pluginexec.Command,
+	"reset-password", "admin-session", "migrate", "plugin", "community", "expose", experiencelaunch.Command, pluginexec.Command,
 	"help", "-h", "--help",
 }
 
@@ -93,7 +91,7 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 		// The highest version only, as earlier releases print it; it does
 		// not change when a build adds a migration numbered below one it
 		// already had. database-migrations tells the schemas apart.
-		fmt.Println(store.LatestMigration())
+		fmt.Println(store.LatestMigration(app.AuditEnabled(opt.Extensions)))
 	case databaseMigrationsCommand:
 		if err := printSchemaInventory(os.Stdout, opt.Extensions); err != nil {
 			fmt.Fprintln(stderr, err)
@@ -157,6 +155,11 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 				return 2
 			}
 			log.Error("plugin failed", "err", err, "code", codeText(opt.coded(err)))
+			return 1
+		}
+	case "community":
+		if err := communityCommand(cmdContext(), rest, stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
+			log.Error("community export failed", "err", err)
 			return 1
 		}
 	case "expose":
@@ -469,9 +472,10 @@ func (o Options) resetPassword(log *slog.Logger, args []string) error {
 		return fmt.Errorf("open password database %s: %w; use the installed gpuworks binary or run it with the service owner's privileges (sudo when required)", dbPath, err)
 	}
 	defer st.Close()
-	if err := st.RecoverUserPassword(username, password); err != nil {
+	if err := st.RecoverUserPassword(store.SystemAudit(store.AuditSourceResetPassword, auth.AuditPassword), username, password); err != nil {
 		return err
 	}
+	warnDroppedAuditEvents(log, st, username)
 	log.Info("password reset", "user", username, "db", dbPath)
 	// As after a change in the console: the install-time record beside the
 	// database now holds a password that no longer works.
@@ -547,6 +551,7 @@ usage:
                  [--log-level info] [--stall-report-after 3s] [--supervise]
   gpuworks reset-password [--user admin] [--password NEW_PASSWORD] [--data DIR] [--db PATH]
   gpuworks admin-session [--user admin] [--data DIR]
+  gpuworks community export --server URL --copy-id ID --token-file PATH --out PATH
   gpuworks migrate [--data ./data] [--db PATH]
   gpuworks support-bundle [--data DIR] [--since 1h | --from T --to T]
                           [--deployments IDS] [--instances UUIDS] [--out PATH]

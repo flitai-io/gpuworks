@@ -106,6 +106,72 @@
 defaults:
   platforms: [linux/amd64, linux/arm64]
 
+# Compressed layer bytes measured for each immutable release tag and platform.
+# Remove a tag's measurements when it leaves the matrix. A new revision has
+# unknown size until its own measurements are recorded.
+download_sizes:
+  cann8.5-910b-sglang0.5.12.post1-r2: {linux/amd64: 5977820703, linux/arm64: 5600822178}
+  cann8.5-910b-vllm0.18.0-r2: {linux/amd64: 6326834696, linux/arm64: 6093599678}
+  cann8.5-a3-sglang0.5.12.post1-r2: {linux/amd64: 5951392388, linux/arm64: 5572974289}
+  cann8.5-vllm0.18.0-r1: {linux/amd64: 6148147145, linux/arm64: 6094520694}
+  cann9.0-910b-sglang0.5.18-r2: {linux/amd64: 6560264423, linux/arm64: 6406074737}
+  cann9.0-910b-vllm-omni0.23.0rc1-r1: {linux/amd64: 7399401369, linux/arm64: 7157380463}
+  cann9.0-a3-sglang0.5.18-r2: {linux/amd64: 6538042779, linux/arm64: 6379730563}
+  cann9.0-a3-vllm-omni0.23.0rc1-r1: {linux/amd64: 7449968538, linux/arm64: 7207820904}
+  cann9.0-sglang0.5.18-r1: {linux/amd64: 6321627734, linux/arm64: 16553326080}
+  cann9.1-310p-vllm0.27.1rc1-r3: {linux/amd64: 7128288860, linux/arm64: 6925732175}
+  cann9.1-910b-vllm-omni0.30.0-r3: {linux/amd64: 9112566365, linux/arm64: 8803199094}
+  cann9.1-910b-vllm0.26.0rc1-r2: {linux/amd64: 7156574980, linux/arm64: 6937231576}
+  cann9.1-910b-vllm0.27.1rc1-r2: {linux/amd64: 8795234978, linux/arm64: 8519261843}
+  cann9.1-950-vllm-omni0.30.0-r3: {linux/amd64: 9195391224, linux/arm64: 9232946138}
+  cann9.1-950-vllm0.27.1rc1-r2: {linux/amd64: 9687605733, linux/arm64: 9415158075}
+  cann9.1-a3-sglang0.5.23-r1: {linux/amd64: 7153848941, linux/arm64: 6894015644}
+  cann9.1-a3-vllm-omni0.30.0-r3: {linux/amd64: 9100301855, linux/arm64: 8791302868}
+  cann9.1-a3-vllm0.26.0rc1-r2: {linux/amd64: 7144431576, linux/arm64: 6925359359}
+  cann9.1-a3-vllm0.27.1rc1-r2: {linux/amd64: 8757458371, linux/arm64: 8481477637}
+  cann9.1-vllm0.23.0-r1: {linux/amd64: 6879922196, linux/arm64: 6723695582}
+  cann9.2-310p-vllm0.30.0rc2-r1: {linux/amd64: 7362711649, linux/arm64: 7154734766}
+  cann9.2-910b-vllm0.30.0-r1: {linux/amd64: 9218164606, linux/arm64: 8965148002}
+  cann9.2-910b-vllm0.30.0rc2-r1: {linux/amd64: 9411505830, linux/arm64: 9093260742}
+  cann9.2-910b-vllm0.32.0rc1-r1: {linux/amd64: 9980152277, linux/arm64: 9722496746}
+  cann9.2-950-vllm0.30.0rc2-r1: {linux/amd64: 9796185489, linux/arm64: 9822421024}
+  cann9.2-a3-vllm0.30.0-r1: {linux/amd64: 9210786089, linux/arm64: 8957558920}
+  cann9.2-a3-vllm0.30.0rc2-r1: {linux/amd64: 9404443297, linux/arm64: 9086206042}
+  cann9.2-a3-vllm0.32.0rc1-r1: {linux/amd64: 9945283436, linux/arm64: 9687743124}
+  cuda12.8-sglang0.5.9-r1: {linux/amd64: 16982404208, linux/arm64: 10600956192}
+  cuda12.8-systemone1.0-r1: {linux/amd64: 4282994433}
+  cuda12.8-v100-vllm1cat1.5.1-r1: {linux/amd64: 10577130578}
+  cuda12.8-vllm0.17.1-r1: {linux/amd64: 28609406976, linux/arm64: 11183997090}
+  cuda12.9-sglang0.5.18-r2: {linux/amd64: 18382693457, linux/arm64: 16905175984}
+  cuda12.9-sglang0.5.19-r1: {linux/amd64: 18749021468, linux/arm64: 17068968256}
+  cuda12.9-vllm0.31.0-r2: {linux/amd64: 11282706719, linux/arm64: 12097598549}
+  cuda13.0-sglang0.5.21-r2: {linux/amd64: 15237583061, linux/arm64: 14886492168}
+  cuda13.0-sglang0.5.23-r2: {linux/amd64: 16236673467, linux/arm64: 16161620396}
+  cuda13.0-strata0.1.38-r5: {linux/amd64: 6626092795}
+  cuda13.0-vllm-omni0.30.0-r4: {linux/amd64: 9991604307, linux/arm64: 10747294292}
+  cuda13.0-vllm-omni0.32.0-r2: {linux/amd64: 10009153888, linux/arm64: 11118550773}
+  cuda13.0-vllm-omni0.34.0-r1: {linux/amd64: 11262042169}
+  cuda13.0-vllm0.30.0-r4: {linux/amd64: 9100237522, linux/arm64: 10055140754}
+  cuda13.0-vllm0.33.0-r1: {linux/amd64: 10059978449}
+  cuda13.0-vllm0.34.0-r1: {linux/amd64: 10358123871}
+  cuda13.2-vllm0.35.0-r1: {linux/amd64: 9998252547}
+  dtk26.04-sglang0.5.12-r2: {linux/amd64: 9129075661}
+  dtk26.04-vllm0.18.1-r2: {linux/amd64: 32486666812}
+  dtk26.04-vllm0.21.0-r4: {linux/amd64: 8474247684}
+  hggc13.0-sglang0.5.13-r3: {linux/amd64: 11969554510}
+  hggc13.0-sglang0.5.23-r1: {linux/amd64: 11929411617}
+  hggc13.0-vllm0.23.0-r2: {linux/amd64: 11969510327}
+  hggc13.0-vllm0.34.0-r1: {linux/amd64: 12542705623}
+  metal15.0-llama.cpp-b11617-r1: {darwin/arm64: 12158302}
+  metal15.0-llama.cpp-b12631-r1: {darwin/arm64: 16601621}
+  metal15.0-mlx-audio0.5.9-r1: {darwin/arm64: 299757988}
+  metal15.0-mlx-vlm0.7.8-r2: {darwin/arm64: 231149761}
+  metal15.0-mlx-vlm0.8.1.dev20261121-r1: {darwin/arm64: 215014159}
+  metal15.0-vllm0.31.0-r2: {darwin/arm64: 425340908}
+  rocm7.2.3-vllm0.30.0-r1: {linux/amd64: 11663055302}
+  xre5.0.21.46-vllm0.25.1-r1: {linux/amd64: 18544375312}
+  xre5.37.1.0-sglang0.5.18-r2: {linux/amd64: 36694850499}
+
 items:
   # Additional releases are available at the registry pinned in artifact.
   - id: cuda13.0-strata0.1.38
@@ -116,6 +182,17 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:19216f47d43e59068266bb4d6d0150f3dea74f202a97e2e3142eeca8240bde9d
     platforms: [linux/amd64]
     manual_only: true
+  # This adapter needs the DeepSeek template and its six pinned mounts.
+  - id: cuda13.0-strata0.1.59
+    revision: r5
+    backend: cuda
+    builder: prebuilt
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9
+    # The template declares the canonical Docker Hub ref and this Quay mirror.
+    registry_sources: []
+    platforms: [linux/amd64]
+    catalog: false
+    note: DeepSeek-V4.1-Flash-1017 GGUF with the Strata v0.2.13 adapter and native 0.1.59 engine.
   # Strata 0.2: the official image (ghcr.io/niko1221/strata:0.2.24-cuda13, MIT)
   # with the GPUWorks callable adapter appended (build/strata-runner), published
   # with crane from that image's layers; batch slots (--parallel) and
@@ -256,6 +333,13 @@ items:
     platforms: [linux/amd64, linux/arm64]
   - id: hggc13.0-sglang0.5.23
     revision: r1
+    capabilities:
+      pd_ipc: false
+    note: >-
+      此预构建镜像不含 hggc/ppu-pd 补丁，不能用于 sglang-ppu-mooncake-ipc。
+      2026-12-14，PPU ZW810E，内核 4.19.90-89.20.v2401.ky10.x86_64，
+      hggc13.0-sglang0.5.23-r1 同机两卡运行 Qwen3-0.6B，Mooncake 注册内存失败，
+      两个角色重试后退出（GWKS-1171）。
     backend: hggc
     builder: prebuilt
     registry_sources: [quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1]
@@ -263,6 +347,8 @@ items:
     platforms: [linux/amd64]
   - id: hggc13.0-sglang0.5.23
     revision: r6
+    capabilities:
+      pd_ipc: false
     backend: hggc
     engine: sglang
     # r5 已通过手工 overlay 发布至公网仓库（sha256:68d07007...），按 tag 不可变规约新配方升至 r6。
@@ -275,6 +361,10 @@ items:
       DIFFUSION_LABEL: "none"
     requires: [engine, overlays, hggc_sglang_fixes]
     note: >-
+      同机 PPU IPC 不受支持。ADR 0098 决策 9 的例外依据来自基础镜像，r6 未单独实测。
+      FROM hggc13.0-sglang0.5.23-r1，r6 配方同样跳过 ppu_pd 补丁。
+      2026-12-14 在 ZW810E（Linux 4.19.90-89.20.v2401.ky10.x86_64）上，
+      r1 同机两卡运行 Qwen3-0.6B 时 Mooncake 注册内存失败（GWKS-1171）。
       T-Head PPU（ZW810E / ZW-M890P）SGLang 0.5.23 稳定性与性能优化配方。r6 已于 2026-12-18 按
       Dockerfile.sglang 正式构建并通过 assert_requires 门禁与 8× PPU-ZW810E（宿主内核
       4.19.90-89.20.v2401.ky10.x86_64，PPU SDK 2.2.1）真机部署与服务验收：以默认 ENTRYPOINT
@@ -336,6 +426,10 @@ items:
   # These artifacts use the publication and verification contract in xre/README.md.
   - id: xre5.0.21.46-vllm0.25.1
     revision: r1
+    capabilities:
+      kv_offload:
+        memory_tier: unsupported
+        disk_tier: unsupported
     backend: xre
     builder: prebuilt
     engine: vllm
@@ -347,6 +441,11 @@ items:
       The runtime entrypoint is /opt/vllm025-venv/bin/vllm. Qwen profiles load original BF16 weights
       with FP16 computation. Single-node inference does not require XDR;
       cross-node inference requires the validated host XDR/RDMA stack.
+      GWKS-1086: with this r1 image on P800 and Linux 6.8.0-147-generic,
+      native CPU KV offload failed at startup on 2026-12-10 with
+      "CPU Offloading is currently only supported on CUDA-alike and XPU GPUs".
+      The native disk tier with OffloadingConnector and a filesystem secondary tier
+      exited with status 1 on three attempts on 2026-12-11.
 
   # =======================================================================
   # AMD ROCm
@@ -431,6 +530,34 @@ items:
       R9700 32GB (gfx1201), EPYC 7742 host, 2026-12-22: r2 served Inkling-2-Mini IQ4_NL at 63
       single-stream tok/s and, over two cards, Mistral-5-Nano-95B IQ3_M at 57.
 
+  # Prebuilt gfx1151 opt-in ROCm profiles (build/inference-templates/gfx1151/rocm-models.yaml).
+  # Stay out of the system image catalog until end-to-end hardware validation of the pinned digests completes.
+  - id: rocm10.0-gfx1151-vllm0.34.0
+    revision: r1
+    backend: rocm
+    builder: prebuilt
+    engine: vllm
+    catalog: false
+    registry_sources: []
+    platforms: [linux/amd64]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:42bb6569fd669e386f7732d930137d2eb6136b26fa3d08fc7f38823f4116eac7
+    note: >-
+      Prebuilt gfx1151 vLLM 0.34.0 on ROCm 10.0, digest-pinned in build/inference-templates/gfx1151/rocm-models.yaml.
+      Manifest verified anonymously on SWR on 2026-12-09; end-to-end hardware validation with default args pending.
+
+  - id: rocm7.2.4-gfx1151-sglang0.5.24.dev2437
+    revision: r2
+    backend: rocm
+    builder: prebuilt
+    engine: sglang
+    catalog: false
+    registry_sources: []
+    platforms: [linux/amd64]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:e57a0dd0ed71f0f190e555f7f2ed28ae77f418569c52a900d2a5fd5cb4922106
+    note: >-
+      Prebuilt gfx1151 SGLang 0.5.24.dev2437 on ROCm 7.2.4, digest-pinned in build/inference-templates/gfx1151/rocm-models.yaml.
+      Manifest verified anonymously on SWR on 2026-12-09; end-to-end hardware validation with default args pending.
+
   # =======================================================================
   # MetaX MACA
   # =======================================================================
@@ -464,6 +591,36 @@ items:
       MACA_VISIBLE_DEVICES and CUDA_VISIBLE_DEVICES. Validated on one MXC550 card
       (mx-smi/KMD 3.100.0, host MACA 3.8.5.14, 2026-12-12): Qwen3-0.6B answered a real chat
       request through the platform gateway. Single card only; no multi-card, PD or dGPU claim.
+
+  - id: maca3.9.0-vllm0.32.0
+    revision: r1
+    backend: maca
+    engine: vllm-032
+    catalog: false
+    platforms: [linux/amd64]
+    base: cr.metax-tech.com/public-ai-release/maca/vllm-metax@sha256:326a0ba09611a39b4f342e54fc6dd3f4a8340038ca250ef89c3f12b4acbdadeb
+    args:
+      ENGINE_VERSION: "0.32.0"
+      FRAMEWORK_VERSION: "3.9.0"
+      VLLM_METAX_WHEEL_URL: "https://repos.metax-tech.com/r/maca-pypi/packages/vllm-metax/0.32.0+g97189b.d20261204.maca3.10.1.10.torch2.10.0/vllm_metax-0.32.0+g97189b.d20261204.maca3.10.1.10.torch2.10.0-cp312-cp312-linux_x86_64.whl"
+      VLLM_METAX_WHEEL_SHA256: "595380dd598d7c41895bcc052acd2d7622a4aa340005b2d9d00049e4295b81f0"
+    requires: [engine, engine_import]
+    base_note: >-
+      Built on the digest-pinned MACA 3.9.0 vendor base with vLLM 0.32.0 and SHA-256-verified
+      vllm-metax 0.32.0+g97189b from repos.metax-tech.com/r/maca-pypi; preserves the base's
+      MXC550 fast QSA backend before upgrade and applies MACA 3.9 compat shims plus opt-in
+      METAX_W8A8_LMHEAD=1 acceleration.
+    note: >-
+      vLLM 0.32.0 + vLLM-metax 0.32.0 on MACA 3.9.0 (MXC550 tuned, Linux amd64). Unlocks FULL
+      CUDA graphs for hybrid GDN/QSA models, native --engram-config cpu_offload, BF16 GDN SSM
+      cache (--mamba-ssm-cache-dtype bfloat16), MXC550 fast QSA dispatch (5.6x-87.8x faster than
+      upstream v0.32 split-K QSA on MXC550, cos=0.999994), and opt-in METAX_W8A8_LMHEAD=1
+      (cos=0.999918, top1=100%). Validated on one MXC550 (64 GiB HBM, MACA 3.9.0.31,
+      torch 2.10.0+metax3.9.0.8, 2026-12-25) serving Qwen4-35B-A3B W4A8 (197.5 tok/s C=1 @ 25K,
+      1,522 tok/s C=64, 1,895 tok/s C=96 sustained, 874,346 KV tokens, GSM8K 96.74%) and W8A8
+      (138-179 tok/s C=1, 1,221 tok/s C=32, 1,469 tok/s C=48 sustained, 495,516 KV tokens,
+      GSM8K 96.66%); published to Huawei SWR (sha256:12a16875e47f), kept catalog: false until
+      platform gateway acceptance completes.
 
   # =======================================================================
   # Moore Threads MUSA
@@ -784,6 +941,17 @@ items:
     note: >-
       CUDA 13 的 sglang 0.5.23 档，含 diffusion 依赖，amd64 与 arm64。
 
+  - id: cuda13.0-sglang0.5.23.dsv41.h20
+    revision: r2
+    backend: cuda
+    builder: prebuilt
+    engine: sglang
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:4f3a3ab324f7be989d2a111c29f061ea0385dc9b67367df541760e3a4ee8cad6
+    platforms: [linux/amd64]
+    catalog: false
+    args: {SGLANG_VERSION: "0.5.23.dsv41.h20", FRAMEWORK_VERSION: "13.0"}
+    note: DeepSeek-V4.1-Flash-1017 专用；单节点八卡 H20-3e，四卡预填充与四卡解码。
+
   # Dedicated SGLang snapshots for the DeepSeek-V4.1-Flash-1214 template. Neither
   # is a formal upstream release; the maintainer decided to list them in the
   # system image catalog as manual_only entries (never picked automatically)
@@ -1012,7 +1180,7 @@ items:
     requires: [engine, mooncake, overlays]
     note: >-
       910B，**驱动 26.0.rc1 可用**，也可在 26.1.1 上跑。驱动未升级到 26.1.1 的机队
-      选本档，不要选 0.27.1rc1。含 NPU 版 mooncake，PD 分离（vllm-ascend-mooncake
+      选本档，不要选 0.27.1rc1。含 NPU 版 mooncake，PD 分离（vllm-ascend-mooncake-hccl
       模式）用本线。
 
   - id: cann9.1-a3-vllm0.26.0rc1
@@ -1179,6 +1347,24 @@ items:
       原始运行日志未记录内核；同两台节点 2026-12-03 上报内核为
       4.19.90-89.46.v2401.ky10.aarch64 和 4.19.90-52.39.v2207.ky10.aarch64。
 
+  - id: cann9.2-910b-vllm0.32.0rc1
+    revision: r3
+    backend: cann
+    builder: prebuilt
+    engine: vllm
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:d4aa2da8f1cec4633070ef08dfde28b5d3f7f435c4f517c0d6370f86a57fb2be
+    platforms: [linux/arm64]
+    catalog: false
+    args: {ENGINE_VERSION: "0.32.0rc1"}
+    note: >-
+      DeepSeek-V4.1-Flash-1017 W8A8 在四台 910B（A2，64 GiB）上使用的 1P1D 专用镜像
+      （预填充 PCP8 × TP2，生成 DP8 × TP2），基于 cann9.2-910b-vllm0.32.0rc1-r1 追加
+      459.5 KiB 单层，合入 QLI v8 L0A 事件冲突与 mode=2 同步竞态修复、FQLIM v1 与通用 Python V5 钩子。
+      真机证据：2026-12-25 在 Ascend 910B4（aarch64，驱动 26.0.rc1）上验证
+      cann9.2-910b-vllm0.32.0rc1-r3（sha256:d4aa2da8...）：QLI v8 18/18 FP32 参照测试、
+      上游 FQLIM v1 93/93 pytest 与 400/400 次 mode=2 竞态回归（G=32/64，q=16/259，k=32768）全通，
+      并在真实 W4A8 权重上完成 PCP=2 + DSpark A/B 一致性验证。
+
   - id: cann9.2-a3-vllm0.32.0rc1
     revision: r1
     backend: cann
@@ -1190,22 +1376,51 @@ items:
       A3（910C）的 vllm 0.32.0 档，其余同 910b 档。
 
   - id: cann9.3-910b-vllm0.34.0rc1
-    revision: r1
+    revision: r2
     backend: cann
     builder: prebuilt
     engine: vllm
     manual_only: true
-    registry_sources: [quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1]
-    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:d1e08b0bf3d85124c20a253adfa9d8ff10754367c432fd1e8cfb27bd8a8e070e
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:f5bf9e886f999fa87d2d1e404f53ca20e2b1989461aeb7c51f78ea4fd9271e10
     args: {ENGINE_VERSION: "0.34.0rc1"}
     note: >-
-      上游 quay.io/ascend/vllm-ascend:v0.34.0rc1 多架构原样发布（amd64 与 arm64），
-      已同步至华为 SWR 与 quay.io 公网仓库及离线网盘，CANN 9.3.0，vLLM 0.34.0，不含 mooncake；
+      基于 cann9.3-910b-vllm0.34.0rc1-r1（上游 quay.io/ascend/vllm-ascend:v0.34.0rc1，
+      CANN 9.3.0，vLLM 0.34.0，不含 mooncake）多架构（amd64 与 arm64）追加 992 KiB 单层：
+      合入 ascendc_qli_v8_v034.patch（修复 QLI v8 mode=2 空首块 MTE2->MTE1 竞态与跨 gS1 位图槽位竞态、
+      128 块快速 PA DMA 与双层位图跳过）、ascendc_fqlim_v1.patch 与通用 Python V5 运行时钩子，
+      已以相同多架构摘要同步至华为 SWR 与 quay.io 公网仓库；
       需较新 910B 驱动（实测 26.2.RC1），标记为 manual_only 以免覆盖存量 CANN 9.1/9.2 机队的自动选档，
-      由 deepseek-ai/deepseek-v4.1-flash-1214 模板的 w4a8-vllm-ascend-910b-dp8-dspark 固定引用。
-      真机证据：2026-12-15 在 8 × Ascend 910B3（64 GiB，aarch64，驱动 26.2.RC1，CANN 9.3.0.P257）
-      验证 DeepSeek-V4.1-Flash-1214 W4A8（DP8+EP8+DSpark K=5+1M 上下文）：
-      64/256 并发持续输出 4,034.5 / 8,507.9 tok/s，GSM8K-100 98/100，4K-285K NIAH 100%。
+      由 deepseek-ai/deepseek-v4.1-flash-1214 与 meta-models/muse-glimmer-1.5-30b 昇腾 910B 模板固定引用。
+      真机证据：2026-12-25 在 Ascend 910B4 上通过 QLI v8 18/18 FP32 参照测试、FQLIM v1 87/87 上游 pytest
+      与 400/400 次 mode=2 竞态回归（G=32/64，q=16/259，k=32768）；r1 基线于 2026-12-15 在
+      8 × Ascend 910B3（64 GiB，aarch64，驱动 26.2.RC1，CANN 9.3.0.P257）验证 DeepSeek-V4.1-Flash-1214 W4A8
+      （DP8+EP8+DSpark K=5+1M 上下文）：64/256 并发持续输出 4,034.5 / 8,507.9 tok/s，GSM8K-100 98/100，4K-285K NIAH 100%。
+
+  - id: cann9.3-910b-vllm0.35.0.dev1
+    revision: r1
+    capabilities:
+      kv_offload:
+        memory_tier: supported
+    backend: cann
+    builder: prebuilt
+    engine: vllm
+    platforms: [linux/arm64]
+    manual_only: true
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev1-r1]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:f1fb0bd533108eff2ad282735fd8c7a63173b2c4bcc93a4206a5dce79d03678f
+    args: {ENGINE_VERSION: "0.35.0.dev1"}
+    note: >-
+      上游 quay.io/atlas-ci/vllm-atlas-temp（linux/arm64，CANN 9.3.0，torch 2.10.0 /
+      torch_npu 2.10.0.post7，vLLM g65ada0c40，vllm-ascend gc6b4ce634）原样发布，
+      已同步至华为 SWR 与 quay.io 公网仓库及离线网盘；标记为 manual_only 以免覆盖存量
+      CANN 9.1/9.2 机队的自动选档，由 zai-org/glm-5.4 昇腾 910B 模板固定引用。
+      真机证据：2026-12-24 在 8 × Ascend 910B2（64 GiB HBM2e，HCCS，aarch64，内核 5.15.0-25-generic，
+      CANN 9.3.0.P257）验证 GLM-5.4 MSE-W4A8 + DFlash2-TP8（101,534 HBM L1 tokens）启用原生
+      Host DRAM 内存层 KV 卸载（--kv-offloading-backend native --kv-offloading-size 128，
+      扩展 215,141 Host DRAM L2 tokens，总分级池 316,675 tokens）：连续灌入 3 份独立 46.9K 长文档
+      全量驱逐 HBM 后换题重载，外部前缀缓存命中率 99.96%（140,544 tokens），TTFT 由 25.6 s 降至
+      7.28–9.60 s（2.66×–3.52×），口令召回 3/3 全通，BS=1 数学解码 97.8 tok/s。
 
   - id: cann9.3-910b-vllm0.35.0.dev2
     revision: r2
@@ -1222,6 +1437,7 @@ items:
       Python 源码至支持 Hy4.1-flash 与 DFly2.1 的上游 main 快照，保留底层 CANN 9.3.0 /
       torch 2.10.0 / 原生 C++ 扩展与自定义算子库），已以相同 digest 同步至华为 SWR、quay.io
       公网仓库及离线网盘；标记 catalog: false，仅由 tencent/hy4.1-flash 昇腾 910B 模板固定引用。
+
   - id: cann9.2-950-vllm0.30.0rc2
     revision: r1
     backend: cann
@@ -1684,11 +1900,16 @@ items:
       SGLANG_VERSION: "0.5.13"
     base_requires_clean_history: true
     requires: [engine, diffusion, overlays, ppu_pd]
+    capabilities:
+      pd_ipc: true
     note: >-
       PPU 的 sglang 档。与 vllm 档同一 vanilla、同一 rootfs，只有 label 与引擎标识
       不同，因此两档共享 base 的全部层（前提是 base 只压一次，见本线说明）。
-      r3 加 PPU 同机 PD 补丁（hggc/ppu-pd，pdmode sglang-ppu-ipc），只在 PD 的
-      环境变量打开时生效；r2 → r3 只多这一层，r2 的部署照常可用。
+      r3 加 PPU 同机 PD 补丁（hggc/ppu-pd，pdmode sglang-ppu-mooncake-ipc），只在 PD 的
+      环境变量打开时生效，r2 的部署照常可用。
+      2026-11-04（北京时间），PPU ZW810E，内核 4.19.90-89.20.v2401.ky10.x86_64，
+      hggc13.0-sglang0.5.13-r3 同机两卡运行 Qwen3-0.6B，10 次对话全部成功，
+      完成 12 次 IPC KV 交接，实例未重启（bc54d0aa7）。
 
   - id: metal15.0-vllm0.31.0
     revision: r2

@@ -40,14 +40,14 @@ func TestNativeAnImportedTiktokenReachesEveryMember(t *testing.T) {
 	var members materialSyncMembers
 	imported := benchexec.TokenizerFiles{
 		Dir:  filepath.Join(f.bundles[0].dataDir, "benchmark-artifacts"),
-		Keep: benchmarkTokenizerKeeper(memberdata.NewMaterials(clusterMaterialHolder{a: f.memberApp(&members, 0), bundle: f.bundles[0]})),
+		Keep: benchmarkTokenizerKeeper(memberdata.NewMaterials(clusterMaterialHolder{S: f.memberApp(&members, 0).matSvc(), Bundle: f.bundles[0].materialBundle()})),
 	}
 	name, err := imported.Store(ctx, tiktokenVocabulary, ".tiktoken")
 	if err != nil {
 		t.Fatalf("import on member 0: %v", err)
 	}
 	run := store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "imported tiktoken", LoadOrigin: "server", TokenizerRef: "artifact://" + name, State: "pending"}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&run, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &run, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 	everyMember := func() bool {
@@ -88,7 +88,7 @@ func TestNativeAMemberFetchesATokenizerItHasNotReceived(t *testing.T) {
 	files := func(i int) benchexec.TokenizerFiles {
 		return benchexec.TokenizerFiles{
 			Dir:  filepath.Join(f.bundles[i].dataDir, "benchmark-artifacts"),
-			Keep: benchmarkTokenizerKeeper(memberdata.NewMaterials(clusterMaterialHolder{a: f.memberApp(&members, i), bundle: f.bundles[i]})),
+			Keep: benchmarkTokenizerKeeper(memberdata.NewMaterials(clusterMaterialHolder{S: f.memberApp(&members, i).matSvc(), Bundle: f.bundles[i].materialBundle()})),
 			Fetch: func(ctx context.Context, name string) ([]byte, error) {
 				return fetchClusterBenchmarkTokenizer(ctx, f.stores[i], f.bundles[i], name, enrollmentNativeLog())
 			},
@@ -121,7 +121,7 @@ func TestNativeAMemberFetchesATokenizerItHasNotReceived(t *testing.T) {
 	// A run names the file: every member's full sync puts it into its
 	// canonical copies and indexes it.
 	run := store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "imported tokenizer", LoadOrigin: "server", TokenizerRef: ref, State: "pending"}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&run, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &run, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 	digest := tokenizerDigestOf(tiktokenVocabulary)

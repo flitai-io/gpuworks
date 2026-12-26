@@ -199,6 +199,7 @@ func TestLookupByNameOrAliasAndVendorHintBehavior(t *testing.T) {
 		"6000D":           {accelerator.VendorNVIDIA, "NVIDIA RTX 6000D"},
 		"M890":            {accelerator.VendorPPU, "PPU M890"},
 		"M890P":           {accelerator.VendorPPU, "PPU M890P"},
+		"MXC550":          {accelerator.VendorMetaX, "MetaX MXC550"},
 		"P800":            {accelerator.VendorKunlunxin, "Kunlunxin P800 PCIe"},
 		"Ascend910B":      {accelerator.VendorAscend, "Ascend 910B"},
 		"K100AI":          {accelerator.VendorHygon, "Hygon K100_AI"},

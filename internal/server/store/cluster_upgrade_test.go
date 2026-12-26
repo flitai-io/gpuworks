@@ -35,8 +35,8 @@ func newUpgradeFixture(t *testing.T) upgradeFixture {
 		}
 	}
 	fail := false
-	head := migrations[len(migrations)-1].Version
-	list := append(append([]migration{}, migrations...),
+	head := plainMigrations[len(plainMigrations)-1].Version
+	list := append(append([]migration{}, plainMigrations...),
 		migration{Version: head + 1, Name: "upgrade_fixture_one", Apply: func(tx *gorm.DB) error {
 			return tx.Exec(`CREATE TABLE upgrade_fixture_one (id INTEGER PRIMARY KEY)`).Error
 		}},
@@ -73,16 +73,16 @@ func tableExists(t *testing.T, st *Store, name string) bool {
 
 func TestPendingMigrationsRequireAPrefix(t *testing.T) {
 	f := newUpgradeFixture(t)
-	if pending, err := pendingSchemaMigrations(f.st.db); err != nil || pending != 0 {
+	if pending, err := pendingSchemaMigrations(f.st.db, false); err != nil || pending != 0 {
 		t.Fatalf("current schema: pending = %d, %v; want 0", pending, err)
 	}
 	if pending, err := pendingMigrationsOf(f.st.db, f.next.list); err != nil || pending != 2 {
 		t.Fatalf("newer executable: pending = %d, %v; want 2", pending, err)
 	}
-	if _, err := pendingMigrationsOf(f.st.db, migrations[:len(migrations)-1]); !errors.Is(err, ErrSchemaIncompatible) {
+	if _, err := pendingMigrationsOf(f.st.db, plainMigrations[:len(plainMigrations)-1]); !errors.Is(err, ErrSchemaIncompatible) {
 		t.Fatalf("older executable: %v; want ErrSchemaIncompatible", err)
 	}
-	renamed := append([]migration{}, migrations...)
+	renamed := append([]migration{}, plainMigrations...)
 	renamed[len(renamed)-1].Name = "another_branch"
 	if _, err := pendingMigrationsOf(f.st.db, renamed); !errors.Is(err, ErrSchemaIncompatible) {
 		t.Fatalf("diverged executable: %v; want ErrSchemaIncompatible", err)
@@ -124,7 +124,7 @@ func TestUpgradeWindowAppliesMigrationsOnceAndReopens(t *testing.T) {
 	ctx := context.Background()
 	f := newUpgradeFixture(t)
 	f.reportAll(t)
-	applied := len(migrations)
+	applied := len(plainMigrations)
 
 	status, err := f.next.begin(ctx)
 	if err != nil || status.Phase.Phase != MaintenanceUpgrading || status.Base != applied {
@@ -133,7 +133,7 @@ func TestUpgradeWindowAppliesMigrationsOnceAndReopens(t *testing.T) {
 	if again, err := f.next.begin(ctx); err != nil || again.Phase != status.Phase {
 		t.Fatalf("a repeated begin = %+v, %v; want the same phase %+v", again.Phase, err, status.Phase)
 	}
-	if err := f.st.SetBusinessSetting(ctx, "orphan_cleanup", "true"); !errors.Is(err, ErrBusinessWritesClosed) {
+	if err := f.st.SetBusinessSetting(ctx, testAudit(), "orphan_cleanup", "true"); !errors.Is(err, ErrBusinessWritesClosed) {
 		t.Fatalf("business write in the window: %v; want ErrBusinessWritesClosed", err)
 	}
 	if _, err := f.next.finish(ctx); !errors.Is(err, ErrClusterUpgradeRefused) {
@@ -172,7 +172,7 @@ func TestUpgradeWindowAppliesMigrationsOnceAndReopens(t *testing.T) {
 	if err := f.st.db.Raw(`SELECT count(*) FROM settings WHERE key LIKE 'cluster.upgrade.%'`).Row().Scan(&left); err != nil || left != 0 {
 		t.Fatalf("%d upgrade records left after finish, %v", left, err)
 	}
-	if err := f.st.SetBusinessSetting(ctx, "orphan_cleanup", "true"); err != nil {
+	if err := f.st.SetBusinessSetting(ctx, testAudit(), "orphan_cleanup", "true"); err != nil {
 		t.Fatalf("business write after finish: %v", err)
 	}
 	if again, err := f.next.finish(ctx); err != nil || again.Phase != status.Phase {
@@ -194,7 +194,7 @@ func TestAbortReturnsToServingOnlyWithoutASchemaChange(t *testing.T) {
 	if after, err := f.next.status(ctx); err != nil || after.Base != 0 || after.Ready() {
 		t.Fatalf("abort left base %d ready %v, %v", after.Base, after.Ready(), err)
 	}
-	if err := f.st.SetBusinessSetting(ctx, "orphan_cleanup", "true"); err != nil {
+	if err := f.st.SetBusinessSetting(ctx, testAudit(), "orphan_cleanup", "true"); err != nil {
 		t.Fatalf("business write after abort: %v", err)
 	}
 
@@ -224,7 +224,7 @@ func TestUpgradeRecordsAreNotPlatformSettings(t *testing.T) {
 		if _, ok := listed[key]; ok {
 			t.Errorf("AllSettings lists the upgrade record %q", key)
 		}
-		if err := f.st.SetBusinessSetting(ctx, SettingKey(key), `{"markers":1,"last":"x"}`); !errors.Is(err, ErrInternalSchedulingSetting) {
+		if err := f.st.SetBusinessSetting(ctx, testAudit(), SettingKey(key), `{"markers":1,"last":"x"}`); !errors.Is(err, ErrInternalSchedulingSetting) {
 			t.Errorf("client write to %q = %v; want ErrInternalSchedulingSetting", key, err)
 		}
 	}
@@ -243,24 +243,24 @@ func TestJoinedSchemaBehindTheExecutableWaits(t *testing.T) {
 	if err := st.db.Create(&expected).Error; err != nil {
 		t.Fatal(err)
 	}
-	if class, err := classifyJoinedSchemaClass(ctx, st.db, expected); err != nil || class != joinedSchemaCurrent {
+	if class, err := classifyJoinedSchemaClass(ctx, st.db, expected, false); err != nil || class != joinedSchemaCurrent {
 		t.Fatalf("current schema: class %d, %v", class, err)
 	}
-	head := migrations[len(migrations)-1]
+	head := plainMigrations[len(plainMigrations)-1]
 	if err := st.db.Exec(`DELETE FROM schema_migrations WHERE version = ?`, head.Version).Error; err != nil {
 		t.Fatal(err)
 	}
-	if class, err := classifyJoinedSchemaClass(ctx, st.db, expected); err != nil || class != joinedSchemaPending {
+	if class, err := classifyJoinedSchemaClass(ctx, st.db, expected, false); err != nil || class != joinedSchemaPending {
 		t.Fatalf("schema one migration behind: class %d, %v; want pending", class, err)
 	}
-	if legacy, err := classifyJoinedSchema(ctx, st.db, expected); !errors.Is(err, ErrSchemaUpgradePending) || legacy {
+	if legacy, err := classifyJoinedSchema(ctx, st.db, expected, false); !errors.Is(err, ErrSchemaUpgradePending) || legacy {
 		t.Fatalf("owner of a schema behind: legacy %v, %v; want ErrSchemaUpgradePending", legacy, err)
 	}
 	if err := st.db.Exec(`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, CURRENT_TIMESTAMP), (?, 'from_a_newer_executable', CURRENT_TIMESTAMP)`,
 		head.Version, head.Name, head.Version+1).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := classifyJoinedSchemaClass(ctx, st.db, expected); !errors.Is(err, ErrSchemaIncompatible) {
+	if _, err := classifyJoinedSchemaClass(ctx, st.db, expected, false); !errors.Is(err, ErrSchemaIncompatible) {
 		t.Fatalf("schema ahead of the executable: %v; want ErrSchemaIncompatible", err)
 	}
 }

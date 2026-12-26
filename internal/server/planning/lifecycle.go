@@ -9,7 +9,7 @@ import (
 
 // DeploymentMatch is how a deployment's instances fill its replicas, read
 // from the store: its units over the nodes it lists, matched to insts.
-func DeploymentMatch(st *store.Store, dep *store.Deployment, insts []store.Instance) (UnitMatch, error) {
+func DeploymentMatch(st DeploymentMatchReader, dep *store.Deployment, insts []store.Instance) (UnitMatch, error) {
 	uuids := map[uint]string{}
 	for _, id := range dep.NodeIDList() {
 		if node, err := st.NodeByID(id); err == nil {
@@ -69,7 +69,7 @@ func Sleepers(insts []store.Instance) []store.Instance {
 // written with, in the same transaction, naming the instances woken
 // (store.OrderWake): a sleep's guard reads when the wake was ordered from it.
 // The caller holds the server's order lock (lifecycle.Orders.Lock).
-func OrderWake(st *store.Store, dep *store.Deployment, match UnitMatch, named []store.Instance, partial, whole bool, rec store.WakeRecord) ([]store.Instance, []WakeRefusal, error) {
+func OrderWake(st OrderWakeStore, a store.Audit, obj store.AuditObject, dep *store.Deployment, match UnitMatch, named []store.Instance, partial, whole bool, rec store.WakeRecord) ([]store.Instance, []WakeRefusal, error) {
 	woken, refused, err := AdmitWake(st, WakeGroups(match, named), partial)
 	if err != nil {
 		return nil, nil, err
@@ -81,7 +81,9 @@ func OrderWake(st *store.Store, dep *store.Deployment, match UnitMatch, named []
 		rec = store.WakeRecord{} // an order that woke none has no entry: nothing was ordered awake
 	}
 	if len(woken) > 0 || (whole && len(refused) == 0) {
-		err = st.OrderWake(dep, instanceUUIDs(woken), whole && len(refused) == 0, rec)
+		err = st.OrderWake(a, obj, dep, instanceUUIDs(woken), whole && len(refused) == 0, rec)
+	} else {
+		a.Mark.NoteUnchanged()
 	}
 	if err != nil {
 		return nil, nil, err
@@ -135,7 +137,7 @@ type YieldBlocker struct {
 // it is not ordered or counted as a yield again. sightings is the server's
 // (lifecycle.Orders.Sightings), for whether an occupant's wake is in flight
 // (WakeHeldBack).
-func YieldTargets(st *store.Store, sightings WakeSightings, refusals []WakeRefusal) ([]YieldTarget, []YieldBlocker, error) {
+func YieldTargets(st YieldTargetsReader, sightings WakeSightings, refusals []WakeRefusal) ([]YieldTarget, []YieldBlocker, error) {
 	var targets []YieldTarget
 	var blockers []YieldBlocker
 	seen := map[string]bool{}

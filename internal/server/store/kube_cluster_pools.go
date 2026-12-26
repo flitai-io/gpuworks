@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"sort"
 	"strings"
@@ -124,18 +125,54 @@ func (s *Store) SetKubeClusterPools(uuid string, pools []KubeClusterPool) (*Kube
 // a change that fails stops and cordons nothing; events are published after
 // the commit. It returns the instances asked to stop.
 func (s *Store) SetKubeClusterPoolsLeaving(uuid string, pools []KubeClusterPool, leave KubeLeave) (*KubeCluster, []StoppedInstance, error) {
+	return s.setKubeClusterPoolsLeaving(context.Background(), nil, uuid, pools, leave)
+}
+
+// SetKubeClusterPoolsLeavingAudited is SetKubeClusterPoolsLeaving recording
+// the audit event in the same transaction; unchanged pools record no event.
+func (s *Store) SetKubeClusterPoolsLeavingAudited(ctx context.Context, by Audit, uuid string, pools []KubeClusterPool, leave KubeLeave) (*KubeCluster, []StoppedInstance, error) {
+	return s.setKubeClusterPoolsLeaving(ctx, &by, uuid, pools, leave)
+}
+
+func sameKubePools(existing, next []KubeClusterPool) bool {
+	seen := map[string]string{}
+	for _, p := range next {
+		seen[p.PoolID] = p.LabelKey
+	}
+	if len(existing) != len(seen) {
+		return false
+	}
+	for _, p := range existing {
+		if label, ok := seen[p.PoolID]; !ok || label != p.LabelKey {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Store) setKubeClusterPoolsLeaving(ctx context.Context, audit *Audit, uuid string, pools []KubeClusterPool, leave KubeLeave) (*KubeCluster, []StoppedInstance, error) {
 	if err := checkPoolLabels(pools); err != nil {
 		return nil, nil, err
 	}
 	var c KubeCluster
 	var rows []Instance
 	var stopped []StoppedInstance
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB, rec *auditTx) error {
 		if err := tx.Where("uuid = ?", uuid).First(&c).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
 			return err
+		}
+		if rec != nil && c.NodeSelector == "" && len(leave.StopNodeIDs) == 0 && len(leave.CordonNodeUUIDs) == 0 {
+			var existing []KubeClusterPool
+			if err := tx.Where("kube_cluster_id = ?", c.ID).Find(&existing).Error; err != nil {
+				return err
+			}
+			if sameKubePools(existing, pools) {
+				rec.unchanged()
+				return nil
+			}
 		}
 		if err := tx.Where("kube_cluster_id = ?", c.ID).Delete(&KubeClusterPool{}).Error; err != nil {
 			return err
@@ -149,12 +186,28 @@ func (s *Store) SetKubeClusterPoolsLeaving(uuid string, pools []KubeClusterPool,
 		}
 		var err error
 		rows, stopped, err = applyKubeLeaveTx(tx, leave)
-		return err
-	})
+		if err != nil {
+			return err
+		}
+		if rec != nil {
+			leftRows := rows
+			rec.afterCommit(func() { s.announceKubeLeave(leave, leftRows) })
+			return rec.ok(KubeClusterAuditObject(&c))
+		}
+		return nil
+	}
+	var err error
+	if audit != nil {
+		err = s.auditedTx(ctx, *audit, txOn(s.db), write)
+	} else {
+		err = s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
+		if err == nil {
+			s.announceKubeLeave(leave, rows)
+		}
+	}
 	if err != nil {
 		return nil, nil, err
 	}
-	s.announceKubeLeave(leave, rows)
 	return &c, stopped, nil
 }
 

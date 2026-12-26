@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
@@ -20,7 +21,7 @@ import (
 // deployment the platform places gets the nodes of its new replicas picked
 // as at creation (ChooseReplicaNodes, ChoosePDUnits).
 type Scaling struct {
-	Store *store.Store
+	Store ScalingStore
 	// Resolve resolves the networks of nodes (network.Service.Resolve).
 	Resolve func([]store.Node) (netplan.Resolution, error)
 	// Online says a node's agent is connected; nil reads the node's stored
@@ -38,15 +39,17 @@ type Scaling struct {
 	// written as the business write it is. A single-node deployment's count
 	// is fenced the same way (store.ScheduleDeploymentReplicas).
 	Scheduling bool
+	// Audit records the scaling write in the same transaction.
+	Audit store.Audit
 }
 
 // writeReplicaUnits writes a multi-node deployment's replicas, fenced by
 // the term's scheduling generation when the scaling is a scheduling one.
 func (s Scaling) writeReplicaUnits(id uint, patch store.ReplicaUnitsPatch) error {
 	if s.Scheduling {
-		return tenantScaleErr(s.Store.ScheduleDeploymentReplicaUnits(context.Background(), id, patch))
+		return tenantScaleErr(s.Store.ScheduleDeploymentReplicaUnitsAudited(context.Background(), s.Audit, id, patch))
 	}
-	return tenantScaleErr(s.Store.SetDeploymentReplicaUnits(id, patch))
+	return tenantScaleErr(s.Store.SetDeploymentReplicaUnits(s.Audit, id, patch))
 }
 
 // tenantScaleErr is err, with the store's refusal of more replicas for a
@@ -101,15 +104,15 @@ func pdUnitsAdded(current, next *PDPlacement) bool {
 }
 
 // writePlacement writes a PD deployment's placement, fenced as
-// writeReplicaUnits is. An operator's write happens only while the stored
-// placement is still from, the one its request was judged against
-// (store.ErrStateChanged otherwise, ADR 0131 decision 3); the scheduling
-// controller's is fenced by its scheduling generation.
+// writeReplicaUnits is. Either write happens only while the stored placement
+// is still from, the one it was judged against (store.ErrStateChanged
+// otherwise, ADR 0131 decision 3); the scheduling controller's is fenced by
+// its scheduling generation as well.
 func (s Scaling) writePlacement(id uint, from, placement, nodeIDs string, nodeID uint) error {
 	if s.Scheduling {
-		return s.Store.ScheduleDeploymentPlacement(context.Background(), id, placement, nodeIDs, nodeID)
+		return s.Store.ScheduleDeploymentPlacementAudited(context.Background(), s.Audit, id, from, placement, nodeIDs, nodeID)
 	}
-	return s.Store.SetDeploymentPlacement(id, from, placement, nodeIDs, nodeID)
+	return s.Store.SetDeploymentPlacement(s.Audit, id, from, placement, nodeIDs, nodeID)
 }
 
 // ScaleErrorKind is what a scaling failure is, for the caller's response:
@@ -192,7 +195,15 @@ func PDPlacementNone(mode pdmode.Mode, vendor string, counts UnitSuggestCounts) 
 // placement for a new replica, a role below its minimum. The count of a
 // non-PD deployment is clamped to ReplicaBounds; a PD role's is refused
 // outside them.
+//
+// A deployment another write changed between the read here and the write is
+// store.ErrStateChanged, with nothing written. It is not tried again here:
+// the caller judges the order again first, since a count that was a shrink
+// may have become a growth (ADR 0131 decision 4).
 func (s Scaling) ScaleScheduled(deploymentID uint, role string, replicas int) error {
+	if s.Audit.Action == "" {
+		s.Audit = store.SystemAudit(store.AuditSourceAutomation, auth.ActionDeploymentsOperate.Name())
+	}
 	dep, err := s.Store.GetDeployment(deploymentID)
 	if err != nil {
 		return err
@@ -216,9 +227,9 @@ func (s Scaling) ScaleScheduled(deploymentID uint, role string, replicas int) er
 		return s.ApplyReplicaUnits(dep, units)
 	}
 	if s.Scheduling {
-		return tenantScaleErr(s.Store.ScheduleDeploymentReplicas(context.Background(), dep.ID, dep.Replicas, replicas))
+		return tenantScaleErr(s.Store.ScheduleDeploymentReplicas(context.Background(), s.Audit, dep.ID, dep.Replicas, replicas))
 	}
-	return tenantScaleErr(s.Store.ScaleDeploymentReplicas(dep.ID, dep.Replicas, replicas, nil))
+	return tenantScaleErr(s.Store.ScaleDeploymentReplicas(s.Audit, dep.ID, dep.Replicas, replicas, nil))
 }
 
 // scalePDRole gives one role of a PD deployment placed by the platform a

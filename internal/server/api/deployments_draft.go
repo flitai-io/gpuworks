@@ -37,6 +37,12 @@ func (a *apiHandlers) getDeploymentDraft(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	refusal, err := a.storeDeployments().CloneRefusalOf(dep)
+	if err != nil {
+		writeUseCaseErr(w, err)
+		return
+	}
+	draft.CloneEligible = dto.EligibilityOf(refusal)
 	writeJSON(w, http.StatusOK, draft)
 }
 
@@ -62,7 +68,7 @@ func deploymentShape(dep *store.Deployment) (string, error) {
 }
 
 // Request fields an edit cannot change (dto.DeploymentDraft.Locked). What a
-// deployment is - its model, template, engine and names - is fixed for every
+// deployment is - its model, template, engine and served name - is fixed for every
 // shape; a multi-node or PD deployment also names its nodes, its replicas
 // (placement.units, the nodes each replica's ranks run on) and its dGPU slice
 // rank by rank, which PUT /deployments/{id}/replicas and /deployments/{id}/pd
@@ -70,7 +76,7 @@ func deploymentShape(dep *store.Deployment) (string, error) {
 var (
 	lockedIdentityFields = []string{
 		"model_id", "template_id", "template_spec_source", "template_spec_name", "scenario",
-		"engine", "target_vendor", "name", "served_name", "model_source", "nnodes",
+		"engine", "target_vendor", "served_name", "model_source", "nnodes",
 	}
 	lockedPerRankFields = []string{
 		"node_uuid", "node_uuids", "node_requirements", "placement_mode", "placement_strategy",
@@ -106,7 +112,7 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 		ModelID: dep.ModelID, TemplateID: dep.TemplateID,
 		TemplateSpecSource: dep.TemplateSpecSource, TemplateSpecName: dep.TemplateSpecName, Scenario: dep.TemplateScenario,
 		Name: dep.Name, ServedName: dep.ServedName, Engine: dep.Engine, Image: dep.Image,
-		ExtraArgs: dep.ExtraArgs, Sleepable: dep.Sleepable,
+		ExtraArgs: deployment.EditableExtraArgs(dep), Sleepable: dep.Sleepable,
 		Replicas: max(dep.Replicas, 1), RoutingPolicy: dep.RoutingPolicy,
 		StartTimeoutSec: dep.StartTimeoutSec, HealthCheckThresholdSec: dep.HealthCheckThresholdSec,
 		PartitionBackend: dep.PartitionBackend, PlacementStrategy: string(dep.PlacementStrategy),
@@ -169,7 +175,7 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 		}
 	} else {
 		// A multi-node or PD deployment says whether the platform places it.
-		req.PlacementMode = unitsPlacementMode(dep)
+		req.PlacementMode = deployment.UnitsPlacementMode(dep)
 	}
 	if shape == deploymentShapeMulti {
 		ids, err := dep.StoredNodeIDs()
@@ -205,7 +211,8 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 		return dto.DeploymentDraft{}, err
 	}
 	draft := dto.DeploymentDraft{
-		Deployment: req, Revision: revision, Locked: lockedFields(shape), TemplateParamKeys: templateKeys,
+		GPUSelection: deployment.GPUSelection(dep, reqs),
+		Deployment:   req, Revision: revision, Locked: lockedFields(shape), TemplateParamKeys: templateKeys,
 	}
 	// These keys are a form hint. Historical argument text must still open
 	// for correction if it cannot be parsed or its engine has no dictionary.

@@ -321,7 +321,7 @@ func TestPoolFollowsEditedRequirements(t *testing.T) {
 		t.Fatal("a routing change dropped the pool's memory")
 	}
 
-	if err := st.SetDeploymentRequirements(dep.ID, map[string][]string{"gpuworks.ai/node": {nodes[1].UUID}, "gpuworks.ai/vendor": {"nvidia"}}, store.PlacementSpread); err != nil {
+	if err := st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, map[string][]string{"gpuworks.ai/node": {nodes[1].UUID}, "gpuworks.ai/vendor": {"nvidia"}}, store.PlacementSpread); err != nil {
 		t.Fatal(err)
 	}
 	c.onEvent(bus.Event{Topic: "deployment", Key: fmt.Sprint(dep.ID), Reason: store.DeploymentChangeRequirements})

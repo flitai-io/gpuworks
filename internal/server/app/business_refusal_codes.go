@@ -32,6 +32,7 @@ const (
 	refusalRequestDeadline          = "request_deadline"                    // readiness only: the background business read has run past its bound
 	refusalBusinessReadsUnavailable = proto.RefusalBusinessReadsUnavailable // readiness only: the business read failed, has not finished yet, is not running, or single-server store/signer is absent
 	refusalNoKnownLeader            = "no_known_leader"                     // no leader was observed lately, or this member's database node knows none
+	refusalDatabaseCatchingUp       = "database_catching_up"                // readiness only: this member's database process has not yet caught up after starting
 	refusalNotTheLeader             = "not_the_leader"                      // a forwarded request reached a member that does not lead
 	refusalLeaderUnreachable        = "leader_unreachable"                  // the request could not be forwarded to the leader
 	refusalClockSkew                = "clock_skew"                          // this member's clock differs from the leader's beyond the limit
@@ -55,7 +56,7 @@ var businessRefusalCodes = []string{
 	refusalProofNotEligible, refusalProofMissing, refusalProofExpired, refusalProofStopped,
 	refusalProofRunCanceled, refusalProofCanceled, refusalMemberRevoked, refusalIdentityConflict, refusalDataSuperseded, refusalProofHeadroom,
 	refusalRequestDeadline, refusalBusinessReadsUnavailable,
-	refusalNoKnownLeader, refusalNotTheLeader, refusalLeaderUnreachable, refusalClockSkew, refusalStorageFull,
+	refusalNoKnownLeader, refusalDatabaseCatchingUp, refusalNotTheLeader, refusalLeaderUnreachable, refusalClockSkew, refusalStorageFull,
 	refusalPeerUnidentified, refusalForwardNotReady, refusalPeerUndecided, refusalPeerNotAdmitted,
 	refusalStopping, refusalOther,
 }

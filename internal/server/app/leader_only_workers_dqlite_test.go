@@ -91,7 +91,7 @@ func TestAScheduleOccurrenceFiresOnceAcrossThreeMembers(t *testing.T) {
 	occurrence := now.Add(-time.Minute).Truncate(time.Minute)
 	sc := &store.LifecycleSchedule{DeploymentID: dep.ID, Action: store.ScheduleActionSleep, Weekdays: 127,
 		Minute: occurrence.Hour()*60 + occurrence.Minute(), SleepLevel: 1, Timezone: "UTC", Enabled: true}
-	if err := stores[0].CreateLifecycleSchedule(sc); err != nil {
+	if err := stores[0].CreateLifecycleSchedule(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), sc); err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -168,7 +168,7 @@ func TestAnOfflineNodeIsRecoveredByOneMember(t *testing.T) {
 		var probes atomic.Int32
 		recoverers := make([]*recovery.Recoverer, len(stores))
 		for i, st := range stores {
-			recoverers[i] = recovery.New(st, nil, nil, countedProbes{&probes}, log, recovery.Config{Enabled: true})
+			recoverers[i] = recovery.New(st.RecoveryRepo(), nil, nil, countedProbes{&probes}, log, recovery.Config{Enabled: true})
 		}
 		outcomes := make([]recovery.Outcome, len(recoverers))
 		together(len(recoverers), func(member int) {

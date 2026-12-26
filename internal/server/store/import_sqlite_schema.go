@@ -19,6 +19,12 @@ type sqliteImportIndex struct {
 	ddl  string
 }
 
+// unique relies on SQLite storing an index as "CREATE UNIQUE INDEX ..." or
+// "CREATE INDEX ..." however the statement was typed.
+func (i sqliteImportIndex) unique() bool {
+	return strings.HasPrefix(i.ddl, "CREATE UNIQUE INDEX ")
+}
+
 type sqliteImportSchema struct {
 	tables        []sqliteImportTable
 	indexes       []sqliteImportIndex
@@ -28,8 +34,10 @@ type sqliteImportSchema struct {
 	applicationID int64
 }
 
-func inspectSQLiteImport(ctx context.Context, db *sql.DB) (sqliteImportSchema, error) {
-	return inspectSQLiteSource(ctx, db, validateSQLiteImportMigrations)
+func inspectSQLiteImport(ctx context.Context, db *sql.DB, audit bool) (sqliteImportSchema, error) {
+	return inspectSQLiteSource(ctx, db, func(ctx context.Context, db *sql.DB) error {
+		return validateSQLiteImportMigrations(ctx, db, audit)
+	})
 }
 
 // inspectSQLiteSource reads the complete object inventory of a SQLite source
@@ -121,15 +129,19 @@ func inspectSQLiteSource(ctx context.Context, db *sql.DB, markers func(context.C
 	return schema, nil
 }
 
-func validateSQLiteImportMigrations(ctx context.Context, db *sql.DB) error {
+func validateSQLiteImportMigrations(ctx context.Context, db *sql.DB, audit bool) error {
+	if err := checkSourceAuditMarker(ctx, db, audit); err != nil {
+		return err
+	}
 	rows, err := db.QueryContext(ctx, "SELECT version FROM schema_migrations")
 	if err != nil {
 		return fmt.Errorf("SQLite import requires current schema_migrations: %w", err)
 	}
 	defer rows.Close()
-	known := make(map[int]bool, len(migrations))
+	required := coreMigrations(audit)
+	known := make(map[int]bool, len(required))
 	var latest int
-	for _, m := range migrations {
+	for _, m := range required {
 		known[m.Version] = false
 		if m.Version > latest {
 			latest = m.Version
@@ -157,7 +169,7 @@ func validateSQLiteImportMigrations(ctx context.Context, db *sql.DB) error {
 	if sourceVersion != latest {
 		return fmt.Errorf("SQLite schema version %d must be upgraded explicitly to %d before import", sourceVersion, latest)
 	}
-	for _, m := range migrations {
+	for _, m := range required {
 		if !known[m.Version] {
 			return fmt.Errorf("SQLite import requires applied migration %d (%s)", m.Version, m.Name)
 		}

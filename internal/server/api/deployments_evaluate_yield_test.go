@@ -52,7 +52,7 @@ func newYieldEvaluate(t *testing.T) *yieldEvaluate {
 		t.Fatal(err)
 	}
 	anytime, _ := yieldpolicy.Parse(yieldpolicy.Anytime, yieldpolicy.Overrides{})
-	if err := st.SetDeploymentYieldPolicy(batch.ID, anytime); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), batch.ID, anytime); err != nil {
 		t.Fatal(err)
 	}
 	spec, _ := json.Marshal(proto.InstanceDesiredState{UUID: "batch-1", DesiredState: "running", Sleepable: true})
@@ -179,7 +179,7 @@ func TestEvaluateNamesTheHoldersYieldPolicyKeepsADraftFrom(t *testing.T) {
 	}
 	check("", `{"code":"does_not_wait_for_yield","params":{"blockers":[],"gpus":[0],"holders":[{"deployment":"batch","policy":"anytime"}],"node":"yield-node"}}`)
 
-	if err := f.st.SetDeploymentYieldPolicy(f.batch.ID, yieldpolicy.Policy{Yield: yieldpolicy.Never}); err != nil {
+	if err := f.st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), f.batch.ID, yieldpolicy.Policy{Yield: yieldpolicy.Never}); err != nil {
 		t.Fatal(err)
 	}
 	check(`,"yield_policy":{"policy":"idle"}`, `{"code":"held_by_non_yielding","params":{"blockers":[{"deployment":"batch","policy":"never"}],"gpus":[0],"holders":[],"node":"yield-node"}}`)

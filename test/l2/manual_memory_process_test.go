@@ -28,7 +28,7 @@ func TestProcessManualStartupWarning(t *testing.T) {
 			placement := fmt.Sprintf(`"node_uuid":%q,"placement":{"tp":1,"gpus":[0]}`, node)
 			if name == "prefill" {
 				budget = "0.9"
-				placement = fmt.Sprintf(`"placement":{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"tp":1,"units":[{"node_uuid":%q,"gpus":[0]}]},"decode":{"tp":1,"units":[{"node_uuid":%q}]}}}}`, node, nodes["decode"].UUID)
+				placement = fmt.Sprintf(`"placement":{"pd":{"mode":"vllm-nixl-ucx","roles":{"prefill":{"tp":1,"units":[{"node_uuid":%q,"gpus":[0]}]},"decode":{"tp":1,"units":[{"node_uuid":%q}]}}}}`, node, nodes["decode"].UUID)
 			}
 			body := fmt.Sprintf(`{"name":%q,"served_name":%q,"model_id":%d,"engine":"vllm","image":"gpuworks/fake-engine:test","quick_params":{"max_model_len":128},"placement_mode":"manual",%s}`, name, name, model, placement)
 			resp, data := authedDo(t, http.MethodPost, base, token, "/api/v1/deployments", []byte(body))

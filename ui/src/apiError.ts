@@ -87,6 +87,16 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
       ...params, sleepers: sleepers.join(t("deployments:wakeRefusalError.listSeparator", { defaultValue: ", " })), defaultValue: error.fallback || error.code,
     });
   }
+  if (error.code === "WAKE_YIELD_BLOCKED") {
+    const names = Array.isArray(params.occupants) ? params.occupants.map(String).filter(Boolean) : [];
+    const otherTenants = typeof params.other_tenants === "number" && params.other_tenants > 0 ? params.other_tenants : 0;
+    if (otherTenants > 0) {
+      names.push(t("deployments:sleep.otherTenantOccupants", { count: otherTenants, defaultValue: `${otherTenants} deployments of other tenants` }));
+    }
+    if (names.length > 0) {
+      params.occupants = names.join(t("deployments:wakeRefusalError.listSeparator", { defaultValue: ", " }));
+    }
+  }
   if (error.code === "IMAGE_ARCHIVE_LOAD_FAILED") {
     const reason = String(params.reason ?? "load_failed");
     const fallback = t("apiError.IMAGE_ARCHIVE_LOAD_FAILED", {});
@@ -96,6 +106,11 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (error.code === "IMAGE_ARCHIVE_PREVIEW_FAILED") {
     const fallback = t("apiError.IMAGE_ARCHIVE_PREVIEW_FAILED", {});
     return t(`images:archivePreviewReason.${String(params.reason ?? "unreadable")}`, { defaultValue: fallback });
+  }
+  if (error.code === "SERVER_RELEASE_TOO_OLD_FOR_DATA" && params.marker === "audit") {
+    // The code's own text speaks of tenants; marker says which record needs
+    // the newer release.
+    return t("settings:error.releaseTooOldForAudit", { ...params, defaultValue: error.fallback || error.code });
   }
   if (error.code === "SETTING_REMOVED") {
     const target = params.setting === "default_model_source" ? "modelSource"

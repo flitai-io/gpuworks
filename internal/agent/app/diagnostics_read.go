@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/logging"
 )
@@ -15,10 +16,14 @@ import (
 // debug sessions' files. A file that is not there is left out; the server
 // reads what arrived.
 func (n *NodeRuntime) StreamDiagnostics(ctx context.Context, sessions []string, w io.Writer) error {
+	return n.logWork().streamDiagnostics(ctx, sessions, w)
+}
+
+func (l *nodeLogs) streamDiagnostics(ctx context.Context, sessions []string, w io.Writer) error {
 	// The log is written by its own goroutine: what it still holds belongs
 	// in the collection.
 	logging.Flush()
-	dir := n.agentLogDir()
+	dir := l.agentLogDir()
 	files := []string{"agent.log", "agent.log.1"}
 	for _, id := range sessions {
 		if debugSessionID.MatchString(id) {
@@ -32,6 +37,21 @@ func (n *NodeRuntime) StreamDiagnostics(ctx context.Context, sessions []string, 
 		}
 		if err := addTarFile(tw, filepath.Join(dir, name), filepath.ToSlash(name)); err != nil && !os.IsNotExist(err) {
 			return err
+		}
+	}
+	now := time.Now()
+	if ctx.Err() == nil {
+		if body, ok := diagReadDmesg(ctx); ok {
+			if err := writeTarBytes(tw, "dmesg-hardware.log", body, now); err != nil {
+				return err
+			}
+		}
+	}
+	if ctx.Err() == nil {
+		if body, ok := diagReadHCCN(ctx); ok {
+			if err := writeTarBytes(tw, "accelerator-links.txt", body, now); err != nil {
+				return err
+			}
 		}
 	}
 	return tw.Close()

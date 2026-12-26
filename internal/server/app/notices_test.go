@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/server/distribution"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/version"
@@ -75,7 +77,7 @@ func newNoticeRig(t *testing.T) *noticeRig {
 	// Accounts 1 and 2 of the default tenant: a read mark is an account's
 	// (ADR 0099 decision 1).
 	for _, name := range []string{"ann", "bob"} {
-		if _, _, err := rig.store.CreateExternalUser(name, "acme", "corp:"+name); err != nil {
+		if _, _, err := rig.store.CreateExternalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), name, "acme", "corp:"+name); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -97,6 +99,58 @@ func newNoticeRig(t *testing.T) *noticeRig {
 func notice(id, severity, kind string, published time.Time) distribution.Notice {
 	return distribution.Notice{ID: id, Severity: severity, Kind: kind, Title: map[string]string{"en": id, "zh": id + " 中文"},
 		URL: "https://gpuworks.ai/n/" + id, StartsAt: published, ExpiresAt: published.Add(90 * 24 * time.Hour)}
+}
+
+// The sign-in page may start a refresh without anyone signed in
+// (POST /api/v1/updates/prefetch), which leaves no audit event: all it writes is
+// the pruning of read marks, as the route's exemption says.
+func TestRefreshingNoticesWritesOnlyReadMarks(t *testing.T) {
+	r := newNoticeRig(t)
+	base := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
+	r.rig.setNow(base.Add(24 * time.Hour))
+	r.source.publish(t, r.key, notice("cve-1", distribution.SeverityCritical, distribution.KindSecurity, base))
+	marks := r.rig.store.InTenant(store.DefaultTenantID)
+	if err := marks.MarkNoticesRead(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 1, []string{"cve-1", "gone"}, r.rig.clock()); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	written := map[string]bool{}
+	note := func(tx *gorm.DB) {
+		what := tx.Statement.Table
+		if sql := strings.TrimSpace(tx.Statement.SQL.String()); sql != "" {
+			if verb, _, _ := strings.Cut(strings.ToUpper(sql), " "); verb == "SELECT" || verb == "PRAGMA" {
+				return
+			}
+			what = sql
+		}
+		mu.Lock()
+		written[what] = true
+		mu.Unlock()
+	}
+	calls := r.rig.store.DB().Callback()
+	for _, err := range []error{
+		calls.Create().Before("gorm:create").Register("seen", note), calls.Update().Before("gorm:update").Register("seen", note),
+		calls.Delete().Before("gorm:delete").Register("seen", note), calls.Raw().After("gorm:raw").Register("seen", note),
+		calls.Query().After("gorm:query").Register("seen", note), calls.Row().After("gorm:row").Register("seen", note),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.notices.Refresh()
+	for deadline := time.Now().Add(10 * time.Second); r.notices.refreshing.Load(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the refresh did not end")
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(written) != 1 || !written["notice_reads"] {
+		t.Errorf("a refresh wrote %v, want only notice_reads", written)
+	}
+	if reads, err := marks.NoticeReads(1); err != nil || !reads["cve-1"] || reads["gone"] {
+		t.Errorf("read marks = %v, %v", reads, err)
+	}
 }
 
 func TestNoticesListWhatAppliesMostUrgentFirst(t *testing.T) {
@@ -135,7 +189,7 @@ func TestNoticesListWhatAppliesMostUrgentFirst(t *testing.T) {
 		t.Fatalf("first = %+v", list.Notices[0])
 	}
 
-	if err := r.notices.MarkRead(store.DefaultTenantID, 1, []string{"cve-1"}); err != nil {
+	if err := r.notices.MarkRead(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.DefaultTenantID, 1, []string{"cve-1"}); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := r.notices.List(store.DefaultTenantID, 1); list.Unread != 2 || !list.Notices[0].Read {
@@ -158,7 +212,7 @@ func TestNoticesFetchPrunesReadMarksAndLogsSecurityOnce(t *testing.T) {
 	if got := strings.Count(r.logs.String(), "security notice"); got != 1 {
 		t.Fatalf("security notice logged %d times:\n%s", got, r.logs.String())
 	}
-	if err := r.notices.MarkRead(store.DefaultTenantID, 1, []string{"cve-1", "event-1"}); err != nil {
+	if err := r.notices.MarkRead(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.DefaultTenantID, 1, []string{"cve-1", "event-1"}); err != nil {
 		t.Fatal(err)
 	}
 	// The publisher withdraws the event: its mark goes, the others stay.

@@ -28,12 +28,12 @@ func TestSetDeploymentPlacementWritesOnlyOverWhatWasRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	const shrunk = `{"pd":{"roles":{"prefill":{"units":[{"node_uuid":"a"}]}}}}`
-	if err := st.SetDeploymentPlacement(dep.ID, read, shrunk, "[1]", node.ID); err != nil {
+	if err := st.SetDeploymentPlacement(testAudit(), dep.ID, read, shrunk, "[1]", node.ID); err != nil {
 		t.Fatalf("write over what was read = %v", err)
 	}
 	// A second write judged against the same earlier read.
 	const stale = `{"pd":{"roles":{"prefill":{"units":[{"node_uuid":"a"},{"node_uuid":"b"}]}}}}`
-	if err := st.SetDeploymentPlacement(dep.ID, read, stale, "[1,2]", node.ID); !errors.Is(err, ErrStateChanged) {
+	if err := st.SetDeploymentPlacement(testAudit(), dep.ID, read, stale, "[1,2]", node.ID); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("write over a stale read = %v, want ErrStateChanged", err)
 	}
 	got, err := st.GetDeployment(dep.ID)
@@ -43,7 +43,7 @@ func TestSetDeploymentPlacementWritesOnlyOverWhatWasRead(t *testing.T) {
 	if err := st.DeleteDeployment(dep.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentPlacement(dep.ID, shrunk, stale, "[1,2]", node.ID); !errors.Is(err, ErrNotFound) {
+	if err := st.SetDeploymentPlacement(testAudit(), dep.ID, shrunk, stale, "[1,2]", node.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("write to a deleted deployment = %v, want ErrNotFound", err)
 	}
 }
@@ -72,11 +72,11 @@ func TestSetDeploymentPlacementComparesTheTextAsRead(t *testing.T) {
 	if err != nil || read.Placement != stored {
 		t.Fatalf("read placement = %q, %v; want the stored text", read.Placement, err)
 	}
-	if err := st.SetDeploymentPlacement(dep.ID, read.Placement, read.Placement, "[1]", node.ID); err != nil {
+	if err := st.SetDeploymentPlacement(testAudit(), dep.ID, read.Placement, read.Placement, "[1]", node.ID); err != nil {
 		t.Fatalf("writing back what was read = %v, want no conflict", err)
 	}
 	const reencoded = `{"gpu_indexes":[0],"pd":{"roles":{"prefill":{"units":[{"node_uuid":"a"}]}}}}`
-	if err := st.SetDeploymentPlacement(dep.ID, reencoded, reencoded, "[1]", node.ID); !errors.Is(err, ErrStateChanged) {
+	if err := st.SetDeploymentPlacement(testAudit(), dep.ID, reencoded, reencoded, "[1]", node.ID); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("write over a re-encoded read = %v, want ErrStateChanged", err)
 	}
 }

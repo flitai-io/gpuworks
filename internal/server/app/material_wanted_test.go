@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/materials/materialmodel"
 	"gpuworks.ai/gpuworks/internal/server/materialsync"
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -58,6 +59,11 @@ func TestMaterialWantedSetFromTheRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Two releases of the same file want it once; a row without a digest
+	// wants nothing.
+	installMarketRelease(t, st, "P1", "sha256:"+digest("9"))
+	installMarketRelease(t, st, "P2", "sha256:"+digest("9"))
+	badRelease := installMarketRelease(t, st, "P3", "sha256:short").ID
 	batch := store.BatchFile{ID: "file-wanted", TenantID: store.DefaultTenantID, Purpose: "batch", Filename: "in.jsonl", Bytes: 9, SHA256: digest("8")}
 	if err := db.Create(&batch).Error; err != nil {
 		t.Fatal(err)
@@ -84,6 +90,7 @@ func TestMaterialWantedSetFromTheRows(t *testing.T) {
 		{Class: MaterialBatchFile, Key: digest("8"), Path: "batch-files/file-wanted", Bytes: 9},
 		{Class: MaterialBenchmarkDetail, Key: digest("7"), Path: "benchmark-artifacts/" + detailName},
 		{Class: MaterialBenchmarkInput, Key: heldDigest, Path: "benchmark-artifacts/tokenizer-" + digest("4")[:16] + ".json"},
+		{Class: MaterialCatalogOriginal, Key: digest("9"), Path: "catalog-packages/received/" + digest("9")},
 		{Class: MaterialCatalogPackage, Key: digest("2"), Path: "catalog-packages/" + digest("2")},
 		{Class: MaterialModelLogo, Key: digest("3"), Path: "model-logos/" + digest("3") + ".png"},
 		{Class: MaterialOfflineImage, Key: digest("1"), Path: "images/image.tar", Bytes: 7},
@@ -110,20 +117,21 @@ func TestMaterialWantedSetFromTheRows(t *testing.T) {
 		fmt.Sprintf("%s image %d: offline_blob_path is not a plain file name", MaterialOfflineImage, badImage.ID),
 		fmt.Sprintf("%s model %d: the logo is not named by its content", MaterialModelLogo, oldLogo.ID),
 		fmt.Sprintf("%s benchmark point %d of run %d: the detail file has a fixed name without its digest", MaterialBenchmarkDetail, fixedName.ID, held.ID),
+		fmt.Sprintf("%s community release %d: the row has no valid received file digest", MaterialCatalogOriginal, badRelease),
 	} {
 		if !faults[fault] {
 			t.Errorf("fault %q missing from %v", fault, wanted.Faults)
 		}
 	}
-	if len(wanted.Faults) != 3 {
-		t.Fatalf("faults %v, want exactly three", wanted.Faults)
+	if len(wanted.Faults) != 4 {
+		t.Fatalf("faults %v, want exactly four", wanted.Faults)
 	}
 }
 
 // A read that fails is no wanted set, never an empty one (ADR 0148
 // decision 4: a failed derivation deletes nothing), whichever read it is.
 func TestMaterialWantedAtFailsWithAnyOfItsReads(t *testing.T) {
-	for _, read := range []string{"images", "packages", "details", "logos", "tokenizers", "holders", "batch"} {
+	for _, read := range []string{"images", "packages", "details", "logos", "tokenizers", "holders", "batch", "originals"} {
 		broken := errors.New("no leader")
 		wanted, err := materialWantedAt(t.Context(), failingWantedSource{failing: read, err: broken})
 		if !errors.Is(err, broken) || wanted.Items != nil {
@@ -175,30 +183,33 @@ func (f failingWantedSource) fail(read string) error {
 	}
 	return nil
 }
-func (f failingWantedSource) OfflineImageBlobRows(context.Context) ([]store.Image, error) {
+func (f failingWantedSource) OfflineImageBlobRows(context.Context) ([]materialmodel.ImageRow, error) {
 	return nil, f.fail("images")
 }
-func (f failingWantedSource) CompleteCatalogPackageReferences(context.Context) (store.CatalogPackageReferences, error) {
-	return store.CatalogPackageReferences{}, f.fail("packages")
+func (f failingWantedSource) CompleteCatalogPackageReferences(context.Context) (materialmodel.CatalogPackageReferences, error) {
+	return materialmodel.CatalogPackageReferences{}, f.fail("packages")
 }
-func (f failingWantedSource) BenchmarkDetailRows(context.Context) ([]store.BenchmarkPoint, error) {
+func (f failingWantedSource) BenchmarkDetailRows(context.Context) ([]materialmodel.BenchmarkPointRow, error) {
 	return nil, f.fail("details")
 }
-func (f failingWantedSource) ModelLogoRows(context.Context) ([]store.Model, error) {
+func (f failingWantedSource) ModelLogoRows(context.Context) ([]materialmodel.ModelRow, error) {
 	return nil, f.fail("logos")
 }
-func (f failingWantedSource) BenchmarkTokenizerRows(context.Context) ([]store.BenchmarkRun, error) {
+func (f failingWantedSource) BenchmarkTokenizerRows(context.Context) ([]materialmodel.BenchmarkRunRow, error) {
 	if err := f.fail("tokenizers"); err != nil {
 		return nil, err
 	}
-	return []store.BenchmarkRun{{ID: 1, LoadOrigin: "server", TokenizerRef: "artifact://tokenizer-" + strings.Repeat("c", 16) + ".json"}}, nil
+	return []materialmodel.BenchmarkRunRow{{ID: 1, LoadOrigin: "server", TokenizerRef: "artifact://tokenizer-" + strings.Repeat("c", 16) + ".json"}}, nil
 }
-func (f failingWantedSource) BatchFileDigestsAcrossTenants(context.Context) ([]store.BatchFileDigest, error) {
+func (f failingWantedSource) BatchFileDigestsAcrossTenants(context.Context) ([]materialmodel.BatchFileDigest, error) {
 	return nil, f.fail("batch")
 }
-func (f failingWantedSource) BatchResultSegmentRows(context.Context) ([]store.BatchResultSegment, error) {
+func (f failingWantedSource) BatchResultSegmentRows(context.Context) ([]materialmodel.BatchResultSegmentRow, error) {
 	return nil, f.fail("batch-segments")
 }
-func (f failingWantedSource) MaterialHoldersWithPrefix(context.Context, string) ([]store.MaterialHolder, error) {
+func (f failingWantedSource) CatalogOriginalRows(context.Context) ([]materialmodel.CatalogOriginalRow, error) {
+	return nil, f.fail("originals")
+}
+func (f failingWantedSource) MaterialHoldersWithPrefix(context.Context, string) ([]materialmodel.MaterialHolder, error) {
 	return nil, f.fail("holders")
 }

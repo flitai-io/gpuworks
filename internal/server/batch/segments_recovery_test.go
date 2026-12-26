@@ -156,7 +156,7 @@ func TestCancelAndExpireAcrossFailoverPreserveSegments(t *testing.T) {
 			svcA.Wait()
 
 			if tc.cancel {
-				if _, err := repo.RequestCancel(b.TenantID, b.ID, clock.Now()); err != nil {
+				if _, err := repo.RequestCancel(Audit{}, b.TenantID, b.ID, clock.Now()); err != nil {
 					t.Fatal(err)
 				}
 			} else {

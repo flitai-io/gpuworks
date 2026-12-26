@@ -1018,9 +1018,9 @@ specs:
   display_name_en: MTT S4000 · BF16 · 8 GPUs · FastH3 4-step
   scenario: latency
   engine: vllm
-  image: quay.io/gpuworks/gpuworks-runner:musa5.2.0-s4000-vllm-omni0.31.0-r1
+  image: quay.io/gpuworks/gpuworks-runner:musa5.2.0-s4000-vllm-omni0.31.0-r1@sha256:81d4a5d4e381afc2239e81c0f23527c822acdd9333f5faa7129981ac2d0386d1
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.2.0-s4000-vllm-omni0.31.0-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.2.0-s4000-vllm-omni0.31.0-r1@sha256:81d4a5d4e381afc2239e81c0f23527c822acdd9333f5faa7129981ac2d0386d1
   weights:
     quantization: bf16
     sources:
@@ -1162,10 +1162,10 @@ specs:
   display_name_en: PPU 810E · BF16 · 8 GPUs · FastH3 4-step + VSA-H3 Ultra-Fast
   scenario: latency
   engine: sglang
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2
-  - docker.io/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  - docker.io/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
   weights:
     quantization: bf16
     sources:
@@ -1326,10 +1326,10 @@ specs:
   display_name_en: PPU 810E · BF16 · 4 GPUs · FastH3 4-step + VSA-H3 Balanced
   scenario: balanced
   engine: sglang
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2
-  - docker.io/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  - docker.io/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
   weights:
     quantization: bf16
     sources:
@@ -1488,10 +1488,10 @@ specs:
   display_name_en: PPU 810E · BF16 · 8 GPUs · Native 50-step + Cache-DiT Quality
   scenario: throughput
   engine: sglang
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2
-  - docker.io/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  - docker.io/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
   weights:
     quantization: bf16
     sources:

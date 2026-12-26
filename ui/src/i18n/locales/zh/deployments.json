@@ -107,6 +107,8 @@
     "waitStarted": "已开始等位：GPU 腾出空间后自动唤醒",
     "yieldStarted": "正在让 {{names}} 休眠，腾出空间后唤醒；有请求时它们会自动唤醒。",
     "yieldStartedHeld": "{{names}} 不自动出让，将保持休眠：请求不会唤醒，需手动唤醒。",
+    "otherTenantOccupants": "别的租户的 {{count}} 个部署",
+    "otherTenantOccupants_one": "别的租户的一个部署",
     "refused": {
       "title": "显存不足，无法唤醒",
       "wait": "等位唤醒",
@@ -295,6 +297,15 @@
       "waiting": "{{count}} 个副本正在等待节点",
       "candidates": "候选节点",
       "requirements": "节点条件",
+      "gpuSelection": {
+        "label": "GPU 选择",
+        "pinned": "指定 GPU {{indexes}}",
+        "auto": "自动选择",
+        "multiPinned": "每台节点均指定 GPU {{indexes}}",
+        "multiAuto": "每台节点自动选择",
+        "edit": "编辑 GPU 选择",
+        "rank": "{{role}} · 单元 {{unit}} · Rank {{rank}}"
+      },
       "noRequirements": "任意节点",
       "strategy": {
         "spread": "分散",
@@ -466,6 +477,27 @@
         "no_room": "节点 {{node}} 放不下新副本：{{detail}}",
         "no_group": "节点 {{node}} 凑不出能放下新副本的节点组。"
       }
+    }
+  },
+  "logExport": {
+    "action": "导出日志",
+    "exportDiagnostics": "导出诊断包",
+    "sinceInstance": "从实例启动开始",
+    "sinceDeployment": "从部署创建开始",
+    "sinceAtMost": "{{since}}（最长 {{days}} 天）",
+    "last": "最近 {{range}}",
+    "custom": "自定义时间",
+    "customTitle": "自定义时间（最长 {{days}} 天）",
+    "start": "导出",
+    "adminOnly": "仅管理员可导出",
+    "wait": "正在收集日志，完成后自动下载，也可稍后在「设置 → 诊断」下载",
+    "ready": "日志已导出",
+    "missing": "{{count}} 项未收集到，见 manifest.json",
+    "again": "重新下载",
+    "failed": "日志导出失败",
+    "gap": {
+      "empty": "这段时间没有实例日志，可改选「{{since}}」",
+      "expired": "实例日志只保留 {{hours}} 小时，更早的已清理"
     }
   },
   "instance": {
@@ -681,6 +713,9 @@
     "hostMemory": "宿主内存",
     "selectedGpu": "调度选中 GPU",
     "followLogs": "自动跳到最新日志",
+    "wrapLogs": "自动换行",
+    "fullscreen": "全屏",
+    "exitFullscreen": "退出全屏",
     "logsHistoryHint": "显示所选时间段的持久化日志（时间前缀为服务端采集时刻）。",
     "logsTruncated": "该范围日志超过 {{count}} 行，仅显示最新 {{count}} 行；可缩小时间范围，或在日志页用关键词检索。",
     "noLogsInRange": "所选时间段内没有日志",
@@ -1176,6 +1211,7 @@
     "hoursMinutes": "{{hours}} 小时 {{minutes}} 分钟"
   },
   "catalogTemplate": {
+    "managed": "将按本次运行参数另存为私有模板，并保留市场来源。保存后可独立编辑。",
     "open": "另存为模板",
     "title": "另存为推理模板",
     "testing": "正在实测 API，并按部署实际运行的内容生成模板…",

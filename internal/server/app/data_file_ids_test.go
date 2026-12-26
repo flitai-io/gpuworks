@@ -137,14 +137,14 @@ func TestReadyDataFilesKeepsARestoredDatabaseFromGivingTheFilesIDsOut(t *testing
 	ctx := context.Background()
 
 	db := openMainStore(t, dbPath)
-	created, err := db.CreateTenant(ctx, store.NewTenant{Slug: "acme", Name: "Acme",
+	created, err := db.CreateTenant(ctx, store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.NewTenant{Slug: "acme", Name: "Acme",
 		Admin: &store.NewTenantAdmin{Username: "acme-admin", Password: "acme-password-2026-long"}}, func() *store.TenantLimit { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	next := func(db *raiseRecorder) uint {
 		t.Helper()
-		d, err := db.InTenant(created.Tenant.ID).CreateDeploymentWithRequirements(&store.Deployment{
+		d, err := db.InTenant(created.Tenant.ID).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{
 			Name: fmt.Sprintf("d-%d", time.Now().UnixNano()), ServedName: fmt.Sprintf("s-%d", time.Now().UnixNano()),
 			OwnerAccountID: created.Admin.ID,
 		}, nil)

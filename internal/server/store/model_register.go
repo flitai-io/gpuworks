@@ -2,23 +2,40 @@ package store
 
 import (
 	"fmt"
+	"path"
 	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-
-	"gpuworks.ai/gpuworks/pkg/modelrepo"
 )
 
 // A model's artifact identity is its source, source id (case insensitive),
 // revision and artifact subfolder: what the unique index
 // idx_model_source_id_casefold enforces.
 
+// normalizeArtifactSubfolder validates and canonicalizes the artifact_subfolder
+// key column so unsafe or non-canonical relative paths never enter the unique
+// model identity index.
+func normalizeArtifactSubfolder(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+	if strings.Contains(value, "\\") {
+		return "", fmt.Errorf("model repository subfolder %q must use forward slashes", value)
+	}
+	clean := path.Clean(value)
+	if clean == "." || clean == ".." || path.IsAbs(value) || clean != value || strings.HasPrefix(clean, "../") {
+		return "", fmt.Errorf("unsafe model repository subfolder %q", value)
+	}
+	return clean, nil
+}
+
 func normalizeModelIdentity(m *Model) {
 	m.Source = strings.ToLower(strings.TrimSpace(m.Source))
 	m.SourceID = strings.TrimSpace(m.SourceID)
 	m.Revision = strings.TrimSpace(m.Revision)
-	if subfolder, err := modelrepo.NormalizeSubfolder(m.ArtifactSubfolder); err == nil {
+	if subfolder, err := normalizeArtifactSubfolder(m.ArtifactSubfolder); err == nil {
 		m.ArtifactSubfolder = subfolder
 	}
 }
@@ -26,7 +43,7 @@ func normalizeModelIdentity(m *Model) {
 // checkModelSubfolder reports a model whose artifact subfolder is not a
 // valid path inside its repository.
 func checkModelSubfolder(m *Model) error {
-	_, err := modelrepo.NormalizeSubfolder(m.ArtifactSubfolder)
+	_, err := normalizeArtifactSubfolder(m.ArtifactSubfolder)
 	return err
 }
 
@@ -38,11 +55,15 @@ func modelIdentityQuery(db *gorm.DB, m *Model) *gorm.DB {
 // was created, or the model that holds the identity (left as it was) with
 // created false, including when another insert won a race for it.
 func (s *Store) insertModel(m *Model) (model *Model, created bool, err error) {
+	return insertModelTx(s.db, m)
+}
+
+func insertModelTx(db *gorm.DB, m *Model) (model *Model, created bool, err error) {
 	normalizeModelIdentity(m)
 	if err := checkModelSubfolder(m); err != nil {
 		return nil, false, err
 	}
-	result := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(m)
+	result := db.Clauses(clause.OnConflict{DoNothing: true}).Create(m)
 	if result.Error != nil {
 		return nil, false, result.Error
 	}
@@ -50,7 +71,7 @@ func (s *Store) insertModel(m *Model) (model *Model, created bool, err error) {
 		return m, true, nil
 	}
 	var existing Model
-	if err := modelIdentityQuery(s.db, m).First(&existing).Error; err != nil {
+	if err := modelIdentityQuery(db, m).First(&existing).Error; err != nil {
 		return nil, false, err
 	}
 	return &existing, false, nil

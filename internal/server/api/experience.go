@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // Experience is the experience environment beside this server
@@ -88,18 +89,26 @@ func (a *apiHandlers) putExperienceEnabled(w http.ResponseWriter, r *http.Reques
 		invalid(w, nil)
 		return
 	}
-	a.experienceAction(w, r, func(e Experience) error { return e.SetEnabled(r.Context(), *req.Enabled) })
+	unchanged := false
+	a.experienceAction(w, r, func(e Experience) error {
+		was := e.Status(r.Context()).Enabled
+		if err := e.SetEnabled(r.Context(), *req.Enabled); err != nil {
+			return err
+		}
+		unchanged = was == *req.Enabled
+		return nil
+	}, &unchanged)
 }
 
 func (a *apiHandlers) postExperienceReset(w http.ResponseWriter, r *http.Request) {
-	a.experienceAction(w, r, func(e Experience) error { return e.Reset(r.Context()) })
+	a.experienceAction(w, r, func(e Experience) error { return e.Reset(r.Context()) }, nil)
 }
 
 func (a *apiHandlers) postExperiencePassword(w http.ResponseWriter, r *http.Request) {
-	a.experienceAction(w, r, func(e Experience) error { return e.RotatePassword(r.Context()) })
+	a.experienceAction(w, r, func(e Experience) error { return e.RotatePassword(r.Context()) }, nil)
 }
 
-func (a *apiHandlers) experienceAction(w http.ResponseWriter, r *http.Request, act func(Experience) error) {
+func (a *apiHandlers) experienceAction(w http.ResponseWriter, r *http.Request, act func(Experience) error, unchanged *bool) {
 	if a.experienceRefused(w) {
 		return
 	}
@@ -115,6 +124,11 @@ func (a *apiHandlers) experienceAction(w http.ResponseWriter, r *http.Request, a
 		}
 		writeProductError(w, http.StatusConflict, ErrorExperienceFailed, "experience environment: "+err.Error(), map[string]any{"reason": err.Error()})
 		return
+	}
+	if unchanged != nil && *unchanged {
+		MarkAuditUnchanged(r.Context())
+	} else if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
 	}
 	writeJSON(w, http.StatusOK, a.d.Experience.Status(r.Context()))
 }

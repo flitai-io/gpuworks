@@ -24,7 +24,7 @@ func TestCatalogSyncResolvesOmniBySelectedImage(t *testing.T) {
 		return st
 	}
 	st, other := open(), open()
-	if _, err := SyncSeed(st); err != nil {
+	if _, err := SyncSeed(st.ImageCatalogRepo()); err != nil {
 		t.Fatal(err)
 	}
 	const builtin = "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4"
@@ -58,12 +58,12 @@ func TestCatalogSyncResolvesOmniBySelectedImage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ImportManifest(st, body); err != nil {
+		if _, err := ImportManifest(st.ImageCatalogRepo(), body); err != nil {
 			t.Fatal(err)
 		}
 		check(st, support)
 		check(other, support)
-		if _, err := ImportManifest(st, []byte("{")); !errors.Is(err, ErrManifestInvalid) {
+		if _, err := ImportManifest(st.ImageCatalogRepo(), []byte("{")); !errors.Is(err, ErrManifestInvalid) {
 			t.Fatalf("invalid catalog: %v", err)
 		}
 		check(other, support)
@@ -98,7 +98,7 @@ func TestCatalogSyncWithdrawsOmniEvidenceFromRetainedImage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ImportManifest(st, body); err != nil {
+		if _, err := ImportManifest(st.ImageCatalogRepo(), body); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -116,7 +116,7 @@ func TestCatalogSyncWithdrawsOmniEvidenceFromRetainedImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(&store.Deployment{Name: "uses-withdrawn-image", OwnerAccountID: 1, Image: ref}, nil); err != nil {
+	if _, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{Name: "uses-withdrawn-image", OwnerAccountID: 1, Image: ref}, nil); err != nil {
 		t.Fatal(err)
 	}
 

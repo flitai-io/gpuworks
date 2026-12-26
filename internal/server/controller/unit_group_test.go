@@ -249,7 +249,7 @@ func TestMultiNodeOfflineRankGetsGraceThenFailsItsGeneration(t *testing.T) {
 	hub := &distributedTestHub{online: map[string]bool{nodes[0].UUID: true, nodes[1].UUID: true}, updates: map[string][]proto.StateUpdate{}}
 	c := New(st, hub, nil)
 	c.Retries().Set(0, 3)
-	c.SetOfflineGrace(time.Minute)
+	c.Configure(WithOfflineGrace(time.Minute))
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +551,7 @@ func TestDistributedReconcileSchedulesResetsAndRemovesEveryRank(t *testing.T) {
 		t.Fatalf("replacement generation = %+v", insts)
 	}
 
-	if err := st.SetDeploymentState(dep.ID, "stopped"); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, "stopped"); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
@@ -591,7 +591,7 @@ func TestDistributedReconcileSchedulesResetsAndRemovesEveryRank(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentState(dep.ID, "deleting"); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, "deleting"); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
@@ -656,7 +656,7 @@ func TestDistributedReconcileSchedulesResetsAndRemovesEveryRank(t *testing.T) {
 			t.Fatalf("sglang follower spec = %+v command=%q", spec, command)
 		}
 	}
-	if err := st.SetDeploymentState(sglang.ID, "stopped"); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), sglang.ID, "stopped"); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), sglang.ID); err != nil {

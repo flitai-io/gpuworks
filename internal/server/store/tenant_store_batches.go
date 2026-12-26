@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -53,7 +54,22 @@ func (t *TenantStore) segmentsUnder(db *gorm.DB, ids []string) *gorm.DB {
 }
 
 // CreateBatchFile records an uploaded or written file in the tenant.
-func (t *TenantStore) CreateBatchFile(f *BatchFile) error {
+func (t *TenantStore) CreateBatchFile(a Audit, f *BatchFile) error {
+	if f.CreatedAt.IsZero() {
+		f.CreatedAt = time.Now().UTC()
+	}
+	f.TenantID = t.id
+	return t.s.auditedTx(context.Background(), a, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
+		if err := t.mark(tx).Create(f).Error; err != nil {
+			return err
+		}
+		return rec.ok(BatchFileAuditObject(f))
+	})
+}
+
+// createBatchFile records an uploaded file without an audit event, for
+// internal intermediate steps (such as CreateFromUpload).
+func (t *TenantStore) createBatchFile(f *BatchFile) error {
 	if f.CreatedAt.IsZero() {
 		f.CreatedAt = time.Now().UTC()
 	}
@@ -93,37 +109,60 @@ func (t *TenantStore) ListBatchFiles(owner BatchOwnerFilter, purpose, after stri
 
 // DeleteBatchFile removes one of the tenant's files. A file a batch that has
 // not finished reads is kept: ErrBatchFileInUse.
-func (t *TenantStore) DeleteBatchFile(id string) error {
-	return t.db().Transaction(func(tx *gorm.DB) error {
-		var busy int64
-		if err := t.batches(t.mark(tx)).
-			Where("input_file_id = ? AND status NOT IN ?", id, []string{BatchFailed, BatchCompleted, BatchExpired, BatchCancelled}).
-			Count(&busy).Error; err != nil {
+func (t *TenantStore) DeleteBatchFile(a Audit, id string) error {
+	return t.s.auditedTx(context.Background(), a, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
+		f, err := t.deleteBatchFileTx(tx, id)
+		if err != nil {
 			return err
 		}
-		if busy > 0 {
-			return ErrBatchFileInUse
-		}
-		res := t.batchFiles(t.mark(tx)).Where("id = ?", id).Delete(&BatchFile{})
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 {
-			return ErrNotFound
-		}
-		return nil
+		return rec.ok(BatchFileAuditObject(f))
 	})
+}
+
+// deleteBatchFile removes a file without an audit event, for internal cleanup.
+func (t *TenantStore) deleteBatchFile(id string) error {
+	return t.db().Transaction(func(tx *gorm.DB) error {
+		_, err := t.deleteBatchFileTx(tx, id)
+		return err
+	})
+}
+
+func (t *TenantStore) deleteBatchFileTx(tx *gorm.DB, id string) (*BatchFile, error) {
+	var busy int64
+	if err := t.batches(t.mark(tx)).
+		Where("input_file_id = ? AND status NOT IN ?", id, []string{BatchFailed, BatchCompleted, BatchExpired, BatchCancelled}).
+		Count(&busy).Error; err != nil {
+		return nil, err
+	}
+	if busy > 0 {
+		return nil, ErrBatchFileInUse
+	}
+	var f BatchFile
+	if err := t.batchFiles(t.mark(tx)).Where("id = ?", id).First(&f).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	res := t.batchFiles(t.mark(tx)).Where("id = ?", id).Delete(&BatchFile{})
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, ErrNotFound
+	}
+	return &f, nil
 }
 
 // CreateBatch records a new batch of the tenant and its metadata in one
 // transaction and announces it once committed; ErrTenantDisabled while the
 // tenant is disabled.
-func (t *TenantStore) CreateBatch(b *Batch, metadata map[string]string) error {
+func (t *TenantStore) CreateBatch(a Audit, b *Batch, metadata map[string]string) error {
 	if b.CreatedAt.IsZero() {
 		b.CreatedAt = time.Now().UTC()
 	}
 	b.TenantID = t.id
-	err := t.db().Transaction(func(tx *gorm.DB) error {
+	return t.s.auditedTx(context.Background(), a, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
 		// A disabled tenant submits no new batch (ADR 0100 decision 5); the
 		// ones it submitted before run on.
 		if err := tenantRefusalTx(tx, t.id); err != nil {
@@ -135,20 +174,21 @@ func (t *TenantStore) CreateBatch(b *Batch, metadata map[string]string) error {
 		if err := t.mark(tx).Create(b).Error; err != nil {
 			return err
 		}
-		if len(metadata) == 0 {
-			return nil
+		if len(metadata) > 0 {
+			rows := make([]BatchMetadata, 0, len(metadata))
+			for k, v := range metadata {
+				rows = append(rows, BatchMetadata{BatchID: b.ID, Key: k, Value: v})
+			}
+			if err := t.mark(tx).Create(&rows).Error; err != nil {
+				return err
+			}
 		}
-		rows := make([]BatchMetadata, 0, len(metadata))
-		for k, v := range metadata {
-			rows = append(rows, BatchMetadata{BatchID: b.ID, Key: k, Value: v})
+		if err := rec.ok(BatchAuditObject(b)); err != nil {
+			return err
 		}
-		return t.mark(tx).Create(&rows).Error
+		rec.afterCommit(func() { t.s.publishOwned(t.id, "batch", b.ID, b.Status) })
+		return nil
 	})
-	if err != nil {
-		return err
-	}
-	t.s.Bus.PublishChange("batch", b.ID, b.Status)
-	return nil
 }
 
 // GetBatch reads one of the tenant's batches, ErrNotFound when there is none
@@ -282,26 +322,39 @@ func (t *TenantStore) CountBatchesByStatus(owner BatchOwnerFilter, statuses []st
 // to cancelling and returns it; a batch already cancelling is returned as it
 // is, a finished one is ErrBatchTerminal, and one of another tenant is
 // ErrNotFound.
-func (t *TenantStore) RequestBatchCancel(id string, at time.Time) (*Batch, error) {
-	res := t.batches(t.db()).
-		Where("id = ? AND status IN ?", id, []string{BatchValidating, BatchInProgress}).
-		Updates(map[string]any{"status": BatchCancelling, "cancelling_at": at.UTC()})
-	if res.Error != nil {
-		return nil, res.Error
-	}
-	// Read through the writer connection, to see the write just made.
+func (t *TenantStore) RequestBatchCancel(a Audit, id string, at time.Time) (*Batch, error) {
 	var b Batch
-	if err := t.batches(t.db()).Where("id = ?", id).First(&b).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrNotFound
+	err := t.s.auditedTx(context.Background(), a, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
+		res := t.batches(t.mark(tx)).
+			Where("id = ? AND status IN ?", id, []string{BatchValidating, BatchInProgress}).
+			Updates(map[string]any{"status": BatchCancelling, "cancelling_at": at.UTC()})
+		if res.Error != nil {
+			return res.Error
+		}
+		if err := t.batches(t.mark(tx)).Where("id = ?", id).First(&b).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if BatchTerminal(b.Status) {
+			return ErrBatchTerminal
+		}
+		if res.RowsAffected == 0 {
+			rec.unchanged()
+			return nil
+		}
+		if err := rec.ok(BatchAuditObject(&b)); err != nil {
+			return err
+		}
+		rec.afterCommit(func() { t.s.publishOwned(t.id, "batch", id, BatchCancelling) })
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, ErrBatchTerminal) {
+			return &b, err
 		}
 		return nil, err
-	}
-	if BatchTerminal(b.Status) {
-		return &b, ErrBatchTerminal
-	}
-	if res.RowsAffected > 0 {
-		t.s.Bus.PublishChange("batch", id, BatchCancelling)
 	}
 	return &b, nil
 }

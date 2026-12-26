@@ -11,7 +11,6 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/rpccontext"
-	benchmeta "gpuworks.ai/gpuworks/pkg/bench"
 )
 
 // The tenant handle on benchmark runs and their points (ADR 0099 decisions
@@ -56,25 +55,20 @@ func pointsOf(db *gorm.DB, runID uint) *gorm.DB {
 //
 // A run whose State the caller already set is a recorded run (a fixture, a
 // restored row): it is inserted as it is, neither admitted nor queued.
-func (t *TenantStore) CreateBenchmarkRun(run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
-	return t.CreateBenchmarkRunContext(context.Background(), run, policy)
+func (t *TenantStore) CreateBenchmarkRun(a Audit, run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
+	return t.CreateBenchmarkRunContext(context.Background(), a, run, policy)
 }
 
 // CreateBenchmarkRunContext is CreateBenchmarkRun on ctx: a request's write
 // reaches its write ledger (ADR 0147 decision 3 B).
-func (t *TenantStore) CreateBenchmarkRunContext(ctx context.Context, run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
+func (t *TenantStore) CreateBenchmarkRunContext(ctx context.Context, a Audit, run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
 	if !policy.Valid() {
 		return nil, fmt.Errorf("unknown benchmark conflict policy %q", policy)
-	}
-	if run.DetailCapMB <= 0 {
-		run.DetailCapMB = benchmeta.DefaultDetailCapMB
-	}
-	if run.DetailCapMB > benchmeta.MaxDetailCapMB {
-		run.DetailCapMB = benchmeta.MaxDetailCapMB
 	}
 	run.TenantID = t.id
 	recorded := run.State != ""
 	given := *run
+	began := time.Now().UTC()
 	// Share one pre-work admission window across all busy-writer retry
 	// attempts so retries never multiply AdmissionWaitBudget (GWKS-904).
 	ctx, _, deadline, hasWait := rpccontext.BeginAdmissionWait(ctx)
@@ -83,7 +77,11 @@ func (t *TenantStore) CreateBenchmarkRunContext(ctx context.Context, run *Benchm
 		// What a transaction that did not commit decided, and the id its
 		// insert took, belong to it.
 		*run = given
-		err = t.s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		cur := a
+		if attempt > 1 {
+			cur = a.RetriedSince(began)
+		}
+		err = t.s.auditedTx(ctx, cur, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
 			if err := requirePriorityClass(tx, run.PriorityClass); err != nil {
 				return err
 			}
@@ -98,7 +96,13 @@ func (t *TenantStore) CreateBenchmarkRunContext(ctx context.Context, run *Benchm
 					return err
 				}
 			}
-			return t.mark(tx).Create(run).Error
+			if err := t.mark(tx).Create(run).Error; err != nil {
+				return err
+			}
+			rec.afterCommit(func() {
+				t.s.publishOwned(t.id, "benchmark", fmt.Sprint(run.ID), "created")
+			})
+			return rec.ok(BenchmarkRunAuditObject(run))
 		})
 		if err == nil || !t.s.writerBusy(err) {
 			break
@@ -110,9 +114,6 @@ func (t *TenantStore) CreateBenchmarkRunContext(ctx context.Context, run *Benchm
 	if err != nil {
 		*run = given
 		return nil, err
-	}
-	if t.s.Bus != nil {
-		t.s.Bus.PublishChange("benchmark", fmt.Sprint(run.ID), "created")
 	}
 	return run, nil
 }
@@ -310,38 +311,41 @@ func upsertBenchmarkPointResult(db *gorm.DB, p *BenchmarkPoint, withDetail bool)
 // CancelBenchmarkRun ends one of the tenant's runs that has not finished
 // as canceled; a finished run is left as it is, and a run of another tenant
 // is ErrNotFound.
-func (t *TenantStore) CancelBenchmarkRun(id uint, reason string) error {
+func (t *TenantStore) CancelBenchmarkRun(a Audit, id uint, reason string) error {
 	run, err := t.GetBenchmarkRun(id)
 	if err != nil {
 		return err
 	}
 	if terminalBenchmarkState(run.State) {
+		a.Mark.NoteUnchanged()
 		return nil
 	}
 	now := time.Now().UTC()
 	updates := map[string]any{"state": "canceled", "error": reason, "ended_at": now, "updated_at": now}
-	applied := false
-	if err := t.s.db.Transaction(func(tx *gorm.DB) error {
+	return t.s.auditedTx(context.Background(), a, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
 		result := t.benchmarkRuns(t.mark(tx)).
 			Where("id = ? AND state IN ?", id, []string{"", "queued", "pending", "running"}).Updates(updates)
-		if result.Error != nil || result.RowsAffected == 0 {
+		if result.Error != nil {
 			return result.Error
 		}
-		applied = true
-		return closeBenchmarkProgress(tx, t.id, id, "canceled", reason, "")
-	}); err != nil {
-		return err
-	}
-	if applied && t.s.Bus != nil {
-		t.s.Bus.PublishChange("benchmark", fmt.Sprint(id), "canceled")
-	}
-	return nil
+		if result.RowsAffected == 0 {
+			rec.unchanged()
+			return nil
+		}
+		if err := closeBenchmarkProgress(tx, t.id, id, "canceled", reason, ""); err != nil {
+			return err
+		}
+		rec.afterCommit(func() {
+			t.s.publishOwned(t.id, "benchmark", fmt.Sprint(id), "canceled")
+		})
+		return rec.ok(BenchmarkRunAuditObject(run))
+	})
 }
 
 // DeleteBenchmarkRun deletes one of the tenant's finished runs and its
 // points; a run not finished is ErrBenchmarkActive, and a run of another
 // tenant is ErrNotFound.
-func (t *TenantStore) DeleteBenchmarkRun(id uint) error {
+func (t *TenantStore) DeleteBenchmarkRun(a Audit, id uint) error {
 	run, err := t.GetBenchmarkRun(id)
 	if err != nil {
 		return err
@@ -349,16 +353,16 @@ func (t *TenantStore) DeleteBenchmarkRun(id uint) error {
 	if BenchmarkRunOpen(run.State) {
 		return ErrBenchmarkActive
 	}
-	if err := t.s.db.Transaction(func(tx *gorm.DB) error {
+	return t.s.auditedTx(context.Background(), a, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
 		if err := pointsOf(t.mark(tx), id).Delete(&BenchmarkPoint{}).Error; err != nil {
 			return err
 		}
-		return t.benchmarkRuns(t.mark(tx)).Where("id = ?", id).Delete(&BenchmarkRun{}).Error
-	}); err != nil {
-		return err
-	}
-	if t.s.Bus != nil {
-		t.s.Bus.PublishChange("benchmark", fmt.Sprint(id), "deleted")
-	}
-	return nil
+		if err := t.benchmarkRuns(t.mark(tx)).Where("id = ?", id).Delete(&BenchmarkRun{}).Error; err != nil {
+			return err
+		}
+		rec.afterCommit(func() {
+			t.s.publishOwned(t.id, "benchmark", fmt.Sprint(id), "deleted")
+		})
+		return rec.ok(BenchmarkRunAuditObject(run))
+	})
 }

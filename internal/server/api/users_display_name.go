@@ -47,7 +47,7 @@ func (a *apiHandlers) setUserDisplayName(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	u, err := tenant.SetUserDisplayName(id, value)
+	u, err := tenant.SetUserDisplayName(a.audit(r), id, value)
 	if errors.Is(err, store.ErrDisplayNameInvalid) {
 		writeDisplayNameInvalid(w)
 		return
@@ -73,7 +73,7 @@ func (a *apiHandlers) setOwnDisplayName(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	tenant := a.callerTenant(r)
-	u, err := tenant.SetOwnDisplayName(claims.UserID, value)
+	u, err := tenant.SetOwnDisplayName(a.audit(r), claims.UserID, value)
 	switch {
 	case errors.Is(err, store.ErrDisplayNameInvalid):
 		writeDisplayNameInvalid(w)
@@ -123,6 +123,8 @@ func (a *apiHandlers) meOf(r *http.Request, claims auth.Claims, session bool) (d
 		return dto.Me{}, err
 	}
 	return dto.Me{ID: claims.UserID, Username: claims.Username, DisplayName: claims.DisplayName, Role: claims.Role,
-		LocalAdmin: claims.LocalAdmin, CanSetDisplayName: may, PasswordPolicy: passwordPolicy(), MFAMethods: methods,
+		TemplateMarketLocal:  hasLocalCatalog(a.d.Outside.Marketplace),
+		TemplateMarketOnline: a.d.Outside.Marketplace != nil && a.d.Outside.Marketplace.OnlineEnabled(),
+		LocalAdmin:           claims.LocalAdmin, CanSetDisplayName: may, PasswordPolicy: passwordPolicy(), MFAMethods: methods,
 		Tenant: dto.MeTenant{ID: uint64(tenant.ID), Slug: tenant.Slug, Name: tenant.Name, SignInPath: tenantSignInPath(tenant)}}, nil
 }

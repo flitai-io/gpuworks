@@ -13,7 +13,7 @@ import (
 // sharing gives dep a yield policy other than never, as an operator does.
 func (f sleepFixture) sharing(t *testing.T, dep *store.Deployment, policy string) *store.Deployment {
 	t.Helper()
-	if err := f.st.SetDeploymentYieldPolicy(dep.ID, yieldpolicy.Defaults(policy)); err != nil {
+	if err := f.st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, yieldpolicy.Defaults(policy)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := f.st.GetDeployment(dep.ID)

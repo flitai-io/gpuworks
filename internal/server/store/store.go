@@ -82,6 +82,8 @@ type Store struct {
 
 // storeState is what the views of one Store share (Store.storeState).
 type storeState struct {
+	modelFiles modelFileGuard
+	audit      *auditState // nil: the store keeps no audit events (audit_state.go)
 	// extensions are the migration sets the store was opened with
 	// (ExtensionTables).
 	extensions []MigrationSet
@@ -99,11 +101,12 @@ type storeState struct {
 	scheduleEvents atomic.Uint64
 	// priorityGen counts priority class changes (PriorityClassGeneration).
 	priorityGen atomic.Uint64
-	// hasBatchFileSHA256 and hasBatchResultSegments latch true once the store
+	// hasBatchFileSHA256, hasBatchResultSegments and hasCommunityReleases latch true once the store
 	// observes those post-v26.12 schema additions so live serving reads avoid
 	// repeated schema probes while pre-upgrade backup snapshots degrade cleanly.
 	hasBatchFileSHA256     atomic.Bool
 	hasBatchResultSegments atomic.Bool
+	hasCommunityReleases   atomic.Bool
 	secretbox              *auth.Secretbox
 	// apiKeys remembers verified gateway keys so /v1 does not pay argon2id
 	// and a last_used write on every request (apikey_cache.go).
@@ -126,6 +129,10 @@ type storeState struct {
 	// observer receives the events the scheduling activity counts
 	// (scheduling_activity.go).
 	observer atomic.Pointer[EventObserver]
+	// benchmarkVerdict derives a terminal benchmark's verdict (benchmark_verdict.go).
+	benchmarkVerdict atomic.Pointer[BenchmarkVerdictFunc]
+	// topologyParser parses vendor topology CLI output into stored JSON (topology.go).
+	topologyParser atomic.Pointer[TopologyParserFunc]
 	// eventRetentionBatchHook, when set, is called after each batch of
 	// events the retention trim deletes, with the write connection free
 	// again (event_retention.go). Same-package tests set it; nil in

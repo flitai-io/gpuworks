@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"gpuworks.ai/gpuworks/internal/server/materials"
 	"log/slog"
 	"net/http"
 	"os"
@@ -44,12 +45,12 @@ func prepareEnrollmentServer(bundle *enrollmentBundle, st *store.Store, signer *
 
 // enrollmentObservation puts the member observation routes of a listener
 // that has no closed listener behind it in front of its prepared routes.
-type enrollmentObservation func(prepared http.Handler, requests *materialRequestTracker) http.Handler
+type enrollmentObservation func(prepared http.Handler, requests *materials.RequestTracker) http.Handler
 
 // prepareEnrollmentServerWithOwner borrows the running closed listener's
 // material owner when preparing routes for a later live handler transfer.
 func prepareEnrollmentServerWithOwner(bundle *enrollmentBundle, st *store.Store, signer *auth.TokenSigner, log *slog.Logger, catalog *packages.Store, owner *enrollmentServer, observation enrollmentObservation) (*enrollmentServer, error) {
-	return prepareEnrollmentServerWithClosure(bundle, st, signer, log, catalog, owner, observation, nil, nil)
+	return prepareEnrollmentServerWithClosure(bundle, st, signer, log, catalog, owner, observation, nil, nil, nil)
 }
 
 func clusterLiveMemberReader(st *store.Store) func(context.Context) ([]store.ClusterLiveMember, error) {
@@ -73,7 +74,7 @@ func clusterLiveMemberReader(st *store.Store) func(context.Context) ([]store.Clu
 	}
 }
 
-func prepareEnrollmentServerWithClosure(bundle *enrollmentBundle, st *store.Store, signer *auth.TokenSigner, log *slog.Logger, catalog *packages.Store, owner *enrollmentServer, observation enrollmentObservation, closure func() *messages.Refusal, clusterClock func() time.Time) (*enrollmentServer, error) {
+func prepareEnrollmentServerWithClosure(bundle *enrollmentBundle, st *store.Store, signer *auth.TokenSigner, log *slog.Logger, catalog *packages.Store, owner *enrollmentServer, observation enrollmentObservation, closure func() *messages.Refusal, clusterClock func() time.Time, proxies *auth.ProxyTrust) (*enrollmentServer, error) {
 	if bundle == nil {
 		return nil, nil
 	}
@@ -90,22 +91,22 @@ func prepareEnrollmentServerWithClosure(bundle *enrollmentBundle, st *store.Stor
 		checkInUse = memberSvc.IsAdmissionInUse
 	}
 	handler, err := api.ClusterEnrollmentRouter(ctx, api.ClusterEnrollmentDeps{Store: st, Signer: signer, Issuer: bundle.issuer, PublicURL: bundle.info.PublicURL, StorageTier: bundle.info.StorageTier,
-		Membership: membership, ReleaseExpiredAtAddress: clusterExpiredAddressReleaser(memberSvc), LiveMembers: liveMembers, CheckAdmissionInUse: checkInUse, Closure: closure, ClusterClock: clusterClock})
+		Membership: membership, ReleaseExpiredAtAddress: clusterExpiredAddressReleaser(memberSvc), LiveMembers: liveMembers, CheckAdmissionInUse: checkInUse, Closure: closure, ClusterClock: clusterClock, Proxies: proxies})
 	if err != nil {
 		return nil, err
 	}
-	var receiver *materialReceiver
-	var requests *materialRequestTracker
+	var receiver *materials.Receiver
+	var requests *materials.RequestTracker
 	if owner != nil {
 		route, ok := st.ClusterSessionRoute()
-		if !ok || route.ID == 0 || owner.materialReceiver == nil || owner.materialRequests == nil || owner.materialReceiver.memberID != route.ID || bundle.dataDir == "" {
+		if !ok || route.ID == 0 || owner.materialReceiver == nil || owner.materialRequests == nil || owner.materialReceiver.MemberID() != route.ID || bundle.dataDir == "" {
 			return nil, errors.New("closed enrollment material owner does not match the local member")
 		}
 		root, err := filepath.EvalSymlinks(bundle.dataDir)
 		if err != nil {
 			return nil, err
 		}
-		if owner.materialReceiver.root != filepath.Join(root, "material-replicas") {
+		if owner.materialReceiver.Root() != filepath.Join(root, "material-replicas") {
 			return nil, errors.New("closed enrollment material owner has a different replica root")
 		}
 		receiver, requests = owner.materialReceiver, owner.materialRequests
@@ -114,21 +115,21 @@ func prepareEnrollmentServerWithClosure(bundle *enrollmentBundle, st *store.Stor
 		if err := os.MkdirAll(root, 0o700); err != nil {
 			return nil, err
 		}
-		if err := syncMaterialDir(bundle.dataDir); err != nil {
+		if err := materials.SyncDir(bundle.dataDir); err != nil {
 			return nil, err
 		}
-		receiver, err = newMaterialReceiver(root, route.ID)
+		receiver, err = materials.NewReceiver(root, route.ID)
 		if err != nil {
 			return nil, err
 		}
-		receiver.log = log
-		receiver.digests = newMaterialDigestCache(receiver, log)
-		if err := recoverOrphanedMaterialTransfers(ctx, receiver); err != nil {
+		receiver.SetLog(log)
+		receiver.SetDigests(materials.NewDigestCache(receiver, log, processMaterialProofTiming()))
+		if err := materials.RecoverOrphanedTransfers(ctx, receiver); err != nil {
 			return nil, err
 		}
 	}
 	if (receiver != nil || observation != nil) && requests == nil {
-		requests = newMaterialRequestTracker()
+		requests = materials.NewRequestTracker()
 	}
 	handler = enrollmentMaterialHandlerWithMemberRoutes(bundle, st, handler, catalog, receiver, requests, memberSvc, closure, log)
 	if observation != nil {

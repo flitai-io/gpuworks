@@ -31,7 +31,9 @@ const FieldContainerShm = "container_shm_gib"
 // Rules are not invented here - every error comes from a validation that
 // already existed on the create path; this type only carries it with a Field.
 type evaluateFieldErrors struct {
-	items []dto.FieldError
+	// tenant is the caller's, which decides how DockerArgErrorFor reads.
+	tenant store.TenantID
+	items  []dto.FieldError
 }
 
 // add maps one error onto a field. A ProductError keeps its stable code and
@@ -45,6 +47,7 @@ func (c *evaluateFieldErrors) add(field string, err error) bool {
 	if err == nil {
 		return false
 	}
+	err = DockerArgErrorFor(c.tenant, err)
 	var productErr *messages.ProductError
 	var item dto.FieldError
 	if errors.As(err, &productErr) {
@@ -81,6 +84,15 @@ func (c *evaluateFieldErrors) empty() bool { return len(c.items) == 0 }
 // is the form field; codes from other domains keep the caller's field.
 func launchErrorField(fallback string, productErr *messages.ProductError) string {
 	switch productErr.Code() {
+	case messages.ErrorDistributedTemplateTPMismatch:
+		if productErr.Params()["source"] == "command" {
+			return fieldExtraArgs
+		}
+		return "placement.tp"
+	case messages.ErrorDistributedTemplateLayout:
+		return "placement.tp"
+	case messages.ErrorDistributedTemplateResolver, messages.ErrorDistributedTemplateRejected:
+		return "template_spec_name"
 	case deploy.ErrorLaunchConfigConflict, deploy.ErrorLaunchConfigUnsetConflict, deploy.ErrorLaunchConfigTemplateConflict,
 		deploy.ErrorQuickParamJSON, deploy.ErrorQuickParamPath,
 		deploy.ErrorDataParallelGPUCount, deploy.ErrorDataParallelAttentionDivisor,
@@ -89,7 +101,8 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 			return key
 		}
 	case deploy.ErrorDockerArgPlatformManaged, deploy.ErrorDockerArgUseShmField, deploy.ErrorDockerArgUseEnvField,
-		deploy.ErrorDockerArgUseMountField, deploy.ErrorDockerArgUseEntrypointField, deploy.ErrorDockerArgUseResourceField:
+		deploy.ErrorDockerArgUseMountField, deploy.ErrorDockerArgUseEntrypointField, deploy.ErrorDockerArgUseResourceField,
+		deploy.ErrorDockerArgNotAnOption, deploy.ErrorDockerArgValueMissing, messages.ErrorDockerArgHostAccessTenantRefused:
 		return FieldContainerDocker
 	case messages.ErrorContainerEnvSetAndUnset:
 		return FieldContainerEnv
@@ -97,7 +110,7 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 		return FieldContainerShm
 	case messages.ErrorGPUUtilizationTooLow:
 		return "gpu_memory_utilization"
-	case messages.ErrorPDMooncakeImageUnsupported:
+	case messages.ErrorPDMooncakeImageUnsupported, messages.ErrorPDImageUnsupported:
 		return "image"
 	case messages.ErrorDGPUQuotaImageUnsupported:
 		return fieldVRAMLimit

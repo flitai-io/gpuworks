@@ -79,8 +79,8 @@ func StartEstablishedRaft(ctx context.Context, path string, expected ClusterIden
 // current admission before ownership transfers. A legacy marker is not a seed
 // or joined identity exemption; the local identity directory and replicated
 // invitation role must agree in this same read-only transaction.
-func classifyEstablishedRuntimeSnapshot(ctx context.Context, tx *gorm.DB, expected ClusterIdentity, key, address, raftDir string) (bool, error) {
-	class, err := classifyJoinedSchemaClass(ctx, tx, expected)
+func classifyEstablishedRuntimeSnapshot(ctx context.Context, tx *gorm.DB, expected ClusterIdentity, key, address, raftDir string, audit bool) (bool, error) {
+	class, err := classifyJoinedSchemaClass(ctx, tx, expected, audit)
 	if err != nil {
 		return false, err
 	}

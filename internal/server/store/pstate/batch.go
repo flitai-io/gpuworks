@@ -53,6 +53,28 @@ type TableWrite struct {
 	Insert        Rows
 }
 
+// OverrideAudit carries the caller metadata of an override write so
+// WritePushedState records its audit event in the same transaction.
+type OverrideAudit struct {
+	TenantID      uint
+	ActorKind     string
+	ActorUserID   uint
+	ActorName     string
+	OnBehalfOf    string
+	Action        string
+	RequestID     string
+	ClientAddr    string
+	PeerAddr      string
+	CredentialRef string
+	MarkRecorded  func()
+}
+
+// DropOverrideAudit identifies the override being withdrawn and who asked.
+type DropOverrideAudit struct {
+	Owner string
+	Audit *OverrideAudit
+}
+
 // Batch is everything one writer tick commits, in one transaction.
 type Batch struct {
 	// Uninstall deletes every row of these owners (their overrides and
@@ -68,10 +90,12 @@ type Batch struct {
 	Down []Down
 	Up   []string
 	// Overrides are inserted (their ID left 0); DropOverrides are deleted.
-	Overrides     []Override
-	DropOverrides []int64
-	Clock         *Clock
-	Markers       []Marker
+	Overrides          []Override
+	OverrideAudits     []*OverrideAudit
+	DropOverrides      []int64
+	DropOverrideAudits map[int64]DropOverrideAudit
+	Clock              *Clock
+	Markers            []Marker
 }
 
 // Empty reports whether b writes nothing.

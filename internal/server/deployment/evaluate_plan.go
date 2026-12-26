@@ -73,7 +73,11 @@ func (s *Service) evaluatePlan(env evaluatePlanEnv) (evaluatePlanResult, bool) {
 		if env.selection.Spec != nil {
 			specWeightBytes = env.selection.Spec.WeightBytes
 		}
-		s.persistCatalogWeight(env.model, specWeightBytes)
+		if env.model != nil && env.model.WeightBytes <= 0 && specWeightBytes > 0 {
+			m := *env.model
+			m.WeightBytes = specWeightBytes
+			env.model = &m
+		}
 		request := evaluationLaunchRequest(env, node)
 		request.RuntimeImageCached = out.nodeImageCached
 		request.ModelRules.SaveTo = s.previewSaveToStorageID(req.ModelSource, env.model, node)

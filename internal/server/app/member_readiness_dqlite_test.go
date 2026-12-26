@@ -31,7 +31,7 @@ func TestMemberReadyzAnswersFromMemory(t *testing.T) {
 	var at atomic.Int64
 	now := func() time.Time { return base.Add(time.Duration(at.Load())) }
 	var node atomic.Pointer[cluster.NodeLeader]
-	node.Store(&cluster.NodeLeader{Known: true})
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: true})
 	var fail, hang atomic.Bool
 	release := make(chan struct{})
 	var calls atomic.Int32
@@ -80,13 +80,18 @@ func TestMemberReadyzAnswersFromMemory(t *testing.T) {
 		t.Fatalf("ready member: %d %q", code, refusal)
 	}
 
-	// The node lost the majority: no_known_leader first, whatever the read.
+	// The node lost the majority: no_known_leader first, whatever the read or catch-up state.
 	node.Store(&cluster.NodeLeader{Since: now(), NoMajority: true})
 	if code, refusal, _ := readyz(); code != http.StatusServiceUnavailable || refusal != refusalNoKnownLeader {
 		t.Fatalf("node that lost the majority: %d %q", code, refusal)
 	}
-	// Without a leader within the hold it is not lost; past it, it is.
-	node.Store(&cluster.NodeLeader{Since: now()})
+	// A node that knows a leader but has not caught up answers database_catching_up.
+	node.Store(&cluster.NodeLeader{Known: true})
+	if code, refusal, _ := readyz(); code != http.StatusServiceUnavailable || refusal != refusalDatabaseCatchingUp {
+		t.Fatalf("node still catching up: %d %q", code, refusal)
+	}
+	// Without a leader within the hold and caught up it is not lost; past it, it is.
+	node.Store(&cluster.NodeLeader{Since: now(), CaughtUp: true})
 	if code, _, _ := readyz(); code != http.StatusOK {
 		t.Fatalf("node within the hold: %d", code)
 	}
@@ -94,7 +99,7 @@ func TestMemberReadyzAnswersFromMemory(t *testing.T) {
 	if code, refusal, _ := readyz(); code != http.StatusServiceUnavailable || refusal != refusalNoKnownLeader {
 		t.Fatalf("node past the hold: %d %q", code, refusal)
 	}
-	// A node that is no voter never decides: the read does.
+	// A node that is no voter never decides (neither lost nor catching up): the read does.
 	node.Store(&cluster.NodeLeader{Since: base, NonVoter: true})
 	if code, refusal, _ := readyz(); code != http.StatusOK || refusal != "" {
 		t.Fatalf("non-voter: %d %q", code, refusal)
@@ -102,7 +107,7 @@ func TestMemberReadyzAnswersFromMemory(t *testing.T) {
 
 	// A read hung on a majority: readyz answers at once, request_deadline
 	// once the read in progress is past its bound on readyz's clock.
-	node.Store(&cluster.NodeLeader{Known: true})
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: true})
 	hang.Store(true)
 	for start := calls.Load(); calls.Load() == start; time.Sleep(time.Millisecond) {
 	}
@@ -110,12 +115,17 @@ func TestMemberReadyzAnswersFromMemory(t *testing.T) {
 	if code, refusal, _ := readyz(); code != http.StatusServiceUnavailable || refusal != refusalRequestDeadline {
 		t.Fatalf("hung read past its bound: %d %q", code, refusal)
 	}
+	// database_catching_up comes before request_deadline.
+	node.Store(&cluster.NodeLeader{Known: true})
+	if code, refusal, _ := readyz(); code != http.StatusServiceUnavailable || refusal != refusalDatabaseCatchingUp {
+		t.Fatalf("catching up with hung read: %d %q", code, refusal)
+	}
 	// The lost node still comes first.
 	node.Store(&cluster.NodeLeader{Since: now(), NoMajority: true})
 	if code, refusal, _ := readyz(); code != http.StatusServiceUnavailable || refusal != refusalNoKnownLeader {
 		t.Fatalf("lost node with a hung read: %d %q", code, refusal)
 	}
-	node.Store(&cluster.NodeLeader{Known: true})
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: true})
 
 	// A failed read answers 503 with business_reads_unavailable and Retry-After (ADR 0153 decision 6).
 	fail.Store(true)
@@ -136,7 +146,7 @@ func TestMemberReadyzAnswersFromMemory(t *testing.T) {
 // never reads for itself: the handler behind is not reached.
 func TestMemberReadyzBeforeItsReadsRunIsNotReady(t *testing.T) {
 	f := &memberForward{refusals: newBusinessRefusals(), readiness: &memberReadiness{
-		node:  func() cluster.NodeLeader { return cluster.NodeLeader{Known: true} },
+		node:  func() cluster.NodeLeader { return cluster.NodeLeader{Known: true, CaughtUp: true} },
 		hold:  2 * time.Second,
 		reads: newBusinessReadsProbe(func(context.Context) error { return nil }, time.Second),
 		now:   time.Now,
@@ -246,8 +256,10 @@ func TestMemberReadinessVerdictMatchesServeReadiness(t *testing.T) {
 	reads.mu.Lock()
 	reads.finished, reads.verdict = true, businessReadsReady
 	reads.mu.Unlock()
+	var node atomic.Pointer[cluster.NodeLeader]
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: true})
 	mr := &memberReadiness{
-		node:  func() cluster.NodeLeader { return cluster.NodeLeader{Known: true} },
+		node:  func() cluster.NodeLeader { return *node.Load() },
 		hold:  2 * time.Second,
 		reads: reads,
 		now:   time.Now,
@@ -281,6 +293,13 @@ func TestMemberReadinessVerdictMatchesServeReadiness(t *testing.T) {
 	// Down route to observed leader.
 	f.reach.Store(&memberReach{leader: 1, failures: memberReachFailuresDown, down: true})
 	checkMatch("unreachable leader", false, refusalLeaderUnreachable)
+
+	// database_catching_up sits before leader_unreachable and after no_known_leader.
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: false})
+	checkMatch("catching up precedes unreachable leader", false, refusalDatabaseCatchingUp)
+	node.Store(&cluster.NodeLeader{Since: time.Now(), NoMajority: true, CaughtUp: false})
+	checkMatch("no_known_leader precedes catching up", false, refusalNoKnownLeader)
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: true})
 
 	// Unrouted forwarder does not refuse on reach verdict.
 	f.server = nil
@@ -326,7 +345,7 @@ func TestFullMemberReadyzChainNeverBlocksOnSlowStorageOrNetwork(t *testing.T) {
 		}
 		return true, nil
 	}, materialReproofInterval)
-	e.setProofTiming(timing)
+	e.SetProofTiming(timing)
 	if ready, err := e.Reprove(t.Context()); !ready || err != nil {
 		t.Fatalf("initial proof: ready=%t err=%v", ready, err)
 	}
@@ -347,7 +366,7 @@ func TestFullMemberReadyzChainNeverBlocksOnSlowStorageOrNetwork(t *testing.T) {
 			<-releaseRead
 		}
 		return nil
-	}, timing.readBound())
+	}, timing.ReadBound())
 	reads.now = clock
 
 	// Block observeLeader in-flight on a slow leader query.
@@ -369,7 +388,7 @@ func TestFullMemberReadyzChainNeverBlocksOnSlowStorageOrNetwork(t *testing.T) {
 	f.peerTLS = func(context.Context, uint64, string) (*tls.Config, error) { return &tls.Config{}, nil }
 	f.observed.Store(&memberLeaderObservation{leader: 1, at: time.Now()})
 	f.readiness = &memberReadiness{
-		node:  func() cluster.NodeLeader { return cluster.NodeLeader{Known: true} },
+		node:  func() cluster.NodeLeader { return cluster.NodeLeader{Known: true, CaughtUp: true} },
 		hold:  cluster.NodeLeaderHold(tier),
 		reads: reads,
 		now:   clock,
@@ -441,7 +460,7 @@ func TestFullMemberReadyzChainNeverBlocksOnSlowStorageOrNetwork(t *testing.T) {
 
 	// Advance past readBound (5 s) while the background read is still hung:
 	// readyz must immediately answer 503 request_deadline from memory.
-	offset.Store(int64(timing.readBound() + 100*time.Millisecond))
+	offset.Store(int64(timing.ReadBound() + 100*time.Millisecond))
 	rec := httptest.NewRecorder()
 	started := time.Now()
 	gate.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil))

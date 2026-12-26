@@ -16,7 +16,7 @@ func TestLifecycleScheduleFiredMarkStartsAtWriteAndOnlyMovesForward(t *testing.T
 	}
 	before := time.Now().UTC().Add(-time.Second)
 	sc := &LifecycleSchedule{DeploymentID: dep.ID, Action: ScheduleActionSleep, Weekdays: 127, Minute: 21 * 60, SleepLevel: 2, Enabled: true}
-	if err := st.CreateLifecycleSchedule(sc); err != nil {
+	if err := st.CreateLifecycleSchedule(testAudit(), sc); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.InTenant(DefaultTenantID).LifecycleSchedule(dep.ID, sc.ID)
@@ -39,14 +39,14 @@ func TestLifecycleScheduleFiredMarkStartsAtWriteAndOnlyMovesForward(t *testing.T
 		t.Fatalf("fired mark = %v, want %v (never moved back)", got.LastFiredAt, later)
 	}
 	sc.Minute = 22 * 60
-	if err := st.UpdateLifecycleSchedule(sc); err != nil {
+	if err := st.UpdateLifecycleSchedule(testAudit(), DefaultTenantID, sc); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = st.InTenant(DefaultTenantID).LifecycleSchedule(dep.ID, sc.ID)
 	if got.Minute != 22*60 || got.LastFiredAt.After(later) {
 		t.Fatalf("edited order = %+v", got)
 	}
-	if err := st.UpdateLifecycleSchedule(&LifecycleSchedule{ID: sc.ID, DeploymentID: dep.ID + 1}); !errors.Is(err, ErrNotFound) {
+	if err := st.UpdateLifecycleSchedule(testAudit(), DefaultTenantID, &LifecycleSchedule{ID: sc.ID, DeploymentID: dep.ID + 1}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("edit through another deployment = %v", err)
 	}
 }
@@ -62,7 +62,7 @@ func TestEnabledLifecycleSchedulesAndDeploymentDeletion(t *testing.T) {
 		{DeploymentID: active.ID, Action: ScheduleActionWake, Weekdays: 1, Minute: 2, Enabled: false},
 		{DeploymentID: stopped.ID, Action: ScheduleActionWake, Weekdays: 1, Minute: 3, Enabled: true},
 	} {
-		if err := st.CreateLifecycleSchedule(sc); err != nil {
+		if err := st.CreateLifecycleSchedule(testAudit(), sc); err != nil {
 			t.Fatal(err)
 		}
 	}

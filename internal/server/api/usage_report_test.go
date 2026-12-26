@@ -35,7 +35,7 @@ func (f *fakeUsageReport) Status() dto.UsageReportStatus {
 	defer f.mu.Unlock()
 	return dto.UsageReportStatus{Enabled: f.enabled, Editable: !f.readOnly, LastDay: "2026-10-21"}
 }
-func (f *fakeUsageReport) SetEnabled(on bool) error {
+func (f *fakeUsageReport) SetEnabled(_ context.Context, _ store.Audit, on bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.readOnly {
@@ -77,7 +77,7 @@ func (f *fakeNotices) List(tenant store.TenantID, userID uint) (dto.NoticeList, 
 	return out, f.err
 }
 
-func (f *fakeNotices) MarkRead(tenant store.TenantID, userID uint, ids []string) error {
+func (f *fakeNotices) MarkRead(_ store.Audit, tenant store.TenantID, userID uint, ids []string) error {
 	f.tenants = append(f.tenants, tenant)
 	if f.err != nil {
 		return f.err

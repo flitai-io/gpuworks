@@ -79,7 +79,7 @@ Compute semantics vary by vendor, as shown below (for details, see [dGPU Semanti
 
 | Vendor | dGPU | Maturity | Requirements | Semantics and Known Boundaries |
 |---|---|---|---|---|
-| NVIDIA | Supported | stable | x86_64, glibc ≥ 2.17; the host driver provides `libcuda.so.1` and `libnvidia-ml.so.1` | GPU memory has a hard limit; no compute limit is provided (HAMi throttling cannot constrain vLLM; see [semantics](dgpu.md)) |
+| NVIDIA | Supported | stable | amd64, arm64, glibc ≥ 2.17; the host driver provides `libcuda.so.1` and `libnvidia-ml.so.1` | GPU memory has a hard limit; no compute limit is provided (HAMi throttling cannot constrain vLLM; see [semantics](dgpu.md)) |
 | Ascend | Supported | experimental | Required host device-share permissions; inference image requires glibc ≥ 2.33 | On 910B4 in a self-owned environment, Docker passes platform dGPU inference and over-allocation rejection validation; nerdctl passes only the node-level dGPU behavioral probe. Rented cloud machines (the Gitee environment in the matrix) lack permission to execute device-share, so they prove only detection and full GPU chat, not a dGPU pass. These results do not establish a 20/80 throughput guarantee for `aicore-quota` |
 | PPU | Supported | experimental | HGGC 13.x, x86_64, Docker or Kubernetes runtime | A 20/80 configuration behaves as weighted QoS under load (borrowing spare capacity when the other instance is idle), not hard SM partitioning |
 | Hygon (DTK) | Supported | experimental | Z100 / K100_AI / BW, x86_64, Docker or runveil/udocker; requires the native helper, host libraries, and a per-GPU behavioral probe | Native vdev, one GPU per instance; CUs follow the memory ratio, with no independent compute quota. Devices reporting only K100, or other unsupported models, remain full-GPU only |
@@ -172,11 +172,11 @@ GPU interconnect bandwidth depends on hardware (such as NVLink), which is the ma
   (`PUT /api/v1/deployments/{id}/replicas`), listing the nodes for each replica, to scale to multiple multi-node replicas. Sleep is supported.
 - RDMA compute networks enforce IB transport. If the container cannot see verbs devices, startup fails immediately instead of silently falling back to TCP (a TCP fallback
   can halve throughput, which is why this is designed to fail loudly; see [ADR 0030](../adr/0030-network-objects.md)).
-- **Vendor boundaries**: Compute networks come in four types: host Ethernet, host RDMA (NVIDIA, AMD, PPU, Hygon, and Kunlunxin; NCCL/RCCL/UCX/BKCL), accelerator RDMA (Ascend RoCE), and accelerator HCCS (Ascend A3/910C LingQu).
+- **Vendor boundaries**: Compute networks come in five types: host Ethernet, host RDMA (NVIDIA, AMD, PPU, Hygon, and Kunlunxin; NCCL/RCCL/UCX/BKCL), accelerator RDMA (Ascend RoCE), accelerator HCCS (Ascend A3/910C LingQu), and accelerator UB (direct 1DMESH links within one SuperPod).
   - **NVIDIA**: Both host Ethernet and host RDMA compute networks are validated.
   - **AMD (ROCm)**: Supports vLLM multi-node inference and PP (via the vLLM `mp` backend; RCCL reads `NCCL_*` network variables). `PP=2` and cross-node `TP=2` are validated across two MI325X hosts; refer to the [Support Matrix](../reference/support-matrix.md) for other GPU models and RDMA combinations.
   - **PPU / Hygon**: Multi-node inference is enabled on the platform over host Ethernet or host RDMA compute networks; verify actual combinations and image requirements against the [Support Matrix](../reference/support-matrix.md) and deployment evaluation.
-  - **Ascend**: Multi-node deployments must share one accelerator RDMA or accelerator HCCS network (`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`).
+  - **Ascend**: Multi-node deployments must share one Accelerator RDMA, HCCS or UB network (`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`).
   - **Kunlunxin**: Supports full-GPU multi-node deployments; cross-node TP requires a host RDMA compute network and host XDR devices (see [Kunlun P800 Deployment](../how-to/kunlun-p800.md)).
   - Host RDMA compute networks cannot be used on runveil (`udocker` driver) nodes (`COMPUTE_NETWORK_RUNTIME`). Apple, MetaX, Iluvatar, and Moore Threads do not support multi-node inference.
 - If a node hosting one rank goes offline, the whole group fails and is rebuilt. Spanning more machines adds failure points. Once the node has been offline longer than the deployment's node-loss rescheduling wait (default 10 minutes), the platform replaces only the lost rank without spending retries; see [Reschedule Replicas on Node Loss](../how-to/node-failover.md).
@@ -223,27 +223,30 @@ the two groups in sequence. The greatest benefit appears with long prompts (thou
 
 **Vendor support boundaries** (based on `internal/server/pdmode` and [ADR 0028](../adr/0028-pd-disaggregated-deployment.md)):
 
+Mode IDs follow engine, vendor, connector, and transport order. A mode shared by multiple vendors omits the vendor. A mode whose transport is selected at launch omits the transport. Existing deployments and exported templates can still use their old IDs.
+
 | PD Mode | Engine / Vendor | KV Transfer | Validation Status |
 |---|---|---|---|
-| `vllm-nixl` | vLLM / NVIDIA, AMD | UCX (over the compute network) | Validated: NVIDIA same machine, cross-machine Ethernet, and multi-node within a role; AMD MI300X Ethernet UCX TCP (AMD RDMA path not validated on real hardware) |
-| `vllm-ascend-mooncake` | vLLM / Ascend | NPU's built-in RoCE ports (HCCL) | Validated: across two 910B4 machines; P and D NPUs must be mutually reachable on the NPU network |
-| `vllm-mooncake` | vLLM 0.21 / Hygon | Mooncake transfer engine (over the compute network, RDMA or TCP) | Verified: Hygon K100, two cards in one node, TP 1, including GDN hybrid models (r4 image required); cross-node and RDMA not verified |
-| `sglang-mooncake` | SGLang / Hygon | Mooncake RDMA (over a host RDMA compute network) | **Unverified** |
-| `sglang-nixl` | SGLang / NVIDIA | UCX (over the compute network) | Verified: SGLang 0.5.21 on two L20 hosts over cross-node Ethernet, prefill TP 2 spanning both hosts (multiple nodes within a role), decode TP 1 |
-| `sglang-ppu-ipc` | SGLang / PPU | Card-to-card IPC within one host (Mooncake NVLink transport) | Validated: two PPU ZW810E cards on one host, TP 1; P and D must be on the same node |
-| `sglang-ppu-mooncake` | SGLang / PPU | Mooncake RDMA (over a host RDMA compute network) | Validated: PPU ZW810E over RoCE NICs, TP 1; nodes need `alixpu_peermem` loaded |
-| `vllm-ppu-mooncake` | vLLM / PPU | Mooncake RDMA (over a host RDMA compute network) | Validated: PPU ZW810E over RoCE NICs, TP 1; nodes need `alixpu_peermem` loaded |
+| `vllm-nixl-ucx` | vLLM / NVIDIA, AMD | UCX (over the compute network) | Validated: NVIDIA same machine, cross-machine Ethernet, and multi-node within a role; AMD MI300X Ethernet UCX TCP (AMD RDMA path not validated on real hardware) |
+| `vllm-ascend-mooncake-hccl` | vLLM / Ascend | NPU's built-in RoCE ports (HCCL) | **Verified**: across two 910B4 machines; P and D NPUs must be mutually reachable on the NPU network |
+| `vllm-mooncake` | vLLM 0.21 / Hygon, vLLM 0.28.1 / Moore Threads | Mooncake transfer engine (over the compute network, RDMA or TCP) | **Verified**: Hygon K100, two cards in one node, TP 1, including GDN hybrid models (r4 image required); cross-node and RDMA not verified |
+| `sglang-hygon-mooncake-rdma` | SGLang / Hygon | Mooncake RDMA (over a host RDMA compute network) | **Unverified** |
+| `sglang-nvidia-nixl-ucx` | SGLang / NVIDIA | UCX (over the compute network) | **Verified**: SGLang 0.5.21 on two L20 hosts over cross-node Ethernet, prefill TP 2 spanning both hosts (multiple nodes within a role), decode TP 1 |
+| `sglang-nvidia-mooncake-rdma` | SGLang / NVIDIA | Mooncake RDMA (over a host RDMA compute network) | **Unverified**. Cross-host verification pending. Configure manually |
+| `sglang-ppu-mooncake-ipc` | SGLang / PPU | Mooncake IPC (between cards in one host) | **Verified**: two PPU ZW810E cards on one host, TP 1; P and D must be on the same node |
+| `sglang-ppu-mooncake-rdma` | SGLang / PPU | Mooncake RDMA (over a host RDMA compute network) | **Verified**: PPU ZW810E over RoCE NICs, TP 1; nodes need `alixpu_peermem` loaded |
+| `vllm-ppu-mooncake-rdma` | vLLM / PPU | Mooncake RDMA (over a host RDMA compute network) | **Verified**: PPU ZW810E over RoCE NICs, TP 1; nodes need `alixpu_peermem` loaded |
 
-`sglang-ppu-ipc` moves the KV only between cards of one host, so a placement across several nodes is rejected (`PD_SAME_NODE_REQUIRED`);
+`sglang-ppu-mooncake-ipc` moves the KV only between cards of one host, so a placement across several nodes is rejected (`PD_SAME_NODE_REQUIRED`);
 it needs the PPU SGLang image with the PD patches (`hggc13.0-sglang0.5.13-r3` and later) and turns off the overlap scheduler.
-`sglang-ppu-mooncake` and `vllm-ppu-mooncake` move the KV over RoCE NICs and can span nodes: the nodes must be on a host RDMA compute network (even a single host;
+`sglang-ppu-mooncake-rdma` and `vllm-ppu-mooncake-rdma` move the KV over RoCE NICs and can span nodes: the nodes must be on a host RDMA compute network (even a single host;
 otherwise `PD_NETWORK_RDMA_REQUIRED`) and load the PPU peer memory module `alixpu_peermem`, which lets the NIC register the cards' memory.
 A node without it shows a warning with the fix command in the **GPUDirect RDMA** column of its **Health checks**, and the Diagnose report lists it too;
 a manual placement on such a node is rejected (`PD_PEER_MEMORY_MISSING`), and automatic placement skips them, returning `PD_PEER_MEMORY_NONE` when none is left.
 On Hygon only the vLLM 0.21 image includes Mooncake; the 0.18.1 image cannot be used for PD.
-`sglang-mooncake` moves the KV over RDMA NICs on Hygon: the nodes must be on a host RDMA compute network (even a single host; otherwise `PD_NETWORK_RDMA_REQUIRED` is returned).
-TP rules differ by mode: `vllm-nixl` requires decode TP ≥ prefill TP, `vllm-ascend-mooncake` requires
-prefill TP ≥ decode TP; for the other modes the platform does not compare TP and the engine pairs the roles (SGLang pairs by attention TP); `sglang-mooncake` also requires decode PP to equal prefill PP or be 1.
+`sglang-hygon-mooncake-rdma` moves the KV over RDMA NICs on Hygon: the nodes must be on a host RDMA compute network (even a single host; otherwise `PD_NETWORK_RDMA_REQUIRED` is returned).
+TP rules differ by mode: `vllm-nixl-ucx` requires decode TP ≥ prefill TP, `vllm-ascend-mooncake-hccl` requires
+prefill TP ≥ decode TP; for the other modes the platform does not compare TP and the engine pairs the roles (SGLang pairs by attention TP); `sglang-hygon-mooncake-rdma` and `sglang-nvidia-mooncake-rdma` also require decode PP to equal prefill PP or be 1.
 
 **Costs and limitations**:
 
@@ -255,8 +258,8 @@ prefill TP ≥ decode TP; for the other modes the platform does not compare TP a
 - KV Offload applies only to prefill. You cannot put `--kv-transfer-config` or
   `--kv-offloading-size` in custom arguments.
 - Combining PD with sleep or dGPU produces an "unverified" evaluation warning (`PD_UNVERIFIED_COMBINATION`).
-- Decode in `sglang-nixl`, `sglang-mooncake`, `sglang-ppu-ipc`, and `sglang-ppu-mooncake` cannot perform prefill independently, so fallback is unavailable and prefill cannot scale down to 0;
-  `vllm-ppu-mooncake` also only returns 503 (fallback is unverified). Other modes default
+- Decode in `sglang-nvidia-nixl-ucx`, `sglang-hygon-mooncake-rdma`, `sglang-nvidia-mooncake-rdma`, `sglang-ppu-mooncake-ipc`, and `sglang-ppu-mooncake-rdma` cannot perform prefill independently, so fallback is unavailable and prefill cannot scale down to 0;
+  `vllm-ppu-mooncake-rdma` also only returns 503 (fallback is unverified). Other modes default
   to completing the request locally on decode when prefill is unavailable (`fallback: decode`); you can also configure them to return 503 directly.
 - Known defect: the platform currently does not detect an engine process exiting after an instance becomes ready. With PD, this appears as persistent gateway fallback.
 
@@ -361,15 +364,15 @@ For combinations not listed here, use the errors and warnings returned by evalua
 
 <!-- translation-source-sha256: e27ff4e52befc9fda54992dda7e1a179e3a51fa0b6fab891fba79462da39d6a9 ## Exclusive Full GPU (Default) -->
 
-<!-- translation-source-sha256: fc354903925c73bc4fc30db3a940dc8723ebb1353cdec8248560eba979bf6de0 ## dGPU (GPU Memory Quotas) -->
+<!-- translation-source-sha256: 1822f1177ae44a3bc8bc939430912b68132b8633d5dfc14b43b5ac92f10b60dd ## dGPU (GPU Memory Quotas) -->
 
 <!-- translation-source-sha256: 1eb6deec180000db8db1031043fcaeb958807b0b810b35f8e70eb05b9c03b73e ## Sleep/Wake: Models Take Turns on One GPU -->
 
-<!-- translation-source-sha256: 82e2eaa845df01b7d141d17170b0484279fe6e98757187c63b261acbaff60085 ## Single-Node Multi-GPU TP and Multi-Node Inference -->
+<!-- translation-source-sha256: f71630aaea6a450449395419fcf5e367e4403da7e118fdd655299e4f040723d7 ## Single-Node Multi-GPU TP and Multi-Node Inference -->
 
 <!-- translation-source-sha256: 3f861ab1188d62b3a50b2220399276029f6ec59ab2a42b87eae51b68db17a42c ## Replica Count and Gateway Routing Policies -->
 
-<!-- translation-source-sha256: 34b96550d53ccc18377fb6a49b90ff74e6fc498c0e980b5d77bfa24fd529370d ## PD Disaggregation -->
+<!-- translation-source-sha256: 0efeb9b3a0619828e36159e6eca4c81aaaeeba3d22b7c2083fe760806bac59ff ## PD Disaggregation -->
 
 <!-- translation-source-sha256: 1775595ca0fd9fea22050fa684d2ab99514c3baa828c1f42987ac79028066cef ## Rented Cloud Machines and Your Own Nodes -->
 

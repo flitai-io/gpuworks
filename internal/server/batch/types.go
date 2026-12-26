@@ -95,6 +95,24 @@ const (
 	MaxMetadataValue = 512
 )
 
+// Audit is who makes a write to files or batches, carried through Repo so the
+// store records the event in the write's transaction (ADR 0104).
+type Audit struct {
+	TenantID      uint
+	ActorKind     string
+	ActorUserID   uint
+	ActorName     string
+	OnBehalfOf    string
+	Action        string
+	RequestID     string
+	ClientAddr    string
+	PeerAddr      string
+	CredentialRef string
+	// Mark carries the store's opaque request mark (*store.AuditMark) without
+	// package batch importing store.
+	Mark any
+}
+
 // Owner is who a request acts for. A caller sees the files and batches its
 // user created; an administrator of the console (All) sees every user's of
 // its tenant. TenantID is the tenant the request acts in (ADR 0099 decision
@@ -104,7 +122,9 @@ type Owner struct {
 	TenantID uint
 	UserID   uint
 	APIKeyID uint
-	All      bool
+	// APIKeyPrefix is the key's prefix for /v1 audit events (credential_ref).
+	APIKeyPrefix string
+	All          bool
 	// PriorityClass is the class the owner's batch runs at, set on the
 	// owner a batch sends its requests as (Batch.Owner).
 	PriorityClass string
@@ -113,6 +133,14 @@ type Owner struct {
 	// platform's, shared by every tenant, so an owner without it is
 	// refused one and its batch runs at the dictionary's class.
 	ChoosesPriorityClass bool
+	// Audit is who makes a write on this request; empty for internal steps
+	// (such as CreateFromUpload's intermediate file upload and cleanup).
+	Audit Audit
+}
+
+func (o Owner) withoutAudit() Owner {
+	o.Audit = Audit{}
+	return o
 }
 
 // Sees reports whether the owner may see a row. A historical key with no
@@ -272,11 +300,11 @@ type Repo interface {
 	// CreateFile and CreateBatch write the row in its TenantID; the other
 	// methods that name a row by id answer in tenant, where a row of
 	// another tenant does not exist (ErrNotFound).
-	CreateFile(f File) error
+	CreateFile(a Audit, f File) error
 	GetFile(tenant uint, id string) (File, error)
 	ListFiles(owner Owner, purpose, after string, limit int) ([]File, error)
-	DeleteFile(tenant uint, id string) error
-	CreateBatch(b Batch) error
+	DeleteFile(a Audit, tenant uint, id string) error
+	CreateBatch(a Audit, b Batch) error
 	GetBatch(tenant uint, id string) (Batch, error)
 	ListBatchesAfter(owner Owner, after string, limit int) ([]Batch, error)
 	ListBatchesPage(owner Owner, statuses []string, offset, limit int) ([]Batch, int, error)
@@ -291,7 +319,7 @@ type Repo interface {
 	// unfinished batch once a majority of the control-plane members hold
 	// its bytes (ADR 0120 decision 1.4).
 	AppendResultSegment(ctx context.Context, id string, seg ResultSegment, expectedCount int) error
-	RequestCancel(tenant uint, id string, at time.Time) (Batch, error)
+	RequestCancel(a Audit, tenant uint, id string, at time.Time) (Batch, error)
 	BeginFinalize(id string, at time.Time) error
 	// Hold records why an unfinished batch is not being executed here (code
 	// and message, the batch's error fields), or clears it with empty ones;

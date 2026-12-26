@@ -24,6 +24,7 @@ type NodeSync interface {
 	PushKubeSettings(clusterID uint)
 	// ResetServerDialBackoff makes the server dial a server_dial node again
 	// on its next round, forgetting its failed redials: its address changed.
+	// An online node whose data lane is down has it dialed again at once.
 	ResetServerDialBackoff(uuid string)
 }
 

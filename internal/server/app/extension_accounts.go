@@ -1,55 +1,59 @@
 package app
 
 import (
-	"errors"
+	"context"
 	"net/http"
-	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/accounts"
-	"gpuworks.ai/gpuworks/internal/server/messages"
-	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/server/api"
 )
 
-// SignInEntry is a sign-in option a module offers on the sign-in page:
-// a button that sends the browser through the core's
-// /api/v1/auth/sign-in/start to Start, one of the module's AccessPublic GET
-// routes marked SignIn. The routes its identity source calls back are the
-// module's AccessPublic routes marked SignIn too: a platform limit keeps them
-// served. Label is shown as is. Icon is reserved: it is passed through to the
-// sign-in options, and the console does not show it.
-type SignInEntry struct {
-	Source string
-	Label  string
-	Icon   string
-	Start  string
-}
+// SignInEntry is a sign-in entry a module offers (OfferSignIn).
+type SignInEntry = accounts.Entry
 
 // Accounts is the module's handle on the accounts of the identity sources it
-// declared (package accounts). It may be called at any time; its operations
-// refuse sources the module did not declare while Init ran.
+// declared (package accounts), in the default tenant; Accounts().In(tenant) is
+// the one in another. It may be called at any time; its operations refuse
+// sources the module did not declare while Init ran.
 func (h *Host) Accounts() *accounts.Accounts { return h.reg.accounts.For(h.name) }
 
+// AccountsFor is Accounts for the HTTP request ctx is serving: its changes and
+// refusals carry the request's id and addresses, and count as the request's
+// audit report so the core does not add a route-level ok event beside them.
+// For a context without a request it is Accounts(). Order with In does not
+// matter.
+func (h *Host) AccountsFor(ctx context.Context) *accounts.Accounts {
+	if o, ok := api.RequestOrigin(ctx); ok {
+		return h.Accounts().ForRequest(o)
+	}
+	return h.Accounts()
+}
+
 // CompleteSignIn ends a connector's callback for a sign-in it verified: the
-// core finds or creates the account (Accounts().SignIn), then sends the
-// browser to the core's completion with the ticket, or to the sign-in page
-// with the refusal, which the page shows (ADR 0085 decision 6). The browser
-// ends where FinishSignIn of Accounts().Outcome sends it. A callback ends in
-// exactly one of CompleteSignIn, FinishSignIn or RefuseSignIn and writes
-// nothing after it.
+// core finds or creates the account (AccountsFor(r.Context()).SignIn), then
+// sends the browser to the core's completion with the ticket, or to the
+// sign-in page with the refusal, which the page shows (ADR 0085 decision 6).
+// The browser ends where FinishSignIn of AccountsFor(r.Context()).Outcome sends
+// it. A callback ends in exactly one of CompleteSignIn, FinishSignIn or
+// RefuseSignIn and writes nothing after it. It signs in to the default tenant;
+// a sign-in to another ends in FinishSignIn with the outcome of
+// AccountsFor(r.Context()).In(tenant).
 func (h *Host) CompleteSignIn(w http.ResponseWriter, r *http.Request, source, subject string, p accounts.Profile, handle string) {
-	h.finishSignIn(w, r, source, h.Accounts().Outcome(source, subject, p, handle))
+	h.finishSignIn(w, r, source, h.AccountsFor(r.Context()).Outcome(source, subject, p, handle))
 }
 
 // FinishSignIn ends a connector's callback with an outcome the core computed
-// for the module: Accounts().Outcome, which creates the account of an
-// unlinked identity when the site provisions accounts, or
-// Accounts().OutcomeWithoutProvisioning, which never does (ADR 0135 decision
-// 6). The browser goes to the core's completion with the ticket, or to the
-// sign-in page with the refusal, as CompleteSignIn sends it. A connector
-// that must not create accounts now, such as while its availability is
-// read-only, picks the outcome by the availability it reads; the core does
-// not judge that for it. A callback ends in exactly one of CompleteSignIn,
-// FinishSignIn or RefuseSignIn and writes nothing after it.
+// for the module: AccountsFor(r.Context()).Outcome, which creates the account
+// of an unlinked identity when the site provisions accounts, or
+// AccountsFor(r.Context()).OutcomeWithoutProvisioning, which never does (ADR
+// 0135 decision 6); AccountsFor(r.Context()).In(tenant).Outcome signs in to
+// that tenant (ADR 0136). The browser goes to the core's completion with the
+// ticket, or to the sign-in page it began on with the refusal, as
+// CompleteSignIn sends it. A connector that must not create accounts now, such
+// as while its availability is read-only, picks the outcome by the availability
+// it reads; the core does not judge that for it. A callback ends in exactly
+// one of CompleteSignIn, FinishSignIn or RefuseSignIn and writes nothing after
+// it.
 //
 // Only package accounts makes an outcome, so its ticket, refusal and params
 // are the core's. An outcome computed for another source than source, the
@@ -113,167 +117,19 @@ func (h *Host) DeclareIdentitySources(sources ...string) error {
 // OfferSignIn puts a sign-in entry on the sign-in page. Its source must be one
 // the module declared, Start one of its own AccessPublic GET routes, and the
 // entry follows the feature of that route: it is left out while the feature is
-// locked or hidden. A source has at most one entry.
+// locked or hidden. A source has at most one entry, on every tenant's sign-in
+// page unless SetSignInTenants narrows it.
 func (h *Host) OfferSignIn(e SignInEntry) error {
 	if h.reg.closed {
 		return ErrHostClosed
 	}
-	return h.reg.accounts.Offer(h.name, accounts.Entry{Source: e.Source, Label: e.Label, Icon: e.Icon, Start: e.Start})
+	return h.reg.accounts.Offer(h.name, e)
 }
 
-// accountStore adapts the server store to accounts.Store: the store's rows
-// become accounts.User and accounts.Account, a missing link on a read is
-// accounts.ErrNotLinked, and the store's refusals become the product codes a
-// connector reads.
-type accountStore struct{ st *store.Store }
-
-// accountUser is u as the account rules see it, its state read once at now
-// through the store's one decision (ADR 0100 decision 7).
-func accountUser(u *store.User) accounts.User {
-	now := time.Now().UTC()
-	state := store.AccountStateOf(u, now)
-	out := accounts.User{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Admin: u.IsAdmin(), Disabled: state.State == store.AccountDisabled}
-	if pe, refused := store.AccountRefusalError(store.AccountRefusalWithLock(u, store.AccountUseSignIn, now)); refused {
-		out.SignInRefusal = pe
-	}
-	return out
-}
-
-func (s accountStore) LinkedAccount(source, subject string) (accounts.User, uint, error) {
-	u, link, err := s.st.LinkedAccount(source, subject)
-	if errors.Is(err, store.ErrNotFound) {
-		return accounts.User{}, 0, accounts.ErrNotLinked
-	}
-	if err != nil {
-		return accounts.User{}, 0, err
-	}
-	return accountUser(u), link.ID, nil
-}
-
-func (s accountStore) CreateExternalUser(username, displayName, source, subject string) (accounts.User, uint, error) {
-	// A connector creates in the default tenant until ADR 0094's step 3
-	// gives Host.Accounts a tenant.
-	u, link, err := s.st.InTenant(store.DefaultTenantID).CreateNamedExternalUser(username, displayName, source, subject)
-	if err != nil {
-		return accounts.User{}, 0, accountError(err, username)
-	}
-	return accountUser(u), link.ID, nil
-}
-
-func (s accountStore) RenameLinkedAccount(source, subject, username string) (accounts.User, error) {
-	u, err := s.st.RenameLinkedAccount(source, subject, username)
-	if err != nil {
-		return accounts.User{}, accountError(err, username)
-	}
-	return accountUser(u), nil
-}
-
-func (s accountStore) SetLinkedAccountDisplayName(source, subject, displayName string) (accounts.User, error) {
-	u, err := s.st.InTenant(store.DefaultTenantID).SetLinkedAccountDisplayName(source, subject, displayName)
-	if err != nil {
-		return accounts.User{}, accountError(err, "")
-	}
-	return accountUser(u), nil
-}
-
-func (s accountStore) DisableLinkedAccount(source, subject string) (accounts.User, error) {
-	u, err := s.st.DisableLinkedAccount(source, subject)
-	if err != nil {
-		return accounts.User{}, accountError(err, "")
-	}
-	return accountUser(u), nil
-}
-
-func (s accountStore) EnableLinkedAccount(source, subject string) (accounts.User, error) {
-	u, err := s.st.EnableLinkedAccount(source, subject)
-	if err != nil {
-		return accounts.User{}, accountError(err, "")
-	}
-	return accountUser(u), nil
-}
-
-func (s accountStore) LockLinkedAccount(source, subject, reason string, until *time.Time) (accounts.User, error) {
-	// A connector's lock is in the default tenant until ADR 0094's step 3
-	// gives Host.Accounts a tenant.
-	u, err := s.st.InTenant(store.DefaultTenantID).LockLinkedAccount(source, subject, reason, until)
-	if err != nil {
-		return accounts.User{}, accountLockError(err, reason, until)
-	}
-	return accountUser(u), nil
-}
-
-func (s accountStore) UnlockLinkedAccount(source, subject string) (accounts.User, error) {
-	u, err := s.st.InTenant(store.DefaultTenantID).UnlockLinkedAccount(source, subject)
-	if err != nil {
-		return accounts.User{}, accountLockError(err, "", nil)
-	}
-	return accountUser(u), nil
-}
-
-// accountLockError is accountError with the codes of a lock: a reason the
-// extension may not write, a lock an administrator wrote, an end not after
-// now.
-func accountLockError(err error, reason string, until *time.Time) error {
-	switch {
-	case errors.Is(err, store.ErrAdminLockInForce):
-		return messages.WrapProductError(messages.ErrorStateReasonInvalid,
-			"an administrator locked this account; an extension cannot change that lock", map[string]any{"reason": store.LockReasonAdmin}, err)
-	case errors.Is(err, store.ErrStateReasonInvalid):
-		return messages.WrapProductError(messages.ErrorStateReasonInvalid,
-			"an extension locks with policy or security", map[string]any{"reason": reason}, err)
-	case errors.Is(err, store.ErrLockUntilInvalid):
-		return messages.WrapProductError(messages.ErrorAccountLockUntilInvalid,
-			"until must be after now", map[string]any{"until": until.UTC().Format(time.RFC3339Nano)}, err)
-	}
-	return accountError(err, "")
-}
-
-func (s accountStore) RevokeLinkedAccountSessions(source, subject string) (accounts.User, int, error) {
-	u, n, err := s.st.RevokeLinkedAccountSessions(source, subject)
-	if err != nil {
-		return accounts.User{}, 0, accountError(err, "")
-	}
-	return accountUser(u), n, nil
-}
-
-func (s accountStore) AccountsBySource(source string, after uint, limit int) ([]accounts.Account, uint, error) {
-	rows, next, err := s.st.AccountsBySource(source, after, limit)
-	if err != nil {
-		return nil, 0, accountError(err, "")
-	}
-	out := make([]accounts.Account, len(rows))
-	for i, r := range rows {
-		out[i] = accounts.Account{Subject: r.Subject, UserID: r.UserID, Username: r.Username, DisplayName: r.DisplayName, Protected: r.Protected, Disabled: r.Disabled}
-	}
-	return out, next, nil
-}
-
-func (s accountStore) IssueSignInTicket(userID, linkID uint, source, handle string, ttl time.Duration) (string, error) {
-	// A connector signs in to the default tenant until Host.Accounts takes
-	// a tenant (ADR 0094 step 3); the ticket records it.
-	return s.st.InTenant(store.DefaultTenantID).IssueSignInTicket(userID, linkID, source, handle, ttl)
-}
-
-// accountError turns the store's account errors into the product errors a
-// connector reads; other errors pass through.
-func accountError(err error, username string) error {
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, store.ErrNotFound):
-		return messages.WrapProductError(messages.ErrorExternalIdentityNotFound, "no account is linked to this identity", nil, err)
-	case errors.Is(err, store.ErrProtectedAccount):
-		return messages.WrapProductError(messages.ErrorIdentityProtectedUser,
-			"an identity connector cannot disable, enable, lock, unlock, rename, set the display name of or sign out an administrator", nil, err)
-	case errors.Is(err, store.ErrUsernameTaken):
-		return messages.WrapProductError(messages.ErrorIdentityUsernameTaken, "another account already has this username",
-			map[string]any{"username": username}, err)
-	case errors.Is(err, store.ErrIdentityTaken):
-		return messages.WrapProductError(messages.ErrorExternalIdentityTaken, "the external identity is already linked", nil, err)
-	case errors.Is(err, store.ErrInvalidIdentity):
-		return messages.WrapProductError(messages.ErrorExternalIdentityInvalid, "the source or subject is not a valid external identity", nil, err)
-	case errors.Is(err, store.ErrDisplayNameInvalid):
-		return messages.WrapProductError(messages.ErrorExternalIdentityInvalid, "the profile's display name is not a valid display name", nil, err)
-	}
-	return err
+// SetSignInTenants puts the sign-in entry of source on the sign-in pages of
+// the tenants with these slugs only, "default" being /login (ADR 0136
+// decision 4). It may be called at any time, on every cluster member;
+// accounts.Registry.SetSignInTenants says what it does and does not decide.
+func (h *Host) SetSignInTenants(source string, slugs ...string) error {
+	return h.reg.accounts.SetSignInTenants(h.name, source, slugs...)
 }

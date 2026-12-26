@@ -17,6 +17,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/rpccontext"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // fakeDynamic is a plugin host for the API: a route table it matches as
@@ -124,6 +126,7 @@ func (f *fakeDynamic) forward(ctx context.Context, route *DynamicRoute, req *htt
 			return nil, err
 		}
 	}
+	rpccontext.Sending(ctx, rpccontext.CallSend) // as the plugin host does right before it sends
 	req.URL.Scheme, req.URL.Host, req.Host = "http", strings.TrimPrefix(f.srv.URL, "http://"), ""
 	return (&http.Transport{}).RoundTrip(req)
 }
@@ -179,7 +182,7 @@ func newDynamicRig(t *testing.T, routes []DynamicRoute, with ...func(*Deps)) *dy
 	}
 	d.read, d.write = d.mint("read"), d.mint("write")
 	admin, _ := d.st.VerifyUser("admin", "gpuworks-test-password-2026")
-	raw, _, err := d.st.CreateManagementSession(admin, time.Hour, 24*time.Hour)
+	raw, _, err := d.st.CreateManagementSession(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

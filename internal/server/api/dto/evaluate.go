@@ -41,6 +41,13 @@ type EvictionSuggestion struct {
 	FreesGiB     float64 `json:"frees_gib"`
 }
 
+// EvaluateRequest previews the create body, optionally replacing a deployment.
+type EvaluateRequest struct {
+	DeployRequest
+	// The edit releases the GPU memory held by its existing instances.
+	DeploymentID uint `json:"deployment_id,omitempty"`
+}
+
 // EvaluateBreakdown adds what only the deploy form shows to the estimate: the
 // parallelism it was sized for and a display hint. TP and PP are the degrees;
 // the estimate's tensor_parallel is the number of weight shards, TP x PP.
@@ -64,6 +71,8 @@ type EvaluateBreakdown struct {
 // EvaluateResponse is the deploy-form feedback (argv preview + VRAM breakdown +
 // schedule plan).
 type EvaluateResponse struct {
+	// Only a fully resolved, successful managed create preview carries a ticket.
+	CommunityCheck *CommunityCheck `json:"community_check,omitempty"`
 	// GPUCandidates describes every card's resource availability for a manual
 	// single-node draft. Unavailability is informational, not a selection ban.
 	GPUCandidates *GPUCandidates `json:"gpu_candidates,omitempty"`
@@ -172,12 +181,20 @@ type EvaluateResponse struct {
 	// PD previews a PD disaggregated draft instance by instance; the command
 	// fields above then describe the first decode instance.
 	PD *EvaluatePD `json:"pd,omitempty"`
-	// ManualCommandDraft is the script a multi-node or PD draft's manual
-	// command starts from: one shell script for every rank, written with the
-	// platform variables the server expands per rank. Absent for a single
-	// launch (the form starts from that launch's own command) and when no
-	// faithful script exists (a MANUAL_DRAFT_UNAVAILABLE warning says so).
+	// ManualCommandDraft is the script the draft's manual command starts
+	// from. For a multi-node or PD draft it is one shell script for every
+	// rank, written with the platform variables the server expands per rank;
+	// absent when no faithful script exists (a MANUAL_DRAFT_UNAVAILABLE
+	// warning says so). For a single launch it is that launch's environment,
+	// preparation and command, with the API port the platform assigns written
+	// as ${GPUWORKS_API_PORT}: a port number in a manual command is the port
+	// the deployment asks for.
 	ManualCommandDraft string `json:"manual_command_draft,omitempty"`
+	// RequestedAPIPort is the API port the draft's own command states
+	// (deploy.RequestedAPIPort): every instance listens on it, so the preview
+	// shows the port it will have. Absent when the platform assigns each
+	// instance its port.
+	RequestedAPIPort int `json:"requested_api_port,omitempty"`
 	// ManualCommandVariables are the prefixed variable names this draft's
 	// launches state, sorted: what a manual command may reference.
 	ManualCommandVariables []string `json:"manual_command_variables,omitempty"`
@@ -508,6 +525,10 @@ type EvaluateMount struct {
 // EvaluateRankCommand is the exact engine launch contract for one ordered
 // node in a distributed deployment preview.
 type EvaluateRankCommand struct {
+	GPUIndexes       []int    `json:"gpu_indexes,omitempty"`
+	NetworkInterface string   `json:"network_interface,omitempty"`
+	RDMARails        []string `json:"rdma_rails,omitempty"`
+
 	PreStartArgv   []string          `json:"pre_start_argv,omitempty"`
 	PreStartScript string            `json:"pre_start_script,omitempty"`
 	NodeUUID       string            `json:"node_uuid"`

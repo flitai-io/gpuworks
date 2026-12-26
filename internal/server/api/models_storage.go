@@ -1,16 +1,13 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/proto"
-	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -114,7 +111,7 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		a.downloadIntoShared(w, m, storage, writerUUID)
+		a.downloadIntoShared(w, r, m, storage, writerUUID)
 		return
 	}
 	if len(uuids) == 0 {
@@ -124,7 +121,8 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 	// downloading counts the nodes left downloading; a node that already
 	// holds the model is left as it is, as a shared storage that holds it is
 	// (downloadIntoShared).
-	downloading := 0
+	items := make([]store.LocalDownloadItem, 0, len(uuids))
+	syncNodes := make([]string, 0, len(uuids))
 	for _, uuid := range uuids {
 		node, err := a.d.Store.NodeByUUID(uuid)
 		if err != nil {
@@ -154,52 +152,58 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 		if err == nil && current.Ready() {
 			continue
 		}
-		downloading++
 		if err == nil && current.Acquisition == proto.ModelAcquireDownload && store.TransferUnderWay(current) {
-			if err := a.d.Store.SetDownloadDeployment(current.ID, current.TransferID, 0); err != nil {
-				writeStoreErr(w, r, err)
-				return
-			}
+			items = append(items, store.LocalDownloadItem{
+				Ref: ref, ExistingID: current.ID, ExistingTransfer: current.TransferID, ClearOwnerOnly: true,
+			})
 			continue
 		}
-		if _, err := a.d.Store.PrepareModelDownload(ref, relPath(m)); err != nil {
-			var occupied *store.ModelFilePathOccupiedError
-			if errors.As(err, &occupied) {
-				writeErr(w, http.StatusConflict, deployment.ModelFilePathProductError(err))
-			} else {
-				writeErr(w, http.StatusInternalServerError, err)
-			}
-			return
-		}
-		if a.d.NodeSync != nil {
-			// The download is recorded. The push only sends the node its
-			// whole desired state again, which it gets anyway when its
-			// next session starts, so a failed push is not this request's
-			// failure: the committed result is answered and the push
-			// logged (ADR 0147 decision 2). Asked again, the request finds
-			// the transfer under way and leaves it running.
-			if err := a.d.NodeSync.SyncNodeContext(r.Context(), node.UUID); err != nil && a.d.Log != nil {
-				a.d.Log.WarnContext(r.Context(), "model download recorded; its push to the node failed, the node gets it when its session starts",
-					"model_id", m.ID, "node", node.UUID, "err", err)
-			}
-		}
+		items = append(items, store.LocalDownloadItem{Ref: ref, Path: relPath(m)})
+		syncNodes = append(syncNodes, node.UUID)
 	}
-	if downloading == 0 {
+	if len(items) == 0 {
+		a.audit(r).Mark.NoteUnchanged()
 		writeJSON(w, http.StatusOK, map[string]string{"status": "present"})
 		return
+	}
+	if err := a.d.Store.StartLocalModelDownloadsAudited(r.Context(), a.audit(r), m, items); err != nil {
+		var occupied *store.ModelFilePathOccupiedError
+		if errors.As(err, &occupied) || errors.Is(err, store.ErrSharedStorageBoundary) || errors.Is(err, store.ErrStateChanged) {
+			writeErr(w, http.StatusConflict, deployment.ModelFilePathProductError(err))
+		} else if errors.Is(err, store.ErrCacheDeletionPending) {
+			writeStoreErr(w, r, err)
+		} else {
+			writeErr(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
+	if a.d.NodeSync != nil {
+		// The download is recorded. The push only sends the node its
+		// whole desired state again, which it gets anyway when its
+		// next session starts, so a failed push is not this request's
+		// failure: the committed result is answered and the push
+		// logged (ADR 0147 decision 2). Asked again, the request finds
+		// the transfer under way and leaves it running.
+		for _, nodeUUID := range syncNodes {
+			if err := a.d.NodeSync.SyncNodeContext(r.Context(), nodeUUID); err != nil && a.d.Log != nil {
+				a.d.Log.WarnContext(r.Context(), "model download recorded; its push to the node failed, the node gets it when its session starts",
+					"model_id", m.ID, "node", nodeUUID, "err", err)
+			}
+		}
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "downloading"})
 }
 
 // downloadIntoShared downloads a model once into a shared storage through the
 // selected node, or the first online writer for older clients.
-func (a *apiHandlers) downloadIntoShared(w http.ResponseWriter, m *store.Model, storage *store.Storage, writerUUID string) {
-	started, err := a.deployments().StartSharedDownloadOn(m, storage, writerUUID)
+func (a *apiHandlers) downloadIntoShared(w http.ResponseWriter, r *http.Request, m *store.Model, storage *store.Storage, writerUUID string) {
+	started, err := a.deployments().StartSharedDownloadOnAudited(r.Context(), a.audit(r), m, storage, writerUUID)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return
 	}
 	if started == nil {
+		a.audit(r).Mark.NoteUnchanged()
 		writeJSON(w, http.StatusOK, map[string]string{"status": "present"})
 		return
 	}
@@ -280,188 +284,6 @@ func (a *apiHandlers) copyModel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditModelObject(modelID), store.AuditResultOK, "")
 	writeJSON(w, http.StatusAccepted, map[string]any{"state": mf.State, "acquisition": mf.Acquisition, "message": mf.Message})
-}
-
-// evictModelNode removes a model's files from one node: its copy in a local
-// storage, or its cache entry of an nfs_cache storage.
-func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
-	modelID := parseUint(chi.URLParam(r, "id"))
-	if modelID == 0 {
-		writeProductError(w, http.StatusBadRequest, ErrorModelIDInvalid, "invalid model id", nil)
-		return
-	}
-	if _, err := a.d.Store.GetModel(modelID); err != nil {
-		writeStoreErr(w, r, err)
-		return
-	}
-	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeErr(w, http.StatusNotFound, err)
-		} else {
-			writeErr(w, http.StatusBadRequest, err)
-		}
-		return
-	}
-	storage, err := a.localStorageForNode(modelID, node, storageRefFromQuery(r))
-	if err != nil {
-		writeStoreErr(w, r, err)
-		return
-	}
-	if !store.NodeFilesDeletable(storage) {
-		writeStorageWriteErr(w, r, storage, store.ErrStorageDisabled)
-		return
-	}
-	ref := store.FileRef{ModelID: modelID, StorageID: storage.ID, NodeID: node.ID}
-	mf, err := a.d.Store.ModelFileAt(ref)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	if err := a.d.Store.CheckModelFileEviction(ref); err != nil {
-		if errors.Is(err, store.ErrReferenced) {
-			writeModelFileReferenced(w, r, err)
-		} else if errors.Is(err, store.ErrCacheDeletionPending) {
-			writeStoreErr(w, r, err)
-		} else {
-			writeErr(w, http.StatusInternalServerError, err)
-		}
-		return
-	}
-	if mf != nil && mf.State == proto.MFSyncing && a.d.ModelTransfers != nil {
-		if _, err := a.d.ModelTransfers.Cancel(r.Context(), modelID, node.UUID); err != nil {
-			writeErr(w, http.StatusConflict, err)
-			return
-		}
-	}
-	removal := removeDir
-	if mf != nil && a.d.CallNode != nil && operatorDirectory(mf) {
-		if removal, err = a.operatorDirRemoval(r.Context(), node.UUID, mf.Path, 0); err != nil {
-			writeErr(w, http.StatusConflict, err)
-			return
-		}
-	}
-	if mf != nil && a.d.CallNode != nil && removal == removeDir {
-		if _, err := a.d.CallNode(r.Context(), node.UUID, proto.RPCModelEvict, map[string]string{"path": mf.Path}); err != nil {
-			writeErr(w, http.StatusConflict, err)
-			return
-		}
-	}
-	result, err := a.d.Store.EvictModelFile(ref)
-	if err != nil {
-		if errors.Is(err, store.ErrReferenced) {
-			writeModelFileReferenced(w, r, err)
-		} else if errors.Is(err, store.ErrCacheDeletionPending) {
-			writeStoreErr(w, r, err)
-		} else {
-			writeErr(w, http.StatusInternalServerError, err)
-		}
-		return
-	}
-	writeJSON(w, http.StatusOK, dto.ModelFileEviction{LogicalBytes: result.LogicalBytes, PhysicalBytes: result.PhysicalBytes, FilesKept: removal == keepDir})
-}
-
-// deleteModelInStorage removes a model from a shared storage: the one copy
-// every node reads, and, for nfs_cache, every node's cache of it. Another
-// gpuworks using the same storage is warned about and needs force.
-func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Request) {
-	modelID := parseUint(chi.URLParam(r, "id"))
-	storage, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "storage_id")))
-	if err != nil {
-		writeStoreErr(w, r, err)
-		return
-	}
-	if !proto.StorageShared(storage.Type) {
-		writeProductError(w, http.StatusBadRequest, ErrorStorageTypeInvalid, "a local storage's files are deleted per node", nil)
-		return
-	}
-	ref := store.FileRef{ModelID: modelID, StorageID: storage.ID}
-	row, err := a.d.Store.ModelFileAt(ref)
-	if err != nil {
-		writeStoreErr(w, r, err)
-		return
-	}
-	if err := a.d.Store.StorageAcceptsWrites(storage); err != nil {
-		writeStorageWriteErr(w, r, storage, err)
-		return
-	}
-	// The storage's copy and, for nfs_cache, every node's cache of it: an
-	// instance reads the cache, not the authoritative row.
-	if err := a.d.Store.CheckModelFilesInStorage(modelID, storage.ID); err != nil {
-		if errors.Is(err, store.ErrReferenced) {
-			writeModelFileReferenced(w, r, err)
-		} else if errors.Is(err, store.ErrCacheDeletionPending) {
-			writeStoreErr(w, r, err)
-		} else {
-			writeErr(w, http.StatusInternalServerError, err)
-		}
-		return
-	}
-	force := r.URL.Query().Get("force") == "1" || strings.EqualFold(r.URL.Query().Get("force"), "true")
-	peers, err := a.storagePeers(r.Context(), storage, false)
-	if err != nil {
-		a.writeStoragePeersErr(w, err)
-		return
-	}
-	var inUse []map[string]any
-	for _, peer := range peers {
-		if peer.Fresh {
-			inUse = append(inUse, map[string]any{"id": peer.ID, "name": peer.Name, "last_seen_seconds": peer.LastSeenSeconds})
-		}
-	}
-	if len(inUse) > 0 && !force {
-		writeProductError(w, http.StatusConflict, ErrorStorageSharedByOtherControlPlanes,
-			"other gpuworks installations use this storage; delete with force to remove the files anyway",
-			map[string]any{"control_planes": inUse, "storage": storage.Name})
-		return
-	}
-	// An operator's directory is removed only through a writer that
-	// inspected it; any other directory through the first writer.
-	removal := removeDir
-	var node *store.Node
-	if operatorDirectory(row) {
-		node, removal, err = a.storageOperatorDirRemoval(r.Context(), storage, row)
-	} else {
-		node, err = a.storageWriteNode(storage)
-	}
-	if err != nil {
-		writeErr(w, http.StatusConflict, err)
-		return
-	}
-	// Node caches of an nfs_cache storage go first: they are this control
-	// plane's own and must not outlive the authoritative copy.
-	if storage.Type == proto.StorageNFSCache {
-		if files, err := a.d.Store.ModelFilesForModel(modelID); err == nil {
-			for _, file := range files {
-				if file.StorageID != storage.ID || file.NodeID == 0 {
-					continue
-				}
-				if node, err := a.d.Store.NodeByID(file.NodeID); err == nil && a.d.CallNode != nil && file.Path != "" {
-					_, _ = a.d.CallNode(r.Context(), node.UUID, proto.RPCModelEvict, map[string]string{"path": file.Path})
-				}
-				_ = a.d.Store.DeleteModelFileRow(file.ID)
-			}
-		}
-	}
-	if removal == removeDir {
-		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-		defer cancel()
-		if _, err := a.d.CallNode(ctx, node.UUID, proto.RPCStorageRemove, proto.StorageRemoveParams{StorageID: storage.ID, RelPath: row.Path}); err != nil {
-			writeErr(w, http.StatusConflict, err)
-			return
-		}
-	}
-	if err := a.d.Store.DeleteModelFileRow(row.ID); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, dto.StorageModelDeleted{Deleted: row.Path, SizeBytes: row.SizeBytes, FilesKept: removal == keepDir})
-}
-
-func (a *apiHandlers) storageWriteNode(storage *store.Storage) (*store.Node, error) {
-	if a.d.CallNode == nil {
-		return nil, productError(ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
-	}
-	return a.pickStorageNode(storage, true, nil)
 }

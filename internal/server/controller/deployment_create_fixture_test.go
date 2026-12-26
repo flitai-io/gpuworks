@@ -26,7 +26,7 @@ func createDeploymentWithRequirements(st *store.Store, d *store.Deployment, reqs
 	if d.OwnerAccountID == 0 {
 		d.OwnerAccountID = 1
 	}
-	return st.InTenant(tenant).CreateDeploymentWithRequirements(d, reqs)
+	return st.InTenant(tenant).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), d, reqs)
 }
 
 // fixtureDeploymentID is the id of the store's fixture deployment, made the
