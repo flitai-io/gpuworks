@@ -1,0 +1,455 @@
+--- a/csrc/attention/rms_norm_dynamic_quant/op_kernel/rms_norm_dynamic_quant_normal_kernel.h
++++ b/csrc/attention/rms_norm_dynamic_quant/op_kernel/rms_norm_dynamic_quant_normal_kernel.h
+@@ -21,6 +21,8 @@
+ template <typename T, typename T_Y, int TILING_KEY, int BUFFER_NUM = 1>
+ class KernelAddRmsNormDynamicQuantNormal : public KernelAddRmsNormDynamicQuantBase<T, T_Y, TILING_KEY, BUFFER_NUM> {
+ public:
++    static constexpr int32_t MAX_BATCH_ROWS = 16;
++
+     __aicore__ inline KernelAddRmsNormDynamicQuantNormal(TPipe* pipe)
+     {
+         Ppipe = pipe;
+@@ -35,28 +37,43 @@
+         this->InitOutGlobalTensors(y1, y2, outScale1, outScale2);
+         this->numRowsAligned = (this->rowStep + ELEM_PER_BLK_FP32 - 1) / ELEM_PER_BLK_FP32 * ELEM_PER_BLK_FP32;
+         this->ubAligned = static_cast<uint32_t>((this->numLastDimAligned - this->numLastDim) / ELEM_PER_BLK_FP16);
+-        /*
+-          UB = 3 * this->rowStep * alignedCol * sizeof(T)
+-              + 2 * this->rowStep * alignedCol * sizeof(float)
+-              + Count(gamma,beta,bias) * alignedCol * sizeof(T)
+-              + 512Bytes(256 + reduceOut)
+-        */
+-        Ppipe->InitBuffer(inRowsQue, BUFFER_NUM, 2 * this->rowStep * this->numLastDimAligned * sizeof(T));  // 2 * D * 2
+-        Ppipe->InitBuffer(outRowsQue, BUFFER_NUM, 2 * this->rowStep * this->numLastDimAligned * sizeof(T)); // D * 2
+-        Ppipe->InitBuffer(xBufFp32, this->rowStep * this->numLastDimAligned * sizeof(float));               // D * 4
+-        Ppipe->InitBuffer(yBufFp32, this->rowStep * this->numLastDimAligned * sizeof(float));               // D * 4
+-        Ppipe->InitBuffer(weightBuf01, this->numLastDimAligned * sizeof(T));                                // D * 2
+-        Ppipe->InitBuffer(weightBuf02, this->numLastDimAligned * sizeof(T));                                // D * 2
+-        Ppipe->InitBuffer(weightBuf03, this->numLastDimAligned * sizeof(T));                                // D * 2
+-        if (this->betaFlag == 1) {
+-            Ppipe->InitBuffer(weightBuf04, this->numLastDimAligned * sizeof(T));
++
++        bool wantQuant1 = this->isOld || (this->outQuant1Flag == 1);
++        bool wantQuant2 = this->oldDouble || (this->outQuant2Flag == 1);
++        this->singleQuant1Fast =
++            wantQuant1 && !wantQuant2 && (this->betaFlag == 0) && (this->rowStep <= MAX_BATCH_ROWS);
++
++        if (this->singleQuant1Fast) {
++            // Same total UB footprint as upstream (2 * rowStep * D * sizeof(T) each), split into depth-2 queues
++            // for true MTE2 / V / MTE3 double buffering, plus pre-fused FP32 gamma(*smooth1) in weightBuf01+02.
++            Ppipe->InitBuffer(inRowsQue2, 2, this->rowStep * this->numLastDimAligned * sizeof(T));
++            Ppipe->InitBuffer(outRowsQue2, 2, this->rowStep * this->numLastDimAligned * sizeof(T));
++            Ppipe->InitBuffer(xBufFp32, this->rowStep * this->numLastDimAligned * sizeof(float));
++            Ppipe->InitBuffer(yBufFp32, this->rowStep * this->numLastDimAligned * sizeof(float));
++            Ppipe->InitBuffer(weightFp32Buf, this->numLastDimAligned * sizeof(float));
++            Ppipe->InitBuffer(weightBuf03, this->numLastDimAligned * sizeof(T));
++            Ppipe->InitBuffer(scalesQue2, 2, this->numRowsAligned * sizeof(float));
++        } else {
++            Ppipe->InitBuffer(inRowsQue, BUFFER_NUM, 2 * this->rowStep * this->numLastDimAligned * sizeof(T));
++            Ppipe->InitBuffer(outRowsQue, BUFFER_NUM, 2 * this->rowStep * this->numLastDimAligned * sizeof(T));
++            Ppipe->InitBuffer(xBufFp32, this->rowStep * this->numLastDimAligned * sizeof(float));
++            Ppipe->InitBuffer(yBufFp32, this->rowStep * this->numLastDimAligned * sizeof(float));
++            Ppipe->InitBuffer(weightBuf01, this->numLastDimAligned * sizeof(T));
++            Ppipe->InitBuffer(weightBuf02, this->numLastDimAligned * sizeof(T));
++            Ppipe->InitBuffer(weightBuf03, this->numLastDimAligned * sizeof(T));
++            if (this->betaFlag == 1) {
++                Ppipe->InitBuffer(weightBuf04, this->numLastDimAligned * sizeof(T));
++            }
++            Ppipe->InitBuffer(scalesBuf, 2 * this->numRowsAligned * sizeof(float));
+         }
+-        // 2 dynamic quant operator required 2 scale buffer.
+-        Ppipe->InitBuffer(scalesBuf, 2 * this->numRowsAligned * sizeof(float));
+     }
+ 
+     __aicore__ inline void Process()
+     {
++        if (this->singleQuant1Fast) {
++            ProcessFast();
++            return;
++        }
+         int32_t rowMoveCnt = CEIL_DIV(this->rowWork, this->rowStep);
+         CopyInWeights();
+ 
+@@ -76,7 +93,6 @@
+         }
+         {
+             elementCount = this->numLastDimAligned * this->rowTail_;
+-            int32_t rowIdx = rowMoveCnt - 1;
+             CopyInX(gmOffset, this->rowTail_, elementCount);
+             ComputeRmsNorm(this->rowTail_, elementCount, gammaLocal);
+             ComputeDynamicQuant(this->rowTail_, elementCount);
+@@ -85,6 +101,209 @@
+     }
+ 
+ private:
++    __aicore__ inline void PrepareGammaFp32Fast()
++    {
++        // Load gamma (and optional smooth1) once, cast to FP32, and pre-fuse gamma * smooth1 into weightFp32Buf.
++        LocalTensor<T> gammaRaw = weightBuf03.template Get<T>();
++        DataCopyEx(gammaRaw, this->gammaGm, this->numLastDim);
++
++        bool useSmooth1 = (this->isOld && this->smooth1Exist) || this->newSingleFirst;
++        LocalTensor<T> smoothRaw;
++        if (useSmooth1) {
++            smoothRaw = xBufFp32.template Get<T>();
++            DataCopyEx(smoothRaw, this->smooth1Gm, this->numLastDim);
++        }
++
++        event_t evM2V = static_cast<event_t>(Ppipe->FetchEventID(HardEvent::MTE2_V));
++        SetFlag<HardEvent::MTE2_V>(evM2V);
++        WaitFlag<HardEvent::MTE2_V>(evM2V);
++
++        LocalTensor<float> gammaFp32 = weightFp32Buf.template Get<float>();
++        Cast(gammaFp32, gammaRaw, RoundMode::CAST_NONE, this->numLastDim);
++        if (useSmooth1) {
++            LocalTensor<float> smoothFp32 = yBufFp32.template Get<float>();
++            Cast(smoothFp32, smoothRaw, RoundMode::CAST_NONE, this->numLastDim);
++            PipeBarrier<PIPE_V>();
++            Mul(gammaFp32, gammaFp32, smoothFp32, this->numLastDim);
++        }
++        SetDeqScale((half)1.000000e+00f);
++        PipeBarrier<PIPE_V>();
++    }
++
++    __aicore__ inline void CopyInXFast(int32_t gmOffset, int32_t rowCount)
++    {
++        LocalTensor<T> xLocalIn = inRowsQue2.template AllocTensor<T>();
++        DataCopyExStride(xLocalIn, this->xGm[gmOffset], this->numLastDim, rowCount, this->ubAligned);
++        inRowsQue2.EnQue(xLocalIn);
++    }
++
++    __aicore__ inline void CopyOutFast(int32_t gmOffset, int32_t gmOffsetScale, int32_t rowCount)
++    {
++        LocalTensor<T_Y> outY1 = outRowsQue2.template DeQue<T_Y>();
++        LocalTensor<float> scale1Local = scalesQue2.template DeQue<float>();
++        event_t evSM3 = static_cast<event_t>(Ppipe->FetchEventID(HardEvent::S_MTE3));
++        SetFlag<HardEvent::S_MTE3>(evSM3);
++        WaitFlag<HardEvent::S_MTE3>(evSM3);
++        DataCopyEx(this->y1Gm[gmOffset], outY1, this->numLastDim, rowCount);
++        DataCopyEx(this->outScale1Gm[gmOffsetScale], scale1Local, rowCount);
++        outRowsQue2.FreeTensor(outY1);
++        scalesQue2.FreeTensor(scale1Local);
++    }
++
++    __aicore__ inline void ComputeBatchFast(int32_t nums, int32_t elementCount, LocalTensor<float>& gammaFp32)
++    {
++        LocalTensor<T> xInputLocal = inRowsQue2.template DeQue<T>();
++        LocalTensor<float> xLocalFp32 = xBufFp32.template Get<float>();
++        LocalTensor<float> yLocalFp32 = yBufFp32.template Get<float>();
++
++        Cast(xLocalFp32, xInputLocal, RoundMode::CAST_NONE, elementCount);
++        inRowsQue2.FreeTensor(xInputLocal);
++        PipeBarrier<PIPE_V>();
++
++        // 1. x^2 and batched ReduceSum across all `nums` rows with a single V_S / S_V sync.
++        Mul(yLocalFp32, xLocalFp32, xLocalFp32, elementCount);
++        PipeBarrier<PIPE_V>();
++
++        const uint64_t repsFp32 = this->numLastDim >> 6;
++        const uint64_t offsetsFp32 = repsFp32 << 6;
++        const uint64_t remsFp32 = this->numLastDim & 0x3f;
++        const uint32_t reduceMask = (repsFp32 > 0) ? ELEM_PER_REP_FP32 : static_cast<uint32_t>(this->numLastDim);
++
++        if (likely(repsFp32 > 1)) {
++            for (int32_t rid = 0; rid < nums; ++rid) {
++                LocalTensor<float> row = yLocalFp32[rid * this->numLastDimAligned];
++                Add(row, row[ELEM_PER_REP_FP32], row, ELEM_PER_REP_FP32, repsFp32 - 1, {1, 1, 1, 0, 8, 0});
++            }
++            PipeBarrier<PIPE_V>();
++        }
++        if (unlikely(repsFp32 > 0 && remsFp32 > 0)) {
++            for (int32_t rid = 0; rid < nums; ++rid) {
++                LocalTensor<float> row = yLocalFp32[rid * this->numLastDimAligned];
++                Add(row, row[offsetsFp32], row, remsFp32, 1, {1, 1, 1, 0, 8, 0});
++            }
++            PipeBarrier<PIPE_V>();
++        }
++        for (int32_t rid = 0; rid < nums; ++rid) {
++            LocalTensor<float> row = yLocalFp32[rid * this->numLastDimAligned];
++            WholeReduceSum(row, row, reduceMask, 1, 8, 1, 8);
++        }
++
++        event_t evVS1 = static_cast<event_t>(Ppipe->FetchEventID(HardEvent::V_S));
++        SetFlag<HardEvent::V_S>(evVS1);
++        WaitFlag<HardEvent::V_S>(evVS1);
++
++        float rstdArr[MAX_BATCH_ROWS];
++        for (int32_t rid = 0; rid < nums; ++rid) {
++            float sqSum = yLocalFp32.GetValue(rid * this->numLastDimAligned);
++            rstdArr[rid] = 1.0f / sqrt(sqSum * this->aveNum + this->eps);
++        }
++
++        event_t evSV1 = static_cast<event_t>(Ppipe->FetchEventID(HardEvent::S_V));
++        SetFlag<HardEvent::S_V>(evSV1);
++        WaitFlag<HardEvent::S_V>(evSV1);
++
++        // 2. Apply rstd * gamma(*smooth1) in-place on xLocalFp32 (disjoint rows: 0 inter-row barriers).
++        for (int32_t rid = 0; rid < nums; ++rid) {
++            LocalTensor<float> xRow = xLocalFp32[rid * this->numLastDimAligned];
++            Muls(xRow, xRow, rstdArr[rid], this->numLastDim);
++        }
++        PipeBarrier<PIPE_V>();
++        for (int32_t rid = 0; rid < nums; ++rid) {
++            LocalTensor<float> xRow = xLocalFp32[rid * this->numLastDimAligned];
++            Mul(xRow, xRow, gammaFp32, this->numLastDim);
++        }
++        PipeBarrier<PIPE_V>();
++
++        // 3. Batched Abs + ReduceMax across all `nums` rows into yLocalFp32 with a single V_S / S_V sync.
++        Abs(yLocalFp32, xLocalFp32, elementCount);
++        PipeBarrier<PIPE_V>();
++
++        if (likely(repsFp32 > 1)) {
++            for (int32_t rid = 0; rid < nums; ++rid) {
++                LocalTensor<float> row = yLocalFp32[rid * this->numLastDimAligned];
++                Max(row, row[ELEM_PER_REP_FP32], row, ELEM_PER_REP_FP32, repsFp32 - 1, {1, 1, 1, 0, 8, 0});
++            }
++            PipeBarrier<PIPE_V>();
++        }
++        if (unlikely(repsFp32 > 0 && remsFp32 > 0)) {
++            for (int32_t rid = 0; rid < nums; ++rid) {
++                LocalTensor<float> row = yLocalFp32[rid * this->numLastDimAligned];
++                Max(row, row[offsetsFp32], row, remsFp32, 1, {1, 1, 1, 0, 8, 0});
++            }
++            PipeBarrier<PIPE_V>();
++        }
++        for (int32_t rid = 0; rid < nums; ++rid) {
++            LocalTensor<float> row = yLocalFp32[rid * this->numLastDimAligned];
++            WholeReduceMax(row, row, reduceMask, 1, 8, 1, 8);
++        }
++
++        LocalTensor<float> scale1Local = scalesQue2.template AllocTensor<float>();
++
++        event_t evVS2 = static_cast<event_t>(Ppipe->FetchEventID(HardEvent::V_S));
++        SetFlag<HardEvent::V_S>(evVS2);
++        WaitFlag<HardEvent::V_S>(evVS2);
++
++        float scaleArr[MAX_BATCH_ROWS];
++        for (int32_t rid = 0; rid < nums; ++rid) {
++            float maxVal = yLocalFp32.GetValue(rid * this->numLastDimAligned);
++            float scaleTemp = this->quantMaxVal / maxVal;
++            scale1Local.SetValue(rid, 1.0f / scaleTemp);
++            scaleArr[rid] = scaleTemp;
++        }
++
++        event_t evSV2 = static_cast<event_t>(Ppipe->FetchEventID(HardEvent::S_V));
++        SetFlag<HardEvent::S_V>(evSV2);
++        WaitFlag<HardEvent::S_V>(evSV2);
++
++        // 4. Quantize xLocalFp32 -> int32 -> half -> T_Y into outRowsQue2.
++        for (int32_t rid = 0; rid < nums; ++rid) {
++            LocalTensor<float> xRow = xLocalFp32[rid * this->numLastDimAligned];
++            Muls(xRow, xRow, scaleArr[rid], this->numLastDim);
++        }
++        PipeBarrier<PIPE_V>();
++
++        LocalTensor<T_Y> outQuant01 = outRowsQue2.template AllocTensor<T_Y>();
++        Cast(xLocalFp32.ReinterpretCast<int32_t>(), xLocalFp32, RoundMode::CAST_RINT, elementCount);
++        PipeBarrier<PIPE_V>();
++        Cast(yLocalFp32.ReinterpretCast<half>(), xLocalFp32.ReinterpretCast<int32_t>(), RoundMode::CAST_NONE,
++             elementCount);
++        PipeBarrier<PIPE_V>();
++        Cast(outQuant01, yLocalFp32.ReinterpretCast<half>(), RoundMode::CAST_TRUNC, elementCount);
++
++        outRowsQue2.EnQue(outQuant01);
++        scalesQue2.EnQue(scale1Local);
++    }
++
++    __aicore__ inline void ProcessFast()
++    {
++        int32_t rowMoveCnt = CEIL_DIV(this->rowWork, this->rowStep);
++        if (rowMoveCnt <= 0) {
++            return;
++        }
++        PrepareGammaFp32Fast();
++        LocalTensor<float> gammaFp32 = weightFp32Buf.template Get<float>();
++
++        int32_t curRows = (rowMoveCnt > 1) ? static_cast<int32_t>(this->rowStep) : static_cast<int32_t>(this->rowTail_);
++        CopyInXFast(0, curRows);
++
++        int32_t gmOffset = 0;
++        int32_t gmOffsetScale = 0;
++        for (int32_t rowIdx = 0; rowIdx < rowMoveCnt; ++rowIdx) {
++            int32_t rows = (rowIdx < rowMoveCnt - 1) ? static_cast<int32_t>(this->rowStep)
++                                                     : static_cast<int32_t>(this->rowTail_);
++            if (rowIdx + 1 < rowMoveCnt) {
++                int32_t nextRows = (rowIdx + 1 < rowMoveCnt - 1) ? static_cast<int32_t>(this->rowStep)
++                                                                 : static_cast<int32_t>(this->rowTail_);
++                CopyInXFast(gmOffset + rows * static_cast<int32_t>(this->numLastDim), nextRows);
++            }
++            int32_t elementCount = static_cast<int32_t>(this->numLastDimAligned) * rows;
++            ComputeBatchFast(rows, elementCount, gammaFp32);
++            CopyOutFast(gmOffset, gmOffsetScale, rows);
++            gmOffset += rows * static_cast<int32_t>(this->numLastDim);
++            gmOffsetScale += rows;
++        }
++    }
++
+     __aicore__ inline void CopyInX(int32_t gmOffset, int32_t rowCount, int32_t elementCount)
+     {
+         LocalTensor<T> xLocalIn = inRowsQue.template AllocTensor<T>();
+@@ -128,41 +347,36 @@
+ 
+     __aicore__ inline void ComputeRmsNorm(int32_t nums, int32_t elementCount, LocalTensor<T>& gammaLocal)
+     {
+-        LocalTensor<float> xLocalFp32 = xBufFp32.Get<float>(); // xLocalFp32 <-- x
++        LocalTensor<float> xLocalFp32 = xBufFp32.Get<float>();
+         LocalTensor<T> xInputLocal = inRowsQue.template DeQue<T>();
+         LocalTensor<float> yLocalFp32 = yBufFp32.Get<float>();
+         Cast(xLocalFp32, xInputLocal, RoundMode::CAST_NONE, elementCount);
+ 
+-        Mul(yLocalFp32, xLocalFp32, xLocalFp32, elementCount); // yLocalFp32 <- x ** 2
++        Mul(yLocalFp32, xLocalFp32, xLocalFp32, elementCount);
+         PipeBarrier<PIPE_V>();
+ 
+-        // reduce#1 for mean
+         for (int32_t rid = 0; rid < nums; ++rid) {
+             auto roundOffset = rid * this->numLastDimAligned;
+-            float squareSumTemp =
+-                ReduceSumHalfInterval(yLocalFp32[roundOffset], this->numLastDim); // aveLocalTemp <-- E(x**2)
++            float squareSumTemp = ReduceSumHalfInterval(yLocalFp32[roundOffset], this->numLastDim);
+             float rstdLocalTemp = 1 / sqrt(squareSumTemp * this->aveNum + this->eps);
+             event_t eventSV = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_V));
+             SetFlag<HardEvent::S_V>(eventSV);
+             WaitFlag<HardEvent::S_V>(eventSV);
+-            Muls(
+-                xLocalFp32[roundOffset], xLocalFp32[roundOffset], rstdLocalTemp,
+-                this->numLastDim); // xLocalFp32 <- x * rstd
++            Muls(xLocalFp32[roundOffset], xLocalFp32[roundOffset], rstdLocalTemp, this->numLastDim);
+         }
+         PipeBarrier<PIPE_V>();
+ 
+-        Cast(yLocalFp32, gammaLocal, RoundMode::CAST_NONE, this->numLastDim); // yLocalFp32 <- gamma
++        Cast(yLocalFp32, gammaLocal, RoundMode::CAST_NONE, this->numLastDim);
+         PipeBarrier<PIPE_V>();
+         for (int32_t rid = 0; rid < nums; ++rid) {
+             auto roundOffset = rid * this->numLastDimAligned;
+-            Mul(xLocalFp32[roundOffset], xLocalFp32[roundOffset], yLocalFp32,
+-                this->numLastDim); // xLocalFp32 <- x * rstd * gamma
++            Mul(xLocalFp32[roundOffset], xLocalFp32[roundOffset], yLocalFp32, this->numLastDim);
+             PipeBarrier<PIPE_V>();
+         }
+ 
+         if (this->betaFlag == 1) {
+             LocalTensor<T> betaLocal = weightBuf04.template Get<T>();
+-            Cast(yLocalFp32, betaLocal, RoundMode::CAST_NONE, this->numLastDim); // yLocalFp32 <- gamma
++            Cast(yLocalFp32, betaLocal, RoundMode::CAST_NONE, this->numLastDim);
+             for (int32_t rid = 0; rid < nums; ++rid) {
+                 auto roundOffset = rid * this->numLastDimAligned;
+                 PipeBarrier<PIPE_V>();
+@@ -175,7 +389,7 @@
+ 
+     __aicore__ inline void ComputeDynamicQuant(int32_t nums, int32_t elementCount)
+     {
+-        LocalTensor<float> xLocalFp32 = xBufFp32.Get<float>(); // xLocalFp32 <-- y
++        LocalTensor<float> xLocalFp32 = xBufFp32.Get<float>();
+         LocalTensor<float> scaleLocal = scalesBuf.Get<float>();
+         LocalTensor<float> zLocalFp32 = outRowsQue.template AllocTensor<float>();
+         LocalTensor<T_Y> outQuant01 = zLocalFp32.ReinterpretCast<T_Y>();
+@@ -195,21 +409,19 @@
+         LocalTensor<float> yLocalFp32 = yBufFp32.Get<float>();
+         LocalTensor<float> scale1Local = scaleLocal[0];
+         if (this->smooth1Exist) {
+-            // compute smooth1
+             LocalTensor<T> smooth1Local = weightBuf02.Get<T>();
+             LocalTensor<float> smooth1Fp32 = yLocalFp32[(nums - 1) * this->numLastDimAligned];
+             Cast(smooth1Fp32, smooth1Local, RoundMode::CAST_NONE, this->numLastDim);
+             PipeBarrier<PIPE_V>();
+             for (int32_t rid = 0; rid < nums; ++rid) {
+                 Mul(yLocalFp32[rid * this->numLastDimAligned], xLocalFp32[rid * this->numLastDimAligned], smooth1Fp32,
+-                    this->numLastDim); // yLocalFp32 <-- y * smooth1
++                    this->numLastDim);
+             }
+             PipeBarrier<PIPE_V>();
+         } else {
+             for (int32_t rid = 0; rid < nums; ++rid) {
+-                Muls(
+-                    yLocalFp32[rid * this->numLastDimAligned], xLocalFp32[rid * this->numLastDimAligned], (float)(1.0),
+-                    this->numLastDim); // yLocalFp32 <-- y * 1
++                Muls(yLocalFp32[rid * this->numLastDimAligned], xLocalFp32[rid * this->numLastDimAligned], (float)(1.0),
++                     this->numLastDim);
+             }
+             PipeBarrier<PIPE_V>();
+         }
+@@ -219,9 +431,8 @@
+         PipeBarrier<PIPE_V>();
+         SetDeqScale((half)1.000000e+00f);
+         PipeBarrier<PIPE_V>();
+-        Cast(
+-            yLocalFp32.ReinterpretCast<half>(), yLocalFp32.ReinterpretCast<int32_t>(), RoundMode::CAST_NONE,
+-            elementCount);
++        Cast(yLocalFp32.ReinterpretCast<half>(), yLocalFp32.ReinterpretCast<int32_t>(), RoundMode::CAST_NONE,
++             elementCount);
+         PipeBarrier<PIPE_V>();
+         Cast(outQuant01, yLocalFp32.ReinterpretCast<half>(), RoundMode::CAST_TRUNC, elementCount);
+         PipeBarrier<PIPE_V>();
+@@ -245,14 +456,13 @@
+             PipeBarrier<PIPE_V>();
+             for (int32_t rid = 0; rid < nums; ++rid) {
+                 Mul(xLocalFp32[rid * this->numLastDimAligned], xLocalFp32[rid * this->numLastDimAligned], tmpFp32,
+-                    this->numLastDim); // yLocalFp32 <-- y * smooth2
++                    this->numLastDim);
+             }
+             PipeBarrier<PIPE_V>();
+         } else {
+             for (int32_t rid = 0; rid < nums; ++rid) {
+-                Muls(
+-                    xLocalFp32[rid * this->numLastDimAligned], xLocalFp32[rid * this->numLastDimAligned], (float)(1.0),
+-                    this->numLastDim); // yLocalFp32 <-- y * 1
++                Muls(xLocalFp32[rid * this->numLastDimAligned], xLocalFp32[rid * this->numLastDimAligned], (float)(1.0),
++                     this->numLastDim);
+             }
+             PipeBarrier<PIPE_V>();
+         }
+@@ -262,9 +472,8 @@
+         PipeBarrier<PIPE_V>();
+         SetDeqScale((half)1.000000e+00f);
+         PipeBarrier<PIPE_V>();
+-        Cast(
+-            xLocalFp32.ReinterpretCast<half>(), xLocalFp32.ReinterpretCast<int32_t>(), RoundMode::CAST_NONE,
+-            elementCount);
++        Cast(xLocalFp32.ReinterpretCast<half>(), xLocalFp32.ReinterpretCast<int32_t>(), RoundMode::CAST_NONE,
++             elementCount);
+         PipeBarrier<PIPE_V>();
+         Cast(outQuant02, xLocalFp32.ReinterpretCast<half>(), RoundMode::CAST_TRUNC, elementCount);
+         PipeBarrier<PIPE_V>();
+@@ -298,14 +507,14 @@
+         float scaleTemp;
+         event_t eventVS;
+         event_t eventSV;
+-        Abs(tmpTensor, srcTensor, size); // tmpLocal <-- |y * smooth1|
++        Abs(tmpTensor, srcTensor, size);
+         PipeBarrier<PIPE_V>();
+         for (int32_t rid = 0; rid < nums; ++rid) {
+             ReduceMaxInplace(tmpTensor[rid * this->numLastDimAligned], this->numLastDim);
+             eventVS = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
+             SetFlag<HardEvent::V_S>(eventVS);
+             WaitFlag<HardEvent::V_S>(eventVS);
+-            maxTemp = tmpTensor[rid * this->numLastDimAligned].GetValue(0); // Reduce
++            maxTemp = tmpTensor[rid * this->numLastDimAligned].GetValue(0);
+             scaleTemp = this->quantMaxVal / maxTemp;
+             scaleTensor.SetValue(rid, 1 / scaleTemp);
+             eventSV = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_V));
+@@ -320,6 +529,9 @@
+     TPipe* Ppipe = nullptr;
+     TQue<QuePosition::VECIN, BUFFER_NUM> inRowsQue;
+     TQue<QuePosition::VECOUT, BUFFER_NUM> outRowsQue;
++    TQue<QuePosition::VECIN, 2> inRowsQue2;
++    TQue<QuePosition::VECOUT, 2> outRowsQue2;
++    TQue<QuePosition::VECOUT, 2> scalesQue2;
+ 
+     TBuf<TPosition::VECCALC> xBufFp32;
+     TBuf<TPosition::VECCALC> yBufFp32;
+@@ -328,10 +540,12 @@
+     TBuf<TPosition::VECCALC> weightBuf02;
+     TBuf<TPosition::VECCALC> weightBuf03;
+     TBuf<TPosition::VECCALC> weightBuf04;
++    TBuf<TPosition::VECCALC> weightFp32Buf;
+     TBuf<TPosition::VECCALC> scalesBuf;
+ 
+     uint32_t numRowsAligned;
+     uint32_t ubAligned;
++    bool singleQuant1Fast = false;
+ };
+ 
+ #endif // __ADD_RMS_NORM_DYNAMIC_QUANT_NORMAL_KERNEL_H_
