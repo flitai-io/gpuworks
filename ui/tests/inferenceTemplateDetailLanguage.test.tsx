@@ -74,3 +74,48 @@ for (const locale of ["en", "zh"]) {
     assert.equal(screen.queryByRole("button", { name: catalog.editor.deleteTemplate }), null);
   });
 }
+
+test("the selected plan never shows a different accelerator's benchmark as its own", async () => {
+  const i18n = createInstance();
+  const catalog = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/inferenceTemplates.json", import.meta.url), "utf8"));
+  await i18n.use(initReactI18next).init({ lng: "en", resources: { en: { inferenceTemplates: catalog } }, interpolation: { escapeValue: false } });
+  const specs = ["950pr-int8", "950pr-mxfp8", "ppu-bf16"].map((name, index) => ({
+    id: index + 1, name, source: "upstream", engine: "vllm", image: "runner:test", gpus: { vendor: index === 2 ? "ppu" : "ascend" },
+  }));
+  const guide = ["# Model", "~~~", "### Example (`950pr-int8`)", "~~~", "### PPU (`ppu-bf16`)", "PPU measurement", "## Other hardware", "Unrelated measurement"].join("\n\n");
+  const model = { id: 1, model_id: "e2e/guide", display_title: "Guide fixture", source: "upstream", specs, readme_en_content: guide };
+  api.inferenceTemplate = (async () => model) as never;
+  api.detectedInferenceTemplateChips = (async () => ({ items: [], total: 0 })) as never;
+  api.nodeFacets = (async () => ({ total: 0, labels: [], system_labels: [], gpus: [] })) as never;
+  api.evaluate = (async () => ({ ok: true, command: ["vllm", "serve", "/model"], argv: [], image: "runner:test" })) as never;
+  for (const spec of [specs[2], specs[0], specs[1], specs[2]]) {
+    const url = "/inference-templates/e2e/guide?spec_source=upstream&spec=" + spec.name;
+    const page = render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[url]}><Routes><Route path="/inference-templates/*" element={<Detail />} /></Routes></MemoryRouter></I18nextProvider>);
+    await screen.findByRole("heading", { name: "Guide fixture" });
+    if (spec.gpus.vendor === "ppu") {
+      assert.ok(await screen.findByText("PPU measurement"));
+      assert.ok(!screen.queryByText("Unrelated measurement"));
+    } else {
+      assert.ok(await screen.findByText(/No separate guide or benchmark data/));
+      assert.ok(!screen.queryByText("PPU measurement"));
+      fireEvent.click(screen.getByText(catalog.detail.allPlansGuide));
+      assert.ok(await screen.findByText("PPU measurement"));
+    }
+    page.unmount();
+  }
+
+  const { default: OnlineDetails } = await import("../src/pages/inferenceTemplates/TemplateSpecDetails.tsx");
+  const card = (index: number) => <I18nextProvider i18n={i18n}><MemoryRouter>
+    <OnlineDetails model={model as never} spec={specs[index] as never} online />
+  </MemoryRouter></I18nextProvider>;
+  const online = render(card(0));
+  fireEvent.click(screen.getByRole("tab", { name: catalog.detail.instructions }));
+  fireEvent.click(screen.getByText(catalog.detail.allPlansGuide));
+  await screen.findByText("PPU measurement");
+  online.rerender(card(1));
+  assert.ok(screen.getByText(catalog.detail.noPlanGuide));
+  assert.ok(!screen.queryByText("PPU measurement"));
+  online.rerender(card(2));
+  assert.ok(screen.getByText("PPU measurement"));
+  assert.ok(!screen.queryByText("Unrelated measurement"));
+});
