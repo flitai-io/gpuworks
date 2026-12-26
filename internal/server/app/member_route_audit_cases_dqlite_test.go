@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,7 +29,7 @@ func TestDqliteAdminSessionAndCertificateRenewalHandlersRecordAudit(t *testing.T
 		if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 			t.Fatal(err)
 		}
-		h := adminSessionHandler(st, "member-1", nil, nil)
+		h := adminSessionHandler(st, "member-1", nil, slog.New(slog.DiscardHandler))
 		before := len(memberAuditEvents(t, st))
 		req := httptest.NewRequest(http.MethodPost, "/admin-session", strings.NewReader(`{"user":"admin","actor":"root"}`))
 		rec := httptest.NewRecorder()
