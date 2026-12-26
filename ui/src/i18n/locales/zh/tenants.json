@@ -17,6 +17,7 @@
     "disabled": "已停用"
   },
   "rename": "重命名",
+  "accounts": "账号",
   "renameTenant": "重命名 {{name}}",
   "createDialog": {
     "title": "新建租户",

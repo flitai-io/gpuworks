@@ -17,6 +17,7 @@
     "disabled": "Disabled"
   },
   "rename": "Rename",
+  "accounts": "Accounts",
   "renameTenant": "Rename {{name}}",
   "createDialog": {
     "title": "Create tenant",

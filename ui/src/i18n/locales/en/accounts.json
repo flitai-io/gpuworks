@@ -1,0 +1,130 @@
+{
+  "menu": "Accounts",
+  "title": "Accounts",
+  "description": "Manage accounts, tenant administrator roles, access state, and external identities.",
+  "create": "Create account",
+  "loadFailed": "Could not load the accounts.",
+  "tenantLabel": "Tenant",
+  "tenantLoadFailed": "Could not load the tenants.",
+  "localAdmin": "Local admin",
+  "column": {
+    "account": "Account",
+    "role": "Role",
+    "state": "State",
+    "apiKeys": "API keys",
+    "created": "Created",
+    "actions": "Actions"
+  },
+  "role": {
+    "admin": "Administrator",
+    "user": "Member"
+  },
+  "state": {
+    "enabled": "Enabled",
+    "locked": "Locked",
+    "disabled": "Disabled"
+  },
+  "reason": {
+    "admin": "Administrator",
+    "policy": "Policy",
+    "security": "Security"
+  },
+  "lockedSince": "{{reason}}, since {{time}}",
+  "lockedUntil": "Until {{time}}",
+  "disabledSince": "Since {{time}}",
+  "keysPaused": "{{count}} (paused)",
+  "grantAdmin": "Grant admin",
+  "grantAdminFor": "Grant admin to {{username}}",
+  "grantAdminConfirm": {
+    "title": "Grant administrator role to {{username}}?",
+    "effect": "This account will be able to manage accounts and resources in its tenant."
+  },
+  "grantedAdmin": "{{username}} is now an administrator.",
+  "revokeAdmin": "Revoke admin",
+  "revokeAdminFor": "Revoke admin from {{username}}",
+  "revokeAdminConfirm": {
+    "title": "Revoke administrator role from {{username}}?",
+    "effect": "This account becomes a regular member."
+  },
+  "revokedAdmin": "Administrator role revoked from {{username}}.",
+  "moreActions": "More actions for {{username}}",
+  "action": {
+    "identities": "External identities",
+    "displayName": "Edit display name",
+    "resetPassword": "Reset password",
+    "lock": "Lock",
+    "unlock": "Unlock",
+    "disable": "Disable",
+    "enable": "Enable",
+    "revokeAPIKeys": "Revoke API keys",
+    "resetMFA": "Reset two-factor"
+  },
+  "createDialog": {
+    "title": "Create account",
+    "description": "New accounts start as members. Grant administrator role afterwards if needed.",
+    "username": "Username",
+    "password": "Password",
+    "passwordHint": "Optional. Without one, sign in through a linked identity.",
+    "displayName": "Display name",
+    "submit": "Create"
+  },
+  "created": "Account {{username}} created.",
+  "displayNameDialog": {
+    "title": "Edit display name",
+    "label": "Display name",
+    "hint": "Leave empty to clear it.",
+    "submit": "Save"
+  },
+  "displayNameSaved": "Display name saved.",
+  "passwordDialog": {
+    "title": "Reset password for {{username}}",
+    "description": "Existing sessions for this account will end.",
+    "password": "New password",
+    "submit": "Reset password"
+  },
+  "passwordReset": "Password reset for {{username}}.",
+  "lockDialog": {
+    "title": "Lock {{username}}",
+    "description": "Sessions end and sign-in is refused; existing API keys keep working.",
+    "reason": "Reason",
+    "until": "Lock until (optional)",
+    "untilHint": "Leave empty to lock until unlocked manually.",
+    "submit": "Lock"
+  },
+  "locked": "{{username}} locked.",
+  "unlockConfirm": {
+    "title": "Unlock {{username}}?",
+    "effect": "This account can sign in again."
+  },
+  "unlocked": "{{username}} unlocked.",
+  "disableConfirm": {
+    "title": "Disable {{username}}?",
+    "effect": "Sessions end and sign-in, platform tokens, and API keys are refused."
+  },
+  "disabled": "{{username}} disabled.",
+  "enableConfirm": {
+    "title": "Enable {{username}}?",
+    "effect": "This account and its credentials can be used again."
+  },
+  "enabled": "{{username}} enabled.",
+  "revokeKeysConfirm": {
+    "title": "Revoke all API keys for {{username}}?",
+    "effect": "Every active inference API key for this account stops working immediately."
+  },
+  "keysRevoked": "Revoked {{count}} API key(s) for {{username}}.",
+  "identitiesDialog": {
+    "title": "External identities for {{username}}",
+    "description": "Links to external identity sources that can sign in to this account.",
+    "loadFailed": "Could not load external identities.",
+    "empty": "No external identities linked.",
+    "source": "Source",
+    "subject": "Subject",
+    "lastSignIn": "Last sign-in",
+    "neverSignedIn": "Never",
+    "link": "Link identity",
+    "unlink": "Unlink",
+    "unlinkConfirm": "Unlink {{source}} from {{username}}?",
+    "linked": "External identity linked.",
+    "unlinked": "External identity unlinked."
+  }
+}

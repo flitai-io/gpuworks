@@ -101,6 +101,7 @@ for (const [path, heading, endpoint] of [
   ["/dashboard", locale.dashboard.title, "/api/v1/dashboard/summary"],
   ["/nodes", locale.nodes.page.title, "/api/v1/nodes"],
   ["/tenants", locale.tenants.title, "/api/v1/tenants"],
+  ["/accounts", locale.accounts.title, "/api/v1/users"],
 ]) {
   test(`an administrator can open ${path} directly`, async () => {
     const reads = serve(() => manifest(adminActions, path === "/tenants"), "admin");
@@ -125,7 +126,7 @@ for (const [reason, actions, tenantsAvailable] of [
 }
 
 for (const [path, actions = deploymentsReadActions] of [
-  ["/nodes"], ["/dashboard"], ["/settings"], ["/Nodes"], ["/%6eodes"],
+  ["/nodes"], ["/dashboard"], ["/settings"], ["/accounts"], ["/Nodes"], ["/%6eodes"],
   ["/networks/guide"], ["/evaluations/123"], ["/zstack"], ["/kubernetes"], ["/ai-store/ai-model?detail=7"],
   ["/monitor/d/123", memberActions.filter((action) => action !== "monitor.read")],
   ["/deploy", memberActions.filter((action) => action !== "deployments.create")],

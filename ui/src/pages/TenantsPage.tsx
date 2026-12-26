@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import PageHeader from "../components/PageHeader";
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
@@ -33,10 +34,10 @@ export default function TenantsPage() {
   if (!settled) return <Spinner label={t("title")} />;
   const offered = manifest.state === "answered" && manifest.offers?.has("tenants") === true;
   if (!actions.has("tenants.manage") || !offered) return <NotFoundPage />;
-  return <TenantList />;
+  return <TenantList canReadUsers={actions.has("users.read")} />;
 }
 
-function TenantList() {
+function TenantList({ canReadUsers }: { canReadUsers: boolean }) {
   const { t } = useTranslation("tenants");
   const { t: tCommon } = useTranslation("common");
   const [page, setPage] = useState(1);
@@ -66,8 +67,9 @@ function TenantList() {
     { key: "sign_in_path", title: t("column.signInPage"), width: 220, render: (_, tenant) => <code>{tenant.sign_in_path}</code> },
     { key: "state", title: t("column.state"), width: 200, render: (_, tenant) => <TenantState tenant={tenant} /> },
     { key: "created_at", title: t("column.created"), width: 180, render: (_, tenant) => formatTime(tenant.created_at) },
-    { key: "actions", role: "actions", title: t("column.actions"), width: 240, render: (_, tenant) => (
+    { key: "actions", role: "actions", title: t("column.actions"), width: 280, render: (_, tenant) => (
       <div className="flex gap-1">
+        {canReadUsers && <Button asChild variant="ghost" size="sm"><Link to={`/accounts?tenant_id=${tenant.id}`}>{t("accounts")}</Link></Button>}
         {tenant.actions.can_rename && <Button variant="ghost" size="sm" leadingIcon={ConsoleIcon.edit} aria-label={t("renameTenant", { name: tenant.name })} onClick={() => setRenaming(tenant)}>{t("rename")}</Button>}
         {tenant.actions.can_disable && <Button variant="ghost" size="sm" aria-label={t("disableTenant", { name: tenant.name })} onClick={() => setDisabling(tenant)}>{t("disable")}</Button>}
         {tenant.actions.can_enable && (

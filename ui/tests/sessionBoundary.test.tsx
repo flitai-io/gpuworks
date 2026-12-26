@@ -301,3 +301,60 @@ test("a session that expired signs back in to its own tenant", async () => {
   await waitFor(() => assert.equal(bodies.length, 1));
   assert.deepEqual(bodies, [{ username: "chief", password: "acme-chief-password", tenant: "acme" }]);
 });
+
+test("the expired-session modal offers the tenant's identity sources in a new tab and respects password_form", async () => {
+  const optionsCalls: string[] = [];
+  globalThis.fetch = async (url) => {
+    const path = String(url);
+    if (path.startsWith("/api/v1/auth/sign-in-options")) {
+      optionsCalls.push(path);
+      return Response.json({
+        local_password: "local_admin",
+        password_form: "hidden",
+        tenant: { slug: "acme", name: "Acme Labs" },
+        entries: [{ source: "dingtalk", label: "DingTalk", url: "/api/v1/auth/sign-in/start?source=dingtalk&tenant=acme" }],
+      });
+    }
+    return Response.json(acmeChief);
+  };
+  mount();
+  const editor = await screen.findByRole("textbox", { name: "Deployment name" });
+  const user = userEvent.setup();
+  await user.type(editor, "unsaved draft");
+  notifySessionExpired();
+  const dialog = await screen.findByRole("dialog");
+  const ssoLink = await within(dialog).findByRole("link", { name: "DingTalk" });
+  assert.equal(ssoLink.getAttribute("href"), "/api/v1/auth/sign-in/start?source=dingtalk&tenant=acme");
+  assert.equal(ssoLink.getAttribute("target"), "_blank");
+  assert.equal(ssoLink.getAttribute("rel"), "noopener noreferrer");
+  assert.equal(within(dialog).queryByLabelText("Password"), null, "hidden password form stays hidden in the modal");
+  assert.deepEqual(optionsCalls, ["/api/v1/auth/sign-in-options?tenant=acme"]);
+
+  // Clicking the identity-source link and returning to the tab re-checks /auth/me and restores the draft.
+  let meCalls = 0;
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith("/auth/me")) { meCalls++; return Response.json(acmeChief); }
+    return Response.json({ entries: [] });
+  };
+  fireEvent.click(ssoLink);
+  Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  fireEvent(document, new dom.window.Event("visibilitychange"));
+  await waitFor(() => assert.ok(screen.queryByRole("dialog") === null));
+  assert.equal(meCalls, 1);
+  assert.equal((editor as HTMLInputElement).value, "unsaved draft");
+});
+
+test("confirming /auth/me in a freshly opened tab broadcasts authenticated when localStorage still says expired", async () => {
+  const { lastSessionChange } = await import("../src/session.ts");
+  window.localStorage.setItem("gpuworks.session", JSON.stringify({ type: "expired", nonce: "old" }));
+  let meCalls = 0;
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith("/auth/me")) { meCalls++; return Response.json(acmeChief); }
+    return Response.json({});
+  };
+  mount();
+  await screen.findByRole("textbox", { name: "Deployment name" });
+  const stored = JSON.parse(lastSessionChange() ?? "{}") as { type?: string };
+  assert.equal(stored.type, "authenticated");
+  assert.equal(meCalls, 1, "broadcasting to other tabs must not trigger a second /auth/me locally");
+});
