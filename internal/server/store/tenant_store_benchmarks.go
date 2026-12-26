@@ -167,30 +167,54 @@ func (t *TenantStore) benchmarkedDeploymentsNamed(pattern string) ([]uint, error
 }
 
 // searchBenchmarkRuns is BenchmarkRunPage with a search text. A run without a
-// name is found by the one the console shows for it, "Run #<id>".
+// name is found by the one the console shows for it, "Run #<id>". Matching ids
+// are gathered in chunks so a large matching deployment set never exceeds
+// SQLite's bind-variable limit.
 func (t *TenantStore) searchBenchmarkRuns(states []string, search string, offset, limit int) ([]BenchmarkRun, int64, error) {
 	pattern := likeContains(search)
 	targets, err := t.benchmarkedDeploymentsNamed(pattern)
 	if err != nil {
 		return nil, 0, err
 	}
-	matching := func() *gorm.DB {
-		q := t.benchmarkRuns(t.reader()).Where(`(CASE WHEN name = '' THEN 'Run #' || id ELSE name END LIKE ? ESCAPE '\'
-			OR deployment_id IN ? OR (target_kind <> 'instance' AND base_url LIKE ? ESCAPE '\'))`, pattern, targets, pattern)
+	scoped := func() *gorm.DB {
+		q := t.benchmarkRuns(t.reader())
 		if len(states) > 0 {
 			q = q.Where("state IN ?", states)
 		}
 		return q
 	}
-	out := []BenchmarkRun{}
-	var total int64
-	if err := matching().Count(&total).Error; err != nil {
+	var ids []uint
+	if err := scoped().Where(`(CASE WHEN name = '' THEN 'Run #' || id ELSE name END LIKE ? ESCAPE '\'
+		OR (target_kind <> 'instance' AND base_url LIKE ? ESCAPE '\'))`, pattern, pattern).Pluck("id", &ids).Error; err != nil {
 		return nil, 0, err
 	}
-	if limit <= 0 || int64(offset) >= total {
+	for chunk := range slices.Chunk(targets, 500) {
+		var matched []uint
+		if err := scoped().Where("deployment_id IN ?", chunk).Pluck("id", &matched).Error; err != nil {
+			return nil, 0, err
+		}
+		ids = append(ids, matched...)
+	}
+	slices.SortFunc(ids, func(a, b uint) int { return cmp.Compare(b, a) })
+	ids = slices.Compact(ids)
+	total := int64(len(ids))
+	out := []BenchmarkRun{}
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || offset >= len(ids) {
 		return out, total, nil
 	}
-	return out, total, matching().Order("id desc").Offset(offset).Limit(limit).Find(&out).Error
+	pageIDs := ids[offset:min(offset+limit, len(ids))]
+	for chunk := range slices.Chunk(pageIDs, 500) {
+		var rows []BenchmarkRun
+		if err := t.benchmarkRuns(t.reader()).Where("id IN ?", chunk).Find(&rows).Error; err != nil {
+			return nil, 0, err
+		}
+		out = append(out, rows...)
+	}
+	slices.SortFunc(out, func(a, b BenchmarkRun) int { return cmp.Compare(b.ID, a.ID) })
+	return out, total, nil
 }
 
 // BenchmarkRunPage reads limit of the tenant's runs matching filter, newest

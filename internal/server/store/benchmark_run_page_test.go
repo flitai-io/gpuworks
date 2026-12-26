@@ -292,3 +292,33 @@ func TestBenchmarkRunPageSearch(t *testing.T) {
 		t.Errorf("after its deployment was deleted: %+v of %d, %v", runs, total, err)
 	}
 }
+
+func TestBenchmarkRunPageSearchChunksLargeTargetSet(t *testing.T) {
+	st := newTestStore(t)
+	first := st.InTenant(DefaultTenantID)
+	const count = 1100
+	if err := st.DB().Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO deployments (id, tenant_id, owner_account_id, name, served_name, engine, created_at, updated_at)
+		SELECT i, ?, 0, 'bulk-dep-' || i, 'bulk-' || i, 'vllm', '2026-12-01 00:00:00', '2026-12-01 00:00:00' FROM n`,
+		count, DefaultTenantID).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Make half the runs also match by run name so deduplication across
+	// name matches and deployment target matches is exercised too.
+	if err := st.DB().Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO benchmark_runs (id, tenant_id, name, target_kind, deployment_id, load_origin, state, mode, created_at, updated_at)
+		SELECT i, ?, CASE WHEN i % 2 = 0 THEN 'bulk-dep-run-' || i ELSE '' END, 'instance', i, 'server', 'done', 'grid', '2026-12-01 00:00:00', '2026-12-01 00:00:00' FROM n`,
+		count, DefaultTenantID).Error; err != nil {
+		t.Fatal(err)
+	}
+	runs, total, err := first.BenchmarkRunPage(BenchmarkRunFilter{Search: "bulk-dep"}, 5, 10)
+	if err != nil {
+		t.Fatalf("BenchmarkRunPage with %d matching deployments failed: %v", count, err)
+	}
+	if total != count || len(runs) != 10 {
+		t.Fatalf("got %d runs of %d, want 10 of %d", len(runs), total, count)
+	}
+	if runs[0].ID != count-5 || runs[9].ID != count-14 {
+		t.Fatalf("page ids %d..%d, want %d..%d", runs[0].ID, runs[9].ID, count-5, count-14)
+	}
+}

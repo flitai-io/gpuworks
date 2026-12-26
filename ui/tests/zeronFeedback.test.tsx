@@ -61,6 +61,18 @@ test("confirm honours custom labels, a disabled accept, update and destroy", asy
   await waitFor(() => assert.ok(!screen.queryByRole("dialog")));
 });
 
+test("danger confirmation puts initial focus on cancel", async () => {
+  mount();
+  let handle!: ReturnType<typeof confirm>;
+  act(() => { handle = confirm({ title: "Delete resource", okText: "Delete", cancelText: "Keep it", okButtonProps: { danger: true } }); });
+  try {
+    const cancel = await screen.findByRole("button", { name: "Keep it" });
+    await waitFor(() => assert.ok(document.activeElement === cancel, `active=${document.activeElement?.tagName}:${document.activeElement?.textContent}`));
+  } finally {
+    act(() => { handle.destroy(); });
+  }
+});
+
 test("confirm words a non-Error failure generically and ignores a second accept while pending", async () => {
   mount();
   let reject!: (reason: unknown) => void;

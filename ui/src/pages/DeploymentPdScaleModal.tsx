@@ -148,6 +148,10 @@ function ScaleEditor({ open, dep, onClose, onChanged }: ScaleProps) {
       }
       roles[role] = { units };
     }
+    if (values.fallback !== opened.fallback && dep.pd?.fallback !== opened.fallback && values.fallback !== dep.pd?.fallback) {
+      setError(t("detail.pd.scale.fallback") + " · " + tCommon("apiError.STATE_CHANGED"));
+      return;
+    }
     const fallbackChanged = values.fallback !== opened.fallback && values.fallback !== dep.pd?.fallback;
     setSaving(true);
     setError(null);

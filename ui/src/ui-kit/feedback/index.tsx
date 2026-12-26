@@ -1,6 +1,6 @@
 import { createHugeIcon } from "../../lib/huge-icon";
 import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast, Toaster } from "../../components/ui/toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/dialog";
@@ -48,6 +48,7 @@ function ConfirmationDialog({ item }: { item: Confirmation }) {
   const { t } = useTranslation("common");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const cancel = () => { if (!pending) { item.onCancel?.(); remove(item.id); } };
   const accept = async () => {
     if (pending) return;
@@ -57,14 +58,14 @@ function ConfirmationDialog({ item }: { item: Confirmation }) {
     finally { setPending(false); }
   };
   return <Dialog open onOpenChange={(open) => { if (!open) cancel(); }} disablePointerDismissal>
-    <DialogContent nestedBackdrop className="flex flex-col" closeButtonLabel={t("actions.close")} closeButtonDisabled={pending}>
+    <DialogContent nestedBackdrop className="flex flex-col" closeButtonLabel={t("actions.close")} closeButtonDisabled={pending} initialFocus={item.okButtonProps?.danger ? cancelRef : undefined}>
       <DialogHeader><DialogTitle>{item.title}</DialogTitle></DialogHeader>
       <div className="min-h-0 overflow-y-auto">
         {item.content}
         {error && <p role="alert" className="text-fg-danger">{error}</p>}
       </div>
       <DialogFooter>
-        <Button variant="ghost" disabled={pending} onClick={cancel}>{item.cancelText ?? t("actions.cancel")}</Button>
+        <Button ref={cancelRef} variant="ghost" disabled={pending} onClick={cancel}>{item.cancelText ?? t("actions.cancel")}</Button>
         <Button variant={item.okButtonProps?.danger ? "destructive" : "primary"} disabled={item.okButtonProps?.disabled} loading={pending} onClick={() => void accept()}>{item.okText ?? t("actions.confirm")}</Button>
       </DialogFooter>
     </DialogContent>

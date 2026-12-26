@@ -105,3 +105,32 @@ for (const conflict of [false, true]) {
     }
   });
 }
+
+test("competing edits to fallback require review before saving", async t => {
+  const original = { ...api };
+  t.after(() => { cleanup(); Object.assign(api, original); });
+  installFleet(api, []);
+  t.mock.method(api, "engines", async () => ({ items: [{ name: "vllm", pd_modes: fixturePdModes("vllm") }] }));
+  const calls: unknown[] = [];
+  t.mock.method(api, "updateDeploymentPd", async (_, body) => { calls.push(body); });
+  const view = (fallback: string) => (
+    <I18nextProvider i18n={i18n}>
+      <Modal open dep={{
+        id: 17, engine: "vllm", placement_mode: "auto",
+        pd: { mode: "vllm-nixl-ucx", fallback, roles: [
+          { role: "decode", units: [{}] },
+          { role: "prefill", units: [{}] },
+        ] },
+      } as Deployment} onClose={() => {}} onChanged={() => {}} />
+    </I18nextProvider>
+  );
+  const user = userEvent.setup();
+  const { rerender } = render(view("decode"));
+  const scale = locale.deployments.detail.pd.scale;
+  await user.click(screen.getByRole("combobox", { name: scale.fallback }));
+  await user.click(await screen.findByRole("option", { name: locale.deploy.pd.fallbackOption.fail }));
+  rerender(view("prefill"));
+  await user.click(screen.getByRole("button", { name: scale.save }));
+  assert.deepEqual(calls, []);
+  await screen.findByText(/Refresh and try again/);
+});
