@@ -7,9 +7,10 @@
 # needs no Mac. See README.md for the contract the agent relies on.
 #
 # usage: build.sh <engine> <version> <revision> <output.tar>
-#   engine    vllm-metal | mlx-vlm | mlx-audio | llama.cpp
+#   engine    vllm-metal | mlx-vlm | mlx-audio | llama.cpp | splash
 #   version   the engine release (vllm-metal: its GitHub tag without "v";
-#             llama.cpp: its bNNNNN build; others: the PyPI version)
+#             llama.cpp: its bNNNNN build; splash: its GitHub release tag;
+#             others: the PyPI version)
 #   revision  the build revision the runner matrix records for this package
 #             (r1, r2, ...): given every time, so a rebuild never reuses a tag
 #   output    docker-save archive, loadable by the agent and pushable with
@@ -44,6 +45,14 @@ PBS_RELEASE=20261009
 PBS_PYTHON=3.12.15
 UV_VERSION=0.13.0
 MACOS_TARGET=15.0 # vllm-metal's floor; also MLX's. Equals accelerator.MinimumMacOSMajor (a test checks)
+# Splash's release runtime is built for macOS 26.4 and refuses older systems
+# and M1/M2 GPUs at start; its package carries that floor in its tag.
+SPLASH_MACOS_TARGET=26.4
+# The SHA-256 of each Splash runtime archive this script may package, as the
+# release's SHA256SUMS lists it: a release asset can be replaced, a pin cannot.
+declare -A SPLASH_SHA256=(
+  [1.9.1]=67166819ab453bf2ffa222d77ff50bfbe1e08e7b7c54a100a3606fe1c158df94
+)
 # Wheel tags derived from the pins above.
 cp_tag=cp${PBS_PYTHON%.*} cp_tag=${cp_tag//./}  # cp312
 macos_tag=macosx_${MACOS_TARGET//./_}           # macosx_15_0
@@ -54,6 +63,7 @@ cache=${GPUWORKS_HOSTENV_CACHE:-$HOME/.cache/gpuworks-hostenv}
 # llama.cpp's builds are bNNNNN, so a "-" separates name and build
 # (cmd/gpuworks-image-manifest's idGrammar; the pushed tag is releaseTagPattern).
 sep=""
+[[ $engine == splash ]] && MACOS_TARGET=$SPLASH_MACOS_TARGET
 case $engine in vllm-metal) runner_engine=vllm ;; llama.cpp) runner_engine=llama.cpp sep=- ;; *) runner_engine=$engine ;; esac
 tag=${GPUWORKS_HOSTENV_TAG:-gpuworks/gpuworks-runner:metal${MACOS_TARGET}-${runner_engine}${sep}${version}-${revision}}
 mkdir -p "$cache"
@@ -93,6 +103,30 @@ if [[ $engine == llama.cpp ]]; then
   cp -a "$(dirname "$server")"/. "$root/bin/"
   printf '{"engine": "%s", "version": "%s", "macos_min": "%s"}\n' "$engine" "$version" "$MACOS_TARGET" >"$root/gpuworks-env.json"
   package "PATH=/bin:/usr/bin:/bin"
+  exit 0
+fi
+
+# Splash ships a self-contained runtime per release: its own CPython 3.13 with
+# the wheels it needs under /python, the Metal engine and its kernels under
+# /engine, and the launcher, installer and server under /install and /server,
+# all found relative to the archive's root (release.json marks a packaged
+# runtime). The package is that tree unchanged, with /bin/splash running the
+# launcher as Homebrew's wrapper does. No adapter: `splash serve` takes the
+# served name, host and port, and serves /health, /ready and /metrics itself.
+if [[ $engine == splash ]]; then
+  want=${SPLASH_SHA256[$version]:-}
+  [[ -n $want ]] || { echo "no SHA-256 pinned for splash $version; add it to SPLASH_SHA256" >&2; exit 2; }
+  archive=$cache/splash-$version-arm64-macos26.tar.gz
+  fetch "https://github.com/incoai/splash/releases/download/$version/splash-$version-arm64-macos26.tar.gz" "$archive"
+  got=$(sha256sum "$archive" | cut -d' ' -f1)
+  [[ $got == "$want" ]] || { echo "splash $version archive SHA-256 $got, want $want" >&2; exit 1; }
+  mkdir -p "$root/bin"
+  tar -xzf "$archive" -C "$root" --strip-components 1
+  [[ -x $root/engine/splash && -f $root/release.json ]] || { echo "unexpected layout in $archive" >&2; exit 1; }
+  printf '#!/bin/sh\n# gpuworks host environment launcher\nexec "$(dirname "$0")/../python/bin/python3" "$(dirname "$0")/../install/launcher.py" "$@"\n' >"$root/bin/splash"
+  chmod 0755 "$root/bin/splash"
+  printf '{"engine": "%s", "version": "%s", "sha256": "%s", "macos_min": "%s"}\n' "$engine" "$version" "$want" "$MACOS_TARGET" >"$root/gpuworks-env.json"
+  package "PATH=/bin:/python/bin:/usr/bin:/bin" "PYTHONNOUSERSITE=1"
   exit 0
 fi
 

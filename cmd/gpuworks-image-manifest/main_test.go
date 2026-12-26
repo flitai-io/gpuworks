@@ -80,12 +80,12 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 			seriesOf[version.Name] = series
 		}
 	}
-	wantSeries := "Basalt · CUDA,Hyperflare · CUDA,MLX Audio · Metal,MLX-VLM · Metal,SGLang · CANN,SGLang · CUDA,SGLang · DTK,SGLang · HGGC,SGLang · XRE,Strata · CUDA,System One · CUDA,llama.cpp · Metal,qwen4_fast · CUDA,vLLM Omni · CANN,vLLM Omni · CUDA,vLLM Omni · MUSA,vLLM · CANN,vLLM · CUDA,vLLM · DTK,vLLM · HGGC,vLLM · MUSA,vLLM · Metal,vLLM · ROCm,vLLM · XRE"
+	wantSeries := "Basalt · CUDA,Hyperflare · CUDA,MLX Audio · Metal,MLX-VLM · Metal,SGLang · CANN,SGLang · CUDA,SGLang · DTK,SGLang · HGGC,SGLang · XRE,Splash · Metal,Strata · CUDA,System One · CUDA,llama.cpp · Metal,qwen4_fast · CUDA,vLLM Omni · CANN,vLLM Omni · CUDA,vLLM Omni · MUSA,vLLM · CANN,vLLM · CUDA,vLLM · DTK,vLLM · HGGC,vLLM · MUSA,vLLM · Metal,vLLM · ROCm,vLLM · XRE"
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 71 {
-		t.Fatalf("versions = %d, want 71", len(versions))
+	if len(versions) != 73 {
+		t.Fatalf("versions = %d, want 73", len(versions))
 	}
 	if v, ok := versions["rocm10.0-vllm0.33.0-r2"]; !ok || v.AutoSelect != "manual" || v.RegistryDigest != "sha256:6445d0621ea84a3a3c205b2ded4cecf83f3cb68f320af35716326f16c03cdc11" {
 		t.Fatalf("rocm10.0-vllm0.33.0-r2 = %+v (ok=%v), want the pinned manual catalog entry", v, ok)
@@ -441,9 +441,13 @@ func TestParseTagPrefersOmni(t *testing.T) {
 }
 
 // The metal framework version of an environment package is the minimum macOS
-// it runs on, which the agent's doctor and the install refuse below
-// (accelerator.MinimumMacOSMajor), and build.sh builds for (MACOS_TARGET).
-// The three cannot drift apart.
+// it runs on. build.sh builds every engine for the platform's minimum
+// (MACOS_TARGET, which the agent's doctor and the install refuse below:
+// accelerator.MinimumMacOSMajor), except an engine whose upstream runtime
+// declares a later floor of its own (SPLASH_MACOS_TARGET: Splash's release is
+// built for macOS 26.4). Each matrix item's framework version is the floor
+// build.sh uses for its engine, and no floor is below the platform's; the
+// numbers cannot drift apart.
 func TestMetalFrameworkVersionIsTheMinimumMacOS(t *testing.T) {
 	data, err := os.ReadFile(matrixPath)
 	if err != nil {
@@ -453,7 +457,25 @@ func TestMetalFrameworkVersionIsTheMinimumMacOS(t *testing.T) {
 	if err := yaml.Unmarshal(data, &matrix); err != nil {
 		t.Fatal(err)
 	}
-	want := strconv.Itoa(accelerator.MinimumMacOSMajor) + ".0"
+	minimum := strconv.Itoa(accelerator.MinimumMacOSMajor) + ".0"
+	script, err := os.ReadFile("../../build/host-envs/build.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^MACOS_TARGET=(\S+)`).FindSubmatch(script)
+	if m == nil || string(m[1]) != minimum {
+		t.Fatalf("build.sh MACOS_TARGET = %q, want %s", m, minimum)
+	}
+	// Engines with a floor of their own: build.sh's <ENGINE>_MACOS_TARGET.
+	floors := map[string]string{}
+	for _, own := range regexp.MustCompile(`(?m)^([A-Z]+)_MACOS_TARGET=(\S+)`).FindAllSubmatch(script, -1) {
+		engine, floor := strings.ToLower(string(own[1])), string(own[2])
+		major, err := strconv.Atoi(strings.SplitN(floor, ".", 2)[0])
+		if err != nil || major < accelerator.MinimumMacOSMajor {
+			t.Errorf("build.sh %s_MACOS_TARGET = %s, below the minimum macOS %s", own[1], floor, minimum)
+		}
+		floors[engine] = floor
+	}
 	metal := 0
 	for _, item := range matrix.Items {
 		tag, err := parseTag(item.ID)
@@ -461,20 +483,19 @@ func TestMetalFrameworkVersionIsTheMinimumMacOS(t *testing.T) {
 			continue
 		}
 		metal++
+		want := minimum
+		if floor, ok := floors[tag.Engine]; ok {
+			want = floor
+		}
 		if tag.FrameworkVersion != want {
-			t.Errorf("%s: framework version %s, want the minimum macOS %s", item.ID, tag.FrameworkVersion, want)
+			t.Errorf("%s: framework version %s, want the macOS floor build.sh builds %s for, %s", item.ID, tag.FrameworkVersion, tag.Engine, want)
 		}
 	}
 	if metal == 0 {
 		t.Fatal("no metal items in the matrix")
 	}
-	script, err := os.ReadFile("../../build/host-envs/build.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`(?m)^MACOS_TARGET=(\S+)`).FindSubmatch(script)
-	if m == nil || string(m[1]) != want {
-		t.Fatalf("build.sh MACOS_TARGET = %q, want %s", m, want)
+	if _, ok := floors["splash"]; !ok {
+		t.Error("build.sh declares no SPLASH_MACOS_TARGET")
 	}
 }
 

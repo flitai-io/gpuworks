@@ -67,6 +67,7 @@ Only 10 layers are full attention, with 2 KV heads each, and the KV cache is nat
 | `nvfp4-onecat-v100-dflash2` | Tesla V100 32 GB × 4 (one node, NVLink) | [1CatRT](https://github.com/1CatAI/1CatRT) 2.0.0 (formerly 1Cat-vLLM; native Rust with ahead-of-time SM70 kernels, image `cuda12.8-v100-onecat2.0.0-r1`): RadixArk NVFP4 weights decoded in software on Volta, `incoai/Qwen4-35B-A3B-DFlash2` drafter mounted at `/models/draft`, INT8 KV, 1M context. The first start packs the weights into `.1cw` in a managed cache directory (about 50 s); later restarts are ready in about 15 s. Measurements under "V100 (1CatRT 2.0)" below |
 | `nvfp4-onecat-v100` | Tesla V100 32 GB × 2 | Same engine and weights with the model's own MTP-4 head, no draft repository |
 | `fp8-onecat-v100-dflash2` | Tesla V100 32 GB × 4 | Same engine with the official FP8 weights (Volta has no FP8 tensor cores; decoded in software) and the DFlash2 drafter |
+| `mlx4-splash-apple-dflash2` | Mac with Apple M3 or newer, macOS 26.4+, 48 GB+ memory | Splash 1.9.1: mlx-community's MLX 4-bit weights with incoai's DFlash-2 drafter; the PLE table streams from the SSD (about 24 GB resident) and long requests' KV spills to the SSD cache, so a 32 GiB memory budget serves the 1M context; NVFP4 KV, 16 concurrent lanes |
 
 ## Measured (RTX PRO 6000 Blackwell Server 96 GB, FP8, vLLM)
 
@@ -480,3 +481,17 @@ Measured on 2026-12-25 on one MetaX MXC550 64 GiB (MACA 3.9.0.31, `torch 2.10.0+
 - **Cold context scaling (`256 → 28,672` tokens, C=1)**: Linear prefill at `5,450–6,000 tok/s` across a 112× length span (`28K` TTFT `5.18 s` W8A8 / `5.26 s` W4A8) with flat decode throughput.
 - **Prefix caching (APC) Cold vs Hot (`8K / 16K`)**: Single-stream hot TTFT drops `12.6×` at 8K (`1.4 s → 110–112 ms`) and `19.3×–20.3×` at 16K (`2.9 s → 143–148 ms`); concurrent aggregate throughput scales `7.0×–8.1×` at 8K C=16 (`516–593 tok/s`) and `10.1×–10.7×` at 16K C=8 (`387–407 tok/s`).
 - **Choosing W8A8 vs W4A8**: On MXC550, native `INT8×INT8` MoE prefill is `1.36×` faster than INT4-unpacked W4A8 (`34.7 ms` vs `47.1 ms` at 2,880 tokens), making W8A8 strong for prefill-heavy mid-concurrency (`C ≤ 48`, `1,382 tok/s` on async GSM8K C=48). W4A8 cuts VRAM by `15 GiB`, expands KV capacity `1.76×` (`874K` tokens), preserves full GSM8K accuracy (`96.74%` vs `96.66%`), and wins decisively at high concurrency (`C = 64..96`) and single-stream decode (`197.5 tok/s`).
+
+## Measured (Mac Studio M4 Max 128 GB, Splash 1.9.1)
+
+Measured on 2026-12-21 through GPUWorks with `mlx4-splash-apple-dflash2` and the environment package `metal26.4-splash1.9.1-r1` (macOS 26.5). Default sampling; single-stream requests produce 1,024 tokens, concurrent requests 512 each; prefill is cold (no prefix-cache reuse).
+
+| Metric | Result |
+| --- | --- |
+| Single-stream decode (code / math / JSON / Chinese chat) | 208–216 / 296–324 / 289–298 / 204–213 tok/s |
+| Aggregate at 4 / 8 / 16 concurrent | 396 / 501 / 595 tok/s (TTFT P50 0.32 s at 16) |
+| Cold prefill at 7K / 27K / 110K tokens | 2,003 / 1,955 / 1,866 tok/s (first token after 59 s at 110K) |
+| GSM8K, first 100 | 97/100 |
+
+- Splash keeps about 24 GB resident (the 11 GB PLE n-gram table stays on the SSD and is read on demand) and spills long requests' KV to its SSD cache, so the context is the full 1M within the 32 GiB budget; `--kv-format nvfp4` (the KV format the model was trained with) measured the same as INT8 KV.
+- Tool calls and image input pass through the gateway; Deploy to ready took 40 s with the weights already on the node.
