@@ -16,7 +16,6 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/auditlog"
-	"gpuworks.ai/gpuworks/internal/server/bus"
 )
 
 // AuditRestoreMarkerFile is written in the data directory by single-node
@@ -197,7 +196,13 @@ func completeAuditRestoreMarker(ctx context.Context, s *Store, pending *pendingA
 // audit.restore row whose prev_hash equals headHashHex.
 func (s *Store) hasCommittedRestoreAfter(ctx context.Context, headID uint64, headHashHex string) (bool, error) {
 	wantPrev, err := hex.DecodeString(headHashHex)
-	if err != nil || len(wantPrev) != sha256.Size {
+	if err != nil {
+		return false, fmt.Errorf("invalid head_hash in audit restore marker: %w", err)
+	}
+	if headID > 0 && len(wantPrev) != sha256.Size {
+		return false, nil
+	}
+	if headID == 0 && len(wantPrev) != 0 {
 		return false, nil
 	}
 	rows, err := readAuditRows(
@@ -234,23 +239,4 @@ func (s *Store) appendAuditRestoreRow(tx *gorm.DB, now time.Time) error {
 		return err
 	}
 	return s.chainAuditRows(tx, []*AuditEvent{auditRowOf(e)})
-}
-
-// processAuditRestoreMarkerSQLite processes any pending AuditRestoreMarkerFile
-// on a stopped SQLite database before converting/importing it (even when no
-// migrations are missing).
-func processAuditRestoreMarkerSQLite(ctx context.Context, dbPath string, audit bool) error {
-	if !audit || dbPath == "" || isInMemoryDSN(dbPath) {
-		return nil
-	}
-	if _, err := os.Lstat(filepath.Join(filepath.Dir(dbPath), AuditRestoreMarkerFile)); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	st, err := OpenWith(dbPath, bus.New(), OpenOptions{Audit: true})
-	if err != nil {
-		return err
-	}
-	return st.Close()
 }

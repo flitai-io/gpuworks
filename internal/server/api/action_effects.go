@@ -107,7 +107,8 @@ var actionEffectTable = map[auth.Action]actionEffectRow{
 	auth.ActionDiagnosticsManage:     {effectIrreversible, ""},
 	auth.ActionPluginsRead:           {effectRead, ""},
 	auth.ActionPluginsManage:         {effectIrreversible, ""},
-	auth.ActionAuditVerify:           {effectRead, "its route is not added yet (ADR 0104): verifying the chain changes nothing"},
+	auth.ActionAuditVerify:           {effectRead, "asked for by Host.VerifyAuditChain (ADR 0104): verifying the chain changes nothing"},
+	auth.ActionAuditRetentionSet:     {effectIrreversible, "asked for by Host.SetAuditRetention (ADR 0104): changing retention can trim audit rows permanently"},
 }
 
 // actionEffect is what act does at most: its row in actionEffectTable. An

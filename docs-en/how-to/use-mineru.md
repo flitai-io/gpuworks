@@ -7,72 +7,91 @@ the machine running MinerU.
 
 ## Deploy the vision model
 
-1. Search **Inference Templates** for `MinerU2.5-2509-1.2B` and choose the NVIDIA recipe.
+1. In **Inference Templates**, choose the model that matches your client version, then its NVIDIA recipe:
+
+   | MinerU client | Inference template | Context limit |
+   |---|---|---|
+   | 4.5 (recommended) | `MinerU2.5-Pro-2605-1.2B` | 8192 tokens |
+   | 2.7.6 | `MinerU2.5-2509-1.2B` | 16384 tokens |
+
 2. Select the node, GPU resources and replicas, acquire the pinned weights and create a deployment.
 3. Wait for the deployment to be running and confirm engine startup in the instance logs.
 4. Note the deployment's **served model name** and create an **Inference service token** under **API Tokens**.
 
-The recipe reuses `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2` and loads a
-pinned MinerU logits processor from a catalog asset. No Python packages are
-installed at startup. Model management acquires and mounts weights separately
-from the image. The recipe uses FP16 and a 16384-token maximum context.
-Meet the image's NVIDIA driver requirements; weight size is not the total
-inference memory requirement.
-The recipe sets `VLLM_USE_V2_MODEL_RUNNER=0` to match the processor's V1
-interface. Do not remove this setting independently: the default V2 interface
-in 0.31 rejects this processor.
+Both recipes use `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2` with FP16 and
+support NVIDIA Turing and newer GPUs. A catalog asset mounts MinerU's logits
+processor offline; it suppresses repeated output in long tables. No Python
+packages are installed at startup. Meet the image's NVIDIA driver requirements;
+weight size is not the total inference memory requirement.
 
-This combination has parsed a one-page PDF through the GPUWorks gateway on a
-Quadro RTX 8000 (SM 7.5), producing Markdown with body text and a table. That
-validation used the pinned client versions below.
+The processor in `MinerU2.5-2509-1.2B` supports only vLLM's V1 interface, so that
+recipe sets `VLLM_USE_V2_MODEL_RUNNER=0`; do not remove it.
+`MinerU2.5-Pro-2605-1.2B` uses vLLM's default interface and does not need the variable.
 
 The model exposes `/v1/chat/completions` for MinerU's specialized layout and
-recognition prompts. A successful ordinary chat is not PDF parsing acceptance;
-validate with the MinerU client below.
+recognition prompts. A successful ordinary chat does not prove that PDF parsing
+works; validate with the MinerU client below.
 
 ## Configure the parsing client
 
-This example pins MinerU 2.7.6 and mineru-vl-utils 0.2.8 and uses their
-`vlm-http-client` interface. MinerU 4.x changed its CLI; these commands are not
-instructions for that version. The remote VLM client needs neither a local
-NVIDIA GPU nor vLLM installed locally.
-Do not use 2.7.0: that release eagerly imports local inference dependencies and
-fails with `No module named torch` in a remote-client-only installation. Later
-patch releases fixed this issue; see
-[MinerU #4300](https://github.com/opendatalab/MinerU/issues/4300).
+The Standard and Advanced tiers of MinerU 4.5 call the remote vision model and
+also run small layout, text detection and formula models on the client. The small
+models are downloaded on first use (about 433 MB for ONNX) and can run on CPU.
+The client needs neither an NVIDIA GPU nor vLLM.
 
 ```bash
 python3.12 -m venv .venv-mineru
 . .venv-mineru/bin/activate
-pip install 'mineru==2.7.6' 'mineru-vl-utils==0.2.8'
+pip install 'mineru==4.5.3'
 
-export MINERU_VL_MODEL_NAME='<served-model-name>'
-export MINERU_VL_API_KEY='<gw-inference-token>'
-export GPUWORKS_URL='https://<gpuworks-host>'
+export MINERU_MODEL_VLM_SERVER_URL='https://<gpuworks-host>'
+export MINERU_MODEL_VLM_MODEL='<served-model-name>'
+export MINERU_MODEL_VLM_API_KEY='<gw-inference-token>'
 ```
 
-Replace the placeholders with the served model name, inference token and
-reachable control-plane URL. These examples assume a root-path deployment;
-the client appends `/v1/models` and `/v1/chat/completions`. Do not use a worker's
-engine port or the console's `/api/v1/playground` endpoint. Set the model name
-explicitly so a multi-model gateway cannot select the wrong model. A `gwp_`
-platform token cannot replace the inference token.
+Set `MINERU_MODEL_VLM_SERVER_URL` to the reachable control-plane URL; the client
+appends `/v1/models` and `/v1/chat/completions`. Do not use a worker's engine port
+or the console's `/api/v1/playground` endpoint. The model name must match the
+deployment; set it explicitly so a multi-model gateway cannot select the wrong
+model. A `gwp_` platform token cannot replace the inference token. The three
+values can also go under `model.vlm` in `~/.mineru/config.yaml`.
+
+When upgrading from 2.7 or 3.x, unset the older `MINERU_VL_API_KEY` and
+`MINERU_VL_MODEL_NAME` first: the client refuses to run when they differ from the
+new settings.
 
 Check authentication and the model name, then parse a small PDF:
 
 ```bash
-curl --fail-with-body "$GPUWORKS_URL/v1/models" \
-  -H "Authorization: Bearer $MINERU_VL_API_KEY"
+curl --fail-with-body "$MINERU_MODEL_VLM_SERVER_URL/v1/models" \
+  -H "Authorization: Bearer $MINERU_MODEL_VLM_API_KEY"
 
-mineru -p ./example.pdf -o ./output \
-  -b vlm-http-client -u "$GPUWORKS_URL"
+mineru-kit parse ./example.pdf -o ./output.md --tier standard
 ```
 
-Inspect Markdown, JSON and images under `output/`. The client renders PDF pages
-into images and sends recognition requests through the GPUWorks gateway to the
-model instance. Input and output files are not platform-managed parsing tasks.
-`hybrid-http-client` can additionally run auxiliary models on the client; it is
-outside this remote-only VLM recipe.
+Inspect the generated `output.md`. `--tier advanced` uses the same deployment and
+spends more inference on each page; the `flash` and `basic` tiers do not call the
+vision model. The client renders PDF pages into images and sends recognition
+requests through the GPUWorks gateway to the model instance. Input and output
+files are not platform-managed parsing tasks.
+
+### Keep using the 2.7.6 client
+
+If `MinerU2.5-2509-1.2B` is already deployed, keep the client version and commands
+that go with it:
+
+```bash
+pip install 'mineru==2.7.6' 'mineru-vl-utils==0.2.8'
+
+export MINERU_VL_MODEL_NAME='<served-model-name>'
+export MINERU_VL_API_KEY='<gw-inference-token>'
+mineru -p ./example.pdf -o ./output \
+  -b vlm-http-client -u 'https://<gpuworks-host>'
+```
+
+Do not go back to 2.7.0: without local inference dependencies that release fails
+with `No module named torch`; see
+[MinerU #4300](https://github.com/opendatalab/MinerU/issues/4300).
 
 ## Inspect status and diagnose errors
 
@@ -83,8 +102,9 @@ usage help confirm the selected model was called; see
 
 | Symptom | Check |
 |---|---|
-| 401 | Verify `MINERU_VL_API_KEY` is a valid inference service token |
-| Missing or wrong model | Compare `/v1/models` with `MINERU_VL_MODEL_NAME`; do not select the first model implicitly |
+| 401 | Verify `MINERU_MODEL_VLM_API_KEY` (`MINERU_VL_API_KEY` for 2.7.6) is a valid inference service token |
+| Missing or wrong model | Compare `/v1/models` with `MINERU_MODEL_VLM_MODEL` (`MINERU_VL_MODEL_NAME` for 2.7.6); do not select the first model implicitly |
+| `conflicts with model.vlm` | Unset the older `MINERU_VL_API_KEY` and `MINERU_VL_MODEL_NAME` |
 | 503 | Check for a starting/sleeping instance or offline node |
 | Logits processor import failure | Inspect asset acquisition, digest verification and mount logs; use the matching vLLM image |
 | Successful requests without correct Markdown | Inspect client logs/output, pinned client versions and the input PDF |
@@ -96,15 +116,17 @@ The recipe uses the existing [OpenAI-compatible gateway](../reference/openai-gat
 It adds no PDF upload, parsing task management or result download API. Model
 runtime logs and client-side PDF parsing logs remain in their respective environments.
 
-See the [MinerU model card](https://huggingface.co/opendatalab/MinerU2.5-2509-1.2B)
-and [GPUStack remote backend integration](https://github.com/gpustack/community-inference-backends/tree/main/mineru).
+See the [MinerU2.5-Pro model card](https://huggingface.co/opendatalab/MinerU2.5-Pro-2605-1.2B)
+and [MinerU remote VLM configuration](https://opendatalab.github.io/MinerU/usage/model_source/).
 
 <!-- translation-source-sha256: 643d0ad0e2555e4a066ce2c869cd14ac7ae8c807db140f08793e2a82965e33e9 # Connect MinerU to a remote vision model -->
 
-<!-- translation-source-sha256: fc1a2e97a8723546a93893b9616f89eb0274153eea195dcdabeb70b5119d5548 ## Deploy the vision model -->
+<!-- translation-source-sha256: d2c74666a73f1e1ca0f029bf01300856c8bf933daba7477ff884f3e6007c868a ## Deploy the vision model -->
 
-<!-- translation-source-sha256: 730d62948baecd12de4e994d974edf01655566f7910511de84b300f6de1d7358 ## Configure the parsing client -->
+<!-- translation-source-sha256: e4367313ccfe5b62a0568c57e9da047fcb1413a11ce56056c32e09421243aa91 ## Configure the parsing client -->
 
-<!-- translation-source-sha256: 3655c6b99ad7bcceb825e86a2cb84bd6a7bb8ed94c28c58624ba060451f4a768 ## Inspect status and diagnose errors -->
+<!-- translation-source-sha256: 18b256b6d1d9d030995acb0843f011a8eac4c29d9b917eea3b6b418297cb8a73 ### Keep using the 2.7.6 client -->
 
-<!-- translation-source-sha256: af584c84c26cf227a722e7cfe3d5863d3bc47df288405a21fd1c6ad6714d4aa1 ## Interface and scope -->
+<!-- translation-source-sha256: bc09f4d2a26e29d2ba4e84fa4978c90e8e2da1739a571e2895d6dd3288c59554 ## Inspect status and diagnose errors -->
+
+<!-- translation-source-sha256: a6c56240dc83fd04ff73c119dc408bb05dcf986af7bcd4a6a144db5ed4626946 ## Interface and scope -->
