@@ -25,17 +25,7 @@ var runnerAscendModel = regexp.MustCompile(`^cann[0-9]+(?:\.[0-9]+)*-(910b|a2|a3
 // model only in its notes, and a second stored copy of what the reference
 // already says could drift from it.
 func RunnerImageChipFamily(imageRef string) string {
-	ref := strings.TrimSpace(imageRef)
-	if at := strings.IndexByte(ref, '@'); at >= 0 {
-		ref = ref[:at]
-	}
-	slash := strings.LastIndexByte(ref, '/')
-	repoTag := ref[slash+1:]
-	repo, tag, found := strings.Cut(repoTag, ":")
-	if !found || !strings.EqualFold(repo, runnerRepository) {
-		return ""
-	}
-	match := runnerAscendModel.FindStringSubmatch(strings.ToLower(tag))
+	match := runnerAscendModel.FindStringSubmatch(strings.ToLower(runnerTag(imageRef)))
 	if match == nil {
 		return ""
 	}
@@ -48,7 +38,26 @@ func RunnerImageChipFamily(imageRef string) string {
 		return "310p"
 	case "950":
 		return "950"
-	default:
+	}
+	return ""
+}
+
+// RebuildOnWake matches runners that require a new engine after sleep.
+func RebuildOnWake(vendor, imageRef string) bool {
+	spec, _ := vendorSpecOf(vendor)
+	return spec.rebuildOnWakeTag != "" && spec.rebuildOnWakeTag == runnerTag(imageRef)
+}
+
+func runnerTag(imageRef string) string {
+	ref := strings.TrimSpace(imageRef)
+	if at := strings.IndexByte(ref, '@'); at >= 0 {
+		ref = ref[:at]
+	}
+	slash := strings.LastIndexByte(ref, '/')
+	repoTag := ref[slash+1:]
+	repo, tag, found := strings.Cut(repoTag, ":")
+	if !found || !strings.EqualFold(repo, runnerRepository) {
 		return ""
 	}
+	return tag
 }

@@ -69,6 +69,8 @@ var hygonVendor = vendorSpec{
 	partition:             hygonLogicalBackend{},
 	ownCatalogImage:       true,
 	sleepPoolOnHostMemory: true,
+	// This runner can report success after restoring corrupt weights from either sleep level.
+	rebuildOnWakeTag: "dtk26.04-vllm0.21.0-r4",
 
 	cardChecks: true,
 	checks:     []string{CheckRuntime},

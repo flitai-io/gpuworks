@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/commandlog"
 	"gpuworks.ai/gpuworks/internal/engines"
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -25,8 +26,7 @@ const sleepOrderTimeout = proto.SleepOrderTimeout
 
 // This file is the agent's implementation of the vLLM sleep-mode protocol,
 // which is the only sleep protocol an engine profile declares today
-// (SleepAPI "/sleep"). The three-step L2 wake is protocol knowledge, not
-// deployment knowledge: it is the same for every model and image.
+// (SleepAPI "/sleep"). Runners unable to reload weights safely need a fresh generation.
 //
 //	POST /sleep?level=N&mode=M   level 1 offloads weights to host RAM and drops the
 //	                             KV cache; level 2 discards both. mode says what
@@ -79,6 +79,12 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 		return
 	}
 
+	// Changing levels also wakes the old process before it goes back to sleep.
+	if cur > 0 && accelerator.RebuildOnWake(e.proberVendor(), spec.Image) {
+		e.reportUncertainSleep(spec, fmt.Errorf("this runner cannot reliably restore weights after L%d sleep", cur),
+			errors.New("a fresh engine must load the weights before serving"))
+		return
+	}
 	orderCtx, stop := e.watchEngine(ctx, spec)
 	err := e.applySleepLevel(orderCtx, spec, cur, spec.DesiredSleep)
 	died := diedDuring(orderCtx)
@@ -281,7 +287,7 @@ func (e *Engine) wakeFrom(ctx context.Context, base string, level int) error {
 // the request is given up and the error is the *engineDied the caller reports
 // the container's own reason for.
 func (e *Engine) prewarmSleep(ctx context.Context, spec proto.InstanceDesiredState, id string) error {
-	if !spec.Sleepable {
+	if !spec.Sleepable || accelerator.RebuildOnWake(e.proberVendor(), spec.Image) {
 		return nil
 	}
 	ctx, stop := e.watchEngine(ctx, spec)

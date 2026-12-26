@@ -127,6 +127,7 @@ type vendorSpec struct {
 	// sleepPoolOnHostMemory and sharedByMemory: see the functions of the
 	// same names.
 	sleepPoolOnHostMemory bool
+	rebuildOnWakeTag      string
 	// engramInHostByDefault: see EngramInHostByDefault.
 	engramInHostByDefault bool
 	sharedByMemory        bool
