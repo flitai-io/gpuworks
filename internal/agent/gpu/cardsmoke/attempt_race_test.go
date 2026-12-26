@@ -28,7 +28,7 @@ func TestAnAttemptThatReturnsAtItsDeadlineLeavesNoStuckMark(t *testing.T) {
 	card := cards("a")[0]
 	for i := range 1000 {
 		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-		res := r.attempt(ctx, card, time.Millisecond)
+		res := r.attempt(ctx, card, time.Millisecond, true, 0)
 		if res.back != nil {
 			<-res.back
 		}

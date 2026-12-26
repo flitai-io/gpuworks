@@ -103,7 +103,7 @@ func (r *Runner) CheckCard(ctx context.Context, ident string) (Outcome, string) 
 			return Outcome{}, SkipBusy
 		}
 		before, heldBefore := r.answerCount(ident), r.notHeldCount(ident)
-		_, inProgress := r.tryUnlessBusy(ctx, card, false)
+		_, inProgress := r.tryUnlessBusy(ctx, card, false, false, 0)
 		if r.notHeldCount(ident) != heldBefore {
 			return Outcome{}, SkipNotHeld
 		}

@@ -66,3 +66,44 @@ func TestServingCardsBesidesCountsOnlyTheOtherInstancesThatServe(t *testing.T) {
 		t.Fatalf("serving after the slices exited = %+v, want the die left out", got)
 	}
 }
+
+// ActiveCardsBesides includes both serving instances and instances actively
+// starting/loading (inFlight), while excluding failed instances that are no
+// longer reconciling.
+func TestActiveCardsBesidesIncludesLaunchingInstancesAndExcludesFailed(t *testing.T) {
+	driver := newLivenessDriver()
+	e, log := newLivenessEngine(t, driver)
+	e.prober = &gpu.FixedProber{VendorName: "nvidia", GPUs: []proto.GPUInfo{nvidiaCard(0, "0000:c1:00.0"), nvidiaCard(1, "0000:c2:00.0")}}
+	const die0 = "pci:0000:c1:00.0"
+	const die1 = "pci:0000:c2:00.0"
+
+	launching := runningSpec("launching", 1) // health port unreachable -> stays inFlight
+	launching.GPUIndexes, launching.GPUIdents = []int{0}, []string{die0}
+	failed := runningSpec("failed", 1)
+	failed.GPUIndexes, failed.GPUIdents = []int{1}, []string{die1}
+
+	e.SetDesiredFull(context.Background(), []proto.InstanceDesiredState{launching, failed})
+	deadline := time.Now().Add(5 * time.Second)
+	for (!driver.exists(containerName(launching.UUID)) || !driver.exists(containerName(failed.UUID))) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	driver.exit(containerName(failed.UUID), 1, false)
+	log.waitFor(t, proto.InstFailed, 1)
+	waitIdle(t, e, failed.UUID)
+
+	// While launching is still inFlight on die0, ActiveCardsBesides(failed)
+	// reports die0 so a failure re-check does not probe over the launching
+	// instance.
+	if got := e.ActiveCardsBesides(failed.UUID); !slices.Equal(got.Idents, []string{die0}) {
+		t.Fatalf("ActiveCardsBesides(failed) = %+v, want [%s]", got, die0)
+	}
+	// Failed is idle and not serving, so ActiveCardsBesides(launching) does
+	// not include die1.
+	if got := e.ActiveCardsBesides(launching.UUID); len(got.Idents) != 0 || len(got.Indexes) != 0 {
+		t.Fatalf("ActiveCardsBesides(launching) = %+v, want empty", got)
+	}
+
+	// Clean up launching so its goroutine exits cleanly.
+	driver.exit(containerName(launching.UUID), 1, false)
+	waitIdle(t, e, launching.UUID)
+}
