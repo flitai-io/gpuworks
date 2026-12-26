@@ -56,7 +56,7 @@ func TestSplashProfilesShareTheEngineContract(t *testing.T) {
 			t.Errorf("%s: entrypoint %v args %v", name, spec.Entrypoint, spec.Args)
 		}
 		for flag, want := range map[string]string{
-			"--max-memory":        "${GPUWORKS_SPLASH_MAX_MEMORY}",
+			"--max-memory":        "${GPUWORKS_SPLASH_MAX_MEMORY_GIB}G",
 			"--draft-model":       "/models/draft",
 			"--idle-release":      "off",
 			"--served-model-name": "${GPUWORKS_SERVED_MODEL_NAME}",
@@ -88,8 +88,16 @@ func TestSplashProfilesShareTheEngineContract(t *testing.T) {
 		}
 		gpu := placement.GPU{Count: 1, Vendor: "apple", Names: []string{"Apple M4 Max"}, MemoriesGiB: []float64{96}, MinMemoryGiB: 96}
 		result, err := placement.Resolve(context.Background(), spec.Placement.Resolver, gpu)
-		if err != nil || result.Reason != "" || result.Variables["SPLASH_MAX_MEMORY"] == nil {
+		if err != nil || result.Reason != "" || result.Variables["SPLASH_MAX_MEMORY_GIB"] == nil {
 			t.Errorf("%s: placement on a 128 GB Mac = %+v, %v", name, result, err)
+		}
+		// The resolver answers a number; the launch spells it as Splash's size.
+		args, err := placement.Expand(spec.Args, placement.RuntimeVariables(result, 1, 1, "/model"), true)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if i := slices.Index(args, "--max-memory"); i < 0 || args[i+1] != "32G" {
+			t.Errorf("%s: launch does not hold Splash to 32G: %v", name, args)
 		}
 	}
 }

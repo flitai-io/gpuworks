@@ -6743,7 +6743,7 @@ specs:
   - --announce-served-name
   - --no-webui
   - --max-memory
-  - ${GPUWORKS_SPLASH_MAX_MEMORY}
+  - ${GPUWORKS_SPLASH_MAX_MEMORY_GIB}G
   - --kv-format
   - nvfp4
   - --max-concurrent-requests
@@ -6788,7 +6788,7 @@ specs:
           # Metal memory: a 48 GB Mac (36 GiB for Metal) or larger.
           if gpu.min_memory_gib < 34:
               return reject("needs a 48 GB Mac or larger: Splash keeps about 24 GB resident plus 16 lanes within 32 GiB")
-          return accept(gpu_memory_mib_per_device=32768, variables={"SPLASH_MAX_MEMORY": "32G"})
+          return accept(gpu_memory_mib_per_device=32768, variables={"SPLASH_MAX_MEMORY_GIB": 32})
   api:
     health_endpoint: /ready
     operations:

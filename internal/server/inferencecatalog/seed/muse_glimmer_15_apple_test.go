@@ -2,6 +2,7 @@ package seed
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -94,8 +95,8 @@ func TestMuseGlimmer15AppleSplashPlacement(t *testing.T) {
 				}
 				return
 			}
-			if got := out.Placement.Variables["SPLASH_MAX_MEMORY"]; got != "32G" {
-				t.Fatalf("SPLASH_MAX_MEMORY = %v, want 32G", got)
+			if got := out.Placement.Variables["SPLASH_MAX_MEMORY_GIB"]; fmt.Sprint(got) != "32" {
+				t.Fatalf("SPLASH_MAX_MEMORY_GIB = %v, want 32", got)
 			}
 		})
 	}
@@ -130,7 +131,7 @@ func TestMuseGlimmer15AppleSplashLaunch(t *testing.T) {
 		"--model-dir":               "/models/target/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
 		"--mmproj":                  "/models/target/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf",
 		"--draft-model":             "/models/draft",
-		"--max-memory":              "${GPUWORKS_SPLASH_MAX_MEMORY}",
+		"--max-memory":              "${GPUWORKS_SPLASH_MAX_MEMORY_GIB}G",
 		"--served-model-name":       "${GPUWORKS_SERVED_MODEL_NAME}",
 		"--port":                    "${GPUWORKS_API_PORT}",
 		"--kv-format":               "q4_gs32_zpf16",
