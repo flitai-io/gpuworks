@@ -79,8 +79,9 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 		return
 	}
 
-	if cur == proto.SleepLevelL2 && spec.DesiredSleep < cur && accelerator.RebuildOnL2Wake(e.proberVendor(), spec.Image) {
-		e.reportUncertainSleep(spec, errors.New("this runner cannot reliably reload weights after L2 sleep"),
+	// Changing levels also wakes the old process before it goes back to sleep.
+	if cur > 0 && accelerator.RebuildOnWake(e.proberVendor(), spec.Image) {
+		e.reportUncertainSleep(spec, fmt.Errorf("this runner cannot reliably restore weights after L%d sleep", cur),
 			errors.New("a fresh engine must load the weights before serving"))
 		return
 	}
@@ -286,7 +287,7 @@ func (e *Engine) wakeFrom(ctx context.Context, base string, level int) error {
 // the request is given up and the error is the *engineDied the caller reports
 // the container's own reason for.
 func (e *Engine) prewarmSleep(ctx context.Context, spec proto.InstanceDesiredState, id string) error {
-	if !spec.Sleepable {
+	if !spec.Sleepable || accelerator.RebuildOnWake(e.proberVendor(), spec.Image) {
 		return nil
 	}
 	ctx, stop := e.watchEngine(ctx, spec)

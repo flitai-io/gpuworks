@@ -42,10 +42,10 @@ func RunnerImageChipFamily(imageRef string) string {
 	return ""
 }
 
-// RebuildOnL2Wake matches runners that can acknowledge an incomplete weight reload.
-func RebuildOnL2Wake(vendor, imageRef string) bool {
+// RebuildOnWake matches runners that require a new engine after sleep.
+func RebuildOnWake(vendor, imageRef string) bool {
 	spec, _ := vendorSpecOf(vendor)
-	return spec.rebuildOnL2WakeTag != "" && spec.rebuildOnL2WakeTag == runnerTag(imageRef)
+	return spec.rebuildOnWakeTag != "" && spec.rebuildOnWakeTag == runnerTag(imageRef)
 }
 
 func runnerTag(imageRef string) string {
