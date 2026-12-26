@@ -67,6 +67,7 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `nvfp4-onecat-v100-dflash2` | Tesla V100 32 GB × 4（单机，NVLink） | [1CatRT](https://github.com/1CatAI/1CatRT) 2.0.0（原 1Cat-vLLM，纯 Rust + 预编译 SM70 内核，镜像 `cuda12.8-v100-onecat2.0.0-r1`）：RadixArk NVFP4 权重在 V100 上软件解码，`incoai/Qwen4-35B-A3B-DFlash2` 草稿挂在 `/models/draft`，INT8 KV，1M 上下文；首次启动把权重打包成 `.1cw` 放进托管缓存目录（约 50 秒），之后重启约 15 秒就绪。见文末「V100（1CatRT 2.0）」实测 |
 | `nvfp4-onecat-v100` | Tesla V100 32 GB × 2 | 同上引擎与权重，用模型自带的 MTP-4，不需要草稿权重 |
 | `fp8-onecat-v100-dflash2` | Tesla V100 32 GB × 4 | 同上引擎，官方 FP8 权重（V100 没有 FP8 张量核，软件解码）+ DFlash2 草稿 |
+| `mlx4-splash-apple-dflash2` | Apple M3 及以上、macOS 26.4 及以上、≥48 GB 内存的 Mac | Splash 1.9.1：mlx-community 的 MLX 4bit 权重 + incoai DFlash-2 草稿模型，PLE 表从 SSD 流式读取（常驻约 24 GB），长请求 KV 落 SSD 缓存，32 GiB 内存预算即可 1M 上下文；NVFP4 KV、16 条并发通道 |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 
@@ -481,3 +482,17 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - **冷启动多长度扩展（`256 → 28,672` token，C=1）**：112× 长度跨度内预填线性保持 `5,450–6,000 tok/s`（28K TTFT：W8A8 `5.18 s` / W4A8 `5.26 s`），单流解码无明显衰减。
 - **自动前缀缓存（APC）冷/热对比（`8K / 16K`）**：单流热命中 TTFT 在 8K 降 `12.6×`（`1.4 s → 110–112 ms`）、16K 降 `19.3×–20.3×`（`2.9 s → 143–148 ms`）；并发聚合吞吐在 8K C=16 提升 `7.0×–8.1×`（`516–593 tok/s`），16K C=8 提升 `10.1×–10.7×`（`387–407 tok/s`）。
 - **W8A8 与 W4A8 选型建议**：MXC550 上原生 `INT8×INT8` MoE 预填比需寄存器解包的 W4A8 快 `1.36×`（2,880 token 预填 `34.7 ms` vs `47.1 ms`），因此中并发（`C ≤ 48`）、偏重预填与高频短请求场景 W8A8 表现突出（异步 GSM8K C=48 达 `1,382 tok/s`）；W4A8 节省 `15 GiB` 显存、KV 池扩容 `1.76×`（`874K` token），GSM8K 全集精度与 W8A8 持平（`96.74%` vs `96.66%`），在高并发（`C = 64..96`）与单流极限解码（`197.5 tok/s`）上优势明显。
+
+## 实测（Mac Studio M4 Max 128 GB，Splash 1.9.1）
+
+2026-12-21 经 GPUWorks 部署与网关实测，档位 `mlx4-splash-apple-dflash2`，环境包 `metal26.4-splash1.9.1-r1`（macOS 26.5）。默认采样；单路为每次 1,024 token 输出；并发为每请求 512 token；预填充为冷启动（不复用前缀缓存）。
+
+| 指标 | 结果 |
+| --- | --- |
+| 单路 decode（代码 / 数学 / JSON / 中文对话） | 208–216 / 296–324 / 289–298 / 204–213 tok/s |
+| 4 / 8 / 16 路合计 | 396 / 501 / 595 tok/s（16 路 TTFT P50 0.32 s） |
+| 冷预填 7K / 27K / 110K token | 2,003 / 1,955 / 1,866 tok/s（110K token 首 token 59 s） |
+| GSM8K 前 100 题 | 97/100 |
+
+- Splash 常驻约 24 GB（11 GB 的 PLE n-gram 表留在 SSD，按需读取），长请求的 KV 写入 SSD 缓存，因此 32 GiB 预算下上下文为完整 1M；`--kv-format nvfp4`（模型训练时的 KV 格式）与 INT8 KV 实测相同。
+- 工具调用与图片输入经网关验证通过；从点击部署到就绪 40 秒（权重已在节点上）。
