@@ -69,6 +69,8 @@ var hygonVendor = vendorSpec{
 	partition:             hygonLogicalBackend{},
 	ownCatalogImage:       true,
 	sleepPoolOnHostMemory: true,
+	// HcuRotaryEmbedding can fail to reload even when the runner reports success.
+	rebuildOnL2WakeTag: "dtk26.04-vllm0.21.0-r4",
 
 	cardChecks: true,
 	checks:     []string{CheckRuntime},

@@ -45,3 +45,13 @@ func TestRunnerImageChipFamilyMatchesNodeFamilies(t *testing.T) {
 		}
 	}
 }
+
+func TestRebuildOnL2WakeIsScopedToVendorAndRunner(t *testing.T) {
+	const image = "mirror:5000/gpuworks/gpuworks-runner:dtk26.04-vllm0.21.0-r4"
+	if !RebuildOnL2Wake(VendorHygon, image) {
+		t.Fatal("affected mirrored image must rebuild")
+	}
+	if RebuildOnL2Wake(VendorNVIDIA, image) || RebuildOnL2Wake(VendorHygon, "custom:dtk26.04-vllm0.21.0-r4") || RebuildOnL2Wake("", "") {
+		t.Fatal("unrelated vendor or repository must retain normal wake")
+	}
+}
