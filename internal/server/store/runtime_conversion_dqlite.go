@@ -245,7 +245,7 @@ func ConvertRuntimeSQLiteWith(ctx context.Context, dataDir string, o OpenOptions
 			return RuntimeConversion{}, &RuntimeConversionError{Database: dbPath, Err: err}
 		}
 	}
-	if err := processAuditRestoreMarkerSQLite(ctx, dbPath, o.Audit); err != nil {
+	if err := processAuditRestoreMarkerSQLite(dbPath, o.Audit); err != nil {
 		return RuntimeConversion{}, &RuntimeConversionError{Database: dbPath, Migrated: missing > 0, Err: err}
 	}
 	operation, err := ImportRuntimeSQLiteWith(ctx, dataDir, dbPath, o)
@@ -253,6 +253,25 @@ func ConvertRuntimeSQLiteWith(ctx context.Context, dataDir string, o OpenOptions
 		return RuntimeConversion{}, &RuntimeConversionError{Database: dbPath, OperationDir: operation, Migrated: missing > 0, Err: err}
 	}
 	return RuntimeConversion{Outcome: RuntimeConversionConverted, OperationDir: operation}, nil
+}
+
+// processAuditRestoreMarkerSQLite processes any pending AuditRestoreMarkerFile
+// on a stopped SQLite database before converting/importing it (even when no
+// migrations are missing).
+func processAuditRestoreMarkerSQLite(dbPath string, audit bool) error {
+	if !audit || dbPath == "" || isInMemoryDSN(dbPath) {
+		return nil
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(dbPath), AuditRestoreMarkerFile)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	st, err := OpenWith(dbPath, bus.New(), OpenOptions{Audit: true})
+	if err != nil {
+		return err
+	}
+	return st.Close()
 }
 
 // checkSQLiteAuditMarker refuses to convert a SQLite database that keeps
