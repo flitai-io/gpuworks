@@ -370,7 +370,7 @@ func (m *matrixFile) versionFromItem(item matrixItem, registry string) (manifest
 			sources = item.RegistrySources
 			for _, source := range sources {
 				mirror, ok := strings.CutSuffix(source, ":"+immutable)
-				if !ok || !slices.Contains(publishedRegistries, mirror) || source == ref {
+				if !ok || source == ref || (mirror != DefaultRegistry && !slices.Contains(publishedRegistries, mirror)) {
 					return manifest.ManifestVersion{}, tag, fmt.Errorf("%s: invalid mirror %q", immutable, source)
 				}
 			}

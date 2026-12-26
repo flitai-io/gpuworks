@@ -285,8 +285,8 @@ func TestSyncSeedSkipsConflicts(t *testing.T) {
 }
 
 // The embedded seed is the gpuworks-runner matrix: every version is an
-// immutable runner tag with its two public copies (quay, SWR) and nothing
-// else - an internal registry is an installation's own rule - every accelerator framework the
+// immutable runner tag with copies only at public repositories. An internal
+// registry is an installation's own rule. Every accelerator framework the
 // product supports has images, and no launch defaults or vendor labels ride
 // along (the generator itself is tested in cmd/gpuworks-image-manifest).
 func TestBuiltinSeedIsRunnerMatrix(t *testing.T) {
@@ -306,7 +306,7 @@ func TestBuiltinSeedIsRunnerMatrix(t *testing.T) {
 					t.Fatalf("prebuilt artifact %s has no registry digest", image.ImageRef)
 				}
 				for _, source := range image.RegistrySources {
-					if source != "quay.io/gpuworks/gpuworks-runner:"+image.Name {
+					if source != "quay.io/gpuworks/gpuworks-runner:"+image.Name && source != "gpuworks/gpuworks-runner:"+image.Name {
 						t.Fatalf("unexpected mirror %s for %s", source, image.Name)
 					}
 				}
