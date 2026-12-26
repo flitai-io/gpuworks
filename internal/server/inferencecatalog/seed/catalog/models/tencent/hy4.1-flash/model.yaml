@@ -348,6 +348,269 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 
+# TP4 stores Engram in host RAM to leave space for a 1M BF16 KV pool.
+# The per-rank THP hint below only changes first-touch timing inside this container.
+- name: int4-sglang-ppu-810e-tp4-dfly21-1m-stream
+  display_name_zh_cn: PPU 810E · INT4 · 4 卡 · 1M · 4K 分块 · 优先解码
+  display_name_en: PPU 810E · INT4 · 4 GPUs · 1M decode priority, 4K chunks
+  scenario: latency
+  engine: sglang
+  image: lmsysorg/sglang-ppu:glm-5.4
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r1
+  - docker.io/lmsysorg/sglang-ppu:glm-5.4
+  weights:
+    quantization: int4
+    sources:
+    - modelscope:
+        repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
+        revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
+  weight_bytes: 215403528059
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  memlock_unlimited: true
+  start_timeout_sec: 7200
+  dirs:
+  - name: jit-cache
+    mount_path: /root/.cache/sglang
+    limit_bytes: 21474836480
+  - name: ppu-rtccache
+    mount_path: /root/.cache/ppu_rtccache
+    limit_bytes: 10737418240
+  assets:
+  - file: assets/hy41-flash-ppu-810e.tar.gz
+    sha256: 0de487c9d5b5ae0018a8321574b3962f8f5041dbcb9d3c950bbf40c88f9ec0b3
+    size_bytes: 115307
+    unpack_to: /opt/gpuworks/hy41-flash-ppu-810e
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - ${TP_SIZE}
+  - --ep-size
+  - ${TP_SIZE}
+  - --dtype
+  - bfloat16
+  - --kv-cache-dtype
+  - bfloat16
+  - --attention-backend
+  - dsa
+  - --moe-runner-backend
+  - deep_gemm
+  - --mem-fraction-static
+  - '0.88'
+  - --chunked-prefill-size
+  - '4096'
+  - --max-running-requests
+  - '64'
+  - --cuda-graph-max-bs-decode
+  - '64'
+  - --scheduler-recv-interval
+  - '10'
+  - --speculative-algorithm
+  - DFLY
+  - --speculative-num-draft-tokens
+  - '8'
+  - --reasoning-parser
+  - hunyuan
+  - --tool-call-parser
+  - hunyuan
+  - --dist-timeout
+  - '3600'
+  - --watchdog-timeout
+  - '3600'
+  - --enable-metrics
+  - --enable-cache-report
+  - --context-length
+  - '1048576'
+  - --max-total-tokens
+  - '1048832'
+  - --page-size
+  - '64'
+  - --prefill-decode-interval
+  - '64'
+  - --prefill-decode-interval-min-bs
+  - '1'
+  env:
+    SGLANG_SAIL_DEEPGEMM_MOE_TP_FUSED: '0'
+    SGLANG_JIT_DEEPGEMM_FAST_WARMUP: '1'
+    HY4_ENGRAM_CPU_OFFLOAD: '1'
+    GPUWORKS_HY4_DENSE_INDEX_SKIP: '1'
+    GLOO_SOCKET_IFNAME: lo
+    PPU_RTCCACHE_DIR: /root/.cache/ppu_rtccache
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    NCCL_IB_DISABLE: '1'
+    NCCL_P2P_LEVEL: SYS
+  pre_start_script: |
+    set -e
+    python3 /opt/gpuworks/hy41-flash-ppu-810e/apply_patch.py
+    python3 -B - <<'HY41_ENGRAM_PAGES'
+    from hashlib import sha256
+    from pathlib import Path
+    import sysconfig
+
+    # Defer the per-rank THP hint until after first touch on this Linux THP policy.
+    # Per-node sharing, data layout, host registration and the lookup kernel stay intact.
+    thp = Path('/sys/kernel/mm/transparent_hugepage')
+    try:
+        enabled = (thp / 'enabled').read_text()
+        defrag = (thp / 'defrag').read_text()
+    except OSError:
+        enabled = defrag = ''
+    if '[always]' in enabled and ('[madvise]' in defrag or '[defer+madvise]' in defrag):
+        path = Path(sysconfig.get_path('purelib')) / 'sglang/srt/layers/engram.py'
+        if path.resolve() != path or path.is_mount():
+            raise RuntimeError('Expected an image-local SGLang module')
+        src = path.read_bytes()
+        before = '8ceb0746a9d5d2e9c559adcde8c7b86f9bcd3371e71bcd2df9f85f38342b2bcf'
+        after = 'd8da8eaa181483eb614ed94a31c45b5c7584f7824c2203991e64d23edfada94f'
+        if sha256(src).hexdigest() != after:
+            hint = b'        self.mm.madvise(mmap.MADV_HUGEPAGE)\n'
+            touch = b'            np.frombuffer(self.mm, dtype=np.uint8)[:: mmap.PAGESIZE] = 0\n'
+            if sha256(src).hexdigest() != before or src.count(hint) != 1 or src.count(touch) != 1:
+                raise RuntimeError('Check the SGLang Engram version before applying the per-rank THP change')
+            src = src.replace(hint, b'        if per_node:\n    ' + hint)
+            src = src.replace(touch, touch + b'    ' + hint)
+            if sha256(src).hexdigest() != after:
+                raise RuntimeError('Unexpected Engram source after applying the per-rank THP change')
+            compile(src, str(path), 'exec')
+            path.write_bytes(src)
+        print('HY4_ENGRAM per-rank THP hint after first touch', sha256(path.read_bytes()).hexdigest())
+    else:
+        print('HY4_ENGRAM retaining the default THP policy')
+    HY41_ENGRAM_PAGES
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 4 or gpu.nnodes != 1:
+              return reject("this recipe requires exactly 4 PPU-ZW810E cards on one node")
+          if gpu.min_memory_gib < 96:
+              return reject("each card requires 96 GiB HBM (PPU-ZW810E)")
+          return accept(gpu_memory_mib_per_device=86016,
+                        variables={"TP_SIZE": 4, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+
+# TP8 keeps Engram on device. Both long-prompt profiles prioritize decode
+# from the first active stream to limit stalls between prefill chunks.
+- name: int4-sglang-ppu-810e-tp8-dfly21-1m-fast-decode
+  display_name_zh_cn: PPU 810E · INT4 · 8 卡 · 1M · 16K 分块 · 长输入流式
+  display_name_en: PPU 810E · INT4 · 8 GPUs · 1M long-context streaming, 16K chunks
+  scenario: latency
+  engine: sglang
+  image: lmsysorg/sglang-ppu:glm-5.4
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r1
+  - docker.io/lmsysorg/sglang-ppu:glm-5.4
+  weights:
+    quantization: int4
+    sources:
+    - modelscope:
+        repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
+        revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
+  weight_bytes: 215403528059
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  dirs:
+  - name: jit-cache
+    mount_path: /root/.cache/sglang
+    limit_bytes: 21474836480
+  - name: ppu-rtccache
+    mount_path: /root/.cache/ppu_rtccache
+    limit_bytes: 10737418240
+  assets:
+  - file: assets/hy41-flash-ppu-810e.tar.gz
+    sha256: 0de487c9d5b5ae0018a8321574b3962f8f5041dbcb9d3c950bbf40c88f9ec0b3
+    size_bytes: 115307
+    unpack_to: /opt/gpuworks/hy41-flash-ppu-810e
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - ${TP_SIZE}
+  - --ep-size
+  - ${TP_SIZE}
+  - --dtype
+  - bfloat16
+  - --kv-cache-dtype
+  - bfloat16
+  - --attention-backend
+  - dsa
+  - --moe-runner-backend
+  - deep_gemm
+  - --mem-fraction-static
+  - '0.88'
+  - --chunked-prefill-size
+  - '16384'
+  - --max-running-requests
+  - '64'
+  - --cuda-graph-max-bs-decode
+  - '64'
+  - --scheduler-recv-interval
+  - '10'
+  - --speculative-algorithm
+  - DFLY
+  - --speculative-num-draft-tokens
+  - '8'
+  - --reasoning-parser
+  - hunyuan
+  - --tool-call-parser
+  - hunyuan
+  - --dist-timeout
+  - '3600'
+  - --watchdog-timeout
+  - '3600'
+  - --enable-metrics
+  - --enable-cache-report
+  - --prefill-decode-interval
+  - '128'
+  - --prefill-decode-interval-min-bs
+  - '1'
+  - --context-length
+  - '1048576'
+  - --max-total-tokens
+  - '1048832'
+  - --page-size
+  - '64'
+  env:
+    SGLANG_SAIL_DEEPGEMM_MOE_TP_FUSED: '0'
+    SGLANG_JIT_DEEPGEMM_FAST_WARMUP: '1'
+    HY4_ENGRAM_CPU_OFFLOAD: '0'
+    GPUWORKS_HY4_DENSE_INDEX_SKIP: '1'
+    GLOO_SOCKET_IFNAME: lo
+    PPU_RTCCACHE_DIR: /root/.cache/ppu_rtccache
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    NCCL_IB_DISABLE: '1'
+    NCCL_P2P_LEVEL: SYS
+  pre_start_script: |
+    set -e
+    python3 /opt/gpuworks/hy41-flash-ppu-810e/apply_patch.py
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 8 or gpu.nnodes != 1:
+              return reject("this recipe requires exactly 8 PPU-ZW810E cards on one node")
+          if gpu.min_memory_gib < 96:
+              return reject("each card requires 96 GiB HBM (PPU-ZW810E)")
+          return accept(gpu_memory_mib_per_device=86016,
+                        variables={"TP_SIZE": 8, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+
 # Eight Hygon BW1000 (gfx936, 64 GiB HBM2e/card, full-mesh HSW) running the
 # shared 150.28 GB Channel-INT4-w4a8 + Per-Row FP8 E4M3 Engram checkpoint with
 # HY4_ENGRAM_CPU_OFFLOAD=1 (14.33 GiB/card weights), built-in DFly2.1
