@@ -1,0 +1,813 @@
+--- a/ggml/src/ggml-cpu/ops.cpp
++++ b/ggml/src/ggml-cpu/ops.cpp
+@@ -11974,6 +11974,10 @@
+                     continue;
+                 }
+             }
++            if (!blocks && score && dst->op_params[0] == 0x48593431) {
++                for (int32_t k = 0; k < 4; ++k) { keep(4*p+k); }
++                continue;
++            }
+             if (!blocks) {
+                 keep(p);
+                 continue;
+@@ -12458,12 +12462,41 @@
+     }
+ }
+
++static void hy41_cpu_pool4(const ggml_compute_params * params, ggml_tensor * dst) {
++    const ggml_tensor * k = dst->src[0];
++    const auto * ids = (const int32_t *) dst->src[1]->data;
++    const auto * ape = (const float *) dst->src[2]->data;
++    float * out = (float *) dst->data;
++    for (int p = params->ith; p < dst->ne[1]; p += params->nth) {
++        for (int c = 0; c < 128; ++c) {
++            float x[4], a[4], mx = -INFINITY, sum = 0.0f;
++            for (int m = 0; m < 4; ++m) {
++                const auto * src = (const ggml_fp16_t *)((const char *) k->data + size_t(ids[4*p+m])*k->nb[1]);
++                x[m] = ggml_fp16_to_fp32(src[c]);
++                a[m] = ggml_fp16_to_fp32(src[128+c]) + ape[128*m+c];
++                mx = std::max(mx,a[m]);
++            }
++            for (int m = 0; m < 4; ++m) {
++                a[m] = std::exp(a[m]-mx);
++                sum += a[m];
++            }
++            const float inv = 1.0f/sum;
++            float acc = 0.0f;
++            for (int m = 0; m < 4; ++m) {
++                acc += x[m]*(a[m]*inv);
++            }
++            out[128*p+c] = acc;
++        }
++    }
++}
++
+ typedef void (*ggml_internal_op_fun)(const ggml_compute_params * params, ggml_tensor * dst);
+
+ static const struct {
+     const char         * id;
+     ggml_internal_op_fun fun;
+ } ggml_internal_ops[] = {
++    { "ggml_internal_hy41_pool4", hy41_cpu_pool4 },
+     { "ggml_internal_saxpy",      ggml_compute_forward_internal_saxpy },
+     { "ggml_internal_top_k_rows", ggml_compute_forward_top_k_rows     },
+ };
+--- a/ggml/src/ggml-cuda/internal-ops.cu
++++ b/ggml/src/ggml-cuda/internal-ops.cu
+@@ -1085,6 +1085,53 @@
+         (op->type == GGML_TYPE_I32 || op->type == GGML_TYPE_F16 || op->type == GGML_TYPE_F32);
+ }
+
++// Exact Hy4.1-Flash kpool=4 reduction. For every (pool,channel), gather
++// 4 half precision values and 4 gates, normalize gates in order, then
++// sum separately rounded FP32 products. Padded/edited cells use supplied IDs.
++static __global__ void hy41_pool4_f16_f32(const half * __restrict__ kv,
++                                        const int32_t * __restrict__ ids,
++                                        const float * __restrict__ ape,
++                                        float * __restrict__ out, int stride) {
++    const int p = blockIdx.x, c = threadIdx.x;
++    float x[4], a[4], mx = -INFINITY, sum = 0.0f;
++    #pragma unroll
++    for (int m = 0; m < 4; ++m) {
++        const half * src = kv + int64_t(ids[4*p+m])*stride + c;
++        x[m] = __half2float(src[0]);
++        a[m] = __half2float(src[128]) + ape[128*m+c];
++        mx = fmaxf(mx, a[m]);
++    }
++    #pragma unroll
++    for (int m = 0; m < 4; ++m) {
++        a[m] = expf(a[m]-mx);
++        sum += a[m];
++    }
++    const float inv = 1.0f/sum;
++    float acc = 0;
++    #pragma unroll
++    for (int m = 0; m < 4; ++m) {
++        const float wt = __fmul_rn(a[m],inv);
++        acc = __fadd_rn(acc, __fmul_rn(wt,x[m]));
++    }
++    out[128*p+c] = acc;
++}
++
++static bool hy41_pool4_supported(const ggml_tensor * op) {
++    const ggml_tensor * k = op->src[0], * i = op->src[1], * a = op->src[2];
++    return k && i && a && k->type == GGML_TYPE_F16 && k->ne[0] == 256 && k->nb[0] == 2 &&
++           k->nb[1] >= 512 && k->nb[1] <= 0x7fffff && k->nb[1] % 2 == 0 &&
++           i->type == GGML_TYPE_I32 && i->ne[0] == 4 && i->ne[1] == op->ne[1] && ggml_is_contiguous(i) &&
++           a->type == GGML_TYPE_F32 && a->ne[0] == 128 && a->ne[1] == 4 && ggml_is_contiguous(a) &&
++           op->type == GGML_TYPE_F32 && op->ne[0] == 128 && ggml_is_contiguous(op);
++}
++
++static void hy41_pool4(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
++    const ggml_tensor * k = dst->src[0];
++    hy41_pool4_f16_f32<<<(unsigned) dst->ne[1],128,0,ctx.stream()>>>(
++        (const half *) k->data, (const int32_t *) dst->src[1]->data,
++        (const float *) dst->src[2]->data, (float *) dst->data, int(k->nb[1]/2));
++}
++
+ struct ggml_cuda_internal_op {
+     const char * id;
+     bool (*supported)(const ggml_tensor * op);
+@@ -1092,6 +1139,7 @@
+ };
+
+ static const ggml_cuda_internal_op ggml_cuda_internal_ops[] = {
++    { "ggml_internal_hy41_pool4", hy41_pool4_supported, hy41_pool4 },
+     { "ggml_internal_saxpy",        ggml_cuda_internal_saxpy_supported,        ggml_cuda_internal_saxpy        },
+     { "ggml_internal_top_k_rows",   ggml_cuda_internal_top_k_rows_supported,   ggml_cuda_op_top_k_rows         },
+ #ifdef GGML_CUDA_INTERNAL_CACHE_OPS
+--- a/ggml/src/ggml-cuda/top-k-mask.cu
++++ b/ggml/src/ggml-cuda/top-k-mask.cu
+@@ -70,14 +70,14 @@
+         if (score && !(score[p*ss0 + i1*ss1 + i2*ss2 + i3*ss3] > -INFINITY)) {
+             continue;
+         }
+-        if (!blocks) {
++        if (!blocks && n_blk == 1) {
+             if (p < n_kv) {
+                 dst_row[p] = mask_row[p];
+             }
+             continue;
+         }
+         for (int64_t k = 0; k < n_blk; ++k) {
+-            const int32_t c = blocks[k*sb0 + p*sb1];
++            const int32_t c = blocks ? blocks[k*sb0 + p*sb1] : int32_t(p*n_blk+k);
+             if (c >= 0 && c < n_kv) {
+                 dst_row[c] = mask_row[c];
+             }
+@@ -120,7 +120,7 @@
+             (T *) dst->data,
+             n_kv, dst->ne[1], dst->ne[2],
+             mask->ne[1], mask->ne[2], mask->ne[3],
+-            top_k->ne[0], n_pick, blocks ? blocks->ne[0] : 1, extra ? extra->ne[0] : 0,
++            top_k->ne[0], n_pick, blocks ? blocks->ne[0] : ((score && dst->op_params[0] == 0x48593431) ? 4 : 1), extra ? extra->ne[0] : 0,
+             mask->nb[1]/sizeof(T), mask->nb[2]/sizeof(T), mask->nb[3]/sizeof(T),
+             dst->nb[1]/sizeof(T),  dst->nb[2]/sizeof(T),  dst->nb[3]/sizeof(T),
+             top_k->nb[0]/si, top_k->nb[1]/si, top_k->nb[2]/si, top_k->nb[3]/si,
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -1,3 +1,8 @@
++#include "llama-kv-cache-dsa-iswa.h"
++#include "llama-kv-cache-dsa.h"
++#include "llama-kv-cache.h"
++#include <cstdlib>
++#include <cstdio>
+ #include "llama-context.h"
+
+ #include "ggml.h"
+@@ -2126,6 +2131,10 @@
+         return nullptr;
+     }
+
++    static const bool timer = std::getenv("HY41_PROFILE_ENABLED") != nullptr;
++    const bool diag = timer && ubatch.n_tokens == 1;
++    const int64_t ts0 = diag ? ggml_time_us() : 0;
++    const int64_t last_reused = n_reused;
+     auto * res = get_gf_res_prev();
+     auto * gf  = res->get_gf();
+
+@@ -2174,6 +2183,7 @@
+
+         gf_res_prev_active = res;
+     }
++    const int64_t ts1 = diag ? ggml_time_us() : 0;
+
+     // set the input data for the input tensors
+     {
+@@ -2189,13 +2199,32 @@
+         //LLAMA_LOG_INFO("graph set inputs time: %.3f ms\n", (ggml_time_us() - t_start_us)/1000.0);
+     }
+
++    const int64_t ts2 = diag ? ggml_time_us() : 0;
+     const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
++    if (diag) {
++        static thread_local int num = 0, reused = 0;
++        static thread_local int64_t build_us = 0, inputs_us = 0, submit_us = 0;
++        build_us += ts1 - ts0;
++        inputs_us += ts2 - ts1;
++        submit_us += ggml_time_us() - ts2;
++        reused += n_reused > last_reused;
++        if (++num == 32) {
++            std::fprintf(stderr, "HY41_HOST_US_32 build=%d inputs=%d submit=%d reuse=%d\n",
++                    int(build_us/32),int(inputs_us/32),int(submit_us/32),reused);
++            num = reused = 0; build_us = inputs_us = submit_us = 0;
++        }
++    }
+     if (status != GGML_STATUS_SUCCESS) {
+         LLAMA_LOG_ERROR("%s: failed to compute graph, compute status: %d\n", __func__, status);
+         ret = status;
+         return nullptr;
+     }
+
++    // Mark the computed indexer rows valid only after a successful submission.
++    if (model.arch == LLM_ARCH_HY_V4_FLASH && mctx && ubatch.n_tokens == 1) {
++        const auto * mem = static_cast<const llama_kv_cache_dsa_iswa_context *>(mctx);
++        mem->get_dsa()->get_lid()->hy_success();
++    }
+     ret = GGML_STATUS_SUCCESS;
+
+     return res;
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -1,3 +1,5 @@
++#include <cstdlib>
++#include <cstdio>
+ #include "llama-graph.h"
+
+ #include "llama-impl.h"
+@@ -1668,8 +1670,30 @@
+ }
+
+ void llm_graph_result::set_inputs(const llama_ubatch * ubatch) {
++    static const bool diag = std::getenv("HY41_PROFILE_ENABLED") != nullptr;
++    if (!diag || ubatch->n_tokens != 1 || inputs.size() > 32) {
++        for (auto & input : inputs) {
++            input->set_input(ubatch);
++        }
++        return;
++    }
++    static thread_local int samples = 0;
++    static thread_local int64_t us[32] = {};
++    unsigned pos = 0;
+     for (auto & input : inputs) {
++        const auto t = ggml_time_us();
+         input->set_input(ubatch);
++        us[pos++] += ggml_time_us()-t;
++    }
++    if (++samples == 32) {
++        char msg[512] = {};
++        unsigned off = 0;
++        for (unsigned i = 0; i < pos && off < 448; ++i) {
++            off += std::snprintf(msg + off, 512-off, " %d", int(us[i]/32));
++            us[i] = 0;
++        }
++        std::fprintf(stderr,"HY41_INPUT_US_32%s\n", msg);
++        samples = 0;
+     }
+ }
+
+--- a/src/llama-kv-cache.cpp
++++ b/src/llama-kv-cache.cpp
+@@ -1,3 +1,6 @@
++#include <numeric>
++#include <cstdlib>
++#include <string>
+ #include "llama-kv-cache.h"
+
+ #include "llama-impl.h"
+@@ -114,7 +117,7 @@
+         auto it = ctx_map.find(buft);
+         if (it == ctx_map.end()) {
+             ggml_init_params params = {
+-                /*.mem_size   =*/ size_t(2u*(1 + n_stream)*n_layer*ggml_tensor_overhead()),
++                /*.mem_size   =*/ size_t((2u*(1 + n_stream)+1u)*n_layer*ggml_tensor_overhead()),
+                 /*.mem_buffer =*/ NULL,
+                 /*.no_alloc   =*/ true,
+             };
+@@ -234,6 +237,17 @@
+         ggml_tensor * v = has_v ? ggml_new_tensor_3d(ctx, type_v, n_embd_v_gqa, kv_size, n_stream) : nullptr;
+
+         has_k && ggml_format_name(k, "cache_%sk_l%d", name_tag, il);
++        if (is_indexer && !other && n_stream == 1 && n_seq_max == 1 &&
++            model.arch == LLM_ARCH_HY_V4_FLASH && hparams.indexer_kpool == 4 &&
++            hparams.indexer_head_size == 128 && n_embd_k_gqa == 256 && type_k == GGML_TYPE_F16 &&
++            std::getenv("HY41_INC_POOL") && std::string(std::getenv("HY41_INC_POOL")) == "1" &&
++            std::getenv("HY41_POOL4") && std::string(std::getenv("HY41_POOL4")) == "1" &&
++            std::getenv("HY41_DENSE_POOL") && std::string(std::getenv("HY41_DENSE_POOL")) == "1") {
++            auto * derived = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 128, (kv_size + 3)/4 + 1);
++            ggml_format_name(derived, "hy41_pool_l%d", il);
++            hy_keys.emplace(il, derived);
++        }
++
+         has_v && ggml_format_name(v, "cache_%sv_l%d", name_tag, il);
+
+         std::vector<ggml_tensor *> k_stream;
+@@ -422,6 +436,7 @@
+ }
+
+ void llama_kv_cache::clear(bool data) {
++    hy_invalidate();
+     for (uint32_t s = 0; s < n_stream; ++s) {
+         v_cells[s].reset();
+         v_heads[s] = 0;
+@@ -435,6 +450,7 @@
+ }
+
+ bool llama_kv_cache::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1) {
++    hy_invalidate();
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+     if (other) {
+         return true;
+@@ -492,6 +508,7 @@
+ }
+
+ void llama_kv_cache::seq_cp(llama_seq_id seq_id_src, llama_seq_id seq_id_dst, llama_pos p0, llama_pos p1) {
++    hy_invalidate();
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+     if (other) {
+         return;
+@@ -584,6 +601,7 @@
+ }
+
+ void llama_kv_cache::seq_keep(llama_seq_id seq_id) {
++    hy_invalidate();
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+     if (other) {
+         return;
+@@ -611,6 +629,7 @@
+ }
+
+ void llama_kv_cache::seq_add(llama_seq_id seq_id, llama_pos p0, llama_pos p1, llama_pos shift) {
++    hy_invalidate();
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+     if (other) {
+         return;
+@@ -661,6 +680,7 @@
+ }
+
+ void llama_kv_cache::seq_div(llama_seq_id seq_id, llama_pos p0, llama_pos p1, int d) {
++    hy_invalidate();
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+     if (other) {
+         return;
+@@ -849,6 +869,7 @@
+ }
+
+ bool llama_kv_cache::update(llama_context * lctx, bool do_shift, const stream_copy_info & sc_info) {
++    hy_invalidate();
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+     if (other) {
+         return true;
+@@ -1966,6 +1987,39 @@
+
+         //const int64_t t_start = ggml_time_us();
+
++        // A full single stream can use a range mask. Validate membership and
++        // causality from the maintained (pos, cell) index, not by position
++        // arithmetic alone. Multi-dimensional ties use the reference path.
++        if (model.arch == LLM_ARCH_HY_V4_FLASH && !rows && causal_attn &&
++                n_tokens == 1 && n_stream == 1 && this->n_stream == 1 && n_seq_max == 1 &&
++                ubatch->n_seqs_unq == 1 && ubatch->n_seq_id[0] == 1 &&
++                !hparams.use_alibi && swa_type == LLAMA_SWA_TYPE_NONE && ggml_is_contiguous(dst) &&
++                std::getenv("HY41_MASK_FAST") && std::string(std::getenv("HY41_MASK_FAST")) == "1") {
++            const auto & cells = v_cells[0];
++            const auto & pos = cells.seq_pos_get(ubatch->seq_id[0][0]);
++            const uint32_t used = cells.get_used();
++            const auto current = ubatch->pos[0];
++            bool visible = used > 0 && used <= n_kv && pos.size() == used &&
++                    cells.used_max_p1() == used && pos.rbegin()->first <= current;
++            if (visible && ubatch->is_pos_2d() && pos.rbegin()->first == current) {
++                auto here = pos.rbegin();
++                visible = !cells.ext_get(here->second).is_2d_gt(ubatch->pos[2], ubatch->pos[1]);
++                if (++here != pos.rend() && here->first == current) { visible = false; }
++            }
++            if (visible && (dst->type == GGML_TYPE_F16 || dst->type == GGML_TYPE_F32)) {
++                if (dst->type == GGML_TYPE_F16) {
++                    auto * p = static_cast<ggml_fp16_t *>(dst->data);
++                    std::fill_n(p,used,ggml_fp32_to_fp16(0.0f));
++                    std::fill(p+used,p+n_kv,ggml_fp32_to_fp16(-INFINITY));
++                } else {
++                    auto * p = static_cast<float *>(dst->data);
++                    std::fill_n(p,used,0.0f);
++                    std::fill(p+used,p+n_kv,-INFINITY);
++                }
++                return;
++            }
++        }
++
+         const args_set_input_attn_mask args = {
+             /*.hparams          =*/ hparams,
+             /*.ubatch           =*/ ubatch,
+@@ -2027,10 +2081,55 @@
+     const auto & cells = v_cells[0];
+
+     const int64_t  n_tokens = ubatch->n_tokens;
+-    const int64_t  n_pool   = pool_idxs->ne[1];
++    const int64_t  n_pool   = pool_mask->ne[0];
++    const int64_t  n_send   = pool_idxs->ne[1];
++    const int64_t  prefix   = n_pool-n_send;
++    GGML_ASSERT(prefix == 0 || (prefix == hy_prefix && hy_pending > 0 && n_tokens == 1 && kpool == 4));
+     const uint32_t n_planes = hparams.n_pos_per_embd();
+-    GGML_ASSERT(pool_mask->ne[0] == n_pool && pool_pos->ne[0] == n_pool*n_planes && n_kv <= cells.size());
+-
++    GGML_ASSERT(pool_mask->ne[0] == n_pool && pool_pos->ne[0] == n_send*n_planes && n_kv <= cells.size());
++
++    // Only accelerate a single, gapless, position-ordered sequence.
++    // Preserve the reference algorithm for shared, shifted, or fragmented KV.
++    if (n_tokens == 1 && ubatch->n_seqs_unq == 1 && ubatch->n_seq_id[0] == 1 &&
++            std::getenv("HY41_DENSE_POOL") && std::string(std::getenv("HY41_DENSE_POOL")) == "1") {
++        const uint32_t used = cells.get_used();
++        const int32_t last = sinfo.idxs[0][0];
++        const llama_seq_id seq_id = ubatch->seq_id[0][0];
++        bool dense = used && used <= n_kv && cells.used_max_p1() == used && last >= 0 &&
++            uint32_t(last) + 1 == used && used/kpool <= uint32_t(n_pool);
++        for (uint32_t j = hy_pending == used ? used : 0; dense && j < used; ++j) {
++            dense = cells.pos_get(j) == int32_t(j) && cells.seq_has(j, seq_id);
++        }
++        if (dense) {
++            const uint32_t complete = used/kpool;
++            GGML_ASSERT(prefix >= 0 && prefix <= complete);
++            std::vector<int32_t> ids(kpool*n_send, 0), pp(n_send*n_planes, 0), tails(kpool, last);
++            std::vector<ggml_fp16_t> mask(n_pool, ggml_fp32_to_fp16(-INFINITY));
++            std::iota(ids.begin(), ids.begin() + (complete-prefix)*kpool, int32_t(prefix*kpool));
++            for (uint32_t j = 0; j < complete-prefix; ++j) {
++                const uint32_t t = uint32_t(j+prefix)*kpool;
++                pp[j] = t;
++                if (n_planes == 4) {
++                    const auto & ext = cells.ext_get(t);
++                    pp[n_send+j] = ext.y;
++                    pp[2*n_send+j] = ext.x;
++                    pp[3*n_send+j] = t;
++                }
++            }
++            const uint32_t group = uint32_t(last)/kpool;
++            std::fill_n(mask.begin(), group, ggml_fp32_to_fp16(0.0f));
++            for (uint32_t m = 0; m < kpool; ++m) {
++                tails[m] = std::min(uint32_t(last), group*kpool+m);
++            }
++            ggml_backend_tensor_set(pool_idxs, ids.data(), 0, ggml_nbytes(pool_idxs));
++            ggml_backend_tensor_set(pool_pos, pp.data(), 0, ggml_nbytes(pool_pos));
++            ggml_backend_tensor_set(pool_mask, mask.data(), 0, ggml_nbytes(pool_mask));
++            ggml_backend_tensor_set(tail_idxs, tails.data(), 0, ggml_nbytes(tail_idxs));
++            return;
++        }
++    }
++
++    GGML_ASSERT(prefix == 0); // the general path must always have full input storage
+     // one pool per kpool consecutive tokens of each sequence of the ubatch, in sequence order
+     // the order is the position, then the cell: the tokens of an image share their position with M-RoPE
+     // sequences that share a prefix share its pools, a lone sequence has nothing to share
+@@ -2465,6 +2564,7 @@
+ }
+
+ void llama_kv_cache::state_read(llama_io_read_i & io, llama_seq_id seq_id, llama_state_seq_flags flags) {
++    hy_invalidate();
+     state_read_sinfo(io, seq_id, flags, nullptr, nullptr);
+ }
+
+@@ -3184,6 +3284,41 @@
+     return true;
+ }
+
++void llama_kv_cache::hy_begin(const slot_info & sinfo, const llama_ubatch & ubatch, uint32_t n_kv) {
++    if (hy_keys.empty()) { return; }
++    if (ubatch.n_tokens != 1 || ubatch.n_seqs_unq != 1 || ubatch.n_seq_id[0] != 1 ||
++        sinfo.idxs.size() != 1 || sinfo.idxs[0].size() != 1) {
++        hy_invalidate();
++        return;
++    }
++    const auto & cells = v_cells[0];
++    const uint32_t used = cells.get_used();
++    const uint32_t last = sinfo.idxs[0][0];
++    const llama_seq_id seq = ubatch.seq_id[0][0];
++    if (used == 0 || used > n_kv || cells.used_max_p1() != used || last != used-1 ||
++        cells.pos_get(last) != int32_t(last) || !cells.seq_has(last, seq)) {
++        hy_invalidate();
++        return;
++    }
++    // Never rely on content from a different sequence, after an edit, or an
++    // aborted forward. A first decode fills the complete derived-key buffer.
++    bool append = hy_done != 0 && hy_done == last && hy_seq == seq;
++    if (!append) {
++        for (uint32_t j = 0; j < last; ++j) {
++            if (cells.pos_get(j) != int32_t(j) || !cells.seq_has(j, seq)) {
++                hy_invalidate();
++                return;
++            }
++        }
++    }
++    // Round down to a fixed 256-token boundary to avoid rebuilding the
++    // CUDA graph for each new group of four. Only immutable rows are skipped.
++    hy_prefix = append ? (hy_done / 256) * 64 : 0;
++    hy_pending = used;
++    hy_done = 0;
++    hy_seq = seq;
++}
++
+ bool llama_kv_cache_context::apply() {
+     assert(!llama_memory_status_is_fail(status));
+
+@@ -3197,6 +3332,7 @@
+     kv->apply_ubatch(sinfos[i_cur], ubatches[i_cur]);
+     n_kv      = kv->get_n_kv(sinfos[i_cur]);
+     n_kv_rows = kv->get_n_kv_rows(ubatches[i_cur]);
++    kv->hy_begin(sinfos[i_cur], ubatches[i_cur], n_kv);
+
+     return true;
+ }
+--- a/src/llama-kv-cache.h
++++ b/src/llama-kv-cache.h
+@@ -204,6 +204,16 @@
+     uint32_t get_n_kv_rows(const llama_ubatch & ubatch) const;
+
+     // get views of the current state of the cache
++    // Derived indexer keys live with this context's LID cache, never with weights.
++    std::unordered_map<int32_t, ggml_tensor *> hy_keys;
++    uint32_t hy_prefix  = 0;
++    uint32_t hy_done    = 0;
++    uint32_t hy_pending = 0;
++    llama_seq_id hy_seq = -1;
++    void hy_invalidate() { hy_prefix = 0; hy_done = 0; hy_pending = 0; hy_seq = -1; }
++    void hy_begin(const slot_info & sinfo, const llama_ubatch & ubatch, uint32_t n_kv);
++    void hy_commit() { hy_done = hy_pending; hy_pending = 0; }
++
+     ggml_tensor * get_k(ggml_context * ctx, int32_t il, uint32_t n_kv, const slot_info & sinfo) const;
+     ggml_tensor * get_v(ggml_context * ctx, int32_t il, uint32_t n_kv, const slot_info & sinfo) const;
+
+@@ -436,6 +446,13 @@
+     ggml_type type_v() const;
+
+     // get views of the current state of the cache
++    uint32_t hy_skip() const { return kv->hy_prefix; }
++    ggml_tensor * hy_buffer(int32_t il) const {
++        const auto i = kv->hy_keys.find(il);
++        return i == kv->hy_keys.end() ? nullptr : i->second;
++    }
++    void hy_success() const { kv->hy_commit(); }
++
+     ggml_tensor * get_k(ggml_context * ctx, int32_t il) const;
+     ggml_tensor * get_v(ggml_context * ctx, int32_t il) const;
+
+--- a/src/models/hy-v4-flash.cpp
++++ b/src/models/hy-v4-flash.cpp
+@@ -1,3 +1,5 @@
++#include <cstdlib>
++#include <string>
+ #include "models.h"
+
+ #include "llama-kv-cache.h"
+@@ -694,7 +696,8 @@
+         mctx = static_cast<const llama_kv_cache_dsa_iswa_context *>(params.mctx)->get_dsa()->get_lid();
+
+         bool res = true;
+-        res &= pool_idxs->ne[1] == n_pool(mctx, params.cparams.n_seq_max, kpool);
++        res &= pool_mask->ne[0] == n_pool(mctx, params.cparams.n_seq_max, kpool);
++        res &= skip == (params.ubatch.n_tokens == 1 ? int64_t(mctx->hy_skip()) : 0);
+         res &= tail_idxs->ne[1] == params.ubatch.n_tokens;
+         return res;
+     }
+@@ -704,6 +707,8 @@
+         return mctx->get_n_kv()/kpool + n_seq_max;
+     }
+
++    int64_t skip = 0;
++    bool compact = false;
+     ggml_tensor * pool_idxs = nullptr; // I32 [kpool, n_pool]
+     ggml_tensor * pool_pos  = nullptr; // I32 [n_pool*n_pos_per_embd]
+     ggml_tensor * pool_mask = nullptr; // F16 [n_pool, n_tokens]
+@@ -721,9 +726,15 @@
+     const int64_t  n_pool = llm_graph_input_pool::n_pool(mctx_lid, cparams.n_seq_max, kpool);
+
+     auto inp = std::make_unique<llm_graph_input_pool>(mctx_lid, kpool);
+-
+-    inp->pool_idxs = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, kpool, n_pool);
+-    inp->pool_pos  = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_pool*hparams.n_pos_per_embd());
++    inp->skip = n_tokens == 1 ? mctx_lid->hy_skip() : 0;
++    inp->compact = inp->skip > 0 && kpool == 4 && cparams.fused_top_k_mask &&
++                    std::getenv("HY41_COMPACT") && std::string(std::getenv("HY41_COMPACT")) == "1";
++    const int64_t moved_pools = inp->compact ? n_pool - inp->skip : n_pool;
++    GGML_ASSERT(moved_pools > 0);
++
++
++    inp->pool_idxs = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, kpool, moved_pools);
++    inp->pool_pos  = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, moved_pools*hparams.n_pos_per_embd());
+     inp->pool_mask = ggml_new_tensor_2d(ctx0, GGML_TYPE_F16, n_pool, n_tokens);
+     inp->tail_idxs = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, kpool, n_tokens);
+
+@@ -774,7 +785,7 @@
+     const int64_t n_idx_head = hparams.indexer_n_head;
+     const int64_t n_idx      = hparams.indexer_head_size;
+     const int64_t kpool      = hparams.indexer_kpool;
+-    const int64_t n_pool     = inp_pool->pool_idxs->ne[1];
++    const int64_t n_pool     = inp_pool->pool_mask->ne[0];
+     const int64_t n_kv       = mctx_lid->get_n_kv();
+
+     // the query comes from the q lora residual of the main attention
+@@ -801,27 +812,58 @@
+     GGML_ASSERT(k_lid->ne[0] == 2*n_idx && k_lid->ne[1] == 1 && k_lid->ne[2] == n_kv && k_lid->ne[3] == 1);
+     k_lid = ggml_view_2d(ctx0, k_lid, 2*n_idx, n_kv, k_lid->nb[2], 0);
+
+-    ggml_tensor * rows = ggml_get_rows(ctx0, k_lid, ggml_reshape_1d(ctx0, inp_pool->pool_idxs, kpool*n_pool));
+-    rows = ggml_reshape_3d(ctx0, rows, 2*n_idx, kpool, n_pool);
+-
+-    ggml_tensor * pv = ggml_view_3d(ctx0, rows, n_idx, kpool, n_pool, rows->nb[1], rows->nb[2], 0);
+-    ggml_tensor * pg = ggml_view_3d(ctx0, rows, n_idx, kpool, n_pool, rows->nb[1], rows->nb[2],
+-            ggml_row_size(rows->type, n_idx));
+-
+-    // per channel softmax over the members of the gate plus the member's position bias, then the weighted sum of the values
+-    ggml_tensor * logits = ggml_add(ctx0, pg, layer.indexer_kpool_ape);
+-    logits = ggml_cont(ctx0, ggml_permute(ctx0, logits, 1, 0, 2, 3)); // [kpool, n_idx, n_pool]
+-    // fold the pool axis into rows: soft_max maps ne[2] to a CUDA gridDim.y that caps at 65535
+-    ggml_tensor * probs = ggml_soft_max(ctx0, ggml_reshape_2d(ctx0, logits, kpool, n_idx*n_pool));
+-    probs = ggml_reshape_3d(ctx0, probs, kpool, n_idx, n_pool);
+-
+-    pv = ggml_cont(ctx0, ggml_permute(ctx0, pv, 1, 0, 2, 3));
+-    ggml_tensor * pooled = ggml_sum_rows(ctx0, ggml_mul(ctx0, probs, pv)); // [1, n_idx, n_pool]
+-    pooled = ggml_reshape_2d(ctx0, pooled, n_idx, n_pool);
++    ggml_tensor * state = n_tokens == 1 ? mctx_lid->hy_buffer(il) : nullptr;
++    const int64_t skip = state ? inp_pool->skip : 0;
++    const int64_t n_work = n_pool-skip;
++    GGML_ASSERT(n_work > 0 && (!state || n_pool <= state->ne[1]));
++    auto * work_ids = inp_pool->pool_idxs;
++    auto * work_pos = inp_pool->pool_pos;
++    GGML_ASSERT(!inp_pool->compact || (skip > 0 && work_ids->ne[1] == n_work));
++    if (skip && !inp_pool->compact) {
++        work_ids = ggml_view_2d(ctx0, work_ids, kpool, n_work, work_ids->nb[1], skip*work_ids->nb[1]);
++        const int64_t planes = hparams.n_pos_per_embd();
++        work_pos = ggml_view_2d(ctx0, work_pos, n_work, planes, n_pool*sizeof(int32_t), skip*sizeof(int32_t));
++        work_pos = ggml_reshape_1d(ctx0, ggml_cont(ctx0, work_pos), n_work*planes);
++    }
++    ggml_tensor * pooled;
++    const bool run_pool4 = std::getenv("HY41_POOL4") && std::string(std::getenv("HY41_POOL4")) == "1" &&
++        n_idx == 128 && kpool == 4 && n_work > 0 && k_lid->type == GGML_TYPE_F16 &&
++        k_lid->nb[0] == 2 && layer.indexer_kpool_ape->type == GGML_TYPE_F32 &&
++        ggml_is_contiguous(layer.indexer_kpool_ape) && ggml_is_contiguous(work_ids);
++    if (run_pool4) {
++        // @@ ggml dispatches this internal op by ID in the CUDA and CPU backend tables.
++        ggml_tensor * args[] = { k_lid, work_ids, layer.indexer_kpool_ape };
++        pooled = ggml_custom_4d(ctx0, GGML_TYPE_F32, n_idx, n_work, 1, 1, args, 3, nullptr,
++                              GGML_N_TASKS_MAX, const_cast<char *>("ggml_internal_hy41_pool4"));
++    } else {
++        ggml_tensor * rows = ggml_get_rows(ctx0, k_lid, ggml_reshape_1d(ctx0, work_ids, kpool*n_work));
++        rows = ggml_reshape_3d(ctx0, rows, 2*n_idx, kpool, n_work);
++
++        ggml_tensor * pv = ggml_view_3d(ctx0, rows, n_idx, kpool, n_work, rows->nb[1], rows->nb[2], 0);
++        ggml_tensor * pg = ggml_view_3d(ctx0, rows, n_idx, kpool, n_work, rows->nb[1], rows->nb[2],
++                ggml_row_size(rows->type, n_idx));
++
++        // per channel softmax over the members of the gate plus the member's position bias, then the weighted sum of the values
++        ggml_tensor * logits = ggml_add(ctx0, pg, layer.indexer_kpool_ape);
++        logits = ggml_cont(ctx0, ggml_permute(ctx0, logits, 1, 0, 2, 3)); // [kpool, n_idx, n_work]
++        // fold the pool axis into rows: soft_max maps ne[2] to a CUDA gridDim.y that caps at 65535
++        ggml_tensor * probs = ggml_soft_max(ctx0, ggml_reshape_2d(ctx0, logits, kpool, n_idx*n_work));
++        probs = ggml_reshape_3d(ctx0, probs, kpool, n_idx, n_work);
++
++        pv = ggml_cont(ctx0, ggml_permute(ctx0, pv, 1, 0, 2, 3));
++        pooled = ggml_sum_rows(ctx0, ggml_mul(ctx0, probs, pv)); // [1, n_idx, n_work]
++        pooled = ggml_reshape_2d(ctx0, pooled, n_idx, n_work);
++    }
+
+     // the pooled key is normed, then rotated at the position of its first member
+     pooled = build_norm(pooled, layer.indexer_comp_norm, nullptr, LLM_NORM_RMS, il);
+-    pooled = build_indexer_rope(ggml_reshape_3d(ctx0, pooled, n_idx, 1, n_pool), inp_pool->pool_pos, n_idx, freq_base, il);
++    pooled = build_indexer_rope(ggml_reshape_3d(ctx0, pooled, n_idx, 1, n_work), work_pos, n_idx, freq_base, il);
++    if (state) {
++        auto * dst = ggml_view_2d(ctx0, state, n_idx, n_pool, state->nb[1], 0);
++        auto * src = ggml_reshape_2d(ctx0, pooled, n_idx, n_work);
++        auto * updated = ggml_set_2d_inplace(ctx0, dst, src, state->nb[1], skip*state->nb[1]);
++        pooled = ggml_reshape_3d(ctx0, updated, n_idx, 1, n_pool);
++    }
+     cb(pooled, "indexer_pool_k", il);
+
+     ggml_tensor * weights = build_lora_mm(layer.indexer_proj, cur);
+@@ -839,6 +881,7 @@
+
+     if (cparams.fused_top_k_mask) {
+         // a pick scored -inf (another sequence, a later or unused pool) is dropped
+-        ggml_tensor * sel = ggml_top_k_mask(ctx0, kq_mask, top_k, score, inp_pool->pool_idxs, tail);
++        ggml_tensor * sel = ggml_top_k_mask(ctx0, kq_mask, top_k, score, inp_pool->compact ? nullptr : inp_pool->pool_idxs, tail);
++        if (inp_pool->compact) { sel->op_params[0] = 0x48593431; } // HY41: expand pool p as 4*p + {0,1,2,3}
+         res->add_fused_node({LLM_FUSED_OP_TOP_K_MASK, sel, il});
+         cb(sel, "indexer_sel", il);
+--- /dev/null
++++ b/tests/test-hy41-pool4.cpp
+@@ -0,0 +1,70 @@
++#include "ggml.h"
++#include "ggml-alloc.h"
++#include "ggml-backend.h"
++#include "ggml-cuda.h"
++#include "ggml-cpu.h"
++#include <algorithm>
++#include <cmath>
++#include <cstring>
++#include <cstdio>
++#include <random>
++#include <vector>
++
++static int compare(ggml_backend_t backend, int n, int seed, bool random_ids) {
++    ggml_init_params p = { 8u*1024*1024, nullptr, true };
++    ggml_context * c = ggml_init(p);
++    const int E=128, T=4, rows=T*n;
++    auto * k=ggml_new_tensor_2d(c, GGML_TYPE_F16, 2*E,rows);
++    auto * i=ggml_new_tensor_2d(c, GGML_TYPE_I32,T,n);
++    auto * a=ggml_new_tensor_2d(c, GGML_TYPE_F32,E,T);
++    ggml_tensor * ins[]={k,i,a};
++    auto * opt=ggml_custom_4d(c,GGML_TYPE_F32,E,n,1,1,ins,3,nullptr,GGML_N_TASKS_MAX,const_cast<char *>("ggml_internal_hy41_pool4"));
++    auto * r=ggml_reshape_3d(c,ggml_get_rows(c,k,ggml_reshape_1d(c,i,rows)),2*E,T,n);
++    auto * pv=ggml_view_3d(c,r,E,T,n,r->nb[1],r->nb[2],0);
++    auto * pg=ggml_view_3d(c,r,E,T,n,r->nb[1],r->nb[2],E*sizeof(float));
++    auto * z=ggml_cont(c,ggml_permute(c,ggml_add(c,pg,a),1,0,2,3));
++    auto * probs=ggml_reshape_3d(c,ggml_soft_max(c,ggml_reshape_2d(c,z,T,E*n)),T,E,n);
++    auto * vals=ggml_cont(c,ggml_permute(c,pv,1,0,2,3));
++    auto * ref=ggml_sum_rows(c,ggml_mul(c,probs,vals));
++    ggml_cgraph * gf=ggml_new_graph(c);
++    ggml_build_forward_expand(gf,ref);
++    ggml_build_forward_expand(gf,opt);
++    auto buf=ggml_backend_alloc_ctx_tensors(c,backend);
++    if(!buf || !ggml_backend_supports_op(backend,opt))return 2;
++    std::mt19937 rng(seed);
++    std::uniform_real_distribution<float> v(-5,5);
++    std::vector<ggml_fp16_t> kv(rows*2*E);
++    std::vector<float> ape(E*T),out(E*n),chk(E*n);
++    std::vector<int> idx(rows);
++    for(auto & y:kv)y=ggml_fp32_to_fp16(v(rng));
++    for(auto & y:ape)y=v(rng);
++    for(int j=0;j<rows;++j)idx[j]=random_ids?int(rng()%rows):j;
++    for(int j=0;j<T && random_ids;++j)idx[j]=0;
++    ggml_backend_tensor_set(k,kv.data(),0,ggml_nbytes(k));
++    ggml_backend_tensor_set(i,idx.data(),0,ggml_nbytes(i));
++    ggml_backend_tensor_set(a,ape.data(),0,ggml_nbytes(a));
++    if(ggml_backend_graph_compute(backend,gf)!=GGML_STATUS_SUCCESS)return 3;
++    ggml_backend_tensor_get(opt,out.data(),0,out.size()*sizeof(float));
++    ggml_backend_tensor_get(ref,chk.data(),0,chk.size()*sizeof(float));
++    float err=0; size_t unequal=0;
++    for(size_t j=0;j<out.size();j++){
++        if(!std::isfinite(out[j])||!std::isfinite(chk[j]))return 4;
++        err=std::max(err,std::fabs(out[j]-chk[j]));unequal+=(out[j]!=chk[j]);
++    }
++    printf("backend=%s cells=%d random=%d values=%zu max_abs=%.9g unequal=%zu\n",ggml_backend_name(backend),rows,(int)random_ids,out.size(),err,unequal);
++    ggml_backend_buffer_free(buf);ggml_free(c);
++    return err > 0.000003f ? 1 : 0;
++}
++int main(){
++    ggml_backend_t gpu=ggml_backend_cuda_init(0);
++    if(!gpu)return 1;
++    for(int n:{1,63,512,50000,262144})for(int r=0;r<2;++r){
++        int e=compare(gpu,n,1024+n,r);
++        if(e)return e;
++    }
++    ggml_backend_free(gpu);
++    auto cpu=ggml_backend_cpu_init();
++    int rc=compare(cpu,513,1024,true);
++    ggml_backend_free(cpu);
++    return rc;
++}
+--- /dev/null
++++ b/tests/test-hy41-mask.cpp
+@@ -0,0 +1,65 @@
++#include "ggml.h"
++#include "ggml-alloc.h"
++#include "ggml-backend.h"
++#include "ggml-cpu.h"
++#include "ggml-cuda.h"
++#include <vector>
++#include <numeric>
++#include <algorithm>
++#include <random>
++#include <cmath>
++#include <cstring>
++#include <cstdio>
++
++static int check(ggml_backend_t backend,int n,ggml_type type,int used) {
++    ggml_init_params p={4u<<20,nullptr,true};
++    ggml_context * ctx=ggml_init(p);
++    const int pools=n/4+1;
++    const int picks=std::min(511,pools);
++    auto * mask=ggml_new_tensor_2d(ctx,type,n,1);
++    auto * blocks=ggml_new_tensor_2d(ctx,GGML_TYPE_I32,4,pools);
++    auto * top=ggml_new_tensor_2d(ctx,GGML_TYPE_I32,picks,1);
++    auto * score=ggml_new_tensor_2d(ctx,GGML_TYPE_F32,pools,1);
++    auto * tail=ggml_new_tensor_2d(ctx,GGML_TYPE_I32,4,1);
++    auto * a=ggml_top_k_mask(ctx,mask,top,score,blocks,tail);
++    auto * b=ggml_top_k_mask(ctx,mask,top,score,nullptr,tail);b->op_params[0]=0x48593431;
++    auto * gf=ggml_new_graph(ctx);
++    ggml_build_forward_expand(gf,a);
++    ggml_build_forward_expand(gf,b);
++    auto buf=ggml_backend_alloc_ctx_tensors(ctx,backend);
++    if(!buf)return 3;
++    std::vector<int32_t> ids(pools*4,0),chosen(pools),last(4);
++    std::iota(ids.begin(),ids.begin()+used/4*4,0);
++    std::iota(chosen.begin(),chosen.end(),0);
++    std::mt19937 gen(869+used);std::shuffle(chosen.begin(),chosen.end(),gen);
++    chosen[0]=pools-1;chosen[1]=0;chosen[2]=0;
++    for(int j=0;j<4;++j) last[j]=std::min((used-1)/4*4+j,used-1);
++    std::vector<float> s(pools,-INFINITY),m(n,-INFINITY);
++    for(int j=0;j<(used-1)/4;++j)if(j%7!=6)s[j]=j*0.25f;
++    for(int j=0;j<used;++j)m[j]=(j%13!=3)?0.0f:-INFINITY;
++    std::vector<ggml_fp16_t> h(n);for(int j=0;j<n;j++)h[j]=ggml_fp32_to_fp16(m[j]);
++    ggml_backend_tensor_set(mask,type==GGML_TYPE_F16?(void*)h.data():(void*)m.data(),0,ggml_nbytes(mask));
++    ggml_backend_tensor_set(blocks,ids.data(),0,ggml_nbytes(blocks));
++    ggml_backend_tensor_set(top,chosen.data(),0,ggml_nbytes(top));
++    ggml_backend_tensor_set(score,s.data(),0,ggml_nbytes(score));
++    ggml_backend_tensor_set(tail,last.data(),0,ggml_nbytes(tail));
++    if(ggml_backend_graph_compute(backend,gf)!=GGML_STATUS_SUCCESS)return 4;
++    std::vector<char> x(ggml_nbytes(a)),y(ggml_nbytes(b));
++    ggml_backend_tensor_get(a,x.data(),0,x.size());ggml_backend_tensor_get(b,y.data(),0,y.size());
++    int delta=0;
++    for(size_t j=0;j<x.size();++j)delta+=x[j]!=y[j];
++    printf("topk %s type=%s n=%d used=%d diff_bytes=%d\n",ggml_backend_name(backend),ggml_type_name(type),n,used,delta);
++    ggml_backend_buffer_free(buf);ggml_free(ctx);
++    return delta?2:0;
++}
++int main(){
++    for(int gpu=0;gpu<2;gpu++){
++        auto b=gpu?ggml_backend_cuda_init(0):ggml_backend_cpu_init();
++        if(!b)return 1;
++        for(auto type:{GGML_TYPE_F16,GGML_TYPE_F32})for(int n:{512,4096,200192,1048576})for(int d:{1,2,3,4}){
++            int v=check(b,n,type,n-d);if(v)return v;
++        }
++        ggml_backend_free(b);
++    }
++    return 0;
++}
