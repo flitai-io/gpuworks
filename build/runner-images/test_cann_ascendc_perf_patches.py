@@ -73,6 +73,11 @@ class TestCannAscendcPerfPatches(unittest.TestCase):
         self.assertIn("TQue<QuePosition::VECOUT, 2> scalesQue2;", rms_text)
         self.assertIn("SetDeqScale((half)1.000000e+00f);", rms_text)
         self.assertIn("ProcessFast()", rms_text)
+        # Critical edge-case & async-sync invariants:
+        # 1) D < 64 (repsFp32 == 0) must NOT fold row[0] onto itself in tail Add/Max
+        self.assertEqual(rms_text.count("if (unlikely(repsFp32 > 0 && remsFp32 > 0))"), 2)
+        # 2) Direct S -> MTE3 fence before scale DataCopyEx (no reliance on implicit transitive V sync)
+        self.assertIn("HardEvent::S_MTE3", rms_text)
 
     def test_optional_ascendc_op_skips_when_absent_and_applies_strict_when_present(self):
         mod = _load_installer()

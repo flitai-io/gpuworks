@@ -369,6 +369,7 @@ def run_hc_post_correctness(device: torch.device) -> None:
         (130, 4, 5120, torch.float16, torch.float32),
         (130, 4, 5120, torch.float16, torch.float16),
         (130, 4, 5120, torch.float32, torch.float32),
+        (4097, 4, 5120, torch.bfloat16, torch.bfloat16),  # multi-chunk >64 tokens/core
         (32, 2, 5120, torch.bfloat16, torch.float32),
     ]
     for bsz, hc, dim, dt1, dt2 in cases:
@@ -387,6 +388,17 @@ def run_hc_post_correctness(device: torch.device) -> None:
         assert not torch.isnan(out).any().item(), f"HcPost NaN at B={bsz}, HC={hc}, D={dim}"
         assert max_abs <= tol, f"HcPost max_abs={max_abs} > {tol} at B={bsz}, HC={hc}, D={dim}, dt=({dt1},{dt2})"
     print(f"[PASS] HcPost v1 FP32 ref ({len(cases)} cases)", flush=True)
+    # Unsynced back-to-back determinism + ACL Graph replay parity check
+    hx = torch.randn(1, 2049, 5120, dtype=torch.bfloat16, device=device)
+    hr = torch.randn(1, 2049, 4, 5120, dtype=torch.bfloat16, device=device)
+    hp = torch.randn(1, 2049, 4, dtype=torch.float32, device=device)
+    hc_t = torch.randn(1, 2049, 4, 4, dtype=torch.float32, device=device)
+    gold = torch.ops._C_ascend.npu_hc_post(hx, hr, hp, hc_t)
+    torch.npu.synchronize()
+    outs = [torch.ops._C_ascend.npu_hc_post(hx, hr, hp, hc_t) for _ in range(32)]
+    torch.npu.synchronize()
+    assert all(torch.equal(o, gold) for o in outs), "HcPost async back-to-back determinism mismatch"
+    print("[PASS] HcPost v1 unsynced back-to-back determinism (32x bit-exact)", flush=True)
 
 
 def run_rms_norm_dq_correctness(device: torch.device) -> None:
@@ -397,10 +409,13 @@ def run_rms_norm_dq_correctness(device: torch.device) -> None:
     cases = [
         (1, 5120, torch.bfloat16, False, False),
         (33, 5120, torch.bfloat16, False, False),
+        (131, 16, torch.bfloat16, True, False),   # D < 64 (repsFp32 == 0) regression guard
+        (131, 32, torch.bfloat16, True, False),   # D < 64 (repsFp32 == 0) regression guard
+        (131, 48, torch.bfloat16, False, False),  # D < 64 (repsFp32 == 0) regression guard
         (128, 5120, torch.bfloat16, True, False),
         (512, 5120, torch.bfloat16, False, False),
         (2048, 5120, torch.bfloat16, True, False),
-        (4096, 5120, torch.bfloat16, False, False),
+        (4097, 5120, torch.bfloat16, False, False),
         (128, 7168, torch.bfloat16, True, False),
         (128, 4096, torch.bfloat16, False, False),
         (128, 2048, torch.bfloat16, True, False),
@@ -434,6 +449,17 @@ def run_rms_norm_dq_correctness(device: torch.device) -> None:
             f"RmsNormDQ fail at B={bsz}, D={dim}, dt={dt}, s={use_smooth}, b={use_beta}: q_max={q_max}, sc_rel={sc_rel}"
         )
     print(f"[PASS] RmsNormDynamicQuant v1 FP32 ref ({len(cases)} cases)", flush=True)
+    rx = torch.randn(4097, 5120, dtype=torch.bfloat16, device=device)
+    rg = torch.randn(5120, dtype=torch.bfloat16, device=device).abs() + 0.5
+    rs = torch.randn(5120, dtype=torch.bfloat16, device=device).abs() + 0.5
+    gy, gsc = torch.ops._C_ascend.npu_rms_norm_dynamic_quant(rx, rg, smooth_scale=rs, epsilon=1e-6)
+    torch.npu.synchronize()
+    outs = [torch.ops._C_ascend.npu_rms_norm_dynamic_quant(rx, rg, smooth_scale=rs, epsilon=1e-6) for _ in range(32)]
+    torch.npu.synchronize()
+    assert all(torch.equal(o[0], gy) and torch.equal(o[1], gsc) for o in outs), (
+        "RmsNormDynamicQuant async back-to-back determinism mismatch"
+    )
+    print("[PASS] RmsNormDynamicQuant v1 unsynced back-to-back determinism (32x bit-exact)", flush=True)
 
 
 def run_fqlim_upstream_pytest(vllm_ascend_root: Path) -> None:
