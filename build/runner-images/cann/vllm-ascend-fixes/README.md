@@ -12,6 +12,7 @@ Opt-in build fixes for `cann9.2-910b-vllm0.32.0rc1` and `cann9.3-910b-vllm0.34.0
    - DSpark EPLB compatibility fix + deadlock-free (`dp_size == 1`) non-final prefill chunk skip.
    - `quantize_indexer_query` Triton `BLOCK_ROWS=32`.
    - Opt-in `NPUCommunicator.all_reduce` PCIe IPC P2P/12-bit BF16 Lossless Push hook (`PATCH_PCIE_P2P_AR=1`, `<= 8 MiB` default) with automatic PCIe-vs-HCCS detection and graceful HCCL fallback.
+   - Hybrid native Host DRAM KV-offload fix (`hybrid_native_kv_offload.py`, hooked on `AscendOffloadingConnector`): coalesces contiguous interleaved split K/V views with `factor > 1` (e.g. Qwen4 `QSA_MAIN`), fixes single-tensor `factor > 1` manager-block striding (e.g. Qwen4 `QSA_COMPRESSED` `*.indexer.compressed_key_cache`) to prevent silent L2 reload corruption, and aggregates multi-tensor `kv_cache_tensors` pool sizing.
 
 2. **AscendC `VllmAscendQuantLightningIndexerV2` — QLI v8 (`ascendc_qli_v8/`):**
    - Auto-selected via strict zero-fuzz `patch -p1 -F0 --force` against `csrc/attention/quant_lightning_indexer_v2/op_kernel/arch22/` (preserving upstream CANN-2.0 license headers intact):

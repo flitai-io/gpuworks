@@ -19,6 +19,7 @@ FILES = (
     ("chat_template.txt", 0o644),
     ("dflash2_fast_conv.py", 0o644),
     ("install.sh", 0o755),
+    ("native_kv_offload_patch.py", 0o644),
     ("qsa_metadata_ascend.py", 0o644),
 )
 
