@@ -279,7 +279,7 @@ func (s *Store) TrimAuditEvents(
 	}
 	nowMS := now.UnixMilli()
 	cutoffMS := now.Add(-time.Duration(days) * 24 * time.Hour).UnixMilli()
-	started := time.Now()
+	started := time.Now().UTC()
 	withinBudget := func() bool {
 		return budget <= 0 || time.Since(started) < budget
 	}
