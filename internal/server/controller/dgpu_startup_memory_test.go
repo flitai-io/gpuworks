@@ -113,7 +113,7 @@ func TestStoredDGPUDeploymentKeepsRunningUntilRestart(t *testing.T) {
 	if row, err := st.InstanceByUUID(uuid); err != nil || row.State != proto.InstRunning {
 		t.Fatalf("catalog update changed the running instance: row=%+v err=%v", row, err)
 	}
-	if restarted, err := st.RestartDeploymentNow(dep.ID); err != nil || restarted != 1 {
+	if restarted, err := st.RestartDeploymentNow(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID); err != nil || restarted != 1 {
 		t.Fatalf("request restart: retired=%d err=%v", restarted, err)
 	}
 	if err := st.UpdateInstanceStatus(proto.InstanceStatus{UUID: uuid, State: proto.InstStopped}); err != nil {

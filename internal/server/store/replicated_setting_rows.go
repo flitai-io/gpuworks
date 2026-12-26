@@ -33,9 +33,124 @@ func (s *Store) LookupSettingRow(key string) (string, bool, error) {
 	return st.Value, true, nil
 }
 
-// SaveSettingRow is SetBusinessSetting by a plain key.
+// SaveSettingRow is SetBusinessSetting by a plain key, for a write that is not
+// recorded.
 func (s *Store) SaveSettingRow(ctx context.Context, key, value string) error {
-	return s.SetBusinessSetting(ctx, SettingKey(key), value)
+	return s.setBusinessSetting(ctx, nil, SettingKey(key), value, nil)
+}
+
+// SettingRowWriter is the write a replicated setting saves a's change through
+// (replicated.Write): SetBusinessSetting that calls committed once the row has
+// committed, before a separate audit storage is waited for.
+func (s *Store) SettingRowWriter(a Audit) func(ctx context.Context, key, value string, committed func()) error {
+	return func(ctx context.Context, key, value string, committed func()) error {
+		return s.setBusinessSetting(ctx, &a, SettingKey(key), value, committed)
+	}
+}
+
+// SettingRowWriterIfChanged is SettingRowWriter that skips writing and marks a
+// unchanged when the row already holds value.
+func (s *Store) SettingRowWriterIfChanged(a Audit) func(ctx context.Context, key, value string, committed func()) error {
+	return func(ctx context.Context, key, value string, committed func()) error {
+		return s.setBusinessSettingIfChanged(ctx, a, SettingKey(key), value, "", committed)
+	}
+}
+
+// SettingRowReplacer is the compare-and-set write a replicated setting saves
+// a's change through (replicated.ReplaceWrite): it checks unchanged, skips
+// writing (marking a unchanged) when the stored value already equals value,
+// and records the audit event in the same transaction when it changes.
+func (s *Store) SettingRowReplacer(a Audit) func(ctx context.Context, key, value string, unchanged func(raw string, found bool) bool, committed func()) error {
+	return func(ctx context.Context, rowKey, value string, unchanged func(raw string, found bool) bool, committed func()) error {
+		key := SettingKey(rowKey)
+		if key == "" {
+			return errors.New("setting key is required")
+		}
+		if IsInternalSchedulingSetting(key) {
+			return ErrInternalSchedulingSetting
+		}
+		return s.auditedTx(ctx, a, s.withBusinessWriteTx, func(tx *gorm.DB, rec *auditTx) error {
+			var row Setting
+			found := true
+			switch err := tx.First(&row, "key = ?", string(key)).Error; {
+			case errors.Is(err, gorm.ErrRecordNotFound):
+				found = false
+			case err != nil:
+				return err
+			}
+			if !unchanged(row.Value, found) {
+				return ErrSettingChanged
+			}
+			if found && row.Value == value {
+				rec.unchanged()
+				if committed != nil {
+					rec.afterCommit(committed)
+				}
+				return nil
+			}
+			rec.afterCommit(func() {
+				if s.Bus != nil {
+					s.Bus.PublishChange("setting", string(key), "updated")
+				}
+			})
+			if committed != nil {
+				rec.afterCommit(committed)
+			}
+			if err := saveBusinessSetting(tx, key, value); err != nil {
+				return err
+			}
+			return rec.ok(SettingAuditObject(key))
+		})
+	}
+}
+
+// SetMCPEnabledAudited toggles SettingMCPEnabled in an audited business write
+// transaction, marking a unchanged when the effective switch (absent = false)
+// already matches enabled.
+func (s *Store) SetMCPEnabledAudited(ctx context.Context, a Audit, enabled bool) error {
+	value := "false"
+	if enabled {
+		value = "true"
+	}
+	return s.setBusinessSettingIfChanged(ctx, a, SettingMCPEnabled, value, "false", nil)
+}
+
+func (s *Store) setBusinessSettingIfChanged(ctx context.Context, a Audit, key SettingKey, value, defaultValue string, committed func()) error {
+	if key == "" {
+		return errors.New("setting key is required")
+	}
+	if IsInternalSchedulingSetting(key) {
+		return ErrInternalSchedulingSetting
+	}
+	return s.auditedTx(ctx, a, s.withBusinessWriteTx, func(tx *gorm.DB, rec *auditTx) error {
+		var row Setting
+		found := true
+		switch err := tx.First(&row, "key = ?", string(key)).Error; {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			found = false
+		case err != nil:
+			return err
+		}
+		if (found && row.Value == value) || (!found && defaultValue != "" && value == defaultValue) {
+			rec.unchanged()
+			if committed != nil {
+				rec.afterCommit(committed)
+			}
+			return nil
+		}
+		rec.afterCommit(func() {
+			if s.Bus != nil {
+				s.Bus.PublishChange("setting", string(key), "updated")
+			}
+		})
+		if committed != nil {
+			rec.afterCommit(committed)
+		}
+		if err := saveBusinessSetting(tx, key, value); err != nil {
+			return err
+		}
+		return rec.ok(SettingAuditObject(key))
+	})
 }
 
 // SeedSettingRow writes value when the row does not exist, under the member

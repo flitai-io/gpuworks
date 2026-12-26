@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/printer"
@@ -19,6 +20,36 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
+func TestCatalogWorkerOnlyOnStandalone(t *testing.T) {
+	a, _ := newTestApp(t, "gpuworks-test-password-2026")
+	hasWorker := func() bool {
+		t.Helper()
+		plan, err := a.businessWorkerPlan()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.Contains(workerNames(plan.EveryMember()), "marketplace_catalog") ||
+			slices.Contains(workerNames(plan.LeaderOnly()), "marketplace_catalog")
+	}
+	if !hasWorker() {
+		t.Fatal("standalone controller cannot react to repository settings changes")
+	}
+	a.syncMarketplace = nil
+	if hasWorker() {
+		t.Fatal("registered worker without a repository")
+	}
+	a.syncMarketplace = func(ctx context.Context) { <-ctx.Done() }
+	if !hasWorker() {
+		t.Fatal("configured standalone server has no catalog worker")
+	}
+	original := a.ha
+	defer func() { a.ha = original }()
+	a.ha = &recordingRuntime{member: true}
+	if hasWorker() {
+		t.Fatal("a replicated member must not write local catalog state")
+	}
+}
+
 func workerNames(ws []leaderterm.Worker) []string {
 	out := make([]string, 0, len(ws))
 	for _, w := range ws {
@@ -27,7 +58,7 @@ func workerNames(ws []leaderterm.Worker) []string {
 	return out
 }
 
-// The placement of every background loop of a community server (ADR 0109
+// The placement of every background loop of a standalone server (ADR 0109
 // decision 2, the worker placement amendment). A loop whose action changes
 // the replicated store or the world outside the server runs only on the
 // leader; one that keeps this member's own data runs on every member.
@@ -40,7 +71,8 @@ func TestBusinessWorkerPlacements(t *testing.T) {
 	leader := []string{"controller", "stale_nodes", "event_retention", "cluster_nodes", "server_dial_redial", "ssh_recovery",
 		"pd_verifier", "automation", "database_steps", "health_checks", "card_health", "usage_report", "notices", "debug_session", "batches", "benchmarks", "cluster_admission_release", "usage_rollup", "metering", "usage_backfill",
 		"extension_plugins", "extension_scheduling_holds"}
-	every := []string{"node_queues", "tenant_states", "node_forgetting", "ops_statistics", "usage_flush", "self_logs", "obs_replication", "replicated_settings_follow", "extension_node_work", "count_limits"}
+	every := []string{"node_queues", "tenant_states", "node_forgetting", "marketplace_catalog",
+		"ops_statistics", "usage_flush", "self_logs", "obs_replication", "replicated_settings_follow", "extension_node_work", "count_limits"}
 	if got := workerNames(plan.LeaderOnly()); !slices.Equal(got, leader) {
 		t.Errorf("leader-only workers = %v\nwant %v", got, leader)
 	}
@@ -180,10 +212,10 @@ func TestAFollowerGenerationDoesNotExecuteRunningBatches(t *testing.T) {
 	a := newMemberApp(t, ha)
 	watch := watchTerms(a)
 	now := time.Now().UTC()
-	if err := a.store.InTenant(store.DefaultTenantID).CreateBatchFile(&store.BatchFile{ID: "file-elsewhere", UserID: 1, Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Bytes: 10, Lines: 1, CreatedAt: now}); err != nil {
+	if err := a.store.InTenant(store.DefaultTenantID).CreateBatchFile(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BatchFile{ID: "file-elsewhere", UserID: 1, Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Bytes: 10, Lines: 1, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.store.InTenant(store.DefaultTenantID).CreateBatch(&store.Batch{ID: "batch_running", UserID: 1, Endpoint: batch.EndpointChat, InputFileID: "file-elsewhere",
+	if err := a.store.InTenant(store.DefaultTenantID).CreateBatch(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Batch{ID: "batch_running", UserID: 1, Endpoint: batch.EndpointChat, InputFileID: "file-elsewhere",
 		CompletionWindow: "24h", Status: store.BatchInProgress, Total: 1, ExpiresAt: now.Add(24 * time.Hour), InProgressAt: &now}, nil); err != nil {
 		t.Fatal(err)
 	}

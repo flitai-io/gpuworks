@@ -293,14 +293,18 @@ func (c *nodeCards) recheckCardsAfterStartFailure(uuid string) {
 	if smoke.ctx == nil {
 		return
 	}
+	// Capture the yield sequence synchronously before spawning the goroutine so
+	// a replacement instance reaching WaitIdle before this goroutine runs still
+	// suppresses this re-check wave.
+	since := smoke.runner.YieldSeq()
 	// Off the reporting path: the check shells out per card, and an instance
 	// status must not wait for it.
-	go smoke.runner.CheckNow(smoke.ctx, idents)
+	go smoke.runner.CheckNowSince(smoke.ctx, idents, since)
 }
 
 // instanceCards is a seam over the engine, which starts containers and has no
 // business in a test of these rules: the cards the instance was given, and
-// what the other instances are serving on right now.
+// what the other instances are actively serving or launching on right now.
 func (c *nodeCards) instanceCards(uuid string) ([]string, engine.HeldCards) {
 	if c.instanceCardIdents != nil {
 		return c.instanceCardIdents(uuid)
@@ -309,7 +313,7 @@ func (c *nodeCards) instanceCards(uuid string) ([]string, engine.HeldCards) {
 	if eng == nil {
 		return nil, engine.HeldCards{}
 	}
-	return eng.CardIdentsOf(uuid), eng.ServingCardsBesides(uuid)
+	return eng.CardIdentsOf(uuid), eng.ActiveCardsBesides(uuid)
 }
 
 // servedCards names the cards instances are serving on. A card bound by index

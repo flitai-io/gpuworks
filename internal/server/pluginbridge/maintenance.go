@@ -246,15 +246,32 @@ func formatTo(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
+type maintenanceAuditor interface {
+	AppendPluginMaintenanceAudit(ctx context.Context, pluginID string) error
+}
+
+func (b *Bridge) recordMaintenanceAudit(ctx context.Context, pluginID string) {
+	if rec, ok := b.cfg.State.Store.(maintenanceAuditor); ok {
+		_ = rec.AppendPluginMaintenanceAudit(ctx, pluginID)
+	}
+}
+
 func (b *Bridge) applyEntry(ctx context.Context, e MaintenanceEntry) error {
 	ctx, cancel := context.WithTimeout(ctx, maintenanceApplyWait)
 	defer cancel()
 	switch e.Op {
 	case MaintenanceClockReset:
 		_, _, err := b.state.CorrectClock(ctx, e.To, e.By, e.Reason)
+		if err == nil {
+			b.recordMaintenanceAudit(ctx, "")
+		}
 		return err
 	case MaintenancePstateClear:
-		return b.state.ClearTable(ctx, e.Owner, e.Kind)
+		err := b.state.ClearTable(ctx, e.Owner, e.Kind)
+		if err == nil {
+			b.recordMaintenanceAudit(ctx, e.Owner)
+		}
+		return err
 	}
 	return e.Check()
 }

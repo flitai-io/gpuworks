@@ -1,6 +1,6 @@
 import { CloudServerOutlined, LockOutlined, UserOutlined } from "@ant-design/icons";
 import { Alert, Button, Form, Input, Typography } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
 import { APIError, apiErrorText, productMessageText } from "../apiError";
@@ -31,6 +31,8 @@ export function signInPageTenant(pathname: string = window.location.pathname): s
 
 export default function LoginPage({ onLogin }: { onLogin: () => void }) {
   const { t } = useTranslation("auth");
+  // The page is its address: going to another tenant's page renders it again.
+  const [, setAddress] = useState(window.location.pathname);
   const branding = useBranding();
   useDocumentBranding(branding);
   // Start the server's update check while the administrator signs in; the
@@ -55,7 +57,11 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
         <section className="auth-form-panel">
           <CloudServerOutlined style={{ color: "#005bd4", fontSize: 24, marginBottom: 16 }} aria-hidden="true" />
           <Title level={2} className="auth-title">{t("title")}</Title>
-          <SignInMethods onLogin={onLogin} tenant={signInPageTenant()} />
+          <SignInMethods
+            onLogin={onLogin}
+            tenant={signInPageTenant()}
+            onReturn={(path) => { window.history.replaceState(window.history.state, "", path); setAddress(path); }}
+          />
         </section>
       </div>
     </main>
@@ -70,8 +76,17 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
  * may be the only way in for most people. On a tenant's page (tenant is its
  * slug) the server names the tenant, or answers that no tenant has the
  * slug, and then the page offers no form, only the default tenant's page.
+ * When a refused sign-in began on a tenant's page but left the browser on
+ * /login, the server says which page (return_path); onReturn goes there, and
+ * that page shows the refusal.
  */
-function SignInMethods({ onLogin, tenant }: { onLogin: () => void; tenant?: string }) {
+export function SignInMethods({ onLogin, tenant, onReturn, mode = "page", onExternalStart }: {
+  onLogin: () => void;
+  tenant?: string;
+  onReturn?: (path: string) => void;
+  mode?: "page" | "modal";
+  onExternalStart?: () => void;
+}) {
   const { t } = useTranslation("auth");
   const { t: tCommon } = useTranslation("common");
   const [options, setOptions] = useState<SignInOptions | null>(null);
@@ -79,12 +94,21 @@ function SignInMethods({ onLogin, tenant }: { onLogin: () => void; tenant?: stri
   const [missing, setMissing] = useState<APIError | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
+  const onReturnRef = useRef(onReturn);
+  onReturnRef.current = onReturn;
+  const inModal = mode === "modal";
   useEffect(() => {
     let alive = true;
     setFailed(false);
     setMissing(null);
     api.signInOptions(tenant)
-      .then((o) => { if (alive) setOptions(o); })
+      .then((o) => {
+        if (!alive) return;
+        // Only a tenant's sign-in page of this console is followed, and never
+        // from the in-page expired-session modal, which keeps the user's page.
+        if (!inModal && onReturnRef.current && o.return_path && tenant === undefined && signInPageTenant(o.return_path) !== undefined) onReturnRef.current(o.return_path);
+        else setOptions(o);
+      })
       .catch((err: unknown) => {
         if (!alive) return;
         // Only the server's word that the page's tenant does not exist
@@ -93,12 +117,16 @@ function SignInMethods({ onLogin, tenant }: { onLogin: () => void; tenant?: stri
         else setFailed(true);
       });
     return () => { alive = false; };
-  }, [attempt, tenant]);
+  }, [attempt, inModal, tenant]);
 
+  const linkTarget = inModal ? { target: "_blank", rel: "noopener noreferrer" } : {};
+  const defaultTenantLink = (
+    <ZButton asChild variant="tertiary" size="lg" className="w-full"><a href="/login" {...linkTarget}>{t("defaultTenantSignIn")}</a></ZButton>
+  );
   if (missing) return (
     <>
       <p role="alert" className="mb-3 text-body text-fg-danger">{apiErrorText(tCommon, missing)}</p>
-      <ZButton asChild variant="tertiary" size="lg" className="w-full"><a href="/login">{t("defaultTenantSignIn")}</a></ZButton>
+      {defaultTenantLink}
     </>
   );
 
@@ -109,6 +137,12 @@ function SignInMethods({ onLogin, tenant }: { onLogin: () => void; tenant?: stri
   // The server folds the form when only local administrators use a password;
   // it stays one click away, since they must always be able to sign in.
   const passwordFolded = options?.password_form === "folded" && !showPassword;
+  // On a tenant's page where no account has a use for a password, the server
+  // hides the form altogether.
+  const passwordOffered = !passwordFolded && options?.password_form !== "hidden";
+  // With no source to sign in through either, the page has no way in: it leads
+  // to the default tenant's, where the local administrators sign in.
+  const noWayIn = options?.password_form === "hidden" && entries.length === 0;
   return (
     <>
       {options?.tenant && <p className="mb-3 text-body text-fg-default">{t("currentTenant", { name: options.tenant.name })}</p>}
@@ -120,13 +154,14 @@ function SignInMethods({ onLogin, tenant }: { onLogin: () => void; tenant?: stri
       )}
       {refusal && <p role="alert" className="mb-3 text-body text-fg-danger">{productMessageText(tCommon, refusal)}</p>}
       {options?.notice && <p role="status" className="mb-3 text-body text-fg-muted">{productMessageText(tCommon, options.notice)}</p>}
-      {passwordFolded ? null : <LoginForm onLogin={onLogin} tenant={tenant} />}
+      {noWayIn && defaultTenantLink}
+      {passwordOffered && <LoginForm onLogin={onLogin} tenant={tenant} />}
       {entries.length > 0 && (
         <nav aria-label={t("signInWithOthers")} className="mt-4 flex flex-col gap-2">
-          {!passwordFolded && <p className="text-label text-fg-muted text-center">{t("signInWithOthers")}</p>}
+          {passwordOffered && <p className="text-label text-fg-muted text-center">{t("signInWithOthers")}</p>}
           {entries.map((e) => (
             <ZButton key={e.source} asChild variant="tertiary" size="lg">
-              <a href={e.url}>{e.label}</a>
+              <a href={e.url} {...linkTarget} onClick={inModal ? () => onExternalStart?.() : undefined}>{e.label}</a>
             </ZButton>
           ))}
         </nav>

@@ -20,6 +20,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/network"
+	"gpuworks.ai/gpuworks/internal/server/proxy/plane"
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
@@ -81,10 +82,10 @@ func startFakeForwarder(t *testing.T, nodeToken, upstream string, known map[stri
 
 type recorded struct {
 	mu       sync.Mutex
-	statuses []store.ServingForwardStatus
+	statuses []plane.ServingForwardStatus
 }
 
-func (r *recorded) record(_ string, st store.ServingForwardStatus) {
+func (r *recorded) record(_ string, st plane.ServingForwardStatus) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.statuses = append(r.statuses, st)
@@ -208,7 +209,7 @@ func TestProxyReachesInstancesOverTheServingNetwork(t *testing.T) {
 	if _, err := st.CreateInstance(&store.Instance{UUID: "inst-1", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30000, Ports: "[30000]"}); err != nil {
 		t.Fatal(err)
 	}
-	apiKey, _ := st.InTenant(store.DefaultTenantID).CreateAPIKey("k", 0)
+	apiKey, _ := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "k", 0)
 	upstreamAddr := strings.TrimPrefix(upstream.URL, "http://")
 	fwd := startFakeForwarder(t, token, upstreamAddr, map[string]bool{"inst-1": true})
 	hub := &countingHub{addr: upstreamAddr}

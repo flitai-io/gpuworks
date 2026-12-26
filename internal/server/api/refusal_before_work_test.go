@@ -143,6 +143,8 @@ var refusalsProvenElsewhere = map[refusalPair]string{
 	{"POST /api/v1/cluster/invitations", "CLUSTER_UNAVAILABLE"}:                                "TestEnrollmentIdentityRefusalComesBeforeWork",
 	{"POST /api/v1/cluster/enrollment/certificate", "CLUSTER_UNAVAILABLE"}:                     "TestEnrollmentIdentityRefusalComesBeforeWork",
 	{"POST /api/v1/cluster/enrollment/certificate/recover", "CLUSTER_UNAVAILABLE"}:             "TestEnrollmentIdentityRefusalComesBeforeWork",
+	{"POST /api/v1/cluster/enrollment/certificate", "CLUSTER_DATABASE_BUSY"}:                   "TestABusyDatabaseIsARefusalBeforeWorkOfTheCertificateRoutes",
+	{"POST /api/v1/cluster/enrollment/certificate/recover", "CLUSTER_DATABASE_BUSY"}:           "TestABusyDatabaseIsARefusalBeforeWorkOfTheCertificateRoutes",
 	{"GET /api/v1/cluster/members", "CLUSTER_MEMBERSHIP_UNAVAILABLE"}:                          "TestClusterMembershipUnavailableIsARefusalOnlyBeforeTheChange",
 	{"POST /api/v1/cluster/members/remove", "CLUSTER_MEMBERSHIP_UNAVAILABLE"}:                  "TestClusterMembershipUnavailableIsARefusalOnlyBeforeTheChange",
 	{"POST /api/v1/cluster/members/replace", "CLUSTER_MEMBERSHIP_UNAVAILABLE"}:                 "TestClusterMembershipUnavailableIsARefusalOnlyBeforeTheChange",
@@ -196,6 +198,7 @@ var refusalsProvenElsewhere = map[refusalPair]string{
 	{"POST /api/v1/models/local", "NODE_RECONNECTING"}:                                         "TestNodeReadRPCReconnectingIsARefusalBeforeWork",
 	{"POST /api/v1/models/{id}/register-path", "NODE_RECONNECTING"}:                            "TestNodeReadRPCReconnectingIsARefusalBeforeWork",
 	{"DELETE /api/v1/models/{id}/nodes/{uuid}", "NODE_RECONNECTING"}:                           "TestNodeReadRPCReconnectingIsARefusalBeforeWork",
+	{"DELETE /api/v1/models/{id}/nodes/{uuid}", "NODE_RPC_UNAVAILABLE"}:                        "TestNodeEvictWithoutNodeRPCIsARefusalBeforeWork",
 }
 
 // refusalProofDeps are the routes whose registered refusal comes from a

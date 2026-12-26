@@ -13,7 +13,10 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20 (141 GB) × 4 | vLLM 0.34: TP4, Engram tables in host memory, 1M context; about 79 GiB of weights per GPU. An 8-GPU machine can run two replicas |
 | `fp4-vllm-nvidia-h200-dp8-ep` | H100 / H800 / H200 / H20 × 8 | vLLM 0.34, **throughput**: DP8 + EP8 (data-parallel attention with a KV cache per GPU, experts sharded by expert parallelism); the two Engram tables (188.8 GiB) are kept once in `/dev/shm` and shared by the eight replicas (`shm_bytes` 224 GiB); about 46 GiB of weights per GPU, up to 128 concurrent sequences per GPU. On H200 the eight GPUs hold about 260 million tokens of KV |
 | `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20 (141 GB) × 8 | vLLM 0.34, **low latency**: TP8, Engram tables on the GPUs, DSpark speculative decoding (`--speculative-config {"method":"dspark"}`), about 72 GiB of weights per GPU; fastest single stream, use the DP8 recipe above 64 concurrent requests |
+| `fp4-vllm-nvidia-a100-tp8-dspark` | A100 / A800 80 GB × 8 | vLLM 0.35 (`cuda13.2-vllm0.35.0-r1`), **low latency**: TP8, Engram tables in host memory, DSpark speculative decoding whose draft width falls from 5 to 1 as concurrency grows; about 44 GiB of weights per GPU, up to 256 concurrent sequences. Use it up to 256 concurrent requests |
+| `fp4-vllm-nvidia-a100-dp8-ep` | A100 / A800 80 GB × 8 | vLLM 0.35, **throughput**: DP8 + EP8, one copy of the Engram tables in `/dev/shm` (`shm_bytes` 224 GiB), about 58 GiB of weights per GPU, memory share 0.95, about 76.7 million tokens of KV over the eight GPUs; for more than 256 concurrent requests where time to first token matters less |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell (96 GB) × 4 | SGLang 1.0 nightly (`nightly-dev-20261214-42783e2d`, image `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`): EP4, Engram tables in host memory (`--engram-config {"placement":"cpu"}`), 128K context, up to 64 concurrent requests |
+| `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell (96 GB) × 4, one node | NVIDIA Hyperflare 0.7.5 (`cuda13.2-flare0.7.5-r1`) + Local Inference Lab's signed 1214 `gb202` runtime core: TP4, 64 request slots, DSpark speculative decoding (up to 7 draft tokens), 1M context, text and images; Engram tables in host memory (the server uses about 260 GiB). About 747 tok/s for one coding request, 4,300 tok/s at 64, and 45,000 tok/s cold prefill; speed depends on GPU-to-GPU communication, see below |
 | `vq-ds4-nvidia-gb10-single` | DGX Spark (GB10, 128 GB unified memory) × 1 | ds4-dfm-rs (`b9a630f0`, image `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`) with Baekpica's 1214 VQ GGUF: VQ-coded routed experts, Q4_K elsewhere, native MTP head, 113.6 GB resident; Engram tables read from NVMe; vision tower included for image input. Serves one sequence at a time. About 317.6 GB of weights from Hugging Face or ModelScope (`gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF`) |
 | `vq-ds4-nvidia-gb10-single-relaxed` | DGX Spark (GB10) × 1 | Same, image `b9a630f0-r2` with `DS41_RELAX_P=0.05`: at temperature 0 a draft token the target gives probability ≥ 5% is accepted too. About 25% faster on code, HumanEval 1–2 points lower (lossy); requests with temperature > 0 are not affected |
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark (GB10) × 4, one GPU per node, **RoCE switch** | Pico v2 spark-max Wave 12 engine (126 session slots, 640-row wide steps; outputs are bit-exact in this recipe) behind the front end of Mia's AI Lab 1214 recipe (1214 encoding, image input, Anthropic `/v1/messages`), 1M context; per-rank pre-converted weights, see below |
@@ -31,6 +34,8 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp4-sglang-ppu-810e-tp8-1m` | T-Head PPU-ZW810E (96 GB) × 8 | Same image and official weights, keeps native MXFP4 W4A16 routed experts without speculative decoding, full 1M context, ~15.35M KV tokens |
 | `fp8-sglang-ppu-m890p-dp8-dspark-1m` | ZW-M890P (144 GiB, ~126.7 GiB visible) × 8, single node | SGLang 0.5.23 (`hggc13.0-sglang0.5.23-r6`): official 1214 mixed FP8/FP4 weights, DP8 + EP8 + DP-LM-Head, W4A4 MXFP4 MegaMoE + FlashMLA Mega + DSPARK (block 5), 189.1 GiB Engram in host RAM, Track B load-time `channelwise` FP8 repacking (zero extra VRAM), v4.1 lossless pre-`lm_head` sync (`0/300` bad chars), DeepSelect 1M OOM row-chunking (`--mem-fraction-static 0.76`), PCCL `lo` bootstrap, and 7,200 s cold-start readiness budget. Verified on 8× ZW-M890P: `c=1` 196.9 tok/s, `c=64` 3,084.9, `c=256` 6,711.8 (peak 16,915), `209.5K` prefill 10.34 s (18.4K/card), `GSP c=2048` 24,641.5 tok/s, and 1M (1,027,066 tokens) 4/4 with 0 OOM. L2 HiCache is omitted by default so hosts with < 1 TiB RAM stay safe (optional on ≥ 1 TiB RAM hosts) |
 | `fp8-sglang-ppu-m890p-tp8-cp8-dspark-1m` | ZW-M890P (144 GiB) × 8, single node (**TP8+CP8 variant not yet independently benchmarked**) | Same `r6` image and hardening stack as `dp8`, substituting TP8 + EP8 + CP8 (`interleave`) for DP8 to favor single-stream long-context TTFT |
+| `w4a8-vllm-ascend-910b-dp8-dspark` | Ascend 910B (64 GiB) × 8, single node, ≥ 384 GiB host RAM | vLLM-Ascend `v0.34.0rc1` (`cann9.3-910b-vllm0.34.0rc1-r2`), **balanced / high concurrency**: DP8 + EP8 + DSPARK (K=5) with hybrid MoE routing, 189.42 GiB shared host INT8 Engram tables, 8.43M KV tokens; bundled hook automatically switches to 2 MiB-aligned SysV SHM on 4 KiB-page hosts when Docker `/dev/shm` lacks `huge=` so THP stays active |
+| `w4a8-vllm-ascend-910b-tp8-dspark` | Ascend 910B (64 GiB) × 8, single node, ≥ 384 GiB host RAM | Same image and weights, **low latency**: TP8 + EP8 + DSPARK (K=5), 1M context, INT8 Engram sharded across TP8 in host RAM (~25.75 GiB per rank, no shared memory or shmem THP dependency); faster single-stream decode and cold prefill |
 
 The recipes that keep Engram in host memory need at least ~200–256 GiB of free host memory (≥ 384 GiB recommended for 8× Hygon BW1000; PPU recipes also request 256 GiB `/dev/shm` and `memlock_unlimited`). The vLLM recipes use a CUDA 13 image and need host driver 580 or newer.
 
@@ -89,6 +94,37 @@ Vast 8 × H200 SXM (all-to-all NVSwitch, 2 × Xeon Platinum 8568Y+, 2 TB memory)
 - The MoE kernel stays at the default (humming): `--moe-backend marlin` is about 25% slower, the triton kernel does not support this model's activation, and `--all2all-backend deepep_low_latency` overflows its buffer at startup.
 - The 8-GPU recipes need Docker nodes: on docker-less udocker nodes a single PRoot tracer handles the system calls of all eight ranks and startup takes well over an hour; `embedding_across_dp` also passes file descriptors between processes, which does not work under PRoot.
 
+## Measurements: 8 × A100 (2026-12-22)
+
+8 × A100-SXM4-80GB (all-to-all NVLink, 2 × EPYC 7532, 1.9 TB memory), running vLLM 0.35.0 directly, with the same load tool and workloads as the H200 section above and three times the concurrency in requests per point. The 1K/1K figures are medians of three passes for the low-latency recipe and two for the throughput recipe; the rest are single passes. A800 has not been measured.
+
+**1K input / 1K output: output throughput (tok/s)**
+
+| Recipe | 1 | 16 | 64 | 128 | 256 | 512 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `fp4-vllm-nvidia-a100-tp8-dspark` | **232** | **1,339** | **2,273** | **3,199** | 4,250 | — |
+| `fp4-vllm-nvidia-a100-dp8-ep` | — | 763 | 2,148 | — | **4,440** | **6,157** (TPOT 73.6 ms) |
+| H200 TP8 DSpark (reference) | 318 | 1,628 | 3,039 | — | 3,258 | — |
+| H200 DP8 EP (reference) | — | 1,233 | 3,939 | — | 9,926 | 15,891 |
+
+**Time to first token, P50 (1K / 1K)**: low latency 125 ms at 1, 268 ms at 64, 747 ms at 256; throughput 2.0 s at 64, 3.7 s at 256, 4.0 s at 512.
+
+**8K input / 1K output: output / total throughput (tok/s)**
+
+| Recipe | 16 | 64 | 256 |
+| --- | ---: | ---: | ---: |
+| `fp4-vllm-nvidia-a100-tp8-dspark` | 1,058 / 9,750 | 1,422 / 13,099 | — |
+| `fp4-vllm-nvidia-a100-dp8-ep` | 624 / 5,747 | 1,470 / 13,548 | 2,304 / 21,218 |
+| H200 DP8 EP (reference) | 1,110 / 10,224 | 3,256 / 29,999 | 6,615 / 60,940 |
+
+- Low-latency long input, single stream: first token in 1.42 s at 32K, 5.58 s at 128K, 8.81 s at 200K, about 1.8 times the H200 figures. OASST conversations: 282 tok/s/user at 1, 1,434 tok/s at 16.
+- Single-stream speed follows draft acceptance: 183–233 tok/s over three passes, at the same step rate.
+- The draft width follows concurrency: `[[1,4,5],[5,64,3],[65,128,2],[129,256,1]]`. A fixed 5 is about 10% slower at 64, a fixed 3 about 9% slower at 1. Drafting nothing above 128 gains only 4% throughput at 256 and moves the first token from 0.75 s to 2.0 s.
+- Do not add `--disable-custom-all-reduce`: the A100 two-shot all-reduce kernels need it on. With a fixed width of 3, turning it off and compiling graphs for decode only took a single stream from 267 to 183 tok/s.
+- A100 supports neither `--moe-backend humming` (it needs FP8 activations) nor DSpark adaptive verification; both fail at startup. Adding `--enable-expert-parallel` to TP8 is 8–13% slower.
+- Engram tables on the GPUs take 67 GiB of weights per GPU and leave too little KV for a 1M context. A limit of 512 sequences in the low-latency recipe also starves KV, through the draft-verification buffers.
+- Accuracy: all 1,319 GSM8K questions, 96.5% on the low-latency recipe and 96.6% on the throughput recipe.
+
 ## Features
 
 - Thinking: SGLang does not think by default; send `chat_template_kwargs: {"thinking": true}` to turn it on, and the reasoning comes back in `reasoning_content`. vLLM thinks by default; `{"thinking": false}` turns it off, and the reasoning comes back in the `reasoning` field.
@@ -127,7 +163,7 @@ Measured on 8 × PPU-ZW810E (96 GiB HBM3 each, single CPU socket ICN fabric, dri
 
 ## Notes
 
-- This template only lists recipes measured on the 1214 weights. The 1017 template's 8-GPU H200 SGLang, DeepInfer, Hyperflare, pico, and Ascend 910C/A3 recipes depend on 1017-specific converted weights or have not been verified on 1214, so they are not copied here; the DGX Spark recipes use weights re-converted from 1214, see below.
+- This template only lists recipes measured on the 1214 weights. The 1017 template's 8-GPU H200 SGLang, DeepInfer, pico, and Ascend 910C/A3 recipes depend on 1017-specific converted weights or have not been verified on 1214, so they are not copied here; the DGX Spark recipes use weights re-converted from 1214, see below.
 - On docker-less udocker nodes, eight ranks loading weights at once are slowed down by PRoot's system-call overhead (8-GPU TP did not finish loading within 30 minutes), so on those nodes H200 uses the 4-GPU recipe; on standard Docker nodes use the DP8 (throughput) or TP8 DSpark (low latency) recipe for eight GPUs.
 - vLLM 0.31 (`cuda12.9-vllm0.31.0-r2`) lacks the B300 (SM103) `cooperative_topk` kernel and fails on B300 with `no kernel image is available`; use the 0.34 image.
 
@@ -180,20 +216,27 @@ Measured on 2026-12-15 (8 × Hygon BW1000 64 GiB, driver `6.3.31-V1.5.3.beta`, 5
 
 ## Ascend 910B (8 cards · W4A8 · Engram offload · DSPARK · 1M context)
 
-`w4a8-vllm-ascend-910b-dp8-dspark` targets single-node 8 × 64 GiB Ascend 910B (Atlas A2, full HCCS interconnect, ≥ 384 GiB host RAM recommended) using the published Ascend W4A8 ModelScope weights `gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend` (492.49 GiB / 528.81 GB, quantized with `msmodelslim` QuaRot + FlexAWQ-SSZ + FlexSmoothQuant, with 189.42 GiB INT8 Engram tables offloaded once to shared host RAM across all 8 DP ranks and 51.23 GiB backbone + DSpark draft weights resident per NPU). It runs the built-in multi-arch runner image `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1` (bit-exact publish of upstream `quay.io/ascend/vllm-ascend:v0.34.0rc1`, CANN `9.3.0`, vLLM `0.34.0`, publicly pullable from Huawei SWR and `quay.io`) together with the reproducible `assets/dsv41-ascend-910b.tar.gz` runtime hook (`build/inference-templates/deepseek-v41-ascend-910b`): unlocking the A2 fused Triton `ENGRAM_ROTATED_GATE` kernel, phase-aware hybrid MoE (`ALLTOALL` prefill + `ALLGATHER` decode with `multistream_overlap_shared_expert`), and automatic SysV SHM fallback when container `/dev/shm` is below 256 GiB. The 8 DP ranks expose 8.43M total HBM KV tokens (1.05M per rank, full 1M context per request) with `--kv-cache-memory-bytes 4850000000`, `HCCL_BUFFSIZE=512`, `lmhead_tensor_parallel_size: 8`, `--no-swa-bounded-replay`, and DSpark `K=5` ACL Graph (`FULL_DECODE_ONLY`).
+Both single-node 8 × 64 GiB Ascend 910B (Atlas A2, full HCCS interconnect, ≥ 384 GiB host RAM recommended) recipes use the published Ascend W4A8 ModelScope weights `gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend` (492.49 GiB / 528.81 GB, quantized with `msmodelslim` QuaRot + FlexAWQ-SSZ + FlexSmoothQuant), the built-in multi-arch runner image `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2` (CANN `9.3.0`, vLLM `0.34.0`, publicly pullable from Huawei SWR and `quay.io`), and the reproducible `assets/dsv41-ascend-910b.tar.gz` runtime hook (`build/inference-templates/deepseek-v41-ascend-910b`). Two complementary profiles cover different latency and concurrency targets:
 
-Measured on 2026-12-15 (8 × Ascend 910B3 64 GiB, aarch64, CANN `9.3.0.P257`, vLLM `0.34.0`, vLLM-Ascend `v0.34.0rc1`):
+- **`w4a8-vllm-ascend-910b-dp8-dspark` (default balanced / high concurrency)**: runs DP8 + TP1 + EP8 + DSpark `K=5` with `--kv-cache-memory-bytes 4850000000`, `--max-num-batched-tokens 2048`, `HCCL_BUFFSIZE=256`, `lmhead_tensor_parallel_size: 8`, `--no-swa-bounded-replay`, the fused Triton `ENGRAM_ROTATED_GATE` kernel, and phase-aware hybrid MoE routing, exposing 8.43M total HBM KV tokens across 8 DP ranks while sharing one ~189.42 GiB host-RAM copy of the INT8 Engram tables. Capping the prefill batch budget at `2048` tokens and `HCCL_BUFFSIZE` at `256` leaves HBM headroom for concurrent cold-prefill EP8 `ALLTOALL` activations across 64 GiB 910B card variants and driver versions.
+  - **4 KiB base pages and shmem THP note**: on 4 KiB-page Linux hosts, Docker's default `/dev/shm` tmpfs mount omits `huge=` and does not inherit `/sys/kernel/mm/transparent_hugepage/shmem_enabled=advise`. Without 2 MiB THP, the 206 GiB Engram tables fragment into ~54M 4 KiB pages that exhaust Ascend device-side `devmm` page tables during `aclrtHostRegisterV2` (`rc=207001`, kernel `dmesg`: `devmm_shm_send_info_to_dev ... ret=-12`). The bundled runtime hook automatically switches to 2 MiB-aligned SysV SHM on 4 KiB-page hosts whenever `/dev/shm` lacks `huge=` and host `shmem_enabled` is `advise`/`always`/`within_size` so THP stays active without host changes. If host `shmem_enabled` is `never`/`deny`, set `echo advise > /sys/kernel/mm/transparent_hugepage/shmem_enabled` (or `force`) on the host, or use `tp8-dspark` below.
+- **`w4a8-vllm-ascend-910b-tp8-dspark` (low latency / fastest single-stream & cold prefill)**: runs TP8 + EP8 + DSpark `K=5` (`FULL_DECODE_ONLY` ACL Graph), `HCCL_BUFFSIZE=1024`, `enable_fused_mc2: 2`, and `enable_flashcomm1: true`. The INT8 Engram tables are sharded 8 ways across TP in host RAM (~25.75 GiB per rank) with no `dp_shared_memory` or shmem THP requirement. It delivers faster single-stream decode, low-concurrency Agent throughput, and single-stream cold prefill; use `dp8-dspark` above 64 concurrent requests.
 
-| Workload | Metric | Result |
-| --- | --- | ---: |
-| 64 / 128 / 192 / 256 concurrent (512 out) | Aggregate output / per-user P50 | **4,034.5 / 6,090.2 / 7,392.3 / 8,507.9 tok/s** (77.8 / 58.6 / 46.4 / 38.8 tok/s/user) |
-| 64 concurrent (256 out / 512 out) | Aggregate output / TTFT P99 | **3,666.4 / 4,034.5 tok/s** (934 ms / 1,159 ms) |
-| Agent code-edit hot steady-state (B=1 / B=8 / B=32 / B=64) | Stream / aggregate throughput (E2E) | **141.3 / 1,196.9 / 3,190.0 / 5,555.0 tok/s** (B=64 E2E **3,858.2**) |
-| Cold single-stream prefill (4K–285K) | Prefill throughput | **4,177–4,655 tok/s** (285K TTFT 68.3 s) |
-| Cold concurrent prefill (4K×8 / 16K×8) | Aggregate prefill throughput | **13,250 / 12,527 tok/s** (0 errors) |
-| Prefix cache hot hit (30K / 43K) | Hit rate / TTFT | **99.96% → 538 ms (12.4×)** / **99.89% → 582 ms (16.3×)** |
+Measured on 2026-12-15 on 8 × Ascend 910B3 64 GiB, aarch64, CANN `9.3.0.P257`, vLLM `0.34.0`, and vLLM-Ascend `v0.34.0rc1`. The `dp8-dspark` figures below were captured with `--max-num-batched-tokens 4096` and `HCCL_BUFFSIZE=512`, before the default recipe lowered them to `2048` and `256` for concurrent cold-prefill HBM headroom:
 
-- Verification: GSM8K first 100 problems (32 concurrent, thinking enabled, greedy) completed with 0 errors and **98/100 (98.0%)** audited math accuracy; cold NIAH passed **100% across 9 lengths from 4K to 285K tokens**; parallel tool calling (3/3), reasoning separation, executable Python generation (3/3), and native multimodal vision understanding all passed.
+| Workload | Metric | `tp8-dspark` (low latency) | `dp8-dspark` (balanced / high concurrency) |
+| --- | --- | ---: | ---: |
+| Single-stream chat / code / math_long | Decode speed | 60.3 / **109.5** / **105.9 tok/s** | **67.5** / 103.5 / 100.3 tok/s |
+| C=1 / C=4 / C=16 (256 out) | Aggregate output | **91.9** / 341.6 / 1,010.1 tok/s | 84.8 / **348.3** / **1,388.1 tok/s** |
+| C=32 / C=64 (512 out) | Aggregate output | 1,824.2 / 2,848.9 tok/s | **2,323.6 / 4,034.5 tok/s** |
+| C=64 per-user P50 (512 out) | Per-user decode | 51.7 tok/s/user | **77.8 tok/s/user** |
+| C=128 / C=192 / C=256 (512 out) | Aggregate output | — | **6,090.2 / 7,392.3 / 8,507.9 tok/s** |
+| Agent code-edit hot steady-state (B=1 / B=8 / B=32 / B=64) | Stream / aggregate | **133.3 / 1,006** / 2,722 / — tok/s | 128.4 / 753 / **3,184 / 5,555 tok/s** |
+| Cold single-stream prefill (32K / 64K) | Prefill throughput | **7,513 / 7,331 tok/s** | 4,560 / 4,472 tok/s (4K–285K: 4,177–4,655) |
+| Cold concurrent prefill (4K×8 / 16K×8) | Aggregate prefill | 8,133 / 7,834 tok/s | **13,250 / 12,527 tok/s** (0 errors) |
+| Prefix cache hot hit (30K / 43K) | Hit rate / TTFT | — | **99.96% → 538 ms (12.4×)** / **99.89% → 582 ms (16.3×)** |
+
+- Verification (same weights and image on `dp8-dspark`): GSM8K first 100 problems (32 concurrent, thinking enabled, greedy) completed with 0 errors and **98/100 (98.0%)** audited math accuracy; cold NIAH passed **100% across 9 lengths from 4K to 285K tokens**; parallel tool calling (3/3), reasoning separation, executable Python generation (3/3), and native multimodal vision understanding all passed.
 
 ## DGX Spark single-node measurements (2026-12-15)
 
@@ -249,6 +292,64 @@ Accuracy (GSM8K first 200 / HumanEval 164, greedy): `w12-lossless` 99.0% / 97.6%
 | 8 × 8K at once | 1.0–6.9 s | 9,200 tok/s total | 0.8–5.3 s | 11,900 tok/s total |
 
 The first few long requests right after the deployment starts are noticeably slower (about 22 s at 128K); after that the figures hold.
+
+## RTX PRO 6000 × 4 · Hyperflare
+
+Profile `fp4-flare-nvidia-rtx-pro-6000-tp4` runs Local Inference Lab's signed 1214 runtime core for four RTX PRO 6000 (Hugging Face `local-inference-lab/DeepSeek-V4.1-Flash-1214-FLARE`, branch `gb202`, pinned to commit `9248bf34`, about 516.9 GB) on NVIDIA Hyperflare (`flare` 0.7.5).
+
+Requirements:
+
+- **GPUs**: four RTX PRO 6000 Blackwell (96 GB; Workstation, Max-Q or Server Edition) in one machine. Each GPU loads about 75.7 GiB and the rest goes to the KV pool, about 22.32 million tokens across the four.
+- **Host memory**: 384 GB or more recommended. The Engram tables (188.8 GiB) are read into memory at start, plus a 64 GiB prefix cache.
+- **Signature and license**: the template accepts only this publisher, Local Inference Lab (key fingerprint `937c0143…`), which also accepts the model's MIT license.
+- **Image input**: the core's `config.json` has no vision section, so the model is registered as text-only and the gateway refuses images. Add "Image" to the input modalities in the model's details.
+- **Sampling**: temperature and top-p are fixed at 1.0; values in the request are ignored. Thinking is on by default; `chat_template_kwargs: {"enable_thinking": false}` turns it off.
+
+**When choosing a machine, test all four GPUs communicating at once**: TP4 exchanges data between the four GPUs at every step. Both machines below have four Workstation cards under one CPU. One pair copying looks the same on both; with all four copying, bandwidth differs by a factor of two and serving throughput by 2–4.6 times:
+
+| | Host A | Host B |
+| --- | ---: | ---: |
+| CPU / GPU topology | Threadripper PRO 9985WX / PHB | EPYC 9654 / NODE |
+| Power limit per GPU | 325 W | 450 W |
+| Relaxed ordering, forced P2P | on | off |
+| Single-pair bandwidth (fastest pair) | 44.7 GB/s | 44.0 GB/s |
+| Four-GPU ring at once, per link | **33.5 GB/s** | 15.8 GB/s |
+| 8 KiB copy | 6.4 µs | 11.1 µs |
+| Output at 1 / 64 requests | 729 / 4,301 tok/s | 338 / 942 tok/s |
+
+The CPU, topology and driver parameters all differ, so the gap cannot be put down to any one of them. On your own machine, run `flare doctor` first and enable the driver parameters it lists. The template passes `--bypass-performance-check`, so a host without them still starts, only slower.
+
+**Measured (2026-12-22, host A, deployed through GPUWorks, runveil runtime, no overclocking)**: about 80 seconds from creating the deployment to ready, with image and weights already on the node.
+
+Coding load (about 1,100 output tokens, thinking off, median of three rounds):
+
+| Concurrency | 1 | 8 | 16 | 32 | 64 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Total output tok/s | 729 | 1,984 | 2,675 | 3,459 | 4,301 |
+
+- Twenty single requests in a row (about 1,500 tokens each): median 747 tok/s, range 654–842; 567 tok/s with thinking on (10 requests).
+- 64 at once for about two minutes (320 requests, through the gateway): 4,192 tok/s, about 68 tok/s each, median time to first token 0.16 s.
+
+Cold prefill (one request at a time, a fresh prefix each time so nothing is cached):
+
+| Prompt tokens | 1K | 7.5K | 32K | 129K | 243K | 483K | 975K |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First token (s) | 0.07 | 0.20 | 0.71 | 2.79 | 5.28 | 10.7 | 22.7 |
+| Prefill tok/s | 13,979 | 36,913 | 45,190 | 46,322 | 46,060 | 45,259 | 43,030 |
+
+Prompts arriving together share this rate: sixteen 32K prompts at once ran at 45,713 tok/s in total, the last one reaching its first token after 11.3 s. With a prefix cache hit, a 975K prompt reaches its first token in 0.12 s.
+
+8K input / 1K output (fixed length, `ignore_eos`, three requests per concurrent worker, four for the single stream):
+
+| Concurrency | 1 | 8 | 16 | 32 | 64 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Total output tok/s | 417 | 1,066 | 1,339 | 1,612 | 1,932 |
+| First token P50 (s) | 0.22 | 1.20 | 2.01 | 5.27 | 6.85 |
+| TPOT P50 (ms) | 2.2 | 6.1 | 9.5 | 12.7 | 25.4 |
+
+- Accuracy: first 200 GSM8K questions, 196 correct with thinking off and 197 with thinking on.
+- Features: parallel tool calls with results fed back, image input, JSON Schema output, and finding a given string inside 208K tokens all passed.
+- Flare 0.7.8 and 0.7.5 differ by no more than run-to-run variation at every concurrency; 0.7.8 drops `--mtp-adaptive-verification-alpha` and related flags, so this profile stays on 0.7.5.
 
 ## DGX Spark (GB10) × 4 · Hyperflare
 
@@ -347,5 +448,12 @@ RTX 4090 48G, 2 × RTX 3090 24G and RTX 5090 (32G stock card and 96G modded card
 | RTX 3090 24G × 2 | 62–67 tok/s | ~500 / 950 / 1,300 / 1,540 tok/s at 2K / 8K / 28K / 124K |
 | RTX 5090 32G × 1 (1 conversation, 128K) | about 19–26 tok/s | 2K / 8K / 32K / 127K: 1,161 / 2,760 / 3,648 / 4,172 tok/s |
 | RTX 5090 96G × 1 (CPU quota 24) | 142–151 tok/s | 2K / 32K / 125K / 241K: 1,510 / 3,907 / 4,646 / 4,506 tok/s |
+
+## Moore Threads MTT S4000 (Project Maya, 4 GPUs / 8 GPUs)
+
+Measured on 2026-12-23 on 8 × MTT S4000 48 GiB (4+4 PCIe switch topology, host driver `5.2.0-server`, MUSA 5.2.0) with `musa5.2.0-s4000-maya1.2.35-r2` and the full 282.4 GB real `Maya-XS` weights (including DSpark and the vision tower). The image ships 1-barrier `ar_ag8`, two-island Q8 AllReduce, intra-switch 4-GPU P2P, hoisted `DOT8` byte-sums, and MUSA `attn_w_cache`:
+
+- **`maya-xs-mthreads-s4000-tp4` (4 GPUs, high throughput)**: keeps all 15,744 routed experts 100% resident across 4 cards (31–35 GiB/card), measuring **26.12 tok/s** single-stream with DSpark on (91.4% acceptance); deploying 2 replicas (`DP2`) on an 8-GPU host reaches **50.90 tok/s** e2e (**53.84 tok/s** pure decode) at `c=2` and **59.14 tok/s** aggregate at `parallel=8`.
+- **`maya-xs-mthreads-s4000-tp8` (8 GPUs, low latency)**: measures **16.30 tok/s** base decode, **31.17 tok/s** single-stream with DSpark on (**34.14 tok/s** aggregate at `parallel=4`), and **441.6 / 730.2 tok/s** Prefill at `N=512 / 2048` (+62.4% over the initial port).
 
 Accuracy (thinking off, greedy): GSM8K first 200 97.5–98.5%, HumanEval 164 97.0–98.2% (4090, 3090 pair and 96G 5090). Compared item by item with the official API (unquantized), easy sets show no loss and hard sets lose 3.5–5 points: GPQA Diamond (thinking high, 198 items) 86.9% vs 91.9%, MMLU-Pro (980 items, thinking off) 81.1% vs 85.9%, mostly because the quantized model reasons longer (GPQA mean 7,280 vs 4,029 tokens); give hard questions a larger `max_tokens`. The prefix cache works with images: a picture is reused when the next request continues the same conversation or repeats it, so append-only multi-turn chats do not re-read the picture; changing the text after the picture in the same turn re-reads the picture and the text after it.

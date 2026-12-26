@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -266,7 +267,7 @@ func TestDGPUQuotaRefusedWhenTheCardCannotKeepIt(t *testing.T) {
 	if got := instanceLimit(t, st, "quota-own"); got != 23<<30 {
 		t.Fatalf("a refused change reached the instance: %d", got)
 	}
-	if err := st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetInstanceState("quota-own", proto.InstStopped, "stopped"); err != nil {
@@ -325,7 +326,7 @@ func TestDGPUQuotaRefusals(t *testing.T) {
 	if status, body := putDGPUQuota(t, h, multi.ID, `{"vram_limit_gib":12}`); status != http.StatusBadRequest || !strings.Contains(body, `"code":"`+ErrorDGPUQuotaNotEditable+`"`) || !strings.Contains(body, `"shape":"multi_node"`) {
 		t.Errorf("multi-node = %d %s", status, body)
 	}
-	if err := st.SetDeploymentState(dep.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	if status, body := putDGPUQuota(t, h, dep.ID, `{"vram_limit_gib":12}`); status != http.StatusConflict || !strings.Contains(body, ErrorDeploymentDeleting) {
@@ -338,6 +339,53 @@ func TestDGPUQuotaRefusals(t *testing.T) {
 	Router(Deps{Store: st}).ServeHTTP(rec, httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/dgpu", dep.ID), strings.NewReader(`{"vram_limit_gib":12}`)))
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated = %d", rec.Code)
+	}
+}
+
+// What the path names is looked up before the body is read: a missing
+// deployment is a 404 even when the body is malformed.
+func TestDGPUQuotaOfAMissingDeploymentIsNotFoundWhateverTheBody(t *testing.T) {
+	h, _, _ := quotaFixture(t)
+	status, body := putDGPUQuota(t, h, 999999, `{"vram_limit_gib":`)
+	if status != http.StatusNotFound || strings.TrimSpace(body) != `{"code":"NOT_FOUND","error":"not found"}` {
+		t.Fatalf("%d %s, want 404 NOT_FOUND", status, body)
+	}
+}
+
+// A PD deployment places its ranks one by one, as a multi-node one does; the
+// refusal names which of the two it is.
+func TestDGPUQuotaRefusesAPDDeployment(t *testing.T) {
+	h, st, dep := quotaFixture(t)
+	node, err := st.NodeByUUID("quota-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pd, err := createDeployment(st, &store.Deployment{Name: "pd", ModelID: dep.ModelID, NodeID: node.ID, Engine: "vllm", VRAMLimitBytes: 8 << 30, Placement: capabilitiesPDPlacement})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, body := putDGPUQuota(t, h, pd.ID, `{"vram_limit_gib":12}`)
+	if status != http.StatusBadRequest || !strings.Contains(body, `"code":"`+ErrorDGPUQuotaNotEditable+`"`) || !strings.Contains(body, `"shape":"pd"`) {
+		t.Fatalf("PD = %d %s", status, body)
+	}
+}
+
+// A lower limit needs what the slices hold: when the metrics store cannot be
+// read the change is a 500, and nothing changes.
+func TestDGPUQuotaFailsWhenHeldMemoryCannotBeRead(t *testing.T) {
+	h, st, dep := quotaFixture(t)
+	h.d.MetricsLatest = func(string, map[string]string, int64, ...int64) ([]MetricLatest, error) {
+		return nil, errors.New("metrics store is closed")
+	}
+	status, body := putDGPUQuota(t, h, dep.ID, `{"vram_limit_gib":6}`)
+	if status != http.StatusInternalServerError || strings.TrimSpace(body) != `{"code":"INTERNAL_ERROR","error":"metrics store is closed"}` {
+		t.Fatalf("%d %s, want 500 INTERNAL_ERROR", status, body)
+	}
+	if row, _ := st.GetDeployment(dep.ID); row.VRAMLimitBytes != 8<<30 {
+		t.Fatalf("a failed change was stored: %d", row.VRAMLimitBytes)
+	}
+	if got := instanceLimit(t, st, "quota-own"); got != 8<<30 {
+		t.Fatalf("a failed change reached the instance: %d", got)
 	}
 }
 

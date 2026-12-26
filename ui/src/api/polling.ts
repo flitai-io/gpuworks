@@ -22,6 +22,7 @@ export function usePolling<T>(
   const inFlightRef = useRef<Promise<void> | null>(null);
   const trailingRef = useRef(false);
   const load = async (foreground: boolean) => {
+    if (!aliveRef.current) return;
     if (foreground) setLoading(true);
     if (inFlightRef.current) {
       trailingRef.current = true;

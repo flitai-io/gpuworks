@@ -103,7 +103,7 @@ func TestRollingRestartRequestAndFinish(t *testing.T) {
 		}
 	}
 	first := time.Now().UTC().Truncate(time.Microsecond)
-	if err := st.RequestRollingRestart(dep.ID, first); err != nil {
+	if err := st.RequestRollingRestart(testAudit(), dep.ID, first); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := st.GetDeployment(dep.ID)
@@ -119,7 +119,7 @@ func TestRollingRestartRequestAndFinish(t *testing.T) {
 
 	// A newer request is not cleared by finishing the older one.
 	second := first.Add(time.Second)
-	if err := st.RequestRollingRestart(dep.ID, second); err != nil {
+	if err := st.RequestRollingRestart(testAudit(), dep.ID, second); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.FinishRollingRestart(dep.ID, first); err != nil {
@@ -137,20 +137,20 @@ func TestRollingRestartRequestAndFinish(t *testing.T) {
 	}
 
 	// Stopping ends a restart in progress.
-	if err := st.RequestRollingRestart(dep.ID, second); err != nil {
+	if err := st.RequestRollingRestart(testAudit(), dep.ID, second); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentState(dep.ID, DeployStopped); err != nil {
+	if err := st.SetDeploymentState(testAudit(), dep.ID, DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := st.GetDeployment(dep.ID); got.RestartRequestedAt != nil {
 		t.Fatalf("stopped deployment kept its restart: %v", got.RestartRequestedAt)
 	}
 	// A stopped (or unknown) deployment is not rolled.
-	if err := st.RequestRollingRestart(dep.ID, second); !errors.Is(err, ErrStateChanged) {
+	if err := st.RequestRollingRestart(testAudit(), dep.ID, second); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("rolling a stopped deployment: err = %v", err)
 	}
-	if err := st.RequestRollingRestart(9999, second); !errors.Is(err, ErrStateChanged) {
+	if err := st.RequestRollingRestart(testAudit(), 9999, second); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("unknown deployment: err = %v", err)
 	}
 }
@@ -181,10 +181,10 @@ func TestRestartDeploymentNowRetiresEveryInstanceAtOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := st.RequestRollingRestart(dep.ID, time.Now().UTC()); err != nil {
+	if err := st.RequestRollingRestart(testAudit(), dep.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	restarted, err := st.RestartDeploymentNow(dep.ID)
+	restarted, err := st.RestartDeploymentNow(testAudit(), dep.ID)
 	if err != nil || restarted != 2 {
 		// now-failed was already retired by the rolling request.
 		t.Fatalf("restarted = %d err=%v, want 2 (running, draining)", restarted, err)
@@ -197,10 +197,10 @@ func TestRestartDeploymentNowRetiresEveryInstanceAtOnce(t *testing.T) {
 	if got, _ := st.GetDeployment(dep.ID); got.RestartRequestedAt != nil {
 		t.Fatalf("restarting at once left the rolling restart: %v", got.RestartRequestedAt)
 	}
-	if err := st.SetDeploymentState(dep.ID, DeployStopped); err != nil {
+	if err := st.SetDeploymentState(testAudit(), dep.ID, DeployStopped); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RestartDeploymentNow(dep.ID); !errors.Is(err, ErrStateChanged) {
+	if _, err := st.RestartDeploymentNow(testAudit(), dep.ID); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("restarting a stopped deployment: err = %v", err)
 	}
 }
@@ -222,7 +222,7 @@ func TestStartDeploymentOnlyStartsAStoppedDeployment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := st.StartDeployment(dep.ID)
+		got, err := st.StartDeployment(testAudit(), dep.ID)
 		if err != nil || got != tc.want {
 			t.Fatalf("start from %s = %s %v, want %s", tc.from, got, err, tc.want)
 		}
@@ -230,7 +230,7 @@ func TestStartDeploymentOnlyStartsAStoppedDeployment(t *testing.T) {
 			t.Fatalf("stored state from %s = %s, want %s", tc.from, stored.State, tc.want)
 		}
 	}
-	if _, err := st.StartDeployment(9999); !errors.Is(err, ErrNotFound) {
+	if _, err := st.StartDeployment(testAudit(), 9999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown deployment: err = %v", err)
 	}
 }

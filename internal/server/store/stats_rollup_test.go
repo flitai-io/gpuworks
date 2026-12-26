@@ -30,8 +30,8 @@ func makeTestQuality(reqs, errs int64, ttftMS float64) rollup.Quality {
 
 func TestMigration327ReplicatedStatsRollup(t *testing.T) {
 	m := migrationByName(t, "replicated_stats_rollup")
-	if m.Version != 327 || LatestMigration() < m.Version {
-		t.Fatalf("replicated_stats_rollup is migration %d, head %d", m.Version, LatestMigration())
+	if m.Version != 327 || LatestMigration(false) < m.Version {
+		t.Fatalf("replicated_stats_rollup is migration %d, head %d", m.Version, LatestMigration(false))
 	}
 
 	// Fresh DB (no instance_events before migration): sched_recompute_done = true.
@@ -80,7 +80,7 @@ func TestFlushStatsAndUsageSharedIdempotency(t *testing.T) {
 	anchorMetering(t, st, 20)
 
 	h := statsTestHour(22, 9)
-	dep, err := st.InTenant(DefaultTenantID).createDeployment(&Deployment{OwnerAccountID: 1, Name: "qwen", ServedName: "qwen", State: DeployActive}, nil, nil)
+	dep, err := st.InTenant(DefaultTenantID).createDeployment(testAudit(), &Deployment{OwnerAccountID: 1, Name: "qwen", ServedName: "qwen", State: DeployActive}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,16 +216,16 @@ func TestReplicatedStatsTenantIsolationAndRetention(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
 
-	created, err := st.CreateTenant(ctx, NewTenant{Slug: "team-beta", Name: "Team Beta"}, func() *TenantLimit { return nil })
+	created, err := st.CreateTenant(ctx, SystemAudit(AuditSourceSeed, "tests.prepare"), NewTenant{Slug: "team-beta", Name: "Team Beta"}, func() *TenantLimit { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	tenant2ID := created.Tenant.ID
-	dep1, err := st.InTenant(DefaultTenantID).createDeployment(&Deployment{OwnerAccountID: 1, Name: "d1", ServedName: "d1", State: DeployActive}, nil, nil)
+	dep1, err := st.InTenant(DefaultTenantID).createDeployment(testAudit(), &Deployment{OwnerAccountID: 1, Name: "d1", ServedName: "d1", State: DeployActive}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep2, err := st.InTenant(tenant2ID).createDeployment(&Deployment{OwnerAccountID: 1, Name: "d2", ServedName: "d2", State: DeployActive}, nil, nil)
+	dep2, err := st.InTenant(tenant2ID).createDeployment(testAudit(), &Deployment{OwnerAccountID: 1, Name: "d2", ServedName: "d2", State: DeployActive}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +459,7 @@ func TestEventRetentionCutoffHour(t *testing.T) {
 	}
 
 	// 2) Unpruned DB (MIN(id) == 1): still uses policy bound.
-	dep, err := st.InTenant(DefaultTenantID).createDeployment(&Deployment{OwnerAccountID: 1, Name: "ev", ServedName: "ev", State: DeployActive}, nil, nil)
+	dep, err := st.InTenant(DefaultTenantID).createDeployment(testAudit(), &Deployment{OwnerAccountID: 1, Name: "ev", ServedName: "ev", State: DeployActive}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

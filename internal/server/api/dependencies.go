@@ -43,6 +43,23 @@ type ImageFetchHooks struct {
 	Remove func(ctx context.Context, imageID uint, nodeUUID string) (*store.ImageNode, error)
 }
 
+// CommunityMarketplace verifies operator-selected sources before any
+// catalog change. No handler controls which servers or keys to trust.
+type CommunityMarketplace interface {
+	deployment.Verifier
+	AnnotateCopies(context.Context, []dto.CommunityCopy)
+	ReadOriginal(ctx context.Context, copy *dto.CommunityCopy, raw []byte) error
+	OnlineEnabled() bool
+	ResolveLink(raw []byte) (dto.CommunityRelease, error)
+	CatalogPage(context.Context, dto.CommunityCatalogQuery, dto.CommunityCatalogAccess) (dto.CommunityCatalogPage, error)
+	PlanDetail(context.Context, dto.CommunityRelease, dto.CommunityCatalogAccess) (dto.CommunityResolvedDetail, error)
+	ListPlans(context.Context, string, string) (dto.CommunityPlans, error)
+	PreviewOnline(ctx context.Context, account, tenant uint, ref dto.CommunityRelease, access dto.CommunityCatalogAccess) (dto.CommunityPreview, int64, error)
+	PreviewFile(ctx context.Context, account, tenant uint, canDeploy bool, raw []byte) (dto.CommunityPreview, int64, error)
+	ConfirmOnline(ctx context.Context, account, tenant uint, access dto.CommunityCatalogAccess, key, etag string, metadata []byte, write sync.Locker) (dto.CommunityImportResult, error)
+	ConfirmFile(ctx context.Context, account, tenant uint, canDeploy bool, key, etag string, metadata, raw []byte) (dto.CommunityImportResult, error)
+}
+
 // OutsideSources are what the API reads from outside the installation: the
 // community registries the image page lists tags from, and the distribution
 // channel the update checks read (ADR 0040). A nil Community uses a shared
@@ -50,6 +67,7 @@ type ImageFetchHooks struct {
 // built-in sources with the built-in keys): the app always passes its
 // edition's. Which channel is read is the server's setting (ServerSettings).
 type OutsideSources struct {
+	Marketplace       CommunityMarketplace
 	AllowPrivateHosts []string
 	Community         *community.Browser
 	Channel           *distribution.Client
@@ -111,6 +129,13 @@ type NodeDoctor interface {
 	Diagnose(context.Context, string, bool) (diagnostics.DoctorReport, error)
 }
 
+// GatewayState provides the live gateway observations used by the catalog
+// and scheduling overview.
+type GatewayState struct {
+	WakeHeld         func() map[uint]int
+	PlaygroundFilter func() func(*store.Deployment, []store.Instance) []store.Instance
+}
+
 type Deps struct {
 	NodeDoctor NodeDoctor
 
@@ -130,10 +155,8 @@ type Deps struct {
 	Orders *lifecycle.Orders
 
 	// Hub integration.
-	Online func(uuid string) bool
-	// WakeHeld counts the requests the gateway holds for each deployment's
-	// wake right now (the scheduling overview's contention); nil reads none.
-	WakeHeld func() map[uint]int
+	Online   func(uuid string) bool
+	Gateway  GatewayState
 	KickNode func(uuid string)
 	NodeSync NodeSync
 	CallNode func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error)
@@ -198,7 +221,6 @@ type Deps struct {
 	// MetricsLatest accepts an optional inclusive upper bound, applied before
 	// selecting the latest sample for each series.
 	MetricsLatest func(metric string, matchers map[string]string, sinceMS int64, asOfMS ...int64) ([]MetricLatest, error)
-	MetricsIngest func(node string, samples []proto.MetricSample)
 	LogsSearch    func(ctx context.Context, filter LogsFilter) (LogsPage, error)
 	LogsContext   func(ctx context.Context, anchor LogsAnchor) (LogsWindow, error)
 	LogsHistogram func(ctx context.Context, filter LogsFilter, bucketMS int64) (LogsBuckets, error)
@@ -355,8 +377,10 @@ type NodeRuntimeHooks interface {
 	ResourceLimitsUnavailable(uuid string) string
 }
 type apiHandlers struct {
-	// A catalog write publishes files, commits their references, then prunes.
-	// Another writer must not collect files between publication and commit.
+	// catalogWrite is the one lock every template library of this server
+	// takes (templateLibrary, inferencecatalog.Library): a catalog write
+	// publishes files, commits their references, then prunes, and another
+	// writer must not collect files between publication and commit.
 	catalogWrite sync.Mutex
 
 	onlineCatalogs sync.Map // known template channel -> *onlineCatalogCache

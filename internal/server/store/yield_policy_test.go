@@ -109,7 +109,7 @@ func TestSharingDeploymentsSkipNeverAndStopped(t *testing.T) {
 	if len(got) != 2 || got[0].ID != online || got[1].ID != offline {
 		t.Fatalf("sharing = %+v", got)
 	}
-	if err := s.SetDeploymentYieldPolicy(9999, yieldpolicy.Policy{Yield: yieldpolicy.Idle}); !errors.Is(err, ErrNotFound) {
+	if err := s.SetDeploymentYieldPolicy(testAudit(), 9999, yieldpolicy.Policy{Yield: yieldpolicy.Idle}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing deployment err = %v", err)
 	}
 }
@@ -129,7 +129,7 @@ func TestDeploymentPolicyRoundTripsNormalized(t *testing.T) {
 		Yield: yieldpolicy.Anytime, IdleSec: 45, SleepLevel: yieldpolicy.LevelL2, MaxServeSec: 99,
 		Unfinished: yieldpolicy.UnfinishedAbort, UnfinishedWaitSec: 12, HoldMaxSec: 200,
 	}
-	if err := s.SetDeploymentYieldPolicy(dep.ID, stated); err != nil {
+	if err := s.SetDeploymentYieldPolicy(testAudit(), dep.ID, stated); err != nil {
 		t.Fatal(err)
 	}
 	want := yieldpolicy.Policy{
@@ -140,7 +140,7 @@ func TestDeploymentPolicyRoundTripsNormalized(t *testing.T) {
 		t.Fatalf("policy = %+v err=%v, want %+v", got.Policy(), err, want)
 	}
 	slice, _ := yieldpolicy.Parse(yieldpolicy.TimeSlice, yieldpolicy.Overrides{})
-	if err := s.SetDeploymentYieldPolicy(dep.ID, slice); err != nil {
+	if err := s.SetDeploymentYieldPolicy(testAudit(), dep.ID, slice); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ = s.GetDeployment(dep.ID); got.Policy() != slice || got.MaxServeSec != 120 {
@@ -484,7 +484,7 @@ func TestSharingDeploymentsReadRowsOnlyWhenAVersionMoved(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.SetDeploymentYieldPolicy(dep.ID, anytime); err != nil {
+		if err := s.SetDeploymentYieldPolicy(testAudit(), dep.ID, anytime); err != nil {
 			t.Fatal(err)
 		}
 		deps = append(deps, dep)

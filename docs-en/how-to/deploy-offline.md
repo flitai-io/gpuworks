@@ -47,6 +47,7 @@ offline-images/
 ├── vllm-hggc/          # PPU HGGC · vLLM archives
 ├── sglang-hggc/        # PPU HGGC · SGLang archives
 ├── vllm-rocm/          # AMD ROCm · vLLM archives
+├── llama.cpp-rocm/     # AMD ROCm · llama.cpp archives (GGUF)
 └── gpuworks-agent/     # Agent runtime image archives for Kubernetes DaemonSet
 ```
 
@@ -226,11 +227,45 @@ On a computer with internet access, obtain the signed index `<channel>/index.jso
 
 **Inference templates** Download the `catalog/templates/<sha256>.tar.gz` archive at `template_catalog.path` from the same source. Verify it against `template_catalog.sha256` before transferring it to the offline system.
 
-Administrators can select **Upload package** under **Settings → Version and updates** to replace the built-in catalog while retaining user specs. For a model or spec exported separately by another cluster, choose **Import Templates → Local file** under Inference Templates.
+Administrators can select **Upload package** under **Settings → Version and updates** to replace the built-in catalog while retaining user specs. For a model or spec exported separately by another cluster, choose **Import Templates → Import local template** under Inference Templates.
 
-**System image catalog** Download the file listed in the signed index at `image_catalog_v9.path` (use `image_catalog_v8.path` for schema 8, `image_catalog_v7.path` for schema 7, `image_catalog_v6.path` for schema 6, `image_catalog_v5.path` for schema 5, `image_catalog_v4.path` for a server of v26.12.0 or earlier, and `<channel>/manifest.json` for an older one). Transfer the file to the offline system and select **Upload manifest** under **Settings → Version and updates**. See [Image Catalog](../reference/image-families.md#更新目录) for details.
+**System image catalog** Download the file listed in the signed index at `image_catalog_v10.path` (use `image_catalog_v9.path` for schema 9, `image_catalog_v8.path` for schema 8, `image_catalog_v7.path` for schema 7, `image_catalog_v6.path` for schema 6, `image_catalog_v5.path` for schema 5, `image_catalog_v4.path` if the server supports up to schema 4, such as v26.12.0, and `<channel>/manifest.json` if it supports up to schema 3, such as v26.11.4). Transfer the file to the offline system and select **Upload manifest** under **Settings → Version and updates**. See [Image Catalog](../reference/image-families.md#更新目录) for details.
 
 In an offline environment, “Check for updates” returns 502 `UPDATE_SOURCES_UNAVAILABLE` because release sources cannot be reached; the database is unchanged.
+
+### Configure the template market repository
+
+A new standalone controller uses the [FlitAI template market](https://flitai.io/marketplace) by default. The first online browse or preview reads public keys from `/api/v1/catalog/trust.json` on the same site. The controller verifies the key list, revocations and index before saving the keys. Connection or verification failures never switch sites.
+
+After an upgrade from a version without the template market, the public market stays off. The controller does not contact FlitAI until an administrator turns it on. To do so, read `revision` with `GET /api/v1/server/template-repository`, then send `{"revision":"<revision>","mode":"flitai","enabled":true}` in a `PUT` to the same path. The choice is saved and survives restarts.
+
+Settings currently hides the source selector. After installing an offline catalog, administrators can choose **Change market source** under **Inference templates → Marketplace** or on the import page. Existing private and offline selections remain in effect. High availability members are read-only.
+
+**Private installations** can create an empty `marketplace/private-only` file in the data directory before first startup. The controller checks this marker at every startup and blocks the public market even if FlitAI was previously enabled. For machine-wide isolation, also set `auto_check_updates: false` in `server.yaml`, turn off usage reports and external telemetry, configure model and image sources and restrict network egress.
+
+- **Internal market**. Administrators can use the [repository API](../reference/api.md#市场签名方案的离线预览) to supply the HTTPS origin or `/marketplace` page of a compatible distribution server. The controller must trust the TLS certificate and its outbound policy must allow the host. No manual trust file is needed. The first save verifies the signed catalog and pins the site, publisher ID and public keys. Failed saves leave settings unchanged. An internal mirror that claims the FlitAI ID requires FlitAI public keys that are already pinned, because an address alone does not prove that identity. Subsequent requests connect directly to the repository and reject public addresses, redirects and identity changes. They bypass proxies and send no import receipts. A marked, previously verified local catalog remains available during outages.
+- **Offline installations**. Use the marker above and disable any previously active internal source. If the installed catalog has expired or fails verification when you switch to offline mode, the controller still disconnects the online source and removes that catalog. Install a fresh one. Import individual signed files or install a complete catalog to browse and import under **Inference templates → Template market**.
+
+**First offline import**. If no keys are pinned, obtain `trust.json` through an independent trusted channel. It contains the publisher ID `hub_id` and the catalog root key `root`. Official releases also require a separate `official` key. Each includes a `key_id` and an Ed25519 `public_key` in unpadded Base64url. Distribute only public keys and keep private keys off the controller.
+
+**Catalog packaging**. Export the three signed streams, signed release details and unmodified originals from the same snapshot in your publishing environment. Include exactly one original per release using the format specified by the index. Run the script from the source tree.
+
+```text
+snapshot/
+  keys.json
+  revocations.json
+  index.json
+  releases/<release_id>/manifest.json
+  releases/<release_id>/template.yaml
+  releases/<other_release_id>/manifest.json
+  releases/<other_release_id>/template.tar.gz
+```
+
+```bash
+python3 scripts/pack_template_repository.py snapshot catalog.zip
+```
+
+Transfer `catalog.zip` through an approved channel. Choose the ZIP under **Inference templates → Import templates → Import offline package**. If trust has not been provisioned, select `trust.json` separately. Choose **Install offline catalog** to stop network sync and switch to the snapshot. To go back online, choose **Change market source** and select FlitAI or enter the internal repository URL again. The offline catalog is kept. Both the ZIP and its expanded contents are limited to 128 MiB. The server replaces the previous catalog only after verifying signatures, expiration, revocations, revisions and original file digests. Install a fresh snapshot before expiration. Prepare model weights and container images separately before deploying.
 
 ## Offline Boundaries
 
@@ -250,7 +285,7 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 479cebd2adf6224f7b3ef765f14f5c36e50e01ec8142e85e196bea49078b19c0 ### 2. Add Compute Nodes -->
 
-<!-- translation-source-sha256: f4ccb4a63a42075e34aa490eae6a6ebd45a4f87d79516d82a8107732dd1f8ccc ### 3. Download Images on the Online Machine -->
+<!-- translation-source-sha256: 815a71d40f7a3681dde6dfc55ad72e110abb14594b989c2fab5671effac8ede2 ### 3. Download Images on the Online Machine -->
 
 <!-- translation-source-sha256: f5911ccb32c4812b04dce043ce7a574f4831e5dc771f26458f47a49fbb5dca82 ### 4. Download Models on the Online Machine -->
 
@@ -276,13 +311,15 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 2b52ee21896a93065c94e0d039ec0f784fb9abc4ba4a9d37c828086bfd5e0aa9 ### Immediately Report Why an Image or Model Is Missing -->
 
-<!-- translation-source-sha256: 059d56320404857595100f415a55673ab74990793a9c8054b4c946063662013d ### Update the Image Catalog and Inference Templates -->
+<!-- translation-source-sha256: 44b16ba2188263c6ec68a54430c3af681afbf41e8211aa0a0c5eeeda3a9735d4 ### Update the Image Catalog and Inference Templates -->
+
+<!-- translation-source-sha256: edee2f1966d634c977b9c9ed0027b987e7986a799c1d153a6ea76778ca05dfcc ### Configure the template market repository -->
 
 <!-- translation-source-sha256: a3a925dcbbad8133b709314d36a4cc3ba4a8464bfa8cd5a3e7664bc959ffb4d4 ## Offline Boundaries -->
 
 <!-- translation-source-sha256: 98465786e340902f4386309b8d140a002538e2be6f7cd40ac285d8992d70a38d ## Related Guides -->
 
-<!-- translation-localized-code-block: df71f22b25150c554ce5daba2517d1ff9468f1b271fd4390389a3e0968a52a48 dc0e097c18e5895fa0168458b4a00a001e3aa205452f9d676a889a9954668454 -->
+<!-- translation-localized-code-block: fadddf99ac4c240a6a55629b295cf233ac8de6c034048cbf470c423639765391 fccae9746138b89dd9772b44b885f5277cfbf7b212d3e67c5e21be89b1a358a9 -->
 
 <!-- translation-localized-code-block: c717c0459f55443287bf882bfa1df2c29a02f63e677ed105a6b9f0cfa648769b fb1f692b5059c1a518bf7610bc04b414fbac8c14c412eb611037ff1567010f7c Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->
 

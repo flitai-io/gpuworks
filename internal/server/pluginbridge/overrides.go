@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/pushstate"
+	"gpuworks.ai/gpuworks/internal/server/store/pstate"
 )
 
 // MaxOverrideReason is the longest reason an override records, in bytes
@@ -19,6 +20,7 @@ const MaxOverrideReason = 1024
 type Administrator struct {
 	UserID   uint
 	Username string
+	Audit    *pstate.OverrideAudit
 }
 
 // OverrideRequest is one override asked for through the API.
@@ -60,7 +62,7 @@ func (b *Bridge) Override(ctx context.Context, req OverrideRequest) (o pushstate
 			map[string]any{"plugin": req.Owner, "kind": req.Kind, "entry": req.Entry, "rule": "reason"})
 	}
 	return b.state.Override(ctx, pushstate.OverrideRequest{Owner: req.Owner, Kind: req.Kind, Entry: req.Entry, Action: req.Action,
-		Value: req.Value, Reason: reason, ByUser: req.By.UserID})
+		Value: req.Value, Reason: reason, ByUser: req.By.UserID, Audit: req.By.Audit})
 }
 
 // RemoveOverride withdraws override id, so its owner's entry is enforced
@@ -68,7 +70,7 @@ func (b *Bridge) Override(ctx context.Context, req OverrideRequest) (o pushstate
 // Every call is audited, refused or not.
 func (b *Bridge) RemoveOverride(ctx context.Context, id int64, by Administrator) (o pushstate.Override, err error) {
 	defer func() { b.auditOverride("remove_override", o.Owner, o.Kind, o.Entry, id, "", by, err) }()
-	return b.state.RemoveOverride(ctx, id)
+	return b.state.RemoveOverride(ctx, id, by.Audit)
 }
 
 // Overrides are the overrides in force, by id.

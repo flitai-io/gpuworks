@@ -24,7 +24,7 @@ func TestBoardUpcomingStatesTheReplicaCountAndRole(t *testing.T) {
 		{DeploymentID: rig.plain.ID, Action: store.ScheduleActionReplicas, Weekdays: automation.AllWeekdays, Minute: minute, Timezone: "UTC", Replicas: 3, Enabled: true},
 		{DeploymentID: rig.sleepable.ID, Action: store.ScheduleActionSleep, Weekdays: automation.AllWeekdays, Minute: minute, Timezone: "UTC", SleepLevel: 2, Enabled: true},
 	} {
-		if err := rig.st.CreateLifecycleSchedule(row); err != nil {
+		if err := rig.st.CreateLifecycleSchedule(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), row); err != nil {
 			t.Fatal(err)
 		}
 	}

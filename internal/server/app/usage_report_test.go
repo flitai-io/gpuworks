@@ -172,7 +172,8 @@ func TestUsageReportSwitchedBackOnSendsAtOnce(t *testing.T) {
 	if err := rig.store.SetUsageReportLastDay("2026-10-21"); err != nil {
 		t.Fatal(err)
 	}
-	if err := rig.usage.SetEnabled(false); err != nil {
+	testAudit := store.SystemAudit(store.AuditSourceSeed, "tests.prepare")
+	if err := rig.usage.SetEnabled(context.Background(), testAudit, false); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -183,7 +184,7 @@ func TestUsageReportSwitchedBackOnSendsAtOnce(t *testing.T) {
 	if sent := rig.endpoint.sent(); len(sent) != 0 {
 		t.Fatalf("sent while switched off = %+v", sent)
 	}
-	if err := rig.usage.SetEnabled(true); err != nil {
+	if err := rig.usage.SetEnabled(context.Background(), testAudit, true); err != nil {
 		t.Fatal(err)
 	}
 	// Wait for the report to be at the endpoint and its day recorded, not
@@ -214,7 +215,7 @@ func TestUsageReportSwitchedBackOnSendsAtOnce(t *testing.T) {
 		t.Fatalf("sent = %+v", sent)
 	}
 	// Switching it on when it already is does not send again.
-	if err := rig.usage.SetEnabled(true); err != nil {
+	if err := rig.usage.SetEnabled(context.Background(), testAudit, true); err != nil {
 		t.Fatal(err)
 	}
 	if day, _ := rig.store.UsageReportLastDay(); day != "2026-10-21" {
@@ -274,7 +275,7 @@ func TestUsageReportOffSendsNothingAndForgets(t *testing.T) {
 	if err := rig.store.SetUsageReportLastDay("2026-10-20"); err != nil {
 		t.Fatal(err)
 	}
-	if err := rig.usage.SetEnabled(false); err != nil {
+	if err := rig.usage.SetEnabled(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), false); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(rig.config)
@@ -292,7 +293,7 @@ func TestUsageReportOffSendsNothingAndForgets(t *testing.T) {
 	}
 	// Without server.yaml the switch has nowhere to be kept.
 	readOnly := &usageReporter{store: rig.store, settings: newServerSettings(Config{}, nil, nil)}
-	if err := readOnly.SetEnabled(false); err == nil {
+	if err := readOnly.SetEnabled(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), false); err == nil {
 		t.Fatal("switched without server.yaml")
 	}
 }

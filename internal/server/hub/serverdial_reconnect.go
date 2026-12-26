@@ -219,7 +219,19 @@ func (h *Hub) reconnectServerDialNode(ctx context.Context, node *store.Node, for
 	h.reconnectAttempts[node.UUID] = attempt
 	h.reconnectMu.Unlock()
 
-	err := h.dialAgentWithSecret(ctx, node.ServerDialAddress, secret, 5*time.Second)
+	// Read the address again: a pass dials its nodes one after another, so
+	// node can be minutes old. A change stored after this read resets the
+	// attempt (ResetServerDialBackoff), and the next pass dials it.
+	addr, current, err := h.store.ServerDialEndpoint(ctx, node.UUID)
+	if current != "" {
+		secret = current
+	}
+	if err == nil && addr == "" {
+		err = errors.New("node has no server_dial endpoint")
+	}
+	if err == nil {
+		err = h.dialAgentWithSecret(ctx, addr, secret, 5*time.Second)
+	}
 	if err != nil && ctx.Err() != nil {
 		err = ctx.Err()
 	}
@@ -246,9 +258,9 @@ func (h *Hub) reconnectServerDialNode(ctx context.Context, node *store.Node, for
 	close(attempt.done)
 	h.reconnectMu.Unlock()
 	if err != nil {
-		h.log.Debug("server_dial reconnect failed", "node", node.UUID, "addr", node.ServerDialAddress, "err", err)
+		h.log.Debug("server_dial reconnect failed", "node", node.UUID, "addr", addr, "err", err)
 	} else {
-		h.log.Info("server_dial reconnected", "node", node.UUID, "addr", node.ServerDialAddress)
+		h.log.Info("server_dial reconnected", "node", node.UUID, "addr", addr)
 	}
 	return err
 }
@@ -363,8 +375,11 @@ func serverDialReconnectDelay(failures int) time.Duration {
 	return backoff.Exponential(failures, 10*time.Second, 3, 5*time.Minute)
 }
 
-// ResetServerDialBackoff forgets a node's failed redials, so the next round
-// dials it at once: recovery found the provider moved its agent.
+// ResetServerDialBackoff forgets a node's failed redials: an operator changed
+// its address, or recovery found the provider moved its agent. The next round
+// dials an offline node. An online one without a data lane has it dialed again
+// at once; a lane that is attached stays, and the new address serves after it
+// drops.
 func (h *Hub) ResetServerDialBackoff(uuid string) {
 	h.reconnectMu.Lock()
 	delete(h.reconnect, uuid)
@@ -372,6 +387,9 @@ func (h *Hub) ResetServerDialBackoff(uuid string) {
 		attempt.reset = true
 	}
 	h.reconnectMu.Unlock()
+	if s := h.session(uuid); s != nil {
+		s.redialData()
+	}
 }
 
 // ServerDialRecoveryReady lets the SSH recovery layer wait until the cheaper

@@ -162,14 +162,14 @@ func TestReadyDataFilesChecksReplicaUXTenancyAndIDSequences(t *testing.T) {
 	}
 
 	// Verify ID sequences in mainDB were raised to at least the replica's IDs.
-	created, err := mainDB.CreateTenant(ctx, store.NewTenant{
+	created, err := mainDB.CreateTenant(ctx, store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.NewTenant{
 		Slug: "obs-replica-test", Name: "Obs Replica Test",
 		Admin: &store.NewTenantAdmin{Username: "obs-admin", Password: "obs-test-password-2026-long"},
 	}, func() *store.TenantLimit { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := mainDB.InTenant(created.Tenant.ID).CreateDeploymentWithRequirements(&store.Deployment{
+	dep, err := mainDB.InTenant(created.Tenant.ID).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{
 		Name: "post-restore-dep", ServedName: "post-restore-dep", OwnerAccountID: created.Admin.ID,
 	}, nil)
 	if err != nil {

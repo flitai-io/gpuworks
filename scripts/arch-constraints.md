@@ -10,12 +10,15 @@
 - `max` 键实测**严格低于**限额时打印 WARNING（不失败），提示在同一个 MR 里把限额收紧到新实测值。
 - 误报以**修模式为先**，不以调预算为先。每条排除项都记录在本文；改脚本时必须同步本文。
 - **预算行只有三个字段**：键、限额、方向。理由、历史一律写在本文该键的小节里，不写在
-  `arch-constraints.txt` 行尾——行尾注释会让改同一条预算的两个 MR 必然冲突。带第 4 个字段的行直接 FAIL。
+  `arch-constraints.txt` 行尾——行尾注释会让改同一条预算的两个 MR 必然冲突。带第 4 个字段的行直接 FAIL，
+  限额不是非负整数的行也直接 FAIL（shell 比较遇到它只报错并当作不成立，预算就等于关掉了）。
 - **放宽（`max`/`warn` 变大、`min` 变小）必须留记录**：`check_architecture.sh` 把预算文件与基线版本
-  比较——基线优先取 CI 给出的合并请求基线 `$GPUWORKS_ARCH_BASELINE`，否则取
-  `git merge-base HEAD origin/master`；解析不出基线（浅克隆、没有 `origin` remote、当前就在
-  default branch 上）时打印 NOTE 并跳过，不算失败。被判定为放宽的键，必须在本文该键小节的
-  "调整记录"里有一行（独占一行、从行首写起）：
+  比较——基线优先取 `$GPUWORKS_ARCH_BASELINE`（CI 给出的合并请求基线；设了但当前检出里没有这个提交时
+  打印 NOTE 说明，再往下找），否则对每个 remote 的 `master` 求与 `HEAD` 的 merge base，取离 `HEAD` 最近的
+  一个：`origin` 可能是 fork 或另一台主机，它的 `master` 可能较旧，也可能与 `HEAD` 没有共同历史。
+  解析不出基线（浅克隆、没有与 `HEAD` 共享历史的 remote `master`）时打印 NOTE 并跳过；
+  `GPUWORKS_TEST_STRICT=1` 下算失败，CI 都这样跑。`HEAD` 就是基线提交（在 `master` 上）时没有可比的，照常通过。
+  被判定为放宽的键，必须在本文该键小节的"调整记录"里有一行（独占一行、从行首写起）：
 
   ```text
   - 放宽 `<键>` <基线限额>→<新限额>（GWKS-<单号>）：<原因>；回落条件：<什么落地后把限额降回去>
@@ -24,6 +27,8 @@
   例如 ``- 放宽 `api_fanout` 52→53（GWKS-123）：api 新增对 foo 包的调用；回落条件：GWKS-124 把 foo 的入口并进 bar 后降回 52``。
   脚本按键名、基线限额、新限额、`GWKS-<数字>` 和非空的"回落条件"逐项匹配，缺一项就 FAIL，并打印要补的那一行。
   新增或删除的键不算放宽；基线里已有的历史上调不追溯。收紧限额不需要记录。
+- **方向不能改**：已有键的方向与基线不同就 FAIL，写了 `- 放宽` 记录也不行。`max` 改成 `warn` 等于关掉硬限额，
+  与数字大小无关。
 - **`warn` 是软预算**：实测超过限额只打印 WARNING（附该键的替代做法提示），实测低于限额提示可收紧，
   **从不失败**。用于不宜硬拦、但需要在评审里被看见的趋势（`ui_antd_icon_import_files`、
   `ui_bundle_gzip_kb`）。上调 `warn` 限额同样要写上面的放宽记录。
@@ -451,6 +456,11 @@ store 的实体，所以 `plane` 也导入 store：包级导入数 24→26，而
 
 - 放宽 `store_concrete_importers` 26→27（GWKS-473）：评测准入与 server 发压执行移进新包 `benchexec`（ADR 0124 决策 6），它读写评测运行、部署、实例与节点的 store 行；回落条件：评测运行的行类型与任期写接口移出 store（与转发面拆分第 2 步同类），`benchexec` 只经自己声明的窄接口读写后，降回 26
 
+2026-12-22：22→15。`inferenceapi`、`partitioncap` 改收自己声明的取值接口与值类型（两条叶子包豁免随之删除）；`proxy/plane` 有了自己的行类型，
+`proxy` 与它都不再导入 store；`agentupgrade`、`schedactivity` 经各自模型包（`upgrademodel`、`activitymodel`）声明的接口读写，
+由 `(*store.Store).AgentUpgradeRepo()`、`SchedActivityRepo()` 实现；`provider/zstack/cloud` 经 `CloudDriverRepo()`。
+这些包的导入由 `scripts/check_architecture.sh` 逐个禁止（默认与 dqlite 两种构建）。
+
 调整记录（原 `scripts/arch-constraints.txt` 行尾注释，原文照录；新的放宽按文首规则写 `- 放宽` 行）：
 
 - `store_concrete_importers`（限额 24 时）：raised: the Slurm entry use cases (internal/server/slurmcluster) moved out of the HTTP handlers: the entry views read the store in grouped queries and report ingestion replaces an entry's node list, over the store's own Slurm rows (SlurmCluster, SlurmGPUNode, the counts and blockers), behind narrow interfaces; earlier: the deployment use cases (internal/server/deployment) create and evaluate a deployment and keep its read model (row lookups, runtime state) over the store, moved out of the HTTP handlers so the automation, batches and MCP can call them; api still imports store for the handlers not yet moved; earlier: the scheduling activity (internal/server/schedactivity) counts the events the store hands over (store.ObservedEvent, store.ResidencyMachine) and reads the replay and the deployments it names from the store; earlier: Cloud resource ownership moved into provider/zstack/cloud/resourceclaim; cloud retains host onboarding, while resourceclaim owns node/GPU reads and lease lifecycle state; internal/server/analytics answers the usage analytics queries over the usage tables, whose rows are store's own typed entities (UsageCounts, UsageGroup, the deployment and user name lookups) - a narrow interface would need a parallel set of row types for the same tables
@@ -478,7 +488,8 @@ grep -nE '"gpuworks\.ai/gpuworks/internal/server/proxy/storeplane"|storeplane\.'
 ### proxy_store_type_files（初值 15，2026-11-24）
 
 意图：网关里还把 store 的实体当行类型用的文件数（`store.Deployment`、`store.Instance`、`store.APIKeyIdentity` 等；
-`planning` 与 `deploy` 的函数以这些类型为参数）。只降不升；第 2 步给快照定义自己的行类型后归零。
+`planning` 与 `deploy` 的函数以这些类型为参数）。2026-12-22 归零：行类型改在 `proxy/plane` 定义，由 `storeplane` 转换；
+网关要用的放置规则经 `planning` 的 `UnitInstanceView` 调用。
 
 ```sh
 grep -lE '"gpuworks\.ai/gpuworks/internal/server/store"' internal/server/proxy/*.go internal/server/proxy/plane/*.go \
@@ -507,37 +518,43 @@ grep -rnE '\.(Readiness)?DB\(\)' internal cmd pkg scripts test --include='*.go' 
 ### store_global_unique_account_keys（初值 3，2026-11-30；收紧到 0，2026-12-01）
 
 意图：账号实体上不新增全局唯一键（ADR 0094 决策 9.2）。账号按租户各自独立，用户名与外部身份将来只在租户内唯一；
-每多一个全局唯一键，引入租户时就多一处要改成复合键的地方。账号实体是这七个类型：`User`、`UserIdentity`、`SignInTicket`、
-`APIKey`、`APIKeyDeployment`、`ManagementSession`、`PlatformToken`。
+每多一个全局唯一键，引入租户时就多一处要改成复合键的地方。测量的类型是脚本里的 `ownership_tenant`（ADR 0099
+决策 1 的封闭清单，即全部存 `tenant_id` 的实体，`store_entities_without_ownership` 用同一份）加上子表
+`APIKeyDeployment`；新的租户实体进了那份清单，这里就一起测，不另写一份。
 
 ```sh
+ownership_tenant=$(sed -n 's/^ownership_tenant="\(.*\)"$/\1/p' scripts/check_architecture.sh)
 go run ./scripts/structcount -dir internal/server/store \
-  -type User,UserIdentity,SignInTicket,APIKey,APIKeyDeployment,ManagementSession,PlatformToken,Deployment,DeletedDeployment,Instance,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily \
+  -type "$ownership_tenant,APIKeyDeployment" \
   -measure uniquekeys \
-  -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash,Instance.UUID,Batch.ID,BatchFile.ID
+  -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash,Instance.UUID,Batch.ID,BatchFile.ID,CommunityOperation.TicketHash
 ```
 
 2026-12-04：ADR 0099 第 3 步起，类型清单随各组加上存 `tenant_id` 的租户数据表（ADR 0099 决策 3）：预算的名字不变，它现在覆盖账号实体与所有存列的租户数据表。第一组加上 `Deployment`、`DeletedDeployment`、`Instance`；`Instance.UUID` 是随机生成的实例 id（controller 建实例时生成），按 `Type.Field` 豁免。部署的服务名不是唯一键，代码里的唯一检查 `servedNameFree` 只看本租户的部署（评审看）。 基准测试一组（2026-12-07）加上 `BenchmarkRun`：它唯一的唯一键是整数主键，没有文本唯一键。
 
 2026-12-07：用量一组加上 `UsageHourly`、`UsageDaily`。它们的唯一键只有主键，全是整数列（`tenant_id` 在其中），不数，不要豁免。
 
+2026-12-22 按 ADR 0094 决策 9.2 登记 `CommunityOperation.TicketHash`。导入预览和部署评估均由服务端的 `Previews.issue` 签发带随机数的单次票据。仅豁免已核验票据的摘要，跨租户唯一约束防止同一票据重复消费，业务幂等键仍按租户和账号隔离。若改为用户指定的标识或取消全局消费约束，须同步移除此项。由 `TestCommunityOperationTicketAndBusinessKey` 验证两种约束，预算仍为 0。
+
 2026-12-07：批处理一组补上 `Batch`、`BatchFile`。它们的文本主键 `Batch.ID`、`BatchFile.ID` 是 server 生成的 id（批处理的随机 id、结果文件由批处理 id 派生的 id），不是账号选的名字，按 `Type.Field` 豁免；元数据 `BatchMetadata` 是子表，不存租户，不在清单里。
+
+2026-12-22：类型清单改为取自 `ownership_tenant`，补上手写清单漏掉的 `MFAFactor`、`TOTPFactor`、`MFAChallenge`、`CardTimeHourly`、`CardTimeDaily`、`QualityHourly`、`QualityDaily`、`SchedDeploymentHourly`、`SchedDeploymentDaily`。它们持有文本列的唯一键（`MFAChallenge.TokenHash`、`GPUModel`、`PriorityClass`）都带 `tenant_id`，不需要豁免，限额仍是 0。
 
 `structcount -measure uniquekeys` 读语法树，按 GORM v1.31 读标签的方式判断，表名与列名用 GORM 自己的默认 NamingStrategy（`scripts/structcount/uniquekeys.go`）：
 - 列：带 `-` 或 `-:all` 的字段不是列；`-:migration` 的字段 GORM 不建列（它的索引 GORM 仍会去建），测量照样把它当列、照算它的唯一键，是有意多算的方向。本包里嵌入的结构体（匿名、带 `embedded` 的具名字段、指针）的字段算作这个类型自己的，列名加上 `embeddedPrefix`；同一个结构体嵌入两次就是两组列。
 - 唯一键：主键（`primaryKey` 或 `primary_key` 的字段、`type:` 里带 `PRIMARY KEY` 的，都没有时是 `ID` 字段）；值为真的 `unique`（GORM 的 CheckTruth：除空与 `false` 外都算）；`type:` 里带 `UNIQUE` 的；以及有任一字段标成唯一的索引（`uniqueIndex`，或选项里带 `unique`、`class:UNIQUE`）。索引按名字合并，和 GORM 一样：同名索引持有所有点到它名字的字段，只要其中一个字段标了唯一，整个索引就唯一；没写名字的索引用 GORM 给它起的名字（`naming.IndexName(表名, 字段名)`，即 `idx_<表名>_<字段名的蛇形写法>`；有 `composite:` 时用它给的名字代替字段名），所以也和同名的具名索引合并。
-- 原始 DDL：本包里的字符串常量（字面量、常量与它们用 `+` 的编译期拼接，先按 Go 字符串解开，所以 `ON \"users\"` 能读到）对这七张表的 `CREATE UNIQUE INDEX`，以及 `CREATE TABLE` 里的 `UNIQUE` 约束、列级 `UNIQUE` 与主键。不分大小写、可以跨行、可以带 schema 前缀（`main.users`）。表名后接 `_` 加后缀的（重建用的临时表名）也算这张表，这可能把真正的另一张表（如 `users_backup`）算进来，是多算的方向。
+- 原始 DDL：本包里的字符串常量（字面量、常量与它们用 `+` 的编译期拼接，先按 Go 字符串解开，所以 `ON \"users\"` 能读到）对这些类型的表的 `CREATE UNIQUE INDEX`，以及 `CREATE TABLE` 里的 `UNIQUE` 约束、列级 `UNIQUE` 与主键。不分大小写、可以跨行、可以带 schema 前缀（`main.users`）。表名后接 `_` 加后缀的（重建用的临时表名）也算这张表，这可能把真正的另一张表（如 `users_backup`）算进来，是多算的方向。
 - 计数单位是列，标签与 DDL 合在一起：DDL 的键按列名对回类型的字段，一个两列的文本键算两列，整数列不算；标签里的索引再用 DDL 写一遍，还是那几列。DDL 里有而类型没有的列，用 `CREATE TABLE` 给的 SQL 类型判断是不是文本。
 - 一个键只有在它的列里有 `tenant_id` 列时才算带租户，索引叫什么名字不算数。
 - 只数文本列：`string`、`[]byte` 与字节数组、`sql.NullString`，以及本包里底层是它们的命名类型与别名（含指针）。整数、布尔、浮点与时间列不数。一列不管被几个键持有只算一次；一行声明的几个字段各算一个。
-- 测不了就拒绝，检查报 REFUSED 失败，并把原因打出来，而不是少算：七个类型里任一个找不到、嵌入别的包的结构体、唯一键落在分不出类型的列上、七个类型之一的 `TableName()` 返回的不是字符串常量（字面量、包内常量与它们的 `+` 拼接）、本包另一个导出类型的 `TableName()` 返回这七张表之一（它的标签在同一张表上声明键，要一起测；未导出的类型是迁移里冻结的旧表形状，不算）、DDL 的唯一键落在类型没有、DDL 也没给类型的列上，以及豁免清单里的 `Type.Field` 不存在或没有任何唯一键持有它（拼错、改名或已经失效）。
+- 测不了就拒绝，检查报 REFUSED 失败，并把原因打出来，而不是少算：清单里任一个类型找不到、嵌入别的包的结构体、唯一键落在分不出类型的列上、清单里某个类型的 `TableName()` 返回的不是字符串常量（字面量、包内常量与它们的 `+` 拼接）、本包另一个导出类型的 `TableName()` 返回这些表之一（它的标签在同一张表上声明键，要一起测；未导出的类型是迁移里冻结的旧表形状，不算）、DDL 的唯一键落在类型没有、DDL 也没给类型的列上，以及豁免清单里的 `Type.Field` 不存在或没有任何唯一键持有它（拼错、改名或已经失效）。
 - 豁免是显式的 `Type.Field` 清单，只给随机生成的凭证列（key 前缀、令牌哈希），不按字段名猜。新增豁免改这里的命令与 `check_architecture.sh`，在评审里写明它为什么是随机生成的。
 
 建立时实测 3：`User.Username` 与 `UserIdentity` 的 `(Source, Subject)` 两列。账号带租户（ADR 0094 第 1 步，迁移 257）后，这三列都进带 `tenant_id` 的复合键，收紧到 0。
 不加豁免时是 7（多出 `APIKey.Prefix`、`PlatformToken.Hash` 与两个 `TokenHash` 主键）。
 
-测不到的写法：账号实体放进上面七个之外的新类型（新增账号实体时把它加进 `-type`）、`db.Table("users")` 配别的结构体建表或建索引、整数列上的全局唯一键（如工号：它同样违反决策 9.2，但预算只数文本列）、代码里先计数再插入的唯一性检查（如 `external_accounts.go` 按 `username` 计数）、
-`internal/server/store` 之外的 SQL 与 `.sql` 文件、运行时拼出的语句（`fmt.Sprintf`、循环里拼接），以及先建成别的表名、再改名成这七张表之一的 DDL（临时名不以表名加 `_` 开头时）；这几种由评审看。
+测不到的写法：`APIKeyDeployment` 之外的租户子表、`db.Table("users")` 配别的结构体建表或建索引、整数列上的全局唯一键（如工号：它同样违反决策 9.2，但预算只数文本列）、代码里先计数再插入的唯一性检查（如 `external_accounts.go` 按 `username` 计数）、
+`internal/server/store` 之外的 SQL 与 `.sql` 文件、运行时拼出的语句（`fmt.Sprintf`、循环里拼接），以及先建成别的表名、再改名成这些表之一的 DDL（临时名不以表名加 `_` 开头时）；这几种由评审看。
 
 ### store_entities_without_ownership（初值 0，2026-12-01）
 
@@ -623,9 +640,9 @@ grep -rnE 'tenantscope\.New(Deployments|Keys)\(' internal cmd pkg --include='*.g
 ### store_default_tenant_uses（初值 22，2026-12-01）
 
 意图：在第 3 步让调用方带上租户之前，store 里不新增「因为输入不带租户而在默认租户里做」的地方（ADR 0094 决策 4）。
-计数的是 `tenant_store.go` 之外对 `defaultTenant()` 的调用，22 处分两类（按文件与函数）：
+计数的是 `tenant_store.go` 之外对 `defaultTenant()` 的调用，16 处分两类（按文件与函数）：
 
-- `Store` 上保持旧签名、转给默认租户的方法，18 处：`auth.go` 的 `AuthenticateUser`、`SetUserPassword`、`RecoverUserPassword`；`external_accounts.go` 的 `AccountsBySource`、`CreateExternalUser`、`DisableLinkedAccount`、`EnableLinkedAccount`、`LinkedAccount`、`RenameLinkedAccount`、`RevokeLinkedAccountSessions`；`user_identities.go` 的 `UserByID`、`ListUsers`、`FindUserByIdentity`、`ExternalIdentities`、`LinkIdentity`、`UnlinkIdentity`、`DisableUser`、`EnableUser`。第 3 步把调用方移到 `InTenant` 上，它们随之删掉。
+- `Store` 上保持旧签名、转给默认租户的方法，12 处：`auth.go` 的 `AuthenticateUser`、`SetUserPassword`、`RecoverUserPassword`；`external_accounts.go` 的 `CreateExternalUser`；`user_identities.go` 的 `UserByID`、`ListUsers`、`FindUserByIdentity`、`ExternalIdentities`、`LinkIdentity`、`UnlinkIdentity`、`DisableUser`、`EnableUser`。第 3 步把调用方移到 `InTenant` 上，它们随之删掉。
 - 按设计就属于默认租户的，4 处：`account_state.go` `disableUserTx` 的本地管理员兜底计数（本地管理员只能是默认租户的账号，由 `CHECK (local_admin = 0 OR tenant_id = 1)` 保证）、`cluster_admission.go` `IssueClusterInvitationWithOrigin` 签发邀请的管理员、`auth.go` `EnsureAdmin` 启动时建立的管理员、`business_readiness.go` `CheckBusinessReads` 就绪探针读的一行账号（它只证明账号表可读，读哪个租户都一样）。
 
 ```sh
@@ -634,6 +651,8 @@ find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -v '/
 ```
 
 第 3 步把账号方法的调用方移到 `InTenant` 上，转发随之删掉，预算降到只剩按设计属于默认租户的几处。
+
+- 收紧（2026-12-23）：连接器的账号操作经 `Accounts().In(tenant)` 带上租户，`external_accounts.go` 的六个转发随之删掉，22 降到 16。
 
 ### account_state_reads_outside_refusal（初值 0，2026-12-03）
 
@@ -690,6 +709,18 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `apikey_scope.go` `dropDeploymentGrants`（c）：删除部署的事务里删掉点名它的范围，并读出受影响 key 的前缀。
 - `auth.go` `ListAPIKeysAcrossTenants`（a）：监控按 id 取 key 的名字、启动提示看有没有可用的 key、用量分析的整台安装视图（`GET /api/v1/analytics/usage`）给 key 取名字；各 key 的用量（`GET /api/v1/analytics/key-usage`）只列调用方租户的 key（`TenantStore.ListAPIKeys`）。
 - `auth.go` `apiKeyByPrefix`（b）：网关按请求出示的前缀找没有吊销的 key，那时还不知道它的租户；找到之后按 key 的租户读属主（决策 4）。
+- `audit_chain.go` `readAuditHead`（c）：审计事件整台安装一条哈希链，插入前在同一事务里读链头，不分租户；行经各自租户的句柄插入（ADR 0104 决策 9）。
+- `audit_chain_read.go` `readAuditChainAfter`（a）：跨租户按 id 升序分页读审计链（`Host.AuditEventsAcrossTenants`），供归档、签名与外送（ADR 0104 决策 7）。
+- `audit_chain_read.go` `readAuditChainRange`（a）：平台管理员无筛选导出按连续 id 范围分页读审计链，含当前最旧行检查修剪越界（ADR 0104 决策 10）。
+- `audit_chain_read.go` `resolveAuditExportRange`（a）：平台管理员无筛选导出经 `(at)` 索引查找起止 `id` 与当前链头（ADR 0104 决策 10）。
+- `audit_query.go` `auditRowsAcrossTenants`（a）：审计事件的跨租户视图，只用于明确写了所有租户的查询（ADR 0104 决策 7、11）。
+- `audit_prune.go` `chooseAuditCut`（c）：修剪审计事件时从整条链最早的一端选出要删的行（ADR 0104 决策 6）。
+- `audit_prune.go` `cutAuditRowsWithAction`（c）：同上，在写事务里重算这一批、追加锚点（`audit.trim` 或 `audit.trim_size`，经默认租户的句柄）并删除。
+- `audit_prune.go` `expiredAuditRowAfter`（c）：同上，读这一批后面第一条时间没有超前的行。
+- `audit_restore.go` `hasCommittedRestoreAfter`（c）：恢复标记幂等检查，读链头之后的一行判断 `audit.restore` 是否已在崩溃前提交（ADR 0104 决策 9）。
+- `audit_retention.go` `auditTableStats`（c）：保留期状态 O(1) 读最旧/最新 `id` 与近期至多 200 行估算大小，不扫全表（ADR 0104 决策 6）。
+- `audit_retention.go` `chooseAuditSizeCut`（c）：按大小修剪时从整条链最早的一端选出满批要删的行（ADR 0104 决策 6）。
+- `audit_verify.go` `readAuditPage`（c）：校验哈希链按 id 读所有租户的行（ADR 0104 决策 10）。
 - `batch_file_digests.go` `BatchFilesWithoutDigest`（c）：持有字节的成员按本机磁盘上的文件 id 找出还没记摘要的存量文件行（ADR 0120 决策 1 的存量接管）。
 - `batch_file_digests.go` `TakeOverBatchFileDigest`（c）：同上，按 id 记下摘要，只有第一个成员写入。
 - `batches.go` `AppendBatchResultSegment`（c）：执行器按 id 为运行中的批处理追加已复制的部分结果段（ADR 0120 决策 1.4）；行经批处理所在租户的句柄写。
@@ -720,6 +751,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `bootstrap_api_key.go` `EnsureDefaultAPIKey`（c）：启动时整台安装没有任何 key 才建默认 key；默认 key 没有属主，经默认租户的句柄写。
 - `catalog_package_gc.go` `readCompleteCatalogPackageReferences`（c）：目录包回收在写屏障之后读所有租户的部署与实例引用的包。
 - `catalog_package_references.go` `ReferencedCatalogPackageDigests`（c）：目录包回收读所有部署与实例引用的包。
+- `community_install_age.go` `PredatesTemplateMarket`（c）：启动时读整台安装最早的账号，判断它是否早于模板市场的表，决定市场默认是否开启。
 - `cross_tenant_credentials.go` `deleteSessionByHash`（b）：登出按出示的会话哈希删掉这一个会话。
 - `cross_tenant_credentials.go` `deleteSignInTicket`（b）：按哈希用掉一张登录票据（兑换与丢弃）。
 - `cross_tenant_credentials.go` `platformTokenByHash`（b）：按哈希找平台令牌，再在它的租户里读属主。
@@ -731,7 +763,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `decision_events.go` `HasInstanceEvent`（c）：PD 校验按实例 uuid 查是否已有校验结论事件。
 - `decision_events.go` `RecordPDVerification`（c）：PD 校验在事务里按实例 uuid 查实例并在该实例所属租户下写校验结论事件。
 - `decision_events.go` `RetireInstancesWithEvents`（c）：controller 在同一事务里把失联节点上的池副本置为移除并写 `NODE_REPLACED` 事件。
-- `deploy.go` `DeploymentEvents`（c）：诊断快照与监控按部署读事件。
+- `deploy.go` `DeploymentEvents`（c）：测试按部署读整条时间线。
 - `deploy.go` `DesiredStateForNode`（c）：给节点下发期望状态时读所有租户在这个节点发压的运行。
 - `deploy.go` `GetDeployment`（c）：调度、controller、平台视图（节点的副本与驱逐、调度看板）与 AI 助手的上下文（提问点名的部署已在提问者租户里读出）按 id 读部署；接口读请求点名的部署经租户句柄的 `Deployment`。
 - `deploy.go` `HealthCheckedDeployments`（c）：健康检查器读所有开着检查的部署，经网关发请求。
@@ -744,7 +776,6 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `deploy.go` `ListDeployments`（c）：整台安装的部署列表：controller 的模型下载与缓存、启动规范化、PD 校验与列表快照的跨租户视图。
 - `deploy.go` `ListInstances`（c）：列表快照的跨租户视图（监控清单、批处理模型）。
 - `deploy.go` `SetDeploymentHealthCheck`（c）：按 id 改健康检查；调用方按 id 读出了部署。
-- `deploy.go` `SetDeploymentPlacement`（c）：PD 部署按角色缩容时按 id 改放置，只在存的放置仍是调用方读到的那个时写；调用方按 id 读出了部署。
 - `deploy.go` `SetDeploymentRoutingPolicy`（c）：按 id 改路由策略；调用方按 id 读出了部署。
 - `deploy.go` `SetDeploymentTokenize`（c）：按 id 开关 tokenize；调用方按 id 读出了部署。
 - `deploy.go` `UpdateDeploymentLaunchConfig`（c）：启动时规范化部署的启动配置。
@@ -783,6 +814,8 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `deployment_sleep.go` `writeSleepHeld`（c）：写实例的保持睡眠标记。
 - `deployment_sleep.go` `writeSleepIntent`（c）：写实例的睡眠目标。
 - `deployments_on_nodes.go` `DeploymentsOnNodes`（c）：agent 升级读节点上的部署（`agentupgrade/slots.go`，决策 6）。
+- `diagnostics_repo.go` `deploymentEventsIn`（c）：诊断收集按部署读所选时间段内最新的事件，也从中得到已删除的实例。
+- `diagnostics_repo.go` `SuggestScope`（a）：管理员打开诊断收集时跨租户汇总最近 24 小时有失败或活跃记录的部署与节点作为默认建议范围。
 - `event_retention.go` `deleteEventsOlderThan`（c）：保留期按时间成批删所有租户的事件（`DeleteEventsBefore`，决策 6）。
 - `event_retention.go` `readEventsSize`（c）：保留期读事件表的大小。
 - `event_retention.go` `trimEventsToBytes`（c）：保留期按大小删最旧的事件。
@@ -797,6 +830,12 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `import_runtime_secrets.go` `validateImportedSecrets`（c）：导入后检查所有租户的评测运行存下的凭据能否解开。
 - `in_use.go` `storageInUse`（c）：存储在用的拒绝读引用它的部署与实例的名字和租户（ADR 0138 决定 4）。
 - `inference_catalog_delete.go` `refusePinnedInferenceTemplate`（c）：删除推理模板前读钉住它的部署（决策 7）。
+- `community_retire.go` `retireCommunityCopy`（c）移除共享副本前，按版本集合检查所有租户的私有派生、部署快照和运行实例。仍在使用的副本拒绝移除（决策 7）。
+- `community_retire.go` `deleteCommunityReleasesTx`（c）检查所有租户的授权、私有来源和部署引用，仅回收已无引用的市场版本。
+- `community_retire.go` `deleteEmptyCommunityModels`（c）回收空模型前检查所有租户的部署引用，保留仍有引用的模型。
+- `tenant_store_community_stage.go` `PruneCommunityStages`（c）按到期时间清扫各租户失效的仅部署授权。
+- `tenant_store_managed_deployments.go` `ManagedDeploymentsAcrossTenants`（c）：按部署各自的租户核对私有派生记录，标出运行市场版本的部署。部署列表的共享快照跨租户构建，一次查询覆盖全部行。
+- `tenant_store_private_catalog.go` `visibleModels`（c）：平台目录按操作者排除其他所有者或租户的私有模板。
 - `instance_delete.go` `deleteInstancesTx`（c）：按集合删除实例的行与它们的模型读取（ADR 0138 决定 1）。
 - `instance_gpu_binding.go` `realignInstanceGPUs`（c）：节点上报卡后按卡的身份重排它上面所有实例的卡号。
 - `instance_model_files.go` `InstanceModelFiles`（c）：列表快照与诊断读实例的模型读取。
@@ -860,7 +899,8 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `residency_timeline.go` `residencyPriorQuery`（c）：驻留时间线读一批实例窗口之前最近的事件。
 - `residency_timeline.go` `residencyRemovedQuery`（c）：驻留时间线读窗口内所有节点的实例移除事件。
 - `residency_timeline.go` `residencyWindowQuery`（c）：驻留时间线读一批实例窗口内的事件。
-- `scheduled_placement.go` `setDeploymentPlacement`（c）：controller 与规划按 id 改 PD 部署的放置（`SetDeploymentPlacement` 与按任期写的 `ScheduleDeploymentPlacement`）。
+- `scheduled_placement.go` `placementUnwritten`（c）：带放置条件的写入没有命中时，按同一个 id 数行，区分部署已删除与放置已改变；只返回错误，不返回部署的内容。
+- `scheduled_placement.go` `setDeploymentPlacement`（c）：controller 与规划按 id 改 PD 部署的放置（`SetDeploymentPlacement` 与按任期写的 `ScheduleDeploymentPlacement`），只在存的放置仍是调用方读到的那个时写；调用方按 id 读出了部署。
 - `scheduling_activity.go` `InstanceUUIDs`（c）：调度活动回放读所有活的实例 uuid。
 - `scheduling_activity.go` `LiveCardsOf`（c）：调度活动读部署活的卡。
 - `scheduling_activity.go` `instancePlacements`（c）：调度活动读实例所在的卡。
@@ -887,7 +927,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `stats_query.go` `StatsRowCounts`（c）：数据保留状态接口统计复制库里服务质量与调度活动的总行数（ADR 0120 决策 4.3）。
 - `stats_writes.go` `deploymentTenantsForStats`（c）：回填、本地 `stats.db` 导入与调度活动写入时按部署 id 读所属租户（含 `deleted_deployments`），随后经该租户的句柄写回（ADR 0120 决策 4.3）。
 - `storage.go` `deploymentsUsingStorage`（c）：存储在用：读保存到它的部署。
-- `storage_delete.go` `DeleteStorage`（c）：删除存储前读引用它的部署。
+- `storage_delete.go` `deleteStorageTx`（c）：删除存储前读引用它的部署。
 - `storage_references.go` `StorageModelReferences`（c）：删除存储前读它上面的模型被哪些部署引用。
 - `storage_references.go` `StorageUsers`（c）：存储在用的拒绝。
 - `storage_references.go` `storageDirectUsers`（c）：删除存储前读引用它的部署。
@@ -915,7 +955,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `wake_waiting.go` `InstancesWakeWaiting`（c）：自动化读所有等待唤醒的实例。
 - `wake_waiting.go` `MarkWakeWaiting`（c）：记下等待唤醒的实例。
 - `yield_policy.go` `SetDeploymentYieldPolicy`（c）：按 id 改部署的让出策略；调用方按 id 读出了部署。
-- `yield_policy.go` `SharingDeployments`（c）：规划与共卡读所有让出策略不是 never 的部署；卡由所有租户共用。设出让策略的回答（`api/deployments_yield_policy.go` 的 `idleNeighbours`）只点名其中与该部署同租户的。
+- `yield_policy.go` `SharingDeployments`（c）：规划与共卡读所有让出策略不是 never 的部署；卡由所有租户共用。设出让策略的回答（`deployment/yield_policy.go` 的 `idleNeighbours`）只点名其中与该部署同租户的。
 
 ### Controller、planning、app 三个枢纽（2026-11-14，初值取当日主线 0a0b5fa6c 实测）
 
@@ -1102,6 +1142,8 @@ awk '/^type Deps struct/ {inside=1; next}
 2026-11-12：`Deps` 早已从 `api.go` 移到 `dependencies.go`，计数仍读 `api.go`，实测一直为 0，预算形同虚设。计数改读
 `dependencies.go`，实测 61（8ac050aa0 自身的字段数），预算 60→61 是对齐实测的一次性调整，不是新增字段；棘轮从 61 起继续只降不升。
 
+2026-12-22，限额 64 → 63：去掉没有处理函数读取的 `Deps.MetricsIngest`；评测执行器的指标出口由 app 直接交给 `benchexec`。
+
 2026-09-18：`artifacts/archive/2026-09-19-monitor-center/plan.md`（监控中枢）第一期给
 `api.Deps` 加了一个 `Monitor MonitorService` 字段，服务
 `/monitor/overview`、`/monitor/deployments/{id}`、`/monitor/series` 三个路由。
@@ -1159,6 +1201,21 @@ awk '/^type Deps struct/ {inside=1; next}
 
 - `api_deps_fields`（限额 64 时）：raised: Deps.Extensions, everything a separately built server hands the API in one bundle (api.ExtensionDeps: the routes it mounts inside /api/v1, the feature gate they answer to, the console banners and the edition the manifest names), so later extension hooks add fields inside the bundle rather than here; a Router option was weighed, but Router's variadic is auth.SessionPolicy and every caller would change; earlier: lowered by GWKS-306 (SyncModel and CancelModelSync became Deps.ModelTransfers); earlier raised: the server's sleep and wake order lock and the placement hints moved from package globals in planning (lifecycleMu, placementHints) into lifecycle.Orders, built by the controller and handed to the API and the automation (GWKS-305); Deps.Orders; earlier: Deps.Lists, the server's one snapshot of every deployment and instance (deployment.Lists, R-32) that the deployment and instance lists read instead of every row per request; nil reads them per request, so handler tests need no change. Folding it into Deps.Preparation was weighed and rejected: nine api call sites and the tests' Deps{Preparation: ...} literals would change for no gain; earlier: Deps.NodeDoctor composes live Agent health checks and disconnected-node access evidence through one diagnostic service, adding one field to the corrected master baseline of 61; earlier: a realignment, not new fields - the measurement read api.go, where Deps no longer lives, and returned 0; 61 is the count at 8ac050aa0 read from dependencies.go, and the ratchet resumes from there; earlier: Deps.CatalogTemplates, saving a running deployment as an inference template (it reads the deployment, tests its operations through the gateway and builds the template in package templateexport), one named interface so api imports neither templateexport nor the gateway; earlier: Deps.Diagnostics, one named interface for the debug sessions and diagnostics collections (files under the data directory, no store row), rather than methods on Server or Monitor, which are about something else; earlier: Deps.CardHealth, each card's check states in memory, their failure records and the agent reads behind them (the last run of a check), one named interface for what the cardhealth tracker holds; earlier: Deps.SchedulingActivity, the in-memory rollups of the scheduling activity (the last 24 hours, counted as events are written) that the activity route, the sharing stats and the node timelines read instead of the event log; earlier: Deps.WakeHeld, the gateway's held requests by deployment, an in-memory fact of the proxy that the scheduling overview reads and that has no store row (a plain func rather than another method on an unrelated interface); Deps.Networks, the one network service every component shares; Deps.Telemetry, the request trace export setting and its running exporter (ADR 0046), a named interface of its own rather than methods on an unrelated one; Deps.Preparation, one named interface for model preparation where it is produced (the hub's copy progress, the controller's placements, evictions and cache retry), so none of those in-memory facts sit in the store; Deps.UsageReport, the improvement program's daily report (status, switch, preview, the counters the API adds to), and Deps.Notices, the notice bell fed from the signed distribution channel, two named interfaces of their own rather than methods on Server or Outside, which are about something else; Deps.Analytics, usage analytics (the data retention setting, its status, and the long-term statistics queries), one named interface for what lives in the app's statistics service rather than methods on Monitor, whose snapshots are the recent raw data; Deps.Experience, the switch for the experience environment beside the server (status, on/off, reset, password), one named interface for a separate process the settings page controls, rather than methods on Server, which is about this server's own listeners and restart
 
+### api_deployment_store_calls（初值 69，2026-12-22）
+
+意图：部署的业务逻辑搬进 `internal/server/deployment`，`api` 的部署 handler 只做解码、调用、按 `Kind` 映射 HTTP
+状态，不再自己读写 store。这里数部署 handler 直接用到 `a.d.Store` 的行，每搬走一个用例就下降。计数单位是**行**。
+
+```sh
+grep -nE 'a\.d\.Store' internal/server/api/deployments*.go | grep -v '_test\.go:' | grep -c .
+```
+
+排除：`*_test.go`。把 `a.d.Store` 当参数传给别的包的行也计入：handler 仍然握着 store。初值 69 是当天主线的实测。
+搬走一个用例的改动，同一个 MR 里把限额收紧到新实测值；目标是 0。
+
+看不到的：文件名不以 `deployments` 开头的 handler（如 `deployment_references.go`、`deployment_preparation.go`），
+以及先把 `a.d.Store` 赋给变量再用的后续行。把部署 handler 改名或搬到别的文件名下会让数字下降而调用还在，由评审拦。
+
 ### api_goroutines（初值 5）
 
 意图：后台 job 起在 HTTP 层（计划 B4）。
@@ -1186,11 +1243,11 @@ grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' | grep -v '_te
 排除：`*_test.go`；`request_body.go` 与 `dto/request_fields.go`（helper 自身：GWKS-720 起，按路径报字段问题的严格读取
 搬到请求类型旁边的 `dto/request_fields.go`，`deployment` 用同一份读 `container_overrides`；`request_body.go` 仍是 handler
 的唯一入口。这是 helper 换了文件，不是多了一个手写解码器，限额不变。只点名这一个文件：`dto` 下别的文件，包括
-`request_fields_*.go`，写 `json.NewDecoder` 照常计数）。剩下的 4 处都不是逐字段读管理请求体：
-`benchmark_validation.go` 严格解码请求里已经读出的不透明 `dataset` / `search` 文档；
+`request_fields_*.go`，写 `json.NewDecoder` 照常计数）。剩下的 3 处都不是逐字段读管理请求体：
 `cluster_enrollment.go` 两处是集群注册监听器的证书请求（先读出一个值、再严格解码，错误统一回
 `CLUSTER_REQUEST_INVALID`）；`server_versions.go` 读升级选择，自带键白名单。目标保持不升；
-新的写接口用 helper。
+新的写接口用 helper。原来的第 4 处，创建评测时对已读出的不透明 `dataset` / `search` 文档的严格解码，
+随校验规则移进 `benchexec`，限额 4 → 3。
 
 ### api_raw_request_body_reads（初值 18）
 
@@ -1289,6 +1346,8 @@ grep -rnE '"gpuworks\.ai/gpuworks/(pkg/bench|pkg/topoparse|pkg/modelrepo|interna
 `pkg/modelrepo` 2、`pkg/topoparse` 1、`imagecatalog/manifest` 3）。`internal/server/monitor`
 是监控中枢诊断阈值设置（`monitor.rules`）review 后新增的排除项，目标仍是 0——store 不得导入
 `internal/server/monitor`（该设置已随 ADR 0043 删除，排除项保留）。
+
+2026-12-22 归零：store 只存取拓扑 JSON（`NodeTopologyJSON`），厂商输出的解析由 hub 经 `SetTopologyParser` 交给它，读方自己用 `topoparse` 解析。
 
 ### agent_runtime_name_comparisons（初值 7）
 
@@ -1743,11 +1802,11 @@ grep -rnoE 'countlimit\.(Cards|GPUMemoryMiB|Deployments)\b|\bDimension(:| ==| !=
 （[ADR 0120](../docs/adr/0120-member-local-data-in-a-cluster.md) 决策 6 的实施说明）：它每 5 秒重读、读失败时沿用正在生效的值、
 本进程保存后不被更早开始的读覆盖、从不把默认值写回复制库。业务不再自己读设置行、自己记一份、自己写跟随循环；
 事件总线只通知本进程，自己记的那份在集群里别的成员改了之后不会更新。计数对象是 `internal/server` 生产代码里，
-store 与 `replicated` 之外对设置行的原始读写（`LookupSetting`、`LookupSettingRow`、`GetSetting`、`SetSetting`、
+store 与 `replicated` 之外对设置行的原始读写（`LookupSetting`、`LookupSettingContext`、`LookupSettingRow`、`GetSetting`、`SetSetting`、
 `SetBusinessSetting`，以及 `replicated.Rows` 的 `SaveSettingRow`、`SeedSettingRow`、`ReplaceSettingRow`），以及手写的跟随周期（名字以 `followEvery`/`FollowEvery` 结尾的标识符），单位是**行**。
 
 ```sh
-grep -rnE '\.(LookupSetting|LookupSettingRow|GetSetting|SetSetting|SetBusinessSetting|SaveSettingRow|SeedSettingRow|ReplaceSettingRow)\(|\b[A-Za-z]*[Ff]ollowEvery\b' internal/server --include='*.go' \
+grep -rnE '\.(LookupSetting|LookupSettingContext|LookupSettingRow|GetSetting|SetSetting|SetBusinessSetting|SaveSettingRow|SeedSettingRow|ReplaceSettingRow)\(|\b[A-Za-z]*[Ff]ollowEvery\b' internal/server --include='*.go' \
   | grep -v '_test\.go:' | grep -vE '^internal/server/(store|replicated)/' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -c .
 ```
 
@@ -1755,7 +1814,8 @@ grep -rnE '\.(LookupSetting|LookupSettingRow|GetSetting|SetSetting|SetBusinessSe
 （`images_community.go` 社区镜像目录、`mcp.go` 两处 MCP 开关、`settings_deployment.go` 部署策略、`provider.go` 通用设置路由的写入），
 每次请求都读库，不在内存里留副本；改成 store 的带类型访问器后逐处下调。同一命令在 2026-12-09 的 master 上是 14：
 另有 `app` 里 GWKS-712 手写的数据保留与遥测导出跟随 9 行，本改动把它们搬到 `Setting[T]` 上。
-看不到的：经 store 的带类型访问器（如 `DeploymentPolicy()`）读出后存进结构体字段长期使用，这种写法在评审里拦；
+2026-12-22：模式补上 `LookupSettingContext`。`mcp.go` 的一处读改用它之后实测掉到 4，读法没有变，只是名字不在模式里；补上后仍是 5。
+看不到的：`AllSettings` 与 `DeleteSetting`（整表读取与删除，不在模式里）；经 store 的带类型访问器（如 `DeploymentPolicy()`）读出后存进结构体字段长期使用，这种写法在评审里拦；
 另有 `serverconfig` 的 `TestEveryServerYAMLKeyHasAScope` 要求 `server.yaml` 的每个顶层键登记为 `PerMember` 或 `Replicated`，
 `app` 的 `TestEveryReplicatedServerYAMLKeyIsFollowedOnAClusterMember` 要求登记为 `Replicated` 的键在集群成员上经 `Setting[T]` 跟随。
 
@@ -1824,7 +1884,7 @@ grep -rnE '\*(download|modelrepo)\.StatusError\b|\bdownload\.StatusAnswer\b|\.HT
 
 ### material_row_reads_outside_rows（初值 0，2026-12-09，GWKS-792）
 
-意图：复制库里点名集群物料的行只经 `internal/server/app/material_rows.go` 进入物料代码。那里按
+意图：复制库里点名集群物料的行只经 `internal/server/materials/material_rows.go` 进入物料代码。那里按
 [ADR 0095](../docs/adr/0095-material-references-bind-through-publication.md) 决策 12 先把行分成两种：只看这一行就能得出的结论
 （形状、摘要不是摘要、名字不是纯文件名）在每个成员上都一样，记为 `MaterialRowFault`，略去并告警，不是错误，不关闭任何成员；
 其余的行交给清单、接收方与资格确认，与本成员的字节、数据目录或某个来源的已发布清单对照，仍是否定结论（决策 3）。
@@ -1838,7 +1898,7 @@ grep -rnE '\*(download|modelrepo)\.StatusError\b|\bdownload\.StatusAnswer\b|\.HT
 readers=$( { grep -oE '^func \(s \*Store\) [A-Za-z]+Rows\(' internal/server/store/material_consumer_reads.go \
   | sed -E 's/^func \(s \*Store\) ([A-Za-z]+)\($/\1/'; echo CompleteCatalogPackageReferences; echo BatchFileDigestsAcrossTenants; } | paste -sd'|' -)
 grep -rnE "\.(${readers})\(" internal/server --include='*.go' \
-  | grep -v '_test\.go:' | grep -v '^internal/server/store/' | grep -v '^internal/server/app/material_rows\.go:' | grep -c .
+  | grep -v '_test\.go:' | grep -v '^internal/server/store/' | grep -v '^internal/server/materials/material_rows\.go:' | grep -c .
 ```
 
 排除：测试文件；store 包自己；`material_rows.go`。初值 0：改动前 master 上实测 12 处（`material_inventory.go` 5 处、`material_install.go` 4 处、
@@ -1880,7 +1940,7 @@ grep -rnE '\bos\.(WriteFile|Create|CreateTemp|OpenFile)\(' internal/server/api -
 
 排除：测试文件。初值：最新 master（`39ba1317d7`）上实测 3 处（`benchmarks.go` 导入分词器的 `os.WriteFile`、
 `benchmark_tokenizer.go` 从节点取回分词器的 `os.CreateTemp`、`model_logo_file.go` 写模型图标的 `os.CreateTemp`）；
-GWKS-796 把分词器的写入移进 `benchexec.TokenizerFiles` 后剩 1 处，限额取 1。剩下的模型图标写入搬出 api 后降到 0。
+GWKS-796 把分词器的写入移进 `benchexec.TokenizerFiles` 后剩 1 处，限额取 1。模型图标的写入移进 `modelmeta.LogoFiles` 后为 0，限额取 0。
 看不到的：经别的包的辅助函数写文件（`ioutil`、自写的 `writeFile`），在评审里拦。
 
 ### material_holds_outside_materials（初值 0，2026-12-09）
@@ -1888,12 +1948,12 @@ GWKS-796 把分词器的写入移进 `benchexec.TokenizerFiles` 后剩 1 处，�
 意图：要让多数成员都持有的字节只经 `memberdata.Materials.Put` 进入集群，读不到时只经 `Materials.Fetch` 取回：
 `Put` 在多数成员持有之后才返回与位置无关的引用，调用方此后才提交点名它的行
 （[ADR 0120](../docs/adr/0120-member-local-data-in-a-cluster.md) 决策 1、7）。物料传输本身
-（`holdMaterialOnMajority`、`fetchMaterialToPath`）只由 `internal/server/app/material_majority.go` 与
+（`HoldMaterialOnMajority`、`FetchMaterialToPath`）只由 `internal/server/materials/material_majority.go` 与
 `memberdata.Holder` 的实现 `material_holder_dqlite.go` 调用。计数对象是 `internal/server` 生产代码里这两个函数在这两个文件之外的调用，单位是行。
 
 ```sh
-grep -rnE '\b(holdMaterialOnMajority|fetchMaterialToPath)\(' internal/server --include='*.go' \
-  | grep -v '_test\.go:' | grep -vE '^internal/server/app/(material_majority|material_holder_dqlite)\.go:' | grep -c .
+grep -rnE '\b(holdMaterialOnMajority|fetchMaterialToPath|HoldMaterialOnMajority|FetchMaterialToPath)\(' internal/server --include='*.go' \
+  | grep -v '_test\.go:' | grep -vE '^internal/server/materials/(material_majority|material_holder_dqlite)\.go:' | grep -c .
 ```
 
 排除：测试文件；上面两个文件。初值 0：最新 master（`39ba1317d7`）上这两个函数还不存在；GWKS-797 的两处调用
@@ -1968,10 +2028,13 @@ grep -rnE 'context\.(Background|TODO)\(\)' internal/server/api --include='*.go' 
 ```
 
 排除：测试文件。`context.WithoutCancel(r.Context())` 加处理函数自己等待的期限不计：它在响应之前结束（`runtime_images.go` 的派发、`updates.go` 的下载），
-脱离的只是浏览器断开，不脱离处理函数。初值 3：`catalog_package_gc.go`（推理模板写入后同步清理不再引用的目录包）、
+脱离的只是浏览器断开，不脱离处理函数。没有加期限的 `context.WithoutCancel` 由 `server_unbounded_detached_contexts` 计数。初值 3：`catalog_package_gc.go`（推理模板写入后同步清理不再引用的目录包）、
 `preflight.go`（同步停掉预检打开的监听，请求已取消也要停）、`model_quick_register.go`（`go` 起的协程补模型元数据，
 不属于任何任期，成员中途丢失就再也补不上，也不重试）。前两处是处理函数里同步的收尾；第三处是要收回的那种，
-改成登记的工作者或随请求完成后降到 2。
+改成登记的工作者或随请求完成后再降 1。2026-12-22，限额 3 → 2：目录包的清理随推理模板库的写入移进
+`inferencecatalog`（`Library.Update` 在同一把锁下写库之后同步清理），api 里剩后两处。
+2026-12-22，限额 2 → 1：`preflight.go` 停监听改用 `context.WithoutCancel(r.Context())` 加原来的 5 s 期限，处理函数等它做完；
+api 里只剩 `model_quick_register.go` 一处。
 
 ### leader_workers_without_handover_cell（初值 15，2026-12-10）
 
@@ -2026,15 +2089,17 @@ grep -hE '^[[:space:]]+"[a-zA-Z0-9_.]+": +(sharedM|m)emberStore\(' \
 
 ```sh
 grep -rnE 'context\.WithoutCancel\(' internal/server --include='*.go' \
-  | grep -v '_test\.go:' | grep -vE '^internal/server/(api|selfinstall)/' \
+  | grep -v '_test\.go:' | grep -v '^internal/server/selfinstall/' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' \
   | grep -vE 'With(Timeout|Deadline)\(context\.WithoutCancel\(' | grep -c .
 ```
 
 排除：测试文件；注释行；同一行里被 `context.WithTimeout` / `WithDeadline` 包住的（期限就在那里，例如 `provision.boundedDetached`）；
-`api`（由 `api_detached_contexts` 计数）；`selfinstall`（安装与升级的步骤，一旦开始改主机就要做完，由安装命令与升级流程自己的期限约束）。
+`selfinstall`（安装与升级的步骤，一旦开始改主机就要做完，由安装命令与升级流程自己的期限约束）。
 初值 15（同口径下改动前的主线是 16，多出的是 GWKS-1024 去掉的 `diagnostics/bundle.go` 收集）；GWKS-1037 给 provision 安装结尾的两处清理加了 15 s 期限
-（`cleanUpRemote`，同其他清理一样经 `boundedDetached`），棘轮收紧到 13。现在每处由谁结束、为什么够：
+（`cleanUpRemote`，同其他清理一样经 `boundedDetached`），棘轮收紧到 13。2026-12-22 起 `api` 也计入：原来排除它的理由是
+`api_detached_contexts` 会数，而那一项只数 `Background` 与 `TODO`，api 里没有期限的 `WithoutCancel` 两边都不数。
+当时 api 之外是 12 处，加上 api 的 1 处正好 13，限额不变。现在每处由谁结束、为什么够：
 
 - `app/joined_material_lifecycle.go` `runJoinedMaterialLifecycle`：`run` 结束时 `AfterFunc` 先给成员 store 停止期限、再取消，函数返回时 `defer cancel`；脱离只为让期限先于取消落到 store。
 - `app/joined_material_lifecycle.go` `cancelAfter`：父 context 结束且 `first`（唯一调用处是只置内存标志的 `markServerStopping`）返回后取消，或调用方取消；只把取消顺延一个不做 I/O 的调用。
@@ -2043,6 +2108,8 @@ grep -rnE 'context\.WithoutCancel\(' internal/server --include='*.go' \
 - `imagetransfer/image_sync.go` `trackImageTransfer`：`AfterFunc(epoch, cancel)` 绑在 hub 的会话周期上（`StopSessions`：业务代际关闭或进程停止），另由传输完成结束。
 - `imagetransfer/image_takeover.go` `awaitAdoptedImageReceiver` 停掉被接管后卡住的接收端：只做 `stopImageTransfer` 的两次 `CallNode`，每次受 `Session.Call` 的 30 s 期限约束。
 - `pluginbridge/upgrade.go` `Upgrade`、`Rollback`（2 处）：请求断开也要做完；阻塞的步骤各自有期限（停插件 `stopWait`，健康门 `upgradeGate + gateStartSlack`），同一 id 的停用或卸载等待超过 10 s 会结束健康门。
+- `api/scheduling_timeline.go` `schedulingTimeline`：处理函数在响应前等它算完，同一范围的后来者等同一次计算；没有期限，读库卡住时
+  这些请求一起卡住，断开也不返回。这一处还不够，要加期限并让等待者同时等自己的请求 context，改完把限额降 1。
 - `pluginbridge/bridge.go` `Run`：推送状态的 writer 在插件全部停下后由 `defer stopState()` 结束，`Run` 随任期 context 结束返回；它经任期视图写库，受最终写入期限约束。
 
 看不到的：脱离和期限不在同一行（先 `ctx = context.WithoutCancel(ctx)`，几行后再 `WithTimeout`）会被计入，期限要写在同一行，或在上面清单里写明；
@@ -2098,6 +2165,66 @@ awk '/^var deleteRoutesPending = \[\]string\{/ {inside=1; next}
 
 初值 33：40 个删除路由里，节点与部署的删除路由在登记表上，5 个不删资源（控制台兜底路由、推理网关、playground 网关、
 停止调试会话、撤回等待中的唤醒）。看不到的：路由清单本身由 `TestRouterInventoryMatchesCompleteContract` 守住，所以新路由不会漏数。
+
+### audit_routes_pending（初值 275，2026-12-24）
+
+意图：每条写入路由在成功时留下一条审计事件，或者在写明原因的封闭清单上（[ADR 0104](../docs/adr/0104-audit-events.md) 决策 4）。
+还没接上的路由列在 `internal/server/api/audit_routes_pending_test.go` 的 `auditRoutesPending` 与
+`internal/server/app/member_route_audit_pending_test.go` 的 `memberRoutesPending` 里；`TestEveryWriteRouteAppendsAuditEvent` 与
+`TestMemberRouteSourcesAreClassified` 要求每条路由恰好在一份清单上、清单不点名不存在的路由。计数对象是两份清单的条目，单位是**路由**；全部接上时为 0。
+
+```sh
+go run ./scripts/auditroutes -count pending
+```
+
+只看条数，接上一条就能放进一条新的，所以 `scripts/auditroutes -baseline <基线提交>` 另外逐名比较：基线的清单里没有的路由一律 FAIL，没有放行的写法，
+新路由要在同一改动里写事件并加用例。基线里的清单按变量名在 `internal/server` 下查找，所以清单换文件时照样比较；基线里找不到这个变量时按空清单算，
+全部条目都是新的。只有基线还没有这条预算时才跳过比较并打印 NOTE。
+
+同一次比较还看着 `auditedReads` 与 `auditedGets`（照样要记事件的 GET）：条目离开清单（改成不审计，或路由删除、改名）要在 `audit_exempt_routes` 一节的
+「调整记录」里有一行，否则 FAIL：
+
+```
+- 不再审计 `<路由，与清单里的键相同>`（GWKS-<单号>）：<原因>
+```
+
+跳过比较的窗口：GitLab 合并请求的基线是 `CI_MERGE_REQUEST_DIFF_BASE_SHA`。分支早于这两条预算的合并请求，基线里没有预算，条数与名字都不比较；
+预算进入主分支之后，改动路由的在途合并请求要先 rebase 再合入。
+
+初值 275：API 与集群入网 267 条，成员之间与本机套接字 8 条。看不到的：
+
+- 按构建标签隐藏的 API 路由；路由清单本身由 `TestRouterInventoryMatchesCompleteContract` 守住。
+- 扩展的路由（编译进来的模块与插件包，`/api/v1/x/` 下）：两处遍历都不含它们，也不计入本条。降到 0 只说明核心的路由接完了；扩展路由的写入由核心补记
+  一条兜底事件（ADR 0104 决策 5），随其实施步骤 4 加入，在那之前不能说「所有 API 都记审计」。
+- 不登记路由、自己比较请求路径的函数：`TestPathsAreAnsweredOnlyWhereRoutesAreKnown` 逐个点名并数读路径的次数，新增一处就失败，但分支里做了什么靠评审。
+
+### audit_exempt_routes（初值 59，2026-12-24）
+
+意图：会改动什么却不留审计事件的路由是一份封闭清单，每条有理由（ADR 0104 决策 4 与 2026-12-20 修订第 5 条）。计数对象是
+`internal/server/api/audit_exempt.go` 的 `auditExemptRoutes`、`internal/server/app/member_route_audit_test.go` 的
+`memberProtocolRoutes` 与 `internal/server/api/audit_gets_test.go` 的 `auditUnrecordedGets`（有副作用的 GET）的条目，单位是**路由**。写库、动用凭据或访问节点的路由不进这份清单；`TestAuditExemptRoutesChangeNothing` 逐条验证。
+
+```sh
+go run ./scripts/auditroutes -count exempt
+```
+
+基线的清单里没有的路由，必须在本节的「调整记录」里有一行（独占一行、从行首写起），否则 FAIL：
+
+```
+- 豁免 `<路由，与清单里的键相同>`（GWKS-<单号>）：<原因>
+```
+
+条数超过限额时，另按文首规则写 `- 放宽` 行。从待办清单移到这里的路由也算新增，同样要记录。已有条目改了理由以外的内容（类别、可写的表、
+可读发布频道、可查 DNS）也要一行同样格式的记录，去掉一项除外。记录只对加入它的那次改动有效：基线里已有的行不算。
+
+初值 59：API 23 条，成员之间 31 条，有副作用的 GET 5 条。只读但测试跑不到底的 GET 列在 `auditUnprovenGets`，逐条写明它做什么，不计入本条
+（缺夹具的那部分另由 `read_routes_excluded_for_a_missing_fixture` 计数）。看不到的：理由是否成立靠评审；推理网关、控制台文件的挂载、
+AI 助手与通知在测试里是替身。
+
+调整记录：
+
+- 豁免 `POST /api/v1/evaluate`（GWKS-0104）：按 ADR 0104 修订第 5 条，部署表单预览改为纯内存只读计算（权重模型登记与配置/权重回填移至 `POST /api/v1/deployments` 事务内），仅允许向目标节点发送只读 `image.exists` 以展示镜像缓存状态。
+- 放宽 `audit_exempt_routes` 59→60（GWKS-0104）：`POST /api/v1/evaluate` 移除数据库写入后按 ADR 0104 修订第 5 条从待办清单迁入 `ReadOnlyComputePost` 豁免清单；回落条件：若未来 `POST /api/v1/evaluate` 退役或改为 GET，从豁免清单移除并降回 59。
 
 ### delete_tables_pending（初值 69，2026-12-08）
 
@@ -2166,7 +2293,7 @@ go run ./scripts/refusalwriters -tags dqlite ./internal/server/...
 - `api/dynamic_extension_response.go`：扩展插件的产品错误透传，`Retry-After` 是插件自己给的，码由插件声明。
 - `app/cluster_upgrade_progress.go`：升级窗口里给浏览器的 HTML 进度页，状态 503 是给入口层看的「未就绪」，不是 JSON 拒绝。
 - `app/member_forward_reach.go`：成员之间的 leader 探测答「不领导」，不是客户端的请求，也不计入拒绝统计。
-- `app/material_holders.go`：成员之间的物料读取太多时的 429，答的是另一个成员，不是客户端的请求。
+- `materials/material_holders.go`：成员之间的物料读取太多时的 429，答的是另一个成员，不是客户端的请求。
 - 待迁到 `WriteRefusal` 的集群拒绝：`hub/session_lifetime.go` 两处（hub 停止接 agent 会话时对 agent 接入的 503，agent 的
   `conn/retry_later.go` 读这两个头）；`proxy/proxy.go` 与 `batch/v1.go`（网关与 `/v1` 批处理接口的 API 密钥核对失败的 503，库不可用，按 OpenAI 错误体写出）；
   `app/generation_requests.go`（业务代际结束时被拒或被截断的请求，没有拒绝计数时自己把原因 `generation_changed` 写在头上，随后同样交给 `answerNotReady`）；`app/business_refusal.go` 的 `mark`
@@ -2182,7 +2309,10 @@ go run ./scripts/refusalwriters -tags dqlite ./internal/server/...
 ## 依赖方向检查
 
 `check_architecture.sh` 除预算外还执行计划 §5.3 的依赖方向检查。这些**不是预算**，
-是结构规则，违反即失败：
+是结构规则，违反即失败。直接 import 与目录树两类规则读同一张 import 表：默认构建，加上
+`-tags dqlite,nosqlite3` 的 linux 构建，两者取并集，所以 `linux && dqlite` 标签后的文件同样受约束
+（只在 darwin 等其他平台编译的文件不在表里，由评审看）。规则守护的包没有非测试 Go 文件时
+（改名、搬走或整包读不出来）算失败，不打印 `ok`：搬包时把规则一起搬。
 
 - 叶子包 `inferenceapi`、`messages`、`placement`、`acquisition`、`chipmatch`、`partitioncap`
   不得 import `internal/server/store`；
@@ -2198,7 +2328,12 @@ go run ./scripts/refusalwriters -tags dqlite ./internal/server/...
   免得 `selfinstall` 经由它依赖到 server 其余部分（ADR 0040）；
 - `internal/server/proxyproto`（PROXY protocol 的解析器、来源列表与监听器）不得 import 本仓库任何包：
   `serverconfig` 是叶子，要 import 它校验 `proxy_protocol_from`，它再依赖本仓库就会把 server 带进
-  `selfinstall`（ADR 0117）。
+  `selfinstall`（ADR 0117）；
+- `internal/engines`（server 与 agent 共用）与 `internal/server/imagecatalog/pullref`（拉取候选顺序，store 与
+  imagecatalog 共用）不得 import 本仓库任何包；
+- `internal/server/installcred` 在本仓库内只许 import `internal/securefile`；
+- `internal/server/selfinstall` 在 `internal/server/**` 里只许 import `auth`、`distribution`、`installcred`、
+  `messages`、`nodeaddr` 与 `serverconfig`。只看直接 import：这几个包自己再依赖别的 server 包，这条规则看不到。
 
 **公开线格式模块**：`pkg/extapi`（插件与 server 之间的线格式）是自带 `go.mod` 的嵌套模块，根目录的
 `go list ./...` 进不去，所以脚本的「public wire module」一节单独硬性检查（违反即失败，不是预算）：
@@ -2207,7 +2342,7 @@ go run ./scripts/refusalwriters -tags dqlite ./internal/server/...
 - `pkg/extapi/go.mod` 没有 `require`/`replace`，`go` 行与根 `go.mod` 相同；
 - 根 `go.mod` 有 `replace gpuworks.ai/gpuworks/pkg/extapi => ./pkg/extapi`；
 - 黄金文件清单 `pkg/extapi/testdata/golden/SHA256SUMS` 只增不改：基线提交（与预算比较同一个基线）里的每一行
-  必须原样留在当前清单里；解析不出基线时打印 NOTE 跳过。已发布的黄金文件改了或删了，就是改了冻结的线格式，
+  必须原样留在当前清单里；解析不出基线时打印 NOTE 跳过（`GPUWORKS_TEST_STRICT=1` 下预算比较那一节已经失败）。已发布的黄金文件改了或删了，就是改了冻结的线格式，
   应当新增版本目录。
 
 `make test-extapi`（`make test-unit`、两条 CI 流水线都会调用）负责它的 gofmt、vet 与测试；`make vet` 也

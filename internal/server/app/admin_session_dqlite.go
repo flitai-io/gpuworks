@@ -257,8 +257,10 @@ func adminSessionHandler(st *store.Store, memberLabel string, closure func() *me
 			writeLocalAdminSessionError(w, http.StatusForbidden, messages.ErrorAdminSessionUserRefused, "account is not a platform administrator", map[string]any{"reason": messages.AdminSessionUserNotAdmin})
 			return
 		}
-		raw, session, err := st.CreateManagementSessionContext(reqCtx, user, LocalAdminSessionTTL, LocalAdminSessionTTL)
+		by := store.SystemAudit(store.AuditSourceAdminSession, auth.AuditSignIn)
+		raw, session, err := st.CreateManagementSession(reqCtx, by, user, LocalAdminSessionTTL, LocalAdminSessionTTL)
 		if err != nil {
+			st.AppendUnknownOutcome(reqCtx, by, store.UserAuditObject(user), err)
 			if writeLocalAdminAccountRefusal(w, err) {
 				return
 			}

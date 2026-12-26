@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -142,7 +143,10 @@ func TestDebugSessionRoutes(t *testing.T) {
 	}
 }
 
-type apiBundleSources struct{ logFile string }
+type apiBundleSources struct {
+	logFile string
+	startup diagnostics.StartupRecords
+}
 
 func (s apiBundleSources) OpenNodeFiles(context.Context, string, []string) (io.ReadCloser, error) {
 	return nil, io.EOF
@@ -152,6 +156,20 @@ func (s apiBundleSources) InstanceLogs(context.Context, string, time.Time, time.
 }
 func (s apiBundleSources) InstanceNodes([]string) ([]string, error)     { return nil, nil }
 func (s apiBundleSources) DeploymentInstances([]uint) ([]string, error) { return nil, nil }
+func (s apiBundleSources) DeploymentStartup(uint) (diagnostics.StartupRecords, error) {
+	return s.startup, nil
+}
+func (s apiBundleSources) EventInstances(uint, time.Time, time.Time, int) ([]diagnostics.StartupInstance, error) {
+	return nil, nil
+}
+func (s apiBundleSources) SuggestScope(context.Context, time.Time, int, int) (diagnostics.SuggestedScope, error) {
+	return diagnostics.SuggestedScope{
+		WindowSeconds:       int(diagnostics.SuggestedScopeWindow.Seconds()),
+		DeploymentIDs:       []uint{7},
+		FailedDeploymentIDs: []uint{7},
+		NodeUUIDs:           []string{"n-1"},
+	}, nil
+}
 func (s apiBundleSources) Snapshot(context.Context, diagnostics.SnapshotScope) (map[string]any, error) {
 	return map[string]any{"settings": map[string]string{"k": "v"}}, nil
 }
@@ -193,9 +211,15 @@ func TestDiagnosticsBundleRoutes(t *testing.T) {
 			t.Fatalf("member %s %s = %d", r.method, r.path, rec.Code)
 		}
 	}
-	if rec := call(admin, http.MethodGet, "/api/v1/diagnostics/bundles", ""); rec.Code != http.StatusOK ||
-		strings.TrimSpace(rec.Body.String()) != `{"bundles":[],"limits":{"default_window_seconds":3600,"max_window_seconds":604800,"max_nodes":64,"max_instances":64,"keep_days":7}}` {
-		t.Fatalf("empty list = %d %s", rec.Code, rec.Body.String())
+	limits := `{"bundles":[],"limits":{"default_window_seconds":86400,"max_window_seconds":604800,"max_nodes":64,"max_instances":64,"keep_days":7}`
+	for path, want := range map[string]string{
+		"/api/v1/diagnostics/bundles": limits + `}`,
+		"/api/v1/diagnostics/bundles?include=suggested_scope": limits +
+			`,"suggested_scope":{"window_seconds":86400,"deployment_ids":[7],"failed_deployment_ids":[7],"node_uuids":["n-1"]}}`,
+	} {
+		if rec := call(admin, http.MethodGet, path, ""); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+			t.Fatalf("empty list %s = %d %s", path, rec.Code, rec.Body.String())
+		}
 	}
 	// No leadership term has begun: no collection starts, and the answer
 	// says to ask again, a retryable refusal before work (ADR 0147
@@ -270,6 +294,18 @@ func TestDiagnosticsBundleRoutes(t *testing.T) {
 	}
 	if rec := call(admin, http.MethodGet, "/api/v1/diagnostics/bundles", ""); !strings.Contains(rec.Body.String(), `"id":"`+started.ID+`"`) {
 		t.Fatalf("list = %s", rec.Body.String())
+	}
+
+	// startup: the window begins where the deployment's startup did.
+	dep := &store.Deployment{TenantID: store.DefaultTenantID, OwnerAccountID: 1, Name: "chat", ServedName: "chat"}
+	if err := st.DB().Create(dep).Error; err != nil {
+		t.Fatal(err)
+	}
+	manager.SetSources(apiBundleSources{logFile: logFile, startup: diagnostics.StartupRecords{CreatedAt: time.Now().Add(-5 * time.Hour)}})
+	rec = call(admin, http.MethodPost, "/api/v1/diagnostics/bundles", fmt.Sprintf(`{"deployment_ids":[%d],"startup":true,"doctor":false}`, dep.ID))
+	var startup struct{ From, To time.Time }
+	if err := json.Unmarshal(rec.Body.Bytes(), &startup); err != nil || rec.Code != http.StatusAccepted || startup.To.Sub(startup.From) < 5*time.Hour {
+		t.Fatalf("startup = %d %s", rec.Code, rec.Body.String())
 	}
 }
 

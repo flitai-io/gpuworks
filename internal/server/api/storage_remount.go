@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/go-chi/chi/v5"
 
@@ -47,6 +48,10 @@ func (a *apiHandlers) fillRemount(out *dto.Storage, nodes []store.Node) {
 	fill(out.Nodes.All)
 }
 
+func (a *apiHandlers) nodeHasCap(nodeUUID, capability string) bool {
+	return a.d.NodeCaps != nil && slices.Contains(a.d.NodeCaps(nodeUUID), capability)
+}
+
 // remountStorage remounts a storage on the requested nodes and answers every
 // node, in the order asked.
 func (a *apiHandlers) remountStorage(w http.ResponseWriter, r *http.Request) {
@@ -79,9 +84,25 @@ func (a *apiHandlers) remountStorage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := dto.StorageRemountResponse{Results: make([]dto.StorageRemountResult, len(results))}
+	remounted := false
+	firstErrCode := ""
 	for i, res := range results {
 		out.Results[i] = dto.StorageRemountResult{NodeUUID: res.NodeUUID, Remounted: res.Remounted,
 			MountOptions: res.MountOptions, Error: remountMessage(res.Error)}
+		if res.Remounted {
+			remounted = true
+		} else if res.Error != nil && firstErrCode == "" {
+			firstErrCode = res.Error.Code
+		}
+	}
+	audit := a.audit(r)
+	switch {
+	case remounted:
+		_ = a.d.Store.AppendAudit(r.Context(), audit, store.StorageAuditObject(storage), store.AuditResultOK, "")
+	case firstErrCode != "":
+		_ = a.d.Store.AppendAudit(r.Context(), audit, store.StorageAuditObject(storage), store.AuditResultRefused, firstErrCode)
+	default:
+		audit.Mark.NoteUnchanged()
 	}
 	writeJSON(w, http.StatusOK, out)
 }

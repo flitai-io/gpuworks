@@ -3,6 +3,7 @@ import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
 import { Tooltip } from "../../components/ui/tooltip";
 import { DetailList, DetailListItem, DetailListLabel, DetailListValue } from "../../components/ui/detail-list";
+import { formatBytes } from "../../format";
 import CopyButton from "../../components/CopyButton";
 import type { ResourceColumn } from "../../components/resourceTable/ResourceTable";
 import type { ImageCatalogEntry } from "../../api";
@@ -12,7 +13,7 @@ import type { TFunction } from "i18next";
 type Props = {
   seriesEnabled: boolean;
   onSelect: (row: ImageCatalogEntry) => void;
-  onToggle: (row: ImageCatalogEntry, enabled: boolean) => void;
+  onToggle?: (row: ImageCatalogEntry, enabled: boolean) => void;
 };
 
 // Catalog metadata is read-only here: a system image changes only through a
@@ -80,6 +81,8 @@ export function buildVersionColumns({
                 : t("versionTable.olderVersion")}
             </Badge>
           </Tooltip>
+        ) : !onToggle ? (
+          t((row.effective_enabled ?? row.enabled) ? "common.enabled" : "common.disabled")
         ) : (
           <div className="flex flex-wrap items-center gap-1.5" onClick={(event) => event.stopPropagation()}>
             <Switch
@@ -114,6 +117,7 @@ export function VersionExtra({ row, t }: { row: ImageCatalogEntry; t: TFunction 
   const fields = [
     [t("versionTable.column.engineVersion"), row.engine_version || "—"],
     [t("versionTable.column.frameworkVersion"), [row.framework || "—", row.framework_version].filter(Boolean).join(" ")],
+    [t("versionTable.column.downloadBytes"), row.download_size_bytes == null ? "—" : formatBytes(row.download_size_bytes)],
     [t("versionTable.column.arch"), row.arch || "multi"],
   ];
   return (

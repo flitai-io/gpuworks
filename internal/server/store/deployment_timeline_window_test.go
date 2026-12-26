@@ -19,11 +19,11 @@ func windowTimeline(t *testing.T) (*Store, *TenantStore, uint, func(time.Duratio
 	st := newTestStore(t)
 	tenant := st.InTenant(DefaultTenantID)
 	owner := timelineOwner(t, tenant)
-	mine, err := tenant.CreateDeploymentWithRequirements(&Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: owner}, nil)
+	mine, err := tenant.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: owner}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := tenant.CreateDeploymentWithRequirements(&Deployment{Name: "embed", ServedName: "embed", OwnerAccountID: owner}, nil)
+	other, err := tenant.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "embed", ServedName: "embed", OwnerAccountID: owner}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func windowTimeline(t *testing.T) (*Store, *TenantStore, uint, func(time.Duratio
 // is created with its owner.
 func timelineOwner(t *testing.T, tenant *TenantStore) uint {
 	t.Helper()
-	owner, _, err := tenant.CreateExternalUser("dora", "acme", "corp:1")
+	owner, _, err := tenant.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestDeploymentTimelinePagesWithinTheWindow(t *testing.T) {
 func TestDeploymentTimelineFoldsWithinTheWindow(t *testing.T) {
 	st := newTestStore(t)
 	tenant := st.InTenant(DefaultTenantID)
-	dep, err := tenant.CreateDeploymentWithRequirements(&Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: timelineOwner(t, tenant)}, nil)
+	dep, err := tenant.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: timelineOwner(t, tenant)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func timelinePlan(t *testing.T, st *Store, scope string, scopeArgs []any) string
 func TestDeploymentTimelineSmallWindowReadsBoundedRows(t *testing.T) {
 	st := newTestStore(t)
 	tenant := st.InTenant(DefaultTenantID)
-	dep, err := tenant.CreateDeploymentWithRequirements(&Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: timelineOwner(t, tenant)}, nil)
+	dep, err := tenant.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "chat", ServedName: "chat", OwnerAccountID: timelineOwner(t, tenant)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

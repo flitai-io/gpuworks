@@ -1,6 +1,9 @@
 import type { ProductMessage } from "../apiError";
 
 export interface AuthUser {
+  /** /auth/me display hint. Absence means offline. Every action is authorized on the server. */
+  template_market_online?: boolean;
+  template_market_local?: boolean;
   id: number;
   username: string;
   /** The account's display name, "" when it has none; /auth/me only. Not unique: show the username with it. */
@@ -22,13 +25,15 @@ export interface AuthUser {
 export interface SignInOptions {
   /** "all", or "local_admin" when only local administrators use a password. */
   local_password: "all" | "local_admin";
-  /** How the sign-in page shows the password form. */
-  password_form: "shown" | "folded";
+  /** How the sign-in page shows the password form; "hidden" on a tenant's page where nobody can use one. */
+  password_form: "shown" | "folded" | "hidden";
   /** Identity sources a user can sign in through now; empty for none. */
   entries: SignInEntry[];
   /** The refusal of this browser's last sign-in through an identity source, from its one-time cookie. */
   refusal?: ProductMessage;
-  /** Why the page offers most people no way in now (IDENTITY_SOURCES_UNAVAILABLE, or IDENTITY_SOURCES_NOT_CONFIGURED when none is offered); absent otherwise. */
+  /** The tenant's sign-in page that refused sign-in began on, when it left the browser on /login: the page goes there; absent otherwise. */
+  return_path?: string;
+  /** Why the page offers most people no way in now (IDENTITY_SOURCES_UNAVAILABLE, or IDENTITY_SOURCES_NOT_CONFIGURED when none is offered on this page); absent otherwise. */
   notice?: ProductMessage;
   /** The tenant this page signs in to, when it names one by slug (/t/<slug>/login); absent on /login. */
   tenant?: { slug: string; name: string };

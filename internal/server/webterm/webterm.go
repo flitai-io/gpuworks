@@ -98,6 +98,9 @@ type Request struct {
 	Target   string // store's host | container
 	Ref      string // container id when Target is container
 	ClientIP string
+	// BindSessions optionally binds caller audit state to the session store
+	// for this admission.
+	BindSessions func(Sessions) Sessions
 }
 
 // Manager admits sessions and tracks the live ones.
@@ -166,7 +169,11 @@ func (m *Manager) Begin(req Request) (*Session, error) {
 	m.total++
 	m.mu.Unlock()
 
-	rec, err := m.sessions.CreateTerminalSession(&SessionRecord{
+	sessions := m.sessions
+	if req.BindSessions != nil {
+		sessions = req.BindSessions(sessions)
+	}
+	rec, err := sessions.CreateTerminalSession(&SessionRecord{
 		UserID:   req.UserID,
 		Username: req.Username,
 		NodeUUID: req.NodeUUID,

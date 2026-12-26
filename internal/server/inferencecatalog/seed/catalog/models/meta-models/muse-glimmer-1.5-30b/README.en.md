@@ -13,6 +13,8 @@ Meta's 29.6B dense multimodal reasoning model supporting text and image inputs, 
 | `bf16-vllm-ascend-910b-dflash2` | Huawei Ascend 910B (CANN 9.3) | vLLM-Ascend 0.34.0rc1 | BF16 + DFlash-2 | Low-latency speculative decoding with the bundled DFlash-2 assistant and `cudagraph_capture_sizes=[1,16,32,64]`; supports 4 × 32 GiB and 2/4 × 64 GiB 910B |
 | `bf16-vllm-ppu-810e-dflash2` | 1 or 2 × T-Head PPU-ZW810E (96 GiB) | vLLM 0.34.0 | BF16 + DFlash-2 | **Recommended**: low-latency coding/agentic profile; lossless BF16 + DFlash-2 fits on 1 card (256K default, up to 1M on TP=2) with bundled 1.5 vision and `to=commentary` parser fixes |
 | `bf16-vllm-ppu-810e` | 1 or 2 × T-Head PPU-ZW810E (96 GiB) | vLLM 0.34.0 | BF16 | Non-speculative baseline with full 1M native context out of the box on 1 or 2 cards |
+| `int4-vllm-amd-gfx1100-w7900` | One AMD Radeon PRO W7900 / W7900D (gfx1100, 48 GB) | vLLM 0.33.0 (`rocm10.0-vllm0.33.0-r2`) | INT4 W4A16 AWQ | Community AWQ checkpoint (RDNA3 has no FP8/FP4 matrix units), 32K context; tool-call and reasoning parsers `muse_glimmer` |
+| `int4-vllm-amd-gfx1201-r9700` | One AMD Radeon AI PRO R9700 (gfx1201, 32 GB) | vLLM 0.33.0 (`rocm10.0-vllm0.33.0-r2`) | INT4 W4A16 AWQ | Same AWQ checkpoint as the W7900 spec, 32K context, up to 16 concurrent requests, no video input; tool-call and reasoning parsers `muse_glimmer` |
 | `q4k-splash-apple-dflash2` | Mac with Apple M3 or newer, macOS 26.4+, 48 GB+ memory | Splash 1.9.1 | Q4_K + DFlash-2 | Local inference on a Mac: Metal kernels, DFlash-2 speculative decoding and Neural Engine-assisted prefill; with 4-bit KV a 32 GiB memory budget holds the 1M context, 16 concurrent lanes |
 
 ## Benchmark results (NVIDIA GPU & Huawei Ascend 910B)
@@ -38,7 +40,7 @@ Engine `vLLM 0.34.0` (`cuda13.0-vllm0.34.0-r1`, `--limit-mm-per-prompt '{"image"
 
 ### 4 × Ascend 910B4 (32 GiB per NPU, TP=4) · `bf16-vllm-ascend-910b`
 
-Engine `vLLM-Ascend 0.34.0rc1` (`cann9.3-910b-vllm0.34.0rc1-r1`, ACL Graph + `torch.compile`):
+Engine `vLLM-Ascend 0.34.0rc1` (`cann9.3-910b-vllm0.34.0rc1-r2`, ACL Graph + `torch.compile`):
 
 - Single-stream decode: **29.9 tok/s** (chat), **29.6 tok/s** (code), TTFT **205–249 ms**
 - Concurrent aggregate throughput: C=1 **30.0 tok/s** → C=4 **113.3 tok/s** (29.2 tok/s/user) → C=8 **214.1 tok/s** (27.8 tok/s/user, TTFT p50 372 ms)
@@ -47,7 +49,7 @@ Engine `vLLM-Ascend 0.34.0rc1` (`cann9.3-910b-vllm0.34.0rc1-r1`, ACL Graph + `to
 
 ### Ascend 910B (32 GiB / 64 GiB) · `bf16-vllm-ascend-910b-dflash2`
 
-Engine `vLLM-Ascend 0.34.0rc1` (`cann9.3-910b-vllm0.34.0rc1-r1`, bundled `meta-models/Muse-Glimmer-1.5-30B-assistant` with `num_speculative_tokens=15`, `fuse_qknorm_rope=false`, `cudagraph_capture_sizes=[1,16,32,64]`, and `PYTORCH_NPU_ALLOC_CONF=expandable_segments:True`):
+Engine `vLLM-Ascend 0.34.0rc1` (`cann9.3-910b-vllm0.34.0rc1-r2`, bundled `meta-models/Muse-Glimmer-1.5-30B-assistant` with `num_speculative_tokens=15`, `fuse_qknorm_rope=false`, `cudagraph_capture_sizes=[1,16,32,64]`, and `PYTORCH_NPU_ALLOC_CONF=expandable_segments:True`):
 
 - **4 × Ascend 910B4 (32 GiB per NPU, PCIe PHB+SYS, TP=4)**: single-stream **42.6 tok/s** (chat), **71.8 tok/s** (code, 2.43×), **92.3 tok/s** (math, 3.18×); C=4 aggregate **137.4 tok/s** (54.7 tok/s/user); 16K prefill **3,900 tok/s**, 16K NIAH decode **132.8 tok/s**; tool calling and vision passed
 - **2 × Ascend 910B3 (64 GiB per NPU, full-mesh HCCS, TP=2)**: 140K-token NPU KV cache; single-stream **43.3 tok/s** (chat), **80.5 tok/s** (code), **94.6 tok/s** (math); C=4 aggregate **139.9 tok/s** (61.4 tok/s/user); 16K prefill **4,304 tok/s**, 16K NIAH decode **146.4 tok/s**; 4K/16K NIAH, tool calling, and vision passed
@@ -101,6 +103,28 @@ Recorded on 2026-12-20 with `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuwo
 - **Tool calling & `to=commentary` surfacing**: both streaming and non-streaming requests return structured `tool_calls`, separated `reasoning`, user-facing commentary in `content`, and populated `completion_tokens_details.reasoning_tokens`.
 - **1.5 multimodal vision**: with `use_ij_pos_encoding` backported, both 1-card and 2-card deployments accurately identify image content.
 - **Long-context retrieval**: 32K (33,192-token) needle-in-a-haystack retrieval passes on both 1-card and 2-card deployments.
+
+## Benchmark results (Radeon PRO W7900D 48 GB)
+
+Recorded on 2026-12-21 through GPUWorks on one Radeon PRO W7900D 48 GB (RDNA3, `gfx1100`) with `rocm10.0-vllm0.33.0-r2` (ROCm 10, vLLM 0.33.0), spec `int4-vllm-amd-gfx1100-w7900`: `stelterlab/Muse-Glimmer-1.5-30B-W4A16-AWQ` (20.8 GiB), `--max-model-len 32768`, dense layers on the RDNA3 W4A16 kernel. Playground, single request: TTFT 0.82 s, TPOT 40 ms (25.1 tok/s). Platform benchmark sweep with random fixed-length text (input 2048 / output 512 tokens, 3 rounds per concurrency, load generated from the target node):
+
+| Concurrency | Output (tok/s) | Total (tok/s) | TTFT P50 / P99 | TPOT P50 / P99 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 21.2 | 115.0 | 2.75 / 2.82 s | 41.9 / 42.0 ms |
+| 4 | 50.2 | 272.5 | 10.53 / 10.57 s | 59.2 / 63.8 ms |
+| 8 | 55.1 | 298.8 | 15.23 / 21.08 s | 114.1 / 128.4 ms |
+| 16 | 86.1 | 466.7 | 17.45 / 41.77 s | 151.0 / 167.2 ms |
+
+## Benchmark results (Radeon AI PRO R9700 32 GB)
+
+Recorded on 2026-12-22 through GPUWorks on one Radeon AI PRO R9700 32 GB (RDNA4, `gfx1201`, 29.9 GiB usable with ECC on) with `rocm10.0-vllm0.33.0-r2`, spec `int4-vllm-amd-gfx1201-r9700`, same weights as the W7900 spec. The weights take 21.3 GiB and leave a 3.2 GiB KV cache (about 167K tokens). 32 GB has no room for the video reservation (vLLM reserves encoder memory for one full-size video), so the spec turns video off; image input is unaffected. Single chat request: TTFT 0.25 s, about 31 tok/s. Same benchmark load as the previous section:
+
+| Concurrency | Output (tok/s) | Total (tok/s) | TTFT P50 / P99 | TPOT P50 / P99 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 24.8 | 134.7 | 1.61 / 1.61 s | 37.3 / 37.3 ms |
+| 4 | 66.8 | 362.7 | 6.09 / 6.29 s | 47.9 / 50.5 ms |
+| 8 | 86.1 | 468.4 | 8.63 / 12.27 s | 75.1 / 83.2 ms |
+| 16 | 135.5 | 736.4 | 9.67 / 23.48 s | 98.7 / 107.4 ms |
 
 ## Known limitations
 

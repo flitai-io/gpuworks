@@ -35,7 +35,8 @@ type sweepRig struct {
 	params map[string]string
 	// requests are the query and body a route needs to reach its reads
 	// (read_route_sweep_rows_test.go).
-	requests map[string]sweepRequest
+	requests    map[string]sweepRequest
+	marketClock *atomic.Int64
 	// reached counts the calls into the recording fakes
 	// (read_route_sweep_fakes_test.go).
 	reached *sweepReached
@@ -45,7 +46,8 @@ type sweepRig struct {
 	stubbed *atomic.Int64
 }
 
-func newSweepRig(t *testing.T) *sweepRig {
+// with changes the dependencies last.
+func newSweepRig(t *testing.T, with ...func(*Deps)) *sweepRig {
 	t.Helper()
 	files := newSweepFiles(t)
 	// A distribution source the server reads its channel from: a local
@@ -57,13 +59,15 @@ func newSweepRig(t *testing.T) *sweepRig {
 	channel.publishTemplateCatalog(catalog, catalogDigest, inferencecatalog.PackageSchemaVersion)
 	var reached *sweepReached
 	stubbed := new(atomic.Int64)
-	rig, auths := ledgerRig(t, store.PlatformTokenRead, withEveryCoreMount, func(d *Deps) {
+	marketClock := new(atomic.Int64)
+	rig, auths := ledgerRig(t, store.PlatformTokenRead, append([]func(*Deps){withEveryCoreMount, func(d *Deps) {
 		stub := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			stubbed.Add(1)
 			w.WriteHeader(http.StatusNoContent)
 		})
 		d.AgentConnect, d.InstallSh, d.ProxyV1, d.PlaygroundV1, d.UIHandler = stub, stub, stub, stub, stub
 		files.wire(d)
+		wireSweepMarket(t, d, marketClock)
 		d.Outside.Channel = channel.sources().Channel
 		reached = wireRecordingDeps(t, d, d.Store)
 		d.Bus = d.Store.Bus
@@ -80,7 +84,7 @@ func newSweepRig(t *testing.T) *sweepRig {
 			}
 			return nil, errors.New("node not connected")
 		}
-	})
+	}}, with...)...)
 	st := rig.st
 	node, err := st.RegisterNode("sweep-node", store.HashToken("sweep-token"), "sweep-node")
 	if err != nil {
@@ -110,7 +114,7 @@ func newSweepRig(t *testing.T) *sweepRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "sweep", State: "done", Mode: "grid", Model: "sweep-model", KeepDetail: true, DetailCapMB: 1}, store.BenchmarkConflictStart)
+	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{Name: "sweep", State: "done", Mode: "grid", Model: "sweep-model", KeepDetail: true, DetailCapMB: 1}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +134,8 @@ func newSweepRig(t *testing.T) *sweepRig {
 		"/tenants/{id}":     fmt.Sprintf("/tenants/%d", store.DefaultTenantID),
 	}, requests: map[string]sweepRequest{}, reached: reached, stubbed: stubbed}
 	sweep.seedRows(t, files, node, model, run)
+	sweep.marketClock = marketClock
+	sweep.seedMarketRequests()
 	sweep.seedOnlineCatalog(t, catalogDigest)
 	return sweep
 }
@@ -158,6 +164,10 @@ type sweepAnswer struct {
 func (r *sweepRig) send(t *testing.T, watch *ledgerWatch, a ledgerAuth, method, pattern string) sweepAnswer {
 	t.Helper()
 	asked := r.requests[method+" "+pattern]
+	if strings.HasPrefix(pattern, "/api/v1/community/") {
+		// Make the persisted verification checkpoint due for each request.
+		r.marketClock.Add(6 * 60)
+	}
 	body := asked.body
 	if body == "" && !rpccontext.ReadMethod(method) {
 		body = "{}"

@@ -80,6 +80,9 @@ func (s *Service) resolveSaveToStorage(source *dto.ModelSource, model *store.Mod
 // storageHoldsModel reports whether every target node can already read the
 // model from storage.
 func (s *Service) storageHoldsModel(storage *store.Storage, model *store.Model, nodes []*store.Node) bool {
+	if model == nil || model.ID == 0 {
+		return false
+	}
 	for _, node := range nodes {
 		loc, err := s.d.Store.ModelLocation(model.ID, storage.ID, node.ID)
 		if err != nil || loc.Reason != "" {

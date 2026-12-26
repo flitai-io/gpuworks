@@ -114,6 +114,8 @@ type DebugRequest struct {
 	DeploymentIDs []uint
 	NodeUUIDs     []string
 	StartedBy     string
+	// BindRecords optionally binds caller audit state to Records for this write.
+	BindRecords func(Records) Records
 }
 
 // DebugSession is a session as it stands; it is also the session's
@@ -292,8 +294,12 @@ func (m *Manager) StartDebug(ctx context.Context, req DebugRequest) (DebugSessio
 		} else {
 			recCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), recordWait)
 		}
+		records := m.records
+		if req.BindRecords != nil {
+			records = req.BindRecords(records)
+		}
 		m.recordsMu.Lock()
-		err := m.records.OpenDebugSession(recCtx, SessionRecord{ID: id, StartedBy: req.StartedBy, StartedAt: now, Until: rs.session.Until})
+		err := records.OpenDebugSession(recCtx, SessionRecord{ID: id, StartedBy: req.StartedBy, StartedAt: now, Until: rs.session.Until})
 		m.recordsMu.Unlock()
 		cancel()
 		if err != nil {

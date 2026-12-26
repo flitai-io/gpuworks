@@ -71,7 +71,8 @@ func (s *Store) DiscardSignInTicket(ticket string) error {
 // was issued for source and bound to handle, and the account may sign in; a
 // disabled tenant is ErrTenantDisabled, a disabled account ErrUserDisabled,
 // a locked one an AccountLockedError
-// (ADR 0100 decision 1), anything else ErrSignInTicketInvalid.
+// (ADR 0100 decision 1), each as a RefusedAccount, anything else
+// ErrSignInTicketInvalid.
 // A redeemed ticket records the sign-in on its identity link. Any other error
 // is the database's, and the transaction rolled back: the ticket is not spent.
 //
@@ -133,14 +134,14 @@ func (s *Store) RedeemSignInTicket(ticket, source, handle string) (*User, error)
 		}
 		refusal := tenantRefusalTx(tx, t.TenantID)
 		if errors.Is(refusal, ErrTenantDisabled) {
-			outcome = refusal
+			outcome = refusedAccount(&user, refusal)
 			return nil
 		}
 		if refusal != nil {
 			return refusal
 		}
 		if refusal := AccountRefusalWithLock(&user, AccountUseSignIn, now); refusal != nil {
-			outcome = refusal
+			outcome = refusedAccount(&user, refusal)
 			return nil //nolint:nilerr // The refusal is the redemption's answer; the spent ticket still commits.
 		}
 		return credentialAccountLinks(tx, t.TenantID).Where("id = ? AND user_id = ?", t.IdentityID, t.UserID).Update("last_sign_in_at", now).Error

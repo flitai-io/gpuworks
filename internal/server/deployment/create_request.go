@@ -60,14 +60,14 @@ func (c *createState) checkRequest() error {
 	// distributed parallelism calculation, and check host access (ADR 0129).
 	overrides, err := RequestContainerOverrides(c.req.ContainerOverrides)
 	if err != nil {
-		return invalid(err)
+		return invalid(DockerArgErrorFor(c.caller.Tenant, err))
 	}
-	if err := c.s.CheckContainerHostAccess(overrides, nil); err != nil {
+	if err := c.s.CheckContainerHostAccess(c.caller.Tenant, overrides, nil); err != nil {
 		return err
 	}
 	c.pdReq, err = c.s.preparePDDeployRequest(c.req, "")
 	if err == nil && c.pdReq != nil {
-		_, _, err = c.s.pdGroup(c.pdReq)
+		c.pdReq.group, _, err = c.s.pdGroup(c.pdReq)
 	}
 	if err != nil {
 		return invalid(err)
@@ -107,5 +107,8 @@ func (c *createState) resolveTemplate() error {
 		return invalid(err)
 	}
 	trimServedName(c.req)
+	if err := c.s.CheckRequestedAPIPort(c.req, c.selection.ExtraArgs, 0); err != nil {
+		return invalid(err)
+	}
 	return nil
 }

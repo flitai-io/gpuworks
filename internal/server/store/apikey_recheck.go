@@ -17,7 +17,7 @@ func (s *Store) apiKeyIdentity(k APIKey) (APIKeyIdentity, error) {
 	if err != nil {
 		return APIKeyIdentity{}, err
 	}
-	identity := APIKeyIdentity{KeyID: k.ID, UserID: k.UserID, Role: owner.role, TenantID: uint(k.TenantID), Restricted: k.Restricted, Priority: k.priorityBinding()}
+	identity := APIKeyIdentity{KeyID: k.ID, Prefix: k.Prefix, UserID: k.UserID, Username: owner.username, Role: owner.role, TenantID: uint(k.TenantID), Restricted: k.Restricted, Priority: k.priorityBinding()}
 	if k.Restricted {
 		set, err := apiKeyDeploymentSet(s.db, k.TenantID, k.ID)
 		if err != nil {

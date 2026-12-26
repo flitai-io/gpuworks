@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/priority"
+	"gpuworks.ai/gpuworks/internal/server/proxy/plane"
 	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/uxrecord"
@@ -371,7 +372,7 @@ func (r *busyRig) class429(depID uint) uint64 {
 // header.
 func TestBusyModelRefusesADeclaredRequestAtOnce(t *testing.T) {
 	rig := newBusyRig(t)
-	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("busy", 0)
+	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "busy", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +479,7 @@ func TestBusyJudgesAtTheRequestsClass(t *testing.T) {
 // a multi-node one.
 func TestDeploymentsThatNeverRefuseForBusy(t *testing.T) {
 	rig := newBusyRig(t)
-	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("busy", 0)
+	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "busy", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,7 +514,7 @@ func TestDeploymentsThatNeverRefuseForBusy(t *testing.T) {
 // A PD deployment's decode replicas are never judged busy.
 func TestPDDeploymentNeverRefusesForBusy(t *testing.T) {
 	rig := newBusyRig(t)
-	deps, ok := rig.p.routes.snapshot(store.DefaultTenantID, "two")
+	deps, ok := rig.p.routes.snapshot(plane.DefaultTenantID, "two")
 	if !ok || len(deps) != 1 || len(deps[0].candidates) != 1 {
 		t.Fatalf("two is not routed: %v", deps)
 	}
@@ -541,7 +542,7 @@ func TestPDDeploymentNeverRefusesForBusy(t *testing.T) {
 // multi-node nor without a running replica.
 func TestKeyInfoSaysWhichModelsRefuseWhenBusy(t *testing.T) {
 	rig := newBusyRig(t)
-	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("busy", 0)
+	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "busy", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

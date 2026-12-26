@@ -53,7 +53,7 @@ func TestRemoteMaterialProgressAnswersWithPartialManifests(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = tx.Rollback() }()
-		return readClosedClusterMaterialProgress(t.Context(), tx, id, live[0], provider, requesterKey, live)
+		return readClosedClusterMaterialProgress(t.Context(), tx, id, live[0], provider, requesterKey, live, false)
 	}
 	sources, receipts, err := read(requester)
 	if err != nil || sources != 1 || receipts != 5 {
@@ -67,7 +67,7 @@ func TestRemoteMaterialProgressAnswersWithPartialManifests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, _, err = readClosedClusterMaterials(t.Context(), tx, id, live[0], provider, requester, live)
+	_, _, _, err = readClosedClusterMaterials(t.Context(), tx, id, live[0], provider, requester, live, false)
 	_ = tx.Rollback()
 	if err == nil {
 		t.Fatal("the bootstrap reader accepted partial manifests and a non-voter")
@@ -89,5 +89,53 @@ func TestRemoteMaterialProgressAnswersWithPartialManifests(t *testing.T) {
 	}
 	if _, _, err := read(requester); !errors.Is(err, ErrMaintenanceNotServing) {
 		t.Fatalf("progress while not serving: %v", err)
+	}
+}
+
+func TestRemoteMaterialReadsEnforceAuditCompatibility(t *testing.T) {
+	st := newAuditStore(t)
+	id := ClusterIdentity{ID: 1, ClusterID: strings.Repeat("a", 32), CAFingerprint: strings.Repeat("b", 64), Protocol: ClusterProtocolVersion}
+	if err := st.db.Create(&id).Error; err != nil {
+		t.Fatal(err)
+	}
+	seed, err := st.InitializeClusterSeedAdmission(t.Context(), id.ClusterID, strings.Repeat("1", 64), "127.0.0.1:4101")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := User{TenantID: 1, Username: "audit-admin", PasswordHash: "x", Role: "admin"}
+	if err := st.db.Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := st.IssueClusterInvitation(t.Context(), id.ClusterID, admin.ID, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := st.ClaimClusterInvitation(t.Context(), id.ClusterID, token, strings.Repeat("2", 64), "127.0.0.1:4102")
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := []cluster.Member{
+		{ID: 1, Address: seed.Address, Role: "voter"},
+		{ID: 2, Address: peer.Address, Role: "voter"},
+	}
+	pool, err := st.db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Non-audit reader is refused with AUDIT_REQUIRED.
+	if _, _, err := readClosedClusterMaterialProgress(t.Context(), tx, id, live[0], seed.KeyFingerprint, peer.KeyFingerprint, live, false); refusalCode(err) != "AUDIT_REQUIRED" {
+		t.Fatalf("progress with audit=false: err=%v, want AUDIT_REQUIRED", err)
+	}
+	if _, _, _, err := readClosedClusterMaterials(t.Context(), tx, id, live[0], seed.KeyFingerprint, peer.KeyFingerprint, live, false); refusalCode(err) != "AUDIT_REQUIRED" {
+		t.Fatalf("materials with audit=false: err=%v, want AUDIT_REQUIRED", err)
+	}
+	// Audit-capable reader succeeds.
+	if sources, receipts, err := readClosedClusterMaterialProgress(t.Context(), tx, id, live[0], seed.KeyFingerprint, peer.KeyFingerprint, live, true); err != nil || sources != 0 || receipts != 0 {
+		t.Fatalf("progress with audit=true: sources=%d receipts=%d err=%v", sources, receipts, err)
 	}
 }

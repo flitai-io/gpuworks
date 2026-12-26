@@ -47,6 +47,9 @@ type GPU struct {
 	// using — one reason it is not Schedulable that is not a fault, and
 	// that the refusal names so an operator looks at the right thing.
 	HeldOutsidePlatform bool
+	// BlockedByForeignUse means releasing the outside processes would make
+	// the card schedulable without changing health or scheduling policy.
+	BlockedByForeignUse bool
 	// HeldByHolder marks a card an extension holds out of scheduling
 	// (store.GPU.HeldByHolder): it is not Schedulable nor ForeignShareable,
 	// so it takes no work whatever the request consents to, and the
@@ -204,7 +207,8 @@ type NodeSnapshot struct {
 type Consent struct {
 	// CardsChosen: an operator picked the cards (planning: the "gpus" key
 	// of a manual placement), which consents to sharing them with processes
-	// outside the platform.
+	// outside the platform. An exact selection of whole cards also makes
+	// the weight-derived startup estimate advisory.
 	CardsChosen bool
 }
 
@@ -219,6 +223,9 @@ type Request struct {
 	ReserveBase    int64
 	WeightBytes    int64
 	MMEncoderBytes int64
+	// CPUOffload is what a whole-card launch keeps of its weights in host
+	// memory.
+	CPUOffload serverestimate.CPUOffload
 	// ReserveBytes is the engine's non-weight, non-KV memory for this deployment
 	// (estimate.ReserveBytes). It is carried on the request because it depends on
 	// the target architecture and on whether the deployment captures CUDA graphs,
@@ -333,6 +340,12 @@ type Plan struct {
 	// Concessions are the card preferences this plan gave up, in table
 	// order (planPreferring); its Reasons state them for the reader.
 	Concessions []Concession `json:"-"`
+	// EstimateOverBudget records admission on explicitly chosen whole cards
+	// despite the startup estimate. Planning reports it as a user warning.
+	EstimateOverBudget bool `json:"-"`
+	// EstimateBudgetBytes is the lowest CapacityFor among the selected
+	// cards when the operator accepted a startup estimate above budget.
+	EstimateBudgetBytes int64 `json:"-"`
 }
 
 // Rejected records a considered-but-discarded option.
@@ -431,8 +444,9 @@ func reserveFor(req Request) int64 {
 // independent DP replicas each retain a complete copy.
 func perGPUNeed(req Request, tp int) int64 {
 	// DP duplicates a whole model; only TP × PP shards its weights.
-	shards := req.Parallel.Assigned(tp).World()
-	return serverestimate.RequiredPerGPUBytes(req.WeightBytes, req.MMEncoderBytes, reserveFor(req), shards)
+	spec := req.Parallel.Assigned(tp)
+	return req.CPUOffload.GPUWeightBytes(req.WeightBytes, spec.World(), spec.TP) +
+		serverestimate.RequiredPerGPUBytes(0, req.MMEncoderBytes, reserveFor(req), spec.World())
 }
 
 // headTP is the tensor-parallel degree the attention heads are split over for

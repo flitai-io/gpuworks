@@ -3,15 +3,21 @@ package store
 import (
 	"errors"
 
+	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/catalogmodel"
 )
 
 var errNilImageCatalogStore = errors.New("image catalog store is nil")
 
 // ImageCatalogRepo adapts *Store's image catalog queries and writes to
-// catalogmodel value projections without leaking GORM entities.
+// catalogmodel value projections without leaking GORM entities. When tx is
+// set, every read and write runs inside that transaction and defers bus
+// publication to rec.
 type ImageCatalogRepo struct {
-	st *Store
+	st  *Store
+	tx  *gorm.DB
+	rec *auditTx
 }
 
 // ImageCatalogRepo returns the store-backed repository for imagecatalog.
@@ -54,6 +60,17 @@ func (r *ImageCatalogRepo) ImageSeriesByName(name string) (catalogmodel.ImageSer
 	if r == nil || r.st == nil {
 		return catalogmodel.ImageSeries{}, errNilImageCatalogStore
 	}
+	if r.tx != nil {
+		var row ImageSeries
+		err := r.tx.Where("name = ?", name).First(&row).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return catalogmodel.ImageSeries{}, catalogmodel.ErrNotFound
+		}
+		if err != nil {
+			return catalogmodel.ImageSeries{}, err
+		}
+		return imageSeriesToCatalogModel(&row), nil
+	}
 	row, err := r.st.ImageSeriesByName(name)
 	if err != nil {
 		return catalogmodel.ImageSeries{}, mapCatalogStoreErr(err)
@@ -64,6 +81,17 @@ func (r *ImageCatalogRepo) ImageSeriesByName(name string) (catalogmodel.ImageSer
 func (r *ImageCatalogRepo) ImageByRef(ref string) (catalogmodel.Image, error) {
 	if r == nil || r.st == nil {
 		return catalogmodel.Image{}, errNilImageCatalogStore
+	}
+	if r.tx != nil {
+		var row Image
+		err := r.tx.Where("image_ref = ?", ref).First(&row).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return catalogmodel.Image{}, catalogmodel.ErrNotFound
+		}
+		if err != nil {
+			return catalogmodel.Image{}, err
+		}
+		return imageToCatalogModel(&row), nil
 	}
 	row, err := r.st.ImageByRef(ref)
 	if err != nil {
@@ -76,7 +104,7 @@ func (r *ImageCatalogRepo) UpsertImageSeries(in *catalogmodel.ImageSeries) error
 	if r == nil || r.st == nil {
 		return errNilImageCatalogStore
 	}
-	_, err := r.st.UpsertImageSeries(&ImageSeries{
+	series := &ImageSeries{
 		Name:       in.Name,
 		Engine:     in.Engine,
 		Purpose:    in.Purpose,
@@ -86,7 +114,20 @@ func (r *ImageCatalogRepo) UpsertImageSeries(in *catalogmodel.ImageSeries) error
 		Source:     in.Source,
 		Notes:      in.Notes,
 		Enabled:    in.Enabled,
-	})
+	}
+	if r.tx != nil {
+		saved, created, err := upsertImageSeriesTx(r.tx, series)
+		if err != nil {
+			return mapCatalogStoreErr(err)
+		}
+		name, reason := saved.Name, "series_updated"
+		if created {
+			reason = "series_created"
+		}
+		r.rec.afterCommit(func() { r.st.Bus.PublishChange("image", name, reason) })
+		return nil
+	}
+	_, err := r.st.UpsertImageSeries(series)
 	return mapCatalogStoreErr(err)
 }
 
@@ -94,7 +135,44 @@ func (r *ImageCatalogRepo) UpsertImage(in *catalogmodel.Image) error {
 	if r == nil || r.st == nil {
 		return errNilImageCatalogStore
 	}
-	row := &Image{
+	if r.tx != nil {
+		saved, created, err := upsertImageTx(r.tx, imageFromCatalogModel(in), false)
+		if err != nil {
+			return mapCatalogStoreErr(err)
+		}
+		ref, reason := saved.ImageRef, "updated"
+		if created {
+			reason = "created"
+		}
+		r.rec.afterCommit(func() { r.st.Bus.PublishChange("image", ref, reason) })
+		return nil
+	}
+	_, err := r.st.UpsertImage(imageFromCatalogModel(in))
+	return mapCatalogStoreErr(err)
+}
+
+func (r *ImageCatalogRepo) UpsertLegacyCatalogImage(in *catalogmodel.Image) error {
+	if r == nil || r.st == nil {
+		return errNilImageCatalogStore
+	}
+	if r.tx != nil {
+		saved, created, err := upsertImageTx(r.tx, imageFromCatalogModel(in), true)
+		if err != nil {
+			return mapCatalogStoreErr(err)
+		}
+		ref, reason := saved.ImageRef, "updated"
+		if created {
+			reason = "created"
+		}
+		r.rec.afterCommit(func() { r.st.Bus.PublishChange("image", ref, reason) })
+		return nil
+	}
+	_, err := r.st.UpsertLegacyCatalogImage(imageFromCatalogModel(in))
+	return mapCatalogStoreErr(err)
+}
+
+func imageFromCatalogModel(in *catalogmodel.Image) *Image {
+	return &Image{
 		SeriesID:          in.SeriesID,
 		Name:              in.Name,
 		Purpose:           in.Purpose,
@@ -110,6 +188,7 @@ func (r *ImageCatalogRepo) UpsertImage(in *catalogmodel.Image) error {
 		AutoSelect:        in.AutoSelect,
 		RollingTag:        in.RollingTag,
 		SizeBytes:         in.SizeBytes,
+		DownloadBytes:     in.DownloadBytes,
 		Deprecated:        in.Deprecated,
 		DeprecatedSince:   in.DeprecatedSince,
 		Notes:             in.Notes,
@@ -124,13 +203,14 @@ func (r *ImageCatalogRepo) UpsertImage(in *catalogmodel.Image) error {
 		KVNeedsHMAOff:     in.KVNeedsHMAOff,
 		KVDiskMinKernel:   in.KVDiskMinKernel,
 	}
-	_, err := r.st.UpsertImage(row)
-	return mapCatalogStoreErr(err)
 }
 
 func (r *ImageCatalogRepo) ReconcileMissingOfficialImages(seen map[string]struct{}, since string) (int, int, error) {
 	if r == nil || r.st == nil {
 		return 0, 0, errNilImageCatalogStore
+	}
+	if r.tx != nil {
+		return reconcileMissingOfficialImagesTx(r.tx, r.st, r.rec, seen, since)
 	}
 	return r.st.ReconcileMissingOfficialImages(seen, since)
 }
@@ -175,6 +255,7 @@ func imageToCatalogModel(r *Image) catalogmodel.Image {
 		AutoSelect:        r.AutoSelect,
 		RollingTag:        r.RollingTag,
 		SizeBytes:         r.SizeBytes,
+		DownloadBytes:     r.DownloadBytes,
 		Deprecated:        r.Deprecated,
 		DeprecatedSince:   r.DeprecatedSince,
 		Notes:             r.Notes,

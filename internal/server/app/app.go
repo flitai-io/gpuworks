@@ -29,6 +29,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/batch"
+	"gpuworks.ai/gpuworks/internal/server/batch/consoleapi"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/controller"
@@ -43,6 +44,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/leaderterm"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/network"
+	"gpuworks.ai/gpuworks/internal/server/opsstats"
 	"gpuworks.ai/gpuworks/internal/server/outbound"
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	_ "gpuworks.ai/gpuworks/internal/server/provider/all" // register drivers
@@ -50,6 +52,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/proxy"
 	"gpuworks.ai/gpuworks/internal/server/recovery"
 	"gpuworks.ai/gpuworks/internal/server/replicated"
+	"gpuworks.ai/gpuworks/internal/server/schedactivity"
 	"gpuworks.ai/gpuworks/internal/server/slurmsweep"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/webterm"
@@ -67,7 +70,8 @@ type App struct {
 	ctrl          *controller.Controller
 	agentUpgrades *agentupgrade.Service
 	obs           *observability
-	ops           *opsStats // usage analytics' long-term statistics
+	ops           *opsstats.Service // usage analytics' long-term statistics
+	sched         *schedactivity.Service
 	// dataFileTenancy raises the tenancy records of this member's ux.db and
 	// stats.db (readyDataFiles); the server settings raise them for the
 	// tenant routes (ADR 0136 decision 11.6).
@@ -96,8 +100,8 @@ type App struct {
 	batches   *batch.Service       // the Batch API's executor and files
 	telemetry *telemetryService    // the request trace export
 	// bundles reaches the diagnostics collections the other members of a
-	// control-plane cluster keep (diagnostics_members.go).
-	bundles *memberBundles
+	// control-plane cluster keep (diagnostics.PeerRouter).
+	bundles *diagnostics.PeerRouter
 	// replicated is the replicated settings this process keeps in memory,
 	// followed together (package replicated).
 	replicated *replicated.Group
@@ -115,11 +119,10 @@ type App struct {
 	lifetime appLifetime
 	// selfLog captures the server's own error-level slog records into the
 	// logstore under source=server; nil disables the drain loop.
-	selfLog *selflog.Collector
-	// usage is the user experience improvement program's daily report;
-	// notices the console's notice bell.
-	usage   *usageReporter
-	notices *noticeService
+	selfLog         *selflog.Collector
+	usage           *usageReporter        // daily improvement report
+	notices         *noticeService        // console bell
+	syncMarketplace func(context.Context) // only on opted-in standalone servers
 	// debugSessions runs the debug sessions; nil when the server has no
 	// debug tee. Its debug_session worker ends a session with the term.
 	debugSessions *diagnostics.Manager
@@ -248,9 +251,9 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		return nil, err
 	}
 	if !generation {
-		pruneCatalogPackages(st, catalogPackages, log)
+		catalogPackages.PruneUnreferenced(context.Background(), st, log)
 		// No logo writer runs before the first generation's handlers.
-		if err := api.RemoveStrayModelLogoTemporaries(modelLogoDir); err != nil {
+		if err := modelmeta.RemoveStrayLogoTemporaries(modelLogoDir); err != nil {
 			log.Warn("stray temporary model logo files were not removed", "err", err)
 		}
 	}
@@ -308,7 +311,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.obs = obs
 	obs.reachMembers(a)
 	ctrl.Configure(controller.WithInstanceViews(clusterDrainProbe(px, ha), obs))
-	diag := newDiagnostics(cfg, st, a.termStore, h, obs, px, a.memberBundles(), log)
+	diag := newDiagnostics(cfg, st, a.termStore, h, modelPreparation{h, ctrl}, obs, px, a.memberBundles(), log)
 	if m, ok := diag.(*diagnostics.Manager); ok {
 		a.debugSessions = m
 	}
@@ -344,7 +347,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	// The deployment and instance lists, the dashboard, the monitor and the
 	// batches' model list share one snapshot of every deployment and instance.
 	lists := deployment.NewListsWithConnections(st, modelPreparation{h, ctrl}, nil, h.Online)
-	batches := batch.New(batchRepo{a.termStore}, batchSender{px}, batch.Config{Dir: filepath.Join(cfg.DataDir, "batch-files"), APIRepo: batchRepo{st}, Models: batchModels{st, modelPreparation{h, ctrl}, lists}, PriorityClasses: priorityClassExists(st), Log: log,
+	batches := batch.New(a.termStore.BatchRepo(), consoleapi.NewSender(px), batch.Config{Dir: filepath.Join(cfg.DataDir, "batch-files"), APIRepo: st.BatchRepo(), Proxies: proxies, Models: deployment.NewBatchModels(st, modelPreparation{h, ctrl}, lists), PriorityClasses: st.BatchRepo().PriorityClassExists, Log: log,
 		// A cluster member holds a batch whose upload landed on another member.
 		FilesElsewhere: ha != nil, Materials: materials, FinalCheckpoint: termFinalWriteFor(cluster.ProcessStorageTier())})
 	monSvc := newMonitorAPIServiceOn(lists, st, nil, obs.fan, nil, newRequestSource(st, px.LiveRequests, obs.fan), health.Health, modelPreparation{h, ctrl}, h.Online)
@@ -363,6 +366,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.settings = newServerSettings(cfg, restart, st.SnapshotTo)
 	a.configureServerSettings(st, ha, memberSettings, termProvSvc, readPrivateHosts, master)
 	outside := outsideSources(st, readPrivateHosts, cfg.Distribution, cfg.OutsideTransport)
+	outside.Marketplace = a.configuredMarketplace(st, catalogPackages, generation, readPrivateHosts)
 	a.usage, a.notices = newImprovementProgram(st, a.termStore, obs.fan, a.settings, outside.Channel, log, h.SessionCount)
 	h.SetUsageCounters(a.usage.Counters())
 	if a.cards, err = newCardHealth(log, a.termStore, h); err != nil {
@@ -449,9 +453,9 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		OpenTerminal:       h.OpenTerminal,
 		NodeCaps:           h.NodeCaps,
 		Terminal:           webterm.New(st.WebTermRepo()),
-		WakeHeld:           wakeHeldBy(px),
-		ProxyV1:            dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(batchAuth(px, a.ActionRestrictions)), px.Handler()),
-		Batches:            batchConsole{batches},
+		Gateway:            api.GatewayState{WakeHeld: wakeHeldBy(px), PlaygroundFilter: storeplane.PlaygroundFilter(px.PlaygroundFilter)},
+		ProxyV1:            dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(consoleapi.GatewayAuth(px, store.ClassifyBatchAuthError, a.ActionRestrictions)), px.Handler()),
+		Batches:            consoleapi.New(batches),
 		PlaygroundV1:       px.PlaygroundHandler(box),
 		NodePrecheck:       nodePrechecker,
 		NodeInstaller:      connectionInstaller(nodeInstaller, cfg.DataDir),
@@ -460,14 +464,13 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		Server:             a.settings,
 		MetricsQuery:       obs.queryMetrics,
 		MetricsLatest:      obs.latestMetrics,
-		MetricsIngest:      obs.IngestMetrics,
 		LogsSearch:         obs.searchLogs,
 		LogsContext:        obs.contextLogs,
 		LogsHistogram:      obs.histogramLogs,
 		Monitor:            monitorService{monSvc},
 		Telemetry:          telemetry,
 		Analytics:          newAnalyticsAPI(ops, st, obs, cfg.DataDir),
-		SchedulingActivity: ops.sched,
+		SchedulingActivity: a.sched,
 		CardHealth:         a.cards,
 		Experience:         memberExperience(cfg, ha, log),
 		UsageReport:        a.usage,

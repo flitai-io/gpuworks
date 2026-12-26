@@ -166,11 +166,13 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	readiness.SetMaxOpenConns(2)
 	queryCtx, stopQuery := context.WithCancel(context.Background())
 	queried := make(chan struct{})
+	catchUpDone := make(chan struct{})
 	var db *Database
 	db = &Database{SQL: normal, Read: read, Scheduling: local, Readiness: readiness, ID: info.ID, Address: info.Address, leadership: process.leadership, stop: func() error {
 		databaseHelperPIDs.Delete(db)
 		// A leader hands over before its process stops: the process
 		// itself only steps down when interrupted (GWKS-765).
+		process.leadership.awaitAnnounced()
 		handOverLeadership(info.ID, handoverBound(tier), func(ctx context.Context) (leadershipNode, error) {
 			c, err := client.New(ctx, info.Address, client.WithDialFunc(dial))
 			if err != nil {
@@ -180,6 +182,7 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 		}, nil)
 		stopQuery()
 		<-queried
+		<-catchUpDone
 		return stopDatabaseNode(process, cfg.stopWait())
 	}}
 	if process.cmd != nil && process.cmd.Process != nil {
@@ -189,10 +192,15 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 		defer close(queried)
 		queryNodeLeader(queryCtx, self, localDial, process.leadership)
 	}()
+	go func() {
+		defer close(catchUpDone)
+		queryNodeCatchUp(queryCtx, self, members, localDial, dial, process.leadership)
+	}()
 	defer func() {
 		if err != nil {
 			stopQuery()
 			<-queried
+			<-catchUpDone
 			_ = read.Close()
 			_ = readiness.Close()
 		}

@@ -161,17 +161,17 @@ func (d *Database) Leader(ctx context.Context) (Member, error) { return d.leader
 // I/O. A database without a node of its own always knows one.
 func (d *Database) NodeLeader() NodeLeader {
 	if d == nil {
-		return NodeLeader{Known: true}
+		return NodeLeader{Known: true, CaughtUp: true}
 	}
 	return d.leadership.state()
 }
 
 // WatchNodeLeader returns the current NodeLeader snapshot and a channel that
 // closes on the next leadership Epoch advance. A database without a node of
-// its own returns (NodeLeader{Known: true}, nil).
+// its own returns (NodeLeader{Known: true, CaughtUp: true}, nil).
 func (d *Database) WatchNodeLeader() (NodeLeader, <-chan struct{}) {
 	if d == nil {
-		return NodeLeader{Known: true}, nil
+		return NodeLeader{Known: true, CaughtUp: true}, nil
 	}
 	return d.leadership.stateAndWatch()
 }
@@ -187,7 +187,13 @@ func (d *Database) LocalLeadership() LocalLeadership {
 	return d.leadership.localState()
 }
 func (d *Database) Members(ctx context.Context) ([]Member, error) { return d.members(ctx) }
-func (d *Database) Transfer(ctx context.Context, id uint64) error { return d.transfer(ctx, id) }
+
+// Transfer asks the leader to hand the leadership to id, as an upgrade or a
+// membership change does; the new leader learns that it was asked for.
+func (d *Database) Transfer(ctx context.Context, id uint64) error {
+	d.leadership.requested(ctx, d.ID, id)
+	return d.transfer(ctx, id)
+}
 
 // Remove asks the current leader to drop a member. It does not decide whether
 // the cluster can still form a majority; callers check that first.

@@ -261,7 +261,7 @@ func assertCandidateRemoteSetReads(t *testing.T, requests [][]materialBatchItem,
 // keeps the order given; and its bytes, which parse as that source's.
 func agentOverrideManifestForTest(t *testing.T, clusterID string, sourceID uint64, sourceKey string, files []materialBatchItem) ([]byte, materialManifest) {
 	t.Helper()
-	manifest := materialManifest{Version: materialManifestVersion, ClusterID: clusterID, SourceMemberID: sourceID, SourceKey: sourceKey, Classes: slices.Clone(requiredMaterialClasses)}
+	manifest := materialManifest{Version: materialManifestVersion, ClusterID: clusterID, SourceMemberID: sourceID, SourceKey: sourceKey, Classes: slices.Clone(manifestMaterialClasses)}
 	for i, file := range files {
 		manifest.Files = append(manifest.Files, materialManifestFile{Class: MaterialAgentOverride, Path: fmt.Sprintf("dl/%03d-%s", i, file.Digest), SHA256: file.Digest, Bytes: file.Bytes})
 	}
@@ -306,7 +306,7 @@ func pushMaterialManifestForTest(t *testing.T, client *http.Client, origin, clus
 // set it derived, and records members as the database members its
 // replication loop last observed (ADR 0148 decision 1).
 func openMaterialHoldersForTest(receiver *materialReceiver, wanted materialWanted, members ...store.ClusterTransportMember) {
-	receiver.holders.rememberWanted(wanted)
-	receiver.holders.open()
-	receiver.holders.observeMembers(members)
+	receiver.Holders().RememberWanted(wanted)
+	receiver.Holders().Open()
+	receiver.Holders().ObserveMembers(members)
 }

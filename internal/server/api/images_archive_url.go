@@ -56,6 +56,7 @@ func (a *apiHandlers) previewImageArchiveURL(w http.ResponseWriter, r *http.Requ
 	if tags == nil {
 		tags = []string{}
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, dto.ImageArchivePreview{
 		URL: normalized, SizeBytes: peek.SizeBytes, RepoTags: tags, Previewable: peek.Previewable,
 		MetadataByTag: peek.MetadataByTag,
@@ -150,6 +151,7 @@ func (a *apiHandlers) fetchImageForNode(w http.ResponseWriter, r *http.Request, 
 			writeErr(w, http.StatusConflict, err)
 			return
 		}
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditImageObject(imageID), store.AuditResultOK, "")
 		writeJSON(w, http.StatusAccepted, dto.ImageNodeSyncResponse{State: row.State, TransferID: row.TransferID, Message: row.Message})
 		return
 	}
@@ -177,6 +179,7 @@ func (a *apiHandlers) fetchImageForNode(w http.ResponseWriter, r *http.Request, 
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditImageObject(imageID), store.AuditResultOK, "")
 	writeJSON(w, http.StatusAccepted, dto.ImageNodeSyncResponse{State: row.State, TransferID: row.TransferID, Message: row.Message})
 }
 

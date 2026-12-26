@@ -88,7 +88,7 @@ func TestAModuleReadsTheRefusalItsWriteRouteAnswers(t *testing.T) {
 	}
 	mint := func(scope string) string {
 		t.Helper()
-		token, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(admin.ID, "ci-"+scope, scope, nil)
+		token, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin.ID, "ci-"+scope, scope, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

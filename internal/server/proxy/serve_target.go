@@ -12,8 +12,9 @@ import (
 // the accounting counters, the in-flight entry and the request's record
 // (ADR 0042), none of which a probe (probe.go) touches.
 func (p *Proxy) serveTarget(w http.ResponseWriter, r *http.Request, tgt target, deploymentID uint) {
-	// Strip the platform Authorization; the engine binds localhost and needs
-	// no auth through the tunnel.
+	// Strip the platform Authorization: it is the caller's key to the
+	// gateway, never the engine's. An engine started with its own key gets
+	// that one (engineAuthTransport).
 	r.Header.Del("Authorization")
 	r, ident := p.identify(r, "")
 	id := ident.id
@@ -47,10 +48,19 @@ func (p *Proxy) serveTarget(w http.ResponseWriter, r *http.Request, tgt target, 
 	facts := requestFacts{id: id, trace: ident.trace, model: ident.model, deploymentID: deploymentID, caller: caller, path: r.URL.Path,
 		dispatchedAt: dispatched, body: body, pd: tgt.stage.record(live.receivedAt), priorityClass: priorityClassFrom(r.Context())}
 	ob := &copyObservation{
-		log:         p.log,
-		requestID:   id,
-		method:      r.Method,
-		path:        r.URL.Path,
+		log:          p.log,
+		requestID:    id,
+		method:       r.Method,
+		path:         r.URL.Path,
+		deploymentID: deploymentID,
+		instanceUUID: tgt.instanceUUID,
+		model:        ident.model,
+		currentInstance: func() string {
+			if tgt.attempt != nil && tgt.attempt.sentTo != "" {
+				return tgt.attempt.sentTo
+			}
+			return tgt.instanceUUID
+		},
 		started:     dispatched,
 		declaredLen: -1,
 		reading:     reading,

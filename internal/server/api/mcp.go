@@ -136,7 +136,7 @@ func (a *apiHandlers) mcpServer(r *http.Request) mcp.Server {
 			}
 			defer a.mcpCalls.release(claims.Username)
 			start := time.Now().UTC()
-			result, errText := tool.Run(ctx, a.d.AI.ToolEnv(a.apiReaderFor(r)), args)
+			result, errText := tool.Run(ctx, a.d.AI.ToolEnv(a.apiReaderFor(r, store.AuditByMCP)), args)
 			if a.d.Log != nil {
 				a.d.Log.Info("mcp tool call", "user", claims.Username, "token", prefix, "tool", name, "ms", time.Since(start).Milliseconds(), "error", errText)
 			}
@@ -166,11 +166,7 @@ func (a *apiHandlers) putMCPSettings(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	value := "false"
-	if req.Enabled {
-		value = "true"
-	}
-	if err := a.d.Store.SetSetting(store.SettingMCPEnabled, value); err != nil {
+	if err := a.d.Store.SetMCPEnabledAudited(r.Context(), a.audit(r), req.Enabled); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

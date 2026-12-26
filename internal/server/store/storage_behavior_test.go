@@ -270,7 +270,7 @@ func TestStorageInvariants(t *testing.T) {
 		t.Fatalf("deployment without a storage saves into %d, want 0", dep.SaveToStorageID)
 	}
 	// A storage a deployment is limited to by a node requirement cannot go.
-	pinned, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "p", ServedName: "p", ModelID: f.model.ID, NodeID: f.n1.ID},
+	pinned, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "p", ServedName: "p", ModelID: f.model.ID, NodeID: f.n1.ID},
 		nodelabel.Requirements{nodelabel.KeyStorage: {strconv.FormatUint(uint64(f.local.ID), 10)}})
 	if err != nil {
 		t.Fatal(err)

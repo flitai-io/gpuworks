@@ -315,7 +315,7 @@ func TestASleepCountsAWakeOrderedByAnEditFromTheEdit(t *testing.T) {
 	next := *read
 	next.QuickParams = `{"max_model_len":4096}`
 	wake := store.WakeRecord{Code: store.EventWakeOrdered}
-	if _, err := st.EditDeployment(read, nil, store.DeploymentEdit{Next: &next, Apply: store.EditApplyNone, Wake: true, WakeRecord: wake}); err != nil {
+	if _, err := st.EditDeployment(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), read, nil, store.DeploymentEdit{Next: &next, Apply: store.EditApplyNone, Wake: true, WakeRecord: wake}); err != nil {
 		t.Fatal(err)
 	}
 	// The engine still reports the sleep the edit woke it from, 11 minutes on.

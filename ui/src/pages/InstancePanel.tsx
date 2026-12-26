@@ -2,11 +2,11 @@ import { useIcon } from "../lib/icon-context";
 import StartupStatusIcon from "./StartupStatusIcon";
 import DeploymentInfoField, { DeploymentInfoList } from "./DeploymentInfoField";
 import { runtimeFailureText, isProductMessage } from "../runtimeFailure";
-import { useState, type Ref } from "react";
+import type { Ref } from "react";
 import { storageDetailPath } from "./storage/storageLinks";
 import { launchCommand } from "./deploy/launchCommand";
 import { Space, Tooltip, Typography } from "antd";
-import { Badge, Button, Checkbox, Progress, Tag } from "../pages/DeploymentControls";
+import { Badge, Button, Progress, Tag } from "../pages/DeploymentControls";
 import { WarningFilled } from "@ant-design/icons";
 import { type Instance, type InstanceEvent } from "../api";
 import { Link, useNavigate } from "react-router-dom";
@@ -20,12 +20,11 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { instanceEventStage, phaseDurationText, phaseTransferSize } from "./instanceEvents";
 import { formatTimeShort } from "../i18n/datetime";
-import TimeRangePicker, { type TimeRangeValue } from "../components/TimeRangePicker";
 import InstanceProgressLine from "./InstanceProgressLine";
 import InstanceStartupStatus from "./InstanceStartupStatus";
 import { useInstanceEvents } from "./useInstanceEvents";
 import { useLastWakeSeconds } from "./instanceWake";
-import { LogStream } from "./InstanceLogStream";
+import InstanceLogs from "./InstanceLogs";
 import InstanceMetricsTab from "./InstanceMetricsTab";
 import InstanceLaunchDetails from "./InstanceLaunchDetails";
 import InstanceLaunchValue from "./InstanceLaunchValue";
@@ -34,6 +33,9 @@ import InstanceComputeNetworkView from "./InstanceComputeNetwork";
 import type { DistRank } from "./instanceGroups";
 import { shortImageID } from "./instanceImage";
 import { storageTypeLabel } from "../storageDisplay";
+import { DeploymentLogExportStatus } from "./DeploymentLogExport";
+import type { DeploymentLogExport } from "./useDeploymentLogExport";
+import { useIsAdmin } from "../components/useIsAdmin";
 
 // knownPhases are the instance phases with a label of their own.
 const knownPhases = new Set(["image_verify", "image_pull", "image_pull_retry", "image_extract", "container_unpack", "container_prepare",
@@ -50,7 +52,7 @@ type ReadyModel = { name: string; node?: string };
 
 export type InstanceView = "details" | "metrics";
 
-export default function InstancePanel({ inst, readyModel, sleepable, params, rank, imageDiffers, previousAttempt, nodeName, showNode, metricsRef }: { inst: Instance; readyModel?: ReadyModel; previousAttempt?: boolean; nodeName?: string; showNode?: boolean; metricsRef?: Ref<HTMLDivElement>; sleepable?: boolean; params?: Record<string, unknown>; rank?: DistRank; imageDiffers?: boolean }) {
+export default function InstancePanel({ inst, readyModel, sleepable, params, rank, imageDiffers, previousAttempt, nodeName, showNode, metricsRef, logExport }: { inst: Instance; logExport?: DeploymentLogExport; readyModel?: ReadyModel; previousAttempt?: boolean; nodeName?: string; showNode?: boolean; metricsRef?: Ref<HTMLDivElement>; sleepable?: boolean; params?: Record<string, unknown>; rank?: DistRank; imageDiffers?: boolean }) {
   const { t } = useTranslation("deployments");
   const { t: tCommon } = useTranslation(["common", "ai"]);
   const ChevronDown = useIcon("chevron-down");
@@ -65,8 +67,18 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
       buttonText={t("instance.diagnoseButton")} buttonType="tertiary" buttonSize="small" />
   );
   const navigate = useNavigate();
-  const [followLogs, setFollowLogs] = useState(true);
-  const [logRange, setLogRange] = useState<TimeRangeValue>(null);
+  const isAdmin = useIsAdmin();
+  const exportDiagnostics = inst.state === "failed" && logExport && isAdmin && (
+    <ZeronButton
+      size="xs"
+      variant="tertiary"
+      loading={logExport.state.phase === "collecting"}
+      disabled={logExport.state.phase === "collecting"}
+      onClick={() => void logExport.start(null)}
+    >
+      {t("logExport.exportDiagnostics")}
+    </ZeronButton>
+  );
   const s = stateLabel(inst.state, tCommon);
   const launch = launchCommand(inst);
   const live = inst.state === "running" || inst.state === "starting" || inst.state === "optimizing";
@@ -139,6 +151,7 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
                     )}
                     {rank?.role === "follower" && <Typography.Text type="secondary">{t("replica.followerHint")}</Typography.Text>}
                     {!messageText && diagnosis}
+                    {!messageText && exportDiagnostics}
                   </Space>
                 </DeploymentInfoField>
                 {showNode && (
@@ -181,7 +194,17 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
                   <DeploymentInfoField label={t("instance.field.message")}>
                     <div className="min-w-0">
                       <Typography.Text type={inst.state === "failed" ? "danger" : undefined}>{messageText}</Typography.Text>
-                      {diagnosis && <>{" "}{diagnosis}</>}
+                      {(diagnosis || exportDiagnostics) && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {diagnosis}
+                          {exportDiagnostics}
+                        </div>
+                      )}
+                      {exportDiagnostics && (
+                        <div className="mt-1 empty:hidden">
+                          <DeploymentLogExportStatus logExport={logExport} />
+                        </div>
+                      )}
                     </div>
                   </DeploymentInfoField>
                 )}
@@ -259,20 +282,8 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
               <Typography.Text type="secondary">{t("instanceNoMeasuredMemory", { tab: t("instanceMetrics.gpuGroup") })}</Typography.Text>
             </DetailSection>
           ))}
-          <section className="deployment-logs" aria-label={t("instance.tab.logs")}>
-            <header className="deployment-log-toolbar">
-              <h4 className="deployment-section-title">{t("instance.tab.logs")}</h4>
-              <div className="deployment-log-controls">
-                <TimeRangePicker deploymentDetail value={logRange} onChange={setLogRange} size="small" className="deployment-log-range"
-                  liveLabel={live ? t("timeRange.live") : t("timeRange.recent")} />
-                <Checkbox checked={followLogs} onChange={(e) => setFollowLogs(e.target.checked)}>
-                  {t("instance.followLogs")}
-                </Checkbox>
-              </div>
-            </header>
-            <LogStream uuid={inst.uuid} live={live} follow={followLogs} range={logRange} timeline={timeline}
-              runtimeLine={["pulling", "starting", "optimizing"].includes(inst.state) ? messageText : undefined} />
-          </section>
+          <InstanceLogs inst={inst} live={live} timeline={timeline} logExport={logExport}
+            runtimeLine={["pulling", "starting", "optimizing"].includes(inst.state) ? messageText : undefined} />
           </div>
   );
   const metricsContent = (<div ref={metricsRef} tabIndex={-1}><InstanceMetricsTab inst={inst} params={params} /></div>);

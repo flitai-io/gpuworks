@@ -10,6 +10,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/opsstats"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -33,7 +34,7 @@ func TestSettingsSavedThroughOneMemberAreFollowedByTheOthers(t *testing.T) {
 	}
 	sink := newOTLPSink(t)
 	type member struct {
-		ops *opsStats
+		ops *opsstats.Service
 		obs *observability
 		tel *telemetryService
 	}
@@ -50,7 +51,7 @@ func TestSettingsSavedThroughOneMemberAreFollowedByTheOthers(t *testing.T) {
 		// Each member's own loops, at the production interval.
 		loopCtx, stop := context.WithCancel(ctx)
 		opsDone, telDone := make(chan struct{}), make(chan struct{})
-		go func() { defer close(opsDone); ops.run(loopCtx) }()
+		go func() { defer close(opsDone); ops.Run(loopCtx) }()
 		go func() { defer close(telDone); settings.Follow(loopCtx) }()
 		t.Cleanup(func() { stop(); <-opsDone; <-telDone })
 	}
@@ -84,7 +85,7 @@ func TestSettingsSavedThroughOneMemberAreFollowedByTheOthers(t *testing.T) {
 			t.Fatalf("round %d: save through member %d: %v", round, w, err)
 		}
 		enabled := round%2 == 1
-		if _, err := members[w].tel.UpdateExport(dto.TelemetryExportUpdate{Enabled: enabled, Endpoint: sink.server.URL, SampleRatio: ptr(1.0)}); err != nil {
+		if _, err := members[w].tel.UpdateExport(ctx, store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.TelemetryExportUpdate{Enabled: enabled, Endpoint: sink.server.URL, SampleRatio: ptr(1.0)}); err != nil {
 			t.Fatalf("round %d: telemetry save through member %d: %v", round, w, err)
 		}
 		match := "registry-" + string(rune('a'+round)) + ".example"
@@ -154,7 +155,7 @@ func TestSettingsSavedThroughOneMemberAreFollowedByTheOthers(t *testing.T) {
 
 	// An API key every member served stops working on all of them within
 	// seconds of its revoke through one member.
-	key, err := f.stores[target].InTenant(store.DefaultTenantID).CreateAPIKey("follow", 0)
+	key, err := f.stores[target].InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "follow", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +164,7 @@ func TestSettingsSavedThroughOneMemberAreFollowedByTheOthers(t *testing.T) {
 			t.Fatalf("member %d does not take the new key: %v", i, err)
 		}
 	}
-	if err := f.stores[target].InTenant(store.DefaultTenantID).RevokeAPIKey(auth.PrefixOf(key)); err != nil {
+	if err := f.stores[target].InTenant(store.DefaultTenantID).RevokeAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), auth.PrefixOf(key)); err != nil {
 		t.Fatal(err)
 	}
 	revoked := time.Now()

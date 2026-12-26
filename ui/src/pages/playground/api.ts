@@ -141,9 +141,18 @@ export async function streamChat(
   signal: AbortSignal,
   options?: { idleMs?: number },
 ): Promise<StreamResult> {
+  return streamChatRequest(buildChatBody(model, messages, parameters, streamOptions), parameters, callbacks, signal, options);
+}
+
+export async function streamChatRequest(
+  requestBody: Record<string, unknown>,
+  parameters: ParameterState,
+  callbacks: StreamCallbacks,
+  signal: AbortSignal,
+  options?: { idleMs?: number },
+): Promise<StreamResult> {
   const idleMs = options?.idleMs ?? PLAYGROUND_STREAM_IDLE_MS;
   const linked = linkAbortSignal(signal);
-  const requestBody = buildChatBody(model, messages, parameters, streamOptions);
   let response: Response;
   try {
     response = await fetch(`${ROOT}/v1/chat/completions`, {
@@ -380,6 +389,12 @@ export async function streamCompletion(
   }
 }
 
+function isBinaryResponse(operation: PlaygroundOperation, response: Response): boolean {
+  if (operation.response === "audio") return true;
+  if (operation.response !== "video") return false;
+  return (response.headers.get("content-type") || "").toLowerCase().startsWith("video/");
+}
+
 export async function invokeJSON(operation: PlaygroundOperation, model: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
   const response = await fetch(operationURL(operation.endpoint), {
     method: "POST",
@@ -389,7 +404,7 @@ export async function invokeJSON(operation: PlaygroundOperation, model: string, 
     signal,
   });
   if (!response.ok) throw new Error(await responseError(response));
-  if (operation.response === "audio" || (operation.response === "video" && (response.headers.get("content-type") || "").startsWith("video/"))) return response.blob();
+  if (isBinaryResponse(operation, response)) return response.blob();
   return response.json();
 }
 
@@ -400,7 +415,7 @@ export async function invokeMultipart(operation: PlaygroundOperation, model: str
   if (file) body.append("file", file);
   const response = await fetch(operationURL(operation.endpoint), { method: "POST", credentials: "include", body, signal });
   if (!response.ok) throw new Error(await responseError(response));
-  return ["audio", "video"].includes(operation.response) ? response.blob() : response.json();
+  return isBinaryResponse(operation, response) ? response.blob() : response.json();
 }
 
 export async function invokeOperation(operation: PlaygroundOperation, model: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
@@ -419,7 +434,7 @@ export async function invokeOperation(operation: PlaygroundOperation, model: str
   }
   const response = await fetch(operationURL(operation.endpoint), { method: "POST", credentials: "include", body, signal });
   if (!response.ok) throw new Error(await responseError(response));
-  if (["audio", "video"].includes(operation.response)) return response.blob();
+  if (isBinaryResponse(operation, response)) return response.blob();
   return response.json();
 }
 

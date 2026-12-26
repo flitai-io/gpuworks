@@ -15,9 +15,10 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
+	"gpuworks.ai/gpuworks/internal/server/materials/materialmodel"
 )
 
-func readClosedClusterFactsDB(ctx context.Context, db *gorm.DB, expected ClusterIdentity, providerKey, requesterKey string, first cluster.QuorumProof) (bool, MaintenancePhaseState, []ClusterAdmission, error) {
+func readClosedClusterFactsDB(ctx context.Context, db *gorm.DB, expected ClusterIdentity, providerKey, requesterKey string, first cluster.QuorumProof, audit bool) (bool, MaintenancePhaseState, []ClusterAdmission, error) {
 	fail := func(err error) (bool, MaintenancePhaseState, []ClusterAdmission, error) {
 		return false, MaintenancePhaseState{}, nil, err
 	}
@@ -30,7 +31,7 @@ func readClosedClusterFactsDB(ctx context.Context, db *gorm.DB, expected Cluster
 	if first.Term == 0 || first.Index == 0 || first.ConfigurationIndex == 0 || first.ConfigurationIndex > first.Index || first.LeaderID == 0 {
 		return fail(ErrClusterIdentityConflict)
 	}
-	class, err := classifyJoinedSchemaClass(ctx, db, expected)
+	class, err := classifyJoinedSchemaClass(ctx, db, expected, audit)
 	if err != nil {
 		return fail(err)
 	}
@@ -183,7 +184,7 @@ func repeatInterruptedClusterGrant(ctx context.Context, started time.Time, phase
 
 // errClusterMembershipChanged reports two live observations around one grant
 // that disagree, as while a member is being added, removed or promoted.
-var errClusterMembershipChanged = errors.New("live cluster membership changed during authorization")
+var errClusterMembershipChanged = materialmodel.ErrClusterMembershipChanged
 
 // attemptClusterMembershipGrant runs one observe-grant-observe sequence and
 // returns membership only when both observations agree.
@@ -237,7 +238,7 @@ func (s *Store) attemptClusterMembershipGrant(ctx context.Context, bound Cluster
 // ErrClusterMembershipObservationTimeout marks a live observation that used
 // up its own bound while the grant's budget had not expired. It says the
 // leader could not be read in time, nothing about the membership itself.
-var ErrClusterMembershipObservationTimeout = errors.New("live cluster membership observation timed out")
+var ErrClusterMembershipObservationTimeout = materialmodel.ErrClusterMembershipObservationTimeout
 
 func observeLiveClusterMembers(ctx context.Context, live func(context.Context) ([]cluster.Member, error), bound time.Duration) ([]cluster.Member, error) {
 	if err := ctx.Err(); err != nil {

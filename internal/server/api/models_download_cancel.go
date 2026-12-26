@@ -25,12 +25,12 @@ func (a *apiHandlers) cancelModelDownload(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, store.ErrNotFound)
 		return
 	}
-	if _, err := a.d.Store.GetModel(modelID); err != nil {
+	model, err := a.d.Store.GetModel(modelID)
+	if err != nil {
 		writeStoreErr(w, r, err)
 		return
 	}
 	var storage *store.Storage
-	var err error
 	if req.StorageID == 0 && strings.TrimSpace(req.NodeUUID) != "" {
 		node, nodeErr := a.d.Store.NodeByUUID(req.NodeUUID)
 		if nodeErr != nil {
@@ -63,7 +63,7 @@ func (a *apiHandlers) cancelModelDownload(w http.ResponseWriter, r *http.Request
 		writeStoreErr(w, r, err)
 		return
 	}
-	canceled, err := a.d.Store.CancelModelDownload(row.ID, row.TransferID, "Download canceled by user")
+	canceled, err := a.d.Store.CancelModelDownloadAudited(r.Context(), a.audit(r), model, row.ID, row.TransferID, "Download canceled by user")
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return

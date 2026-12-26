@@ -52,7 +52,7 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 			// The preview launches on a GPU count the resolver accepts, with the
 			// degree it pins, as a deployment would: a command stating its own
 			// data-parallel degree is only coherent on the count it was written for.
-			acceptedCount, acceptedTP := 0, 0
+			acceptedCount, acceptedTP, acceptedNodes := 0, 0, 1
 			if spec.Placement != nil {
 				accepted := false
 			vectors:
@@ -60,25 +60,27 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 				// more than any 64 or 96 GiB card can offer.
 				// Try 32 last so 32 GiB-only profiles get a preview while
 				// existing profiles keep their first accepted test vector.
-				for _, memory := range []float64{64, 96, 128, 141, 32} {
-					for _, count := range []int{1, 2, 4, 8, 16, 32} {
-						memories := make([]float64, count)
-						names := make([]string, count)
-						for index := range memories {
-							memories[index], names[index] = memory, spec.GPUs.Name
-						}
-						result, resolveErr := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: count, Vendor: spec.GPUs.Vendor, Names: names, MemoriesGiB: memories, MinMemoryGiB: memory})
-						if resolveErr != nil {
-							t.Errorf("%s placement test vector count=%d memory=%v: %v", where, count, memory, resolveErr)
-							break vectors
-						}
-						if result.Reason == "" {
-							accepted = true
-							acceptedCount, acceptedTP = count, count
-							if tp, ok := result.Variables[placement.VarTPSize].(int64); ok {
-								acceptedTP = int(tp)
+				for _, nodes := range releasePlacementNodeCounts(spec) {
+					for _, memory := range []float64{64, 96, 128, 141, 32} {
+						for _, count := range []int{1, 2, 4, 8, 16, 32} {
+							memories := make([]float64, count)
+							names := make([]string, count)
+							for index := range memories {
+								memories[index], names[index] = memory, spec.GPUs.Name
 							}
-							break vectors
+							result, resolveErr := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: count, NNodes: nodes, TensorParallel: nodes * count, PipelineParallel: 1, DataParallel: 1, Vendor: spec.GPUs.Vendor, Names: names, MemoriesGiB: memories, MinMemoryGiB: memory})
+							if resolveErr != nil {
+								t.Errorf("%s placement test vector count=%d memory=%v: %v", where, count, memory, resolveErr)
+								break vectors
+							}
+							if result.Reason == "" {
+								accepted = true
+								acceptedCount, acceptedTP, acceptedNodes = count, count*nodes, nodes
+								if tp, ok := result.Variables[placement.VarTPSize].(int64); ok {
+									acceptedTP = int(tp)
+								}
+								break vectors
+							}
 						}
 					}
 				}
@@ -101,7 +103,9 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 			// A template that places the rendezvous address only launches
 			// distributed (a single node has no MASTER_ADDR and is refused), so
 			// it is previewed as rank 0 of two nodes.
-			if slices.Contains(placement.References(strings.Join(spec.Args, " ")), placement.VarMasterAddr) {
+			if acceptedNodes > 1 {
+				params.NNodes, params.MasterAddr, params.MasterPort = acceptedNodes, "192.0.2.1", 29500
+			} else if slices.Contains(placement.References(strings.Join(spec.Args, " ")), placement.VarMasterAddr) {
 				params.NNodes, params.MasterAddr, params.MasterPort, params.TensorParallel = 2, "10.0.0.1", 29500, 2
 			}
 			launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
@@ -335,35 +339,47 @@ func TestNVIDIASourceRemediationAPIsAndH3Recipes(t *testing.T) {
 // profile can be re-run on its hardware; none of them is a decision that the
 // arguments should differ.
 var functionalArgsExempt = map[string]string{
-	"qwen/qwen4-35b-a3b/fp8-sglang-ppu-m890p":                "SGLang Qwen4 cookbook section 2.4 (Zhenwu PPU M890 / 810E) selects auto for both parsers in the SAIL build. Verify reasoning and tool calls on M890P hardware before changing them.",
-	"qwen/qwen3.8-flash-next/int8-vllm-ascend-a3-tp8":        "vLLM-Ascend's W8A8-MTP recipe uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
-	"google/gemma-4-26b-a4b-it/bf16-vllm-ascend-d8ff96c2":    "both Ascend profiles use the checkpoint's own chat template; the NVIDIA recipe references an example template",
-	"google/gemma-4-26b-a4b-it/bf16-vllm-ascend-a3-d8ff96c2": "the A3 run uses the checkpoint's own chat template and eager mode; the NVIDIA recipe references an example template",
-	"google/gemma-4-26b-a4b-it/bf16-vllm-ppu-4d7ae498":       "examples/tool_chat_template_gemma4.jinja does not resolve in the PPU runner (vLLM 0.23); the spec uses the checkpoint's own chat template; not run on PPU",
-	"google/gemma-4-e2b-it/bf16-vllm-ppu-3e22461f":           "examples/tool_chat_template_gemma4.jinja does not resolve in the PPU runner (vLLM 0.23); the spec uses the checkpoint's own chat template; not run on PPU",
-	"google/gemma-4-31b-it/bf16-vllm-ascend-c7a493cd":        "both Ascend profiles use the checkpoint's own chat template; the NVIDIA recipe references an example template",
-	"google/gemma-4-31b-it/bf16-vllm-ascend-a3-c7a493cd":     "the A3 run uses the checkpoint's own chat template; the NVIDIA recipe references an example template",
-	"zai-org/glm-5.3-flash/w8a8-vllm-910c-stock-graph-16npu": "the 2026-10-25 910C runs had no tool/reasoning parsers; adding them needs a re-run on 910C",
-	"zai-org/glm-5.3-flash/w8a8-vllm-910c-stock-graph-8npu":  "the 2026-10-25 910C runs had no tool/reasoning parsers; adding them needs a re-run on 910C",
-	"zai-org/glm-5.3-flash/w8a8-vllm-910c-dflash5-16npu":     "the 2026-10-25 910C runs had no tool/reasoning parsers; adding them needs a re-run on 910C",
-	"qwen/qwen3.8-flash-next/int8-vllm-910b-tp4":             "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
-	"qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e":                "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
-	"qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e-mtp":            "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
-	"qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e-dflash2":        "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
-	"qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e-tp2-1m":         "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
-	"qwen/qwen4-35b-a3b/w8a8-sglang-ppu-810e-dflash2":        "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
-	"qwen/qwen4-35b-a3b/w8a8-sglang-ppu-810e-dflash2-tp2-1m": "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
-	"qwen/qwen4-35b-a3b/bf16-sglang-hygon-bw-tp2":            "Hygon's SGLang 0.5.23 DTK build has no qwen4 reasoning parser (its map stops at qwen3, and qwen3 fails the startup warmup on Qwen4's output) and its --tool-call-parser auto does not recognize Qwen4's template; measured on 2x BW, so the recipe ships without either and the thinking text stays in the content",
-	"qwen/qwen4-35b-a3b/fp8-sglang-hygon-bw-tp2-128k":        "Hygon's SGLang 0.5.23 DTK build has no qwen4 reasoning parser (its map stops at qwen3, and qwen3 fails the startup warmup on Qwen4's output) and its --tool-call-parser auto does not recognize Qwen4's template; measured on 2x BW, so the recipe ships without either and the thinking text stays in the content",
-	"qwen/qwen4-35b-a3b/w8a8-sglang-hygon-bw-tp2":            "Hygon's SGLang 0.5.23 DTK build has no qwen4 reasoning parser (its map stops at qwen3, and qwen3 fails the startup warmup on Qwen4's output) and its --tool-call-parser auto does not recognize Qwen4's template; measured on 2x BW, so the recipe ships without either and the thinking text stays in the content",
-	"qwen/qwen4-35b-a3b/w8a8-sglang-hygon-bw-tp2-mtp":        "Hygon's SGLang 0.5.23 DTK build has no qwen4 reasoning parser (its map stops at qwen3, and qwen3 fails the startup warmup on Qwen4's output) and its --tool-call-parser auto does not recognize Qwen4's template; measured on 2x BW, so the recipe ships without either and the thinking text stays in the content",
-	"qwen/qwen4-35b-a3b/w8a8-sglang-hygon-bw-tp2-dflash2":    "Hygon's SGLang 0.5.23 DTK build has no qwen4 parser entry in its registry; the runner image patches _answer_started and reasoning_effort=off so --reasoning-parser qwen3 and --tool-call-parser qwen3_coder work together on Qwen4 (streaming/non-streaming reasoning and single/parallel tool calls verified on 2x BW1000)",
-	"qwen/qwen4-35b-a3b/w4a8-vllm-hygon-bw-tp2":              "Hygon's vLLM 0.28.1 DTK 26.10 build ships only the qwen3 tool and reasoning parsers (vllm/tool_parsers and vllm/reasoning have no qwen4 module), and the vendor's own recipe passes neither; the recipe reproduces it argument for argument, so the thinking text stays in the content",
-	"qwen/qwen4-35b-a3b/bf16-vllm-flagos-hygon-bw-tp2":       "the FlagRelease vLLM 0.32 build ships only the qwen3 tool and reasoning parsers (vllm/tool_parsers and vllm/reasoning have no qwen4 module), and qwen3's does not match Qwen4's format: measured on 2x BW, every token is generated with reasoning_content and content both empty, so the recipe ships without either and the thinking text stays in the content",
-	"qwen/qwen3.8-flash-next/int8-vllm-910b-tp4-mtp":         "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
-	"qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp4":             "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
-	"qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp4-mtp":         "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
-	"qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp8-mtp":         "the published eight-card vLLM-Ascend recipe uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
+	"qwen/qwen4-35b-a3b/int4-vllm-amd-gfx1100-w7900":                         "vLLM 0.33 (ROCm 10 runner) has no qwen4 tool-call or reasoning parser: the first deployment with them exited at startup, so the W7900D run uses qwen3_coder and qwen3 (Qwen4 tool calls are the qwen3_coder XML format); the NVIDIA profile's parsers need a newer vLLM",
+	"qwen/qwen4-35b-a3b/int4-vllm-amd-gfx1201-r9700":                         "vLLM 0.33 (ROCm 10 runner) has no qwen4 tool-call or reasoning parser: the first deployment with them exited at startup, so the R9700 run uses qwen3_coder and qwen3 (Qwen4 tool calls are the qwen3_coder XML format); the NVIDIA profile's parsers need a newer vLLM",
+	"qwen/qwen4-35b-a3b/bf16-vllm-mthreads-s4000-tp8-mtp":                    "vLLM 0.31.0rc1+musa (MUSA 5.2.0 runner) registers qwen3_coder and qwen3 parsers rather than qwen4; verified on 8x MTT S4000",
+	"qwen/qwen4-35b-a3b/bf16-vllm-mthreads-s4000-tp4":                        "vLLM 0.31.0rc1+musa (MUSA 5.2.0 runner) registers qwen3_coder and qwen3 parsers rather than qwen4; verified on 8x MTT S4000 (DP2 x TP4+EP4)",
+	"qwen/qwen4-35b-a3b/w8a8-vllm-metax-mxc550":                              "vLLM 0.32.0 (MetaX MACA 3.9 runner) has no qwen4 tool-call or reasoning parser: the MXC550 run uses qwen3_coder and qwen3 (4/4 tool-calling and reasoning separation verified on MXC550); the NVIDIA profile's parsers need a newer vLLM",
+	"qwen/qwen4-35b-a3b/w4a8-vllm-metax-mxc550":                              "vLLM 0.32.0 (MetaX MACA 3.9 runner) has no qwen4 tool-call or reasoning parser: the MXC550 run uses qwen3_coder and qwen3 (4/4 tool-calling and reasoning separation verified on MXC550); the NVIDIA profile's parsers need a newer vLLM",
+	"qwen/qwen3.8-27b/int4-vllm-amd-gfx1100-w7900":                           "measured on one W7900D without --mm-encoder-tp-mode data (a single card has no encoder to distribute); adding the flag needs a re-run on gfx1100",
+	"qwen/qwen3.8-27b/int4-vllm-amd-gfx1201-r9700":                           "measured on one R9700 without --mm-encoder-tp-mode data (a single card has no encoder to distribute); adding the flag needs a re-run on gfx1201",
+	"qwen/qwen4-35b-a3b/fp8-sglang-ppu-m890p":                                "SGLang Qwen4 cookbook section 2.4 (Zhenwu PPU M890 / 810E) selects auto for both parsers in the SAIL build. Verify reasoning and tool calls on M890P hardware before changing them.",
+	"qwen/qwen3.8-flash-next/int8-vllm-ascend-a3-tp8":                        "vLLM-Ascend's W8A8-MTP recipe uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
+	"google/gemma-4-26b-a4b-it/bf16-vllm-ascend-d8ff96c2":                    "both Ascend profiles use the checkpoint's own chat template; the NVIDIA recipe references an example template",
+	"google/gemma-4-26b-a4b-it/bf16-vllm-ascend-a3-d8ff96c2":                 "the A3 run uses the checkpoint's own chat template and eager mode; the NVIDIA recipe references an example template",
+	"google/gemma-4-26b-a4b-it/bf16-vllm-ppu-4d7ae498":                       "examples/tool_chat_template_gemma4.jinja does not resolve in the PPU runner (vLLM 0.23); the spec uses the checkpoint's own chat template; not run on PPU",
+	"google/gemma-4-e2b-it/bf16-vllm-ppu-3e22461f":                           "examples/tool_chat_template_gemma4.jinja does not resolve in the PPU runner (vLLM 0.23); the spec uses the checkpoint's own chat template; not run on PPU",
+	"google/gemma-4-31b-it/bf16-vllm-ascend-c7a493cd":                        "both Ascend profiles use the checkpoint's own chat template; the NVIDIA recipe references an example template",
+	"google/gemma-4-31b-it/bf16-vllm-ascend-a3-c7a493cd":                     "the A3 run uses the checkpoint's own chat template; the NVIDIA recipe references an example template",
+	"zai-org/glm-5.3-flash/w8a8-vllm-910c-stock-graph-16npu":                 "the 2026-10-25 910C runs had no tool/reasoning parsers; adding them needs a re-run on 910C",
+	"zai-org/glm-5.3-flash/w8a8-vllm-910c-stock-graph-8npu":                  "the 2026-10-25 910C runs had no tool/reasoning parsers; adding them needs a re-run on 910C",
+	"zai-org/glm-5.3-flash/w8a8-vllm-910c-dflash5-16npu":                     "the 2026-10-25 910C runs had no tool/reasoning parsers; adding them needs a re-run on 910C",
+	"qwen/qwen3.8-flash-next/int8-vllm-910b-tp4":                             "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
+	"qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e":                                "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
+	"qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e-mtp":                            "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
+	"qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e-dflash2":                        "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
+	"qwen/qwen4-35b-a3b/bf16-sglang-ppu-810e-tp2-1m":                         "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
+	"qwen/qwen4-35b-a3b/w8a8-sglang-ppu-810e-dflash2":                        "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
+	"qwen/qwen4-35b-a3b/w8a8-sglang-ppu-810e-dflash2-tp2-1m":                 "the SGLang PPU image (sail-qwen4-35b-a3b-ppu2.2.1) has no qwen4 tool-call parser; --tool-call-parser auto resolves to Qwen4's format (parallel tool calls verified on 810E)",
+	"qwen/qwen4-35b-a3b/bf16-sglang-hygon-bw-tp2":                            "Hygon's SGLang 0.5.23 DTK build has no qwen4 reasoning parser (its map stops at qwen3, and qwen3 fails the startup warmup on Qwen4's output) and its --tool-call-parser auto does not recognize Qwen4's template; measured on 2x BW, so the recipe ships without either and the thinking text stays in the content",
+	"qwen/qwen4-35b-a3b/fp8-sglang-hygon-bw-tp2-128k":                        "Hygon's SGLang 0.5.23 DTK build has no qwen4 reasoning parser (its map stops at qwen3, and qwen3 fails the startup warmup on Qwen4's output) and its --tool-call-parser auto does not recognize Qwen4's template; measured on 2x BW, so the recipe ships without either and the thinking text stays in the content",
+	"qwen/qwen4-35b-a3b/w8a8-sglang-hygon-bw-tp2":                            "Hygon's SGLang 0.5.23 DTK build has no qwen4 reasoning parser (its map stops at qwen3, and qwen3 fails the startup warmup on Qwen4's output) and its --tool-call-parser auto does not recognize Qwen4's template; measured on 2x BW, so the recipe ships without either and the thinking text stays in the content",
+	"qwen/qwen4-35b-a3b/w8a8-sglang-hygon-bw-tp2-mtp":                        "Hygon's SGLang 0.5.23 DTK build has no qwen4 reasoning parser (its map stops at qwen3, and qwen3 fails the startup warmup on Qwen4's output) and its --tool-call-parser auto does not recognize Qwen4's template; measured on 2x BW, so the recipe ships without either and the thinking text stays in the content",
+	"qwen/qwen4-35b-a3b/w8a8-sglang-hygon-bw-tp2-dflash2":                    "Hygon's SGLang 0.5.23 DTK build has no qwen4 parser entry in its registry; the runner image patches _answer_started and reasoning_effort=off so --reasoning-parser qwen3 and --tool-call-parser qwen3_coder work together on Qwen4 (streaming/non-streaming reasoning and single/parallel tool calls verified on 2x BW1000)",
+	"qwen/qwen4-35b-a3b/w4a8-vllm-hygon-bw-tp2":                              "Hygon's vLLM 0.28.1 DTK 26.10 build ships only the qwen3 tool and reasoning parsers (vllm/tool_parsers and vllm/reasoning have no qwen4 module), and the vendor's own recipe passes neither; the recipe reproduces it argument for argument, so the thinking text stays in the content",
+	"qwen/qwen4-35b-a3b/bf16-vllm-flagos-hygon-bw-tp2":                       "the FlagRelease vLLM 0.32 build ships only the qwen3 tool and reasoning parsers (vllm/tool_parsers and vllm/reasoning have no qwen4 module), and qwen3's does not match Qwen4's format: measured on 2x BW, every token is generated with reasoning_content and content both empty, so the recipe ships without either and the thinking text stays in the content",
+	"qwen/qwen3.8-flash-next/int8-vllm-910b-tp4-mtp":                         "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
+	"qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp4":                             "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
+	"qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp4-mtp":                         "vLLM-Ascend's Qwen3.8 recipe, run on 910B4, uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
+	"qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp8-mtp":                         "the published eight-card vLLM-Ascend recipe uses --tool-call-parser qwen3_xml; the vLLM recipe for NVIDIA uses qwen3_coder",
+	"qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910b-tp1-dflash2-32g-v034":          "vLLM-Ascend 0.34.0rc1 registers qwen3_coder and qwen3 (not qwen4) as tool/reasoning parsers; both tool calling and reasoning verified live on 1x 910B4 32 GiB",
+	"qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910b-tp2-dflash2-32g-v034-balanced": "vLLM-Ascend 0.34.0rc1 registers qwen3_coder and qwen3 (not qwen4) as tool/reasoning parsers; both tool calling and reasoning verified live on 2x 910B4 32 GiB",
+	"qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910b-tp2-dflash2-32g-v034-latency":  "vLLM-Ascend 0.34.0rc1 registers qwen3_coder and qwen3 (not qwen4) as tool/reasoning parsers; both tool calling and reasoning verified live on 2x 910B4 32 GiB",
+	"qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910b-tp2-mtp3-32g-v034":             "vLLM-Ascend 0.34.0rc1 registers qwen3_coder and qwen3 (not qwen4) as tool/reasoning parsers; both tool calling and reasoning verified live on 2x 910B4 32 GiB",
 }
 
 func TestNonNVIDIAChatSpecsInheritModelFunctionalArgs(t *testing.T) {

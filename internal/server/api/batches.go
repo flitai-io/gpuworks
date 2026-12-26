@@ -49,6 +49,7 @@ type BatchCaller struct {
 	// ChoosesPriorityClass: the caller may name a request priority class
 	// for a batch it uploads (priority_classes.assign).
 	ChoosesPriorityClass bool
+	Audit                store.Audit
 }
 
 // BatchDownload is a batch file ready to be sent.
@@ -75,7 +76,7 @@ var batchStates = []string{"validating", "in_progress", "finalizing", "completed
 
 func (a *apiHandlers) batchCaller(r *http.Request) BatchCaller {
 	claims, _ := a.claimsFromRequest(r)
-	return BatchCaller{Tenant: requestTenant(r), UserID: claims.UserID, All: claims.May(auth.ActionBatchesReadAll), ChoosesPriorityClass: claims.May(auth.ActionPriorityClassesAssign)}
+	return BatchCaller{Tenant: requestTenant(r), UserID: claims.UserID, All: claims.May(auth.ActionBatchesReadAll), ChoosesPriorityClass: claims.May(auth.ActionPriorityClassesAssign), Audit: a.audit(r)}
 }
 
 func (a *apiHandlers) writeBatchError(w http.ResponseWriter, err error) {

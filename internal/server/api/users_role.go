@@ -38,7 +38,7 @@ func (a *apiHandlers) setAdmin(w http.ResponseWriter, r *http.Request, admin boo
 	if admin {
 		change, action = tenant.GrantAdmin, "grant_admin"
 	}
-	u, err := change(id)
+	u, err := change(a.audit(r), id)
 	if errors.Is(err, store.ErrPlatformAdminRoleFixed) {
 		writeProductError(w, http.StatusConflict, ErrorPlatformAdminRoleFixed,
 			"the default tenant's administrators are the platform administrators, so no role of its accounts can be changed", map[string]any{"id": id})

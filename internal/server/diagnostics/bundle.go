@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,8 +19,12 @@ import (
 
 // Collection bounds.
 const (
-	DefaultBundleWindow = time.Hour
+	DefaultBundleWindow = 24 * time.Hour
 	MaxBundleWindow     = 7 * 24 * time.Hour
+	// SuggestedScopeWindow is how far back the default scope suggestion looks
+	// for failed deployments and recently active nodes: as far as a collection
+	// reads by default, so what is suggested is also collected.
+	SuggestedScopeWindow = DefaultBundleWindow
 	// BundleKeep is how long a finished collection stays for download.
 	BundleKeep = 7 * 24 * time.Hour
 	// MaxBundleInstances bounds the instances whose logs one collection
@@ -44,6 +49,15 @@ type Sources interface {
 	InstanceNodes(uuids []string) ([]string, error)
 	// DeploymentInstances are the deployments' instances.
 	DeploymentInstances(ids []uint) ([]string, error)
+	// DeploymentStartup is what the records say of a deployment's startup.
+	DeploymentStartup(id uint) (StartupRecords, error)
+	// EventInstances are the instances the deployment's events in the window
+	// name, the latest first and at most limit: the ones removed since too.
+	EventInstances(id uint, from, to time.Time, limit int) ([]StartupInstance, error)
+	// SuggestScope recommends deployments and nodes to collect based on recent
+	// failures and active deployments since the given time; the deployments
+	// together have at most maxInstances instances.
+	SuggestScope(ctx context.Context, since time.Time, maxInstances, maxNodes int) (SuggestedScope, error)
 	// Snapshot is the related records, by document name.
 	Snapshot(ctx context.Context, scope SnapshotScope) (map[string]any, error)
 	// ServerLogFiles are the server's log file and its rotated generations.
@@ -63,13 +77,18 @@ type SnapshotScope struct {
 	NodeUUIDs     []string
 }
 
-// BundleRequest starts a collection. A zero window is the last hour.
+// BundleRequest starts a collection. A zero window is the last
+// DefaultBundleWindow.
 type BundleRequest struct {
 	From, To      time.Time
 	DeploymentIDs []uint
 	InstanceUUIDs []string
 	NodeUUIDs     []string
 	RequestedBy   string
+	// Startup chooses the window and the nodes left out, and the instances,
+	// so that the collection covers the deployments since their startup
+	// (coverStartup).
+	Startup bool
 	// Doctor runs each collected node's diagnosis (up to two minutes).
 	Doctor bool
 }
@@ -199,7 +218,19 @@ func (m *Manager) beginBundle(req BundleRequest, inTerm bool) (*runningBundle, e
 	if m.sources == nil {
 		return nil, fmt.Errorf("diagnostics collection is not available")
 	}
+	if id, unknown := m.scope.UnknownDeployment(req.DeploymentIDs); unknown {
+		return nil, messages.NewProductError(messages.ErrorDiagnosticsScopeUnknown, "no such deployment", map[string]any{"id": fmt.Sprint(id)})
+	}
+	if uuid, unknown := m.scope.UnknownNode(req.NodeUUIDs); unknown {
+		return nil, messages.NewProductError(messages.ErrorDiagnosticsScopeUnknown, "no such node", map[string]any{"id": uuid})
+	}
 	now := m.now()
+	if req.Startup {
+		var err error
+		if req, err = m.coverStartup(req, now); err != nil {
+			return nil, err
+		}
+	}
 	if req.To.IsZero() {
 		req.To = now
 	}
@@ -210,29 +241,72 @@ func (m *Manager) beginBundle(req BundleRequest, inTerm bool) (*runningBundle, e
 		return nil, messages.NewProductError(messages.ErrorDiagnosticsBundleInvalid, "the window must end after it starts and span at most 7 days",
 			map[string]any{"field": "window", "max": int(MaxBundleWindow.Seconds())})
 	}
-	if id, unknown := m.scope.UnknownDeployment(req.DeploymentIDs); unknown {
-		return nil, messages.NewProductError(messages.ErrorDiagnosticsScopeUnknown, "no such deployment", map[string]any{"id": fmt.Sprint(id)})
-	}
-	if uuid, unknown := m.scope.UnknownNode(req.NodeUUIDs); unknown {
-		return nil, messages.NewProductError(messages.ErrorDiagnosticsScopeUnknown, "no such node", map[string]any{"id": uuid})
-	}
 	instances := append([]string(nil), req.InstanceUUIDs...)
-	if len(req.DeploymentIDs) > 0 {
+	var historicalNodes []string
+	nodesCut := false
+	if len(req.DeploymentIDs) > 0 && !req.Startup {
 		more, err := m.sources.DeploymentInstances(req.DeploymentIDs)
 		if err != nil {
 			return nil, err
 		}
 		instances = append(instances, more...)
+		instances = sortedUnique(instances)
+		// Include removed instances named by events in the window (such as
+		// failed/rebuilt replicas whose container logs outlive the instance
+		// row), while keeping present instances first and respecting bounds.
+		present := make(map[string]bool, len(instances))
+		for _, u := range instances {
+			present[u] = true
+		}
+		for _, id := range req.DeploymentIDs {
+			named, err := m.sources.EventInstances(id, req.From, req.To, MaxBundleInstances)
+			if err != nil {
+				return nil, err
+			}
+			added := 0
+			for _, inst := range named {
+				if inst.NodeUUID != "" {
+					historicalNodes = append(historicalNodes, inst.NodeUUID)
+				}
+				if inst.UUID == "" || present[inst.UUID] {
+					continue
+				}
+				if added >= maxRemovedInstances || len(instances) >= MaxBundleInstances {
+					break
+				}
+				present[inst.UUID] = true
+				instances = append(instances, inst.UUID)
+				added++
+			}
+		}
 	}
 	instances = sortedUnique(instances)
 	nodes := sortedUnique(req.NodeUUIDs)
 	if len(nodes) == 0 {
-		// No node named: the nodes the chosen instances are on.
-		running, err := m.sources.InstanceNodes(instances)
-		if err != nil {
-			return nil, err
+		// No node named: the nodes the chosen instances (including removed
+		// historical ones from the window) are or were on.
+		var running []string
+		if len(instances) > 0 {
+			var err error
+			running, err = m.sources.InstanceNodes(instances)
+			if err != nil {
+				return nil, err
+			}
 		}
 		nodes = sortedUnique(running)
+		// Over the bound the nodes removed instances were on give way to the
+		// ones the present instances are on.
+		for _, uuid := range historicalNodes {
+			if slices.Contains(nodes, uuid) {
+				continue
+			}
+			if len(nodes) >= MaxBundleNodes {
+				nodesCut = true
+				break
+			}
+			nodes = append(nodes, uuid)
+		}
+		sort.Strings(nodes)
 	}
 	if len(instances) > MaxBundleInstances || len(nodes) > MaxBundleNodes {
 		return nil, messages.NewProductError(messages.ErrorDiagnosticsBundleInvalid, "a collection reads at most 64 instances and 64 nodes",
@@ -256,6 +330,9 @@ func (m *Manager) beginBundle(req BundleRequest, inTerm bool) (*runningBundle, e
 	b := Bundle{ID: now.UTC().Format("20060102-150405") + "-" + auth.NewUUID()[:8], RequestedBy: req.RequestedBy, CreatedAt: now,
 		From: req.From, To: req.To, Deployments: append([]uint{}, req.DeploymentIDs...), Instances: instances, Nodes: nodes,
 		Doctor: req.Doctor, Version: m.sources.Version(), State: "running", Items: []BundleItem{}}
+	if nodesCut {
+		b.Items = append(b.Items, collectedItem("nodes", 0, true))
+	}
 	run.begun = b
 	m.bundle = run
 	m.mu.Unlock()

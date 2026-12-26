@@ -147,10 +147,11 @@ There are only two update paths for the system catalog, both on the Images page'
   `UPDATE_SOURCES_UNAVAILABLE`. If the index is usable but no source provides a catalog file matching it, it returns 502 `UPDATE_DOWNLOAD_FAILED`
   (both include each source's reason in `detail`). If the channel has not published an image catalog, it returns 404 `UPDATE_NOT_PUBLISHED`. The database remains unchanged in all these cases.
 - **Upload manifest**: `POST /api/v1/images/import`, with the manifest JSON itself as the request body. Use this when the server cannot access the internet:
-  On a connected machine, download the file at `image_catalog_v9.path` in the signed channel index. Schema 8 servers use `image_catalog_v8.path`. Schema 7 servers use `image_catalog_v7.path`. Schema 6 servers use `image_catalog_v6.path`. Schema 5 servers use `image_catalog_v5.path`. Servers that read schema 4 (v26.12.0 and earlier) use `image_catalog_v4.path`, and schema 3 servers use `<channel>/manifest.json`.
-  Published compatibility catalogs have versions such as `2026-12-02.0123abcd-schema4` and `2026-12-02.0123abcd-schema3`. Uploading one to a current server returns 400 `IMAGE_MANIFEST_LEGACY_PROJECTION` and preserves the active catalog and its update source. Use `params.path` to locate the current catalog in the signed index, then download and upload that file.
+  On a connected machine, download the file at `image_catalog_v10.path` in the signed channel index. Schema 9 servers use `image_catalog_v9.path`. Schema 8 servers use `image_catalog_v8.path`. Schema 7 servers use `image_catalog_v7.path`. Schema 6 servers use `image_catalog_v6.path`. Schema 5 servers use `image_catalog_v5.path`. Servers whose latest supported schema is 4 (such as v26.12.0) use `image_catalog_v4.path`. Servers whose latest supported schema is 3 (such as v26.11.4) use `<channel>/manifest.json`.
+  Projections from schema 10 use versions such as `schema9.<first 8 digits of the SHA-256>` (schemas 3 to 7 use the full SHA-256, which v26.12 and v26.13 recognize them by). The version changes when content visible to that reader changes. Current servers also recognize the dated markers of older projections. Uploading one to a current server returns 400 `IMAGE_MANIFEST_LEGACY_PROJECTION` and preserves the active catalog and its update source. Use `params.path` to locate the current catalog in the signed index, then download and upload that file.
 
 Both paths record the imported `catalog_version` as the current catalog version. The settings page's Version and updates section uses it to show whether updates are available.
+Each image catalog entry in the signed channel index takes its `catalog_date` from the full catalog version. Republishing the same file on that channel retains its recorded date. Settings shows the date and eight digest digits (for example, `2026-12-24.b9868792`) when available. Undated projections use a short identifier such as `schema8.b9868792`. When two different identifiers would look identical, Settings keeps more characters to distinguish them. Settings shows the original version of a manually uploaded catalog.
 An uploaded catalog that differs from the channel's is not an available update; its row reads "Uploaded". "Check for updates" and "Use the channel's catalog" then both ask for confirmation first; only after it does the channel's catalog replace the upload under the rules below, and versions that only the uploaded catalog has are deleted or become old versions. Without `replace_uploaded=true` the API answers 409 `IMAGE_CATALOG_UPLOADED`.
 A catalog uploaded before upgrading to a version that keeps this record is not marked as uploaded and has to be uploaded once more; a server upgrade that applies its embedded catalog still replaces an uploaded one.
 
@@ -179,14 +180,15 @@ Omni declarations from the system catalog are stored with the image rows in the 
 
 ### Manifest Format
 
-The embedded seed uses schema 9 and the server also imports schemas 2 through 8. An explicit `capabilities.pd_ipc: false` blocks only same-host IPC on PPU. With `capabilities.mooncake: false`, the server refuses PD modes that use the Mooncake transfer engine. Omission means the image has not been verified. Schema 7 adds per-image `capabilities`. Setting `dgpu: false` disables dGPU quotas for that image, while omitting `dgpu` leaves admission to the node capabilities. Schema 6 adds `vllm_omni`, an optional boolean declaring whether the finished image contains vLLM-Omni. An absent field means unknown. Schema 4 added the automatic selection constraints (`auto_select`, `registry_digest`), and schema 5 adds each version's KV offload declaration `kv_offload` ([ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)). The channel also publishes schema 8, 7, 6, 5, 4 and 3 projections without the newer fields for older servers: an older server recomputes `sha256` from the fields it knows, so a newer field would fail its check. Unsupported schemas return HTTP 400
+The embedded seed uses schema 10. The server also imports original catalogs in schemas 2 through 9. An explicit `capabilities.pd_ipc: false` blocks only same-host IPC on PPU. With `capabilities.mooncake: false`, the server refuses PD modes that use the Mooncake transfer engine. Omission means the image has not been verified. Schema 7 adds per-image `capabilities`. Setting `dgpu: false` disables dGPU quotas for that image, while omitting `dgpu` leaves admission to the node capabilities. Schema 6 adds `vllm_omni`, an optional boolean declaring whether the finished image contains vLLM-Omni. An absent field means unknown. Schema 4 added the automatic selection constraints (`auto_select`, `registry_digest`), and schema 5 adds each version's KV offload declaration `kv_offload` ([ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)). The channel also publishes schema 9, 8, 7, 6, 5, 4 and 3 projections without the newer fields for older servers: an older server recomputes `sha256` from the fields it knows, so a newer field would fail its check. Unsupported schemas return HTTP 400
 `IMAGE_MANIFEST_INVALID`. `catalog_version` is required, takes the form `<date>.<first-8-content-hash-characters>` with the date as `YYYY-MM-DD` (the generator refuses any other format), and is used for display, logging and equality checks. The optional `sha256` is a content integrity hash (calculated over canonical JSON with the `sha256` field set to an empty value); if present, a mismatch causes rejection.
+
+Schema 10 adds optional `download_size_bytes`. Expand a version in the image series to see its registry download size. The value sums compressed layer bytes for one platform and takes the largest sum for a multi-platform tag. A dash means no measurement. Archive bytes and local disk usage have separate meanings.
 
 ```json
 {
-  "schema_version": 6,
+  "schema_version": 10,
   "catalog_version": "2026-10-09.f085e40b",
-  "sha256": "<content-sha256-optional>",
   "series": [
     {
       "name": "vLLM · CUDA",
@@ -195,14 +197,15 @@ The embedded seed uses schema 9 and the server also imports schemas 2 through 8.
       "framework": "cuda",
       "versions": [
         {
-          "name": "cuda13.0-vllm0.30.0-r2",
-          "image_ref": "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r2",
+          "name": "cuda13.0-vllm0.30.0-r4",
+          "image_ref": "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4",
           "engine_version": "0.30.0",
           "framework_version": "13.0",
           "arch": "multi",
+          "download_size_bytes": 10055140754,
           "registry_sources": [
-            "quay.io/gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r2",
-            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r2"
+            "quay.io/gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4"
           ],
           "notes": "..."
         }
@@ -304,9 +307,9 @@ runtime explanation.
 
 <!-- translation-source-sha256: 39168c329fca1b60b4dac45940c92fb95a7eac8dab8b30e86e9ea76fcc060e2a ### Startup Sync -->
 
-<!-- translation-source-sha256: f60642ce1ac511ff540f159030e811c3156fb1760f47860561a4d4458337b95c ### Updating the Catalog -->
+<!-- translation-source-sha256: e565a1b06d1c3708b327ad3997acd4c331de190a3a84b66fd075c7ea6232b9dd ### Updating the Catalog -->
 
-<!-- translation-source-sha256: bf3c0328a57e51f71690c99d2ce9bb7a7103e8020561aabb74f2493a54829f3b ### Manifest Format -->
+<!-- translation-source-sha256: 68c58d299f19f29c031db4c11c2bc5cc2e977598f6093bde14e28a27d76fc3bc ### Manifest Format -->
 
 <!-- translation-source-sha256: da92f9dfca846e8a1b55ab4708a4b1f01f97ccd6dd44145d4619b20fd54ee18e ## Community Images -->
 

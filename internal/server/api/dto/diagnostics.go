@@ -59,13 +59,16 @@ type DebugSessionNode struct {
 // DiagnosticsBundleStart begins a diagnostics collection. From and To are
 // RFC 3339; both empty is the last hour. Doctor (default true) runs each
 // collected node's diagnosis. With no node named, the nodes of the chosen
-// instances (and deployments' instances) are collected.
+// instances (and deployments' instances) are collected. Startup has the
+// server choose the window and the nodes left out, and the instances, so
+// that the collection covers the deployments since their startup.
 type DiagnosticsBundleStart struct {
 	From          string   `json:"from,omitempty"`
 	To            string   `json:"to,omitempty"`
 	DeploymentIDs []uint   `json:"deployment_ids,omitempty"`
 	InstanceUUIDs []string `json:"instance_uuids,omitempty"`
 	NodeUUIDs     []string `json:"node_uuids,omitempty"`
+	Startup       bool     `json:"startup,omitempty"`
 	Doctor        *bool    `json:"doctor,omitempty"`
 }
 
@@ -76,9 +79,22 @@ type DiagnosticsBundleStart struct {
 // collections are not listed. It is absent when every member answered,
 // and on a single server.
 type DiagnosticsBundles struct {
-	Bundles []DiagnosticsBundle      `json:"bundles"`
-	Limits  DiagnosticsBundlesLimits `json:"limits"`
+	Bundles        []DiagnosticsBundle        `json:"bundles"`
+	Limits         DiagnosticsBundlesLimits   `json:"limits"`
+	SuggestedScope *DiagnosticsSuggestedScope `json:"suggested_scope,omitempty"`
 	Coverage
+}
+
+// DiagnosticsSuggestedScope is the server's recommended default scope for a
+// new diagnostics collection: recently failed deployments first, falling back
+// to recently active deployments when all are healthy, plus their nodes and
+// recently active nodes within the collection limits. It is present only when
+// the request asks for it (include=suggested_scope).
+type DiagnosticsSuggestedScope struct {
+	WindowSeconds       int      `json:"window_seconds"`
+	DeploymentIDs       []uint   `json:"deployment_ids"`
+	FailedDeploymentIDs []uint   `json:"failed_deployment_ids"`
+	NodeUUIDs           []string `json:"node_uuids"`
 }
 
 // DiagnosticsBundlesLimits are the server's collection bounds.

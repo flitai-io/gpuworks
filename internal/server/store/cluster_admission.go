@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -17,16 +18,17 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/materials/materialmodel"
 )
 
 const ClusterProtocolVersion = proto.ClusterProtocolVersion
 const MaxClusterInvitationTTL = time.Hour
 
 var (
-	ErrClusterNotInitialized        = errors.New("cluster identity has not been initialized")
-	ErrClusterIdentityConflict      = errors.New("cluster identity does not match")
+	ErrClusterNotInitialized        = materialmodel.ErrClusterNotInitialized
+	ErrClusterIdentityConflict      = materialmodel.ErrClusterIdentityConflict
 	ErrClusterInvitationRejected    = errors.New("cluster invitation is invalid, expired, or already consumed")
-	ErrClusterAdmissionRejected     = errors.New("cluster member identity or address is already bound or revoked")
+	ErrClusterAdmissionRejected     = materialmodel.ErrClusterAdmissionRejected
 	ErrClusterAdministratorRequired = errors.New("cluster invitation requires an existing administrator")
 )
 
@@ -76,6 +78,16 @@ func (s *Store) IssueClusterInvitation(ctx context.Context, clusterID string, is
 // hostname before the bearer leaves the server. Empty means a database-host
 // certificate only; a member cannot widen this binding with its CSR.
 func (s *Store) IssueClusterInvitationWithOrigin(ctx context.Context, clusterID string, issuedBy uint, validFor time.Duration, origin string) (ClusterInvitation, string, error) {
+	return s.issueClusterInvitationWithOrigin(ctx, nil, clusterID, issuedBy, validFor, origin)
+}
+
+// IssueClusterInvitationWithOriginAudited is IssueClusterInvitationWithOrigin
+// recording the non-secret invitation reference in the same transaction.
+func (s *Store) IssueClusterInvitationWithOriginAudited(ctx context.Context, a Audit, clusterID string, issuedBy uint, validFor time.Duration, origin string) (ClusterInvitation, string, error) {
+	return s.issueClusterInvitationWithOrigin(ctx, &a, clusterID, issuedBy, validFor, origin)
+}
+
+func (s *Store) issueClusterInvitationWithOrigin(ctx context.Context, a *Audit, clusterID string, issuedBy uint, validFor time.Duration, origin string) (ClusterInvitation, string, error) {
 	if validFor <= 0 || validFor > MaxClusterInvitationTTL {
 		return ClusterInvitation{}, "", errors.New("cluster invitation lifetime must be positive and at most one hour")
 	}
@@ -91,9 +103,13 @@ func (s *Store) IssueClusterInvitationWithOrigin(ctx context.Context, clusterID 
 		return ClusterInvitation{}, "", errors.New("generate cluster invitation")
 	}
 	var invitation ClusterInvitation
+	var by Audit
+	if a != nil {
+		by = *a
+	}
 	// Issuing is an administrator's request served by a member: its
 	// statements check the administrator, so the member is checked here.
-	err := s.clusterWriteTransaction(ctx, func(tx *gorm.DB) error {
+	err := s.auditedTx(ctx, by, s.clusterWriteTransaction, func(tx *gorm.DB, rec *auditTx) error {
 		if err := requireClusterIdentity(tx, clusterID); err != nil {
 			return err
 		}
@@ -111,7 +127,13 @@ func (s *Store) IssueClusterInvitationWithOrigin(ctx context.Context, clusterID 
 		}
 		now := tx.NowFunc().UTC()
 		invitation = ClusterInvitation{TokenHash: HashToken(token), ClusterID: clusterID, IssuedBy: issuedBy, AuthorizedEnrollmentOrigin: origin, CreatedAt: now, ExpiresAt: now.Add(validFor)}
-		return tx.Create(&invitation).Error
+		if err := tx.Create(&invitation).Error; err != nil {
+			return err
+		}
+		if a == nil {
+			return nil
+		}
+		return rec.ok(ClusterInvitationAuditObject(invitation.TokenHash))
 	})
 	if err != nil {
 		return ClusterInvitation{}, "", err
@@ -212,7 +234,7 @@ func (s *Store) ClusterCertificateAuthorization(ctx context.Context, clusterID, 
 	}
 	var admission ClusterAdmission
 	var origin string
-	err := s.membershipTransaction(ctx, func(tx *gorm.DB) error {
+	err := s.clusterReadTransaction(ctx, func(tx *gorm.DB) error {
 		if err := requireClusterIdentity(tx, clusterID); err != nil {
 			return err
 		}
@@ -295,14 +317,52 @@ func (s *Store) clusterAdmission(ctx context.Context, clusterID, keyFingerprint 
 	return snapshot.Admission, nil
 }
 
+// clusterTransactionLimit is the longest a transaction on the cluster's own
+// tables takes, its wait for the writer and its COMMIT included.
+const clusterTransactionLimit = 5 * time.Second
+
 // clusterTransaction is a member's write like any other: the writer guard
 // checks it.
 func (s *Store) clusterTransaction(ctx context.Context, fn func(*gorm.DB) error) error {
+	return cappedClusterTransaction(ctx, s.db, false, fn)
+}
+
+// clusterReadTransaction reads admissions and invitations in one read-only
+// transaction: it does not queue for the writer and commits nothing. No
+// grant may rest on it.
+func (s *Store) clusterReadTransaction(ctx context.Context, fn func(*gorm.DB) error) error {
+	return cappedClusterTransaction(ctx, s.reader(), true, fn)
+}
+
+func cappedClusterTransaction(caller context.Context, db *gorm.DB, readOnly bool, fn func(*gorm.DB) error) error {
 	// Every admission, grant and material write keeps the five-second cap,
 	// whatever longer deadline its caller carries; a shorter one still wins.
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	started := time.Now().UTC()
+	ctx, cancel := context.WithTimeout(caller, clusterTransactionLimit)
 	defer cancel()
-	return s.db.WithContext(ctx).Transaction(fn)
+	phase, committing := phaseBegin, phaseCommit
+	var options []*sql.TxOptions
+	if readOnly {
+		phase, committing = phaseRead, phaseRead
+		options = append(options, &sql.TxOptions{ReadOnly: true})
+	}
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if !readOnly {
+			phase = phaseStatement
+		}
+		if err := fn(tx); err != nil {
+			return err
+		}
+		// Ended already, COMMIT would not be sent: nothing is unknown.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		phase = committing
+		return nil
+	}, options...)
+	// The cap runs out before the admission wait W does, whose own window
+	// begins later, so what the cap cut is classified here.
+	return clusterCapAnswer(caller, ctx, phase, time.Since(started), err)
 }
 
 // membershipTransaction and membershipWriteTransaction run what establishes

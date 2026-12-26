@@ -12,6 +12,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
+	"gpuworks.ai/gpuworks/internal/server/distribution"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/community"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -144,7 +145,7 @@ func (a *apiHandlers) importImages(w http.ResponseWriter, r *http.Request) {
 		SchemaVersion *int `json:"schema_version"`
 	}
 	if json.Unmarshal(body, &probe) == nil && probe.SchemaVersion != nil {
-		a.applyOfficialManifest(w, body, true)
+		a.applyOfficialManifest(w, r, body, nil)
 		return
 	}
 	var req imageImportPayload
@@ -169,7 +170,7 @@ func (a *apiHandlers) importImages(w http.ResponseWriter, r *http.Request) {
 		a.registerRuntimeImage(w, r, *req.RuntimeImage, inputs, req.ignoredKeys())
 		return
 	}
-	result, err := a.upsertImageInputs(inputs)
+	result, err := a.upsertImageInputs(r, inputs)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -183,13 +184,24 @@ const imageImportMaxBytes = 8 << 20
 
 // applyOfficialManifest imports a system catalog manifest and writes the
 // import counts. A conflict with a community or custom row fails the whole
-// import before anything is written. uploaded says the manifest was uploaded
-// by hand rather than fetched from the channel.
-func (a *apiHandlers) applyOfficialManifest(w http.ResponseWriter, body []byte, uploaded bool) {
-	result, err := imagecatalog.ImportManifest(a.d.Store.ImageCatalogRepo(), body)
+// import before anything is written. A manual upload has no channel entry.
+func (a *apiHandlers) applyOfficialManifest(w http.ResponseWriter, r *http.Request, body []byte, channel *distribution.CatalogFile) {
+	var result imagecatalog.ManifestResult
+	err := a.d.Store.ImportOfficialImageCatalogAudited(r.Context(), a.audit(r), func(repo *store.ImageCatalogRepo) (string, bool, string, error) {
+		imported, err := imagecatalog.ImportManifest(repo, body)
+		if err != nil {
+			return "", false, "", err
+		}
+		result = imported
+		var date string
+		if channel != nil && channel.Version == imported.CatalogVersion {
+			date = channel.CatalogDate
+		}
+		return imported.CatalogVersion, channel == nil, date, nil
+	})
 	switch {
 	case errors.Is(err, imagecatalog.ErrLegacyProjection):
-		writeProductError(w, http.StatusBadRequest, ErrorImageManifestLegacyProjection, "this catalog is for older servers; upload the file at image_catalog_v9.path in the signed channel index", map[string]any{"path": "image_catalog_v9.path"})
+		writeProductError(w, http.StatusBadRequest, ErrorImageManifestLegacyProjection, "this catalog is for older servers; upload the file at image_catalog_v10.path in the signed channel index", map[string]any{"path": "image_catalog_v10.path"})
 		return
 	case errors.Is(err, imagecatalog.ErrManifestInvalid):
 		writeProductError(w, http.StatusBadRequest, ErrorImageManifestInvalid, err.Error(), map[string]any{"detail": err.Error()})
@@ -198,11 +210,6 @@ func (a *apiHandlers) applyOfficialManifest(w http.ResponseWriter, body []byte, 
 		writeProductError(w, http.StatusBadRequest, ErrorImageImportConflict, "image manifest conflicts with an existing image: "+err.Error(), map[string]any{"detail": err.Error()})
 		return
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	// Persist the import source and version in the control-plane database.
-	if err := a.d.Store.RecordImageCatalogImport(result.CatalogVersion, uploaded); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -337,27 +344,24 @@ func (a *apiHandlers) syncImagesManifest(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	a.applyOfficialManifest(w, body, false)
+	a.applyOfficialManifest(w, r, body, catalog)
 }
 
-func (a *apiHandlers) upsertImageInputs(inputs []imageInput) ([]dto.Image, error) {
-	result := make([]dto.Image, 0, len(inputs))
+func (a *apiHandlers) upsertImageInputs(r *http.Request, inputs []imageInput) ([]dto.Image, error) {
+	items := make([]store.ImageUpsertItem, 0, len(inputs))
 	for _, in := range inputs {
 		series, version, err := a.prepareImageInput(in)
 		if err != nil {
 			return nil, err
 		}
-		series, err = a.d.Store.UpsertImageSeries(series)
-		if err != nil {
-			return nil, err
-		}
-		if err := version.BindCatalogSeries(series); err != nil {
-			return nil, err
-		}
-		img, err := a.d.Store.UpsertImage(version)
-		if err != nil {
-			return nil, err
-		}
+		items = append(items, store.ImageUpsertItem{Series: series, Version: version})
+	}
+	images, err := a.d.Store.UpsertImageInputsAudited(r.Context(), a.audit(r), items)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]dto.Image, 0, len(images))
+	for _, img := range images {
 		result = append(result, a.imageDTO(img, true))
 	}
 	return result, nil

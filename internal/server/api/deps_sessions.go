@@ -66,6 +66,8 @@ var depsMemberGroups = map[string]memberGroup{
 	"Analytics.RetentionStatus":                memberNone,
 	"Analytics.SetRetention":                   memberNone,
 	"Analytics.Usage":                          memberNone,
+	"AuthSigner.CatalogSaveToken":              memberNone,
+	"AuthSigner.ValidCatalogSave":              memberNone,
 	"AuthSigner.Sign":                          memberNone,
 	"AuthSigner.Verify":                        memberNone,
 	"AuthSigner.VerifyAt":                      memberNone,
@@ -86,29 +88,49 @@ var depsMemberGroups = map[string]memberGroup{
 	"Bus.Generation":                           memberNone,
 	"Bus.Publish":                              memberNone,
 	"Bus.PublishChange":                        memberNone,
+	"Bus.PublishTenantChange":                  memberNone,
 	"Bus.Subscribe":                            memberNone,
 	"CallNode":                                 memberCall,
 	"CardHealth.Detail":                        memberCall,
 	"CardHealth.LiveEpisodes":                  memberRead, // kept from the agents' status reports
 	"CardHealth.Node":                          memberRead, // kept from the agents' status reports
+	"CatalogPackages.KeepReceived":             memberNone,
 	"CatalogPackages.Load":                     memberNone,
 	"CatalogPackages.LoadContext":              memberNone,
 	"CatalogPackages.Pack":                     memberNone,
 	"CatalogPackages.PackContext":              memberNone,
 	"CatalogPackages.Prune":                    memberNone,
+	"CatalogPackages.PruneReceived":            memberNone,
+	"CatalogPackages.PruneUnreferenced":        memberNone,
 	"CatalogPackages.Put":                      memberNone,
 	"CatalogPackages.PutArchive":               memberNone,
 	"CatalogPackages.PutLoaded":                memberNone,
 	"CatalogPackages.PutOfficial":              memberNone,
+	"CatalogPackages.PutReceived":              memberNone,
 	"CatalogPackages.ReadAsset":                memberNone,
 	"CatalogPackages.ReadAssetContext":         memberNone,
 	"CatalogPackages.ReadDocumentation":        memberNone,
 	"CatalogPackages.ReadDocumentationContext": memberNone,
+	"CatalogPackages.ReadReceived":             memberNone,
 	"CatalogPackages.Remove":                   memberNone,
+	"CatalogPackages.RemoveReceived":           memberNone,
 	"CatalogPackages.SetMaterials":             memberNone,
 	"CatalogTemplates.Export":                  memberCall, // probes the running instance through the gateway
+	"Outside.Marketplace.AnnotateCopies":       memberNone,
+	"Outside.Marketplace.ReadOriginal":         memberNone,
+	"Outside.Marketplace.VerifyDeployment":     memberNone,
+	"Outside.Marketplace.ConfirmOnline":        memberNone,
+	"Outside.Marketplace.ConfirmFile":          memberNone,
+	"Outside.Marketplace.PreviewOnline":        memberNone,
+	"Outside.Marketplace.PreviewFile":          memberNone,
+	"Outside.Marketplace.CatalogPage":          memberNone,
+	"Outside.Marketplace.ListPlans":            memberNone,
+	"Outside.Marketplace.PlanDetail":           memberNone,
+	"Outside.Marketplace.ResolveLink":          memberNone,
+	"Outside.Marketplace.OnlineEnabled":        memberNone,
 	"Diagnostics.DebugStatus":                  memberNone,
 	"Diagnostics.ListBundles":                  memberNone, // asks the other control-plane members, no agent
+	"Diagnostics.SuggestScope":                 memberNone, // reads local/replicated store only
 	"Diagnostics.LocateBundle":                 memberNone, // asks the other control-plane members, no agent
 	"Diagnostics.OpenBundle":                   memberNone,
 	"Diagnostics.OpenKeptBundle":               memberNone, // streams from another control-plane member
@@ -159,9 +181,12 @@ var depsMemberGroups = map[string]memberGroup{
 	"Extensions.Restrictions":                  memberNone,
 	"Extensions.TenantCapacity":                memberNone, // pushed state's snapshot
 	"Extensions.RouteActions":                  memberNone,
+	"Extensions.SignInOnPage":                  memberNone, // the modules' own snapshot
 	"Extensions.SignIns":                       memberNone,
 	"FetchModelMeta":                           memberNone,
 	"ForgetInitialCredentials":                 memberNone,
+	"Gateway.PlaygroundFilter":                 memberRead, // checks agent connectivity for distributed replicas
+	"Gateway.WakeHeld":                         memberNone, // requests the gateway holds in its own memory
 	"Health.ClusterClock":                      memberNone, // leader-adjusted UTC clock for local credential checks
 	"Health.LeaderTermSince":                   memberNone, // when this cluster member's leadership term began
 	"Health.MemberAnswers":                     memberNone, // the control-plane cluster member's own answers
@@ -180,7 +205,6 @@ var depsMemberGroups = map[string]memberGroup{
 	"LogsContext":                              memberNone,
 	"LogsHistogram":                            memberNone,
 	"LogsSearch":                               memberNone,
-	"MetricsIngest":                            memberNone,
 	"MetricsLatest":                            memberNone,
 	"MetricsQuery":                             memberNone,
 	"ModelLogos.Dir":                           memberNone,
@@ -203,14 +227,20 @@ var depsMemberGroups = map[string]memberGroup{
 	"Monitor.Series":                           memberRead,
 	"Monitor.Signals":                          memberRead,
 	"Networks.Attach":                          memberNone,
+	"Networks.AttachAudited":                   memberNone,
 	"Networks.AttachNodes":                     memberNone,
+	"Networks.AttachNodesAudited":              memberNone,
 	"Networks.CanServe":                        memberNone,
 	"Networks.ComputeGroup":                    memberNone,
 	"Networks.CreateNetwork":                   memberNone,
+	"Networks.CreateNetworkAudited":            memberNone,
 	"Networks.Dedicated":                       memberNone,
 	"Networks.DeleteNetwork":                   memberNone,
+	"Networks.DeleteNetworkAudited":            memberNone,
 	"Networks.Detach":                          memberNone,
+	"Networks.DetachAudited":                   memberNone,
 	"Networks.EditHCAs":                        memberNone,
+	"Networks.EditHCAsAudited":                 memberNone,
 	"Networks.Endpoints":                       memberNone,
 	"Networks.FreshState":                      memberNone,
 	"Networks.NodeNetworks":                    memberNone,
@@ -222,9 +252,12 @@ var depsMemberGroups = map[string]memberGroup{
 	"Networks.State":                           memberNone,
 	"Networks.StoragePath":                     memberNone,
 	"Networks.UpdateLabel":                     memberNone,
+	"Networks.UpdateLabelAudited":              memberNone,
 	"Networks.UpdateManagementRoles":           memberNone,
 	"Networks.UpdateNetwork":                   memberNone,
+	"Networks.UpdateNetworkAudited":            memberNone,
 	"Networks.UpdateOverrides":                 memberNone,
+	"Networks.UpdateOverridesAudited":          memberNone,
 	"NodeCaps":                                 memberRead,
 	"NodeDoctor.Diagnose":                      memberCall,
 	"NodeInstaller.InstallSSH":                 memberCall,
@@ -284,6 +317,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Preparation.PreparationGeneration":        memberRead,
 	"Preparation.PreparationNodes":             memberRead,
 	"Providers.Add":                            memberNone,
+	"Providers.AddAudited":                     memberNone,
 	"Providers.AfterInstanceTerminal":          memberNone,
 	"Providers.ApplyToCluster":                 memberNone,
 	"Providers.AvailableKinds":                 memberNone,
@@ -298,6 +332,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Providers.ConfigureDrivers":               memberNone,
 	"Providers.CreateInstance":                 memberNone,
 	"Providers.DeleteInstance":                 memberNone,
+	"Providers.DeleteInstanceAudited":          memberNone,
 	"Providers.DriverCredentials":              memberCall, // hands out the driver, which installs over SSH (ConfigureDrivers)
 	"Providers.EditableCredentials":            memberNone,
 	"Providers.ForgetAccount":                  memberNone,
@@ -305,6 +340,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Providers.HPCSharedModelDir":              memberNone,
 	"Providers.ImportLegacyHostKeys":           memberNone,
 	"Providers.Install":                        memberCall, // installs the agent over SSH
+	"Providers.InstallAudited":                 memberCall, // installs the agent over SSH
 	"Providers.InstanceDetail":                 memberNone,
 	"Providers.KindCapabilities":               memberNone,
 	"Providers.ObservedAccountIssues":          memberNone,
@@ -328,17 +364,20 @@ var depsMemberGroups = map[string]memberGroup{
 	"Providers.SlurmApplyTargets":              memberNone,
 	"Providers.SlurmClusterNodeNames":          memberNone,
 	"Providers.Sync":                           memberNone,
+	"Providers.SyncAudited":                    memberNone,
 	"Providers.TestConnection":                 memberNone,
 	"Providers.TestSavedConnection":            memberNone,
 	"Providers.Update":                         memberNone,
+	"Providers.UpdateAudited":                  memberNone,
 	"Providers.ValidateLegacyHostKeys":         memberNone,
 	"Providers.WithStore":                      memberNone,
 	"ProxyV1.ServeHTTP":                        memberCall,
 	"RecentRejects":                            memberRead, // the hub's record of refused agent handshakes
 	"Recovery.Trigger":                         memberCall,
 	"SchedulingActivity.Activity":              memberNone,
-	"SchedulingActivity.Deployments":           memberNone,
 	"SchedulingActivity.DeploymentsOnNodes":    memberNone,
+	"SchedulingActivity.SharingRows":           memberNone, // reads the series through the query it is given: MetricsQuery's group
+	"SchedulingActivity.SharingStats":          memberNone,
 	"Server.AutoCheckUpdates":                  memberNone,
 	"Server.InstallDir":                        memberNone,
 	"Server.InstallID":                         memberNone,
@@ -367,5 +406,4 @@ var depsMemberGroups = map[string]memberGroup{
 	"UsageReport.Preview":                      memberRead, // the report counts online nodes from the session count
 	"UsageReport.SetEnabled":                   memberNone,
 	"UsageReport.Status":                       memberNone,
-	"WakeHeld":                                 memberNone, // requests the gateway holds in its own memory
 }
