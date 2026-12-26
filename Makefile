@@ -341,6 +341,8 @@ test-inference-template-assets:
 	python3 -B build/inference-templates/hy41-flash-bw1000/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/hy41-flash-k100 -p 'test_*.py'
 	python3 -B build/inference-templates/hy41-flash-k100/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/qwen4-35b-k100 -p 'test_*.py'
+	python3 -B build/inference-templates/qwen4-35b-k100/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/minimax-h3-ppu-810e -p 'test_*.py'
 	python3 -B build/inference-templates/minimax-h3-ppu-810e/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/qwen4-ascend-910b4-v034-dflash2 -p 'test_*.py'
