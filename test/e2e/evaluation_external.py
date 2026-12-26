@@ -69,11 +69,10 @@ def _no_benchmark_create(page, action):
 def exercise_benchmark_target_keyboard(page, drawer, wizard, external):
     """API key visibility icon, Tab, Enter, a visible field error, and the footer."""
     api_key = drawer.get_by_label("API Key", exact=True)
-    wrapper = api_key.locator(
-        "xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-input-password ')][1]")
-    expect(wrapper.locator(".ant-input-password-icon")).to_have_count(1, timeout=12000)
+    wrapper = api_key.locator("xpath=ancestor::*[@data-slot='input-group'][1]")
+    expect(wrapper.get_by_role("button")).to_have_count(1, timeout=12000)
     name_input = drawer.get_by_label(wizard["name"], exact=True)
-    base_url = drawer.get_by_label(wizard["baseUrl"], exact=True)
+    base_url = drawer.get_by_role("textbox", name=wizard["baseUrl"], exact=True)
     target = drawer.get_by_role("radio", name=external, exact=True)
     name_input.focus()
     expect(name_input).to_be_focused()
@@ -100,10 +99,10 @@ def exercise_benchmark_target_keyboard(page, drawer, wizard, external):
     check(name_box["width"] > 0 and next_box["width"] > 0, "name or Next has no box")
     check(_separated(name_box, next_box), "name overlaps Next")
     base_item = base_url.locator(
-        "xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]")
+         "xpath=ancestor::*[@data-form-field][1]")
     check(not _no_benchmark_create(page, lambda: nxt.click(timeout=12000)),
           "Next with an empty endpoint sent an evaluation create")
-    expect(base_item.locator(".ant-form-item-explain-error")).to_be_visible(timeout=12000)
+    expect(base_item.locator("[data-slot=field-error]")).to_be_visible(timeout=12000)
     return True
 
 
@@ -116,7 +115,7 @@ def exercise_wizard_steps(page, drawer, wizard, name, report):
     same draft, and a step whose required fields are empty refuses to advance instead of letting the form
     submit.
     """
-    steps = drawer.locator(".ant-steps-item")
+    steps = drawer.get_by_role("tab")
     expect(steps).to_have_count(3)
     titles = [step.inner_text().strip() for step in steps.all()]
     expected = [wizard["step"]["question"], wizard["step"]["target"], wizard["step"]["load"]]
@@ -124,7 +123,7 @@ def exercise_wizard_steps(page, drawer, wizard, name, report):
     # names are compared rather than the whole row being matched against a label.
     named = [re.sub(r"^\d+", "", title).strip() for title in titles]
     check(named == expected, f"the wizard steps are not the three named ones: {titles}")
-    active = drawer.locator(".ant-steps-item-active")
+    active = drawer.locator("[aria-current=step]")
     expect(active).to_have_count(1)
     check(wizard["step"]["target"] in active.inner_text(), "the target step is not the active one")
     check(not button(drawer, wizard["previous"]).is_disabled(),
@@ -134,11 +133,11 @@ def exercise_wizard_steps(page, drawer, wizard, name, report):
     held = name
     drawer.get_by_label(wizard["name"], exact=True).fill(held)
     button(drawer, wizard["previous"]).click()
-    check(wizard["step"]["question"] in drawer.locator(".ant-steps-item-active").inner_text(),
+    check(wizard["step"]["question"] in drawer.locator("[aria-current=step]").inner_text(),
           "Previous did not return to the first step")
     expect(button(drawer, wizard["previous"])).to_be_disabled()
     button(drawer, wizard["next"]).click()
-    check(wizard["step"]["target"] in drawer.locator(".ant-steps-item-active").inner_text(),
+    check(wizard["step"]["target"] in drawer.locator("[aria-current=step]").inner_text(),
           "Next did not come back to the target step")
     check(drawer.get_by_label(wizard["name"], exact=True).input_value() == held,
           "the name field lost its value when the wizard went back and forward")
@@ -146,10 +145,10 @@ def exercise_wizard_steps(page, drawer, wizard, name, report):
     # base URL and the model are what the probe fills, so clearing the name is the cheapest real block.
     drawer.get_by_label(wizard["name"], exact=True).fill("")
     button(drawer, wizard["next"]).click()
-    check(wizard["step"]["target"] in drawer.locator(".ant-steps-item-active").inner_text(),
+    check(wizard["step"]["target"] in drawer.locator("[aria-current=step]").inner_text(),
           "the wizard advanced past a step whose required name was empty")
     check(drawer.get_by_text(re.compile("required|必填", re.I)).count() > 0
-          or drawer.locator(".ant-form-item-explain-error").count() > 0,
+          or drawer.locator("[data-slot=field-error]").count() > 0,
           "the empty required field was refused without saying why")
     drawer.get_by_label(wizard["name"], exact=True).fill(held)
     report["wizard_steps"] = {"titles": titles, "draft_kept": held, "first_previous_disabled": True}
@@ -179,19 +178,16 @@ def upload_tokenizer(page, drawer, wizard, artifacts):
     upload_source.click()
     file_input = drawer.locator('input[type="file"]')
     expect(file_input).to_have_count(1, timeout=20000)
-    file_input.set_input_files(str(tokenizer_path))
-    # The server stores the upload under a generated name, so the reference that comes back is that
-    # name rather than the one the test wrote. What matters is that a real reference was accepted and
-    # carried into the form instead of the run falling back to a repository download.
-    uploaded_ref = drawer.locator('input[id$="tokenizer_ref"]')
-    for _ in range(80):
-        if uploaded_ref.input_value().strip():
-            break
-        page.wait_for_timeout(250)
-    reference = uploaded_ref.input_value().strip()
-    check(reference.startswith(str(tokenizer_path.parent)),
-          f"the uploaded tokenizer reference is not a server-local path: {reference}")
-    check(Path(reference).name.startswith("tokenizer-") and reference.endswith(".json"),
+    with page.expect_response(lambda r: urlsplit(r.url).path == BENCHMARKS + "/tokenizers/import"
+                              and r.request.method == "POST") as uploaded:
+        file_input.set_input_files(str(tokenizer_path))
+    check(uploaded.value.ok, f"tokenizer upload HTTP {uploaded.value.status}")
+    current = drawer.locator("[data-form-field=tokenizer_ref]").get_by_text(re.compile(r"tokenizer-.*\.json"))
+    expect(current).to_be_visible()
+    filename = re.search(r"tokenizer-[^/\s]+\.json", current.inner_text()).group()
+    expect(current).to_have_text(format_text(wizard["currentTokenizerFile"], name=filename))
+    reference = "artifact://" + filename
+    check(reference.startswith("artifact://tokenizer-") and reference.endswith(".json"),
           f"the uploaded tokenizer reference does not name a stored file: {reference}")
     return reference
 
@@ -254,23 +250,23 @@ def test_external_endpoint_sweep(page, context, server, artifacts, report, local
     expect(drawer).to_be_visible()
     drawer.get_by_text(grid, exact=True).click()
     button(drawer, wizard["next"]).click()
-    target_group = drawer.locator(".ant-radio-group").filter(has_text=external)
+    target_group = drawer.get_by_role("radiogroup", name=wizard["target"], exact=True)
     expect(target_group).to_have_count(1, timeout=12000)
     expect(target_group).to_be_visible(timeout=12000)
-    expect(target_group).to_have_class(re.compile(r"\bant-radio-group-solid\b"), timeout=12000)
-    report["target_radio_solid"] = True
+    expect(target_group.get_by_role("radio", name=external, exact=True)).to_be_visible(timeout=12000)
+    report["target_radio_group"] = True
 
     drawer.get_by_label(wizard["name"], exact=True).fill(name)
     drawer.get_by_text(external, exact=True).click()
     report["benchmark_target_keyboard"] = exercise_benchmark_target_keyboard(
         page, drawer, wizard, external)
     drawn_name = exercise_wizard_steps(page, drawer, wizard, name, report)
-    drawer.get_by_label(wizard["baseUrl"], exact=True).fill(fixture.base)
+    drawer.get_by_role("textbox", name=wizard["baseUrl"], exact=True).fill(fixture.base)
     drawer.get_by_label("API Key", exact=True).fill(fixture.api_key)
     action(drawer, wizard["probe"]).click()
     probe_notice = format_text(wizard["probeSuccess"], count=1)
     expect(drawer.get_by_text(probe_notice, exact=True)).to_be_visible()
-    expect(drawer.get_by_text(fixture.model, exact=True).first).to_be_visible()
+    expect(drawer.get_by_role("combobox", name=wizard["model"], exact=True)).to_have_value(fixture.model)
     button(drawer, wizard["next"]).click()
     report["last_step"] = "endpoint-probed"
 
@@ -294,7 +290,7 @@ def test_external_endpoint_sweep(page, context, server, artifacts, report, local
         route.continue_()
 
     page.route("**/api/v1/benchmarks", hold_create)
-    start = drawer.locator(".ant-drawer-footer button.ant-btn-primary")
+    start = drawer.locator("[data-slot=dialog-footer]").get_by_role("button", name=wizard["start"], exact=True)
     expect(start).to_have_count(1, timeout=12000)
     expect(start).to_contain_text(wizard["start"], timeout=12000)
     start.click(timeout=12000)
@@ -303,8 +299,8 @@ def test_external_endpoint_sweep(page, context, server, artifacts, report, local
             break
         page.wait_for_timeout(50)
     check(len(held_creates) == 1, "evaluation create did not stay in flight")
-    expect(start).to_have_class(re.compile(r"\bant-btn-loading\b"), timeout=12000)
-    start.click(timeout=12000)
+    expect(start).to_have_attribute("aria-busy", "true", timeout=12000)
+    start.click(force=True, timeout=12000)
     start.press("Enter")
     page.wait_for_timeout(500)
     check(len(held_creates) == 1, "duplicate evaluation create while the first request is held")
@@ -318,6 +314,7 @@ def test_external_endpoint_sweep(page, context, server, artifacts, report, local
     created_body = created.value.json()
     run_id = created_body["id"]
     create_body = created.value.request.post_data_json
+    check(create_body["tokenizer_ref"] == report["tokenizer_ref"], "submitted tokenizer differs from the displayed upload")
     check(create_body["target_kind"] == "external", "UI submitted a non-external target")
     check(create_body["base_url"] == fixture.base, "UI submitted a different endpoint")
     check(create_body["model"] == fixture.model, "UI submitted a different model")
@@ -437,7 +434,7 @@ def test_external_endpoint_sweep(page, context, server, artifacts, report, local
     expect(abandoned).to_be_visible()
     abandoned.get_by_text(grid, exact=True).click()
     button(abandoned, wizard["next"]).click()
-    expect(abandoned.locator(".ant-steps-item-active")).to_contain_text(wizard["step"]["target"])
+    expect(abandoned.locator("[aria-current=step]")).to_contain_text(wizard["step"]["target"])
     abandoned.get_by_label(wizard["name"], exact=True).fill(f"e2e-{report['run_id']}-abandoned")
     page.keyboard.press("Escape")
     expect(abandoned).not_to_be_visible()
@@ -550,7 +547,7 @@ def test_cancel_running_run(page, context, server, artifacts, report, locale, fi
     button(drawer, wizard["next"]).click()
     drawer.get_by_label(wizard["name"], exact=True).fill(name)
     drawer.get_by_text(external, exact=True).click()
-    drawer.get_by_label(wizard["baseUrl"], exact=True).fill(fixture.base)
+    drawer.get_by_role("textbox", name=wizard["baseUrl"], exact=True).fill(fixture.base)
     drawer.get_by_label("API Key", exact=True).fill(fixture.api_key)
     action(drawer, wizard["probe"]).click()
     expect(drawer.get_by_text(format_text(wizard["probeSuccess"], count=1),
@@ -572,6 +569,8 @@ def test_cancel_running_run(page, context, server, artifacts, report, locale, fi
                               and r.request.method == "POST") as created:
         button(drawer, wizard["start"]).click()
     check(created.value.status == 202, f"create HTTP {created.value.status}")
+    check(created.value.request.post_data_json["tokenizer_ref"] == report["tokenizer_ref"],
+          "submitted tokenizer differs from the displayed upload")
     run_id = created.value.json()["id"]
     report["last_step"] = "benchmark-created"
     page.wait_for_url(re.compile(r".*/evaluations/\d+$"), timeout=15000)
@@ -668,9 +667,9 @@ def test_cancel_running_run(page, context, server, artifacts, report, locale, fi
     # what is exercised rather than skipped in favour of an API call. The dialog is required to state
     # the impact it is about to have, and the deletion is required to actually reach the server.
     existing.get_by_role("button", name=ui["list"]["delete"]).click()
-    page.locator(".ant-popconfirm").get_by_text(ui["list"]["deleteTitle"], exact=True).wait_for(
+    page.locator("[data-slot=popover-content]").get_by_text(ui["list"]["deleteTitle"], exact=True).wait_for(
         state="visible", timeout=15000)
-    page.locator(".ant-popconfirm").get_by_text(ui["list"]["deleteDescription"], exact=True).wait_for(
+    page.locator("[data-slot=popover-content]").get_by_text(ui["list"]["deleteDescription"], exact=True).wait_for(
         state="visible", timeout=15000)
     with page.expect_response(lambda r: r.request.method == "DELETE"
                               and urlsplit(r.url).path == BENCHMARKS + f"/{run_id}") as deleted:

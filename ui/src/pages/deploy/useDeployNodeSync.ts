@@ -1,5 +1,5 @@
+import { type DeployFormInstance } from "../../ui-kit/form/DeployForm";
 import { useEffect } from "react";
-import type { FormInstance } from "antd";
 import type { Node, PartitionCapability } from "../../api";
 import { hostOnly } from "./deployHelpers";
 
@@ -15,7 +15,7 @@ export default function useDeployNodeSync({
   distributedNodes,
   enabled = true,
 }: {
-  form: FormInstance;
+  form: DeployFormInstance;
   mode: string;
   capability?: PartitionCapability;
   nodes: Node[];

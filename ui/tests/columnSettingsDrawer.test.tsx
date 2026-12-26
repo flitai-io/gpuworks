@@ -160,3 +160,72 @@ test("Escape during a keyboard move cancels the move and leaves the drawer open"
   assert.equal(closes, 0, "Escape cancels the move, not the drawer");
   assert.ok(screen.getByRole("dialog", { name: "Customize columns" }));
 });
+
+const settingsColumns = [
+  { key: "name", label: "Name", role: "name" as const },
+  { key: "gpu", label: "GPUs" }, { key: "zone", label: "Zone" }, { key: "state", label: "State" },
+  { key: "actions", label: "Actions", role: "actions" as const },
+];
+const defaultSettings: ColumnPrefs = { order: ["gpu", "zone", "state"], hidden: ["zone"], widths: {} };
+for (const language of ["en", "zh"] as const) {
+  test(`column settings immediately save choices, close without resetting and restore defaults (${language})`, async () => {
+    const { i18n } = await createI18n(["common", "controls"], language);
+    const saved: ColumnPrefs[] = [];
+    let resets = 0;
+    function Example() {
+      const [open, setOpen] = useState(false);
+      const [prefs, setPrefs] = useState(defaultSettings);
+      return <><button onClick={() => setOpen(true)}>Columns</button><ColumnSettingsDrawer open={open} columns={settingsColumns} prefs={prefs}
+        onChange={next => { saved.push(next); setPrefs(next); }} onClose={() => setOpen(false)} onReset={() => { resets++; setPrefs(defaultSettings); }} /></>;
+    }
+    render(<I18nextProvider i18n={i18n}><Example /></I18nextProvider>);
+    const user = userEvent.setup();
+    const opener = screen.getByRole("button", { name: "Columns" });
+    await user.click(opener);
+    await screen.findByRole("dialog");
+    assert.equal(screen.getByRole("checkbox", { name: "Name" }).getAttribute("aria-disabled"), "true");
+    assert.equal(screen.getByRole("checkbox", { name: "Actions" }).getAttribute("aria-disabled"), "true");
+    screen.getByRole("button", { name: i18n.t("resourceTable.dragColumn", { name: "GPUs" }) }).focus();
+    await user.keyboard("{Enter}");
+    assert.ok(Boolean(screen.getByText(i18n.t("controls:columns.movingKeyboard", { name: "GPUs" }))));
+    await user.keyboard("{Enter}");
+    assert.ok(Boolean(screen.getByText(i18n.t("controls:columns.placed", { name: "GPUs", position: 1 }))));
+    await user.click(screen.getByRole("button", { name: i18n.t("resourceTable.hideColumn", { name: "GPUs" }) }));
+    await user.click(screen.getByRole("checkbox", { name: "Zone" }));
+    assert.deepEqual(saved.at(-1), { ...defaultSettings, hidden: ["gpu"] });
+    await user.keyboard("{Escape}");
+    await waitFor(() => assert.equal(!!screen.queryByRole("dialog"), false));
+    await waitFor(() => assert.equal(document.activeElement === opener, true));
+    await user.click(opener);
+    await screen.findByRole("dialog");
+    assert.equal(screen.getByRole("checkbox", { name: "GPUs" }).getAttribute("aria-checked"), "false");
+    assert.equal(screen.getByRole("checkbox", { name: "Zone" }).getAttribute("aria-checked"), "true");
+    await user.click(screen.getByRole("button", { name: i18n.t("resourceTable.reset") }));
+    assert.equal(resets, 1);
+    assert.equal(screen.getByRole("checkbox", { name: "GPUs" }).getAttribute("aria-checked"), "true");
+    assert.equal(screen.getByRole("checkbox", { name: "Zone" }).getAttribute("aria-checked"), "false");
+  });
+}
+
+test("column keyboard reorder keeps hidden positions and Escape cancels the move before closing the drawer", async () => {
+  const { i18n } = await createI18n([]);
+  const saved: ColumnPrefs[] = [];
+  let closes = 0;
+  function Example() {
+    const [prefs, setPrefs] = useState(defaultSettings);
+    return <ColumnSettingsDrawer open columns={settingsColumns} prefs={prefs} onChange={next => { saved.push(next); setPrefs(next); }}
+      onClose={() => { closes++; }} onReset={() => {}} />;
+  }
+  render(<I18nextProvider i18n={i18n}><Example /></I18nextProvider>);
+  const user = userEvent.setup();
+  const handle = await screen.findByRole("button", { name: i18n.t("resourceTable.dragColumn", { name: "GPUs" }) });
+  handle.focus();
+  await user.keyboard("{Enter}{ArrowDown}");
+  assert.deepEqual(saved.at(-1)?.order, ["state", "zone", "gpu"]);
+  assert.deepEqual(saved.at(-1)?.hidden, ["zone"]);
+  await user.keyboard("{Escape}");
+  assert.deepEqual(saved.at(-1)?.order, defaultSettings.order);
+  assert.equal(closes, 0);
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(closes, 1));
+});

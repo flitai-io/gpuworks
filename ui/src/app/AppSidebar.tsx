@@ -52,7 +52,7 @@ export default function AppSidebar() {
                       // keep the console's 32px items 36px apart (ui-guidelines 9.2).
                       <NavItem key={item.key} value={item.key} className="group-data-[state=expanded]/sidebar:h-auto! group-data-[state=expanded]/sidebar:py-px!">
                         <NavItemTrigger render={<Link to={item.key} />} tooltip={collapsed ? name : undefined} tooltipSide="right" className="group-data-[state=expanded]/sidebar:h-control-md!">
-                          {/* Decorative: antd icons name themselves ("heart"), which would leak into the link name. */}
+                          {/* Decorative: keep icon names out of the link name. */}
                           <NavItemLeading aria-hidden="true">{item.icon}</NavItemLeading>
                           <NavItemContent><NavItemLabel>{name}</NavItemLabel></NavItemContent>
                           {/* A locked extension entry still opens its page, which says why and links to more. */}

@@ -1,4 +1,3 @@
-import { Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { MonitorSignal } from "../../api";
 import { colors } from "../../theme/tokens";
@@ -111,27 +110,27 @@ export default function SignalTile({
       title={signal.collected ? tooltip : undefined}
     >
       <span className="monitor-signal-tile__label">
-        <Typography.Text type="secondary" className="monitor-signal-tile__label-text">
+        <span className="text-fg-subtle monitor-signal-tile__label-text">
           {label}
-        </Typography.Text>
+        </span>
       </span>
 
       <span className="monitor-signal-tile__value" data-testid="signal-value-row">
         {!signal.collected ? (
-          <Typography.Text type="secondary" className="monitor-signal-tile__muted">
+          <span className="text-fg-subtle monitor-signal-tile__muted">
             {t("signals.notCollected")}
-          </Typography.Text>
+          </span>
         ) : !hasValue ? (
-          <Typography.Text type="secondary" className="monitor-signal-tile__muted">
+          <span className="text-fg-subtle monitor-signal-tile__muted">
             {t("signals.noRecentRequests")}
-          </Typography.Text>
+          </span>
         ) : (
           <span className="monitor-signal-tile__value-number" style={short ? { color: colors.warningText } : undefined}>
             {plainValue}
             {unit && !isToken && (
-              <Typography.Text type="secondary" className="monitor-signal-tile__unit">
+              <span className="text-fg-subtle monitor-signal-tile__unit">
                 {unit}
-              </Typography.Text>
+              </span>
             )}
           </span>
         )}
@@ -139,9 +138,9 @@ export default function SignalTile({
 
       <span className="monitor-signal-tile__detail" data-testid="signal-detail-row">
         {detailText ? (
-          <Typography.Text type="secondary" className="monitor-signal-tile__detail-text">
+          <span className="text-fg-subtle monitor-signal-tile__detail-text">
             {detailText}
-          </Typography.Text>
+          </span>
         ) : null}
       </span>
 

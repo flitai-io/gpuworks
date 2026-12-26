@@ -7,6 +7,6 @@
   font-weight: var(--font-weight-normal);
 }
 
-.image-typography [data-slot="dialog-header"] h2 {
+.image-typography[role="dialog"] h2 {
   font-weight: var(--font-weight-semibold);
 }

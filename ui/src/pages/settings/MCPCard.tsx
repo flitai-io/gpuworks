@@ -1,5 +1,12 @@
+import { Spinner } from "../../ui-kit/Spinner";
+import CopyButton from "../../components/CopyButton";
+import { message } from "../../ui-kit/feedback";
+import { Notice } from "../../ui-kit/Notice";
+import { Facts } from "../../ui-kit/Facts";
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "../../components/ui/accordion";
+import { Switch } from "../../ui-kit/Switch";
+import { Button } from "../../components/ui/button";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Collapse, Descriptions, Space, Switch, Typography, message } from "antd";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, type MCPStatus } from "../../api";
@@ -8,7 +15,6 @@ import { useIsAdmin } from "../../components/useIsAdmin";
 import { useDefaultAddress } from "../../extensions/featureAccess";
 import SettingsSection from "./SettingsSection";
 
-const { Paragraph, Text } = Typography;
 
 /**
  * MCPCard shows whether the MCP service serves, how an outside agent
@@ -40,6 +46,7 @@ export default function MCPCard() {
     }
   };
 
+  const pending = saving || (!status && !loadError);
   const consoleOrigin = useDefaultAddress("console");
   const endpoint = `${consoleOrigin}${status?.path ?? "/api/v1/mcp"}`;
   const claudeCode = `claude mcp add --transport http gpuworks ${endpoint} \\
@@ -50,57 +57,47 @@ export default function MCPCard() {
     <SettingsSection
       title={t("mcp.title")}
       extra={
-        <Space>
-          <Text type="secondary">{status?.enabled ? t("mcp.on") : t("mcp.off")}</Text>
+        <div className="flex items-center gap-2">
+          {pending ? <Spinner label={tCommon("picker.loading")} /> :
+            status && <span className="text-fg-muted">{status.enabled ? t("mcp.on") : t("mcp.off")}</span>}
           <Switch
             checked={status?.enabled ?? false}
-            loading={saving || (!status && !loadError)}
-            disabled={!isAdmin || !status}
-            onChange={(checked) => void toggle(checked)}
-            aria-label={t("mcp.switch")}
+            aria-busy={pending}
+            disabled={!isAdmin || !status || saving}
+            onCheckedChange={(checked) => void toggle(checked)}
+            labelVisibility="sr-only" label={t("mcp.switch")}
           />
-        </Space>
+        </div>
       }
     >
       {loadError && (
-        <Alert
-          type="error"
-          showIcon
-          message={loadError}
-          action={<Button size="small" onClick={() => void load()}>{tCommon("actions.retry")}</Button>}
-          style={{ marginBottom: 12 }}
+        <Notice tone="danger" title={loadError}
+          action={<Button variant="secondary" size="sm" onClick={() => void load()}>{tCommon("actions.retry")}</Button>}
+          className="mb-3"
         />
       )}
-      <Paragraph type="secondary">{t("mcp.description")}</Paragraph>
-      {!isAdmin && <Paragraph type="secondary">{t("mcp.adminOnly")}</Paragraph>}
-      <Descriptions size="small" column={1} bordered style={{ marginBottom: 12 }}>
-        <Descriptions.Item label={t("mcp.endpoint")}><Text code copyable>{endpoint}</Text></Descriptions.Item>
-        <Descriptions.Item label={t("mcp.auth")}>
-          {t("mcp.authText")} <Link to="/apikeys">{t("mcp.createToken")}</Link>
-        </Descriptions.Item>
-        <Descriptions.Item label={t("mcp.tools")}>
-          <Space size={4} wrap>{(status?.tools ?? []).map((name) => <Text code key={name}>{name}</Text>)}</Space>
-        </Descriptions.Item>
-      </Descriptions>
-      <Space size={8} style={{ marginBottom: 4 }}>
-        <Text strong>{t("mcp.claudeCode")}</Text>
-        <Text copyable={{ text: claudeCode }} />
-      </Space>
+      <p className="text-fg-muted">{t("mcp.description")}</p>
+      {!isAdmin && <p className="text-fg-muted">{t("mcp.adminOnly")}</p>}
+      <Facts columns={1} className="mb-3" items={[
+          { key: "endpoint", label: t("mcp.endpoint"), value: <><code>{endpoint}</code><CopyButton size="small" text={endpoint} label={tCommon("copy.code")} /></> },
+          { key: "auth", label: t("mcp.auth"), value: <>{t("mcp.authText")} <Link to="/apikeys?tab=platform">{t("mcp.createToken")}</Link></> },
+          { key: "tools", label: t("mcp.tools"), value: <><div className="flex items-center flex-wrap gap-1">{(status?.tools ?? []).map((name) => <code key={name}>{name}</code>)}</div></> },
+        ]} />
+      <div className="flex items-center gap-2" style={{ marginBottom: 4 }}>
+        <span className="font-semibold">{t("mcp.claudeCode")}</span>
+        <CopyButton size="small" text={claudeCode} label={tCommon("copy.code")} />
+      </div>
       <pre className="code-block" style={{ marginBottom: 12 }}>{claudeCode}</pre>
-      <Collapse
-        ghost
-        size="small"
-        style={{ marginBottom: 12 }}
-        items={[{
-          key: "other",
-          label: t("mcp.otherClients"),
-          // Keyboard activation must not bubble into the collapse header either.
-          extra: <Text copyable={{ text: generic }}
-            onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} />,
-          children: <pre className="code-block">{generic}</pre>,
-        }]}
-      />
-      <Alert type="info" showIcon message={t("mcp.dataNotice")} />
+      <div className="mb-3 flex items-start gap-2" role="group" aria-label={t("mcp.otherClients")}>
+        <Accordion type="single" collapsible className="min-w-0 flex-1">
+          <AccordionItem value="other">
+            <AccordionTrigger>{t("mcp.otherClients")}</AccordionTrigger>
+            <AccordionContent><pre className="code-block">{generic}</pre></AccordionContent>
+          </AccordionItem>
+        </Accordion>
+        <CopyButton size="small" text={generic} label={tCommon("copy.code")} />
+      </div>
+      <Notice tone="info" title={t("mcp.dataNotice")} />
     </SettingsSection>
   );
 }

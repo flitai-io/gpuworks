@@ -77,8 +77,8 @@ await i18n
   });
 const { cleanup, fireEvent, render, screen } =
   await import("@testing-library/react");
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployParamField = (
   await import("../src/pages/deploy/DeployParamField.tsx")
 ).default;
@@ -108,14 +108,14 @@ after(() => {
 });
 
 test("the utilization slider shows the server default without changing the draft, then submits an edit", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm();
     form = instance;
     return (
-      <Form form={instance}>
+      <DeploymentForm form={instance}>
         <DeployParamField spec={utilizationSpec} />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(

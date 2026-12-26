@@ -41,12 +41,13 @@ function setup(initial: Parameters<typeof installPullFake>[1] = { proxies: PROXI
   render(<I18nextProvider i18n={i18n}><PullProxies /></I18nextProvider>);
   return { fake, user: userEvent.setup({ document: dom.window.document }) };
 }
-// AntD renders the empty state as a body row (.ant-table-placeholder); it is not an entry, and counting it let
+// The empty state is a body row of one cell; it is not an entry, and counting it let
 // a wait for "one entry" pass before the created entry arrived.
 const rows = () => within(screen.getByRole("region", { name: text.tableLabel })).getAllByRole("row").slice(1)
-  .filter((row) => !row.classList.contains("ant-table-placeholder"));
+  .filter((row) => row.querySelectorAll("td").length > 1);
 const rowText = (row: HTMLElement) => row.textContent ?? "";
-const checkbox = (scope: HTMLElement, name: string) => within(scope).getByRole("checkbox", { name }) as HTMLInputElement;
+const checkbox = (scope: HTMLElement, name: string) => within(scope).getByRole("checkbox", { name });
+const checked = (box: HTMLElement) => box.getAttribute("aria-checked") === "true";
 
 test("proxies load with a spinner, then show addresses, user with a password mark, management use, nodes and note", async () => {
   const fake = installPullFake(api as unknown as Record<string, unknown>, { proxies: PROXIES });
@@ -56,7 +57,7 @@ test("proxies load with a spinner, then show addresses, user with a password mar
   const inner = api.pullProxies;
   api.pullProxies = async () => { await gate; return inner(); };
   render(<I18nextProvider i18n={i18n}><PullProxies /></I18nextProvider>);
-  assert.ok(document.querySelector(".ant-spin-spinning"), "a loading indicator shows while the proxies load");
+  assert.ok(within(screen.getByRole("region", { name: text.tableLabel })).getByRole("status"), "a loading indicator shows while the proxies load");
   release();
   await waitFor(() => assert.equal(rows().length, 2));
   const [first, second] = rows().map(rowText);
@@ -88,11 +89,12 @@ test("creating an entry sends the drawer's fields with the password and defaults
   await screen.findByText(text.empty);
   await user.click(screen.getByRole("button", { name: text.new }));
   const drawer = await screen.findByRole("dialog");
-  assert.equal(checkbox(drawer, text.controlPlaneLabel).checked, true, "a new entry without node requirements serves the management node");
+  assert.equal(checked(checkbox(drawer, text.controlPlaneLabel)), true, "a new entry without node requirements serves the management node");
   await user.type(within(drawer).getByLabelText(text.httpProxy), "http://proxy.corp:3128");
   await user.type(within(drawer).getByLabelText(text.noProxy), "localhost,.corp");
   await user.type(within(drawer).getByLabelText(text.username), "svc");
   await user.type(within(drawer).getByLabelText(text.password), "pw1");
+  assert.ok(!within(drawer).getByLabelText(text.password).getAttribute("value"), "a typed password must not be serialized");
   assert.equal((within(drawer).getByLabelText(text.password) as HTMLInputElement).type, "password");
   await user.type(within(drawer).getByLabelText(text.note), "main proxy");
   await user.click(within(drawer).getByRole("button", { name: saveName }));
@@ -189,7 +191,7 @@ test("deleting asks first: cancel keeps the entry, confirm removes it", async ()
   assert.equal(rows().length, 2);
   await user.click(screen.getByRole("button", { name: fill(text.deleteProxy, { n: 2 }) }));
   await screen.findByText(text.deleteConfirm);
-  const popover = document.querySelector(".ant-popconfirm") as HTMLElement;
+  const popover = screen.getByRole("dialog");
   await user.click(within(popover).getByRole("button", { name: action.delete }));
   await waitFor(() => assert.equal(rows().length, 1));
   assert.deepEqual(fake.calls.find((call) => call.method === "deletePullProxy")?.args, [2]);
@@ -240,7 +242,8 @@ test("the node selector in the drawer narrows an entry and clears the default ma
   const combo = within(drawer).getByRole("combobox", { name: rules.nodes });
   await user.type(combo, "site=idc-a");
   fireEvent.keyDown(combo, { key: "Enter", keyCode: 13, which: 13 });
-  await waitFor(() => assert.equal(checkbox(drawer, text.controlPlaneLabel).checked, false));
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(checked(checkbox(drawer, text.controlPlaneLabel)), false));
   await user.type(within(drawer).getByLabelText(text.httpsProxy), "http://p:1");
   await user.click(within(drawer).getByRole("button", { name: saveName }));
   await waitFor(() => assert.equal(rows().length, 1));
@@ -286,4 +289,52 @@ test("deleting an earlier proxy keeps list, preview and node card numbers consis
     render(<MemoryRouter><I18nextProvider i18n={i18n}><NodePullProxy nodeUUID="gpu-b-01" /></I18nextProvider></MemoryRouter>);
     await screen.findByText(i18n.t("pullProxy.entry", { ns: "nodes", n: 2 }));
   } finally { api.deletePullProxy = originalDelete; }
+});
+
+test("saving a proxy locks cancellation, Escape and repeated saves until the write completes", async () => {
+  const { user } = setup();
+  await waitFor(() => assert.equal(rows().length, 2));
+  await user.click(within(rows()[0]).getByRole("button", { name: action.edit }));
+  const drawer = within(await screen.findByRole("dialog"));
+  const save = drawer.getByRole("button", { name: saveName }) as HTMLButtonElement;
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => { finish = resolve; });
+  const update = api.updatePullProxy;
+  let writes = 0;
+  api.updatePullProxy = async (...args) => {
+    writes++;
+    await pending;
+    return update(...args);
+  };
+  try {
+    await user.click(save);
+    await waitFor(() => assert.equal(writes, 1));
+    assert.equal((drawer.getByRole("button", { name: action.cancel }) as HTMLButtonElement).disabled, true);
+    await user.keyboard("{Escape}");
+    assert.ok(screen.getByRole("dialog"));
+    await user.click(save);
+    assert.equal(writes, 1);
+  } finally {
+    finish();
+    api.updatePullProxy = update;
+  }
+  await waitFor(() => assert.equal(Boolean(screen.queryByRole("dialog")), false));
+});
+
+test("clear an unfinished condition and select a system label by its displayed name", async () => {
+  const { fake, user } = setup({ proxies: [] });
+  await screen.findByText(text.empty);
+  await user.click(screen.getByRole("button", { name: text.new }));
+  const drawer = await screen.findByRole("dialog");
+  const combo = () => within(drawer).getByRole("combobox", { name: rules.nodes });
+  await user.type(combo(), "site=idc-a");
+  await user.click(screen.getByRole("button", { name: locale.common.picker.clear }));
+  assert.equal((combo() as HTMLInputElement).value, "");
+  await user.type(combo(), `provider: runpod{Enter}{Escape}`);
+  await user.type(within(drawer).getByLabelText(text.httpsProxy), "http://p:1");
+  await user.click(within(drawer).getByRole("button", { name: saveName }));
+  await waitFor(() => assert.equal(rows().length, 1));
+  const body = fake.calls.find((call) => call.method === "createPullProxy")?.args[0] as { control_plane: boolean; node_requirements: unknown };
+  assert.deepEqual(body.node_requirements, { "gpuworks.ai/provider": ["runpod"] });
+  assert.equal(body.control_plane, false);
 });

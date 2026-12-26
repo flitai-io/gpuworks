@@ -1,9 +1,11 @@
-import { ExclamationCircleFilled } from "@ant-design/icons";
-import { Tooltip } from "antd";
+import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
 import { useTranslation } from "react-i18next";
 import type { EngineProfile } from "../api";
 import { kvDiskKernelShortfall } from "../kernelSupport";
-import { colors } from "../theme/tokens";
+import { createHugeIcon } from "../lib/huge-icon";
+import { Tooltip } from "./ui/tooltip";
+
+const WarningIcon = createHugeIcon(Alert02Icon);
 
 // KVDiskKernelWarning marks a node whose kernel is below the KV disk tier's
 // floor, which the engines state on /engines. Nothing is rendered when the node
@@ -15,8 +17,10 @@ export default function KVDiskKernelWarning({ kernel, engines }: { kernel?: stri
   if (!shortfall) return null;
   const hint = t("detail.kvDiskKernelTooOld", { required: shortfall.required, current: shortfall.current });
   return (
-    <Tooltip title={hint}>
-      <ExclamationCircleFilled role="img" aria-label={hint} style={{ color: colors.warning, marginLeft: 6 }} />
+    <Tooltip content={hint}>
+      <span role="img" tabIndex={0} aria-label={hint} className="ml-1.5 inline-flex size-4 cursor-help items-center justify-center rounded-full align-middle text-fg-warning">
+        <WarningIcon size={14} strokeWidth={2} aria-hidden="true" />
+      </span>
     </Tooltip>
   );
 }

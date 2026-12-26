@@ -1,4 +1,6 @@
-import { Modal, Radio, Select, Space, Typography } from "antd";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/dialog";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { RadioGroupItem, RadioGroup } from "../../components/ui/radio-group";
 import { useTranslation } from "react-i18next";
 import type { WeightSource } from "../../api";
 import { productMessageText } from "../../apiError";
@@ -56,10 +58,13 @@ export default function DeployWeightSourceModal({
   const testResult = !choice || !sourceTest ? null
     : sourceTest.testing ? <Notice title={t("sourceTest.testing")} />
     : answer?.proceed ? <Notice title={answer.present ? t("sourceTest.present") : t("sourceTest.served", { host: answer.host })} />
-    : <Notice tone="danger" action={retest}
-        title={answer?.reason ? productMessageText((key, options) => i18n.t(key, { ns: "common", ...options }), answer.reason) : t("sourceTest.failed", { detail: sourceTest.error })} />;
+    : <Notice
+      tone="danger"
+      action={retest}
+      title={answer?.reason ? productMessageText((key, options) => i18n.t(key, { ns: "common", ...options }), answer.reason) : t("sourceTest.failed", { detail: sourceTest.error })}
+    />;
   const sourceSelect = (<>
-    <Select
+    <OptionSelect
       value={choice ? JSON.stringify(choice) : undefined}
       onChange={(value) => onChoice(JSON.parse(value) as WeightSource)}
       style={{ width: "100%" }}
@@ -73,46 +78,50 @@ export default function DeployWeightSourceModal({
     {testResult && <div style={{ marginTop: 12 }}>{testResult}</div>}
   </>);
   return (
-    <Modal
-      open={open}
-      title={hasMatches ? t("weightSourceModal.confirmTitle") : t("action.selectWeightSource")}
-      okText={localOnly || (hasMatches && !choosingSourceOnly) ? t("weightSourceModal.useModel") : t("action.registerAndDeploy")}
-      cancelText={t("shared.cancel")}
-      confirmLoading={loading}
-      okButtonProps={{ disabled: !ready }}
-      onCancel={onCancel}
-      onOk={onConfirm}
-    >
+    <Dialog open={open} onOpenChange={next => { if (!next && !loading) onCancel(); }} disablePointerDismissal={loading}>
+      <DialogContent nestedBackdrop className="flex flex-col"
+        closeButtonLabel={t("common:actions.close")}
+        closeButtonDisabled={loading}
+        style={{ width: "min(520px, calc(100vw - 2rem))", maxWidth: "calc(100vw - 2rem)" }}
+      >
+        <DialogHeader><DialogTitle>{hasMatches ? t("weightSourceModal.confirmTitle") : t("action.selectWeightSource")}</DialogTitle></DialogHeader>
+        <div className="relative grid min-h-0 gap-4 overflow-y-auto">
       {hasMatches ? (
         <>
-          <Typography.Paragraph>{t(localOnly ? "weightSourceModal.localDescription" : "weightSourceModal.confirmDescription")}</Typography.Paragraph>
-          <Radio.Group
-            value={useModel}
-            onChange={(event) => onUseModel?.(event.target.value as number | "template")}
+          <p>{t(localOnly ? "weightSourceModal.localDescription" : "weightSourceModal.confirmDescription")}</p>
+          <RadioGroup
+            value={useModel == null ? "" : String(useModel)}
             style={{ width: "100%" }}
+            onValueChange={(event) => onUseModel?.(event === "template" ? event : Number(event))}
           >
-            <Space direction="vertical" style={{ width: "100%" }}>
+            <div style={{ width: "100%" }} className="inline-flex flex-col gap-2">
               {matches.map((model) => (
-                <Radio key={model.id} value={model.id}>
-                  <Space size={8} wrap>
-                    <Typography.Text strong>{model.name || model.source_id}</Typography.Text>
+                <label key={model.id} className="inline-flex items-center gap-2"><RadioGroupItem value={String(model.id)} />
+                  <span className="inline-flex items-center flex-wrap gap-[8px]">
+                    <strong>{model.name || model.source_id}</strong>
                     <ModelSourceTag source={model.source} />
-                    <Typography.Text type="secondary">{model.source_id}</Typography.Text>
+                    <span className="text-fg-muted">{model.source_id}</span>
                     <ModelRegistrationDetails model={model} />
-                  </Space>
-                </Radio>
+                  </span>
+                </label>
               ))}
-              {mayRegister && remoteSources.length > 0 && <Radio value="template">{t("weightSourceModal.registerFromTemplate")}</Radio>}
-            </Space>
-          </Radio.Group>
+              {mayRegister && remoteSources.length > 0 && <label className="inline-flex items-center gap-2"><RadioGroupItem value="template" />{t("weightSourceModal.registerFromTemplate")}</label>}
+            </div>
+          </RadioGroup>
           {useModel === "template" && <div style={{ marginTop: 12 }}>{sourceSelect}</div>}
         </>
       ) : (
         <>
-          <Typography.Paragraph>{t(localOnly ? "weightSourceModal.localMissing" : "action.selectWeightSourceDescription")}</Typography.Paragraph>
+          <p>{t(localOnly ? "weightSourceModal.localMissing" : "action.selectWeightSourceDescription")}</p>
           {!localOnly && sourceSelect}
         </>
       )}
-    </Modal>
+        </div>
+        <DialogFooter>
+          <Button variant="tertiary" disabled={loading} onClick={onCancel}>{t("shared.cancel")}</Button>
+          <Button variant="primary" loading={loading} disabled={!ready} onClick={onConfirm}>{localOnly || (hasMatches && !choosingSourceOnly) ? t("weightSourceModal.useModel") : t("action.registerAndDeploy")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

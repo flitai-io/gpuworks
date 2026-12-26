@@ -2,6 +2,8 @@
 // retention): statistics count their days in that zone, whatever zone the
 // browser is in, so the quick ranges and the labels are computed there too.
 
+import { timeParts, type Clock } from "../../ui-kit/rangeDraft";
+
 export interface ZonedParts {
   y: number;
   m: number;
@@ -63,6 +65,25 @@ export function zonedToMs(y: number, m: number, d: number, h: number, mi: number
   let guess = wall;
   for (let i = 0; i < 3; i++) guess = wall - zoneOffsetMs(guess, tz);
   return guess;
+}
+
+/** The zone's clock for a time picker, to the minute: a time it skips names no instant. */
+export function zoneClock(tz: string): Clock {
+  const two = (value: number) => String(value).padStart(2, "0");
+  return {
+    format: (ms) => {
+      const p = zonedParts(ms, tz);
+      return `${p.y}-${two(p.m)}-${two(p.d)} ${two(p.h)}:${two(p.mi)}`;
+    },
+    parse: (text) => {
+      const parts = timeParts(text);
+      if (!parts) return null;
+      const [y, m, d, h, mi, s] = parts;
+      const ms = zonedToMs(y, m, d, h, mi, tz) + s * 1000;
+      const p = zonedParts(ms, tz);
+      return [p.y, p.m, p.d, p.h, p.mi, p.s].every((part, i) => part === parts[i]) ? ms : null;
+    },
+  };
 }
 
 export function startOfDay(ms: number, tz: string): number {

@@ -50,7 +50,7 @@ def exercise_add_keyboard(page, modal, settings, name_value):
     url = modal.get_by_label(ai["baseUrl"], exact=True)
     model = modal.get_by_label(ai["model"], exact=True)
     key = modal.get_by_label(ai["upstreamKey"], exact=True)
-    footer = modal.locator(".ant-modal-footer")
+    footer = button(modal, settings["common"]["add"]).locator("..")
     add = button(footer, settings["common"]["add"])
     cancel = button(footer, settings["common"]["cancel"])
     expect(name).to_have_value(name_value)

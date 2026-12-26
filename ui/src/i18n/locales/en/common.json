@@ -1738,6 +1738,7 @@
     "days": "{{value}} d ago"
   },
   "copy": {
+    "named": "Copy {{name}}",
     "copied": "Copied",
     "code": "Copy code",
     "manualTitle": "Copy manually",
@@ -2021,7 +2022,6 @@
     "active": "{{active}} / {{max}} active relays",
     "accountingHelp": "Server counters measure encrypted forwarding, not model progress or verified file bytes. Resource readiness is reported separately by the target.",
     "history": "Search retained lifecycle events by transfer ID in the log center. Runtime details belong to this server process.",
-    "phaseConnecting": "Connecting",
     "phaseTransferring": "Transferring",
     "phaseWaiting": "Waiting for relay capacity",
     "phaseConfirming": "Waiting for target confirmation",

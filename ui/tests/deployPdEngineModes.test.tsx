@@ -1,3 +1,5 @@
+import { openSelect } from "./helpers/zeronSelect.ts";
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -73,8 +75,13 @@ await i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
-const { Form } = await import("antd");
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal", "NodeFilter", "HTMLInputElement", "HTMLButtonElement", "ShadowRoot"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { default: NodeSection } = await import("../src/pages/deploy/DeployNodeSection.tsx");
 const { default: DeployPdSection } = await import("../src/pages/deploy/DeployPdSection.tsx");
 import type { EngineProfile, Node } from "../src/api.ts";
@@ -86,10 +93,10 @@ after(() => {
 });
 
 function Harness({ profile, vendor = "nvidia" }: { profile?: EngineProfile; vendor?: string }) {
-  const [form] = Form.useForm();
+  const form = useDeployForm({ target_vendor: vendor, node_selection_mode: "auto" });
   return (
     <I18nextProvider i18n={i18n}>
-      <Form form={form} initialValues={{ target_vendor: vendor, node_selection_mode: "auto" }}>
+      <DeploymentForm form={form}>
         <NodeSection
           nodes={[] as Node[]}
           eligibleNodes={[]}
@@ -100,7 +107,7 @@ function Harness({ profile, vendor = "nvidia" }: { profile?: EngineProfile; vend
           profile={profile}
           onNodeMode={() => {}}
         />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>
   );
 }
@@ -139,64 +146,64 @@ test("no engine profile at all (still loading) disables the PD topology card", (
 // vllm's real profile lists two PD modes (vllm-ascend-mooncake-hccl and
 // vllm-nixl-ucx) - the deploy form must not collapse an engine with several
 // modes down to just the first one; it offers all of them as choices.
-test("an engine with several PD modes offers every one of them as a choice, not just the first", () => {
+test("an engine with several PD modes offers every one of them as a choice, not just the first", async () => {
   render(
     <I18nextProvider i18n={i18n}>
-      <Form>
+      <DeploymentForm form={createDeployForm()}>
         <DeployPdSection
           nodes={[]}
           eligibleNodes={[]}
           result={null}
           profile={{ name: "vllm", pd_modes: fixturePdModes("vllm") } as EngineProfile}
         />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
   const combobox = screen.getByRole("combobox", { name: new RegExp(`^${deployLocale.pd.mode}$`) });
-  fireEvent.mouseDown(combobox.closest(".ant-select")!.querySelector(".ant-select-selector") as HTMLElement);
-  const options = [...document.querySelectorAll(".ant-select-dropdown .ant-select-item-option")].map(
+  await openSelect(combobox);
+  const options = screen.getAllByRole("option").map(
     (el) => el.textContent,
   );
   assert.deepEqual(options, ["vllm-ascend-mooncake-hccl", "vllm-mooncake", "vllm-nixl-ucx", "vllm-ppu-mooncake-rdma"]);
 });
 
-function modeOptions(): (string | null)[] {
+async function modeOptions() {
   const combobox = screen.getByRole("combobox", { name: new RegExp(`^${deployLocale.pd.mode}$`) });
-  fireEvent.mouseDown(combobox.closest(".ant-select")!.querySelector(".ant-select-selector") as HTMLElement);
-  return [...document.querySelectorAll(".ant-select-dropdown .ant-select-item-option")].map((el) => el.textContent);
+  await openSelect(combobox);
+  return screen.getAllByRole("option").map((el) => el.textContent);
 }
 
-test("the PD mode choice lists only the modes declared for the draft's vendor", () => {
+test("the PD mode choice lists only the modes declared for the draft's vendor", async () => {
   render(
     <I18nextProvider i18n={i18n}>
-      <Form initialValues={{ target_vendor: "nvidia" }}>
+      <DeploymentForm form={createDeployForm({ target_vendor: "nvidia" })}>
         <DeployPdSection
           nodes={[]}
           eligibleNodes={[]}
           result={null}
           profile={{ name: "vllm", pd_modes: fixturePdModes("vllm") } as EngineProfile}
         />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
-  assert.deepEqual(modeOptions(), ["vllm-nixl-ucx"]);
+  assert.deepEqual(await modeOptions(), ["vllm-nixl-ucx"]);
 });
 
 test("a PD mode picked for another vendor gives way to this vendor's default", async () => {
-  let form: import("antd").FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ target_vendor: "nvidia", pd_mode: "vllm-ascend-mooncake-hccl" });
     form = instance;
     return (
       <I18nextProvider i18n={i18n}>
-        <Form form={instance} initialValues={{ target_vendor: "nvidia", pd_mode: "vllm-ascend-mooncake-hccl" }}>
+        <DeploymentForm form={instance}>
           <DeployPdSection
             nodes={[]}
             eligibleNodes={[]}
             result={null}
             profile={{ name: "vllm", pd_modes: fixturePdModes("vllm") } as EngineProfile}
           />
-        </Form>
+        </DeploymentForm>
       </I18nextProvider>
     );
   }
@@ -204,7 +211,7 @@ test("a PD mode picked for another vendor gives way to this vendor's default", a
   await waitFor(() => assert.equal(form!.getFieldValue("pd_mode"), "vllm-nixl-ucx"));
 });
 
-test("an engine with PD modes, none for the draft's vendor, disables the PD card and names the vendor", () => {
+test("an engine with PD modes, none for the draft's vendor, disables the PD card and names the vendor", async () => {
   render(<Harness vendor="amd" profile={{ name: "sglang", pd_modes: fixturePdModes("sglang") } as EngineProfile} />);
   assert.equal(pdCardButton().hasAttribute("disabled"), true);
   assert.ok(screen.getByText(deployLocale.workbench.node.pdVendorUnsupported.replace("{{vendor}}", "AMD")));
@@ -213,14 +220,14 @@ test("an engine with PD modes, none for the draft's vendor, disables the PD card
 function PdSectionFor({ engine, vendor, mode }: { engine: string; vendor: string; mode?: string }) {
   return (
     <I18nextProvider i18n={i18n}>
-      <Form initialValues={{ target_vendor: vendor, pd_mode: mode }}>
+      <DeploymentForm form={createDeployForm({ target_vendor: vendor, pd_mode: mode })}>
         <DeployPdSection
           nodes={[]}
           eligibleNodes={[]}
           result={null}
           profile={{ name: engine, pd_modes: fixturePdModes(engine) } as EngineProfile}
         />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>
   );
 }

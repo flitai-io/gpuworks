@@ -1,4 +1,4 @@
-import { Space, Typography } from "antd";
+import CopyButton from "../../components/CopyButton";
 import { useTranslation } from "react-i18next";
 import { CheckStatusBadge } from "../../checkStatus";
 import type { DiagnosticCheck, DiagnosticReport } from "../../diagnosticChecks";
@@ -26,8 +26,12 @@ export default function DeployDiagnostics({ report, requestId }: { report?: Diag
   if (!report?.checks.length && !requestId) return null;
   const text = (check: DiagnosticCheck) => diagnosticMessageText(t, tCommon, check.message);
   return (
-    <Space direction="vertical" style={{ width: "100%" }}>
-      {requestId && <Typography.Text type="secondary" copyable={{ text: requestId }}>{t("diagnostics.request", { id: requestId })}</Typography.Text>}
+    <div style={{ width: "100%" }} className="inline-flex flex-col gap-2">
+      {requestId && <span className="text-fg-muted">{t("diagnostics.request", { id: requestId })} <CopyButton
+        text={requestId}
+        label={t("common:copy.code")}
+        size="xs"
+      /></span>}
       {!!report?.checks.length && (
         <details open={report.checks.some((check) => check.status === "fail" || (check.status === "skip" && !!check.blocked_by?.length))}>
           <summary style={{ cursor: "pointer" }}>{t("diagnostics.title", { count: report.checks.length })}</summary>
@@ -45,20 +49,30 @@ export default function DeployDiagnostics({ report, requestId }: { report?: Diag
                 <li key={check.id} style={{ marginBlock: 8 }}>
                   <CheckStatusBadge status={check.status} />{" "}
                   <span>{text(check)}</span>
-                  {objects.length > 0 && <div><Typography.Text type="secondary">{objects.map(([kind, name]) => t(`diagnostics.object.${kind}`, { name })).join(" · ")}</Typography.Text></div>}
-                  <div><Typography.Text type="secondary">{t(`diagnostics.observer.${observer}`)}</Typography.Text></div>
-                  <Space size="small">
-                    {resourceID(params.storage_id) && <Typography.Link href={`/storage?storage=${resourceID(params.storage_id)}`} target="_blank" rel="noopener noreferrer">{t("diagnostics.storageAction")}</Typography.Link>}
-                    {resourceID(params.model_id) && <Typography.Link href={`/models?detail=${resourceID(params.model_id)}`} target="_blank" rel="noopener noreferrer">{t("diagnostics.modelAction")}</Typography.Link>}
-                  </Space>
-                  {check.blocked_by?.length ? <div><Typography.Text type="secondary">{t("diagnostics.blockedBy", { checks: dependencies.length ? dependencies.map(text).join("; ") : t("diagnostics.missingDependency") })}</Typography.Text></div> : null}
+                  {objects.length > 0 && <div><span className="text-fg-muted">{objects.map(([kind, name]) => t(`diagnostics.object.${kind}`, { name })).join(" · ")}</span></div>}
+                  <div><span className="text-fg-muted">{t(`diagnostics.observer.${observer}`)}</span></div>
+                  <span className="inline-flex items-center gap-2">
+                    {resourceID(params.storage_id) && <a
+                      href={`/storage?storage=${resourceID(params.storage_id)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-fg-brand"
+                    >{t("diagnostics.storageAction")}</a>}
+                    {resourceID(params.model_id) && <a
+                      href={`/models?detail=${resourceID(params.model_id)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-fg-brand"
+                    >{t("diagnostics.modelAction")}</a>}
+                  </span>
+                  {check.blocked_by?.length ? <div><span className="text-fg-muted">{t("diagnostics.blockedBy", { checks: dependencies.length ? dependencies.map(text).join("; ") : t("diagnostics.missingDependency") })}</span></div> : null}
                 </li>
               );
             })}
           </ul>
-          {report.truncated && <Typography.Text type="warning">{t("diagnostics.truncated")}</Typography.Text>}
+          {report.truncated && <span className="text-fg-warning">{t("diagnostics.truncated")}</span>}
         </details>
       )}
-    </Space>
+    </div>
   );
 }

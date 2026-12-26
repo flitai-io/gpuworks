@@ -1,11 +1,12 @@
 # UI development
 
 Vite builds `ui/` into `internal/server/webui/dist`, embedded in the Go server.
-The console uses React 19, Tailwind 4 and the Zeron design system alongside
-antd 5 while pages migrate one by one. The shell, form layer, shared components
-(page header, resource table, detail drawer), `/batches` and `/dashboard` are on
-Zeron; other pages still render antd inside them. New code uses Zeron and
-`ui-kit/`. Preserve APIs, permissions, routes and server-owned rules.
+The console uses React 19, Tailwind 4 and one component library: the Zeron
+design system, with project compositions in `ui-kit/`. antd was removed on
+2026-12-24 and must not come back: no import, no dependency, no `.ant-*` rule;
+the build and the architecture check both fail on it. Charts are the one part
+not on Zeron yet: they stay on ECharts, in Zeron's colors, until the pages that
+draw them are redesigned. Preserve APIs, permissions, routes and server-owned rules.
 
 ## Directories and public APIs
 
@@ -17,19 +18,19 @@ Zeron; other pages still render antd inside them. New code uses Zeron and
   schemas use zod and server dictionary limits. `formSubmit` focuses and scrolls
   to the first error. Set `shouldFocusError: false` to use this ordering.
 - `ui-kit/feedback/`: imperative message/confirm bridge and a single FeedbackHost.
-  Migrate callers deliberately; this is not the entire antd imperative API.
+  It has the calls the console needs, not a general imperative API.
 - `components/PageHeader`, `ResourceTable`, `detail/DetailDrawer`, `EmptyState`:
   shared page structure. ResourceTable uses Zeron Table and useDataTable because
   the pinned DataTable renderer lacks row props and resizable header slots.
-  Its temporary antd **types** adapt existing callers; query and selection state
-  remain owned by callers. Do not add unsupported legacy options silently.
-- `ui/src/pages/`: business compositions; `theme/`: Zeron-derived antd/ECharts
-  values; `i18n/locales/{zh,en}/`: text, with `ui/i18n/glossary.json` terminology.
+  Its column and prop types are its own (`components/resourceTable/`); query and
+  selection state remain owned by callers.
+- `ui/src/pages/`: business compositions; `theme/`: Zeron-derived tokens and
+  ECharts values; `i18n/locales/{zh,en}/`: text, with `ui/i18n/glossary.json` terminology.
 
 ## Pinned source and synchronization
 
 Zeron source: https://github.com/Carlosfengv/zeron-ui at
-`1e036c58957a752bbd3ed61866f4616118a7dc28` (CLI 0.2.0-beta.18). The pin lives
+`6640941b6ba609e2d359882b1faab23af8b3a920` (CLI 0.2.0-beta.18). The pin lives
 only in `ui/src/theme/zeron/source.json` (`commit`, `repository`).
 Do not modify managed sources. Product adaptations belong in `ui-kit/` or pages.
 
@@ -52,13 +53,9 @@ server on 5211 (or reuse one already serving the same revision and patch) and st
 exit; `scripts/zeron-registry.sh serve` keeps one running. Keep port 5211:
 install-state records the Registry base URL.
 
-Before installation the local Registry applies `scripts/zeron-interactions.patch`
-to the pinned `breadcrumb`, `data-table`, and `tooltip` sources (backports of
-fixes merged upstream in `Carlosfengv/zeron-ui` `6640941b`). The patch also
-preserves the console's `dialog-header` and `dialog-footer` slots. The manifest
-records the patch SHA-256 alongside upstream and local file hashes. When updating
-the pin to `6640941b` or later, verify the three interactions and the dialog
-slots, remove the hunks already covered upstream, then reinstall through the CLI.
+After an install the script resolves the `light-dark()` values the CLI writes
+into `ui/src/app.css` to the light value, or to the dark one inside `.dark`:
+Chrome 121 does not support the function.
 
 1. Check out the approved revision separately and read its swap-to-zeronui and
    zeron-page-builder skills. Review dependency closure and public APIs.
@@ -68,14 +65,22 @@ slots, remove the hunks already covered upstream, then reinstall through the CLI
    not editing managed files.
 3. The CLI owns static `:root` and `.dark` tokens in `ui/src/app.css`. Run
    `node scripts/generate-zeron-tokens.mjs` to regenerate only TypeScript
-   integration values. Never import upstream `tokens.css` or use `light-dark()`.
+   integration values. When the pin moves, copy the
+   revision's `packages/tokens/index.mjs` to `ui/src/theme/zeron/index.mjs`
+   first. Never import upstream `tokens.css` or use `light-dark()`.
 4. Run the theme consistency test (`ui/tests/zeronTheme.test.ts`) and the checks below.
+
+Managed component files also contain `light-dark()` in class names. They stay as
+installed: the Vite plugin `ui/vite-browser-floor.ts` rewrites those values for
+the build (`--when-light` / `--when-dark` in `src/theme/layers.css` pick one),
+and the build fails if any emitted file still contains the function.
 
 Chrome 121 / Firefox 123 remain the browser floor. Verify the pinned production
 CSS in both; do not infer compatibility from a modern browser. Hidden dark
-preview sets both the HTML theme attribute and `dark` class. Charts already on
-ECharts use Zeron chart-1…7 colors until they move to Zeron charts (see
-"Choosing a component"). antd icons use `ui-kit/antdIcon` for Zeron icon slots.
+preview sets both the HTML theme attribute and `dark` class. ECharts charts use
+Zeron chart-1…7 colors until they move to Zeron charts (see "Choosing a
+component"). Icons come from Hugeicons, the set Zeron draws with, through
+`ui-kit/consoleIcons.ts`.
 
 ## Verification
 
@@ -105,24 +110,37 @@ does no layout. The browser check below owns them.
 When a test changes its expectation, the commit says why; a reviewer checks
 that the behaviour change was intended rather than a test bent to pass.
 
-**antd inventory** (`scripts/ui_antd_inventory.mjs`). How much antd is left, per
-component, file and menu page; `ui/antd-inventory.json` is the committed
-snapshot. `--check` (in CI's core-ui) fails when any file uses more antd than
-the snapshot records, or a new file starts using it; after migrating, refresh
-the snapshot with `--write` and lower `ui_antd_import_files` in
-`scripts/arch-constraints.txt` in the same change. `--affected <files>` /
-`--base <ref>` names the pages a change reaches (`["*"]` for shared files).
+**No antd** (`scripts/ui_antd_inventory.mjs --check`, in CI's core-ui). Fails on
+any antd or `@ant-design` dependency, import or `.ant-*` selector. The snapshot
+`ui/antd-inventory.json` is empty and stays empty; the `ui_antd_*`,
+`ui_test_ant_selectors`, `ui_source_ant_names` and `e2e_ant_names` budgets in
+`scripts/arch-constraints.txt` are 0, and `vite.config.ts` refuses a build that
+pulls antd in through another package. The same script tells the browser check
+which pages a change reaches: `--affected <files>` / `--base <ref>` (`["*"]` for
+shared files).
 
 **Browser check** (`ui/tests/browser/ui-check.mjs`, run by
 `scripts/ui_check_ci.sh` and the `ui-check` CI job). Walks a disposable
-experience environment: every menu page, the first row's detail drawer and each
+experience environment: every menu page, its first two rows that open in place, the first row's detail drawer and each
 of its tabs, and each dialog the page header opens, at 1440 and 1024 in zh and
 en. It fails on covered or overlapping text, controls stretched past their
-content, controls an invisible layer blocks, sideways scrolling and console
-errors. On a merge request it walks only the pages the change reaches, at 1024
+content, controls an invisible layer blocks, sideways scrolling, a field with
+two focus marks, form labels of mixed size or off their control's left edge, and
+console errors. On a merge request it walks only the pages the change reaches, at 1024
 only, and photographs the target branch's UI for the states that look different; the
 report (`ui-check-report/index.html`, a job artifact) is for a reviewer to
-confirm intended changes. Locally:
+confirm intended changes.
+
+It also fails on a button no scrolling brings into the window, one cut off or
+covered, a centred dialog over 80% of the window or whose footer buttons are out
+of view (checked again in a 560px high window), and a console error or failed
+request that is not on the short list of expected ones. With a comparison it
+fails when a button or a whole state of the target branch is gone, and when a
+button shrank below 24px. A button removed on purpose goes into
+`ui/tests/browser/accepted-changes.json` under the id the report gives it. Every
+run first proves the rules on `rule-fixtures.mjs`.
+
+Locally:
 
 ```sh
 python3 -m venv "$HOME/.venvs/gpuworks-ui-check"
@@ -134,10 +152,49 @@ UI_CHECK_BASE_REF=origin/master UI_CHECK_COMPARE=1 scripts/ui_check_ci.sh
 
 本地检查需要 Go、Node、Python Playwright 和 Chrome 或 Chromium。首次运行时创建上面的虚拟环境并安装依赖，以后只需设置 `UI_BROWSER_PYTHON`。模板检查和页面巡检共用 `PATH` 中的浏览器。如果浏览器安装在其他位置，脚本会使用系统安装的稳定版 Chrome。也可以用 `CHROME_PATH` 指定可执行文件的绝对路径。
 
+A local run does not write to the checkout or its `.git`: it copies the working
+tree, uncommitted files included, to a temporary directory, works there and
+removes it. The report goes to a new temporary directory, printed at the start,
+or to `UI_CHECK_OUT`.
+
 The check rebuilds the UI when sources are newer than the build, and refuses to
 start when its ports (8899, 8900) are taken. A new page, drawer, tab or header dialog is covered without registering
-it; flows behind other buttons (row menus, multi-step forms) are not walked
-yet and still need a person or a dedicated E2E case.
+it; what a button does after that belongs to the operation walk below.
+
+With a comparison the report starts with the changes merged per component
+(`style-diff.mjs`): a checkbox that went from 20px to 16px is one line that
+names the pages, so it is confirmed once. `groups.json` lists the ids; pass the
+confirmed ones in a JSON array with `--accepted` to leave them out next time.
+
+**Operation walk** (`ui/tests/browser/ui-flows.mjs`, started by
+`test/e2e/ui_flows.py`, last step of `scripts/ui_check_ci.sh`). Creates, edits
+and deletes a network, a storage, a model, an external platform and an inference
+token, edits a node's labels, and works a menu by keyboard, in zh and en, on a
+throwaway server. Results are read from the API. Controls are found by role and
+translated name only: a flow never names a class, a slot or a component library,
+so replacing a component leaves it alone. Deploying needs a GPU host and is not
+part of it. Add a flow when a page gains a main operation.
+
+**Component gallery** (`ui/tests/browser/component-gallery.mjs`). Draws every
+shared component in its states from two source trees and reports what changed.
+Add a sample to `gallery/` when pages start to use a new state; a component of
+`components/ui/` or `ui-kit/` without one fails `tests/componentGallery.test.ts`.
+
+To review a Zeron upgrade, look at the gallery first, then the merged changes,
+then the operation walk; open single pages only for what those leave open:
+
+```sh
+node ui/tests/browser/component-gallery.mjs --base-src <old checkout>/ui/src
+UI_CHECK_BASE_REF=origin/master UI_CHECK_COMPARE=1 scripts/ui_check_ci.sh
+python3 test/e2e/ui_flows.py --compare-server-bin <old checkout>/bin/gpuworks
+```
+
+**Style audit** (`scripts/ui_style_audit.mjs`, run by
+`scripts/check_ui_architecture.sh`). Fails on a managed Zeron file whose content is not what the CLI
+installed, on `var(--name)` that nothing defines, and when the number of colours
+written as values passes `ui_raw_color`. Class names no stylesheet has fail
+`tests/themeClassNames.test.ts`. Neither shows in a type check or a build: the
+page simply loses the colour.
 
 **Bundle size** (`scripts/check_ui_bundle_size.sh`, after `make ui` and in
 core-ui): warns, never fails, when the compressed UI outgrows
@@ -149,28 +206,33 @@ authentication responses.
 
 ## 迁移收尾清单
 
-1. antd 引用归零时，在 `scripts/arch-constraints.txt` 加入 `ui_raw_color` 和
-   `ui_raw_radius` 计数规则；`check_architecture.sh` 会打印提醒。
-2. 移除 antd 依赖、React 19 兼容补丁、临时旧接口适配和无人使用的 `.ant-*` 样式。
-3. 完成所有菜单页、双语、深浅主题、键盘和浏览器底线验收后再开放深色入口。
-4. `ui/antd-inventory.json` 清零，`scripts/ui_antd_inventory.mjs --check` 与界面检查全部通过。
+antd 已于 2026-12-24 全部移除：依赖、React 19 兼容补丁、旧接口适配和 `.ant-*` 样式都已删除，
+`ui/antd-inventory.json` 为空。写死的颜色和圆角由 `ui_raw_color`、`ui_raw_radius` 限制，只减不增。
+还剩两项：
+
+1. 图表仍用 ECharts，在重做所在页面时一起换成 Zeron 图表。切换前比较包体积和大数据量下的速度。
+2. 深色主题只有隐藏预览。所有菜单页在深色下完成双语、键盘和浏览器底线验收后再开放入口。
 
 ## Page look
 
-Confirmed 2026-11-06. Check every migrated page against this, by screenshot.
+Confirmed 2026-11-06, tables 2026-12-24. Check every changed page against this, by screenshot at 1440, 1280 and 1024.
 
 | Part | Rule |
 | --- | --- |
 | Frame | Top bar, side menu and frame share `surface-base`; the page is a white panel (radius 12, hairline `border`) 12px clear of the right and bottom edges (`--app-frame-gap`). No rule between menu and page. |
 | Side menu | 200px (56 folded), folds to icons below 1280px; items 32px, 36px apart; group names `fg-subtle`; collapse button pinned at the bottom under a rule, its icon in the menu icons' column. |
-| Icons | Shell icons come from `ui-kit/consoleIcons.ts` (HugeIcons, the set Zeron draws with): 16px in the menu and across the top bar, stroke 1.5. Top bar text 14px. No antd icons in the shell. |
-| Page header | `PageHeader` only, except on a page with its own second-level menu (Settings): there the page title (18/600, no bar or description) heads that menu's column and each category's title (16/600) heads the content column, with the category's page-wide actions at the end of that row; a category that is a single card shows no such row, and the card's own title band heads it. Elsewhere: title 18/600 (Zeron `text-title`) behind the 4x18 blue bar; description 14px, one line. Breadcrumb only on pages below a menu page (`parents`), 12px above the title: menu section / linked parents / current page. Parent links use the brand color; the current title is non-clickable and marked aria-current="page". Rich titles supply a plain `breadcrumbTitle` so status badges and controls are not duplicated. Page-wide controls (`toolbar`) 12px under the title row, flush left. |
-| Spacing | 16px from the header to the content and between top-level blocks; 24px between overview sections. Pages that fill the viewport subtract `--app-header-height`, `--app-frame-gap` and the panel borders. |
-| Blocks | Section title 16/600 above a `Container` tray (radius 16, `rounded-2xl`); white panels inside at radius 12 (`rounded-xl`), panel title 14/600. |
+| Icons | Shell icons come from `ui-kit/consoleIcons.ts` (HugeIcons, the set Zeron draws with): 16px in the menu and across the top bar, stroke 1.5. Top bar text 14px. |
+| Page header | `PageHeader` only, except on a page with its own second-level menu (Settings): there the page title (18/600, no bar or description) heads that menu's column and each category's title (16/600) heads the content column, with the category's page-wide actions at the end of that row; a category that is a single card shows no such row, and the card's own title band heads it. Elsewhere: title 18/600 (Zeron `text-title`) behind the 4x18 blue bar; description 14px, one line, as wide as the page, and only when the title does not already say what the page is for: Networks has one, Storage and Logs do not; never a restatement of the title. Breadcrumb only on pages below a menu page (`parents`), 12px above the title: menu section / linked parents / current page. Parent links use the brand color; the current title is non-clickable and marked aria-current="page". Rich titles supply a plain `breadcrumbTitle` so status badges and controls are not duplicated. Page-wide controls (`toolbar`) 12px under the title row, flush left. |
+| Spacing | 16px from the header to the content and between top-level blocks; 12px from a table's toolbar to the table; 24px between overview sections. Pages that fill the viewport subtract `--app-header-height`, `--app-frame-gap` and the panel borders. |
+| Page tabs | Tabs that head a page start and end on the page's own left and right edges: Zeron's `TabsList` hangs 4px outside its box, so a page-level one takes `mx-0 my-0`. Tabs that write the address use `activationMode="manual"`; otherwise one click adds two history entries. |
+| Blocks | Section title 16/600 above a `Container` tray (radius 16, `rounded-2xl`), 8px of grey around and between its panels; white panels inside at radius 12 (`rounded-xl`), panel title 14/600. |
 | Controls | Zeron component defaults; do not restyle buttons or inputs per page. |
-| Tables | `ResourceTable`: a sortable title is Zeron's `DataTableColumnHeader` (up/down mark, menu Ascending / Descending / Clear); a filterable column shows a funnel (`ui-kit/ColumnFilter`, blue while applied), the only place column filters are set; filters in effect are listed between the toolbar and the table as "column: values" chips, each clearable, plus "clear filters". The toolbar holds search and page-specific controls only. Its refresh and column-settings buttons, and the row expand chevron, are part of `ResourceTable` and use `ui-kit/consoleIcons` at 16px; pages do not add their own. Pinned header cells keep the header grey. |
-| Table text | A header row is as tall as the shortest body row of its table's density (one line of text); rows with buttons or tags may be taller, the header does not follow them (`src/theme/tableDimensions.css`). Cells 14px regular (medium-size Zeron table); a second line or a tag is 12px. Names are not bold; a name link starts flush with its title. Text links in table cells use the brand color and underline on hover; shared product CSS covers Zeron and legacy antd tables, excluding button links and disabled controls. Titles are 14/600 and never overlap: an unresized column is at least as wide as its title and marks, a narrowed one cuts the title with an ellipsis. |
-| Overlays | While antd and Zeron coexist, both libraries' overlays sit on one 1000 layer (`src/theme/layers.css`): the one opened last is on top. Right-side drawers of either library open beside the AI assistant. |
+| Tables | `ResourceTable`: one frame only. The table draws its own, so a list page puts it straight on the page, not inside a card or a tray (`ui-check` fails on `double-frame`); a page with several titled lists may give each a titled block. A sortable title is Zeron's `DataTableColumnHeader` (up/down mark, menu Ascending / Descending / Clear); a filterable column shows a funnel (`ui-kit/ColumnFilter`, blue while applied), the only place column filters are set; filters in effect are listed between the toolbar and the table as "column: values" chips, each clearable, plus "clear filters". The toolbar holds search and page-specific controls only. Every list has a search box, through `search`: a list whose rows are all loaded names the fields it looks in (`text`), a server-paged one passes `value` and `onChange` and asks its API, and pages never place a search box of their own. A short table inside a drawer, a dialog or a card is `embedded`: no column settings, and a pager only past ten rows. A table `ResourceTable` cannot draw (grouped rows, a fixed set of facts) uses `ui-kit/FramedTable`, which has the same look. `scripts/ui_style_audit.mjs tables` fails on a list without search or pager and on a page that draws Zeron's `Table` itself. Its refresh and column-settings buttons, and the row expand chevron, are part of `ResourceTable` and use `ui-kit/consoleIcons` at 16px; pages do not add their own. The header has the look of Zeron's DataTable: the table's own surface, no grey, pinned cells included. |
+| Row details | An expandable row shows a bare chevron, right when closed and down when open; the content below sits behind a hairline `border` rule, never a blue one. Its facts are label and value side by side (`ui-kit/Facts`), the label in `fg-subtle`. |
+| Row actions | `resourceTable/TableAction` and `TableMenuItem` only. Up to three actions stay in the row; with more, two stay and the rest go under "More". A common action is a 16px icon with its name as the tooltip; one without a familiar icon is 14px brand-blue text. Delete is red; no action is black text. Move up and move down have a light grey ground. |
+| Segments and steps | A switch between a few views (`ui-kit/Segmented`, `Tabs variant="segment"`) sits on one light grey ground, 32px high. A wizard shows its steps with `ui-kit/WizardSteps`: joined by a line, done steps ticked, the current title in 600. |
+| Table text | A header row is as tall as the shortest body row of its table's density (one line of text); rows with buttons or tags may be taller, the header does not follow them (`src/theme/tableDimensions.css`). Cells 14px regular (medium-size Zeron table); a second line or a tag is 12px. Names are not bold; a name link starts flush with its title. Text links in table cells use the brand color and underline on hover; shared product CSS (`src/theme/layers.css`) covers it, excluding disabled controls. Titles are 14/500 and never overlap: an unresized column is at least as wide as its title and marks, a narrowed one cuts the title with an ellipsis. |
+| Overlays | Every overlay sits on one 1000 layer (`src/theme/layers.css`): the one opened last is on top. Right-side drawers open beside the AI assistant. |
 | Status words | Show a state as Zeron `Badge` with `status`, not as coloured text: dark success text reads as black. |
 
 ## Vendor marks
@@ -374,11 +436,13 @@ speed (measure first).
 | Need | Use |
 | --- | --- |
 | Page frame, header, list, detail drawer | `PageHeader`, `ResourceTable`, `DetailDrawer` (tabs, visited tabs kept) |
-| Facts in a drawer ("label: value") | Zeron `detail-list` / `info-item`, replacing antd `Descriptions` |
+| Facts in a drawer ("label: value") | `ui-kit/Facts` (Zeron `detail-list` / `info-item`) |
 | Overview blocks | `Container` tray with white panels (Page look, Blocks); Zeron `card` for a standalone card |
-| Charts | Zeron charts (`bar-chart`, `line-chart`, `area-chart`, `pie-chart`, `heatmap-chart`, …). Check bundle size (`ui_bundle_gzip_kb`) and, for large data such as the scheduling heatmap or long series, speed against the ECharts version before switching |
+| Charts | Existing ones stay on ECharts (`theme/`'s chart colors) and move to Zeron when their page is redesigned; do not swap one on its own. A chart on a new or redesigned page: Zeron charts (`bar-chart`, `line-chart`, `area-chart`, `pie-chart`, `heatmap-chart`, …). Check bundle size (`ui_bundle_gzip_kb`) and, for large data such as the scheduling heatmap or long series, speed against the ECharts version before switching |
 | Status | Zeron `Badge` with `status` |
+| A field that searches a list | Every Combobox input takes `keepChoiceOnEscape` and `selectOnTab` (`ui-kit/comboboxKeys.ts`): Escape keeps the choice, Tab takes the highlighted option. `tests/comboboxTab.test.ts` fails on one without |
 | Explanation beside a label or value | `ui-kit/HelpTip` (see "Copy on the page") |
+| Tabs | `ui-kit/Tabs`: Zeron tabs with the selected tab in brand blue; `Segmented` builds on it |
 | Confirm, toast, empty, progress, upload, number, segmented | `ui-kit/` compositions (`ConfirmPopover`, `feedback`, `EmptyState`, `Progress`, `FileUpload`, `NumberInput`, `Segmented`) |
 
 The registry is pinned (`ui/src/theme/zeron/source.json`); upstream changes do
@@ -393,7 +457,15 @@ Both `body` and portal dialog roots inherit these product defaults from
 `styles.css`; bare text in a dialog must not fall back to the browser's 16px
 default. Keep Zeron managed sources unchanged. Use `text-body` for ordinary
 content, `text-label` for 12px supporting text, and `text-title` for 18px page
-or dialog titles. A list toolbar title uses body size and semibold weight.
+or dialog titles. A form's field names use body size too, at weight 500 in
+`--fg-default`, flush with the control's left edge. Zeron's own field label is
+12px and its dialog title 15px; `src/theme/layers.css` holds the product sizes,
+so check both rules when the pin moves. The same file caps a centred dialog at
+80% of the window height and keeps its `DialogFooter` in view while the content
+scrolls; do not write a `max-h-*` on a dialog. A dialog whose title should also
+stay makes its middle scroll (`flex flex-col`, a `min-h-0 overflow-y-auto` body).
+Such rules go in `layers.css`: in `styles.css` they lose to Zeron's utilities.
+A list toolbar title uses body size and semibold weight.
 Do not rely on an ancestor inside the page to size a portal, or use an arbitrary
 font-size on each new dialog.
 
@@ -409,6 +481,6 @@ Organization avatars keep official images when available. Missing or failed imag
 
 ### Resource navigation checks
 
-Resource names that open a drawer use the native link button variant (`variant="link"` for Zeron, `type="link"` for legacy antd). Names that navigate use actual links. Do not use ghost buttons for resource names, and do not make inert names look clickable. Icon/action buttons and disabled controls keep their own styles.
+Resource names that open a drawer use the native link button variant (`variant="link"`). Names that navigate use actual links. Do not use ghost buttons for resource names, and do not make inert names look clickable. Icon/action buttons and disabled controls keep their own styles.
 
 `tests/tableNameAffordance.test.ts` runs in the normal UI test gate and scans name-column renderers across product pages. `ui-check` also runs `tests/browser/table-link-rules.mjs` against every visited page/drawer, including full-page details reached from a list: visible table text links and clickable resource names must resolve to the theme color, including nested text. Its unit tests exercise failures and exclusions; real computed colors require the browser job. When changing shared navigation, test breadcrumbs through the current page and click the parent link; use heading roles when the resource name also appears in the breadcrumb.

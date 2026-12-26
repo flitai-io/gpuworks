@@ -22,7 +22,8 @@ test("plain messages: a warning shows, a short duration expires, and loading sta
     message.success("Saved", 0.05);
     stopLoading = message.loading("Uploading");
   });
-  await screen.findByText("Disk almost full");
+  const warning = await screen.findByText("Disk almost full");
+  assert.ok(warning.closest('[role="status"]')?.querySelector(".bg-warning-surface"), "warning messages use the warning status style");
   await screen.findByText("Uploading");
   await waitFor(() => assert.ok(!screen.queryByText("Saved"), "a 50 ms message expires"), { mutationObserverOptions: { childList: true, subtree: true } });
   assert.ok(screen.getByText("Uploading"), "loading has no timeout");

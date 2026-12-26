@@ -25,7 +25,7 @@ export default function CommunityBrowseApproval({ repo, address, onBrowse, onClo
     } finally { setBusy(false); }
   };
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="image-typography" closeButtonLabel={common("actions.close")} closeButtonDisabled={busy}>
+    <DialogContent nestedBackdrop className="image-typography" closeButtonLabel={common("actions.close")} closeButtonDisabled={busy}>
       <DialogHeader>
         <DialogTitle>{t("import.community.title")}</DialogTitle>
         <DialogDescription>{repo}</DialogDescription>

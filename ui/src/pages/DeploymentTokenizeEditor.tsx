@@ -1,6 +1,6 @@
-import { message } from "antd";
+import { message } from "../ui-kit/feedback";
 import { Badge } from "../components/ui/badge";
-import { Switch } from "../components/ui/switch";
+import { Switch } from "../ui-kit/Switch";
 import { useTranslation } from "react-i18next";
 import { api, type Deployment } from "../api";
 import { useOrder } from "./useOrder";

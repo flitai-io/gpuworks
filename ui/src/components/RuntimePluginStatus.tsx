@@ -1,11 +1,14 @@
-import { ExclamationCircleFilled } from "@ant-design/icons";
+import AlertCircleIcon from "@hugeicons/core-free-icons/AlertCircleIcon";
 import { Button } from "./ui/button";
 import { Tooltip } from "./ui/tooltip";
+import { createHugeIcon } from "../lib/huge-icon";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { useTranslation } from "react-i18next";
 import type { Node } from "../api";
 import { runtimePluginBlocked } from "../nodes/runtimeGpuBlock";
 import { useCopy } from "./CopyButton";
+
+const AlertIcon = createHugeIcon(AlertCircleIcon);
 
 type RuntimePluginNode = Pick<Node, "gpu_vendor" | "runtime_driver" | "runtime_plugin" | "runtime_gpu_plugin" | "runtime_gpu_blocked">;
 
@@ -89,7 +92,7 @@ export default function RuntimePluginStatus({ node }: { node: RuntimePluginNode 
       <div className="flex flex-wrap items-center gap-2">
         <Tooltip content={t("runtime.pluginMissingHint")}>
           <span className="inline-flex items-center gap-1" role="alert">
-            <ExclamationCircleFilled className="text-fg-warning" />
+            <AlertIcon size={14} strokeWidth={2} aria-hidden="true" className="shrink-0 text-fg-warning" />
             <span className="text-fg-warning">{pluginName ? `${pluginName} · ` : ""}{t("runtime.pluginNotInstalled")}</span>
           </span>
         </Tooltip>

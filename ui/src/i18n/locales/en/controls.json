@@ -1,0 +1,11 @@
+{
+  "select": "Select…",
+  "breadcrumb": "Breadcrumb",
+  "columns": {
+    "movingPointer": "Moving {{name}}. Choose a new position.",
+    "movingKeyboard": "Moving {{name}}. Use the up or down arrow to reorder.",
+    "moved": "{{name}} moved to position {{position}}.",
+    "placed": "{{name}} placed at position {{position}}.",
+    "cancelled": "Move cancelled."
+  }
+}

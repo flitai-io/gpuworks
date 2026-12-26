@@ -73,7 +73,7 @@ func TestBatchConsoleSaysWhyRequestsWait(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	page, err := console.List(caller, nil, 1, 50)
+	page, err := console.List(caller, nil, "", 1, 50)
 	if err != nil || len(page.Items) != 1 || page.Items[0].Waiting != nil {
 		t.Fatalf("list = %+v err=%v", page.Items, err)
 	}

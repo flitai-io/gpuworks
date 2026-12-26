@@ -1,7 +1,7 @@
 // Preloaded into every test process (package.json passes it to tsx with
 // --import). react-dom decides once, when it loads, whether the DOM has
 // native input events. A test file that installs its JSDOM globals after
-// react-dom already loaded - a static import of antd or react-router-dom
+// react-dom already loaded - a static import of react-router-dom
 // loads it before the file body runs - gets React's IE fallback instead: it
 // stays bound to the first text input any test in the file focused, so a
 // later test's typing never reaches onChange. This fails such a file at
@@ -26,7 +26,6 @@ const Module = require("node:module") as {
 };
 
 let loadedWithoutDom: string | undefined;
-let compatibilityLoaded = false;
 const load = Module._load;
 Module._load = function (request, parent, isMain) {
   if (
@@ -36,15 +35,7 @@ Module._load = function (request, parent, isMain) {
   ) {
     loadedWithoutDom = parent?.filename ?? request;
   }
-  const result = load.call(this, request, parent, isMain);
-  // Tests mount components without main.tsx. Apply the same official patch
-  // after antd and DOM globals exist, including files with their own JSDOM.
-  // Mark first because the patch itself imports antd.
-  if ((request === "antd" || /[/\\]antd[/\\]lib[/\\]index\.js$/.test(request)) && typeof globalThis.document !== "undefined" && !compatibilityLoaded) {
-    compatibilityLoaded = true;
-    require("@ant-design/v5-patch-for-react-19");
-  }
-  return result;
+  return load.call(this, request, parent, isMain);
 };
 
 process.on("exit", () => {

@@ -1,6 +1,7 @@
 """UNAPPLIED ModelsPage adapter. Real UI/wire only; browser execution pending."""
 import json
 import math
+import re
 from urllib.parse import urlencode, urlsplit
 from playwright.sync_api import expect
 from model_detail_dialog import model_detail_dialog
@@ -37,7 +38,7 @@ class ModelsTable:
 
     @property
     def pager(self):
-        return self.table.locator('.ant-pagination')
+        return self.table.locator('[data-slot=data-table-pagination]')
 
     def expected(self, page=None):
         return expected_slice(self.rows, self.owned, page or self.number, self.size, self.q, self.source)
@@ -64,7 +65,9 @@ class ModelsTable:
             expect(actual).to_have_attribute('data-row-key', str(ident))
             expect(actual.locator('.model-name-link')).to_have_text(row.name)
             expect(actual).to_contain_text(row.repo)
-        expect(self.pager.locator('.ant-pagination-item-active')).to_have_attribute('title', str(self.number))
+        total = self.expected()[0]
+        summary = self.common['resourceTable']['pageSummary'].replace('{{current}}', str(self.number))
+        expect(self.pager.get_by_text(summary.replace('{{count}}', str(max(1, math.ceil(total / self.size)))), exact=True)).to_be_visible()
         self.report['pages'].append({'query': response.url, 'total': total, 'ids': [i for i, _ in expected]})
         return [i for i, _ in expected]
 
@@ -81,53 +84,52 @@ class ModelsTable:
     def go(self, number, direction=None):
         if number == self.number:
             return [i for i, _ in self.expected()[1]]
-        control = (self.pager.locator('.ant-pagination-' + direction) if direction
-                   else self.pager.locator(f'.ant-pagination-item[title="{number}"]'))
+        key = {'prev': 'previousPage', 'next': 'nextPage'}.get(direction, 'firstPage' if number == 1 else 'lastPage')
+        control = self.pager.get_by_role('button', name=self.common['resourceTable'][key], exact=True)
         return self.transition(control.click, number)
 
     def size_to(self, size):
         if size == self.size:
             return
-        control = self.pager.locator('.ant-pagination-options-size-changer').get_by_role('combobox')
-        shell = control.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-select-selector ')][1]")
-        expect(shell).to_have_count(1)
-        shell.click()
-        expect(control).to_have_attribute('aria-expanded', 'true')
-        popup = self.page.locator('[id=' + json.dumps(control.get_attribute('aria-controls')) + ']').locator('..')
-        options = popup.locator('.ant-select-item-option')
+        control = self.pager.get_by_role('combobox', name=self.common['resourceTable']['rowsPerPage'], exact=True)
+        expect(control).to_have_count(1)
+        control.click()
+        popup = self.page.get_by_role('listbox')
+        expect(popup).to_be_visible()
+        options = popup.get_by_role('option')
+        expect(options).to_have_count(4)
         labels = options.all_text_contents()
         import re
         require([int(re.search(r'\d+', label).group()) for label in labels] == [10, 20, 50, 100],
                 'actual page-size options differ')
         self.size = size
         self.transition(lambda: options.nth((10, 20, 50, 100).index(size)).click())
+        expect(control).to_be_focused()
 
     def search(self, query, number=1):
         self.q = query
-        self.transition(lambda: self.page.locator('#model-search').fill(query), number)
+        self.transition(lambda: self.page.get_by_role('searchbox', name=self.labels['filter']['searchPlaceholder'], exact=True).fill(query), number)
 
     def source_to(self, source):
         self.source = source
         label = {'all': self.labels['filter']['allSources'], 'huggingface': 'HuggingFace', 'modelscope': 'ModelScope'}[source]
         control = self.page.get_by_role('combobox', name=self.labels['filter']['sourceAria'], exact=True)
-        shell = control.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-select-selector ')][1]")
         def choose():
-            # A selected label spans the showSearch input and intercepts pointer
-            # events (readiness-05); the user clicks the visible selector body.
-            shell.click()
-            popup_id = control.get_attribute('aria-controls')
-            require(bool(popup_id), 'source selector has no controlled popup')
-            popup = self.page.locator('[id=' + json.dumps(popup_id) + ']').locator('..')
-            popup.get_by_text(label, exact=True).filter(visible=True).click()
+            trigger = control.element_handle()
+            control.click()
+            popup = self.page.get_by_role('listbox')
+            expect(popup).to_have_attribute('id', trigger.get_attribute('aria-controls'))
+            popup.get_by_role('option', name=label, exact=True).click()
+            expect(control).to_be_focused()
         self.transition(choose)
 
     def open(self):
         self.page.goto(self.server.base + '/models')
-        self.page.get_by_role('img', name=self.labels['view']['list'], exact=True).click()
+        self.page.get_by_role('button', name=self.labels['view']['list'], exact=True).click()
         expect(self.table).to_be_visible()
         # Precondition only: do not inject/clear a React or preference state.
-        expect(self.pager.locator('.ant-pagination-options-size-changer')).to_contain_text('20')
-        self.page.locator('#model-search').fill(self.q)
+        expect(self.pager.locator('[role=combobox]')).to_contain_text('20')
+        self.page.get_by_role('searchbox', name=self.labels['filter']['searchPlaceholder'], exact=True).fill(self.q)
         self.transition(lambda: self.table.get_by_role('columnheader', name=self.labels['column']['name'], exact=True).click())
 
     def remount(self):
@@ -138,16 +140,16 @@ class ModelsTable:
                 and r.url.endswith('page=1&page_size=' + str(self.size))) as initial:
             self.page.reload()
         require(initial.value.status == 200, 'refresh initial model GET failed')
-        expect(self.pager.locator('.ant-pagination-options-size-changer')).to_contain_text(str(self.size))
+        expect(self.pager.locator('[role=combobox]')).to_contain_text(str(self.size))
         self.number, self.source = 1, 'all'
-        self.page.locator('#model-search').fill(self.q)
+        self.page.get_by_role('searchbox', name=self.labels['filter']['searchPlaceholder'], exact=True).fill(self.q)
         self.transition(lambda: self.table.get_by_role('columnheader', name=self.labels['column']['name'], exact=True).click())
 
     def boundary(self):
         total, _ = self.expected()
         last = max(1, math.ceil(total / self.size))
-        expect(self.pager.locator('.ant-pagination-prev')).to_have_attribute('aria-disabled', str(self.number == 1).lower())
-        expect(self.pager.locator('.ant-pagination-next')).to_have_attribute('aria-disabled', str(self.number == last).lower())
+        expect(self.pager.get_by_role('button', name=self.common['resourceTable']['previousPage'], exact=True)).to_be_disabled(disabled=self.number == 1)
+        expect(self.pager.get_by_role('button', name=self.common['resourceTable']['nextPage'], exact=True)).to_be_disabled(disabled=self.number == last)
 
     def walk(self, operations=False):
         total, _ = self.expected()
@@ -179,14 +181,14 @@ class ModelsTable:
         if box['y'] < 0 or box['y'] + box['height'] > 900:
             self.page.mouse.wheel(0, box['y'] - 400)
         poll(self.page, lambda: target.evaluate('''e => {
-            const b=e.getBoundingClientRect(), t=e.closest('.ant-table-container').getBoundingClientRect();
+            const b=e.getBoundingClientRect(), t=e.closest('[data-slot=table-container]').getBoundingClientRect();
             const hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);
             return b.width>0 && b.x>=Math.max(0,t.x)-1 && b.right<=Math.min(innerWidth,t.right)+1
                 && b.y>=0 && b.bottom<=innerHeight && (hit===e || e.contains(hit));
         }'''), 'unclipped reachable action')
 
     def close(self, dialog):
-        dialog.locator('.ant-modal-close').click()
+        dialog.locator("[data-slot=dialog-header]").get_by_role("button", name=re.compile("^(Close|关闭)$")).click()
         expect(dialog).not_to_be_visible()
         self.unchanged_table()
 
@@ -196,7 +198,9 @@ class ModelsTable:
         expect(actual).to_have_count(len(expected))
         require(actual.evaluate_all('(rows) => rows.map(r => Number(r.dataset.rowKey))') == [i for i, _ in expected],
                 'row operation changed table query/page/IDs')
-        expect(self.pager.locator('.ant-pagination-item-active')).to_have_attribute('title', str(self.number))
+        total = self.expected()[0]
+        summary = self.common['resourceTable']['pageSummary'].replace('{{current}}', str(self.number))
+        expect(self.pager.get_by_text(summary.replace('{{count}}', str(max(1, math.ceil(total / self.size)))), exact=True)).to_be_visible()
 
     def row_action(self, ident, label):
         target = self.table.locator(f'tr[data-row-key="{ident}"]').get_by_role('button', name=label, exact=True)
@@ -233,7 +237,7 @@ class ModelsTable:
                 nodes = dialog.get_by_role('combobox', name=self.labels['download']['nodes'], exact=True)
                 if nodes.count():
                     nodes.click()
-                    expect(self.page.locator('.ant-select-dropdown:visible')).to_contain_text(self.labels['download']['noOnlineNodes'])
+                    expect(self.page.locator('[data-slot=combobox-content]:visible')).to_contain_text(self.labels['download']['noOnlineNodes'])
                     self.page.keyboard.press('Escape')
                 else:
                     expect(dialog).to_contain_text(self.labels['download']['noWritableStorage'])
@@ -248,7 +252,7 @@ class ModelsTable:
         dialog = self.page.get_by_role('dialog', name=self.labels['path']['title'].replace('{{name}}', row.name), exact=True)
         node = dialog.get_by_role('combobox', name=self.labels['detail']['node'], exact=True)
         node.click()
-        expect(self.page.locator('.ant-select-dropdown:visible')).to_contain_text(self.labels['download']['noOnlineNodes'])
+        expect(self.page.locator('[data-slot=combobox-content]:visible')).to_contain_text(self.labels['download']['noOnlineNodes'])
         self.page.keyboard.press('Escape')
         expect(button(dialog, self.labels['path']['register'])).to_be_disabled()
         expect(button(dialog, self.labels['path']['listDirectory'])).to_be_disabled()
@@ -300,7 +304,7 @@ class ModelsTable:
             handle.focus()
             self.page.keyboard.press('ArrowRight')
             expect(handle).to_have_attribute('aria-valuenow', str(old + 16))
-            scroll = self.table.locator('.ant-table-content')
+            scroll = self.table.locator('[data-slot=table-container]')
             def measure():
                 return scroll.evaluate('''e => ({left:e.scrollLeft, client:e.clientWidth, width:e.scrollWidth,
                     document:document.documentElement.scrollWidth,body:document.body.scrollWidth,viewport:innerWidth})''')
@@ -317,7 +321,7 @@ class ModelsTable:
                 measurements.append(measure())
                 ident, row = self.expected()[1][0]
                 cell = self.table.locator(f'tr[data-row-key="{ident}"] .resource-table-actions-cell')
-                sticky = cell.evaluate('''e => {const b=e.getBoundingClientRect(),t=e.closest('.ant-table-container').getBoundingClientRect();
+                sticky = cell.evaluate('''e => {const b=e.getBoundingClientRect(),t=e.closest('[data-slot=table-container]').getBoundingClientRect();
                     return {position:getComputedStyle(e).position,left:b.left,right:b.right,clipLeft:t.left,clipRight:t.right};}''')
                 require(sticky['position'] == 'sticky' and sticky['left'] >= max(0,sticky['clipLeft'])-1
                         and sticky['right'] <= min(1440,sticky['clipRight'])+1, 'fixed action cell escapes table/viewport')

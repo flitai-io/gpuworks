@@ -1,4 +1,4 @@
-import { Alert } from "antd";
+import { Alert } from "../../pages/DeploymentControls";
 import { useTranslation } from "react-i18next";
 import type { InferenceAPIOperation, InferenceAPIRoute } from "../../inferenceApi";
 import type { Model } from "../../api";

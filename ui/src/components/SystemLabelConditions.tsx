@@ -1,7 +1,8 @@
+import { DeployField } from "../ui-kit/form/DeployForm";
 import { useMemo } from "react";
-import { Form, Select } from "antd";
 import { useTranslation } from "react-i18next";
 import type { NodeFacets } from "../api";
+import { MultiSelect } from "../ui-kit/MultiSelect";
 import { systemLabelName, systemLabelValue } from "./SystemLabelTags";
 
 // The keys a deploy form's hardware and network conditions offer. The node
@@ -52,8 +53,8 @@ export default function SystemLabelConditions({ facets, disabled }: { facets?: N
     [facets, t, tNodes],
   );
   return (
-    <Form.Item name="system_conditions" label={t("workbench.node.systemConditions")} extra={t("workbench.node.systemConditionsHelp")}>
-      <Select mode="multiple" allowClear disabled={disabled} options={options} placeholder={t("workbench.node.systemConditionsPlaceholder")} optionFilterProp="label" />
-    </Form.Item>
+    <DeployField name="system_conditions" label={t("workbench.node.systemConditions")} extra={t("workbench.node.systemConditionsHelp")}>
+      <MultiSelect disabled={disabled} options={options} placeholder={t("workbench.node.systemConditionsPlaceholder")} />
+    </DeployField>
   );
 }

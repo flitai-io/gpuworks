@@ -1,8 +1,6 @@
-import { QuestionCircleOutlined } from "@ant-design/icons";
-import { Space, Tooltip } from "antd";
+import { HelpTip } from "../../ui-kit/HelpTip";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { colors } from "../../theme/tokens";
 
 // Metrics that carry a one-line definition. The wording lives in the
 // evaluations locale under metricHelp.<key>.
@@ -13,8 +11,8 @@ export type MetricHelpKey = "pareto" | "output" | "total" | "request" | "interac
 export default function MetricLabel({ label, help }: { label: ReactNode; help: MetricHelpKey }) {
 	const { t } = useTranslation("evaluations");
 	const definition = t(`metricHelp.${help}`);
-	return <Space size={4} style={{ whiteSpace: "nowrap" }}>
+	return <span className="inline-flex items-center gap-1 whitespace-nowrap">
 		<span>{label}</span>
-		<Tooltip title={definition}><QuestionCircleOutlined aria-label={definition} style={{ color: colors.muted, cursor: "help" }} /></Tooltip>
-	</Space>;
+		<HelpTip label={definition} content={definition} />
+	</span>;
 }

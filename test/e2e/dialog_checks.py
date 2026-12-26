@@ -4,6 +4,7 @@ Callers pass the dialog the product actually opened. These helpers do not
 decide which dialog is under test, and they do not mark a manifest covered.
 """
 from __future__ import annotations
+import re
 
 from playwright.sync_api import expect
 
@@ -57,13 +58,19 @@ def _regions(dialog):
             const box = node.getBoundingClientRect();
             return {top: box.top, left: box.left, right: box.right, bottom: box.bottom};
         };
-        const form = element.querySelector("form");
-        const body = element.querySelector('[data-slot="dialog-body"], .ant-modal-body') ?? [...(form?.children ?? [])]
-            .find(child => !child.matches('[data-slot="dialog-header"], [data-slot="dialog-footer"]'));
+        // Zeron's dialog header is the block that holds the title, its footer the
+        // last block with buttons beside or below the body.
+        const header = element.querySelector('[data-slot="dialog-header"]') ?? element.querySelector("h2")?.parentElement ?? null;
+        // A form may hold the body and the footer inside one block after the header.
+        let blocks = [...(header?.parentElement?.children ?? [])].filter(child => child !== header && child.tagName !== "BUTTON");
+        if (blocks.length === 1) blocks = [...blocks[0].children];
+        const footer = element.querySelector('[data-slot="dialog-footer"]')
+            ?? blocks.findLast(child => child.querySelector("button")) ?? null;
+        const body = element.querySelector('[data-slot="dialog-body"]') ?? blocks.find(child => child !== footer);
         return {
-            title: rect(element.querySelector(".ant-modal-title") ?? element.querySelector('[data-slot="dialog-header"]')),
+            title: rect(element.querySelector("h2")),
             body: rect(body),
-            footer: rect(element.querySelector(".ant-modal-footer") ?? element.querySelector('[data-slot="dialog-footer"]')),
+            footer: rect(footer),
             box: rect(element),
         };
     }""")
@@ -104,10 +111,10 @@ def _focus_description(dialog):
 
 
 def _drawer_focus(dialog):
-    # rc-drawer focuses the outer .ant-drawer panel, not the role=dialog node.
+    # The drawer itself owns focus when no child is focused.
     # Its two aria-hidden sentinels sit in that panel, outside role=dialog.
     return dialog.evaluate("""element => {
-        const panel = element.closest('.ant-drawer, [data-placement=right]');
+        const panel = element.closest('[data-placement=right]');
         const active = document.activeElement;
         const inside = !!(active && element.contains(active));
         const onPanel = !!(active && active === panel);
@@ -173,10 +180,10 @@ def drawer_regions(dialog):
         };
         return {
             box: rect(element),
-            header: rect(element.querySelector('.ant-drawer-header') ?? [...element.children].find(el => el.querySelector('h2'))),
-            title: rect(element.querySelector('.ant-drawer-title, h2')),
-            body: rect(element.querySelector('.ant-drawer-body, .detail-body')),
-            extra: rect(element.querySelector('.ant-drawer-extra, .deployment-detail-actions')),
+            header: rect(element.querySelector('[data-slot=dialog-header]') ?? [...element.children].find(el => el.querySelector('h2'))),
+            title: rect(element.querySelector('h2')),
+            body: rect(element.querySelector('.detail-body')),
+            extra: rect(element.querySelector('.deployment-detail-actions')),
         };
     }""")
 
@@ -218,17 +225,17 @@ def assert_drawer_identity(page, dialog, name, first_step, absent):
         ariaModal: element.getAttribute('aria-modal'),
         backgroundHidden: document.querySelector('#root')?.getAttribute('aria-hidden') === 'true'
             || !!document.querySelector('#root')?.inert,
-        inDrawer: !!element.closest('.ant-drawer') || element.matches('[data-placement=right]'),
-        inModal: !!element.closest('.ant-modal')
+        inDrawer: element.matches('[data-placement=right]'),
+        inModal: !!element.closest('[data-placement=center]')
     })""")
     check(kind["inDrawer"] and not kind["inModal"],
           f"opened component is not a drawer: {kind}")
     check(kind["ariaModal"] == "true" or kind["backgroundHidden"], f"drawer is not modal: {kind}")
-    title = dialog.locator(".ant-drawer-title, h2").first
+    title = dialog.locator("h2").first
     expect(title).to_be_visible()
     check(title.inner_text() == name, f"drawer title {title.inner_text()!r} is not {name!r}")
-    expect(dialog.locator('.ant-drawer-close, button[aria-label="Close"], button[aria-label="关闭"]').first).to_be_visible()
-    expect(dialog.locator(".ant-modal-close")).to_have_count(0)
+    expect(dialog.locator('button[aria-label="Close"], button[aria-label="关闭"]').first).to_be_visible()
+    expect(dialog.locator("[data-placement=center] > button[aria-label=Close]")).to_have_count(0)
     expect(first_step).to_be_visible()
     expect(absent).to_have_count(0)
     # 12.2 for a drawer: it has no title/body/footer stack, but its header, body and header
@@ -252,6 +259,9 @@ def assert_yaml_drawer_focus(page, dialog, save, editor):
     check(shifted["inDrawer"], f"Shift+Tab reached the page: {shifted}")
     save.focus()
     page.keyboard.press("Tab")
+    close = dialog.locator("[data-slot=dialog-header]").get_by_role("button", name=re.compile("^(Close|关闭)$"))
+    expect(close).to_be_focused()
+    page.keyboard.press("Tab")
     expect(editor).to_be_focused()
     tabbed = _drawer_focus(dialog)
     check(tabbed["inside"], f"Tab from Save left the drawer: {tabbed}")
@@ -265,7 +275,7 @@ def assert_drawer_shell(page, dialog, name, first_step, absent):
     """Drawer identity and focus. Focus is a separate cycle from identity."""
     evidence = assert_drawer_identity(page, dialog, name, first_step, absent)
     page.wait_for_function("""element => {
-        const panel = element.closest('.ant-drawer, [data-placement=right]');
+        const panel = element.closest('[data-placement=right]');
         const active = document.activeElement;
         return !!(active && panel && (active === panel || element.contains(active)));
     }""", arg=dialog.element_handle(), timeout=5000)
@@ -340,7 +350,7 @@ def cancel_button(label):
 
 
 def _close_control(dialog):
-    return dialog.locator('.ant-modal-close, button[aria-label="Close"], button[aria-label="关闭"]').first
+    return dialog.locator('button[aria-label="Close"], button[aria-label="关闭"]').first
 
 
 def escape(dialog):
@@ -353,8 +363,4 @@ def close_button(dialog):
 
 
 def mask(dialog):
-    wrap = dialog.locator("xpath=ancestor::div[contains(@class,'ant-modal-wrap')]")
-    if wrap.count() > 0:
-        wrap.click(position={"x": 8, "y": 8})
-    else:
-        dialog.locator('..').locator(':scope > [data-slot="dialog-backdrop"]').click(position={"x": 8, "y": 8})
+    dialog.locator('..').locator(':scope > [data-slot="dialog-backdrop"]').click(position={"x": 8, "y": 8})

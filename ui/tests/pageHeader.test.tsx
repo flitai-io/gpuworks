@@ -19,7 +19,7 @@ await i18n.use(initReactI18next).init({
   fallbackLng: "en",
   // A page's own namespace is the default; the header must still find the menu's words.
   defaultNS: "page",
-  resources: { en: { page: {}, common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")) } },
+  resources: { en: { page: {}, controls: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/controls.json", import.meta.url), "utf8")), common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")) } },
   interpolation: { escapeValue: false },
 });
 
@@ -42,11 +42,13 @@ test("a page reached from the menu shows no breadcrumb, only its title", () => {
   at("/nodes", <PageHeader title="Compute Nodes" description="Onboarded hardware" />);
   assert.deepEqual(crumbs(), []);
   assert.ok(screen.getByRole("heading", { level: 2, name: "Compute Nodes" }));
-  assert.ok(screen.getByText("Onboarded hardware"));
+  const description = screen.getByText("Onboarded hardware");
+  assert.equal(/max-w-prose/.test(description.className), false, "the sentence takes the width there is before it wraps");
 });
 
 test("a detail page adds its parents after the section, as links back", () => {
   at("/monitor/d/7", <PageHeader title="qwen" parents={[<Link key="list" to="/monitor">Monitor Center</Link>]} />);
+  assert.ok(Boolean(screen.getByRole("navigation", { name: "Breadcrumb" })));
   assert.deepEqual(crumbs(), ["Monitoring & Analytics", "Monitor Center", "qwen"]);
   assert.equal(screen.getByRole("link", { name: "Monitor Center" }).getAttribute("href"), "/monitor");
   assert.equal(document.querySelector('[aria-current="page"]')?.textContent, "qwen");

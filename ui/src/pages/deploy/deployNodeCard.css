@@ -1,17 +1,19 @@
 .deploy-node-card {
   padding: 11px 13px;
-  border: 1px solid #dfe3e8;
-  border-radius: 9px;
-  background: #fafbfc;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-base);
 }
 
 .deploy-node-card.is-selected {
-  border-color: #91caff;
-  background: #f6faff;
+  border-color: var(--info-border);
+  background: var(--info-surface);
 }
 
 .deploy-node-card-head {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -19,15 +21,15 @@
 }
 
 .deploy-node-card-head strong {
-  font-size: 12px;
+  font-size: var(--font-size-body);
 }
 
-.deploy-node-card-head span {
-  color: #969aa1;
-  font-size: 10px;
+.deploy-node-card-head > span:not([class]) {
+  color: var(--fg-muted);
+  font-size: var(--font-size-label);
 }
 
-.deploy-node-card .ant-form-item {
+.deploy-node-card [data-form-field] {
   margin-bottom: 9px;
 }
 

@@ -1,13 +1,15 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
+import { message } from "../../ui-kit/feedback";
+import { FramedTable } from "../../ui-kit/FramedTable";
+import { TableHeader, TableHead, TableBody, TableRow, TableCell } from "../../components/ui/table";
 import { VersionDrawer } from "./VersionDrawer";
 import { Button } from "../../components/ui/button";
 import ReplaceUploadedCatalogDialog from "../../components/ReplaceUploadedCatalogDialog";
-import { Switch } from "../../components/ui/switch";
+import { Switch } from "../../ui-kit/Switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import CopyButton from "../../components/CopyButton";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Space, Table, Typography, message } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type ServerVersionChoice, type CatalogUpdate, type OfficialInferenceCatalogResult, type OfficialInferenceCatalogSkipped, type ServerUpgradeStarted, type UpdateStatus } from "../../api";
 import { APIError, apiErrorText, productMessageText, type ProductMessage } from "../../apiError";
@@ -26,7 +28,6 @@ import UsageReportSwitch from "./UsageReportSwitch";
 import { consoleExtensions } from "../../extensions";
 import SettingsSection from "./SettingsSection";
 
-const { Text } = Typography;
 
 type Busy = "" | "images" | "imagesUpload" | "templates" | "templatesUpload" | "server" | "serverUpload";
 
@@ -96,7 +97,7 @@ export default function UpdatesCard() {
   const [loadError, setLoadError] = useState("");
   const [request, setBusy] = useState<Busy>("");
   // switchingTo is the channel just picked, shown at once while it is saved
-  // and checked; the table keeps the previous answer under a spinner.
+  // and checked; the table keeps the previous answer under the loading veil.
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
 
   // Opening the page reuses the server's last check (at most an hour old);
@@ -242,10 +243,12 @@ export default function UpdatesCard() {
 
   const serverState = status && serverUpdateState(status);
 
+  const versionClass = (row: Row) => row.key === "images" && status?.image_catalog.uploaded
+    ? "whitespace-normal [overflow-wrap:anywhere]" : "gw-nowrap";
   const stateOf = (row: Row) => {
-    if (!status?.available) return <Text type="secondary">{t("updates.unknown")}</Text>;
-    if (row.checkError) return <Text type="danger">{productMessageText(tCommon, row.checkError)}</Text>;
-    if (!row.latest) return <Text type="secondary">{t("updates.notPublished")}</Text>;
+    if (!status?.available) return <span className="text-fg-muted">{t("updates.unknown")}</span>;
+    if (row.checkError) return <span className="text-fg-danger">{productMessageText(tCommon, row.checkError)}</span>;
+    if (!row.latest) return <span className="text-fg-muted">{t("updates.notPublished")}</span>;
     if (row.key === "server" && serverState === "unpublishedBuild") return <Badge size="sm" status="neutral">{t("updates.unpublishedBuild")}</Badge>;
     if (row.key === "server" && serverState === "differentChannelVersion") return <Badge size="sm" status="neutral">{t("updates.differentChannelVersion")}</Badge>;
     if (row.replacesUpload) return <Badge size="sm" status="neutral">{t("updates.uploaded")}</Badge>;
@@ -261,7 +264,7 @@ export default function UpdatesCard() {
     const canApply = Boolean(status?.available && row.latest && row.updateAvailable && row.compatible);
     if (row.key === "server") {
       if (!status?.server.self_upgrade) {
-        const browseVersions = hasChannel && <Button variant="secondary" size="sm" onClick={openVersions}>{t("versionPicker.browse")}</Button>;
+        const browseVersions = hasChannel && <TableAction label={t("versionPicker.browse")} onClick={openVersions} />;
         const dir = status?.server.install_dir;
         // An installed server that nothing would start again: the fix is to
         // run it behind its supervisor, which restart does on a host and the
@@ -271,22 +274,22 @@ export default function UpdatesCard() {
         const superviseContainer = status?.server.supervise_container_command;
         if (superviseHost || superviseContainer) {
           return (
-            <Space direction="vertical" size={2}>
+            <div className="flex flex-col gap-0.5">
               {browseVersions}
-              <Text type="secondary">{t(`updates.blocker.${status?.server.self_upgrade_blocker}`, { defaultValue: status?.server.self_upgrade_blocker, dir })}</Text>
+              <span className="text-fg-muted">{t(`updates.blocker.${status?.server.self_upgrade_blocker}`, { defaultValue: status?.server.self_upgrade_blocker, dir })}</span>
               {superviseHost && <>
-                <Text type="secondary">{t("updates.superviseHost")}</Text>
-                <span className="inline-flex items-center gap-1"><Text code>{superviseHost}</Text>
+                <span className="text-fg-muted">{t("updates.superviseHost")}</span>
+                <span className="inline-flex items-center gap-1"><code>{superviseHost}</code>
                   <CopyButton size="small" text={superviseHost} label={tCommon("gpuHealth.copyCommand")} />
                 </span>
               </>}
               {superviseContainer && <>
-                <Text type="secondary">{t("updates.superviseContainer")}</Text>
-                <span className="inline-flex items-center gap-1"><Text code>{superviseContainer}</Text>
+                <span className="text-fg-muted">{t("updates.superviseContainer")}</span>
+                <span className="inline-flex items-center gap-1"><code>{superviseContainer}</code>
                   <CopyButton size="small" text={superviseContainer} label={tCommon("gpuHealth.copyCommand")} />
                 </span>
               </>}
-            </Space>
+            </div>
           );
         }
         // The command that upgrades the server on its host, if any, is the
@@ -298,7 +301,7 @@ export default function UpdatesCard() {
           return (
             <div className="flex flex-col items-start gap-0.5">
               {browseVersions}
-              <span className="text-muted-foreground">{t("updates.sharedRootUpgrade", { dir })} <HelpTip content={t("updates.sharedRootUpgradeHelp")} /></span>
+              <span className="text-fg-muted">{t("updates.sharedRootUpgrade", { dir })} <HelpTip content={t("updates.sharedRootUpgradeHelp")} /></span>
               <span className="inline-flex items-center gap-1"><code className="font-mono">{hostCommand}</code>
                 <CopyButton size="small" text={hostCommand} label={tCommon("gpuHealth.copyCommand")} />
               </span>
@@ -313,62 +316,47 @@ export default function UpdatesCard() {
           const tab = t(clusterTab.labelKey);
           return (
             <div className="flex flex-col gap-0.5">
-              <span className="text-muted-foreground">{t("updates.blocker.cluster_member_tab", { tab })}</span>
+              <span className="text-fg-muted">{t("updates.blocker.cluster_member_tab", { tab })}</span>
               <a href={`#${clusterTab.key}`}>{t("updates.openClusterUpgrade", { tab })}</a>
             </div>
           );
         }
         return (
-          <Space direction="vertical" size={2}>
+          <div className="flex flex-col gap-0.5">
             {browseVersions}
-            {hostCommand && <span className="inline-flex items-center gap-1"><Text code>{hostCommand}</Text>
+            {hostCommand && <span className="inline-flex items-center gap-1"><code>{hostCommand}</code>
               <CopyButton size="small" text={hostCommand} label={tCommon("gpuHealth.copyCommand")} />
             </span>}
-            {status?.server.self_upgrade_blocker && <Text type="secondary">{t(`updates.blocker.${status.server.self_upgrade_blocker}`, { defaultValue: status.server.self_upgrade_blocker })}</Text>}
-          </Space>
+            {status?.server.self_upgrade_blocker && <span className="text-fg-muted">{t(`updates.blocker.${status.server.self_upgrade_blocker}`, { defaultValue: status.server.self_upgrade_blocker })}</span>}
+          </div>
         );
       }
       return (
-        <Space wrap>
-          {hasChannel && <Button size="sm" onClick={openVersions} disabled={serverState === "upToDate" || Boolean(busy) || waiting || loading}>
-            {t("versionPicker.title")}
-          </Button>}
+        <div className="flex items-center flex-wrap gap-2">
+          {hasChannel && <TableAction label={t("versionPicker.title")} hint={serverState === "upToDate" ? t("updates.upToDate") : t("rowBusy")} onClick={openVersions} disabled={serverState === "upToDate" || Boolean(busy) || waiting || loading} />}
           <UploadButton label={t("updates.uploadServer")} accept=".tgz,.gz,application/gzip"
             disabled={busy !== "" || waiting} loading={busy === "serverUpload"}
             onFile={file => upgradeServer("serverUpload", () => api.uploadServerArchive(file))} />
-        </Space>
+        </div>
       );
     }
     const images = row.key === "images";
     return (
-      <Space wrap>
+      <div className="flex items-center flex-wrap gap-2">
         {/* The channel's catalog replaces an uploaded one only on request: it would delete the versions only the upload has. */}
-        {hasChannel && <Button variant="secondary" size="sm" disabled={!(canApply || row.replacesUpload) || busy !== ""}
+        {hasChannel && <TableAction label={t(row.replacesUpload ? "updates.useChannel" : "updates.apply")}
+          disabled={!(canApply || row.replacesUpload) || busy !== ""}
+          hint={busy ? t("rowBusy") : !status?.available ? t("updates.unknown") : !row.latest ? t("updates.notPublished") : !row.updateAvailable ? t("updates.upToDate") : t("updates.needsServer")}
           loading={busy === (images ? "images" : "templates")}
-          onClick={() => row.replacesUpload ? setReplacing(row) : void (images ? updateImages() : updateTemplates())}>
-          {t(row.replacesUpload ? "updates.useChannel" : "updates.apply")}
-        </Button>}
+          onClick={() => row.replacesUpload ? setReplacing(row) : void (images ? updateImages() : updateTemplates())} />}
         <UploadButton label={images ? t("updates.uploadManifest") : t("updates.uploadPackage")}
           accept={images ? ".json,application/json" : ".tgz,.gz,application/gzip"}
           disabled={busy !== ""} loading={busy === (images ? "imagesUpload" : "templatesUpload")}
           onFile={images ? uploadImages : uploadTemplates} />
-      </Space>
+      </div>
     );
   };
 
-  // An uploaded name can also appear in the channel column when the IDs match.
-  const versionCell = (row: Row) => ({
-    className: row.key === "images" && status?.image_catalog.uploaded ? "[overflow-wrap:anywhere]" : "gw-nowrap",
-  });
-  const columns: ColumnsType<Row> = [
-    { title: t("updates.updateItem"), dataIndex: "name", key: "name", className: "gw-nowrap", render: (_, row) => <span className="gw-item-name">{row.name}</span> },
-    { title: t("updates.current"), key: "current", onCell: versionCell, render: (_, row) => <><span className="gw-mini-label" aria-hidden="true">{t("updates.current")}</span>{row.current || "—"}</> },
-    ...(hasChannel ? [
-      { title: t("updates.channelLatest"), key: "latest", onCell: versionCell, render: (_: unknown, row: Row) => <><span className="gw-mini-label" aria-hidden="true">{t("updates.channelLatest")}</span>{row.latest ? <Text>{row.latest}</Text> : <Text type="secondary">—</Text>}</> },
-      { title: t("updates.state"), key: "state", className: "gw-nowrap", render: (_: unknown, row: Row) => stateOf(row) },
-    ] : []),
-    { title: t("updates.actions"), key: "actions", className: "gw-actions-col", render: (_, row) => actionsOf(row) },
-  ];
 
   const names = { server: t("updates.server"), images: t("updates.images"), templates: t("updates.templates") };
   const channelOptions = [
@@ -404,13 +392,13 @@ export default function UpdatesCard() {
     <SettingsSection id="updates" classNames={{ header: "gw-card-head", body: "gw-card-body" }} title={t("updates.title")} extra={
       <div className="gw-preferences">
         {status && hasChannel && (
-          <Space align="center">
+          <div className="flex items-center gap-2" role="group">
             <Switch id="update-auto-check" label={t("updates.autoCheck")} checked={status.auto_check}
               className="p-0" aria-busy={savingAutoCheck}
               disabled={savingAutoCheck || !status.channel_editable || busy !== "" || waiting || switchingTo !== null}
               onCheckedChange={value => void switchAutoCheck(value)} />
             <HelpTip content={status.auto_check ? t("updates.autoCheckOnHelp") : t("updates.autoCheckOffHelp")} />
-          </Space>
+          </div>
         )}
         <UsageReportSwitch />
       </div>
@@ -437,15 +425,41 @@ export default function UpdatesCard() {
               </div>
             </div>}
             {status && <div className="gw-items-table">
-              <Table<Row> rowKey="key" size="small" pagination={false} loading={loading}
-                dataSource={rowsOf(status, names)} columns={columns}
-                expandable={{
-                  showExpandColumn: false,
-                  expandedRowClassName: "gw-notice-row",
-                  expandedRowKeys: showServerNotice ? ["server"] : [],
-                  rowExpandable: row => row.key === "server",
-                  expandedRowRender: () => serverNotice,
-                }} />
+              <div className="relative" aria-busy={loading}>
+                <div className={loading ? "pointer-events-none opacity-50" : undefined}>
+                  <FramedTable>
+                    <TableHeader><TableRow>
+                      <TableHead className="gw-nowrap">{t("updates.updateItem")}</TableHead>
+                      <TableHead className="gw-nowrap">{t("updates.current")}</TableHead>
+                      {hasChannel && <>
+                        <TableHead className="gw-nowrap">{t("updates.channelLatest")}</TableHead>
+                        <TableHead className="gw-nowrap">{t("updates.state")}</TableHead>
+                      </>}
+                      <TableHead className="gw-actions-col">{t("updates.actions")}</TableHead>
+                    </TableRow></TableHeader>
+                    <TableBody>{rowsOf(status, names).map((row) => <Fragment key={row.key}>
+                      <TableRow>
+                        <TableCell className="gw-nowrap"><span className="gw-item-name">{row.name}</span></TableCell>
+                        <TableCell className={versionClass(row)}>
+                          <span className="gw-mini-label" aria-hidden="true">{t("updates.current")}</span>{row.current || "—"}
+                        </TableCell>
+                        {hasChannel && <>
+                          <TableCell className={versionClass(row)}>
+                            <span className="gw-mini-label" aria-hidden="true">{t("updates.channelLatest")}</span>
+                            {row.latest ? <span>{row.latest}</span> : <span className="text-fg-muted">—</span>}
+                          </TableCell>
+                          <TableCell className="gw-nowrap">{stateOf(row)}</TableCell>
+                        </>}
+                        <TableCell className="gw-actions-col">{actionsOf(row)}</TableCell>
+                      </TableRow>
+                      {row.key === "server" && showServerNotice && <TableRow className="gw-notice-row">
+                        <TableCell colSpan={hasChannel ? 5 : 3}>{serverNotice}</TableCell>
+                      </TableRow>}
+                    </Fragment>)}</TableBody>
+                  </FramedTable>
+                </div>
+                {loading && <div aria-hidden="true" className="absolute inset-0" />}
+              </div>
             </div>}
             <TemplatesSkippedNotice skipped={skippedTemplates} />
           </div>
@@ -456,7 +470,7 @@ export default function UpdatesCard() {
         server={status.server} channel={status.channel} initial={choice} problem={problem} onRefresh={() => setProblem("")}
         onClose={() => setPicker(false)} onChoose={release => { setChoice(release.version); setPicker(false); setConfirmed({channel:status.channel, release}); }} />}
       <Dialog open={Boolean(confirmed)} onOpenChange={open => { if (!open) returnToPicker(); }}>
-        <DialogContent size="lg" closeButtonLabel={tCommon("actions.close")}>
+        <DialogContent nestedBackdrop size="lg" closeButtonLabel={tCommon("actions.close")}>
           <DialogHeader><DialogTitle>{t("versionPicker.confirmTitle",{version:confirmed?.release.version})}</DialogTitle></DialogHeader>
           {confirmed && status?.server.current_build?.build_channel &&
             status.server.current_build.build_channel !== confirmed.channel &&
@@ -479,10 +493,11 @@ export default function UpdatesCard() {
 function UploadButton({ label, accept, disabled, loading, onFile }: {
   label: string; accept: string; disabled: boolean; loading: boolean; onFile: (file: File) => Promise<void>;
 }) {
+  const { t } = useTranslation("settings");
   const input = useRef<HTMLInputElement>(null);
   return <>
-    <Button variant="secondary" size="sm" leadingIcon={ConsoleIcon.upload} disabled={disabled}
-      loading={loading} aria-busy={loading} onClick={() => input.current?.click()}>{label}</Button>
+    <TableAction icon="upload" label={label} disabled={disabled} hint={disabled ? t("rowBusy") : undefined}
+      loading={loading} aria-busy={loading} onClick={() => input.current?.click()} />
     <input ref={input} type="file" hidden accept={accept} aria-label={label} disabled={disabled || loading}
       onChange={event => {
         const file = event.currentTarget.files?.[0];

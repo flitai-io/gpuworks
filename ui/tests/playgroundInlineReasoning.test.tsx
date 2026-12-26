@@ -58,8 +58,8 @@ test("restored inline and closing-only reasoning stays separate in comparison co
   await renderChat(undefined, { store });
   const toggles = screen.getAllByRole("button", { name: reasoningName });
   assert.equal(toggles.length, 2);
-  for (const text of ["Saved thought", "Template-prefilled thought"]) assert.ok(screen.getByText(text).closest(".ant-collapse"));
-  for (const text of ["First answer", "Second answer"]) assert.ok(screen.getByText(text).closest(".ant-collapse") === null);
+  for (const text of ["Saved thought", "Template-prefilled thought"]) assert.ok(screen.getByText(text).closest('[role="region"]'));
+  for (const text of ["First answer", "Second answer"]) assert.ok(screen.getByText(text).closest('[role="region"]') === null);
 });
 
 test("stopping an unfinished inline thought preserves it in reasoning without inventing an answer", async () => {
@@ -71,7 +71,7 @@ test("stopping an unfinished inline thought preserves it in reasoning without in
   await screen.findByRole("button", { name: reasoningName });
   await user.click(screen.getByRole("button", { name: new RegExp(locale.playground.pane.stop) }));
   await screen.findByText(locale.playground.pane.generationStopped);
-  assert.ok(screen.getByText("Unfinished thought").closest(".ant-collapse"));
+  assert.ok(screen.getByText("Unfinished thought").closest('[role="region"]'));
   assert.ok(screen.queryByRole("button", { name: locale.playground.pane.copyReply }) === null);
 });
 

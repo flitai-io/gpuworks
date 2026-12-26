@@ -16,6 +16,11 @@ def strings(locale):
     return json.loads((ROOT / f"ui/src/i18n/locales/{locale}/images.json").read_text())
 
 
+def expand_node(row, locale):
+    labels = json.loads((ROOT / f"ui/src/i18n/locales/{locale}/common.json").read_text())
+    return row.get_by_role("button", name=labels["resourceTable"]["expandRow"], exact=True, expanded=False)
+
+
 def select(control, label):
     control.click()
     expect(control).to_have_attribute("aria-expanded", "true")

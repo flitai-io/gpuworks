@@ -6,9 +6,10 @@ import React from "react";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
+import { chooseOption } from "./helpers/zeronSelect.ts";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/monitor/d/7" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "NodeFilter", "ShadowRoot"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -197,12 +198,9 @@ test("history: rows split the wait with the engine's stats and say which replica
 
   // The key filter offers the keys seen so far, by name; the replica filter
   // the deployment's replicas.
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Filter by API key" }));
-  await waitFor(() => assert.ok(screen.getAllByText("batch").some((el) => el.closest(".ant-select-item-option"))));
-  await userEvent.setup().click(screen.getAllByText("batch").find((el) => el.closest(".ant-select-item-option"))!);
+  await chooseOption(screen.getByRole("combobox", { name: "Filter by API key" }), "batch");
   await waitFor(() => assert.equal(calls[calls.length - 1].key, 9));
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Filter by replica" }));
-  await userEvent.setup().click(await screen.findByText("Replica 2 · gpu-b"));
+  await chooseOption(screen.getByRole("combobox", { name: "Filter by replica" }), "Replica 2 · gpu-b");
   await waitFor(() => assert.equal(calls[calls.length - 1].instance, "f6e5d4c3b2a1"));
 });
 
@@ -254,12 +252,13 @@ test("history: filters by result and end-to-end time start over at the first pag
   await screen.findByText("Page 1");
   await user.click(screen.getByRole("button", { name: "Next" }));
 
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Filter by result" }));
+  await user.click(screen.getByRole("combobox", { name: "Filter by result" }));
   await user.click(await screen.findByText("Hit the length limit"));
   await waitFor(() => assert.deepEqual(calls[calls.length - 1].results, ["length"]));
   assert.equal(calls[calls.length - 1].cursor, "");
   await screen.findByText("No request in this time range matches the filters");
 
+  await user.keyboard("{Escape}");
   await user.type(screen.getByRole("spinbutton", { name: "End-to-end ≥" }), "2");
   await waitFor(() => assert.equal(calls[calls.length - 1].minMs, 2000));
 });
@@ -508,4 +507,65 @@ test("history: the TTFT bounds go to the server", async () => {
     assert.equal(last.minTtftMs, 500);
     assert.equal(last.maxTtftMs, 2000);
   });
+});
+
+test("history: the bounds keep their units, 0 leaves an end open, and clearing the filters asks for everything again", async () => {
+  const calls: MonitorRequestsQuery[] = [];
+  api.monitorRequests = async (_id, q) => { calls.push(q); return historyPage([request({ id: "h1", api_key_id: 9, api_key_name: "batch" })], ""); };
+  renderView("history");
+  const user = userEvent.setup();
+  await screen.findByText("Page 1");
+  const last = () => calls[calls.length - 1];
+  await user.type(screen.getByRole("spinbutton", { name: "TTFT ≥" }), "300{Enter}");
+  await waitFor(() => assert.equal(last().minTtftMs, 300));
+  await user.type(screen.getByRole("spinbutton", { name: "TTFT ≤" }), "900");
+  await waitFor(() => assert.equal(last().maxTtftMs, 900));
+  await user.type(screen.getByRole("spinbutton", { name: "End-to-end ≤" }), "1.5");
+  await waitFor(() => assert.equal(last().maxMs, 1500));
+  assert.equal(last().minTtftMs, 300, "one bound leaves the others as they were");
+  await user.clear(screen.getByRole("spinbutton", { name: "End-to-end ≤" }));
+  await user.type(screen.getByRole("spinbutton", { name: "End-to-end ≤" }), "0");
+  await waitFor(() => assert.equal(last().maxMs, undefined));
+
+  // Passing through 0 on the way to a smaller number keeps what is typed, and
+  // milliseconds go out whole.
+  const most = screen.getByRole("spinbutton", { name: "End-to-end ≤" }) as HTMLInputElement;
+  await user.clear(most);
+  await user.type(most, "2");
+  await waitFor(() => assert.equal(last().maxMs, 2000));
+  await user.type(most, "0", { initialSelectionStart: 0, initialSelectionEnd: 1 });
+  await waitFor(() => assert.equal(last().maxMs, undefined));
+  assert.equal(most.value, "0", "the zero typed stays in the field");
+  await user.type(most, ".2");
+  assert.equal(most.value, "0.2");
+  await waitFor(() => assert.equal(last().maxMs, 200));
+  await user.type(screen.getByRole("spinbutton", { name: "TTFT ≤" }), ".6");
+  await waitFor(() => assert.equal(last().maxTtftMs, 901));
+
+  await user.click(screen.getByRole("combobox", { name: "Filter by result" }));
+  await user.click(await screen.findByRole("option", { name: "Hit the length limit" }));
+  await waitFor(() => assert.deepEqual(last().results, ["length"]));
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Clear" }));
+  await waitFor(() => assert.deepEqual(last().results, []));
+
+  // The caller filter goes back to every key, and the row filters stay.
+  await chooseOption(screen.getByRole("combobox", { name: "Filter by API key" }), "batch");
+  await waitFor(() => assert.equal(last().key, 9));
+  await chooseOption(screen.getByRole("combobox", { name: "Filter by API key" }), "All keys");
+  await waitFor(() => assert.equal(last().key, 0));
+  assert.equal(last().minTtftMs, 300);
+  await user.click(screen.getByRole("button", { name: "Reload" }));
+  assert.equal(last().minTtftMs, 300, "refreshing keeps the filters");
+  assert.equal((screen.getByRole("spinbutton", { name: "TTFT ≥" }) as HTMLInputElement).value, "300");
+});
+
+test("history: Enter on a row opens its details", async () => {
+  api.monitorRequests = async () => historyPage([request({ id: "h1" })], "");
+  api.telemetryExport = async () => { throw new Error("no telemetry"); };
+  renderView("history");
+  const row = within(await screen.findByRole("list", { name: "History" })).getAllByRole("listitem")[0];
+  row.focus();
+  await userEvent.setup().keyboard("{Enter}");
+  assert.ok(within(await screen.findByRole("dialog")).getByText("Request details"));
 });

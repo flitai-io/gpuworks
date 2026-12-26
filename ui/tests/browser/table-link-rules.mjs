@@ -11,14 +11,14 @@ export function tableLinkFindings() {
   const candidates = root.querySelectorAll('td a[href], td.resource-table-name button, button.hm-node-name, .page-header-breadcrumb a[href]');
   for (const el of candidates) {
     if (!visible(el) || el.closest('[aria-disabled="true"], [disabled]') || el.querySelector('button')) continue;
-    if (el.tagName === 'A' && el.matches('.ant-btn, [data-slot="button"], [role="button"]')) continue;
+    if (el.tagName === 'A' && el.matches('[data-slot="button"], [role="button"]')) continue;
     // Icons and copy/menu controls are not resource-name text.
     if (el.tagName === 'BUTTON' && !el.textContent.trim()) continue;
     const probe = document.createElement('span');
     probe.style.color = 'var(--fg-brand)';
     el.append(probe);
     const brand = getComputedStyle(probe).color;
-    // Legacy antd text links use the primary brand token; Zeron uses fg-brand.
+    // Text links use fg-brand or the primary brand token.
     // They differ in dark mode but are both intentional theme colors.
     probe.style.color = 'var(--brand)';
     const allowed = [brand, getComputedStyle(probe).color];

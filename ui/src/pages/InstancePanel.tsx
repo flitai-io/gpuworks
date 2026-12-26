@@ -2,12 +2,11 @@ import { useIcon } from "../lib/icon-context";
 import StartupStatusIcon from "./StartupStatusIcon";
 import DeploymentInfoField, { DeploymentInfoList } from "./DeploymentInfoField";
 import { runtimeFailureText, isProductMessage } from "../runtimeFailure";
-import type { Ref } from "react";
+import { useState, type Ref } from "react";
 import { storageDetailPath } from "./storage/storageLinks";
 import { launchCommand } from "./deploy/launchCommand";
-import { Space, Tooltip, Typography } from "antd";
+import { Tooltip } from "../components/ui/tooltip";
 import { Badge, Button, Progress, Tag } from "../pages/DeploymentControls";
-import { WarningFilled } from "@ant-design/icons";
 import { type Instance, type InstanceEvent } from "../api";
 import { Link, useNavigate } from "react-router-dom";
 import { stateLabel } from "./state";
@@ -55,6 +54,8 @@ export type InstanceView = "details" | "metrics";
 export default function InstancePanel({ inst, readyModel, sleepable, params, rank, imageDiffers, previousAttempt, nodeName, showNode, metricsRef, logExport }: { inst: Instance; logExport?: DeploymentLogExport; readyModel?: ReadyModel; previousAttempt?: boolean; nodeName?: string; showNode?: boolean; metricsRef?: Ref<HTMLDivElement>; sleepable?: boolean; params?: Record<string, unknown>; rank?: DistRank; imageDiffers?: boolean }) {
   const { t } = useTranslation("deployments");
   const { t: tCommon } = useTranslation(["common", "ai"]);
+  const [warningOpen, setWarningOpen] = useState(false);
+  const Info = useIcon("info");
   const ChevronDown = useIcon("chevron-down");
   // A report with no message of its own says what it is by its phase: a
   // multi-node follower's running report is "headless_up". A phase this
@@ -122,7 +123,7 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
                   <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
                     <span>{inst.uuid.slice(0, 12)}</span>
                     {live && terminalURL && (
-                      <Tooltip title={t("instanceTerminal.hint")} trigger={["hover", "focus"]}>
+                      <Tooltip content={t("instanceTerminal.hint")}>
                         <ZeronButton size="xs" variant="tertiary" onClick={() => window.open(terminalURL, "_blank", "noopener")}>
                           {t("instanceTerminal.open")}
                         </ZeronButton>
@@ -131,7 +132,7 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
                   </span>
                 </DeploymentInfoField>
                 <DeploymentInfoField label={t("instance.field.state")}>
-                  <Space size={4} wrap>
+                  <div className="inline-flex items-center gap-1 flex-wrap">
                     <Badge status={s.status} text={s.text} />
                     {previousAttempt && <span>{t("instance.previousAttempt")}</span>}
                     {inst.launch_config_outdated && <Tag color="orange">{t("instance.outdatedConfig")}</Tag>}
@@ -149,19 +150,19 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
                             : t("instance.rank.follower", { rank: rank.rank })}
                       </Tag>
                     )}
-                    {rank?.role === "follower" && <Typography.Text type="secondary">{t("replica.followerHint")}</Typography.Text>}
+                    {rank?.role === "follower" && <span className="text-fg-muted">{t("replica.followerHint")}</span>}
                     {!messageText && diagnosis}
                     {!messageText && exportDiagnostics}
-                  </Space>
+                  </div>
                 </DeploymentInfoField>
                 {showNode && (
                   <DeploymentInfoField label={t("detailLayout.node")}>{nodeName ?? inst.node_uuid}</DeploymentInfoField>
                 )}
                 <DeploymentInfoField label={t("instance.field.gpu")}>
-                  <Space size={4} wrap>
+                  <div className="inline-flex items-center gap-1 flex-wrap">
                     {assignedGpus.length ? assignedGpus.join(", ") : "—"}
                     {chosenGpus.length ? <Button size="small" type="link" onClick={() => navigate("/nodes", { state: { nodeUUID: inst.node_uuid, tab: "accelerators", highlight: schedule?.explain?.topo_highlight } })}>{t("instance.topology")}</Button> : null}
-                  </Space>
+                  </div>
                 </DeploymentInfoField>
                 <DeploymentInfoField label={t("instance.field.apiPort")}>{inst.api_port || "—"}</DeploymentInfoField>
                 {showScheduledGpus && (
@@ -169,7 +170,7 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
                 )}
                 {(inst.asleep || wakeSecs != null || (sleepLevel > 0 && weightGib != null)) && (
                   <DeploymentInfoField label={t("instance.field.sleep")}>
-                    <Space direction="vertical" size={2}>
+                    <div className="inline-flex flex-col gap-0.5">
                       {inst.asleep && (
                         <Tag color="orange">
                           {sleepOrder === 0
@@ -179,10 +180,10 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
                               : t("instance.sleeping", { level: sleepLevel, storage: sleepLevel === 1 ? t("instance.memory") : t("instance.disk") })}
                         </Tag>
                       )}
-                      {inst.asleep && inst.sleep_held && <Typography.Text type="secondary">{t("instance.held")}</Typography.Text>}
-                      {wakeSecs != null && t("instance.lastWake", { seconds: wakeSecs < 10 ? wakeSecs.toFixed(1) : Math.round(wakeSecs) })}
-                      {sleepLevel > 0 && weightGib != null && t("instance.sleepWeight", { storage: sleepLevel === 1 ? t("instance.hostMemory") : t("instance.disk"), gib: weightGib.toFixed(1) })}
-                    </Space>
+                      {inst.asleep && inst.sleep_held && <span className="text-fg-muted">{t("instance.held")}</span>}
+                      {wakeSecs != null && <span>{t("instance.lastWake", { seconds: wakeSecs < 10 ? wakeSecs.toFixed(1) : Math.round(wakeSecs) })}</span>}
+                      {sleepLevel > 0 && weightGib != null && <span>{t("instance.sleepWeight", { storage: sleepLevel === 1 ? t("instance.hostMemory") : t("instance.disk"), gib: weightGib.toFixed(1) })}</span>}
+                    </div>
                   </DeploymentInfoField>
                 )}
                 {schedule?.network?.compute && (
@@ -193,7 +194,7 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
                 {messageText && (!hasProgress || inst.state === "failed") && (
                   <DeploymentInfoField label={t("instance.field.message")}>
                     <div className="min-w-0">
-                      <Typography.Text type={inst.state === "failed" ? "danger" : undefined}>{messageText}</Typography.Text>
+                      <span className={inst.state === "failed" ? "text-fg-danger" : undefined}>{messageText}</span>
                       {(diagnosis || exportDiagnostics) && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           {diagnosis}
@@ -222,21 +223,23 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
                 </DeploymentInfoField>
                 <DeploymentInfoField label={t("instance.field.imageId")}>
                   {inst.image_digest_id ? (
-                    <Space size={4}>
+                    <div className="inline-flex items-center gap-1">
                       <InstanceLaunchValue title={inst.image_digest_id} copy={{ label: t("instance.copyImageId"), text: inst.image_digest_id }}>
                         {shortImageID(inst.image_digest_id)}
                       </InstanceLaunchValue>
                       {imageDiffers && (
-                        <Tooltip title={t("instance.imageMismatch.tooltip")} trigger={["hover", "focus"]}>
-                          <Button
-                            type="text"
-                            size="small"
+                        <Tooltip content={t("instance.imageMismatch.tooltip")} open={warningOpen} onOpenChange={setWarningOpen}>
+                          <ZeronButton
+                            variant="ghost" iconOnly
+                            size="sm"
                             aria-label={t("instance.imageMismatch.label")}
-                            icon={<Typography.Text type="warning"><WarningFilled /></Typography.Text>}
-                          />
+                            onClick={() => setWarningOpen(true)}
+                            onBlur={() => setWarningOpen(false)}
+                            className="text-fg-warning"
+                          ><Info aria-hidden size={16} /></ZeronButton>
                         </Tooltip>
                       )}
-                    </Space>
+                    </div>
                   ) : "—"}
                 </DeploymentInfoField>
                 {inst.model_files?.length ? (
@@ -248,7 +251,7 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
                             {file.storage_id ? (
                               <Link to={storageDetailPath(file.storage_id)}>{file.storage_name}</Link>
                             ) : (
-                              <Typography.Text type="secondary">{t("instance.storageGone")}</Typography.Text>
+                              <span className="text-fg-muted">{t("instance.storageGone")}</span>
                             )}
                             {file.storage_type && <LaunchBadge size="sm">{storageTypeLabel(tCommon, file.storage_type)}</LaunchBadge>}
                           </span>
@@ -279,7 +282,7 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
             <VRAMBreakdown inDetailCard breakdown={{ ...schedule.breakdown, source: "measured" }} measured={inst.measured} />
           ) : (
             <DetailSection title={t("vram.title", { ns: "deploy" })}>
-              <Typography.Text type="secondary">{t("instanceNoMeasuredMemory", { tab: t("instanceMetrics.gpuGroup") })}</Typography.Text>
+              <span className="text-fg-muted">{t("instanceNoMeasuredMemory", { tab: t("instanceMetrics.gpuGroup") })}</span>
             </DetailSection>
           ))}
           <InstanceLogs inst={inst} live={live} timeline={timeline} logExport={logExport}

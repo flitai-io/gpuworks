@@ -1,3 +1,4 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -99,7 +100,7 @@ export default function DecisionAudioSection({
         <div className="flex items-center gap-1.5">
           <h5 className="text-fg-default font-medium">
             {t("decision.audios")}
-            {audioField?.required && <span className="ml-0.5 text-danger" aria-hidden="true">*</span>}
+            {audioField?.required && <span className="ml-0.5 text-fg-danger" aria-hidden="true">*</span>}
           </h5>
           {hasRoles && roleHelp && <HelpTip content={roleHelp} label={t("decision.audioRoleHelpLabel")} />}
         </div>
@@ -146,16 +147,7 @@ export default function DecisionAudioSection({
                       />
                     </div>
                   )}
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    iconOnly
-                    disabled={index === 0}
-                    aria-label={t("decision.moveAudioUp", { name: clip.name })}
-                    onClick={() => onMoveUp(index)}
-                  >
-                    <ConsoleIcon.chevronDown className="rotate-180" />
-                  </Button>
+                  <TableAction icon="up" label={t("decision.moveAudioUp", { name: clip.name })} disabled={index === 0} hint={index === 0 ? t("firstRow", { ns: "settings" }) : undefined} onClick={() => onMoveUp(index)} />
                   <Button
                     variant="ghost"
                     size="xs"

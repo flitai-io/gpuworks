@@ -132,7 +132,7 @@ function UserRejectedAgentsNotice({ storageKey, closedBeforeUser, onCloseBeforeU
     hosts: hosts.length > HOSTS_NAMED ? t("rejects.hostsMore", { hosts: named, count: hosts.length }) : named,
     last: formatTime(agents[0].last),
   });
-  return <Notice tone="default"
+  return <Notice tone="warning"
     title={<>{t("rejects.summary", { count: agents.length })} <HelpTip content={t("rejects.causeHelp")} /></>}
     action={<>
       {onAddNode && <Button size="sm" onClick={onAddNode}>{t("action.add")}</Button>}

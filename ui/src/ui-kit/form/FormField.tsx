@@ -26,7 +26,7 @@ export function FormField<T extends FieldValues, N extends FieldPath<T>>({
   const describedBy = [description ? `${id}-description` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
   return (
     <Field name={field.name} invalid={fieldState.invalid} disabled={field.disabled} data-form-field={field.name}>
-      <FieldLabel htmlFor={id}>{label}{required && <span aria-hidden="true"> *</span>}</FieldLabel>
+      <FieldLabel className="w-fit max-w-full" htmlFor={id}>{label}{required && <span aria-hidden="true"> *</span>}</FieldLabel>
       {children({ ...field, id, "aria-required": !!required, "aria-invalid": fieldState.invalid, "aria-describedby": describedBy })}
       {description && <FieldDescription id={`${id}-description`}>{description}</FieldDescription>}
       {error && <FieldError id={`${id}-error`} match role="alert">{error}</FieldError>}

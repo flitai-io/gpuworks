@@ -1,5 +1,13 @@
+import CopyButton from "../../components/CopyButton";
+import { message } from "../../ui-kit/feedback";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { AutoTextarea } from "../../ui-kit/AutoTextarea";
+import { Notice } from "../../ui-kit/Notice";
+import { Facts } from "../../ui-kit/Facts";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Spinner } from "../../ui-kit/Spinner";
+import { Button } from "../../components/ui/button";
 import { useEffect, useState } from "react";
-import { Alert, Button, Descriptions, Input, Modal, Popconfirm, Space, Spin, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
 import { api, type PlatformSSHKey } from "../../api";
 import { apiErrorText } from "../../apiError";
@@ -57,48 +65,43 @@ export default function PlatformSSHKeyCard() {
     <SettingsSection
       title={t("sshKey.title")}
       extra={
-        <Space>
-          <Button onClick={() => setImportOpen(true)}>{t("sshKey.import")}</Button>
-          <Popconfirm title={t("sshKey.rotateConfirm")} description={t("sshKey.rotateWarning")} onConfirm={() => void rotate()}>
-            <Button danger loading={rotating}>{t("sshKey.rotate")}</Button>
-          </Popconfirm>
-        </Space>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={() => setImportOpen(true)}>{t("sshKey.import")}</Button>
+          <ConfirmPopover title={t("sshKey.rotateConfirm")} onConfirm={rotate} destructive
+            trigger={<Button variant="destructive" loading={rotating}>{t("sshKey.rotate")}</Button>}>
+            {t("sshKey.rotateWarning")}
+          </ConfirmPopover>
+        </div>
       }
     >
-      <Typography.Paragraph type="secondary">{t("sshKey.description")}</Typography.Paragraph>
-      {loadError && <Alert type="error" showIcon message={t("sshKey.loadFailed", { detail: loadError })} />}
-      {!loadError && !key && <Spin size="small" />}
+      <p className="text-fg-muted">{t("sshKey.description")}</p>
+      {loadError && <Notice tone="danger" title={t("sshKey.loadFailed", { detail: loadError })} />}
+      {!loadError && !key && <Spinner label={tCommon("picker.loading")} />}
       {key && (
-        <Descriptions column={1} size="small" bordered>
-          <Descriptions.Item label={t("sshKey.publicKey")}>
-            <Typography.Paragraph copyable code style={{ marginBottom: 0, wordBreak: "break-all" }}>{key.public_key}</Typography.Paragraph>
-          </Descriptions.Item>
-          <Descriptions.Item label={t("sshKey.fingerprint")}>{key.fingerprint}</Descriptions.Item>
-          <Descriptions.Item label={t("sshKey.createdAt")}>{formatTime(key.created_at)}</Descriptions.Item>
-          <Descriptions.Item label={t("sshKey.authorizeCommand")}>
-            <Typography.Paragraph copyable code style={{ marginBottom: 0, wordBreak: "break-all" }}>{key.authorize_command}</Typography.Paragraph>
-          </Descriptions.Item>
-        </Descriptions>
+        <Facts columns={1}  items={[
+          { key: "publicKey", label: t("sshKey.publicKey"), value: <><code className="break-all">{key.public_key}</code><CopyButton size="small" text={key.public_key} label={tCommon("copy.code")} /></> },
+          { key: "fingerprint", label: t("sshKey.fingerprint"), value: <>{key.fingerprint}</> },
+          { key: "createdAt", label: t("sshKey.createdAt"), value: <>{formatTime(key.created_at)}</> },
+          { key: "authorizeCommand", label: t("sshKey.authorizeCommand"), value: <><code className="break-all">{key.authorize_command}</code><CopyButton size="small" text={key.authorize_command} label={tCommon("copy.code")} /></> },
+        ]} />
       )}
-      <Modal
-        title={t("sshKey.importTitle")}
-        open={importOpen}
-        onCancel={() => setImportOpen(false)}
-        onOk={() => void importKey()}
-        okText={t("sshKey.import")}
-        okButtonProps={{ disabled: !importPEM.trim() }}
-        confirmLoading={importing}
-        destroyOnHidden
-      >
-        <Typography.Paragraph type="secondary">{t("sshKey.importHelp")}</Typography.Paragraph>
-        <Input.TextArea
-          rows={8}
-          value={importPEM}
-          onChange={(event) => setImportPEM(event.target.value)}
-          placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-          aria-label={t("sshKey.privateKey")}
-        />
-      </Modal>
+      <Dialog open={importOpen} onOpenChange={(next) => { if (!importing) setImportOpen(next); }}>
+        <DialogContent size="lg" closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={importing}>
+          <DialogHeader><DialogTitle>{t("sshKey.importTitle")}</DialogTitle></DialogHeader>
+          <p className="text-fg-muted">{t("sshKey.importHelp")}</p>
+          <AutoTextarea
+            minRows={8} maxRows={8} spellCheck={false} autoComplete="off"
+            value={importPEM}
+            onChange={(event) => setImportPEM(event.target.value)}
+            placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+            aria-label={t("sshKey.privateKey")}
+          />
+          <DialogFooter>
+            <Button variant="ghost" disabled={importing} onClick={() => setImportOpen(false)}>{t("common.cancel")}</Button>
+            <Button loading={importing} disabled={!importPEM.trim()} onClick={() => void importKey()}>{t("sshKey.import")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </SettingsSection>
   );
 }

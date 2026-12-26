@@ -9,13 +9,14 @@ const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["apikeys"]);
 const { act, cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { MemoryRouter } = await import("react-router-dom");
+const { MemoryRouter, useNavigate, useLocation } = await import("react-router-dom");
 const { api } = await import("../src/api.ts");
 const { analyticsApi } = await import("../src/analyticsApi.ts");
-const { consoleManifestApi } = await import("../src/consoleManifest.ts");
-const { refreshConsoleManifest, resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { default: APIKeysPage } = await import("../src/pages/APIKeysPage.tsx");
 const k = locale.apikeys;
+const { consoleManifestApi } = await import("../src/consoleManifest.ts");
+const { resetConsoleManifestForTest, loadConsoleManifest, refreshConsoleManifest } = await import("../src/extensions/featureAccess.ts");
 const originalManifest = consoleManifestApi.manifest;
 const original = { apiKeys: api.apiKeys, platformTokens: api.platformTokens, createApiKey: api.createApiKey, revokeApiKey: api.revokeApiKey, setApiKeyScope: api.setApiKeyScope, deployments: api.deployments };
 const all = { all_deployments: true, deployments: [] };
@@ -29,7 +30,8 @@ const deployments = [
   { id: 7, name: "qwen", served_name: "qwen-chat" },
   { id: 9, name: "llama", served_name: "llama" },
 ] as unknown as import("../src/api.ts").Deployment[];
-function setup(items: import("../src/api.ts").ApiKey[] = [], actions: string[] | null | Error = ["apikeys.read", "apikeys.manage"]) {
+const isChecked = (control: HTMLElement) => control.getAttribute("aria-checked") === "true";
+function setup(items: import("../src/api.ts").ApiKey[] = [], actions: string[] | null | Error = ["apikeys.read", "apikeys.manage"], entry = "/apikeys") {
   resetConsoleManifestForTest();
   consoleManifestApi.manifest = async () => {
     if (actions instanceof Error) throw actions;
@@ -50,8 +52,15 @@ function setup(items: import("../src/api.ts").ApiKey[] = [], actions: string[] |
     created.push(name);
     return { key: "gw-ONE_TIME_SECRET", name };
   };
-  render(<MemoryRouter><I18nextProvider i18n={i18n}><APIKeysPage /></I18nextProvider></MemoryRouter>);
-  return { created, refreshActions, user: userEvent.setup(), keyReads: () => keyReads, platformTokenReads: () => platformTokenReads };
+  let navigate: ReturnType<typeof useNavigate>;
+  let search = "";
+  function Location() {
+    navigate = useNavigate();
+    search = useLocation().search;
+    return null;
+  }
+  render(<MemoryRouter initialEntries={[entry]}><Location /><I18nextProvider i18n={i18n}><FeedbackHost /><APIKeysPage /></I18nextProvider></MemoryRouter>);
+  return { platformTokenReads: () => platformTokenReads, created, refreshActions, search: () => search, go: (delta: number) => act(async () => { await navigate(delta); }), user: userEvent.setup(), keyReads: () => keyReads };
 }
 afterEach(() => {
   cleanup();
@@ -113,8 +122,7 @@ test("keyboard creation remains single-flight and preserves the API name value",
   const dialog = await screen.findByRole("dialog");
   const input = within(dialog).getByRole("textbox");
   await user.type(input, "my-app");
-  fireEvent.keyDown(input, { key: "Enter", code: "Enter", keyCode: 13 });
-  fireEvent.keyDown(input, { key: "Enter", code: "Enter", keyCode: 13 });
+  await user.keyboard("{Enter}{Enter}");
   await waitFor(() => assert.equal(calls, 1));
   release();
   assert.ok(await screen.findByText("gw-ONE_TIME_SECRET"));
@@ -217,11 +225,13 @@ test("creating defaults to all services and a limited token needs at least one",
   await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
   assert.ok(await within(dialog).findByText(k.scope.required));
   assert.equal(sent.length, 0);
-  // Pick a service with the keyboard: open the list, then Enter.
+  // Pick a service with the keyboard: open the list, move to the first, then Enter.
   const combo = within(dialog).getByRole("combobox", { name: k.scope.pick });
-  fireEvent.mouseDown(combo);
-  await screen.findByText("qwen (qwen-chat)", { selector: ".ant-select-item-option-content" });
-  fireEvent.keyDown(combo, { key: "Enter", keyCode: 13 });
+  await user.click(combo);
+  await screen.findByRole("option", { name: "qwen (qwen-chat)" });
+  await user.keyboard("{ArrowDown}{Enter}");
+  // Escape closes the list, not the dialog around it.
+  await user.keyboard("{Escape}");
   await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
   await waitFor(() => assert.deepEqual(sent, [{ name: "limited", scope: { all_deployments: false, deployment_ids: [7] } }]));
 });
@@ -239,7 +249,7 @@ test("editing a token's scope starts from its current one and saves the new one"
   const row = (await screen.findByText("scoped-app")).closest("tr")!;
   await user.click(within(row).getByRole("button", { name: i18n.t("apikeys:scope.editAria", { name: "scoped-app" }) }));
   const dialog = await screen.findByRole("dialog");
-  assert.ok((within(dialog).getByRole("radio", { name: k.scope.some }) as HTMLInputElement).checked);
+  assert.ok(isChecked(within(dialog).getByRole("radio", { name: k.scope.some })));
   assert.ok(await within(dialog).findByText("qwen (qwen-chat)"));
   await user.click(within(dialog).getByRole("radio", { name: k.scope.all }));
   await user.click(within(dialog).getByRole("button", { name: k.actions.save }));
@@ -247,7 +257,7 @@ test("editing a token's scope starts from its current one and saves the new one"
   assert.ok(screen.getByRole("dialog"), "a refused save keeps the dialog open");
   fail = false;
   await user.click(within(dialog).getByRole("button", { name: k.actions.save }));
-  // antd keeps a closing dialog mounted through its exit animation; the
+  // A closing dialog stays mounted through its exit animation; the
   // success notice is what says the save went through.
   assert.ok(await screen.findByText(k.scope.saved));
   assert.deepEqual(calls, [
@@ -288,7 +298,7 @@ for (const closeWith of ["cancel", "Escape"] as const) {
       assert.equal((within(reopened).getByRole("textbox") as HTMLInputElement).value, "");
       assert.ok(within(reopened).queryByText(k.create.nameRequired) === null, "name validation is cleared");
       assert.ok(within(reopened).queryByText(k.scope.required) === null, "scope validation is cleared");
-      assert.equal((within(reopened).getByRole("radio", { name: k.scope.all }) as HTMLInputElement).checked, true);
+      assert.equal(isChecked(within(reopened).getByRole("radio", { name: k.scope.all })), true);
       assert.equal(created.length, 0);
     });
   }
@@ -316,6 +326,16 @@ test("a viewer the manifest lists no apikeys.read to sees only the platform toke
   }
 });
 
+test("without either grant even a platform URL shows only the page header", async () => {
+  const { keyReads, platformTokenReads } = setup([], [], "/apikeys?tab=platform");
+  await act(async () => { await loadConsoleManifest(); });
+  assert.ok(screen.getByText(k.title));
+  assert.equal(screen.queryByText(k.gateway.title), null);
+  assert.equal(screen.queryByText(k.platform.title), null);
+  assert.equal(keyReads(), 0);
+  assert.equal(platformTokenReads(), 0);
+});
+
 test("read-only and unlisted actions hide inference writes and do not load platform tokens", async () => {
   const item = { name: "svc", prefix: "gw-svc000000", user_id: 7, created_at: "2026-12-01T00:00:00Z", ...all };
   for (const actions of [["apikeys.read"], ["apikeys.read", "apikeys.manage_all"], null]) {
@@ -332,9 +352,65 @@ test("read-only and unlisted actions hide inference writes and do not load platf
   }
 });
 
+test("services kept while switching to all come back, and are not sent with all", async () => {
+  const { user } = setup();
+  const sent: unknown[] = [];
+  api.createApiKey = async (name, scope) => { checkScope(scope); sent.push({ name, scope }); throw new Error("not now"); };
+  await user.click(await screen.findByRole("button", { name: k.create.button }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByRole("textbox"), "  spaced  ");
+  await user.click(within(dialog).getByRole("radio", { name: k.scope.some }));
+  await user.click(within(dialog).getByRole("combobox", { name: k.scope.pick }));
+  await user.click(await screen.findByRole("option", { name: "llama" }));
+  await user.click(await screen.findByRole("option", { name: "qwen (qwen-chat)" }));
+  await user.keyboard("{Escape}");
+  await user.click(within(dialog).getByRole("radio", { name: k.scope.all }));
+  await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
+  await waitFor(() => assert.deepEqual(sent, [{ name: "  spaced  ", scope: { all_deployments: true, deployment_ids: [] } }]));
+  await user.click(within(dialog).getByRole("radio", { name: k.scope.some }));
+  assert.ok(within(dialog).getByText("llama"));
+  await waitFor(() => assert.equal((within(dialog).getByRole("button", { name: k.actions.create }) as HTMLButtonElement).disabled, false));
+  await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
+  await waitFor(() => assert.deepEqual(sent[1], { name: "  spaced  ", scope: { all_deployments: false, deployment_ids: [9, 7] } }));
+});
+
+test("a scope left unsaved is not what the same token opens with next time", async () => {
+  const { user } = setup([{ name: "scoped-app", prefix: "gw-scope0000", created_at: "2026-10-13T00:00:00Z", all_deployments: false, deployments: [{ id: 7, name: "qwen", served_name: "qwen-chat" }] }]);
+  const saved: unknown[] = [];
+  let release!: () => void;
+  api.setApiKeyScope = async (prefix, scope) => { saved.push({ prefix, scope }); await new Promise<void>((resolve) => { release = resolve; }); return { name: "scoped-app", prefix, created_at: "2026-10-13T00:00:00Z", ...all }; };
+  const edit = i18n.t("apikeys:scope.editAria", { name: "scoped-app" });
+  await user.click(await screen.findByRole("button", { name: edit }));
+  let dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("radio", { name: k.scope.all }));
+  await user.click(within(dialog).getByRole("button", { name: k.actions.cancel }));
+  await waitFor(() => assert.ok(screen.queryByRole("dialog") === null));
+  await user.click(screen.getByRole("button", { name: edit }));
+  dialog = await screen.findByRole("dialog");
+  assert.equal(isChecked(within(dialog).getByRole("radio", { name: k.scope.some })), true);
+  await user.click(within(dialog).getByRole("button", { name: k.actions.save }));
+  await waitFor(() => assert.deepEqual(saved, [{ prefix: "gw-scope0000", scope: { all_deployments: false, deployment_ids: [7] } }]));
+  // While it saves, neither Escape nor Cancel leaves the dialog.
+  await user.keyboard("{Escape}");
+  assert.ok(screen.getByRole("dialog"));
+  assert.equal((within(dialog).getByRole("button", { name: k.actions.cancel }) as HTMLButtonElement).disabled, true);
+  release();
+  await waitFor(() => assert.ok(screen.queryByRole("dialog") === null));
+});
+
+test("a refused revoke says why and keeps the token", async () => {
+  const { user } = setup([{ name: "live-app", prefix: "gw-live00000", created_at: "2026-10-13T00:00:00Z", ...all }]);
+  api.revokeApiKey = async () => { throw new Error("revoke refused"); };
+  await user.click(await screen.findByRole("button", { name: k.actions.revoke }));
+  await waitFor(() => assert.ok(screen.getAllByRole("button", { name: k.actions.revoke }).length > 1));
+  await user.click(screen.getAllByRole("button", { name: k.actions.revoke }).at(-1)!);
+  assert.ok(await screen.findByText(/revoke refused/));
+  assert.ok(screen.getByText("live-app"));
+});
+
 test("a failed first manifest read keeps inference keys readable and hides management controls until recovery", async () => {
   const item = { name: "svc", prefix: "gw-svc000000", user_id: 7, created_at: "2026-12-01T00:00:00Z", ...all };
-  const { refreshActions, platformTokenReads } = setup([item], new Error("offline"));
+  const { user, refreshActions, platformTokenReads } = setup([item], new Error("offline"));
   assert.ok(await screen.findByText(item.prefix));
   assert.equal(screen.queryByRole("button", { name: k.create.button }), null);
   assert.equal(screen.queryByRole("button", { name: k.actions.revoke }), null);
@@ -345,10 +421,47 @@ test("a failed first manifest read keeps inference keys readable and hides manag
   await refreshActions(["apikeys.read", "apikeys.manage", "platform_tokens.manage"]);
   assert.ok(screen.getByRole("button", { name: k.create.button }));
   assert.ok(screen.getByRole("button", { name: k.actions.revoke }));
-  assert.ok(screen.getByText(k.platform.title));
+  await user.click(screen.getByRole("tab", { name: k.platform.title }));
   assert.ok(screen.getByRole("button", { name: k.platform.create }));
   assert.ok(platformTokenReads() > 0);
 });
+
+for (const timing of ["during creation", "while the secret is visible"]) {
+  test(`the one-time platform token survives loss of manage access ${timing}`, async () => {
+    const { user, refreshActions, platformTokenReads } = setup([], ["apikeys.read", "platform_tokens.manage"], "/apikeys?tab=platform");
+    const originalCreate = api.createPlatformToken;
+    const secret = "gwp_ONCE";
+    let finishCreate: (() => void) | undefined;
+    api.createPlatformToken = ({ name, scope }) => new Promise((resolve) => {
+      finishCreate = () => resolve({ token: secret, item: { id: 1, name, scope, prefix: "gwp_ONCE", created_at: "2026-12-01T00:00:00Z", expires_at: null, last_used_at: null } });
+    });
+    try {
+      await user.click(await screen.findByRole("button", { name: k.platform.create }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await user.type(dialog.getByRole("textbox"), "ci");
+      await user.click(dialog.getByRole("button", { name: k.actions.create }));
+      await waitFor(() => assert.ok(finishCreate));
+      const beforeCreate = platformTokenReads();
+      if (timing === "while the secret is visible") {
+        await act(async () => finishCreate!());
+        assert.ok(await screen.findByText(secret));
+        await waitFor(() => assert.ok(platformTokenReads() > beforeCreate, "a successful create refreshes the mounted list"));
+      }
+
+      const before = platformTokenReads();
+      await refreshActions(["apikeys.read"]);
+      assert.ok(screen.queryByText(k.platform.title) === null, "the platform tab is gone");
+      await waitFor(() => assert.ok(screen.queryByRole("dialog", { name: k.platform.createTitle }) === null));
+      if (timing === "during creation") await act(async () => finishCreate!());
+      assert.ok(await screen.findByText(secret));
+      assert.equal(platformTokenReads(), before, "a late create must not refresh the unmounted list");
+      await user.click(screen.getByRole("button", { name: k.secret.saved }));
+      await waitFor(() => assert.ok(!document.body.innerHTML.includes(secret)));
+    } finally {
+      api.createPlatformToken = originalCreate;
+    }
+  });
+}
 
 test("a tenant's administrator manages keys without the priority control or a link to Usage analytics, and the classes are never read", async () => {
   const originalClasses = api.priorityClasses;
@@ -388,4 +501,26 @@ test("a tenant's administrator manages keys without the priority control or a li
   } finally {
     api.priorityClasses = originalClasses;
   }
+});
+
+test("token tabs restore the URL, commit only on activation and preserve open dialogs across history", async () => {
+  const { user, search, go } = setup([], ["apikeys.read", "apikeys.manage", "platform_tokens.manage"], "/apikeys?tab=platform&from=mcp");
+  const platform = await screen.findByRole("tab", { name: k.platform.title, selected: true });
+  assert.ok(screen.getByRole("button", { name: k.platform.create }));
+  platform.focus();
+  await user.keyboard("{ArrowLeft}");
+  assert.equal(search(), "?tab=platform&from=mcp");
+  await user.keyboard("{Enter}");
+  assert.equal(search(), "?tab=inference&from=mcp");
+  await user.click(screen.getByRole("button", { name: k.create.button }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByRole("textbox"), "keep-me");
+  await go(-1);
+  assert.equal(search(), "?tab=platform&from=mcp");
+  assert.ok(within(screen.getByRole("dialog")).getByDisplayValue("keep-me"));
+  await user.click(within(dialog).getByRole("button", { name: k.actions.create }));
+  assert.ok(await screen.findByText("gw-ONE_TIME_SECRET"));
+  await go(1);
+  assert.equal(search(), "?tab=inference&from=mcp");
+  assert.ok(within(screen.getByRole("dialog")).getByText("gw-ONE_TIME_SECRET"));
 });

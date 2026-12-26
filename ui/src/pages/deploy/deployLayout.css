@@ -30,3 +30,15 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.deploy-workbench-body.deploy-node-fields,
+.deploy-node-fields > .deploy-locked-group {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.deploy-config-inputs [role="tab"][data-disabled] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

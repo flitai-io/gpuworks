@@ -360,7 +360,7 @@ def exercise(page, context, server, artifacts, report, locale, data, token, hold
     expect(parent).to_be_visible()
     delete_title = listings['delete']['title'].replace('{{name}}', data['name'])
     # The header Delete button includes the icon's accessible name.
-    remove = parent.locator('.ant-drawer-extra').get_by_role(
+    remove = parent.locator('[data-slot=dialog-header]').get_by_role(
         'button', name=listings['delete']['button'])
     dep_path = containers.DEPLOYMENTS + '/' + str(dep_id)
     deletes = []

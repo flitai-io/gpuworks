@@ -1,7 +1,10 @@
+import { Spinner } from "../../ui-kit/Spinner";
+import { Result } from "../../ui-kit/Result";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { DoneIcon } from "../models/icons";
 import { useEffect, useState } from "react";
 import { api, type InferenceTemplateIndex } from "../../api";
-import { Button, Empty, Space, Spin, Tag, Typography } from "antd";
-import { CheckCircleOutlined } from "@ant-design/icons";
 import type {
   DetectedTemplateChip,
   InferenceProfileSummary,
@@ -94,33 +97,30 @@ export default function TemplateRecommendations({
   const matches = allProfiles.filter((item) => item.compatible);
   if (!model)
     return (
-      <Typography.Text type="secondary">
+      <span className="text-fg-muted">
         {t("templateRecommendations.selectModel")}
-      </Typography.Text>
+      </span>
     );
   if (!targetVendor)
     return (
-      <Typography.Text type="secondary">
+      <span className="text-fg-muted">
         {t("templateRecommendations.selectVendor")}
-      </Typography.Text>
+      </span>
     );
-  if (currentSupport?.error) return <Typography.Text type="danger">{t("templateRecommendations.loadFailed", { detail: currentSupport.error })}</Typography.Text>;
-  if (!currentSupport?.index) return <Spin />;
+  if (currentSupport?.error) return <span className="text-fg-danger">{t("templateRecommendations.loadFailed", { detail: currentSupport.error })}</span>;
+  if (!currentSupport?.index) return <Spinner label={t("common:picker.loading")} />;
   const hidden = allProfiles.filter((item) => !item.compatible);
   const hardware = currentHardware(chips);
   if (!allProfiles.length)
     return (
-      <Empty
-        image={Empty.PRESENTED_IMAGE_SIMPLE}
-        description={t("templateRecommendations.empty")}
-      />
+      <Result title={t("templateRecommendations.empty")} />
     );
   return (
     <div>
       {!matches.length && (
-        <Typography.Text type="secondary">
+        <span className="text-fg-muted">
           {t("templateRecommendations.empty")}
-        </Typography.Text>
+        </span>
       )}
       <div className="deploy-template-grid">
         {matches.map(({ template, profile }) => {
@@ -131,39 +131,42 @@ export default function TemplateRecommendations({
               key={`${template.id}:${profile.name}`}
               className={`deploy-template-option${selected ? " is-selected" : ""}`}
               onClick={() => onSelect(template, profile)}
+              variant="tertiary"
+              aria-pressed={selected}
+              contentClassName="w-full justify-start"
             >
-              <Space direction="vertical" size={3} align="start">
-                <Space>
-                  <Typography.Text strong>
+              <div className="inline-flex flex-col items-start gap-[3px]">
+                <span className="inline-flex items-center gap-2">
+                  <strong>
                     {template.display_title || template.model_id}
-                  </Typography.Text>
-                  {selected && <CheckCircleOutlined />}
-                </Space>
-                <Typography.Text type="secondary">
+                  </strong>
+                  {selected && <DoneIcon className="size-4 text-brand" aria-hidden />}
+                </span>
+                <span className="text-fg-muted">
                   {specDisplayName(profile, i18n.language)} · {profile.engine} ·{" "}
                   {profile.scenario || t("templateRecommendations.general")}
-                </Typography.Text>
-                <Typography.Text type="secondary">
+                </span>
+                <span className="text-fg-muted">
                   {t("templateRecommendations.requires")}:{" "}
-                  <Typography.Text code>
+                  <code>
                     {predicateLabel(profile)}
-                  </Typography.Text>
-                </Typography.Text>
-                <Typography.Text type="secondary">
+                  </code>
+                </span>
+                <span className="text-fg-muted">
                   {profileMeta(profile, t)}
-                </Typography.Text>
-                <Tag color="green">
+                </span>
+                <Badge status="success" size="sm">
                   {t("templateRecommendations.deployable")}
-                </Tag>
-              </Space>
+                </Badge>
+              </div>
             </Button>
           );
         })}
       </div>
-      <Typography.Text type="secondary" className="deploy-template-hardware">
+      <span className="text-fg-muted deploy-template-hardware">
         {t("templateRecommendations.currentHardware")}: {hardware}
         <br />{t("templateRecommendations.compatibilityScope")}
-      </Typography.Text>
+      </span>
       {hidden.length > 0 && (
         <details className="deploy-template-unavailable">
           <summary>
@@ -172,22 +175,19 @@ export default function TemplateRecommendations({
             })}
           </summary>
           {hidden.map(({ template, profile }) => (
-            <Typography.Paragraph
-              key={`${template.id}:${profile.name}`}
-              type="secondary"
-            >
+            <p key={`${template.id}:${profile.name}`} className="text-fg-muted">
               <strong>{template.display_title || template.model_id}</strong> ·{" "}
               {specDisplayName(profile, i18n.language)} · {profile.engine} ·{" "}
               {profileMeta(profile, t)}
               <br />
               {t("templateRecommendations.requires")}:{" "}
-              <Typography.Text code>
+              <code>
                 {predicateLabel(profile)}
-              </Typography.Text>
+              </code>
               <br />
               {t("templateRecommendations.currentHardware")}: {hardware} ·{" "}
               {t("templateRecommendations.chipUnavailable")}
-            </Typography.Paragraph>
+            </p>
           ))}
         </details>
       )}

@@ -112,11 +112,27 @@ test("a filter narrows the visible rows to the given deployment ids", () => {
 test("a signal narrowing is a toolbar filter chip beside the column filters, and its clear goes to the owner", async () => {
   let cleared = 0;
   renderTable({ signalFilter: { label: "Ready replicas", deploymentIds: [103, 107] }, onClearSignalFilter: () => { cleared++; } });
-  const toolbar = screen.getByRole("heading", { name: "Inference Services" }).closest(".resource-table-toolbar") as HTMLElement;
+  const toolbar = screen.getByRole("searchbox", { name: "Search service, engine, or node" }).closest(".resource-table-toolbar") as HTMLElement;
   const chip = within(within(toolbar).getByRole("group", { name: "Filtered" })).getByRole("button", { name: "Clear filter: Signal Ready replicas" });
   assert.equal(chip.textContent, "Signal: Ready replicas");
   await userEvent.setup().click(chip);
   assert.equal(cleared, 1);
+});
+
+test("the search finds a service by name, engine or the node it runs on, and says when none matches", async () => {
+  const user = userEvent.setup();
+  const on = (deployment_id: number, name: string, engine: string, node: string): MonitorService => ({ ...services[0], deployment_id, name, engine, placement: { nodes: [node], nnodes: 1, gpus_per_node: 1 } });
+  renderTable({ services: [on(1, "chat", "vllm", "rack-a"), on(2, "embed", "sglang", "rack-b")] } as never);
+  const box = screen.getByRole("searchbox", { name: "Search service, engine, or node" });
+  for (const [typed, found, gone] of [["cha", "chat", "embed"], ["sglang", "embed", "chat"], ["rack-a", "chat", "embed"]]) {
+    await user.clear(box);
+    await user.type(box, typed);
+    assert.ok(screen.getByText(found));
+    assert.equal(screen.queryByText(gone) === null, true, `${typed} leaves out ${gone}`);
+  }
+  await user.clear(box);
+  await user.type(box, "nowhere");
+  assert.ok(screen.getByText("No service matches the search"));
 });
 
 test("a multi-node service's sub-line shows nodes x cards in rank order, and a TP only when the server sent one", () => {
@@ -297,4 +313,15 @@ test("offline services use warning status in both the summary and table while fa
   assert.equal(within(failed).getByText("Failed", { exact: true }).closest('[data-slot="badge"]')?.getAttribute("data-status"), "danger");
   const summary = screen.getByRole("group", { name: "Service state" });
   assert.equal(within(summary).getByRole("button", { name: "Offline 1" }).querySelector('[data-slot="badge"]')?.getAttribute("data-status"), "warning");
+});
+
+test("sleeping services have the purple health marker and offline still warns", async () => {
+  const { Badge } = await import("../src/components/ui/badge.tsx");
+  render(<Badge variant="dot" color="purple">Reference marker</Badge>);
+  renderTable({ services: [{ ...services[0], state: "asleep" }, { ...services[1], state: "offline" }] });
+  const badge = (name: string) => screen.getByText(name).closest('[data-slot="badge"]')!;
+  const marker = (name: string) => badge(name).querySelector<HTMLElement>('[data-slot="badge-marker"]')!.style.backgroundColor;
+  assert.ok(marker("Reference marker"));
+  assert.equal(marker("Asleep"), marker("Reference marker"));
+  assert.equal(badge("Offline").getAttribute("data-status"), "warning");
 });

@@ -13,7 +13,7 @@ export function MarketSourceButton() {
   return <>
     <Button variant="tertiary" onClick={() => setOpen(true)}>{t("market.changeSource")}</Button>
     {open && <Dialog open onOpenChange={setOpen}>
-      <DialogContent size="lg" closeButtonLabel={t("online.close")}>
+      <DialogContent nestedBackdrop size="lg" closeButtonLabel={t("online.close")}>
         <DialogHeader>
           <DialogTitle>{t("market.changeSource")}</DialogTitle>
           <DialogDescription>{t("market.changeSourceHint")}</DialogDescription>

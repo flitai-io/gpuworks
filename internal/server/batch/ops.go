@@ -334,9 +334,10 @@ func (s *Service) ListBatches(owner Owner, after string, limit int) (batches []B
 }
 
 // ListBatchesPage lists one page of the owner's batches, those in one of
-// statuses when any is given, with the number of batches that match.
-func (s *Service) ListBatchesPage(owner Owner, statuses []string, offset, limit int) ([]Batch, int, error) {
-	return s.apiRepo.ListBatchesPage(owner, statuses, offset, limit)
+// statuses when any is given and whose id or model contains search when it
+// is, with the number of batches that match.
+func (s *Service) ListBatchesPage(owner Owner, statuses []string, search string, offset, limit int) ([]Batch, int, error) {
+	return s.apiRepo.ListBatchesPage(owner, statuses, search, offset, limit)
 }
 
 // CountByStatus counts the owner's batches in each of the statuses without

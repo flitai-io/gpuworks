@@ -200,3 +200,10 @@ test("the instance cell is a real link that keyboard/AT users can tab to and act
   await userEvent.setup().keyboard("{Enter}");
   assert.equal(seenPath, "/deployments");
 });
+
+test("a sleeping replica is no warning, a failed one is a danger", () => {
+  renderTable([{ ...fullyCollected, state: "asleep" }, { ...fullyCollected, instance_uuid: "failed-one", state: "failed" }]);
+  const badge = (text: string) => screen.getByText(text).closest<HTMLElement>('[data-slot="badge"]')!;
+  assert.equal(badge("Asleep").getAttribute("data-status"), null);
+  assert.equal(badge("Failed").getAttribute("data-status"), "danger");
+});

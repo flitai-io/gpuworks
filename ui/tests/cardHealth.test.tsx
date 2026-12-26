@@ -38,12 +38,13 @@ const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
 const { formatClock } = await import("../src/i18n/datetime.ts");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
 const NodeHealthTab = (await import("../src/components/cardHealth/NodeHealthTab.tsx")).default;
 const CardHealthTab = (await import("../src/components/cardHealth/CardHealthTab.tsx")).default;
 
 const apiAny = api as unknown as Record<string, unknown>;
 const saved = { nodeHealthChecks: apiAny.nodeHealthChecks, nodeHealthRecords: apiAny.nodeHealthRecords, cardCheckDetail: apiAny.cardCheckDetail, recheckCard: apiAny.recheckCard };
-afterEach(() => { cleanup(); Object.assign(apiAny, saved); });
+afterEach(() => { cleanup(); message.destroy(); Object.assign(apiAny, saved); });
 after(() => { closeChannels(); dom.window.close(); });
 
 const now = new Date().toISOString();
@@ -73,7 +74,7 @@ const record = {
   code: "RUNTIME_UNUSABLE", started_at: now, last_seen_at: now, duration_seconds: 7200, count: 9, flapping: true, ongoing: true,
   first_evidence: [{ name: "Detail", value: "cuCtxCreate=999" }], latest_evidence: [{ name: "Detail", value: "cuCtxCreate=999" }],
 };
-const show = (ui: React.ReactNode) => render(<I18nextProvider i18n={i18n}>{ui}</I18nextProvider>);
+const show = (ui: React.ReactNode) => render(<I18nextProvider i18n={i18n}><FeedbackHost />{ui}</I18nextProvider>);
 const fill = (template: string, values: Record<string, unknown>) => template.replace(/{{(\w+)}}/g, (_, k) => String(values[k]));
 
 test("every server card-health notice has English and Chinese copy", () => {
@@ -421,4 +422,119 @@ test("node and card health tabs show the leader-change origin only when the serv
   } finally {
     await i18n.changeLanguage("en");
   }
+});
+
+test("recheck disables while pending, prevents duplicate submits, and surfaces API errors without reloading", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  let loads = 0;
+  let calls = 0;
+  let rejectRecheck!: (err: Error) => void;
+  apiAny.nodeHealthChecks = async () => { loads++; return table(); };
+  apiAny.nodeHealthRecords = async () => records();
+  apiAny.cardCheckDetail = async () => ({ ident: "uuid:GPU-b", check: "runtime", last: { status: "fail", at: now, evidence: [] } });
+  apiAny.recheckCard = () => {
+    calls++;
+    return new Promise((_, reject) => { rejectRecheck = reject; });
+  };
+  show(<NodeHealthTab nodeUUID="n-1" />);
+  await screen.findByText(ch.check.runtime);
+  await user.click(screen.getAllByRole("button").find((b) => b.getAttribute("data-status") === "fail")!);
+  const button = (await screen.findByRole("button", { name: ch.recheck })) as HTMLButtonElement;
+  await user.click(button);
+  await waitFor(() => assert.equal(button.disabled, true));
+  assert.equal(button.getAttribute("aria-busy"), "true");
+  await user.click(button);
+  assert.equal(calls, 1);
+  rejectRecheck(new APIError("NODE_OFFLINE", undefined, "the node is offline", 409));
+  await screen.findByText(i18n.getResourceBundle("en", "common").apiError.NODE_OFFLINE);
+  await waitFor(() => assert.equal(button.disabled, false));
+  assert.equal(loads, 1);
+});
+
+test("recheck reports skipped and failed runtime answers and reloads the table", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  let loads = 0;
+  apiAny.nodeHealthChecks = async () => { loads++; return table(); };
+  apiAny.nodeHealthRecords = async () => records();
+  apiAny.cardCheckDetail = async () => ({ ident: "uuid:GPU-b", check: "runtime", last: { status: "fail", at: now, evidence: [] } });
+  apiAny.recheckCard = async () => ({
+    ident: "uuid:GPU-b",
+    check: "runtime",
+    last: { status: "skip", code: "CARD_CHECK_SKIPPED_BUSY", at: now, evidence: [] },
+  });
+  show(<NodeHealthTab nodeUUID="n-1" />);
+  await screen.findByText(ch.check.runtime);
+  await user.click(screen.getAllByRole("button").find((b) => b.getAttribute("data-status") === "fail")!);
+  const recheckBtn = (await screen.findByRole("button", { name: ch.recheck })) as HTMLButtonElement;
+  await user.click(recheckBtn);
+  await screen.findByText(fill(ch.recheckSkipped, { reason: ch.skip.CARD_CHECK_SKIPPED_BUSY }));
+  await waitFor(() => assert.ok(loads >= 2 && !recheckBtn.disabled));
+
+  apiAny.recheckCard = async () => ({
+    ident: "uuid:GPU-b",
+    check: "runtime",
+    last: { status: "fail", code: "RUNTIME_UNUSABLE", at: now, evidence: [{ name: "Detail", value: "cuInit=100" }] },
+  });
+  await user.click(recheckBtn);
+  await screen.findByText(fill(ch.recheckFailed, { reason: "cuInit=100" }));
+  await screen.findByText("cuInit=100");
+  await waitFor(() => assert.ok(loads >= 3));
+});
+
+test("clicking a selected cell again closes its detail and clears the record filter", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  const recordQueries: unknown[] = [];
+  apiAny.nodeHealthChecks = async () => table();
+  apiAny.nodeHealthRecords = async (_n: string, opts: unknown) => { recordQueries.push(opts); return records(); };
+  apiAny.cardCheckDetail = async () => ({
+    ident: "uuid:GPU-b",
+    check: "pcie_link",
+    last: { status: "warn", code: "PCIE_LINK_DEGRADED", at: now, evidence: [{ name: "Link", value: "x8" }] },
+  });
+  show(<NodeHealthTab nodeUUID="n-1" />);
+  await screen.findByText(ch.check.pcie_link);
+  const warnCell = screen.getAllByRole("button").find((b) => b.getAttribute("data-status") === "warn")!;
+  await user.click(warnCell);
+  await screen.findByText("x8");
+  assert.equal(warnCell.getAttribute("aria-pressed"), "true");
+  assert.equal(screen.queryByRole("button", { name: ch.recheck }), null, "recheck is only offered on runtime checks");
+  await user.click(warnCell);
+  await waitFor(() => assert.equal(screen.queryByText("x8"), null));
+  assert.equal(warnCell.getAttribute("aria-pressed"), "false");
+  await waitFor(() => assert.deepEqual(recordQueries.at(-1), { card: undefined, check: undefined, page: 1 }));
+});
+
+test("stale cells stay selectable, header tooltips describe each check, and record errors show an alert", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  apiAny.nodeHealthChecks = async () => table({
+    checks: [{ id: "vendor_health", period_seconds: 60 }],
+    cards: [{
+      ident: "uuid:GPU-a", uuid: "GPU-a", pcie_bdf: "0000:3f:00.0", name: "H20", index: 0, worst: "pass", can_recheck: false,
+      cells: [{ check: "vendor_health", status: "pass", checked_at: now, stale: true }],
+    }],
+    summary: { pass: 1 },
+  });
+  apiAny.nodeHealthRecords = async () => { throw new APIError("INTERNAL", undefined, "records unavailable", 500); };
+  apiAny.cardCheckDetail = async () => ({ ident: "uuid:GPU-a", check: "vendor_health", agent_started_at: now });
+  show(<NodeHealthTab nodeUUID="n-1" />);
+  const header = await screen.findByText(ch.check.vendor_health);
+  await screen.findByRole("alert");
+  const help = () => screen.findByRole("dialog", { name: ch.check.vendor_health });
+  assert.equal(header.tabIndex, 0);
+  await user.pointer([{ keys: "[TouchA]", target: header }]);
+  assert.equal((await help()).textContent, `${ch.checkHelp.vendor_health} · ${ch.period.minute}`);
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(Boolean(screen.queryByRole("dialog", { name: ch.check.vendor_health })), false));
+  header.focus();
+  await user.keyboard("{Enter}");
+  assert.equal((await help()).textContent, `${ch.checkHelp.vendor_health} · ${ch.period.minute}`);
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(Boolean(screen.queryByRole("dialog", { name: ch.check.vendor_health })), false));
+  await user.unhover(header);
+  await user.hover(header);
+  assert.equal((await help()).textContent, `${ch.checkHelp.vendor_health} · ${ch.period.minute}`);
+  const staleBtn = screen.getAllByRole("button").find((b) => b.getAttribute("data-status") === "stale") as HTMLButtonElement;
+  assert.equal(staleBtn.disabled, false);
+  await user.click(staleBtn);
+  await screen.findByText(ch.detail.noRuns);
 });

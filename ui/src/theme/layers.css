@@ -1,11 +1,6 @@
 @import "../pages/images/imageTypography.css";
 
-/* Overlay stacking while antd and Zeron coexist (loaded after app.css, which
-   the Zeron CLI owns). antd modals and drawers sit at 1000 and their popups at
-   1050+; Zeron's defaults (40/50/60) put a Zeron dialog, select or copy
-   fallback opened inside an antd modal underneath it. At the same 1000 the
-   overlay opened last is on top, whichever library drew it; tooltips and
-   toasts stay above antd's popups (1070). Drop once antd overlays are gone. */
+/* Keep overlay and popover equal so a nested dialog's backdrop sits above its parent. */
 :root,
 .dark {
   --layer-overlay: 1000;
@@ -13,17 +8,60 @@
   --layer-tooltip: 1080;
 }
 
-/* A closed drawer remains mounted for its exit animation. Once the list
-   is interactive again, the fading layer must not swallow its first click. */
-.side-drawer-backdrop[data-closed],
-.side-drawer[data-closed] {
+/* Product sizes over Zeron's (docs/dev/ui.md, "Product typography defaults"):
+   field names at body size instead of 12px, dialog titles at 18px instead of
+   15px. The sources are CLI-owned; check both rules when the pin moves. */
+[data-slot="field-label"],
+[data-slot="fieldset-legend"] {
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+:is([role="dialog"], [role="alertdialog"])[data-placement] h2.text-subtitle {
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+}
+
+/* Interactive rows must paint below sticky columns, tabs and footers. */
+:is([data-slot="switch"], [data-slot="radio-item"], [data-slot="checkbox-group-item"]) {
+  z-index: 0;
+}
+
+/* Keep the dialog cap outside the layers so it wins over height utilities. */
+:is([role="dialog"], [role="alertdialog"])[data-placement="center"] {
+  max-height: 80vh;
+}
+
+/* Buttons stay in view when a dialog is taller than that and scrolls as a
+   whole: the footer sticks to the bottom edge, and the dialog's own 24px
+   padding moves into it so content does not show underneath. The classes are
+   DialogFooter's (it carries no data-slot); zeronOverlays.test.tsx fails if a
+   new pin changes them. A dialog whose middle scrolls looks the same. */
+[role="dialog"][data-placement="center"] .flex.gap-2.mt-6:is(.justify-end, .justify-between),
+[role="alertdialog"][data-placement="center"] .flex.gap-2.mt-6:is(.justify-end, .justify-between) {
+  position: sticky;
+  z-index: 1;
+  bottom: -1.5rem; /* browsers measure from inside the dialog's padding */
+  margin-top: 0.75rem;
+  margin-bottom: -1.5rem;
+  padding-block: 0.75rem 1.5rem;
+  background: var(--surface-overlay);
+}
+
+/* A closed dialog or drawer remains mounted for its exit animation. Once the
+   page is interactive again, the fading layer must not swallow its first click. */
+[data-slot="dialog-backdrop"][data-closed],
+:is([role="dialog"], [role="alertdialog"])[data-placement][data-closed] {
   pointer-events: none;
 }
 
-/* Right-side Zeron drawers open beside the resident AI assistant, as the antd
-   ones do (styles.css, body.assistant-open): otherwise the assistant panel
-   and a detail or column-settings drawer cover each other. Narrow windows
-   keep the overlapping layout. */
+/* A sortable row (column settings) outlines itself while anything inside has
+   focus, and the focused handle or button draws its own ring: two frames for
+   one focus. The control's ring is the one that says where the focus is. */
+[data-slot="sortable-collection-item"]:focus-within {
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+/* Leave room for the resident assistant on wide screens. */
 @media (min-width: 1200px) {
   body.assistant-open [role="dialog"][data-placement="right"] {
     right: var(--assistant-panel-width);
@@ -37,12 +75,21 @@
   }
 }
 
-/* Tailwind's preflight strips list markers; pages still written for antd
-   expect the browser's. In the base layer, so antd's own lists (menus,
-   pagination) and Tailwind's list-none still win; Zeron lists carry data-slot. */
+/* Restore markers on plain lists while allowing list utilities to win. */
 @layer base {
   ul:not([data-slot]) { list-style: disc; }
   ol:not([data-slot]) { list-style: decimal; }
+}
+
+/* The switch behind vite-browser-floor.ts: `var(--when-light, a) var(--when-dark, b)`
+   is a in the light theme and b in the dark one. */
+:root {
+  --when-light: initial;
+  --when-dark: ;
+}
+.dark {
+  --when-light: ;
+  --when-dark: initial;
 }
 
 /* Code typography is independent of surrounding drawer/heading/body inheritance.
@@ -86,4 +133,157 @@ pre,
 .playground-realtime-log,
 .playground-preview-source {
   --text-selection: var(--text-selection-on-dark, color-mix(in srgb, var(--brand) 40%, transparent));
+}
+
+/* Zeron wraps children in a text span. Keep inline icons in that span on
+   the text baseline even when a caller supplies JSX instead of leadingIcon. */
+:where([data-slot=button-label], [data-slot=badge-label], a, label, button) > svg {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* A name that opens a drawer is a link button; in a row it reads like the links beside it. */
+[data-slot="table-cell"] [data-slot="button"].underline:not(:hover, :focus-visible) { text-decoration-line: none; }
+
+[data-slot=switch-control] {
+  --secondary-action: color-mix(in srgb, var(--fg-subtle) 75%, var(--surface-floating));
+  --secondary-action-hover: var(--fg-subtle);
+}
+
+:where(label:has(> [data-slot=checkbox][data-disabled])) {
+  color: var(--fg-subtle);
+  cursor: not-allowed;
+}
+
+[data-slot=select-trigger]:is(:disabled, [data-disabled]),
+:is([data-slot=combobox-input], [data-slot=input-group]):has(input[role=combobox]:disabled) {
+  background-color: color-mix(in srgb, var(--fg-default) 7%, var(--surface-floating));
+  color: var(--fg-subtle);
+  opacity: 1;
+}
+
+@layer base {
+  :where(code:not(pre code)) {
+    padding-inline: 0.3em;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background-color: var(--surface-raised);
+    box-decoration-break: clone;
+  }
+}
+
+/* ContainerBody derives its radius from the inherited inset. The overview
+   and platform trays lay their cards out in a grid inside the container. */
+[data-slot="container"] {
+  --concentric-pad: calc(2 * var(--spacing));
+  padding: var(--concentric-pad);
+  gap: var(--concentric-pad);
+}
+[data-slot="container"] > div:not([data-slot]) { gap: inherit; }
+
+/* Keep the rule under the chevron. Group and analytics children retain their
+   table cells so their other columns stay aligned with the parent. */
+[data-row-detail] {
+  container-type: inline-size;
+  padding-inline-start: 36px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-row-group] > tr:not(:first-child) > td:first-child,
+[data-child-row] > td:first-child { position: relative; }
+[data-row-detail]::before,
+[data-row-group] > tr:not(:first-child) > td:first-child::before,
+[data-child-row] > td:first-child::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 24px;
+  border-inline-start: 1px solid var(--border);
+}
+[data-row-detail]::before { inset-inline-start: 12px; }
+@container (min-width: 480px) {
+  [data-row-detail="selectable"] { padding-inline-start: calc(36px + 48px); }
+  [data-row-detail="selectable"]::before { inset-inline-start: calc(12px + 48px); }
+}
+
+/* Native definition lists keep their term/value semantics and use the same
+   two-track pairs and width breakpoint as unframed Facts. */
+.detail-extra {
+  --facts: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--facts), fit-content(calc(45% / var(--facts))) minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container (min-width: 560px) {
+  .detail-extra { --facts: 2; }
+}
+.detail-extra > div {
+  display: grid;
+  grid-column: span 2;
+  grid-template-columns: subgrid;
+  min-width: 0;
+}
+.detail-extra dt { min-width: 0; color: var(--fg-subtle); }
+.detail-extra dd { grid-column: 2 / -1; min-width: 0; margin: 0; color: var(--fg-default); }
+.detail-extra code { white-space: normal; overflow-wrap: anywhere; }
+.detail-extra .instance-launch-value { color: var(--fg-default); }
+.detail-extra dd > code { display: inline-block; max-width: 100%; vertical-align: top; }
+
+/* Keep the pill surface and its measured indicators inside one control height. */
+[data-segmented] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+[data-segment-list] {
+  --concentric-pad: calc(var(--spacing) / 2);
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  height: var(--control-height-md);
+  padding: var(--concentric-pad);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+[data-segment-list] > [role=tab] {
+  flex: none;
+  height: 100%;
+}
+
+[data-segment-list] > [role=tab]:has([data-label]:not([data-label=""])) {
+  padding-inline: calc(var(--spacing) * 2.5);
+}
+
+/* Plain inputs retain their own width and border. Grouped ones share the
+   frame with the unit and have room for the arrows in the flex row. */
+.number-field {
+  --step-width: 20px;
+}
+.number-field:not([data-slot]) {
+  flex: 1 1 auto;
+}
+.number-field > [role="spinbutton"]:has(+ .number-arrows) {
+  padding-right: 2px;
+}
+.number-field > [data-slot="input"]:has(+ .number-arrows) {
+  padding-right: calc(var(--step-width) + 3px);
+}
+.number-arrows {
+  width: var(--step-width);
+}
+[data-slot="input"] + .number-arrows {
+  position: relative;
+  margin: 1px 1px 1px calc(-1px - var(--step-width));
+  border-radius: 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0;
+}
+@media (hover: hover) and (not (any-pointer: coarse)) {
+  .number-field:not(:hover, :focus-within) > .number-arrows {
+    visibility: hidden;
+  }
 }

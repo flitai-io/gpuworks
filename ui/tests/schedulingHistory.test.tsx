@@ -4,6 +4,7 @@ import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
+import { chooseOption, openSelect } from "./helpers/zeronSelect.ts";
 
 // The scheduling history on the scheduling center: its loading / empty / error
 // / success states, each entry worded like the deployment timeline words it,
@@ -59,8 +60,7 @@ function mount() {
   return userEvent.setup();
 }
 
-// The segmented controls hide their native radios under a styled label.
-const choose = (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(screen.getByRole("radio", { name }).closest("label")!);
+const choose = (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(screen.getByRole("tab", { name }));
 
 function serve(items: Entry[] | ((query: Query) => Entry[])) {
   const queries: Query[] = [];
@@ -231,12 +231,12 @@ test("the category filter works from the keyboard and starts over from the newes
   await screen.findByText("qwen");
   assert.equal(queries[0].category, undefined);
   // Tab onto the group, then Space on the focused option chooses it.
-  const auto = screen.getByRole("radio", { name: h.category.auto }) as HTMLInputElement;
+  const auto = screen.getByRole("tab", { name: h.category.auto });
   auto.focus();
   assert.equal(document.activeElement, auto);
   await user.keyboard(" ");
   await waitFor(() => assert.deepEqual(queries.at(-1)?.category, ["auto"]));
-  assert.equal(auto.checked, true);
+  assert.equal(auto.getAttribute("aria-selected"), "true");
   await choose(user, h.category.failure);
   await waitFor(() => assert.deepEqual(queries.at(-1)?.category, ["failure"]));
   assert.equal(queries.at(-1)?.before, undefined);
@@ -252,20 +252,12 @@ test("the time range is the platform's picker: the last day by default, up to a 
   assert.ok(first >= opened - 86_400_000 - 1000 && first <= Date.now() - 86_400_000 + 1000, `first since = ${queries[0].since}`);
   assert.equal(queries[0].until, undefined);
   const box = screen.getByRole("combobox", { name: locale.deployments.timeRange.ariaLabel });
-  assert.ok(within(box.closest(".ant-select") as HTMLElement).getByTitle(locale.deployments.timeRange["1d"]), "the picker shows the last day");
-  fireEvent.mouseDown(box);
-  const day = await waitFor(() => {
-    const option = document.querySelector(`.ant-select-item-option[title="${locale.deployments.timeRange["1d"]}"]`);
-    assert.ok(option, "the quick ranges are offered");
-    return option;
-  });
+  assert.equal(box.textContent, locale.deployments.timeRange["1d"], "the picker shows the last day");
   // Up to a week and a custom range; no month, no year and no "all time".
-  const offered = [...document.querySelectorAll(".ant-select-item-option")].map((el) => el.getAttribute("title"));
-  assert.deepEqual(offered, [...["15m", "1h", "6h", "1d", "1w"].map((key) => locale.deployments.timeRange[key as "1d"]), locale.deployments.timeRange.custom]);
-  assert.ok(day);
-  const hour = document.querySelector(`.ant-select-item-option[title="${locale.deployments.timeRange["1h"]}"]`) as HTMLElement;
+  assert.deepEqual(await openSelect(box), [...["15m", "1h", "6h", "1d", "1w"].map((key) => locale.deployments.timeRange[key as "1d"]), locale.deployments.timeRange.custom]);
+  await userEvent.setup({ document }).keyboard("{Escape}");
   const before = Date.now();
-  fireEvent.click(hour);
+  await chooseOption(box, locale.deployments.timeRange["1h"]);
   await waitFor(() => assert.ok(Date.parse(queries.at(-1)?.since ?? "") >= before - 3_600_000 - 1000));
   const since = Date.parse(queries.at(-1)?.since ?? "");
   assert.ok(since <= Date.now() - 3_600_000 + 1000, `since = ${queries.at(-1)?.since}`);
@@ -284,24 +276,21 @@ test("a history window slides for a quick range and is fixed for a custom one", 
 
 test("a deployment is found by name and chosen from the keyboard", async () => {
   const queries = serve(sample);
-  mount();
+  const user = mount();
   await screen.findByText("qwen");
   const box = screen.getByRole("combobox", { name: h.filters.deployment });
-  fireEvent.mouseDown(box);
-  await waitFor(() => assert.ok(document.querySelector('[role="option"][aria-label="qwen"]')));
+  await user.click(box);
+  await screen.findByRole("option", { name: "qwen" });
   // Searching narrows the options on the server.
-  fireEvent.change(box, { target: { value: "lla" } });
-  await waitFor(() => assert.ok(!document.querySelector('[role="option"][aria-label="qwen"]')));
-  assert.ok(document.querySelector('[role="option"][aria-label="llama"]'));
+  await user.keyboard("lla");
+  await waitFor(() => assert.ok(!screen.queryByRole("option", { name: "qwen" })));
+  assert.ok(screen.getByRole("option", { name: "llama" }));
   // Arrow down to the option and Enter chooses it.
-  fireEvent.keyDown(box, { key: "ArrowDown", code: "ArrowDown", keyCode: 40 });
-  fireEvent.keyDown(box, { key: "Enter", code: "Enter", keyCode: 13 });
+  await user.keyboard("{ArrowDown}{Enter}");
   await waitFor(() => assert.equal(queries.at(-1)?.deployment_id, 8));
+  assert.equal((box as HTMLInputElement).value, "llama");
   // Clearing the choice asks for every deployment again.
-  fireEvent.mouseEnter(box.closest(".ant-select") as HTMLElement);
-  const clear = document.querySelector(".ant-select-clear") as HTMLElement;
-  assert.ok(clear, "a chosen deployment can be cleared");
-  fireEvent.mouseDown(clear);
+  await user.click(screen.getByRole("button", { name: locale.common.picker.clear }));
   await waitFor(() => assert.equal(queries.at(-1)?.deployment_id, undefined));
 });
 

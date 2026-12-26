@@ -1,6 +1,6 @@
 // Shared harness for playground chat tests: jsdom + i18n, a one-model
 // catalog, hand-fed SSE streams and a fetch stub that serves them in order.
-// Import it first (statically); it installs the globals antd needs.
+// Import it first (statically); it installs the globals React needs.
 import React from "react";
 import { afterEach } from "node:test";
 import { IDBFactory } from "fake-indexeddb";
@@ -25,6 +25,7 @@ const { MemoryRouter, Route, Routes, useLocation } = await import("react-router-
 const { render, screen } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { default: ChatPage } = await import("../../src/pages/playground/ChatPage.tsx");
+const { FeedbackHost, message } = await import("../../src/ui-kit/feedback/index.tsx");
 export const originalFetch = globalThis.fetch;
 
 /**
@@ -74,6 +75,7 @@ export function testStore(options: StoreOptions & { idb?: IDBFactory; hub?: Retu
 }
 
 afterEach(() => {
+  message.destroy();
   for (const store of stores.splice(0)) store.dispose();
 });
 
@@ -143,6 +145,7 @@ export function chatTree(catalog: PlaygroundCatalog, store: ConversationStore, p
   return (
     <ConversationStoreContext.Provider value={store}>
       <I18nextProvider i18n={i18n}>
+        <FeedbackHost />
         <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route path="/playground/chat" element={<ChatPage catalog={catalog} onCatalogChanged={() => undefined} />} />

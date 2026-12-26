@@ -314,8 +314,6 @@ test("a failed retry is reported and the unit stays offered for retry", async ()
   const retry = await screen.findByRole("button", { name: deploymentsLocale.detail.retry.action });
   fireEvent.click(retry);
   await waitFor(() => assert.ok(screen.getByText(deploymentsLocale.detail.retry.failed.replace("{{detail}}", i18n.t("common:apiError.UNIT_NOT_FAILED")))));
-  // jsdom never ends antd's loading-icon leave motion, so the icon's label
-  // stays in the button's accessible name.
   assert.ok(await screen.findByRole("button", { name: new RegExp(`${deploymentsLocale.detail.retry.action}$`) }));
 });
 

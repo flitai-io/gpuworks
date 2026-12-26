@@ -326,7 +326,8 @@ test("?state=invalid&open=p3 keeps the account's clusters, their status and acti
 
   const u = user();
   const row = (await screen.findByText("ali-prod", { selector: "td" })).closest("tr") as HTMLElement;
-  await u.click(within(row).getByRole("button", { name: "Delete" }));
+  await u.click(within(row).getByRole("button", { name: "More" }));
+  await u.click(await screen.findByRole("menuitem", { name: "Delete" }));
   const asking = await screen.findByRole("dialog", { name: en.i18n.t("table.deleteConfirm", { ns: "providers", name: "ali-prod" }) });
   assert.deepEqual([...asking.querySelectorAll("p")].map((paragraph) => paragraph.textContent), [p.table.deleteConsequence, p.table.deleteClusterConsequence.replace("{{count}}", "2")]);
   // The confirmation is the console's, outside this page: close it so it does not stay for the next test.

@@ -326,7 +326,6 @@
   },
   "page": {
     "title": "Deploy",
-    "description": "Select a model and compute nodes, validate VRAM and network conditions, then create an inference service",
     "breadcrumb": {
       "services": "Inference Services",
       "deploy": "Deploy"
@@ -1163,8 +1162,8 @@
     "title": "Edit deployment: {{name}}",
     "cloneTitle": "Clone deployment: {{name}}",
     "description": {
-      "edit": "Change the launch parameters of this deployment. What it is (model, engine, template, names) stays fixed.",
-      "from": "A copy of the deployment's configuration. Change what you need, then create it as a new deployment."
+      "edit": "The model, engine, template and names cannot be changed",
+      "from": "A copy of this deployment's configuration; edit it and create a new deployment"
     },
     "back": "Back to deployment",
     "backSource": "Back to the source deployment",

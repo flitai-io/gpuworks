@@ -32,6 +32,7 @@ test("required errors are named, described, scrolled and focused; a valid submit
   const values: unknown[] = [];
   render(<Example submit={(value) => values.push(value)} />);
   const name = screen.getByRole("textbox", { name: "Name" });
+  assert.ok(Boolean(name.closest("[data-form-field]")?.querySelector("label.w-fit.max-w-full")), "only the label text spans the click target");
   let scrolled = false;
   name.closest("[data-form-field]")!.scrollIntoView = () => { scrolled = true; };
   fireEvent.click(screen.getByRole("button", { name: "Save" }));

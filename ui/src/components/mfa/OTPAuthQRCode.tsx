@@ -1,13 +1,11 @@
-import { QRCode } from "antd";
+import { QRCodeSVG } from "@rc-component/qrcode";
+import { colors } from "../../theme/tokens";
 
-/**
- * The QR code of an otpauth:// address. The console has no QR component of its
- * own yet, so this is the one place that uses antd's.
- */
+/** The QR code of an otpauth:// address, using the existing SVG encoder. */
 export default function OTPAuthQRCode({ value, label }: { value: string; label: string }) {
   return (
     <div role="img" aria-label={label} className="flex justify-center">
-      <QRCode value={value} type="svg" size={168} bordered={false} />
+      {value && <QRCodeSVG value={value} size={168} level="M" bgColor="transparent" fgColor={colors.text} />}
     </div>
   );
 }

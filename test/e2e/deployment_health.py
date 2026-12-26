@@ -177,7 +177,6 @@ def exercise_deployment_list(page, server, token, deployments, text, fixtures, r
     asserted from a two-deployment fixture, and 10.8's fixed 10/30/100 totals are not created,
     so those stay undeclared rather than being inferred from these rows.
     """
-    # antd Input.Search renders type=search, which is a searchbox role, not a textbox.
     search = page.get_by_role("searchbox", name=deployments["page"]["search"], exact=True)
     expect(search).to_be_visible()
     rows = page.get_by_role("row")
@@ -357,7 +356,7 @@ def test_deployment_health(page, context, server, artifacts, report, locale, dat
         # Chinese deployment and health failures share the same visible label.
         # Bind the badge to the editor containing the exact health switch.
         editor = drawer.get_by_role("switch", name=text["enable"], exact=True).locator(
-            'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " ant-space ")][1]')
+             "xpath=ancestor::*[count(.//button) >= 2][1]")
         expect(editor.locator("[data-slot=badge-label]")).to_have_text(label)
         return drawer
 

@@ -1,4 +1,4 @@
-import { Tooltip, Typography } from "antd";
+import { Tooltip } from "../../components/ui/tooltip";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { MonitorRequest } from "../../monitorRequestsApi";
@@ -106,7 +106,7 @@ export default function RequestRow({
   const ttft = r.ttft_ms != null ? formatMS(r.ttft_ms) : null;
   const replica = place ?? replicaText(r, replicaLabel, t);
   return (
-    <Tooltip title={<RequestHoverCard r={r} replica={replica} />} trigger={["hover", "focus"]} placement="topLeft" mouseEnterDelay={0.15} styles={{ root: { maxWidth: 380 } }}>
+    <Tooltip content={<RequestHoverCard r={r} replica={replica} />} delayDuration={150} className="max-w-[380px]">
       <div
         className="monitor-request-row"
         tabIndex={0}
@@ -126,9 +126,7 @@ export default function RequestRow({
         }
       >
         <div className="monitor-request-who">
-          <Typography.Text ellipsis style={{ fontSize: 12, maxWidth: "100%" }}>
-            {callerLabel(r, t)}
-          </Typography.Text>
+          <span className="max-w-full truncate text-label text-fg-muted">{callerLabel(r, t)}</span>
           <span style={{ fontSize: 11, color: colors.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
             {when}
             {replica && ` · ${replica}`}

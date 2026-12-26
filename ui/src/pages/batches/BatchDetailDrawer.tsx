@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Download04Icon from "@hugeicons/core-free-icons/Download04Icon";
 import { Button } from "../../components/ui/button";
 import { Tooltip } from "../../components/ui/tooltip";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/dialog";
@@ -7,10 +8,9 @@ import { Spinner } from "../../ui-kit/Spinner";
 import { Notice } from "../../ui-kit/Notice";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import { message } from "../../ui-kit/feedback";
-import { fromAntd } from "../../ui-kit/antdIcon";
+import { createHugeIcon } from "../../lib/huge-icon";
 import CopyButton from "../../components/CopyButton";
 import { BatchFacts } from "./BatchFacts";
-import { DownloadOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { usePolling } from "../../api";
 import { BATCH_POLL_MS, batchApi, batchFileURL, isBatchActive, type Batch, type BatchFileKind } from "../../batchApi";
@@ -19,6 +19,8 @@ import { batchErrorText } from "./batchErrors";
 import { useModelStateText } from "./BatchModelField";
 import { BatchProgress, BatchStatusTag } from "./batchDisplay";
 import { useBatchPolling } from "./useBatchPolling";
+
+const DownloadIcon = createHugeIcon(Download04Icon);
 
 const TIME_FIELDS = [
   "created_at", "in_progress_at", "finalizing_at", "completed_at", "failed_at", "expired_at", "cancelling_at", "cancelled_at", "expires_at",
@@ -38,10 +40,16 @@ function DownloadButton({ batch, kind }: { batch: Batch; kind: BatchFileKind }) 
   const label = t(`detail.download.${kind}`);
   const { available, expired } = fileAvailable(batch, kind);
   // The session cookie authenticates a plain link, as it does for storage file downloads.
-  if (available) return <a className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-fg-default" href={batchFileURL(batch.id, kind)} download><DownloadOutlined />{label}</a>;
+  if (available) {
+    return (
+      <Button asChild variant="secondary" leadingIcon={DownloadIcon}>
+        <a href={batchFileURL(batch.id, kind)} download>{label}</a>
+      </Button>
+    );
+  }
   return (
     <Tooltip content={expired ? t("detail.download.expired") : t("detail.download.unavailable")}>
-      <span><Button variant="secondary" leadingIcon={fromAntd(DownloadOutlined)} disabled>{label}</Button></span>
+      <span><Button variant="secondary" leadingIcon={DownloadIcon} disabled>{label}</Button></span>
     </Tooltip>
   );
 }
@@ -92,42 +100,29 @@ function WaitingAlert({ waiting }: { waiting: NonNullable<Batch["waiting"]> }) {
   );
 }
 
-function BatchBody({ batch, canManage, onChanged }: { batch: Batch; canManage: boolean; onChanged: () => void }) {
+function BatchBody({ batch, canManage, actionError, onDismissError, onRequestCancel }: {
+  batch: Batch;
+  canManage: boolean;
+  actionError: string | null;
+  onDismissError: () => void;
+  onRequestCancel: () => void;
+}) {
   const { t } = useTranslation("batches");
   const { t: tCommon } = useTranslation("common");
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [cancelling, setCancelling] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const counts = batch.request_counts;
   const pending = Math.max(0, counts.total - counts.completed - counts.failed);
   const ended = !isBatchActive(batch.status);
 
-  const cancel = async () => {
-    setActionError(null);
-    setCancelling(true);
-    try {
-      await batchApi.cancel(batch.id);
-      setConfirming(false);
-      message.success(t("detail.cancelled", { id: batch.id }));
-      onChanged();
-    } catch (e) {
-      setConfirming(false);
-      setActionError(t("detail.cancelFailed", { detail: batchErrorText(t, tCommon, e).message }));
-      // A 409 means the batch just ended: show what it is now.
-      onChanged();
-    } finally { setCancelling(false); }
-  };
-
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      {actionError && <Notice tone="danger" title={actionError} action={<Button variant="ghost" onClick={() => setActionError(null)}>{tCommon("actions.close")}</Button>} />}
+      {actionError && <Notice tone="danger" title={actionError} action={<Button variant="ghost" onClick={onDismissError}>{tCommon("actions.close")}</Button>} />}
       {batch.status === "cancelling" && <Notice tone="info" title={t("detail.cancelPending")} />}
       {batch.waiting && batch.waiting.length > 0 && <WaitingAlert waiting={batch.waiting} />}
       <section aria-label={t("detail.sections.summary")}>
         <BatchFacts
           title={t("detail.sections.summary")}
           action={canManage && batch.cancellable && (
-            <Button variant="destructive" onClick={() => setConfirming(true)}>{t("action.cancel")}</Button>
+            <Button variant="destructive" onClick={onRequestCancel}>{t("action.cancel")}</Button>
           )}
           items={[
             { key: "id", label: t("detail.id"), value: <span className="inline-flex items-center gap-2"><code>{batch.id}</code><CopyButton text={batch.id} label={tCommon("copy.code")} /></span> },
@@ -191,16 +186,6 @@ function BatchBody({ batch, canManage, onChanged }: { batch: Batch; canManage: b
           </p>
         )}
       </section>
-      <Dialog open={confirming} onOpenChange={next => { if (!cancelling) setConfirming(next); }} disablePointerDismissal>
-        <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={cancelling}>
-          <DialogHeader><DialogTitle>{t("action.cancelTitle")}</DialogTitle></DialogHeader>
-          <p>{t("action.cancelBody")}</p>
-          <DialogFooter>
-            <Button variant="ghost" disabled={cancelling} onClick={() => setConfirming(false)}>{t("action.cancelKeep")}</Button>
-            <Button variant="destructive" loading={cancelling} onClick={() => void cancel()}>{t("action.cancelOk")}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
@@ -220,31 +205,96 @@ export default function BatchDetailDrawer({ id, canManage, pollMs = BATCH_POLL_M
   onChanged: () => void;
 }) {
   const { t } = useTranslation("batches");
+  const { t: tCommon } = useTranslation("common");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const cancellingRef = useRef(false);
+  const [confirming, setConfirming] = useState(false);
+  const activeIdRef = useRef(id);
+  activeIdRef.current = id;
   const detail = usePolling<Batch | null>(() => (id ? batchApi.get(id) : Promise.resolve(null)), 0, [id]);
   const batch = detail.data && detail.data.id === id ? detail.data : null;
   useBatchPolling(!!batch && isBatchActive(batch.status), () => { void detail.refresh(); }, pollMs);
+
+  useEffect(() => {
+    setConfirming(false);
+    setActionError(null);
+  }, [id]);
 
   const changed = () => {
     void detail.refresh();
     onChanged();
   };
+
+  const cancel = async () => {
+    if (!batch || cancellingRef.current) return;
+    const targetId = batch.id;
+    cancellingRef.current = true;
+    setActionError(null);
+    setCancelling(true);
+    try {
+      await batchApi.cancel(targetId);
+      if (activeIdRef.current === targetId) setConfirming(false);
+      message.success(t("detail.cancelled", { id: targetId }));
+      changed();
+    } catch (e) {
+      if (activeIdRef.current === targetId) {
+        setConfirming(false);
+        setActionError(t("detail.cancelFailed", { detail: batchErrorText(t, tCommon, e).message }));
+      }
+      // A 409 means the batch just ended: show what it is now.
+      changed();
+    } finally {
+      cancellingRef.current = false;
+      setCancelling(false);
+    }
+  };
+
   let body;
   if (!id) body = null;
   else if (!batch && detail.error) {
     body = (
       <Notice
         tone="danger"
-          title={t("page.detailLoadFailed")}
+        title={t("page.detailLoadFailed")}
         children={detail.error.message}
         action={<Button variant="secondary" onClick={() => void detail.refetch()}>{t("action.retry")}</Button>}
       />
     );
   } else if (!batch) body = <Spinner label={t("create.dictionary.loading")} />;
-  else body = <BatchBody batch={batch} canManage={canManage} onChanged={changed} />;
+  else body = (
+    <BatchBody
+      key={batch.id}
+      batch={batch}
+      canManage={canManage}
+      actionError={actionError}
+      onDismissError={() => setActionError(null)}
+      onRequestCancel={() => setConfirming(true)}
+    />
+  );
 
   return (
-    <SideDrawer open={!!id} width={640} title={id ? t("detail.title", { id }) : null} onClose={onClose}>
-      {body}
-    </SideDrawer>
+    <>
+      <SideDrawer open={!!id} width={640} title={id ? t("detail.title", { id }) : null} busy={cancelling} onClose={onClose}>
+        {body}
+      </SideDrawer>
+      <Dialog
+        open={confirming}
+        onOpenChange={(next, details) => {
+          if (cancelling || cancellingRef.current) { details.cancel(); return; }
+          setConfirming(next);
+        }}
+        disablePointerDismissal
+      >
+        <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={cancelling}>
+          <DialogHeader><DialogTitle>{t("action.cancelTitle")}</DialogTitle></DialogHeader>
+          <p>{t("action.cancelBody")}</p>
+          <DialogFooter>
+            <Button variant="ghost" disabled={cancelling} onClick={() => setConfirming(false)}>{t("action.cancelKeep")}</Button>
+            <Button variant="destructive" loading={cancelling} onClick={() => void cancel()}>{t("action.cancelOk")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

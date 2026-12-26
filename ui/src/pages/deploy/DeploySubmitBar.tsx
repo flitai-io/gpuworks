@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Button, Typography, message } from "antd";
+import { Button } from "../../components/ui/button";
+import { message } from "../../ui-kit/feedback";
 import { Checkbox } from "../../components/ui/checkbox";
 import { warningKey } from "./deployWarnings";
 import type { EvaluateResponse, InferenceTemplate } from "../../api";
@@ -60,20 +61,20 @@ export default function DeploySubmitBar({
         );
       })}
       {edit && (
-        <Typography.Text type="secondary" role="status">
+        <span role="status" className="text-fg-muted">
           {t("edit.changeCount", { count: edit.changes })}
-        </Typography.Text>
+        </span>
       )}
       {selectedTemplate && !selectedTemplate.export_single_only && !edit && (
-        <Button onClick={clone}>{t("template.clone")}</Button>
+        <Button onClick={clone} variant="tertiary">{t("template.clone")}</Button>
       )}
       <Button
-        type="primary"
         aria-label={edit ? t("edit.review") : t("page.deploy")}
         aria-busy={submitting}
         onClick={submit}
         loading={submitting}
         disabled={disabled || pending || (edit !== undefined && edit.changes === 0)}
+        variant="primary"
       >
         {edit ? t("edit.review") : t("page.deploy")}
       </Button>

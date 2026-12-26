@@ -9,7 +9,7 @@ const { default: userEvent } = await import("@testing-library/user-event");
 const { SideDrawer } = await import("../src/ui-kit/SideDrawer.tsx");
 const { AssistantProvider, useAssistant } = await import("../src/assistant/AssistantContext.tsx");
 const { default: AssistantPanel } = await import("../src/assistant/AssistantPanel.tsx");
-const { Modal } = await import("antd");
+const { Dialog, DialogContent, DialogTitle } = await import("../src/components/ui/dialog.tsx");
 const { i18n } = await createI18n(["ai"]);
 const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); globalThis.fetch = originalFetch; });
@@ -26,10 +26,11 @@ function Example({ nativeAssistant = false }: { nativeAssistant?: boolean }) {
       <input aria-label="Node note" />
       <button onClick={() => setConfirmOpen(true)}>Delete node</button>
     </SideDrawer>
-    <Modal transitionName="" maskTransitionName="" open={confirmOpen} title="Delete node confirmation" onCancel={() => setConfirmOpen(false)} footer={null}>
+    <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}><DialogContent>
+      <DialogTitle>Delete node confirmation</DialogTitle>
       <label><input type="checkbox" />Force removal</label>
       <button onClick={() => setConfirmOpen(false)}>Cancel removal</button>
-    </Modal>
+    </DialogContent></Dialog>
     {nativeAssistant ? assistant.open && <div className="assistant-panel"><input aria-label="Assistant editor" /></div> : <AssistantPanel />}
   </>;
 }
@@ -78,7 +79,7 @@ test("the detail backdrop still dismisses the detail while the assistant stays o
   assert.ok(screen.getByRole("dialog", { name: /AI Assistant/ }));
 });
 
-test("canceling a nested antd confirmation keeps the detail and assistant open", async () => {
+test("canceling a nested confirmation keeps the detail and assistant open", async () => {
   globalThis.fetch = (async () => new Response(JSON.stringify({ id: 1, available: false }), { headers: { "Content-Type": "application/json" } })) as typeof fetch;
   render(<I18nextProvider i18n={i18n}><AssistantProvider><Example /></AssistantProvider></I18nextProvider>);
   const user = userEvent.setup();

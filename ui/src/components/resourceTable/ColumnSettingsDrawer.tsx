@@ -1,4 +1,4 @@
-import { CloseOutlined, LockOutlined } from "@ant-design/icons";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { SortableCollection, type SortableCollectionItem } from "../ui/sortable-collection";
@@ -15,7 +15,7 @@ export interface SettingsColumn {
 function LockedItem({ column }: { column: SettingsColumn }) {
   return (
     <div className="flex min-w-0 items-center gap-1.5 px-2 py-2 text-body text-fg-subtle" data-slot="locked-column">
-      <span className="grid size-6 shrink-0 place-items-center"><LockOutlined /></span>
+      <span className="grid size-6 shrink-0 place-items-center"><ConsoleIcon.locked size={16} /></span>
       <span className="min-w-0 flex-1 truncate font-medium">{column.label}</span>
     </div>
   );
@@ -74,10 +74,18 @@ export default function ColumnSettingsDrawer({ open, columns, prefs, onChange, o
               if (event.key === "Escape" && (event.target as HTMLElement).getAttribute("aria-pressed") === "true") event.stopPropagation();
             }}>
             <SortableCollection className="border-0 bg-transparent p-0" items={items} onItemsChange={reorder}
+              labels={{
+                moving: (name, mode) => mode === "keyboard"
+                  ? t("controls:columns.movingKeyboard", { name })
+                  : t("controls:columns.movingPointer", { name }),
+                moved: (name, position) => t("controls:columns.moved", { name, position }),
+                placed: (name, position) => t("controls:columns.placed", { name, position }),
+                cancelled: t("controls:columns.cancelled"),
+              }}
               reorderLabel={(name) => t("resourceTable.dragColumn", { name })}
               renderActions={(item) => (
                 <Button variant="ghost" size="sm" iconOnly onClick={() => setHidden(item.id, true)}
-                  aria-label={t("resourceTable.hideColumn", { name: String(item.title) })}><CloseOutlined /></Button>
+                  aria-label={t("resourceTable.hideColumn", { name: String(item.title) })}><ConsoleIcon.close size={16} /></Button>
               )} />
             </div>
             {trailing.map((column) => <LockedItem key={column.key} column={column} />)}

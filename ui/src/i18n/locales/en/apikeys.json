@@ -16,8 +16,9 @@
     "nameRequired": "Enter a name",
     "title": "Create API token"
   },
-  "description": "Issue and manage two kinds of credential: inference tokens for calling deployed models, and platform API tokens for the management API and MCP",
   "empty": "No API tokens",
+  "search": "Search name or prefix",
+  "noMatch": "No token matches this search",
   "never": "Never",
   "secret": {
     "saved": "I have saved it",
@@ -43,11 +44,13 @@
   "usageBatchesLink": "Batches",
   "gateway": {
     "title": "Inference tokens",
-    "description": "For applications calling deployed models (/v1, OpenAI-compatible); they start with gw-. They cannot call the platform management API."
+    "description": "For applications that call deployed models through the OpenAI-compatible API.",
+    "help": "Starts with gw- and works on /v1. It cannot call the platform management API."
   },
   "platform": {
     "title": "Platform API tokens",
-    "description": "Call the platform management API without signing in, and connect to the MCP service; they start with gwp_. A token acts as you, with your current permissions, narrowed by its scope: the scope sets how much it may do (see Scope). Tokens are created and revoked from a signed-in session only.",
+    "description": "For scripts and MCP clients that call the platform management API.",
+    "help": "Starts with gwp_. A token acts as you, with your current permissions, narrowed further by its scope. Tokens can only be created and revoked while signed in.",
     "create": "Create platform token",
     "createTitle": "Create a platform API token",
     "namePlaceholder": "e.g. claude-code, ci",

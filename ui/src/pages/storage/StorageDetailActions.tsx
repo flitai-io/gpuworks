@@ -1,11 +1,17 @@
-import { Button, Dropdown, Modal, Switch, Tooltip, message } from "antd";
-import type { MenuProps } from "antd";
-import { DownOutlined } from "@ant-design/icons";
+import { useRef, useState } from "react";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { useTranslation } from "react-i18next";
+import { Button } from "../../components/ui/button";
+import { DropdownContent, DropdownMenu, DropdownSeparator, DropdownTrigger } from "../../components/ui/dropdown";
+import { MenuItem } from "../../components/ui/menu-item";
+import { Switch } from "../../ui-kit/Switch";
+import { Tooltip } from "../../components/ui/tooltip";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { confirm as confirmModal, message } from "../../ui-kit/feedback";
 import { api } from "../../api";
 import { storageTypeLabel } from "../../storageDisplay";
 import { formatBytes } from "../../format";
-import { storageTypeInfo, type Storage } from "../../storageTypes";
+import { storageTypeInfo, type Storage, type StorageType } from "../../storageTypes";
 import { storageDeleteConfirmText } from "./StorageDeleteButton";
 import type { useStorageRunner } from "./useStorageRunner";
 
@@ -25,89 +31,125 @@ export default function StorageDetailActions({ storage, runner, onEdit, onScan, 
   const { busy, run, reload } = runner;
   const shared = storageTypeInfo(storage.type).shared;
   const { cache, switchTo } = storageTypeInfo(storage.type);
+  const [pending, setPending] = useState<{ id: number; from: string; to: StorageType } | null>(null);
+  if (pending && (pending.id !== storage.id || pending.from !== storage.type)) setPending(null);
+  const switchButton = useRef<HTMLButtonElement>(null);
   const otherLabel = switchTo ? storageTypeLabel(t, switchTo) : "";
 
-  const confirm = (title: string, content: string, okText: string, onOk: () => void, danger = false) =>
-    Modal.confirm({ title, content, okText, cancelText: t("actions.cancel"), okButtonProps: { danger }, onOk });
+  const askConfirm = (title: string, content: string, okText: string, onOk: () => Promise<unknown>, danger = false) =>
+    confirmModal({ title, content, okText, cancelText: t("actions.cancel"), okButtonProps: { danger }, onOk });
   const deleteText = storageDeleteConfirmText(t, storage);
-
-  const items: MenuProps["items"] = [
-    ...(storage.enabled && !storage.is_default ? [{ key: "default", label: t("actions.setDefault") }] : []),
-    ...(switchTo ? [{ key: "type", label: t("actions.switchTo", { type: otherLabel }) }] : []),
-    ...(cache ? [{ key: "cache", label: t("actions.clearCache") }] : []),
-    { type: "divider" as const },
-    storage.is_default
-      ? {
-          key: "delete",
-          disabled: true,
-          label: (
-            <Tooltip title={t("actions.deleteDefaultBlocked")}>
-              <span>
-                {t("actions.delete")}
-                <span style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", border: 0 }}>
-                  {t("actions.deleteDefaultBlocked")}
-                </span>
-              </span>
-            </Tooltip>
-          ),
-        }
-      : { key: "delete", label: t("actions.delete"), danger: true },
-  ];
-  const onMenu: MenuProps["onClick"] = ({ key }) => {
-    if (key === "delete" && storage.is_default) return;
-    switch (key) {
-      case "default":
-        void run("default", () => api.updateStorage(storage.id, { is_default: true }), t("actions.defaultSet", { name: storage.name }));
-        break;
-      case "type":
-        // Leaving nfs_cache first removes the node caches, which nfs no longer
-        // manages; the server refuses the switch while any remain.
-        confirm(t("actions.switchConfirm", { type: otherLabel }), t(cache ? "actions.switchFromCacheHelp" : "actions.switchHelp"), t("actions.switch"),
-          () => void run("type", async () => {
-            if (!cache) return api.updateStorage(storage.id, { type: switchTo });
-            try {
-              await api.clearStorageCache(storage.id);
-              await api.updateStorage(storage.id, { type: switchTo });
-            } catch (e) {
-              // Some caches may be gone even though the switch did not
-              // happen; show what is left.
-              reload();
-              throw e;
-            }
-          }, t("actions.switched", { name: storage.name, type: otherLabel })));
-        break;
-      case "cache":
-        confirm(t("actions.clearCacheConfirm"), t("actions.clearCacheHelp"), t("actions.clearCache"),
-          () => void run("cache", async () => {
-            const result = await api.clearStorageCache(storage.id);
-            message.success(t("actions.cacheCleared", { count: result.removed, freed: formatBytes(result.freed_bytes) }));
-          }));
-        break;
-      case "delete":
-        confirm(deleteText.title, deleteText.description, deleteText.okText,
-          () => void run("delete", () => api.deleteStorage(storage.id), t("actions.deleted", { name: storage.name }), false).then((ok) => { if (ok) onDeleted(); }),
-          true);
-        break;
-    }
-  };
+  const stateLabel = t(storage.enabled ? "actions.enabled" : "actions.disabled");
+  const moreBusy = busy === "default" || busy === "type" || busy === "cache" || busy === "delete";
+  const hasTopActions = (storage.enabled && !storage.is_default) || Boolean(switchTo) || cache;
 
   return (
     <>
       <Switch
-        aria-label={t("actions.enabledSwitch", { name: storage.name })}
+        className="px-1 py-0"
+        label={<>
+          <span className="sr-only">{t("actions.enabledSwitch", { name: storage.name })}</span>
+          <span aria-hidden="true" className="inline-flex items-center gap-1">
+            {busy === "enabled" && <ConsoleIcon.refresh size={14} className="motion-safe:animate-spin" />}
+            {stateLabel}
+          </span>
+        </>}
+        aria-busy={busy === "enabled"}
         checked={storage.enabled}
-        loading={busy === "enabled"}
-        checkedChildren={t("actions.enabled")}
-        unCheckedChildren={t("actions.disabled")}
-        onChange={(next) => void run("enabled", () => api.updateStorage(storage.id, { enabled: next }), t(next ? "actions.enabledMessage" : "actions.disabledMessage", { name: storage.name }))}
+        disabled={busy === "enabled"}
+        onCheckedChange={(next) => void run("enabled", () => api.updateStorage(storage.id, { enabled: next }), t(next ? "actions.enabledMessage" : "actions.disabledMessage", { name: storage.name }))}
       />
-      {shared && <Button type="primary" onClick={onScan}>{t("actions.scan")}</Button>}
-      <Button onClick={onEdit}>{t("actions.edit")}</Button>
-      <Dropdown menu={{ items, onClick: onMenu }} trigger={["click"]}>
-        <Button loading={busy === "default" || busy === "type" || busy === "cache" || busy === "delete"}>
-          {t("actions.more")} <DownOutlined />
-        </Button>
-      </Dropdown>
+      {shared && <Button variant="primary" size="sm" onClick={onScan}>{t("actions.scan")}</Button>}
+      <Button variant="secondary" size="sm" onClick={onEdit}>{t("actions.edit")}</Button>
+      <DropdownMenu>
+        <DropdownTrigger
+          render={
+            <Button variant="secondary" size="sm" loading={moreBusy} trailingIcon={ConsoleIcon.chevronDown}>
+              {t("actions.more")}
+            </Button>
+          }
+        />
+        <DropdownContent align="end">
+          {storage.enabled && !storage.is_default && (
+            <MenuItem
+              label={t("actions.setDefault")}
+              onSelect={() => void run("default", () => api.updateStorage(storage.id, { is_default: true }), t("actions.defaultSet", { name: storage.name }))}
+            />
+          )}
+          {switchTo && (
+            <MenuItem
+              label={t("actions.switchTo", { type: otherLabel })}
+              onSelect={() => setPending({ id: storage.id, from: storage.type, to: switchTo })}
+            />
+          )}
+          {cache && (
+            <MenuItem
+              label={t("actions.clearCache")}
+              onSelect={() =>
+                askConfirm(
+                  t("actions.clearCacheConfirm"),
+                  t("actions.clearCacheHelp"),
+                  t("actions.clearCache"),
+                  () => run("cache", async () => {
+                    const result = await api.clearStorageCache(storage.id);
+                    message.success(t("actions.cacheCleared", { count: result.removed, freed: formatBytes(result.freed_bytes) }));
+                  }),
+                )
+              }
+            />
+          )}
+          {hasTopActions && <DropdownSeparator />}
+          {storage.is_default ? (
+            <Tooltip content={t("actions.deleteDefaultBlocked")}>
+              <div>
+                <MenuItem
+                  disabled
+                  label={t("actions.delete")}
+                  trailing={<span className="sr-only">{t("actions.deleteDefaultBlocked")}</span>}
+                />
+              </div>
+            </Tooltip>
+          ) : (
+            <MenuItem
+              label={t("actions.delete")}
+              className="text-fg-danger [&_*]:text-fg-danger"
+              onSelect={() =>
+                askConfirm(
+                  deleteText.title,
+                  deleteText.description,
+                  deleteText.okText,
+                  () => run("delete", () => api.deleteStorage(storage.id), t("actions.deleted", { name: storage.name }), false).then((ok) => { if (ok) onDeleted(); }),
+                  true,
+                )
+              }
+            />
+          )}
+        </DropdownContent>
+      </DropdownMenu>
+      {pending && <Dialog open onOpenChange={(open) => { if (!open && busy !== "type") setPending(null); }}>
+        <DialogContent nestedBackdrop initialFocus={cache ? undefined : switchButton} closeButtonLabel={t("common:actions.close")} closeButtonDisabled={busy === "type"}>
+          <DialogHeader><DialogTitle>{t("actions.switchConfirm", { type: otherLabel })}</DialogTitle></DialogHeader>
+          {t(cache ? "actions.switchFromCacheHelp" : "actions.switchHelp")}
+          <DialogFooter>
+            <Button variant="ghost" disabled={busy === "type"} onClick={() => setPending(null)}>{t("actions.cancel")}</Button>
+            <Button ref={switchButton} loading={busy === "type"} onClick={async () => {
+              if (busy === "type") return;
+              await run("type", async () => {
+                if (!cache) return api.updateStorage(pending.id, { type: pending.to });
+                // Leaving nfs_cache removes the node caches first. Refresh even on partial failure.
+                try {
+                  await api.clearStorageCache(storage.id);
+                  await api.updateStorage(pending.id, { type: pending.to });
+                } catch (e) {
+                  reload();
+                  throw e;
+                }
+              }, t("actions.switched", { name: storage.name, type: otherLabel }));
+              setPending(null);
+            }}>{t("actions.switch")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>}
     </>
   );
 }

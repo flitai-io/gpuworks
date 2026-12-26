@@ -49,14 +49,14 @@ function AddressEditor({ value, editable, copy, hint, placeholder, save }: {
 
   return (
     <>
-      <span>{value || "—"}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{value || "—"}</span>
       {editable && (
-        <Button variant="tertiary" size="sm" onClick={() => { form.reset({ address: value ?? "" }); setOpen(true); }}>
+        <Button className="shrink-0" variant="tertiary" size="sm" onClick={() => { form.reset({ address: value ?? "" }); setOpen(true); }}>
           {t(`${copy}.edit`)}
         </Button>
       )}
       <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) setOpen(false); }}>
-        <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={DIALOG_STYLE}>
+        <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={DIALOG_STYLE}>
           <DialogHeader><DialogTitle>{t(`${copy}.title`)}</DialogTitle></DialogHeader>
           <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, submit)} className="flex flex-col gap-4">
             <FormField
@@ -95,8 +95,8 @@ export function NodeServerURL({ node, onUpdated }: { node: Node; onUpdated: Upda
     message.success(t("serverURLEdit.saved", { address: updated.server_url ?? "" }));
   };
   return (
-    <span className="inline-flex flex-col gap-1">
-      <span className="inline-flex items-center gap-2">
+    <span className="inline-flex max-w-full flex-col gap-1">
+      <span className="inline-flex max-w-full items-center gap-2">
         <AddressEditor
           value={node.server_url}
           editable={node.server_url_editable}
@@ -139,7 +139,7 @@ export function NodeServerDialAddress({ node, onUpdated }: { node: Node; onUpdat
   const { t } = useTranslation("nodes");
   const port = listenPort(node);
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex max-w-full items-center gap-2">
       <AddressEditor
         value={node.server_dial_address}
         editable={node.server_dial_address_editable}

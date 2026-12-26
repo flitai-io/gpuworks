@@ -8,11 +8,18 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import type { PlaygroundCatalog } from "../src/pages/playground/types.ts";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://console.example.test/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "File", "Blob", "FormData", "DOMException"] as const) {
+const nativeBlob = globalThis.Blob;
+for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLHtmlElement", "HTMLBodyElement", "HTMLInputElement", "HTMLTextAreaElement", "HTMLButtonElement", "HTMLSelectElement", "SVGElement", "Element", "Node", "NodeFilter", "MutationObserver", "ShadowRoot", "File", "Blob", "FormData", "DOMException"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
 Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) });
+Object.defineProperty(dom.window, "requestAnimationFrame", { configurable: true, value: (callback: FrameRequestCallback) => dom.window.setTimeout(() => callback(performance.now()), 0) });
+Object.defineProperty(dom.window, "cancelAnimationFrame", { configurable: true, value: (id: number) => dom.window.clearTimeout(id) });
+Object.defineProperty(globalThis, "requestAnimationFrame", { configurable: true, value: dom.window.requestAnimationFrame });
+Object.defineProperty(globalThis, "cancelAnimationFrame", { configurable: true, value: dom.window.cancelAnimationFrame });
+Object.defineProperty(globalThis.URL, "createObjectURL", { configurable: true, value: () => "blob:audio-result" });
+Object.defineProperty(globalThis.URL, "revokeObjectURL", { configurable: true, value: () => undefined });
 Object.defineProperties(dom.window.HTMLElement.prototype, {
   attachEvent: { configurable: true, value() {} },
   detachEvent: { configurable: true, value() {} },
@@ -20,10 +27,21 @@ Object.defineProperties(dom.window.HTMLElement.prototype, {
 class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
 Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub, configurable: true });
 const i18n = createInstance();
-await i18n.use(initReactI18next).init({ lng: "en", resources: { en: { playground: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/playground.json", import.meta.url), "utf8")) } }, defaultNS: "playground", interpolation: { escapeValue: false } });
+await i18n.use(initReactI18next).init({
+  lng: "en",
+  resources: {
+    en: {
+      playground: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/playground.json", import.meta.url), "utf8")),
+      common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")),
+    },
+  },
+  defaultNS: "playground",
+  interpolation: { escapeValue: false },
+});
 const { MemoryRouter } = await import("react-router-dom");
-const { act, cleanup, render, screen } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
 const { default: AudioPage } = await import("../src/pages/playground/AudioPage.tsx");
 const catalog: PlaygroundCatalog = { models: [{ id: "audio-model", label: "audio-model", capability: "chat", sleeping: false, operations: [
   { type: "openai.audio.transcribe", endpoint: "/v1/audio/transcriptions", renderer: "audio", response: "json", mode: "sync", request_encodings: ["multipart"] },
@@ -61,11 +79,19 @@ function browser(secure: boolean, media: unknown = { getUserMedia: async () => {
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: media });
   Object.defineProperty(globalThis, "MediaRecorder", { configurable: true, value: recorder });
 }
-function mount(operation = "openai.audio.transcribe") {
-  return render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[`/playground/audio?operation=${operation}`]}><AudioPage catalog={catalog} /></MemoryRouter></I18nextProvider>);
+function mount(operation = "openai.audio.transcribe", audioCatalog: PlaygroundCatalog = catalog) {
+  return render(
+    <I18nextProvider i18n={i18n}>
+      <FeedbackHost />
+      <MemoryRouter initialEntries={[`/playground/audio?operation=${operation}`]}>
+        <AudioPage catalog={audioCatalog} />
+      </MemoryRouter>
+    </I18nextProvider>,
+  );
 }
 afterEach(() => {
   cleanup();
+  message.destroy();
   globalThis.fetch = originalFetch;
   stops = 0; permissionRequests = 0;
   Recorder.instances = []; Recorder.failConstructor = false; Recorder.failStart = false;
@@ -183,4 +209,129 @@ test("HTTP localhost remains eligible when the browser identifies a secure conte
   assert.equal((screen.getByRole("button", { name: /Start Recording/ }) as HTMLButtonElement).disabled, false);
   assert.equal(screen.queryByText(/Microphone recording requires HTTPS/), null);
   assert.equal(permissionRequests, 0);
+});
+
+test("transcription failure reports the error and allows retrying", async () => {
+  browser(true);
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    if (calls === 1) return new Response(JSON.stringify({ error: { message: "transcribe backend down" } }), { status: 503, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ text: "retried transcript" }), { headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  const view = mount();
+  const user = userEvent.setup();
+  const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+  await user.upload(input, new File(["RIFF-uploaded"], "sample.wav", { type: "audio/wav" }));
+  await user.click(screen.getByRole("button", { name: "Start Transcription" }));
+  assert.ok(await screen.findByText("transcribe backend down"));
+  await user.click(screen.getByRole("button", { name: "Start Transcription" }));
+  assert.ok(await screen.findByText("retried transcript"));
+  assert.equal(calls, 2);
+});
+
+test("stopping an in-flight transcription aborts the request without showing an error", async () => {
+  browser(true);
+  let aborted = false;
+  globalThis.fetch = (async (_input, init) => new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => {
+      aborted = true;
+      reject(new DOMException("Aborted", "AbortError"));
+    }, { once: true });
+  })) as typeof fetch;
+  const view = mount();
+  const user = userEvent.setup();
+  const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+  await user.upload(input, new File(["RIFF-uploaded"], "sample.wav", { type: "audio/wav" }));
+  await user.click(screen.getByRole("button", { name: "Start Transcription" }));
+  assert.ok(await screen.findByText("Transcribing Audio"));
+  await user.click(screen.getByRole("button", { name: "Stop" }));
+  await waitFor(() => assert.equal(aborted, true));
+  await waitFor(() => assert.equal(screen.queryByRole("button", { name: "Stop" }), null));
+  assert.equal(screen.queryByText("Aborted"), null);
+});
+
+test("speech synthesis failure reports the error and stopping aborts silently", async () => {
+  browser(true);
+  let calls = 0;
+  let aborted = false;
+  globalThis.fetch = (async (_input, init) => {
+    calls++;
+    if (calls === 1) return new Response(JSON.stringify({ error: { message: "speech engine busy" } }), { status: 503, headers: { "Content-Type": "application/json" } });
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => {
+        aborted = true;
+        reject(new DOMException("Aborted", "AbortError"));
+      }, { once: true });
+    });
+  }) as typeof fetch;
+  mount("openai.audio.speech");
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Generate Speech" }));
+  assert.ok(await screen.findByText("speech engine busy"));
+  await user.click(screen.getByRole("button", { name: "Generate Speech" }));
+  await user.click(await screen.findByRole("button", { name: "Stop" }));
+  await waitFor(() => assert.equal(aborted, true));
+  await waitFor(() => assert.equal(screen.queryByRole("button", { name: "Stop" }), null));
+  assert.equal(screen.queryByText("Aborted"), null);
+});
+
+test("removing a chosen audio file clears it, disables transcription, and switching mode clears prior results", async () => {
+  browser(true);
+  globalThis.fetch = (async (input) => {
+    if (String(input).endsWith("/v1/audio/speech")) return new Response(new nativeBlob(["RIFF-audio"]), { headers: { "Content-Type": "audio/wav" } });
+    return new Response(JSON.stringify({ text: "hello audio" }), { headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  const view = mount();
+  const user = userEvent.setup();
+  const start = screen.getByRole("button", { name: "Start Transcription" }) as HTMLButtonElement;
+  assert.equal(start.disabled, true);
+  const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+  await user.upload(input, new File(["RIFF-uploaded"], "clip.wav", { type: "audio/wav" }));
+  assert.equal(start.disabled, false);
+  await user.click(start);
+  assert.ok(await screen.findByText("hello audio"));
+  assert.ok(screen.getByRole("button", { name: "Copy Result" }));
+
+  await user.click(screen.getByRole("button", { name: "Remove" }));
+  assert.equal(screen.queryByText("clip.wav"), null);
+  assert.equal(screen.queryByText("hello audio"), null);
+  assert.equal(start.disabled, true);
+
+  await user.click(screen.getByRole("tab", { name: "Speech" }));
+  const speechInput = await screen.findByRole("textbox", { name: "Text to synthesize" });
+  const generate = screen.getByRole("button", { name: "Generate Speech" }) as HTMLButtonElement;
+  await user.clear(speechInput);
+  assert.equal(generate.disabled, true);
+  await user.type(speechInput, "Hi");
+  assert.equal(generate.disabled, false);
+  await user.click(generate);
+  await waitFor(() => assert.ok(view.container.querySelector('audio[src="blob:audio-result"]')));
+
+  await user.click(screen.getByRole("tab", { name: "Transcription" }));
+  assert.equal(view.container.querySelector("audio"), null);
+});
+
+test("audio page shows the empty state when no model declares the operation", () => {
+  browser(true);
+  mount("openai.audio.transcribe", { models: [], parameters: [], html_preview: { allow_network: false } });
+  assert.ok(screen.getByText("No deployed model declares this audio operation"));
+});
+
+test("dropping audio replaces the file and clears the previous long transcript", async () => {
+  browser(true);
+  const text = "https://example.org/" + "a".repeat(200);
+  globalThis.fetch = async () => Response.json({ text });
+  const view = mount();
+  const user = userEvent.setup();
+  await user.upload(view.container.querySelector('input[type="file"]')!, new File(["audio"], "old.wav", { type: "audio/wav" }));
+  await user.click(screen.getByRole("button", { name: "Start Transcription" }));
+  const result = await screen.findByText(text);
+  const drop = screen.getByRole("button", { name: "Choose Audio" });
+  const file = new File(["new"], "b".repeat(160) + ".wav", { type: "audio/wav" });
+  assert.equal(fireEvent.dragOver(drop), false);
+  fireEvent.drop(drop, { dataTransfer: { files: [file] } });
+  assert.equal(screen.queryByText(text) === null, true);
+  assert.equal(screen.getByText(file.name).style.overflowWrap, "anywhere");
+  assert.equal(result.style.overflowWrap, "anywhere");
 });

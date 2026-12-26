@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Alert, Space, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { api, type NodePullProxy } from "../../../api";
 import NodePicker from "../../../nodes/NodePicker";
+import { Notice } from "../../../ui-kit/Notice";
 
 /**
  * PullProxyPreview answers "which proxy would this node use": it asks the
@@ -25,8 +25,8 @@ export default function PullProxyPreview({ refreshKey }: { refreshKey: unknown }
   }, [uuid, refreshKey]);
 
   return (
-    <Space direction="vertical" size={4} style={{ width: "100%" }}>
-      <Typography.Text strong>{t("pull.proxies.previewTitle")}</Typography.Text>
+    <div className="flex flex-col gap-1 text-body text-fg-default">
+      <span className="font-semibold">{t("pull.proxies.previewTitle")}</span>
       <NodePicker
         aria-label={t("pull.proxies.previewPick")}
         placeholder={t("pull.proxies.previewPick")}
@@ -39,14 +39,10 @@ export default function PullProxyPreview({ refreshKey }: { refreshKey: unknown }
         }}
       />
       <div aria-live="polite">
-        {uuid && result?.error && <Alert type="error" showIcon message={t("pull.proxies.previewFailed", { detail: result.error })} />}
-        {uuid && result?.view && (
-          <Typography.Text>
-            {result.view.proxy ? t("pull.proxies.previewResult", { n: result.view.proxy.position + 1 }) : t("pull.proxies.previewNone")}
-          </Typography.Text>
-        )}
+        {uuid && result?.error && <Notice tone="danger" title={t("pull.proxies.previewFailed", { detail: result.error })} />}
+        {uuid && result?.view && (result.view.proxy ? t("pull.proxies.previewResult", { n: result.view.proxy.position + 1 }) : t("pull.proxies.previewNone"))}
       </div>
-      <Typography.Text type="secondary">{t("pull.proxies.previewHelp")}</Typography.Text>
-    </Space>
+      <span className="text-fg-muted">{t("pull.proxies.previewHelp")}</span>
+    </div>
   );
 }

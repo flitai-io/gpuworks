@@ -1,6 +1,5 @@
+import { type DeployFormInstance, useDeployWatch } from "../../ui-kit/form/DeployForm";
 import { useMemo } from "react";
-import { Form } from "antd";
-import type { FormInstance } from "antd";
 import type { InferenceTemplate, InferenceTemplateIndexItem } from "../../api";
 import { useInferenceTemplateDetail } from "./useInferenceTemplateDetail";
 
@@ -14,14 +13,14 @@ export default function useDeployTemplateSelection({
   querySpecName,
   querySpecSource,
 }: {
-  form: FormInstance;
+  form: DeployFormInstance;
   templateIndex: { items?: InferenceTemplateIndexItem[] } | undefined;
   queryTemplateID?: number;
   querySpecName?: string;
   querySpecSource?: string;
 }) {
   const watchOptions = { form, preserve: true } as const;
-  const watchedTemplateID = Form.useWatch("template_id", watchOptions) as
+  const watchedTemplateID = useDeployWatch("template_id", watchOptions) as
     number | undefined;
   const activeTemplateID = watchedTemplateID || queryTemplateID;
   const activeTemplateModelID = templateIndex?.items?.find(
@@ -32,9 +31,9 @@ export default function useDeployTemplateSelection({
     () => (selectedTemplate ? [selectedTemplate] : []),
     [selectedTemplate],
   );
-  const watchedSpecName = Form.useWatch("template_spec_name", watchOptions) as
+  const watchedSpecName = useDeployWatch("template_spec_name", watchOptions) as
     string | undefined;
-  const watchedSpecSource = Form.useWatch(
+  const watchedSpecSource = useDeployWatch(
     "template_spec_source",
     watchOptions,
   ) as string | undefined;

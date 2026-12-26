@@ -1,5 +1,5 @@
+import { type DeployFormInstance } from "../../ui-kit/form/DeployForm";
 import { useEffect, useRef, useState } from "react";
-import type { FormInstance } from "antd";
 import type { EngineProfile, EvaluateResponse } from "../../api";
 import { api } from "../../api";
 import {
@@ -27,13 +27,7 @@ const formFieldName: Record<string, string> = {
   "placement.pd.fallback": "pd_fallback",
 };
 
-// Fields the deploy form renders as a Form.List (or, for "pd", a whole
-// section with no single input of its own) rather than a plain control: antd
-// never registers a ref for these, so form.getFieldInstance(name) stays
-// undefined even while the section is on screen. These always count as
-// having a control - the target for their error is the section itself (see
-// ContainerOverridesEditor's Form.ErrorList and DeployPdSection's own error box),
-// never the page-level line.
+// The list and PD section display their own evaluation errors.
 const listControlFields = new Set(["container_env_rows", "container_mount_rows", "pd"]);
 
 // hasRenderedControl reports whether an attributed error can land beside a
@@ -42,23 +36,7 @@ const listControlFields = new Set(["container_env_rows", "container_mount_rows",
 // never gives a control at all (e.g. engine, quick_params_unset) - checking
 // the live form registration, rather than hard-coding every such field,
 // covers both without drifting out of sync as the form changes.
-// controlHasFocus reports whether the deployer is typing in the control of a
-// form field: antd's field instance is the input itself (Switch), or carries
-// its root as nativeElement (InputNumber, Input) or the input as input.
-function controlHasFocus(form: FormInstance, name: string): boolean {
-  const active = typeof document === "undefined" ? null : document.activeElement;
-  if (!active || active === document.body) return false;
-  const instance: unknown = form.getFieldInstance(name);
-  if (!instance || typeof instance !== "object") return false;
-  const refs = instance as Partial<{ nativeElement: Element; input: Element }>;
-  const root =
-    typeof Element !== "undefined" && instance instanceof Element
-      ? instance
-      : (refs.nativeElement ?? refs.input);
-  return Boolean(root && root.contains(active));
-}
-
-function hasRenderedControl(form: FormInstance, name: string): boolean {
+function hasRenderedControl(form: DeployFormInstance, name: string): boolean {
   return (
     listControlFields.has(name) || form.getFieldInstance(name) !== undefined
   );
@@ -81,7 +59,7 @@ export default function useDeployEvaluation({
   translate,
   applyFormValues = () => true,
 }: {
-  form: FormInstance;
+  form: DeployFormInstance;
   // The watched form values: one identity per draft, driving the debounce.
   signal: unknown;
   // Dictionaries own engine-specific automatic sentinels.
@@ -244,7 +222,7 @@ export default function useDeployEvaluation({
               form,
               response,
               previousKeys,
-              (key) => controlHasFocus(form, key),
+              (key) => form.isFieldEditing(key),
             );
             // Early errors contain no display instruction; keep previous keys
             // so the next successful answer can clear them.
@@ -287,7 +265,7 @@ export default function useDeployEvaluation({
       if (!deferredRef.current.length) return;
       // focusout fires before focus moves; read the new focus next turn.
       setTimeout(() => {
-        const still = deferredRef.current.filter((key) => controlHasFocus(form, key));
+        const still = deferredRef.current.filter((key) => form.isFieldEditing(key));
         if (still.length === deferredRef.current.length) return;
         deferredRef.current = still;
         setReevaluateSeq((seq) => seq + 1);

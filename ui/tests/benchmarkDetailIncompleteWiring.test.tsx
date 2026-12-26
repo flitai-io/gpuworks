@@ -82,7 +82,7 @@ async function showTimeline(points: BenchmarkPoint[], warnings: string[]) {
   </MemoryRouter></I18nextProvider>);
   await screen.findByRole("heading", { name: "Moved run" });
   const title = await screen.findByText(i18n.t("evaluations:timeline.incomplete"));
-  return { notice: title.closest(".ant-alert") as HTMLElement, reads };
+  return { notice: title.closest("[role='alert']") as HTMLElement, reads };
 }
 
 test("the page passes the point's attempted requests and the run's missing-parts warning", async () => {

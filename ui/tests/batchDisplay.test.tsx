@@ -150,7 +150,7 @@ test("the model field offers each model with its state, warns about a waiting on
 test("a running model raises no warning and a disabled field locks the select, remove and toggle", () => {
   mount(<Field options={[model("qwen", "running")]} initial="qwen" disabled changes={[]} toggles={[]} />);
   assert.equal(screen.queryByRole("status"), null);
-  assert.equal((screen.getByRole("button", { name: "Remove" }) as HTMLButtonElement).disabled, true);
+  assert.equal(screen.queryByRole("button", { name: "Remove" }) === null, true, "a locked choice offers no remove button");
   const combobox = screen.getByRole("combobox", { name: b.create.model.label });
   assert.ok(combobox.hasAttribute("disabled") || combobox.getAttribute("aria-disabled") === "true" || combobox.hasAttribute("data-disabled"), "the select is disabled");
   const toggle = screen.getByRole("checkbox", { name: b.create.model.showWaiting });

@@ -22,7 +22,7 @@ export default function KubeManifestModal({ cluster, onClose }: { cluster: KubeC
   }, [cluster.uuid]);
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} style={{ width: "min(760px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }} className="flex max-h-[calc(100dvh-32px)] flex-col gap-4">
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} style={{ width: "min(760px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }} className="flex flex-col gap-4">
         <DialogHeader><DialogTitle>{t("manifest.title", { name: cluster.name })}</DialogTitle></DialogHeader>
         <div className="min-h-0 min-w-0 overflow-auto">
           {error !== null && <Notice tone="danger" title={t("manifest.failed")}>{error}</Notice>}

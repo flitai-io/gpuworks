@@ -1,9 +1,10 @@
-import { useState, type HTMLAttributes } from "react";
-import { Card, Segmented, Space, Table, Typography } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import PageHeader from "../../../components/PageHeader";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
+import { FramedTable } from "../../../ui-kit/FramedTable";
+import { Segmented } from "../../../ui-kit/Segmented";
 import { ComplexDiagram, SimpleDiagram } from "./TopologyDiagrams";
 
 type Layout = "simple" | "complex";
@@ -58,29 +59,17 @@ function TopologyExamples() {
   const [lit, light] = useState<string | null>(null);
   const row = (n: number, field: string) => t(`topology.${layout}.rows.${n}.${field}`);
 
-  const columns: ColumnsType<Setting> = [
-    { title: "#", key: "n", width: 48, render: (_, s) => <span className="net-topo-num">{s.n}</span> },
-    {
-      title: t("topology.columns.setting"),
-      key: "setting",
-      className: "net-topo-setting",
-      render: (_, s) => <span><span className={`net-topo-tag lane-${s.lane}`}>{t(`topology.kind.${s.kind}`)}</span>{row(s.n, "name")}</span>,
-    },
-    { title: t("topology.columns.where"), key: "where", render: (_, s) => <Typography.Text type="secondary">{row(s.n, "where")}</Typography.Text> },
-    { title: t("topology.columns.does"), key: "does", render: (_, s) => row(s.n, "does") },
-    { title: t("topology.columns.not"), key: "not", render: (_, s) => <span className="net-topo-not">{row(s.n, "not")}</span> },
-  ];
-
   const Diagram = layout === "simple" ? SimpleDiagram : ComplexDiagram;
   return (
-    <Card title={t("topology.title")}>
+    <section className="rounded-xl border border-border-subtle bg-surface-floating p-4">
+      <h2 className="mb-4 text-body font-semibold text-fg-default">{t("topology.title")}</h2>
       <div className="net-topo">
-        <Typography.Text type="secondary">{t("topology.description")}</Typography.Text>
-        <Space wrap size={16}>
-          <Segmented<Layout>
-            aria-label={t("topology.title")}
+        <span className="text-body text-fg-muted">{t("topology.description")}</span>
+        <div className="flex flex-wrap items-center gap-4">
+          <Segmented
+            label={t("topology.title")}
             value={layout}
-            onChange={(value) => { setLayout(value); light(null); }}
+            onChange={(value) => { setLayout(value as Layout); light(null); }}
             options={[
               { value: "simple", label: t("topology.simple.tab") },
               { value: "complex", label: t("topology.complex.tab") },
@@ -94,32 +83,42 @@ function TopologyExamples() {
               </span>
             ))}
           </div>
-        </Space>
+        </div>
         <div>
-          <Typography.Title level={5} style={{ marginTop: 0 }}>{t(`topology.${layout}.heading`)}</Typography.Title>
-          <Typography.Text type="secondary">{t(`topology.${layout}.summary`)}</Typography.Text>
+          <h3 className="mb-2 text-body font-semibold text-fg-default">{t(`topology.${layout}.heading`)}</h3>
+          <span className="text-body text-fg-muted">{t(`topology.${layout}.summary`)}</span>
         </div>
         <div className="net-topo-diagram">
           <Diagram t={t} lit={lit} light={light} />
         </div>
-        <Table<Setting>
-          rowKey="n"
-          size="small"
-          pagination={false}
-          columns={columns}
-          dataSource={SETTINGS[layout]}
-          scroll={{ x: 760 }}
-          rowClassName={(s) => (lit === refOf(layout, s.n) ? "net-topo-lit" : "")}
-          onRow={(s) => ({
-            tabIndex: 0,
-            onMouseEnter: () => light(refOf(layout, s.n)),
-            onMouseLeave: () => light(null),
-            onFocus: () => light(refOf(layout, s.n)),
-            onBlur: () => light(null),
-          }) as HTMLAttributes<HTMLElement>}
-        />
+        <FramedTable className="min-w-[760px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-12">#</TableHead>
+              <TableHead className="net-topo-setting">{t("topology.columns.setting")}</TableHead>
+              <TableHead>{t("topology.columns.where")}</TableHead>
+              <TableHead>{t("topology.columns.does")}</TableHead>
+              <TableHead>{t("topology.columns.not")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {SETTINGS[layout].map((s) => {
+              const ref = refOf(layout, s.n);
+              return (
+                <TableRow key={ref} tabIndex={0} className={lit === ref ? "net-topo-lit" : ""}
+                  onMouseEnter={() => light(ref)} onMouseLeave={() => light(null)} onFocus={() => light(ref)} onBlur={() => light(null)}>
+                  <TableCell><span className="net-topo-num">{s.n}</span></TableCell>
+                  <TableCell className="net-topo-setting"><span className={`net-topo-tag lane-${s.lane}`}>{t(`topology.kind.${s.kind}`)}</span>{row(s.n, "name")}</TableCell>
+                  <TableCell><span className="text-fg-muted">{row(s.n, "where")}</span></TableCell>
+                  <TableCell>{row(s.n, "does")}</TableCell>
+                  <TableCell><span className="net-topo-not">{row(s.n, "not")}</span></TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </FramedTable>
       </div>
-    </Card>
+    </section>
   );
 }
 

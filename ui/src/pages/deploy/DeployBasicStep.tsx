@@ -1,13 +1,7 @@
-import {
-  Col,
-  Form,
-  Input,
-  Row,
-  Select,
-  Space,
-  Tag,
-  Typography,
-} from "antd";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { Badge } from "../../components/ui/badge";
+import { Input } from "../../components/ui/input";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
 import type { DetectedTemplateChip, InferenceTemplateIndexItem, Model } from "../../api";
 import { useTranslation } from "react-i18next";
 import { compareVendors } from "../../vendors";
@@ -36,20 +30,20 @@ export default function DeployBasicStep({
   selectedModel?: Model;
 }) {
   const { t } = useTranslation("deploy");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   const nameLocked = useControlLocked("name");
-  const scenario = Form.useWatch("scenario", { form, preserve: true });
-  const templateID = Form.useWatch("template_id", {
+  const scenario = useDeployWatch<string | undefined>("scenario", { form, preserve: true });
+  const templateID = useDeployWatch("template_id", {
     form,
     preserve: true,
   }) as number | undefined;
-  const specName = Form.useWatch("template_spec_name", {
+  const specName = useDeployWatch("template_spec_name", {
     form,
     preserve: true,
   }) as string | undefined;
-  const selectedNodeUUID = Form.useWatch("node_uuid", { form, preserve: true }) as string | undefined;
-  const nodeSelectionMode = Form.useWatch("node_selection_mode", { form, preserve: true }) as string | undefined;
-  const targetVendor = Form.useWatch("target_vendor", {
+  const selectedNodeUUID = useDeployWatch<string | undefined>("node_uuid", { form, preserve: true }) as string | undefined;
+  const nodeSelectionMode = useDeployWatch<string | undefined>("node_selection_mode", { form, preserve: true }) as string | undefined;
+  const targetVendor = useDeployWatch("target_vendor", {
     form,
     preserve: true,
   }) as string | undefined;
@@ -81,11 +75,11 @@ export default function DeployBasicStep({
 
   return (
     <div>
-      <Typography.Title level={4}>{t("basic.title")}</Typography.Title>
+      <h4 className="mb-2 text-body font-semibold">{t("basic.title")}</h4>
       <LockedGroup controls={["model_id", "template", "target_vendor"]} hint={false}>
-      <Row gutter={16}>
-        <Col xs={24} md={12}>
-          <Form.Item
+      <div className="grid grid-cols-24 gap-x-4 gap-y-4">
+        <div className="min-w-0 col-span-24 md:col-span-12">
+          <DeployField
             label={t("basic.model")}
             name="model_id"
             rules={[{ required: true, message: t("basic.modelRequired") }]}
@@ -105,31 +99,32 @@ export default function DeployBasicStep({
                 })
               }
             />
-          </Form.Item>
-        </Col>
-        <Col xs={24} md={12}>
-          <Form.Item
+          </DeployField>
+        </div>
+        <div className="min-w-0 col-span-24 md:col-span-12">
+          <DeployField
             label={t("basic.targetVendor")}
             name="target_vendor"
             getValueProps={(vendor?: string) => ({ value: targetVendorKey(vendor) })}
             rules={[{ required: true, message: t("basic.targetVendorRequired") }]}
           >
-            <Select
+            {fieldProps => <OptionSelect
+              {...fieldProps}
               placeholder={t("basic.targetVendorPlaceholder")}
               options={targetVendors.map((vendor) => ({
                 value: vendor,
                 label: vendorName(vendor, t),
               }))}
-            />
-          </Form.Item>
-        </Col>
-        <Col span={24}>
-          <Form.Item
+            />}
+          </DeployField>
+        </div>
+        <div className="min-w-0 col-span-24">
+          <DeployField
             label={
-              <Space>
+              <span className="inline-flex items-center gap-2">
                 {t("basic.recommendedInferenceTemplate")}
-                {templateID && <Tag color="green">{t("basic.selected")}</Tag>}
-              </Space>
+                {templateID && <Badge status="success" size="sm">{t("basic.selected")}</Badge>}
+              </span>
             }
           >
             <TemplateRecommendations
@@ -141,19 +136,19 @@ export default function DeployBasicStep({
               selectedSpecName={specName}
               onSelect={applyTemplate}
             />
-          </Form.Item>
-        </Col>
-      </Row>
+          </DeployField>
+        </div>
+      </div>
       </LockedGroup>
-      <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="min-w-0">
-          <Form.Item
+          <DeployField
             label={t("basic.name")}
             name="name"
             rules={[{ required: true, whitespace: true, message: t("basic.nameRequired") }]}
           >
             <Input placeholder="my-qwen" disabled={nameLocked} />
-          </Form.Item>
+          </DeployField>
         </div>
         <div className="min-w-0">
           <LockedGroup controls={["served_name"]} hint={false}>

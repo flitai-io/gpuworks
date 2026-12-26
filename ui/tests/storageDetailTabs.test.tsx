@@ -4,6 +4,7 @@ import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { api, confirm, i18n, localStorage, locale, modelFile, nodeStatus, renderDetail, restoreApi, rtl, s, stubDetail, detailOf } from "./helpers/storageDetailHarness.tsx";
 import { nfsStorage } from "./helpers/storageFixtures.ts";
+import { chooseOption } from "./helpers/zeronSelect.ts";
 import { list } from "./helpers/listPage.ts";
 
 const { cleanup, fireEvent, screen, waitFor, within } = rtl;
@@ -161,6 +162,7 @@ test("the files tab shows the shared copy and node caches with model link, place
   assert.ok(within(shared).getByText(models.presence.present));
   // How it got there and who deploys it sit in the row's detail.
   const sharedDetail = detailOf(shared);
+  assert.ok(within(sharedDetail).getByRole("button", { name: locale.common.copy.named.replace("{{name}}", s.files.column.path) }));
   assert.ok(within(sharedDetail).getByText("Qwen/Qwen3-8B"), "its path");
   assert.ok(within(sharedDetail).getByText(models.acquisition.registered));
   assert.equal(within(sharedDetail).getByRole("link", { name: "#4" }).getAttribute("href"), "/deployments?deployment=4");
@@ -174,6 +176,7 @@ test("the files tab shows the shared copy and node caches with model link, place
   const syncing = (await screen.findByRole("link", { name: "Llama-3-70B" })).closest("tr") as HTMLElement;
   assert.ok(within(syncing).getByText(models.presence.syncing));
   assert.equal(within(syncing).getByRole("progressbar").getAttribute("aria-valuenow"), "50");
+  assert.ok(within(syncing).getByText("50%"));
   assert.ok(within(detailOf(syncing)).getByText(models.acquisition.peer));
 
   const failed = (await screen.findByRole("link", { name: "Broken" })).closest("tr") as HTMLElement;
@@ -198,13 +201,7 @@ test("the place filter offers all, shared and each node holding files; the searc
   const { user } = renderDetail("/storage/3?tab=files");
   await screen.findByRole("link", { name: "Broken" });
   const pick = async (label: string) => {
-    fireEvent.mouseDown(screen.getByRole("combobox", { name: s.files.filterPlace }));
-    const option = await waitFor(() => {
-      const found = [...document.querySelectorAll(".ant-select-item-option")].find((o) => o.textContent === label);
-      assert.ok(found, label);
-      return found as HTMLElement;
-    });
-    fireEvent.click(option);
+    await chooseOption(screen.getByRole("combobox", { name: s.files.filterPlace }), label);
   };
   await pick(s.files.shared);
   await waitFor(() => assert.ok(screen.queryByRole("link", { name: "Llama-3-70B" }) === null, "Expected the element to be absent"));
@@ -273,9 +270,6 @@ test("a node's cache is removed from that node only, after a confirmation; a fai
 });
 
 test("a local storage unregisters the selected node's copy and warns when its files are kept", async (context) => {
-  const { FeedbackHost, message } = await import("../src/ui-kit/feedback");
-  context.after(() => message.destroy());
-  rtl.render(<I18nextProvider i18n={i18n}><FeedbackHost /></I18nextProvider>);
   stubDetail({ storage: localStorage(), files: [
     modelFile({ id: 1, node_uuid: "n1", node_name: "gpu-01", acquisition: "registered" }),
     modelFile({ id: 2, node_uuid: "n2", node_name: "gpu-02" }),
@@ -289,7 +283,7 @@ test("a local storage unregisters the selected node's copy and warns when its fi
   await user.click(within(first).getByRole("button", { name: models.files.deleteOnNode }));
   await confirm(user, models.action.delete);
   const notice = await screen.findByText(models.files.filesKept);
-  assert.ok(notice.closest('[role="status"]')?.querySelector('[aria-label="warning"]') != null, "warning toast");
+  assert.ok(notice.closest('[role="status"]')?.querySelector(".bg-warning-surface") != null, "warning toast uses warning styling");
   assert.deepEqual(remove.mock.calls.map((call) => call.arguments), [[7, "n1", 1, { id: 1, path: modelFile().path }]]);
 });
 
@@ -299,8 +293,10 @@ test("a disabled NFS cache still lets an admin remove a node's cache, while its 
   const rows = await screen.findAllByRole("link", { name: "Qwen3-8B" });
   const library = rows[0].closest("tr") as HTMLElement;
   const cached = rows[1].closest("tr") as HTMLElement;
-  assert.equal((within(cached).getByRole("button", { name: s.files.evictCache }) as HTMLButtonElement).disabled, false);
-  assert.equal((within(library).getByRole("button", { name: models.action.deleteModelFiles }) as HTMLButtonElement).disabled, true);
+  const evict = within(cached).getByRole("button", { name: s.files.evictCache }) as HTMLButtonElement;
+  assert.equal(evict.disabled, false);
+  assert.notEqual(evict.getAttribute("aria-disabled"), "true");
+  assert.equal(within(library).getByRole("button", { name: models.action.deleteModelFiles }).getAttribute("aria-disabled"), "true");
 });
 
 test("a read-only storage's delete buttons are disabled; a viewer has no actions column", async () => {
@@ -308,7 +304,7 @@ test("a read-only storage's delete buttons are disabled; a viewer has no actions
   stubDetail({ storage: roStorage, files: [modelFile()] });
   const first = renderDetail("/storage/2?tab=files");
   const button = await screen.findByRole("button", { name: models.action.deleteModelFiles }) as HTMLButtonElement;
-  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute("aria-disabled"), "true");
   first.view.unmount();
 
   stubDetail({ storage: nfsStorage({ nodes: { total: 1, ready: 1, problems: [] } }), files: [modelFile()], admin: false });

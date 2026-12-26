@@ -40,7 +40,7 @@ export function OnlineTiles({
               actions={registerButton(m)}
               footer={
                 <>
-                  <ModelSourceTag source={source} badge />
+                  <ModelSourceTag source={source} />
                   {m.downloads != null && (
                     <span>{t("catalog.download")} {m.downloads.toLocaleString()}</span>
                   )}

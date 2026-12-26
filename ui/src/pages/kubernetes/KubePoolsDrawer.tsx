@@ -93,9 +93,9 @@ export default function KubePoolsDrawer({ cluster, onClose, onSaved }: { cluster
             {pools && pools.length === 0 && <span className="text-fg-muted">{t("pools.none")}</span>}
             {pools && pools.length > 0 && (
               <div className="flex min-w-0 flex-col gap-1.5">
-                <span className="px-1.5 text-body font-medium text-fg-muted">{t("pools.group")}</span>
+                <span className="text-body font-medium text-fg-default">{t("pools.group")}</span>
                 <KubePoolPicker pools={pools} selected={selected} onChange={setSelected} disabled={saving} label={t("pools.group")} held={cluster?.pool_ids ?? []} />
-                <span className="px-1.5 text-label text-fg-subtle">{t("pools.autoJoin")}</span>
+                <span className="text-label text-fg-subtle">{t("pools.autoJoin")}</span>
               </div>
             )}
           </>

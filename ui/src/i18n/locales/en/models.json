@@ -70,7 +70,6 @@
   },
   "page": {
     "title": "Model Repository",
-    "description": "Browse, filter, and manage models used by inference services",
     "platformBreadcrumb": "AI Computing Platform"
   },
   "type": {
@@ -131,9 +130,7 @@
   "filter": {
     "typeAria": "Filter by model type",
     "operationAria": "Filter by capability",
-    "aria": "Filter models",
     "searchPlaceholder": "Search by name or Source ID",
-    "searchAria": "Search models",
     "sourceAria": "Filter by source",
     "allSources": "All sources"
   },
@@ -351,6 +348,7 @@
     "hoursMinutes": "about {{hours}} h {{minutes}} min left"
   },
   "files": {
+    "noIdentifier": "The file ID is missing",
     "completed": "Completed",
     "fromNode": "from {{node}}",
     "fromHost": "from {{host}}",

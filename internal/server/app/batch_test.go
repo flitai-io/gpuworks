@@ -103,11 +103,11 @@ func TestBatchServiceOverTheStore(t *testing.T) {
 	}
 	// A listing returns the metadata of every row in one go; another user's
 	// listing is empty.
-	rows, _, err := svc.ListBatchesPage(owner, []string{batch.StatusCompleted}, 0, 10)
+	rows, _, err := svc.ListBatchesPage(owner, []string{batch.StatusCompleted}, "", 0, 10)
 	if err != nil || len(rows) != 1 || rows[0].Metadata["k"] != "v" {
 		t.Fatalf("list = %+v err=%v", rows, err)
 	}
-	if rows, _, _ := svc.ListBatchesPage(batch.Owner{UserID: 99}, nil, 0, 10); len(rows) != 0 {
+	if rows, _, _ := svc.ListBatchesPage(batch.Owner{UserID: 99}, nil, "", 0, 10); len(rows) != 0 {
 		t.Fatalf("another user lists %+v", rows)
 	}
 	// The count is scoped the same way, without reading the rows.
@@ -268,7 +268,7 @@ func TestBatchConsoleCreateGetAndDownload(t *testing.T) {
 	if be, ok := err.(*api.BatchError); !ok || be.Code != api.ErrorBatchFileInvalid || be.Params["line"] != 3 || be.Params["reason"] != "mixed_endpoints" {
 		t.Fatalf("mixed endpoints = %+v", err)
 	}
-	page, err := console.List(caller, nil, 1, 50)
+	page, err := console.List(caller, nil, "", 1, 50)
 	if err != nil || page.Total != 1 || len(page.Items) != 1 {
 		t.Fatalf("the refused uploads left batches behind: %+v %v", page, err)
 	}

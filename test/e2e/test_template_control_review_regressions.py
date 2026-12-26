@@ -82,7 +82,7 @@ class CloneEntryTests(unittest.TestCase):
                     mutations.append(('POST', checks.API + '/import'))
         class Dialog:
             def locator(self, selector):
-                if selector != '.ant-drawer-close':
+                if selector != '[data-slot=dialog-header] button[aria-label="Close"]':
                     raise AssertionError('unexpected locator')
                 return Close()
         dialog = Dialog()

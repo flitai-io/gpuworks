@@ -1,7 +1,11 @@
 import { useDeferredValue, useMemo, useRef, useState } from "react";
-import { Alert, Button, Card, Spin, message } from "antd";
-import { Tabs, TabsList, TabItem, TabPanel } from "../components/ui/tabs";
+import { Tabs, TabsList, TabItem, TabPanel } from "../ui-kit/Tabs";
 import { useTranslation } from "react-i18next";
+import { Button } from "../components/ui/button";
+import { message } from "../ui-kit/feedback";
+import { Notice } from "../ui-kit/Notice";
+import { Spinner } from "../ui-kit/Spinner";
+import Panel from "./analytics/Panel";
 import { api, usePolling } from "../api";
 import { schedulingApi, type BoardWaitingWake } from "../schedulingApi";
 import { apiErrorText } from "../apiError";
@@ -79,19 +83,13 @@ export default function SchedulingPage() {
     }
   };
 
-  const header = <PageHeader title={t("page.title")} description={t("page.description")} />;
+  const header = <PageHeader title={t("page.title")} />;
   const data = overview.data;
   if (!data && overview.error) {
     return (
       <>
         {header}
-        <Alert
-          type="error"
-          showIcon
-          message={t("page.loadFailed")}
-          description={overview.error.message}
-          action={<Button onClick={() => void overview.refetch()}>{t("page.retry")}</Button>}
-        />
+        <Notice tone="danger" role="alert" title={t("page.loadFailed")} action={<Button variant="tertiary" size="md" onClick={() => void overview.refetch()}>{t("page.retry")}</Button>}>{overview.error.message}</Notice>
       </>
     );
   }
@@ -99,7 +97,7 @@ export default function SchedulingPage() {
     return (
       <>
         {header}
-        <div role="status" className="scheduling-loading"><Spin /> <span>{t("page.loading")}</span></div>
+        <div className="scheduling-loading"><Spinner label={t("page.loading")} /></div>
       </>
     );
   }
@@ -110,16 +108,10 @@ export default function SchedulingPage() {
     <>
       {header}
       {overview.error && (
-        <Alert
-          style={{ marginBottom: 16 }}
-          type="warning"
-          showIcon
-          message={t("page.refreshFailed", { detail: overview.error.message })}
-          action={<Button size="small" onClick={() => void overview.refetch()}>{t("page.retry")}</Button>}
-        />
+        <Notice tone="warning" role="alert" className="mb-4" title={t("page.refreshFailed", { detail: overview.error.message })} action={<Button variant="tertiary" size="sm" onClick={() => void overview.refetch()}>{t("page.retry")}</Button>} />
       )}
       <QueueCards board={board} error={queues.error} heldRequests={data.summary.contention.held_requests} onRetry={() => void queues.refetch()} cancelling={cancelling} onCancel={(row) => void cancelWake(row)} />
-      <Card className="scheduling-card" title={t("heatmap.title")}>
+      <Panel className="scheduling-card" title={t("heatmap.title")}>
         <SummaryStrip summary={data.summary} searching={searching} />
         {data.summary.cards === 0 ? (
           <EmptyState kind="nodes" compact description={t("nodes.empty")} />
@@ -137,9 +129,9 @@ export default function SchedulingPage() {
             )}
           </>
         )}
-      </Card>
+      </Panel>
       <Tabs ref={tabsRef} defaultValue="overview" variant="underline" onValueChange={preserveTabScroll} style={{ minHeight: tabsMinHeight }}>
-        <TabsList>
+        <TabsList className="mx-0 my-0">
           <TabItem value="overview" label={t("page.activityAndSharing")} />
           <TabItem value="history" label={t("history.title")} />
         </TabsList>
@@ -162,39 +154,26 @@ function QueueCards({ board, error, heldRequests, onRetry, cancelling, onCancel 
   const { t } = useTranslation("scheduling");
   if (!board) {
     return error ? (
-      <Alert
-        style={{ marginBottom: 16 }}
-        type="error"
-        showIcon
-        message={t("queues.loadFailed")}
-        description={error.message}
-        action={<Button onClick={onRetry}>{t("page.retry")}</Button>}
-      />
+      <Notice tone="danger" role="alert" className="mb-4" title={t("queues.loadFailed")} action={<Button variant="tertiary" size="md" onClick={onRetry}>{t("page.retry")}</Button>}>{error.message}</Notice>
     ) : (
-      <div role="status" className="scheduling-loading"><Spin /> <span>{t("queues.loading")}</span></div>
+      <div className="scheduling-loading"><Spinner label={t("queues.loading")} /></div>
     );
   }
   return (
     <>
       {error && (
-        <Alert
-          style={{ marginBottom: 16 }}
-          type="warning"
-          showIcon
-          message={t("page.refreshFailed", { detail: error.message })}
-          action={<Button size="small" onClick={onRetry}>{t("page.retry")}</Button>}
-        />
+        <Notice tone="warning" role="alert" className="mb-4" title={t("page.refreshFailed", { detail: error.message })} action={<Button variant="tertiary" size="sm" onClick={onRetry}>{t("page.retry")}</Button>} />
       )}
       <div className="scheduling-queue-groups">
-        <Card size="small" styles={{ body: { padding: 0 } }} title={t("queues.currentWaiting")}>
+        <Panel flush className="mb-0" title={t("queues.currentWaiting")}>
           <div className="scheduling-wait-columns">
             <PendingCard rows={board.pending} />
             <WaitingWakesCard rows={board.waiting_wakes} heldRequests={heldRequests} busyID={cancelling} onCancel={onCancel} />
           </div>
-        </Card>
-        <Card size="small" styles={{ body: { padding: 0 } }} title={t("summary.upcoming")}>
+        </Panel>
+        <Panel flush className="mb-0" title={t("summary.upcoming")}>
           <UpcomingCard rows={board.upcoming} />
-        </Card>
+        </Panel>
       </div>
     </>
   );

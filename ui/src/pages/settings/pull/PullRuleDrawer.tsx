@@ -1,12 +1,35 @@
-import { useState } from "react";
-import { Alert, Button, Checkbox, Drawer, Form, Input, Radio, Space, Switch, Typography } from "antd";
-import { ArrowDownOutlined, ArrowUpOutlined, CloseOutlined, PlusOutlined } from "@ant-design/icons";
+import { TableAction } from "@/components/resourceTable/TableAction";
+import { useRef, useState } from "react";
+import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { api, type NodeRequirementsMap, type PullSourceRule } from "../../../api";
 import { OutboundHostAccess, useOutboundHostAccess } from "../../../components/OutboundHostAccess";
+import { Button } from "../../../components/ui/button";
+import { Input } from "../../../components/ui/input";
+import { RadioGroup, RadioGroupItem } from "../../../components/ui/radio-group";
+import { Switch } from "../../../ui-kit/Switch";
+import { AutoTextarea } from "../../../ui-kit/AutoTextarea";
+import { ConsoleIcon } from "../../../ui-kit/consoleIcons";
+import { FormField } from "../../../ui-kit/form/FormField";
+import { Notice } from "../../../ui-kit/Notice";
+import { SideDrawer } from "../../../ui-kit/SideDrawer";
 import NodeRequirementsSelect from "./NodeRequirementsSelect";
 import PullRuleTest from "./PullRuleTest";
-import { moved, pullErrorField, pullErrorText } from "./pullFormat";
+import { CheckboxField, GroupField, onEnter, showPullError, useSingleRun } from "./pullForm";
+import { moved } from "./pullFormat";
+
+/** Fields carry the server's own names, so a refusal finds its field. */
+interface RuleDraft {
+  kind: PullSourceRule["kind"];
+  match: string;
+  endpoints: string[];
+  allow_upstream: boolean;
+  requirements: NodeRequirementsMap;
+  /** null until chosen: a new site rule without node requirements also serves the management node. */
+  control_plane: boolean | null;
+  note: string;
+}
+const RULE_FIELDS = ["match", "endpoints", "allow_upstream", "requirements", "note"] as const;
 
 /**
  * PullRuleDrawer creates or edits one pull source rule: which images it
@@ -29,32 +52,39 @@ export default function PullRuleDrawer({
 }) {
   const { t } = useTranslation("settings");
   const { t: tCommon } = useTranslation("common");
-  const [kind, setKind] = useState<"image" | "url">(rule?.kind ?? "image");
-  const [match, setMatch] = useState(rule?.match ?? "");
-  const [endpoints, setEndpoints] = useState<string[]>(rule?.endpoints?.length ? rule.endpoints : [""]);
-  const [allowUpstream, setAllowUpstream] = useState(rule?.allow_upstream ?? true);
-  const [requirements, setRequirements] = useState<NodeRequirementsMap>(rule?.node_requirements ?? {});
-  // Untouched, a new site rule without node requirements also serves the management node.
-  const [controlTouched, setControlTouched] = useState<boolean | null>(rule ? rule.control_plane : null);
-  const [note, setNote] = useState(rule?.note ?? "");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<{ field: string; text: string } | null>(null);
-  const [focusIndex, setFocusIndex] = useState<number | null>(null);
+  const form = useForm<RuleDraft>({
+    shouldFocusError: false,
+    defaultValues: {
+      kind: rule?.kind ?? "image",
+      match: rule?.match ?? "",
+      endpoints: rule?.endpoints?.length ? rule.endpoints : [""],
+      allow_upstream: rule?.allow_upstream ?? true,
+      requirements: rule?.node_requirements ?? {},
+      control_plane: rule ? rule.control_plane : null,
+      note: rule?.note ?? "",
+    },
+  });
+  const once = useSingleRun();
+  const saving = form.formState.isSubmitting;
+  // Only an address added here takes the focus, not the ones the drawer opens with.
+  const [added, setAdded] = useState<number | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
 
-  const site = kind === "url";
-  const controlPlane = controlTouched ?? Object.keys(requirements).length === 0;
-  const outboundAccess = useOutboundHostAccess([...endpoints, ...(allowUpstream ? [match] : [])], site && controlPlane);
+  const draft = form.watch();
+  const site = draft.kind === "url";
+  const servesManagement = (values: Pick<RuleDraft, "control_plane" | "requirements">) => values.control_plane ?? Object.keys(values.requirements).length === 0;
+  const controlPlane = servesManagement(draft);
+  const outboundAccess = useOutboundHostAccess([...draft.endpoints, ...(draft.allow_upstream ? [draft.match] : [])], site && controlPlane);
   const suffix = site ? "Url" : "";
-  const save = async () => {
-    setSaving(true);
-    setError(null);
+
+  const save = () => once(form.handleSubmit(async (values) => {
     const body = {
-      match: match.trim(),
-      endpoints: endpoints.map((item) => item.trim()).filter(Boolean),
-      allow_upstream: allowUpstream,
-      note: note.trim(),
-      node_requirements: requirements,
-      ...(site ? { control_plane: controlPlane } : {}),
+      match: values.match.trim(),
+      endpoints: values.endpoints.map((item) => item.trim()).filter(Boolean),
+      allow_upstream: values.allow_upstream,
+      note: values.note.trim(),
+      node_requirements: values.requirements,
+      ...(values.kind === "url" ? { control_plane: servesManagement(values) } : {}),
     };
     try {
       await outboundAccess.authorize();
@@ -62,152 +92,126 @@ export default function PullRuleDrawer({
       else await api.createPullSourceRule(body);
       onSaved();
     } catch (err) {
-      setError({ field: pullErrorField(err), text: pullErrorText(t, tCommon, err) });
-    } finally {
-      setSaving(false);
+      showPullError(form, values.kind === "url" ? [...RULE_FIELDS, "control_plane"] : RULE_FIELDS, t, tCommon, err);
     }
-  };
-  const fieldHelp = (field: string) => (error?.field === field ? error.text : undefined);
-  const fieldStatus = (field: string) => (error?.field === field ? "error" : undefined);
+  }));
+  const enter = onEnter(() => void save());
 
   return (
-    <Drawer
+    <SideDrawer
       open
       width={560}
+      busy={saving}
       title={rule ? t("pull.rules.editTitle") : t("pull.rules.newTitle")}
       onClose={onClose}
-      maskClosable={!saving}
       footer={
-        <Space style={{ display: "flex", justifyContent: "flex-end" }}>
-          <Button onClick={onClose} disabled={saving}>{t("pull.action.cancel")}</Button>
-          <Button type="primary" loading={saving} onClick={() => void save()}>{t("pull.action.save")}</Button>
-        </Space>
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={saving}>{t("pull.action.cancel")}</Button>
+          <Button loading={saving} onClick={() => void save()}>{t("pull.action.save")}</Button>
+        </>
       }
     >
-      <Form layout="vertical">
-        <Form.Item label={t("pull.rules.type")} extra={t("pull.rules.typeHelp")}>
-          <div role="radiogroup" aria-label={t("pull.rules.type")}>
-            <Radio.Group
-              value={kind}
-              disabled={Boolean(rule)}
-              onChange={(event) => setKind(event.target.value)}
-              options={[
+      <form noValidate className="flex flex-col gap-4" onSubmit={(event) => event.preventDefault()}>
+        <FormField control={form.control} name="kind" label={t("pull.rules.type")} description={t("pull.rules.typeHelp")}>
+          {(field) => (
+            <RadioGroup aria-label={t("pull.rules.type")} aria-describedby={field["aria-describedby"]} value={field.value} disabled={Boolean(rule)} onValueChange={field.onChange} className="flex flex-wrap gap-x-6 gap-y-2">
+              {[
                 { value: "image", label: t("pull.rules.kindImage") },
                 { value: "url", label: t("pull.rules.kindUrl") },
-              ]}
-            />
-          </div>
-        </Form.Item>
+              ].map((option) => (
+                <label key={option.value} className={`inline-flex items-center gap-2 text-body ${rule ? "cursor-not-allowed text-fg-muted" : "cursor-pointer text-fg-default"}`}>
+                  <RadioGroupItem value={option.value} aria-label={option.label} disabled={Boolean(rule)} />
+                  {option.label}
+                </label>
+              ))}
+            </RadioGroup>
+          )}
+        </FormField>
 
-        <Form.Item
-          label={t("pull.rules.match")}
-          htmlFor="pull-rule-match"
-          extra={t(`pull.rules.matchHelp${suffix}`)}
-          validateStatus={fieldStatus("match")}
-          help={fieldHelp("match")}
-        >
-          <Input
-            id="pull-rule-match"
-            autoFocus
-            autoComplete="off"
-            value={match}
-            placeholder={t(`pull.rules.matchPlaceholder${suffix}`)}
-            onChange={(event) => setMatch(event.target.value)}
-            onPressEnter={() => void save()}
-          />
-        </Form.Item>
+        <FormField control={form.control} name="match" label={t("pull.rules.match")} description={t(`pull.rules.matchHelp${suffix}`)}>
+          {(field) => <Input {...field} autoFocus autoComplete="off" placeholder={t(`pull.rules.matchPlaceholder${suffix}`)} onKeyDown={enter} />}
+        </FormField>
 
-        <Form.Item
-          label={t("pull.rules.endpoints")}
-          extra={t(`pull.rules.endpointsHelp${suffix}`)}
-          validateStatus={fieldStatus("endpoints")}
-          help={fieldHelp("endpoints")}
-        >
-          <Space direction="vertical" style={{ width: "100%" }} role="group" aria-label={t("pull.rules.endpoints")}>
-            {endpoints.map((endpoint, index) => (
-              <Space.Compact key={index} style={{ width: "100%" }}>
-                <Input
-                  aria-label={t("pull.rules.endpointN", { n: index + 1 })}
-                  autoComplete="off"
-                  autoFocus={focusIndex === index}
-                  value={endpoint}
-                  placeholder={t(`pull.rules.endpointPlaceholder${suffix}`)}
-                  onChange={(event) => setEndpoints((list) => list.map((item, i) => (i === index ? event.target.value : item)))}
-                  onPressEnter={() => void save()}
-                />
-                <Button
-                  aria-label={t("pull.rules.endpointUp", { n: index + 1 })}
-                  icon={<ArrowUpOutlined aria-hidden />}
-                  disabled={index === 0}
-                  onClick={() => setEndpoints((list) => moved(list, index, -1))}
-                />
-                <Button
-                  aria-label={t("pull.rules.endpointDown", { n: index + 1 })}
-                  icon={<ArrowDownOutlined aria-hidden />}
-                  disabled={index === endpoints.length - 1}
-                  onClick={() => setEndpoints((list) => moved(list, index, 1))}
-                />
-                <Button
-                  aria-label={t("pull.rules.endpointRemove", { n: index + 1 })}
-                  icon={<CloseOutlined aria-hidden />}
-                  onClick={() => setEndpoints((list) => list.filter((_, i) => i !== index))}
-                />
-              </Space.Compact>
-            ))}
-            <Button
-              icon={<PlusOutlined aria-hidden />}
-              onClick={() => {
-                setFocusIndex(endpoints.length);
-                setEndpoints((list) => [...list, ""]);
-              }}
-            >
-              {t("pull.rules.addEndpoint")}
-            </Button>
-          </Space>
-        </Form.Item>
+        <GroupField control={form.control} name="endpoints" label={t("pull.rules.endpoints")} description={t(`pull.rules.endpointsHelp${suffix}`)}>
+          {(field) => (
+            <div className="flex flex-col gap-2">
+              {field.value.map((endpoint, index) => (
+                <div key={index} className="flex items-center gap-1">
+                  <Input
+                    ref={index === 0 ? field.ref : undefined}
+                    className="min-w-0 flex-1"
+                    aria-label={t("pull.rules.endpointN", { n: index + 1 })}
+                    aria-invalid={field["aria-invalid"]}
+                    aria-describedby={field["aria-describedby"]}
+                    autoComplete="off"
+                    autoFocus={added === index}
+                    value={endpoint}
+                    placeholder={t(`pull.rules.endpointPlaceholder${suffix}`)}
+                    onChange={(event) => field.onChange(field.value.map((item, i) => (i === index ? event.target.value : item)))}
+                    onKeyDown={enter}
+                  />
+                  <TableAction icon="up" label={t("pull.rules.endpointUp", { n: index + 1 })} disabled={index === 0} hint={index === 0 ? t("firstRow") : undefined} onClick={() => field.onChange(moved(field.value, index, -1))} />
+                  <TableAction icon="down" label={t("pull.rules.endpointDown", { n: index + 1 })} disabled={index === field.value.length - 1} hint={index === field.value.length - 1 ? t("lastRow") : undefined} onClick={() => field.onChange(moved(field.value, index, 1))} />
+                  <Button
+                    variant="tertiary"
+                    iconOnly
+                    aria-label={t("pull.rules.endpointRemove", { n: index + 1 })}
+                    onClick={() => {
+                      field.onChange(field.value.filter((_, i) => i !== index));
+                      // The last row's button goes with it; the keyboard stays in the drawer.
+                      if (index === field.value.length - 1) addButton.current?.focus();
+                    }}
+                  >
+                    <ConsoleIcon.close size={16} />
+                  </Button>
+                </div>
+              ))}
+              <Button
+                ref={addButton}
+                variant="tertiary"
+                className="self-start"
+                leadingIcon={ConsoleIcon.add}
+                onClick={() => { setAdded(field.value.length); field.onChange([...field.value, ""]); }}
+              >
+                {t("pull.rules.addEndpoint")}
+              </Button>
+            </div>
+          )}
+        </GroupField>
 
-        <Form.Item label={t("pull.rules.allowUpstream")} validateStatus={fieldStatus("allow_upstream")} help={fieldHelp("allow_upstream")}>
-          <Space align="center">
-            <Switch
-              aria-label={t("pull.rules.allowUpstream")}
-              checked={allowUpstream}
-              onChange={setAllowUpstream}
-            />
-            <Typography.Text type="secondary">{t("pull.rules.allowUpstreamHelp")}</Typography.Text>
-          </Space>
-          {!allowUpstream && <Alert style={{ marginTop: 8 }} type="warning" showIcon message={t("pull.rules.noUpstreamWarning")} />}
-        </Form.Item>
+        <FormField control={form.control} name="allow_upstream" label={t("pull.rules.allowUpstream")}>
+          {(field) => (
+            <>
+              <div className="flex items-center gap-2">
+                <Switch id={field.id} inputRef={field.ref} label={t("pull.rules.allowUpstream")} labelVisibility="sr-only" checked={field.value} onCheckedChange={field.onChange} />
+                <span className="text-body text-fg-muted">{t("pull.rules.allowUpstreamHelp")}</span>
+              </div>
+              {!field.value && <Notice tone="warning" title={t("pull.rules.noUpstreamWarning")} />}
+            </>
+          )}
+        </FormField>
 
-        <Form.Item
-          label={t("pull.rules.nodes")}
-          extra={t("pull.rules.nodesHelp")}
-          validateStatus={fieldStatus("requirements")}
-          help={fieldHelp("requirements")}
-        >
-          <NodeRequirementsSelect ariaLabel={t("pull.rules.nodes")} value={requirements} onChange={setRequirements} />
-        </Form.Item>
+        <FormField control={form.control} name="requirements" label={t("pull.rules.nodes")} description={t("pull.rules.nodesHelp")}>
+          {({ id, ref, value, ...field }) => (
+            <NodeRequirementsSelect ref={ref} id={id} ariaLabel={t("pull.rules.nodes")} value={value}
+              onChange={(next) => form.setValue("requirements", next, { shouldDirty: true, shouldValidate: true })}
+              aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} />
+          )}
+        </FormField>
 
-        {site && (
-          <Form.Item validateStatus={fieldStatus("control_plane")} help={fieldHelp("control_plane")} extra={t("pull.rules.controlPlaneHelp")}>
-            <Checkbox checked={controlPlane} onChange={(event) => setControlTouched(event.target.checked)}>{t("pull.rules.controlPlane")}</Checkbox>
-          </Form.Item>
-        )}
+        {site && <CheckboxField control={form.control} name="control_plane" label={t("pull.rules.controlPlane")} description={t("pull.rules.controlPlaneHelp")} checked={controlPlane} />}
         <OutboundHostAccess access={outboundAccess} />
 
-        <Form.Item label={t("pull.rules.note")} htmlFor="pull-rule-note" validateStatus={fieldStatus("note")} help={fieldHelp("note")}>
-          <Input.TextArea id="pull-rule-note" rows={2} value={note} placeholder={t("pull.rules.notePlaceholder")} onChange={(event) => setNote(event.target.value)} />
-        </Form.Item>
+        <FormField control={form.control} name="note" label={t("pull.rules.note")}>
+          {(field) => <AutoTextarea {...field} minRows={2} maxRows={6} placeholder={t("pull.rules.notePlaceholder")} />}
+        </FormField>
 
-        {site && controlPlane && <p className="text-sm text-fg-muted">{t("pull.rules.managementTestScope")}</p>}
-        {site && <PullRuleTest match={match} endpoints={endpoints} allowUpstream={allowUpstream} />}
+        {site && controlPlane && <p className="text-body text-fg-muted">{t("pull.rules.managementTestScope")}</p>}
+        {site && <PullRuleTest match={draft.match} endpoints={draft.endpoints} allowUpstream={draft.allow_upstream} />}
 
-        <Typography.Text type="secondary">{t("pull.rules.docsHint")}</Typography.Text>
-
-        {error && !error.field && <Alert role="alert" type="error" showIcon message={error.text} />}
-        {error && error.field && !["match", "endpoints", "allow_upstream", "requirements", "note", "control_plane"].includes(error.field) && (
-          <Alert role="alert" type="error" showIcon message={error.text} />
-        )}
-      </Form>
-    </Drawer>
+        <p className="text-body text-fg-muted">{t("pull.rules.docsHint")}</p>
+        {form.formState.errors.root && <Notice tone="danger" title={form.formState.errors.root.message} />}
+      </form>
+    </SideDrawer>
   );
 }

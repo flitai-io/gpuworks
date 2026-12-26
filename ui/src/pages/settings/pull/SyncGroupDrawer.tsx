@@ -1,9 +1,34 @@
-import { useState } from "react";
-import { Alert, Button, Drawer, Form, Input, InputNumber, Space, Switch } from "antd";
+import { useRef } from "react";
+import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { api, type NodeRequirementsMap, type SyncGroup } from "../../../api";
+import { Button } from "../../../components/ui/button";
+import { Input } from "../../../components/ui/input";
+import { Switch } from "../../../ui-kit/Switch";
+import { FormField } from "../../../ui-kit/form/FormField";
+import { formSubmit } from "../../../ui-kit/form/submit";
+import { Notice } from "../../../ui-kit/Notice";
+import { NumberInput } from "../../../ui-kit/NumberInput";
+import { SideDrawer } from "../../../ui-kit/SideDrawer";
 import NodeRequirementsSelect from "./NodeRequirementsSelect";
-import { kibToMiB, miBToKiB, pullErrorField, pullErrorText } from "./pullFormat";
+import { GroupField, onEnter, showPullError, useSingleRun } from "./pullForm";
+import { kibToMiB, miBToKiB } from "./pullFormat";
+
+/** Fields carry the server's own names, so a refusal finds its field. */
+interface GroupDraft {
+  name: string;
+  requirements: NodeRequirementsMap;
+  limited: boolean;
+  /** MB/s, as the form shows it. */
+  rate_limit: number | null;
+}
+const FORM_FIELDS = ["name", "requirements", "rate_limit"] as const;
+
+// Keep focus on the limit without letting the browser step it on scroll.
+function keepRate(event: WheelEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+}
 
 /**
  * SyncGroupDrawer creates or edits a sync group: the nodes that copy images
@@ -21,20 +46,21 @@ export default function SyncGroupDrawer({
 }) {
   const { t } = useTranslation("settings");
   const { t: tCommon } = useTranslation("common");
-  const [name, setName] = useState(group?.name ?? "");
-  const [requirements, setRequirements] = useState<NodeRequirementsMap>(group?.node_requirements ?? {});
-  const [limited, setLimited] = useState((group?.rate_limit_kib_s ?? 0) > 0);
-  const [rate, setRate] = useState<number | null>(group && group.rate_limit_kib_s > 0 ? kibToMiB(group.rate_limit_kib_s) : null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<{ field: string; text: string } | null>(null);
+  const root = useRef<HTMLFormElement>(null);
+  const form = useForm<GroupDraft>({
+    shouldFocusError: false,
+    defaultValues: {
+      name: group?.name ?? "",
+      requirements: group?.node_requirements ?? {},
+      limited: (group?.rate_limit_kib_s ?? 0) > 0,
+      rate_limit: group && group.rate_limit_kib_s > 0 ? kibToMiB(group.rate_limit_kib_s) : null,
+    },
+  });
+  const once = useSingleRun();
+  const saving = form.formState.isSubmitting;
+  const limited = form.watch("limited");
 
-  const save = async () => {
-    setError(null);
-    if (limited && !(rate && rate > 0)) {
-      setError({ field: "rate_limit", text: t("pull.groups.rateRequired") });
-      return;
-    }
-    setSaving(true);
+  const save = () => once(formSubmit(form, () => root.current, async ({ name, requirements, limited, rate_limit: rate }) => {
     const body = {
       name: name.trim(),
       node_requirements: requirements,
@@ -46,76 +72,61 @@ export default function SyncGroupDrawer({
       else await api.createSyncGroup(body);
       onSaved();
     } catch (err) {
-      setError({ field: pullErrorField(err), text: pullErrorText(t, tCommon, err) });
-    } finally {
-      setSaving(false);
+      showPullError(form, FORM_FIELDS, t, tCommon, err);
     }
-  };
-  const fieldHelp = (field: string) => (error?.field === field ? error.text : undefined);
-  const fieldStatus = (field: string) => (error?.field === field ? "error" : undefined);
+  }, (errors) => {
+    if (errors.rate_limit) form.setFocus("rate_limit");
+  }));
 
   return (
-    <Drawer
+    <SideDrawer
       open
       width={520}
+      busy={saving}
       title={group ? t("pull.groups.editTitle") : t("pull.groups.newTitle")}
       onClose={onClose}
-      maskClosable={!saving}
       footer={
-        <Space style={{ display: "flex", justifyContent: "flex-end" }}>
-          <Button onClick={onClose} disabled={saving}>{t("pull.action.cancel")}</Button>
-          <Button type="primary" loading={saving} onClick={() => void save()}>{t("pull.action.save")}</Button>
-        </Space>
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={saving}>{t("pull.action.cancel")}</Button>
+          <Button loading={saving} onClick={() => void save()}>{t("pull.action.save")}</Button>
+        </>
       }
     >
-      <Form layout="vertical">
-        <Form.Item
-          label={t("pull.groups.name")}
-          htmlFor="pull-group-name"
-          validateStatus={fieldStatus("name")}
-          help={fieldHelp("name")}
-        >
-          <Input
-            id="pull-group-name"
-            autoFocus
-            autoComplete="off"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            onPressEnter={() => void save()}
-          />
-        </Form.Item>
-        <Form.Item
-          label={t("pull.groups.selector")}
-          extra={t("pull.groups.selectorHelp")}
-          validateStatus={fieldStatus("requirements")}
-          help={fieldHelp("requirements")}
-        >
-          <NodeRequirementsSelect ariaLabel={t("pull.groups.selector")} value={requirements} onChange={setRequirements} />
-        </Form.Item>
-        <Form.Item
+      <form ref={root} noValidate className="flex flex-col gap-4" onSubmit={(event) => event.preventDefault()}>
+        <FormField control={form.control} name="name" label={t("pull.groups.name")}>
+          {(field) => <Input {...field} autoFocus autoComplete="off" onKeyDown={onEnter(() => void save())} />}
+        </FormField>
+        <FormField control={form.control} name="requirements" label={t("pull.groups.selector")} description={t("pull.groups.selectorHelp")}>
+          {({ id, ref, value, ...field }) => (
+            <NodeRequirementsSelect ref={ref} id={id} ariaLabel={t("pull.groups.selector")} value={value}
+              onChange={(next) => form.setValue("requirements", next, { shouldDirty: true, shouldValidate: true })}
+              aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} />
+          )}
+        </FormField>
+        <GroupField
+          control={form.control}
+          name="rate_limit"
           label={t("pull.groups.rateLimit")}
-          extra={t("pull.groups.rateHelp")}
-          validateStatus={fieldStatus("rate_limit")}
-          help={fieldHelp("rate_limit")}
+          description={t("pull.groups.rateHelp")}
+          rules={{ validate: (rate, draft) => !draft.limited || (rate != null && rate > 0) || t("pull.groups.rateRequired") }}
         >
-          <Space align="center" wrap>
-            <Switch aria-label={t("pull.groups.rateLimit")} checked={limited} onChange={setLimited} />
-            <InputNumber
-              aria-label={t("pull.groups.rateValue")}
-              step={10}
-              style={{ width: 120 }}
-              disabled={!limited}
-              value={rate}
-              onChange={(value) => setRate(value == null ? null : Number(value))}
-              onPressEnter={() => void save()}
-            />
-            <span>{t("pull.groups.rateUnit")}</span>
-          </Space>
-        </Form.Item>
-        {error && !["name", "requirements", "rate_limit"].includes(error.field) && (
-          <Alert role="alert" type="error" showIcon message={error.text} />
-        )}
-      </Form>
-    </Drawer>
+          {(field) => (
+            <div className="flex flex-wrap items-center gap-2">
+              <Switch
+                label={t("pull.groups.rateLimit")}
+                labelVisibility="sr-only"
+                checked={limited}
+                onCheckedChange={(on) => { form.setValue("limited", on); if (!on) form.clearErrors("rate_limit"); }}
+              />
+              <NumberInput {...field}
+                onFocus={(event) => event.currentTarget.addEventListener("wheel", keepRate, { passive: false })}
+                onBlur={(event) => { event.currentTarget.removeEventListener("wheel", keepRate); field.onBlur(); }}
+                aria-label={t("pull.groups.rateValue")} step={10} unit={t("pull.groups.rateUnit")} className="w-44" disabled={!limited} onKeyDown={onEnter(() => void save())} />
+            </div>
+          )}
+        </GroupField>
+        {form.formState.errors.root && <Notice tone="danger" title={form.formState.errors.root.message} />}
+      </form>
+    </SideDrawer>
   );
 }

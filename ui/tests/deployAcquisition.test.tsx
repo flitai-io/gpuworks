@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -27,9 +28,13 @@ await i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal", "NodeFilter", "HTMLInputElement", "HTMLButtonElement", "ShadowRoot"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 const { cleanup, render, screen, waitFor, fireEvent } = await import("@testing-library/react");
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployImageRow = (await import("../src/pages/deploy/DeployImageRow.tsx")).default;
 const DeployWeightSourceFields = (await import("../src/pages/deploy/DeployWeightSourceFields.tsx")).default;
 const DeployNodeAcquisition = (await import("../src/pages/deploy/DeployNodeAcquisition.tsx")).default;
@@ -48,11 +53,11 @@ test("an evaluation that resolved no acquisition reports it instead of waiting",
   const view = render(
     <I18nextProvider i18n={i18n}>
       <MemoryRouter>
-        <Form>
+        <DeploymentForm form={createDeployForm()}>
           <DeployImageRow acquisition={undefined} evaluated />
           <DeployWeightSourceFields acquisition={undefined} />
           <DeployNodeAcquisition acquisition={undefined} automatic />
-        </Form>
+        </DeploymentForm>
       </MemoryRouter>
     </I18nextProvider>,
   );
@@ -83,7 +88,7 @@ test("deployment evaluation renders startup fixed memory and the informational K
     max_model_len: 4096, vram_limit_bytes: 16 * 1024 ** 3, capacity_bytes: 14 * 1024 ** 3, kv_pool_bytes: 4 * 1024 ** 3,
     estimated_kv_tokens: 2_000_000, kv_estimate_confidence: "measured", fits: true,
   };
-  render(<I18nextProvider i18n={i18n}><Form><DeployStepSummary result={{ ok: true, breakdown } as never} error={null} loading={false} /></Form></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><DeploymentForm form={createDeployForm()}><DeployStepSummary result={{ ok: true, breakdown } as never} error={null} loading={false} /></DeploymentForm></I18nextProvider>);
   assert.ok(screen.getByText(deployLocale.summary.passed));
   assert.ok(screen.getByText(deployLocale.vram.title));
   const kvLine = screen.getByText(/KV pool 4\.0 GiB · estimated/);
@@ -97,7 +102,7 @@ test("deployment evaluation renders startup fixed memory and the informational K
 });
 
 test("an uncertain KV estimate stays a successful startup evaluation", () => {
-  render(<I18nextProvider i18n={i18n}><Form><DeployStepSummary result={{ ok: true, breakdown: {
+  render(<I18nextProvider i18n={i18n}><DeploymentForm form={createDeployForm()}><DeployStepSummary result={{ ok: true, breakdown: {
     weight_bytes: 2 * 1024 ** 3, kv_bytes_per_token: 0, kv_total_bytes: 0,
     reserve_bytes: 1536 * 1024 ** 2, mm_encoder_bytes: 0,
     per_gpu_bytes: 4.4 * 1024 ** 3, total_bytes: 4.4 * 1024 ** 3,
@@ -106,7 +111,7 @@ test("an uncertain KV estimate stays a successful startup evaluation", () => {
     estimated_kv_tokens: 0, kv_estimate_confidence: "rough_upper",
     // The server names the reason as a stable code; the sentence is the client's.
     kv_estimate_reason: "kv_no_measurement", fits: true,
-  } } as never} error={null} loading={false} /></Form></I18nextProvider>);
+  } } as never} error={null} loading={false} /></DeploymentForm></I18nextProvider>);
   assert.ok(screen.getByText(deployLocale.summary.passed));
   assert.ok(screen.getByText(/no measured KV cost for this model/));
   assert.equal(screen.queryByRole("alert"), null);
@@ -121,17 +126,17 @@ for (const language of ["en", "zh"] as const) {
       resources: { [language]: { deploy: locale } }, defaultNS: "deploy",
       interpolation: { escapeValue: false },
     });
-    render(<I18nextProvider i18n={localized}><Form><DeployStepSummary result={{
+    render(<I18nextProvider i18n={localized}><DeploymentForm form={createDeployForm()}><DeployStepSummary result={{
       ok: true,
       plan: { ok: true, plan: { tp: 1, gpu_indexes: [0] } },
       warnings: [{ code: "DGPU_STARTUP_MEMORY", params: { quota_gib: 8, utilization: 0.9, max_utilization: 0.88 } }],
-    } as never} error={null} loading={false} /></Form></I18nextProvider>);
+    } as never} error={null} loading={false} /></DeploymentForm></I18nextProvider>);
     const warning = screen.getByRole("alert");
-    assert.ok(warning.classList.contains("ant-alert-warning"));
+    assert.ok(warning.getAttribute("data-status") === "warning");
     assert.match(warning.textContent ?? "", /0\.9/);
     assert.match(warning.textContent ?? "", /0\.88/);
     assert.match(warning.textContent ?? "", language === "en" ? /You can continue/ : /可以继续部署/);
-    assert.equal(document.querySelector(".ant-alert-error"), null);
+    assert.equal(document.querySelector("[data-status=danger]"), null);
   });
 
   test(`a KV context warning leaves a successful plan visible in ${language}`, async () => {
@@ -142,7 +147,7 @@ for (const language of ["en", "zh"] as const) {
       resources: { [language]: { deploy: locale } }, defaultNS: "deploy",
       interpolation: { escapeValue: false },
     });
-    render(<I18nextProvider i18n={localized}><Form><DeployStepSummary result={{
+    render(<I18nextProvider i18n={localized}><DeploymentForm form={createDeployForm()}><DeployStepSummary result={{
       ok: true,
       plan: { ok: true, plan: { tp: 1, gpu_indexes: [0] } },
       warnings: [{ code: "PLANNING_KV_BELOW_CONTEXT", params: { kv_tokens: 1024, max_model_len: 262144 } }],
@@ -155,15 +160,15 @@ for (const language of ["en", "zh"] as const) {
         estimated_kv_tokens: 1024, max_concurrency: 0,
         kv_estimate_confidence: "measured", fits: true,
       },
-    } as never} error={null} loading={false} /></Form></I18nextProvider>);
+    } as never} error={null} loading={false} /></DeploymentForm></I18nextProvider>);
     assert.ok(screen.getByText(locale.summary.risk));
     const warning = screen.getByRole("alert");
-    assert.ok(warning.classList.contains("ant-alert-warning"), "KV estimate must render as a warning");
+    assert.ok(warning.getAttribute("data-status") === "warning", "KV estimate must render as a warning");
     assert.match(warning.textContent ?? "", /1024/);
     assert.match(warning.textContent ?? "", /262144/);
     assert.match(warning.textContent ?? "", language === "en" ? /continue with the current settings/ : /按当前配置继续部署/);
     assert.doesNotMatch(warning.textContent ?? "", /PLANNING_KV_BELOW_CONTEXT|\{\{/);
-    assert.equal(document.querySelector(".ant-alert-error"), null, "successful startup planning must not show a blocking alert");
+    assert.equal(document.querySelector("[data-status=danger]"), null, "successful startup planning must not show a blocking alert");
     assert.equal(screen.queryByText(locale.summary.passed), null, "a KV risk must remain visible instead of claiming all checks passed");
   });
 }
@@ -172,16 +177,16 @@ test("a failed evaluation states the scheduler's reason, not a generic memory ve
   // The summary used to announce a "startup memory check" for every failure,
   // including ones that have nothing to do with memory. The reason the server
   // returned now occupies that line.
-  render(<I18nextProvider i18n={i18n}><Form><DeployStepSummary result={{ ok: false, plan: {
+  render(<I18nextProvider i18n={i18n}><DeploymentForm form={createDeployForm()}><DeployStepSummary result={{ ok: false, plan: {
     ok: false, message: { code: "tp_head_count_not_divisible", params: { tp: 5, head_count: 64 } },
     explain: { rejected: [{ tp: 5, reason: { code: "tp_head_count_not_divisible", params: { tp: 5, head_count: 64 } } }] },
-  } } as never} error={null} loading={false} /></Form></I18nextProvider>);
+  } } as never} error={null} loading={false} /></DeploymentForm></I18nextProvider>);
   assert.ok(screen.getByText("Tensor parallelism tp=5 cannot divide 64 attention heads. Choose a divisible parallelism value."));
   assert.equal(screen.queryByText(/memory check/i), null);
 });
 
 test("a model without a KV cache is reported as such, not as an unavailable estimate", () => {
-  render(<I18nextProvider i18n={i18n}><Form><DeployStepSummary result={{ ok: true, breakdown: {
+  render(<I18nextProvider i18n={i18n}><DeploymentForm form={createDeployForm()}><DeployStepSummary result={{ ok: true, breakdown: {
     weight_bytes: 2 * 1024 ** 3, kv_bytes_per_token: 0, kv_total_bytes: 0,
     reserve_bytes: 1536 * 1024 ** 2, mm_encoder_bytes: 0,
     per_gpu_bytes: 4.4 * 1024 ** 3, total_bytes: 4.4 * 1024 ** 3,
@@ -189,7 +194,7 @@ test("a model without a KV cache is reported as such, not as an unavailable esti
     capacity_bytes: 10.8 * 1024 ** 3, kv_pool_bytes: 6.4 * 1024 ** 3,
     estimated_kv_tokens: 0, kv_estimate_confidence: "not_applicable",
     kv_estimate_reason: "kv_not_applicable", fits: true,
-  } } as never} error={null} loading={false} /></Form></I18nextProvider>);
+  } } as never} error={null} loading={false} /></DeploymentForm></I18nextProvider>);
   assert.equal(screen.queryByText(/KV capacity basis/), null);
   assert.ok(screen.getByText(/this model keeps no KV cache/));
   assert.equal(screen.queryByText(/token capacity unavailable/), null);
@@ -213,9 +218,9 @@ test("measured VRAM view reports actual measured usage instead of startup estima
 function renderRow(acquisition?: Parameters<typeof DeployImageRow>[0]["acquisition"]) {
   return render(
     <I18nextProvider i18n={i18n}>
-      <Form>
+      <DeploymentForm form={createDeployForm()}>
         <DeployImageRow acquisition={acquisition} />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
 }
@@ -237,21 +242,21 @@ test("the image field offers catalog images and nothing else about fetching it",
   const imageRow = imageSelect.closest(".deploy-workbench-row");
   assert.equal(imageRow?.querySelector(".deploy-workbench-label")?.textContent, text("imageTitle"), "the selector uses the same labeled row as the rest of quick deploy");
   assert.ok(imageRow?.textContent?.includes(text("imageSelectionDescription")), "the row explains automatic selection without adding another control");
-  fireEvent.mouseDown(imageSelect);
+  fireEvent.keyDown(imageSelect, { key: "ArrowDown", code: "ArrowDown" });
   const secondCatalogImage = await screen.findByText("catalog/ascend:v2");
-  fireEvent.click(secondCatalogImage);
-  await waitFor(() => assert.ok(screen.getAllByText("catalog/ascend:v2").length >= 1));
   assert.ok(screen.getByText("catalog/ascend:new-model"), "a same-runtime image remains available when model labels are unfamiliar");
+  fireEvent.click(secondCatalogImage);
+  await waitFor(() => assert.equal((imageSelect as HTMLInputElement).value, "catalog/ascend:v2"));
   assert.equal(screen.queryByText(/Pull order/), null);
   assert.equal(screen.queryByText(/registry/i), null, "the image row only picks the image; where it is fetched from is not asked");
 });
 
 test("each image names its engine, and another engine's image switches the engine", async () => {
-  let formInstance: FormInstance | undefined;
+  let formInstance: DeployFormInstance | undefined;
   function Harness() {
-    const [form] = Form.useForm();
+    const form = useDeployForm({ engine: "vllm" });
     formInstance = form;
-    return <Form form={form} initialValues={{ engine: "vllm" }}>
+    return <DeploymentForm form={form}>
       <DeployImageRow
         acquisition={{ image: { image: "catalog/vllm:v1", options: [
           { image: "catalog/vllm:v1", reason: "catalog_match", compatible: true, engine: "vllm", engine_version: "0.30.0" },
@@ -259,11 +264,11 @@ test("each image names its engine, and another engine's image switches the engin
           { image: "catalog/sglang:v1", reason: "catalog_match", compatible: true, engine: "sglang", engine_version: "0.5.21", selects_engine: "sglang" },
         ] } }}
       />
-    </Form>;
+    </DeploymentForm>;
   }
   render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>);
   const select = screen.getByRole("combobox", { name: text("imageOptions") });
-  fireEvent.mouseDown(select);
+  fireEvent.keyDown(select, { key: "ArrowDown", code: "ArrowDown" });
   const sameEngine = await screen.findByText("catalog/vllm:v2");
   assert.ok(screen.getByText("vLLM 0.34.0"));
   assert.ok(screen.getByText("SGLang 0.5.21"));
@@ -272,7 +277,7 @@ test("each image names its engine, and another engine's image switches the engin
   fireEvent.click(sameEngine);
   await waitFor(() => assert.equal(formInstance?.getFieldValue("image"), "catalog/vllm:v2"));
   assert.equal(formInstance?.getFieldValue("engine"), "vllm");
-  fireEvent.mouseDown(select);
+  fireEvent.keyDown(select, { key: "ArrowDown", code: "ArrowDown" });
   fireEvent.click(await screen.findByText("catalog/sglang:v1"));
   await waitFor(() => {
     assert.equal(formInstance?.getFieldValue("image"), "catalog/sglang:v1");
@@ -284,7 +289,7 @@ test("an image outside the catalog is listed without an engine", async () => {
   renderRow({ image: { image: "registry.example/custom:v1", options: [
     { image: "registry.example/custom:v1", reason: "selected_image", compatible: true },
   ] } });
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: text("imageOptions") }));
+  fireEvent.keyDown(screen.getByRole("combobox", { name: text("imageOptions") }), { key: "ArrowDown", code: "ArrowDown" });
   const option = (await screen.findAllByText("registry.example/custom:v1")).at(-1)!;
   assert.equal(option.closest(".deploy-image-option")?.textContent, "registry.example/custom:v1");
 });
@@ -304,20 +309,20 @@ for (const language of ["en", "zh"] as const) {
       resources: { [language]: { deploy: locale } }, defaultNS: "deploy",
       interpolation: { escapeValue: false },
     });
-    render(<I18nextProvider i18n={localized}><Form><DeployStepSummary result={{
+    render(<I18nextProvider i18n={localized}><DeploymentForm form={createDeployForm()}><DeployStepSummary result={{
       ok: true,
       warnings: [{ code: "EXTRA_ARGS_ENGINE_UNVERIFIED", params: {
         flag: "--cpu-offload-gb", engine: "sglang", documented_engine: "vllm",
       } }],
-    } as never} error={null} loading={false} /></Form></I18nextProvider>);
+    } as never} error={null} loading={false} /></DeploymentForm></I18nextProvider>);
     const warning = screen.getByRole("alert");
-    assert.ok(warning.classList.contains("ant-alert-warning"));
+    assert.ok(warning.getAttribute("data-status") === "warning");
     assert.match(warning.textContent ?? "", /--cpu-offload-gb/);
     assert.match(warning.textContent ?? "", /sglang/);
     assert.match(warning.textContent ?? "", /vllm/);
     assert.doesNotMatch(warning.textContent ?? "", /EXTRA_ARGS_ENGINE_UNVERIFIED|\{\{/);
     assert.match(warning.textContent ?? "", language === "en" ? /passed through unchanged/ : /原样传递/);
-    assert.equal(document.querySelector(".ant-alert-error"), null);
+    assert.equal(document.querySelector("[data-status=danger]"), null);
   });
 }
 
@@ -329,7 +334,7 @@ for (const language of ["zh", "en"]) {
       lng: language, fallbackLng: language, defaultNS: "deploy",
       resources: { [language]: { deploy: locale } }, interpolation: { escapeValue: false },
     });
-    render(<I18nextProvider i18n={localized}><Form><DeployStepSummary result={{
+    render(<I18nextProvider i18n={localized}><DeploymentForm form={createDeployForm()}><DeployStepSummary result={{
       ok: true,
       plan: { ok: true, plan: { tp: 1, gpus: [0] } },
       warnings: [{ code: "PLANNING_MANUAL_GPU_STARTUP", params: { required_gib: "64.0", available_gib: "57.6" } }],
@@ -338,7 +343,7 @@ for (const language of ["zh", "en"]) {
         per_gpu_bytes: 64 * 1024 ** 3, total_bytes: 64 * 1024 ** 3, capacity_bytes: 57.6 * 1024 ** 3,
         grade: "rough_upper", fits: false,
       },
-    } as never} error={null} loading={false} /></Form></I18nextProvider>);
+    } as never} error={null} loading={false} /></DeploymentForm></I18nextProvider>);
     const warning = screen.getByRole("alert");
     assert.equal(screen.queryByText(locale.summary.passed), null);
     assert.match(warning.textContent ?? "", /64\.0 GiB.*57\.6 GiB/);
@@ -358,13 +363,13 @@ for (const language of ["en", "zh"]) {
       resources: { [language]: { deploy: locale } }, interpolation: { escapeValue: false },
     });
     const view = (hide: boolean, warnings: unknown[], budget = 57.6) => (
-      <I18nextProvider i18n={localized}><Form><DeployStepSummary result={{
+      <I18nextProvider i18n={localized}><DeploymentForm form={createDeployForm()}><DeployStepSummary result={{
         ok: true, warnings, breakdown: {
           weight_bytes: 60 * 1024 ** 3, reserve_bytes: 4 * 1024 ** 3, tensor_parallel: 1,
           per_gpu_bytes: 64 * 1024 ** 3, total_bytes: 64 * 1024 ** 3, capacity_bytes: budget * 1024 ** 3,
           grade: "rough_upper", fits: false, hide_fit_summary: hide, max_concurrency: 0,
         },
-      } as never} error={null} loading={false} /></Form></I18nextProvider>
+      } as never} error={null} loading={false} /></DeploymentForm></I18nextProvider>
     );
     const warnings = [{ role: "prefill", unit: 0, rank: 0, node: "worker-a" }, { rank: 1, node: "worker-b" }].map((params) => ({
       code: "PLANNING_MANUAL_GPU_STARTUP", params: { ...params, required_gib: "64.0", available_gib: "57.6" },
@@ -388,9 +393,9 @@ for (const language of ["en", "zh"]) {
 }
 
 test("the summary distinguishes an empty draft, pending evaluation and a failed request", () => {
-  const view = (loading: boolean, error: string | null) => <I18nextProvider i18n={i18n}><Form>
+  const view = (loading: boolean, error: string | null) => <I18nextProvider i18n={i18n}><DeploymentForm form={createDeployForm()}>
     <DeployStepSummary result={null} loading={loading} error={error} />
-  </Form></I18nextProvider>;
+  </DeploymentForm></I18nextProvider>;
   const state = render(view(false, null));
   assert.ok(screen.getByText(i18n.t("summary.selectModelNode")));
   state.rerender(view(true, null));

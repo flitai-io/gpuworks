@@ -3,13 +3,13 @@
 No real provider resources are rented. Secrets are entered only with tracing
 stopped; raw product log secrecy is deliberately not claimed by this helper.
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from urllib.parse import urlsplit
 import sys
 
 from playwright.sync_api import expect
 from platform_token_read_revoke import button, check, collection
-from provider_form_checks import family_enabled, form_action
+from provider_form_checks import confirm_delete, open_delete, family_enabled, field, first_sync, form_action, form_item, generic_error_text
 from provider_endpoint_fixture import RunPodFixture
 from provider_url_checks import assert_calls, close_fixture
 
@@ -37,6 +37,7 @@ def registration_calls(keys_before, expected_keys, prefix='/proxy-a/v2'):
     if not present:
         calls.append({'method': 'PUT', 'path': prefix + '/account/ssh-keys', 'status': 200,
             'authorized': True, 'body': {'keys': after}, 'response': {'keys': after}})
+    calls.append(pods_call(prefix))  # the first sync
     return calls, after
 
 
@@ -78,9 +79,9 @@ class AccountFlow:
         self.external_expected = {}
         self.records = report.setdefault(scope, [])
         self.dialog = page.get_by_role('dialog')
-        self.name = self.dialog.get_by_label(copy['config']['name'], exact=True)
-        self.endpoint = self.dialog.get_by_label(label('endpoint'), exact=True)
-        self.key = self.dialog.get_by_label(label('api_key'), exact=True)
+        self.name = field(self.dialog, copy['config']['name'])
+        self.endpoint = field(self.dialog, label('endpoint'))
+        self.key = field(self.dialog, label('api_key'))
         check(collection(page.request.get(server.base + ROOT)) == [], scope + ': baseline is not empty')
         page.on('request', self.observe_write)
         page.on('response', self.observe_create)
@@ -124,11 +125,11 @@ class AccountFlow:
         return expected
 
     def row(self, account):
-        row = self.page.locator('tr[data-row-key="' + str(account['id']) + '"]')
+        row = self.page.locator('tr[data-row-key="p' + str(account['id']) + '"]')
         expect(row).to_have_count(1)
         # CSS/accessibility text normalizes whitespace; textContent preserves
         # the actual raw name, including an account named only three spaces.
-        expect(row.locator('.resource-table-name button')).to_have_js_property('textContent', account['name'])
+        expect(row.locator('td.resource-table-name')).to_have_js_property('textContent', account['name'])
         return row
 
     def new(self, name, endpoint, secret):
@@ -157,7 +158,7 @@ class AccountFlow:
         before_writes, before_calls = len(self.writes), list(external.requests)
         control.fill('')
         form_action(self.dialog, self.copy['config']['add' if stage.endswith('create-empty') else 'save']).click()
-        item = control.locator("xpath=ancestor::*[contains(concat(' ',normalize-space(@class),' '),' ant-form-item ')][1]")
+        item = form_item(control)
         expect(item.get_by_text(message, exact=True)).to_be_visible()
         expect(control).to_have_value('')
         check(len(self.writes) == before_writes and external.requests == before_calls,
@@ -173,20 +174,28 @@ class AccountFlow:
         expect(self.name).to_have_value(wire['name'])
         expect(self.endpoint).to_have_value(wire['endpoint'])
         before = len(self.writes)
-        with self.page.expect_response(lambda r: r.request.method == method and urlsplit(r.url).path == path) as changed:
+        # An accepted create is followed by the account's first sync.
+        syncing = first_sync(self.page) if creating and not rejected else nullcontext()
+        with syncing, self.page.expect_response(lambda r: r.request.method == method and urlsplit(r.url).path == path) as changed:
             form_action(self.dialog, self.copy['config']['add' if creating else 'save']).click()
         response, status = changed.value, 400 if rejected else 201 if creating else 200
         body = response.json()
         self.report['last_request'] = {'method': method, 'path': path, 'status': response.status,
             'expected_status': status, 'body': response.request.post_data_json, 'response': body}
-        check(response.request.post_data_json == wire, stage + ': exact browser wire differs')
-        check(self.writes[before:] == [{'method': method, 'path': path}], stage + ': duplicate/unrelated writes')
+        # A field left empty is left out of the request.
+        sent = {key: value for key, value in wire.items() if value != ''}
+        check(response.request.post_data_json == sent, stage + ': exact browser wire differs')
         check(response.status == status, stage + ': unexpected response status')
+        writes = [{'method': method, 'path': path}]
+        if creating and not rejected:
+            writes.append({'method': 'POST', 'path': ROOT + '/' + str(body['id']) + '/sync'})
+        check(self.writes[before:] == writes, stage + ': duplicate/unrelated writes')
         if rejected:
-            check(body == {'error': expected_reason}, stage + ': exact credential rejection differs')
+            check(body == {'code': 'BAD_REQUEST', 'error': expected_reason}, stage + ': exact credential rejection differs')
             caption = self.copy['config']['operation']['add' if creating else 'update']
-            text = self.copy['config']['operationFailed'].replace('{{operation}}', caption).replace('{{detail}}', expected_reason)
-            expect(self.page.locator('.ant-message-error').filter(has_text=text)).to_have_text(text)
+            text = self.copy['config']['operationFailed'].replace('{{operation}}', caption).replace(
+                '{{detail}}', generic_error_text(self.report['locale'], 'BAD_REQUEST', expected_reason))
+            expect(self.page.get_by_role("alert").filter(has_text=text)).to_have_text(text)
             expect(self.dialog).to_be_visible()
             expect(self.key).to_have_value(wire['api_key'])
             if creating:
@@ -207,8 +216,8 @@ class AccountFlow:
                 self.artifacts.start_trace(self.context)
             self.read(account)
         self.records.append({'stage': stage, 'method': method, 'status': status,
-            'body_without_secret': {k: v for k, v in wire.items() if k != 'api_key'},
-            'api_key_present': 'api_key' in wire, 'exact_wire_checked': True})
+            'body_without_secret': {k: v for k, v in sent.items() if k != 'api_key'},
+            'api_key_present': 'api_key' in sent, 'exact_wire_checked': True})
         return account
 
     def watch_external(self, fixture):
@@ -241,11 +250,11 @@ class AccountFlow:
         self.report['last_step'] = self.scope + '-ui-delete'
         self.page.reload()
         row = self.row(account)
-        button(row, self.copy['table']['delete']).click()
+        open_delete(row, self.copy)
         path = ROOT + '/' + str(account['id'])
         before_writes = len(self.writes)
         with self.page.expect_response(lambda r: r.request.method == 'DELETE' and urlsplit(r.url).path == path) as deleted:
-            button(self.page.get_by_role('tooltip'), self.copy['table']['delete']).click()
+            confirm_delete(self.page, self.copy).click()
         check(deleted.value.status == 200 and deleted.value.request.post_data is None, 'owned provider UI deletion failed')
         check(self.writes[before_writes:] == [{'method': 'DELETE', 'path': path}], 'UI delete sent duplicate/unrelated writes')
         expect(row).to_have_count(0)
@@ -299,7 +308,7 @@ def exercise_text_values(page, context, server, artifacts, report, copy, label, 
             before, keys = len(fixture.requests), list(fixture.keys)
             before_writes = len(flow.writes)
             form_action(flow.dialog, copy['config']['add']).click()
-            name_item = flow.name.locator("xpath=ancestor::*[contains(concat(' ',normalize-space(@class),' '),' ant-form-item ')][1]")
+            name_item = form_item(flow.name)
             expect(name_item.get_by_text(copy['config']['nameRequired'], exact=True)).to_be_visible()
             expect(flow.name).to_have_value('   ')
             check(len(flow.writes) == before_writes, 'whitespace-only create name sent a provider mutation')
@@ -328,7 +337,7 @@ def exercise_text_values(page, context, server, artifacts, report, copy, label, 
             flow.name.fill('   ')
             before, before_writes = len(fixture.requests), len(flow.writes)
             form_action(flow.dialog, copy['config']['save']).click()
-            edit_item = flow.name.locator("xpath=ancestor::*[contains(concat(' ',normalize-space(@class),' '),' ant-form-item ')][1]")
+            edit_item = form_item(flow.name)
             expect(edit_item.get_by_text(copy['config']['nameRequired'], exact=True)).to_be_visible()
             expect(flow.name).to_have_value('   ')
             check(len(flow.writes) == before_writes, 'whitespace-only edit name sent a provider mutation')

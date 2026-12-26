@@ -84,22 +84,13 @@ def exercise_navigation_entries(page, server, report):
         # Some entries land on a child route (/analytics -> /analytics/usage); the entry
         # still owns that address, so the settled path is recorded and checked to sit
         # under the entry rather than equal to it.
-        expect(page).to_have_url(re.compile(re.escape(server.base + entry["href"].rstrip("/")) + r"(?:/.*)?$"))
+        expect(page).to_have_url(re.compile(re.escape(server.base + entry["href"].rstrip("/")) + r"(?:/[^?]*)?(?:\?.*)?$"))
         page.wait_for_load_state()
-        # A page may redirect once it mounts, and the sidebar entry still owns the address it
-        # lands on: /analytics renders <Navigate to="/analytics/usage"> until a tab is chosen,
-        # so the settled address is the child route rather than the entry's own href. The
-        # settled path is therefore read only once the address has stopped changing, and it
-        # is required to sit under the entry, which is what the check above already asked of
-        # the first navigation. Reading it here rather than before the load state settled was
-        # what made this row compare a pre-redirect address against a post-reload one.
+        # The analytics index redirects only when its lazy route mounts.
+        if entry["href"] == "/analytics":
+            expect(page).to_have_url(re.compile(re.escape(server.base + "/analytics/usage") + r"(?:\?.*)?$"))
+        expect(page.get_by_role("heading").first).to_be_visible()
         settled = urlsplit(page.url).path
-        for _ in range(10):
-            page.wait_for_timeout(150)
-            current = urlsplit(page.url).path
-            if current == settled:
-                break
-            settled = current
         # A page may add query state of its own (?organization=...), so the settled
         # address is compared on its path with the query kept for the record.
         landed = settled

@@ -60,7 +60,7 @@ func (a auditBatchConsoleAdapter) owner(c BatchCaller) batch.Owner {
 	}
 }
 
-func (a auditBatchConsoleAdapter) List(BatchCaller, []string, int, int) (dto.BatchPage, error) {
+func (a auditBatchConsoleAdapter) List(BatchCaller, []string, string, int, int) (dto.BatchPage, error) {
 	return dto.BatchPage{}, nil
 }
 func (a auditBatchConsoleAdapter) Get(BatchCaller, string) (dto.Batch, error) {

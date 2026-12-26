@@ -15,6 +15,7 @@ const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["deployments", "deploy"]);
 const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
 const { ReplicasEditor } = await import("../src/pages/DeploymentReplicaActions.tsx");
@@ -47,7 +48,7 @@ function stub(scale: (body: unknown) => Promise<unknown> = async () => deploymen
 }
 
 function mount(dep = deployment(), onChanged = () => {}) {
-  render(<I18nextProvider i18n={i18n}><ReplicasEditor dep={dep} onChanged={onChanged} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><ReplicasEditor dep={dep} onChanged={onChanged} /></I18nextProvider>);
   return userEvent.setup();
 }
 
@@ -166,4 +167,18 @@ test("a multi-node deployment keeps its list editor and has no first-placement c
   mount(deployment({ nnodes: 2, replicas: 1, units: [{ node_uuid: "n-a", followers: [{ node_uuid: "n-b" }] }] }));
   assert.ok(screen.getByRole("button", { name: r.editUnits }));
   assert.equal(screen.queryByRole("combobox", { name: r.placeOn.label }), null);
+});
+
+test("editing multi-node units covers the detail drawer", async () => {
+  stub();
+  const { Dialog, DialogContent, DialogTitle } = await import("../src/components/ui/dialog.tsx");
+  const dep = deployment({ nnodes: 2, units: [{ node_uuid: "n-a", followers: [{ node_uuid: "n-b" }] }] });
+  render(<I18nextProvider i18n={i18n}><Dialog open><DialogContent placement="right">
+    <DialogTitle>{dep.name}</DialogTitle>
+    <ReplicasEditor dep={dep} onChanged={() => {}} />
+  </DialogContent></Dialog></I18nextProvider>);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: r.editUnits }));
+  await user.click(await screen.findByRole("button", { name: r.addUnit }));
+  assert.equal(document.querySelectorAll('[data-slot="dialog-backdrop"]').length, 2);
 });

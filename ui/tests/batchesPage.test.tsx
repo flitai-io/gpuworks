@@ -20,7 +20,6 @@ const { i18n, locale } = await createI18n(["batches"]);
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
-const { ConfigProvider } = await import("antd");
 const { MemoryRouter, Route, Routes, useLocation } = await import("react-router-dom");
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
@@ -66,14 +65,12 @@ function Probe() {
 function mount(entry = "/batches", pollMs?: number) {
   render(
     <I18nextProvider i18n={i18n}><FeedbackHost />
-      <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter initialEntries={[entry]}>
           <Routes>
             <Route path="/batches" element={<BatchesPage pollMs={pollMs} />} />
           </Routes>
           <Probe />
         </MemoryRouter>
-      </ConfigProvider>
     </I18nextProvider>,
   );
   return userEvent.setup({ document: dom.window.document });
@@ -187,7 +184,7 @@ test("the list shows each batch's status, endpoint, progress and times", async (
   // Created and expires, in the viewer's own time zone: whichever zone the
   // test runs in, both fall on 26–28 October.
   assert.equal(within(done).getAllByText(/^2026-10-2[678] \d\d:\d\d$/).length, 2);
-  assert.deepEqual(listCalls[0], { state: [], page: 1, page_size: 20 });
+  assert.deepEqual(listCalls[0], { q: "", state: [], page: 1, page_size: 20 });
 });
 
 test("the status filter asks the server for those states and words an empty answer", async () => {
@@ -205,6 +202,21 @@ test("the status filter asks the server for those states and words an empty answ
   assert.equal(within(active).getByRole("button", { name: /^Clear filter: / }).textContent, `${b.columns.status}: ${b.status.completed}, ${b.status.failed}`);
   await user.click(within(active).getByRole("button", { name: /^Clear filter: / }));
   await waitFor(() => assert.deepEqual(listCalls.at(-1)?.state, []));
+});
+
+test("the search asks the server once typing rests, words an empty answer, and is cleared from it", async () => {
+  serve([batch()]);
+  const user = mount();
+  const open = b.action.open.replace("{{id}}", "batch_aaa111");
+  await screen.findByRole("button", { name: open });
+  const answer = batchApi.list;
+  batchApi.list = async (query) => { if (!query.q) return answer(query); listCalls.push({ ...query }); return page([], { page_size: query.page_size }); };
+  await user.type(screen.getByRole("searchbox", { name: b.list.search }), "qwen");
+  assert.ok(await screen.findByText(b.empty.noMatch));
+  assert.deepEqual(listCalls.filter((call) => call.q).map((call) => [call.q, call.page]), [["qwen", 1]], "one request, not one per letter");
+  await user.click(within(screen.getByRole("table")).getByRole("button", { name: "Clear" }));
+  assert.ok(await screen.findByRole("button", { name: open }));
+  assert.equal(listCalls.at(-1)?.q, "");
 });
 
 test("the list refreshes while a batch is moving and stops once all have ended", async () => {
@@ -459,15 +471,15 @@ test("the cancel confirmation works from the keyboard: Tab moves between its but
   trigger.focus();
   await user.keyboard("{Enter}");
   let modal = await confirmation();
-  await waitFor(() => assert.ok(modal.parentElement?.parentElement?.contains(document.activeElement), "focus moves into the confirmation"));
+  await waitFor(() => assert.ok(modal.contains(document.activeElement), "focus moves into the confirmation"));
   escape();
   await confirmGone();
   assert.deepEqual(cancels, []);
-  assert.ok(screen.getByRole("dialog", { name: b.detail.title.replace("{{id}}", "batch_run") }), "Escape closed only the confirmation");
+  assert.ok(await screen.findByRole("dialog", { name: b.detail.title.replace("{{id}}", "batch_run") }), "Escape closed only the confirmation");
   trigger.focus();
   await user.keyboard("{Enter}");
   modal = await confirmation();
-  await waitFor(() => assert.ok(modal.parentElement?.parentElement?.contains(document.activeElement), "focus moves into the confirmation"));
+  await waitFor(() => assert.ok(modal.contains(document.activeElement), "focus moves into the confirmation"));
   const keep = within(modal).getByRole("button", { name: b.action.cancelKeep });
   const ok = within(modal).getByRole("button", { name: b.action.cancelOk });
   keep.focus();
@@ -505,4 +517,65 @@ test("the open drawer follows a running batch to its end", async () => {
   const settled = getCalls.length;
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(getCalls.length, settled, "the drawer stops refreshing once the batch ended");
+});
+
+test("while cancelling is in flight, the confirmation stays locked against Escape, close and repeat submits", async () => {
+  let status: Batch["status"] = "in_progress";
+  const cancels: string[] = [];
+  let finishCancel!: (value: Batch) => void;
+  serve([]);
+  batchApi.list = async () => page([batch({ id: "batch_run", status })]);
+  batchApi.get = async (id) => { getCalls.push(id); return batch({ id, status, input_filename: "reqs.jsonl" }); };
+  batchApi.cancel = (id) => {
+    cancels.push(id);
+    return new Promise<Batch>((resolve) => { finishCancel = resolve; });
+  };
+  const user = mount("/batches?detail=batch_run");
+  const drawerName = b.detail.title.replace("{{id}}", "batch_run");
+  const drawerDialog = await screen.findByRole("dialog", { name: drawerName });
+  await user.click(await within(drawerDialog).findByRole("button", { name: b.action.cancel }));
+  const modal = await confirmation();
+  const ok = within(modal).getByRole("button", { name: b.action.cancelOk }) as HTMLButtonElement;
+  const keep = within(modal).getByRole("button", { name: b.action.cancelKeep }) as HTMLButtonElement;
+  const modalClose = within(modal).getByRole("button", { name: c.actions.close }) as HTMLButtonElement;
+  await user.click(ok);
+  await waitFor(() => assert.equal(ok.disabled, true));
+  assert.equal(ok.getAttribute("aria-busy"), "true");
+  assert.equal(keep.disabled, true);
+  assert.equal(modalClose.disabled, true);
+  assert.equal((within(drawerDialog).getByRole("button", { name: c.actions.close, hidden: true }) as HTMLButtonElement).disabled, true);
+  fireEvent.click(ok);
+  assert.deepEqual(cancels, ["batch_run"]);
+  escape();
+  assert.equal(Boolean(screen.queryByRole("dialog", { name: b.action.cancelTitle })), true, "Escape does not dismiss while cancelling");
+  assert.equal(Boolean(screen.queryByRole("dialog", { name: drawerName, hidden: true })), true, "outer drawer stays open while cancelling");
+  status = "cancelling";
+  finishCancel(batch({ id: "batch_run", status }));
+  await confirmGone();
+  await within(drawerDialog).findByText(b.detail.cancelPending);
+  assert.equal((within(drawerDialog).getByRole("button", { name: c.actions.close }) as HTMLButtonElement).disabled, false);
+});
+
+test("a cancel failure notice can be dismissed, and polling does not drop an open cancel confirmation", async () => {
+  let completed = 4;
+  serve([]);
+  batchApi.list = async () => page([batch({ id: "batch_run", request_counts: { total: 10, completed, failed: 1 } })]);
+  batchApi.get = async (id) => {
+    getCalls.push(id);
+    completed = Math.min(9, completed + 1);
+    return batch({ id, status: "in_progress", request_counts: { total: 10, completed, failed: 1 }, input_filename: "reqs.jsonl" });
+  };
+  batchApi.cancel = async () => { throw new APIError("BATCH_NOT_CANCELLABLE", undefined, "batch already finished", 409); };
+  const user = mount("/batches?detail=batch_run", 40);
+  const drawerDialog = await screen.findByRole("dialog", { name: b.detail.title.replace("{{id}}", "batch_run") });
+  await user.click(await within(drawerDialog).findByRole("button", { name: b.action.cancel }));
+  const modal = await confirmation();
+  const polledBefore = getCalls.length;
+  await waitFor(() => assert.ok(getCalls.length >= polledBefore + 2, "batch polls while confirmation is open"));
+  assert.equal(Boolean(screen.queryByRole("dialog", { name: b.action.cancelTitle })), true, "polling does not close confirmation");
+  await user.click(within(modal).getByRole("button", { name: b.action.cancelOk }));
+  await confirmGone();
+  const alert = await within(drawerDialog).findByRole("alert");
+  await user.click(within(alert).getByRole("button", { name: c.actions.close }));
+  assert.equal(Boolean(within(drawerDialog).queryByRole("alert")), false);
 });

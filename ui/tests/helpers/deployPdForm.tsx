@@ -1,3 +1,4 @@
+import { chooseOption } from "./zeronSelect.ts";
 import assert from "node:assert/strict";
 import { fakeFleet } from "./fakeFleet.ts";
 import { fakeModels } from "./fakeModels.ts";
@@ -97,6 +98,10 @@ await i18n.use(initReactI18next).init({
 });
 
 const { MemoryRouter } = await import("react-router-dom");
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { apiErrorText, APIError } = await import("../../src/apiError.ts");
@@ -309,8 +314,7 @@ export async function openDeployPage() {
   const vendor = await screen.findByRole("combobox", {
     name: new RegExp(deployLocale.basic.targetVendor),
   });
-  fireEvent.mouseDown(vendor);
-  fireEvent.click(await screen.findByTitle(vendorLocale.nvidia));
+  await chooseOption(vendor, vendorLocale.nvidia);
 }
 
 // A PD draft is placed by the platform until the deployer switches the same

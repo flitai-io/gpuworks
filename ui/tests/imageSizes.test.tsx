@@ -103,6 +103,8 @@ test("version details show the registry measurement independently of archive siz
   ] as const) {
     const { unmount } = render(<VersionExtra row={{ ...systemVersion, size_bytes: archive, download_size_bytes: download }} t={t} />);
     const label = screen.getByText(t("versionTable.column.downloadBytes"));
+    assert.ok(label.closest('[role="list"]')?.classList.contains("border-0"));
+    assert.ok(Boolean(screen.getByRole("button", { name: t("versionTable.copyRef") })));
     assert.equal(label.nextElementSibling?.textContent, expected);
     unmount();
   }

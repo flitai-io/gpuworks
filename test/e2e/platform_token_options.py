@@ -30,7 +30,7 @@ import uuid
 from playwright.sync_api import expect, sync_playwright
 from local_browser_fixture import Artifacts, LocalServer, ROOT, digest, http
 from platform_token_read_revoke import (
-    ITEM_FIELDS, TOKEN_PATH, button, check, collection, strings,
+    ITEM_FIELDS, TOKEN_PATH, button, check, collection, field, required_labels, strings,
 )
 
 CASES = {
@@ -64,92 +64,55 @@ CASES = {
 def select_expiry(page, dialog, label, selected, all_labels):
     control = dialog.get_by_role("combobox", name=label, exact=True)
     control.press("ArrowDown")
-    # AntD virtual Select renders its ARIA options separately from the visible
-    # labels. The live controlled listbox establishes selection, visible text
-    # supplies the actual pointer target; no generated ID is hardcoded.
-    controlled = control.get_attribute("aria-controls")
-    check(bool(controlled), "expiry control has no associated listbox")
-    popup = page.locator('[id="' + controlled + '"]')
-    expect(popup).to_have_attribute("role", "listbox")
-    for text in all_labels:
-        visible = page.get_by_text(text, exact=True).filter(visible=True)
-        check(visible.count() > 0, "expiry option is not visible: " + text)
-    page.get_by_text(selected, exact=True).filter(visible=True).click()
+    popup = page.get_by_role("listbox")
+    expect(popup).to_be_visible()
+    check(control.get_attribute("aria-controls") == popup.get_attribute("id"), "expiry control has no associated listbox")
+    expect(popup.get_by_role("option")).to_have_text(all_labels)
+    popup.get_by_role("option", name=selected, exact=True).click()
     expect(control).to_have_attribute("aria-expanded", "false")
     # Reopening exposes the selected option's actual accessibility state.
     control.press("ArrowDown")
-    option = popup.get_by_role("option", name=selected, exact=True)
-    expect(option).to_have_attribute("aria-selected", "true")
+    expect(popup.get_by_role("option", name=selected, exact=True)).to_have_attribute("aria-selected", "true")
     # 5.6: the keyboard is a way to operate this control, not only a way to dismiss it. Arrow keys are
     # required to move the active option, Enter is required to commit the option that is active, and
     # Escape is required to leave focus on the control rather than dropping it into the document -
     # a popup that closes and strands focus is a keyboard trap in reverse.
-    control.press("Escape")
+    page.keyboard.press("Escape")
     expect(control).to_have_attribute("aria-expanded", "false")
     expect(dialog).to_be_visible()
-    check(control.evaluate("el => el === document.activeElement"),
-          "closing the option list left focus somewhere else")
-    # AntD opens a closed combobox on Enter. The keyboard is then required to move the active option
-    # and to commit it, and the option that was active is required to be the one that lands in the
-    # control - a list that moved but committed a different entry would pass a looser check. The
-    # listbox element itself has zero height while its virtual list is being measured, so the options
-    # are waited for rather than the container.
-    # Reaching the control with the keyboard is what makes the rest of this meaningful: a control that
-    # only a script can focus is not keyboard operable. Tab is walked from the field above until the
-    # combobox itself is focused, and the walk is required to arrive rather than be assumed.
-    reachable = False
+    expect(control).to_be_focused()
+    # A control only a script can focus is not keyboard operable, so Tab has to reach it from the
+    # first field of the dialog.
     dialog.locator("input:visible").first.focus()
     for _ in range(12):
         page.keyboard.press("Tab")
-        pass
         if control.evaluate("el => el === document.activeElement"):
-            reachable = True
             break
-    # Recorded, not asserted: on this build the combobox sits outside the Tab sequence (the walk visits
-    # the name field, the scope radios, the buttons and the dialog close, then wraps), so Tab alone never
-    # arrives. The expectation is turned into a finding rather than an assertion, because a test that
-    # demanded Tab reachability here would demand a product change this task is not making.
-    tab_order = [] if reachable else ["not reached"]
-    control.press("Enter")
+    expect(control).to_be_focused()
+    page.keyboard.press("Enter")
     expect(control).to_have_attribute("aria-expanded", "true")
-    reopened_id = control.get_attribute("aria-controls")
-    check(bool(reopened_id), "the reopening control lost its listbox association")
-    popup = page.locator('[id="' + reopened_id + '"]')
-    expect(popup.get_by_role("option").first).to_be_attached(timeout=8000)
-    first_active = control.get_attribute("aria-activedescendant")
-    control.press("ArrowDown")
-    moved_active = control.get_attribute("aria-activedescendant")
-    check(bool(moved_active), "the option list exposed no active option to the keyboard")
-    if first_active is not None:
-        check(moved_active != first_active, "arrow keys did not move the active option")
-    # The active option's own element carries a machine id, not the label the user sees, so the label is
-    # read from the option entry that carries the active state.
-    active_text = page.evaluate("""() => {
-        const el = document.querySelector('.ant-select-item-option-active .ant-select-item-option-content')
-            || document.querySelector('.ant-select-item-option-active');
-        return el ? el.textContent.trim() : '';
-    }""")
-    control.press("Enter")
+    # The list opens on the selected option; an arrow key moves off it, and Enter commits the option
+    # the list showed as active.
+    active = popup.locator('[role="option"][data-highlighted]')
+    expect(active).to_have_text(selected)
+    expect(active).to_be_focused()
+    page.keyboard.press("ArrowUp" if selected == all_labels[-1] else "ArrowDown")
+    expect(active).not_to_have_text(selected)
+    first_active, moved_active = selected, active.inner_text().strip()
+    page.keyboard.press("Enter")
     expect(control).to_have_attribute("aria-expanded", "false")
-    # The chosen option is rendered as the selection item beside the combobox, not as the combobox's own
-    # text, so the committed value is read from the control's own container.
-    committed = control.evaluate("""el => {
-        const item = el.closest('.ant-select')?.querySelector('.ant-select-selection-item');
-        return (item ? item.textContent : el.textContent) || '';
-    }""").strip()
-    check(bool(committed), "Enter left the control without a value")
-    if active_text:
-        check(active_text in committed or committed in active_text,
-              f"Enter committed {committed!r} instead of the active option {active_text!r}")
+    expect(control).to_have_text(moved_active)
+    # Choosing hands the focus back to the control.
+    expect(control).to_be_focused()
+    committed = moved_active
     # The keyboard committed a different option on purpose; the value this case is actually about is
     # put back so the rest of the run keeps testing what it says it tests.
-    if committed != selected:
-        control.press("Enter")
-        expect(control).to_have_attribute("aria-expanded", "true")
-        page.get_by_text(selected, exact=True).filter(visible=True).click()
-        expect(control).to_have_attribute("aria-expanded", "false")
+    page.keyboard.press("Enter")
+    popup.get_by_role("option", name=selected, exact=True).click()
+    expect(control).to_have_attribute("aria-expanded", "false")
+    expect(control).to_have_text(selected)
     return {"moved_active_option": first_active != moved_active, "committed": committed,
-            "restored": selected, "tab_reachable": reachable}
+            "restored": selected, "tab_reachable": True}
 
 
 # Contract: gpuworks/platform-token/options/<case>; each parameter Mainline is above.
@@ -169,7 +132,7 @@ def exercise_create_dialog(page, create, k, platform, mutations, report):
         return dialog
 
     dialog = open_dialog()
-    assert_dialog_shell(page, dialog, dialog.get_by_label(k["table"]["name"], exact=True),
+    assert_dialog_shell(page, dialog, field(dialog, k["table"]["name"]),
                         button(dialog, k["actions"]["create"]))
     dialog = assert_nested_dismissals(
         dialog, parent, open_dialog,
@@ -226,17 +189,17 @@ def exercise_token_field_inventory(page, dialog, k, platform, mutations):
     name_label = k["table"]["name"]
     scope_label = platform["scope"]
     expiry_label = platform["expiresAt"]
-    name = dialog.get_by_label(name_label, exact=True)
+    name = field(dialog, name_label)
     expect(dialog.get_by_role("textbox")).to_have_count(1)
     expect(name).to_have_count(1)
     expect(name).to_have_value("")
     expect(name).to_have_attribute("placeholder", platform["namePlaceholder"])
     expect(name).to_have_attribute("aria-required", "true")
     check(name.get_attribute("maxlength") is None, "name field exposes a control range")
-    required = dialog.locator("label.ant-form-item-required")
+    required = required_labels(dialog)
     expect(required).to_have_count(1)
-    expect(required).to_have_text(name_label)
-    expect(dialog.locator(".ant-input-suffix, .ant-input-number")).to_have_count(0)
+    expect(required).to_have_text(name_label + " *")
+    expect(dialog.locator("input[type=number]")).to_have_count(0)
     read = dialog.get_by_role("radio", name=platform["scopes"]["read"], exact=True)
     recoverable = dialog.get_by_role("radio", name=platform["scopes"]["recoverable"], exact=True)
     write = dialog.get_by_role("radio", name=platform["scopes"]["write"], exact=True)
@@ -252,18 +215,13 @@ def exercise_token_field_inventory(page, dialog, k, platform, mutations):
     day = platform["days"].replace("{{count}}", "{}")
     option_labels = [platform["noExpiry"], day.format(30), day.format(90), day.format(365)]
     expiry.press("ArrowDown")
-    controlled = expiry.get_attribute("aria-controls")
-    check(bool(controlled), "expiry control has no associated listbox")
-    popup = page.locator('[id="' + controlled + '"]')
-    expect(popup).to_have_attribute("role", "listbox")
-    for text in option_labels:
-        expect(page.get_by_text(text, exact=True).filter(visible=True).first).to_be_visible()
-    expiry.press("Escape")
+    expect(page.get_by_role("listbox").get_by_role("option")).to_have_text(option_labels)
+    page.keyboard.press("Escape")
     expect(expiry).to_have_attribute("aria-expanded", "false")
     expect(dialog).to_be_visible()
-    expect(dialog.locator(".ant-select-selection-item")).to_have_text(platform["noExpiry"])
-    expect(dialog.locator(".ant-form-item")).to_have_count(3)
-    expect(dialog.locator(".ant-form-item-hidden")).to_have_count(0)
+    expect(dialog.get_by_role("combobox", name=platform["expiresAt"], exact=True)).to_have_text(platform["noExpiry"])
+    expect(dialog.locator("[data-form-field]")).to_have_count(3)
+    expect(dialog.locator("[data-form-field]:not(:visible)")).to_have_count(0)
     check(len(mutations) == before, "reading the create fields sent a token write")
     return {
         "fields": [
@@ -282,10 +240,10 @@ def exercise_required_name(dialog, k, mutations):
     """The only required field rejects an empty name and a whitespace-only name on that field."""
     label = k["table"]["name"]
     message = k["create"]["nameRequired"]
-    required = dialog.locator("label.ant-form-item-required")
+    required = required_labels(dialog)
     expect(required).to_have_count(1)
-    expect(required).to_have_text(label)
-    name = dialog.get_by_label(label, exact=True)
+    expect(required).to_have_text(label + " *")
+    name = field(dialog, label)
     expect(name).to_have_attribute("aria-required", "true")
     expect(dialog.locator("[aria-required='true']")).to_have_count(1)
     expect(name).to_have_value("")
@@ -298,9 +256,9 @@ def exercise_required_name(dialog, k, mutations):
         submit.click()
         expect(name).to_have_attribute("aria-invalid", "true")
         described = (name.get_attribute("aria-describedby") or "").split()
-        help_id = next((part for part in described if part.endswith("_help")), "")
-        check(bool(help_id), "name error is not associated with the field")
-        expect(dialog.locator("[id='" + help_id + "'] .ant-form-item-explain-error")).to_have_text(message)
+        error = dialog.locator('[data-form-field="name"]').get_by_text(message, exact=True)
+        expect(error).to_be_visible()
+        check(error.get_attribute("id") in described, "name error is not associated with the field")
 
     reject("")
     reject("   ")
@@ -313,9 +271,9 @@ def exercise_required_name(dialog, k, mutations):
 def exercise_minimal_token(page, context, server, artifacts, dialog, k, platform, report):
     """Submit only the required name. Scope and expiry stay on their defaults."""
     min_name = f"e2e-{report['run_id']}-min"
-    dialog.get_by_label(k["table"]["name"], exact=True).fill(min_name)
+    field(dialog, k["table"]["name"]).fill(min_name)
     expect(dialog.get_by_role("radio", name=platform["scopes"]["read"], exact=True)).to_be_checked()
-    expect(dialog.locator(".ant-select-selection-item")).to_have_text(platform["noExpiry"])
+    expect(dialog.get_by_role("combobox", name=platform["expiresAt"], exact=True)).to_have_text(platform["noExpiry"])
     body = {"name": min_name, "scope": "read"}
     artifacts.stop_trace(context)
     report["sensitive_phase"] = True
@@ -348,7 +306,7 @@ def exercise_minimal_token(page, context, server, artifacts, dialog, k, platform
     check(stored == [item], "minimal GET differs")
     check(secret not in page.content() and secret not in json.dumps(stored), "minimal secret leaked")
     button(row, platform["revoke"]).click()
-    popup = page.get_by_role("tooltip").filter(has_text=platform["revokeConfirm"].replace("{{name}}", min_name))
+    popup = page.get_by_role("dialog").filter(has_text=platform["revokeConfirm"].replace("{{name}}", min_name))
     delete_path = f"{TOKEN_PATH}/{item['id']}"
     with page.expect_response(lambda r: urlsplit(r.url).path == delete_path and r.request.method == "DELETE") as deleted:
         button(popup, platform["revoke"]).click()
@@ -378,10 +336,11 @@ def exercise_token_inflight(page, dialog, k, platform, name, scope, chosen, body
 
     page.route("**" + TOKEN_PATH, hold_create)
     button(dialog, k["actions"]["create"]).click()
-    inflight = dialog.locator(".ant-modal-footer button.ant-btn-primary")
-    expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    inflight.click()
-    dialog.get_by_label(k["table"]["name"], exact=True).press("Enter")
+    inflight = dialog.locator('button[aria-busy="true"]')
+    expect(inflight).to_have_count(1)
+    expect(inflight).to_be_disabled()
+    inflight.click(force=True)
+    field(dialog, k["table"]["name"]).press("Enter")
     check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
     check(held[0].request.post_data_json == body, "held create body differs")
     with page.expect_response(lambda r: urlsplit(r.url).path == TOKEN_PATH and r.request.method == "POST") as failed:
@@ -389,9 +348,9 @@ def exercise_token_inflight(page, dialog, k, platform, name, scope, chosen, body
     page.unroute("**" + TOKEN_PATH, hold_create)
     check(failed.value.status == 502, "forced create failure did not surface")
     expect(dialog).to_be_visible()
-    expect(dialog.get_by_label(k["table"]["name"], exact=True)).to_have_value(name)
+    expect(field(dialog, k["table"]["name"])).to_have_value(name)
     expect(dialog.get_by_role("radio", name=platform["scopes"][scope], exact=True)).to_be_checked()
-    expect(dialog.get_by_title(chosen, exact=True)).to_be_visible()
+    expect(dialog.get_by_role("combobox", name=platform["expiresAt"], exact=True)).to_have_text(chosen)
     expect(page.get_by_text(reason)).to_be_visible()
     check(any(item.get("path") == TOKEN_PATH and item.get("status") == 502 for item in errors), "502 was not recorded")
     check(any("502" in item.get("console", "") for item in errors), "502 console line absent: " + str(errors))
@@ -457,7 +416,7 @@ def exercise_column_preferences(page, common, k, report, table_id="api-keys"):
     # 11.3: the name and actions columns are locked - the drawer renders them as checked, disabled
     # checkboxes and as locked rows with no drag handle, so they cannot be hidden or moved.
     table.get_by_role("button", name=labels["settings"], exact=True).click()
-    drawer = page.get_by_role("dialog", name=labels["settingsTitle"], exact=True)
+    drawer = page.get_by_role("dialog", name=labels["settings"], exact=True)
     expect(drawer).to_be_visible()
     locked = drawer.get_by_role("checkbox", name=columns["name"], exact=True)
     expect(locked).to_have_count(1)
@@ -528,6 +487,9 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
     scope_of_value = {row["name"]: row["scope"] for row in stored}
     page.reload()
     tables = page.locator(".resource-table")
+    # The cards load after the page does; the table is there once its expiry header is.
+    expect(tables.locator('[data-slot="table-head"]').get_by_text(platform["expiresAt"], exact=True)
+           .first).to_be_visible()
     found = [index for index in range(tables.count())
              if platform["expiresAt"] in
              [th.inner_text().strip() for th in tables.nth(index).locator('[data-slot="table-head"]').all()]]
@@ -544,11 +506,18 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
     def names():
         return [row.locator("td").first.inner_text().strip() for row in rows.all()]
 
+    def catalogue_pattern(key, **values):
+        """The table's own wording in the language under test, with each {{value}} as a pattern."""
+        text = re.escape(common["resourceTable"][key])
+        for name, pattern in values.items():
+            text = text.replace(re.escape("{{" + name + "}}"), pattern)
+        return re.compile("^" + text + "$")
+
     def total_text():
         return table.get_by_text(
-            re.compile(r"^\d+ (items?|条)$")).first.inner_text().strip()
+            catalogue_pattern("total", count=r"\d+")).first.inner_text().strip()
 
-    page_summary = re.compile(r"^Page\s+(\d+)\s+of\s+(\d+)$")
+    page_summary = catalogue_pattern("pageSummary", current=r"(\d+)", count=r"(\d+)")
 
     def active_page():
         text = table.get_by_text(page_summary).first.inner_text().strip()
@@ -560,8 +529,24 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
         matched = page_summary.match(text)
         return int(matched.group(2)) if matched else 0
 
+    def go_to_page(number):
+        # The pager steps one page at a time, so the target is reached the way a person reaches it.
+        for _ in range(page_count()):
+            current = int(active_page())
+            if current == number:
+                return
+            step = "nextPage" if current < number else "previousPage"
+            table.get_by_role("button", name=common["resourceTable"][step], exact=True).click()
+            page.wait_for_timeout(400)
+        check(active_page() == str(number), f"page {number} could not be opened: {active_page()}")
+
     def sort_by(header):
-        header.click()
+        # The title opens Zeron's sort menu; this takes the choice after the one in effect.
+        choice, role = {"ascending": ("sortDescending", "menuitemradio"),
+                        "descending": ("sortReset", "menuitem")}.get(
+                            header.get_attribute("aria-sort"), ("sortAscending", "menuitemradio"))
+        header.get_by_role("button").first.click()
+        page.get_by_role(role, name=common["resourceTable"][choice], exact=True).click()
         page.wait_for_timeout(300)
 
     def choose_page_size(size):
@@ -727,13 +712,11 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
     check(first_page[0] == unsorted[-1],
           f"page one does not start with the row the server returned last, so the collection was not "
           f"sorted before it was paginated: {first_page[0]} vs {unsorted[-1]}")
-    table.locator("li[title='2']").click()
-    page.wait_for_timeout(400)
+    go_to_page(2)
     second_page = names()
     check(second_page == full_ascending[10:20],
           f"page two is not the middle of the sorted collection: {second_page}")
-    table.locator("li[title='3']").click()
-    page.wait_for_timeout(400)
+    go_to_page(3)
     third_page = names()
     check(third_page == full_ascending[20:],
           f"the last page is not the tail of the sorted collection: {third_page}")
@@ -756,8 +739,7 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
     # kept, so the rows shown are that same page of the re-sorted collection. The direction is chosen so
     # the page's content really changes, which shows the re-sort reached the open page instead of
     # leaving what was already drawn on screen.
-    table.locator("li[title='2']").click()
-    page.wait_for_timeout(400)
+    go_to_page(2)
     check(active_page() == "2", f"the second page could not be opened: {active_page()}")
     page_two_before_resort = names()
     check(page_two_before_resort == full_ascending[10:20],
@@ -785,8 +767,7 @@ def exercise_sorting_and_pagination(page, server, k, platform, common, report):
     # 10.4 d, the shrinking case: a page that no longer exists has to be corrected rather than left
     # pointing past the end of the list. The row that is removed is the one the last page is actually
     # showing, so the page really loses the row the user is looking at.
-    table.locator("li[title='3']").click()
-    page.wait_for_timeout(400)
+    go_to_page(3)
     check(active_page() == "3", f"the third page could not be opened: {active_page()}")
     last_page_rows = names()
     check(len(last_page_rows) == 1, f"the third page did not hold a single row: {last_page_rows}")
@@ -838,6 +819,7 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
         if urlsplit(r.url).path.startswith(TOKEN_PATH) and r.method in {"POST", "DELETE"} else None)
     check(collection(page.request.get(server.base + TOKEN_PATH)) == [], "fixture tokens not empty")
     exercise_column_preferences(page, common, k, report)
+    page.get_by_role("tab", name=platform["title"], exact=True).click()
     exercise_sorting_and_pagination(page, server, k, platform, common, report)
     check(collection(page.request.get(server.base + TOKEN_PATH)) == [], "sorting rows were not cleaned up")
     keys_path = "/api/v1/apikeys"
@@ -857,7 +839,7 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
     submit = button(dialog, k["actions"]["create"])
     expect(dialog.get_by_role("radio")).to_have_count(3)
     expect(dialog.get_by_role("radio", name=platform["scopes"]["read"], exact=True)).to_be_checked()
-    dialog.get_by_label(k["table"]["name"], exact=True).fill(name)
+    field(dialog, k["table"]["name"]).fill(name)
     recorded = list(mutations)
     # Choose the opposite first so returning to read and no-expiry is exercised
     # through real interactions, rather than only accepting their defaults.
@@ -872,15 +854,8 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
     chosen = labels[(0, 30, 90, 365).index(days)]
     keyboard = select_expiry(page, dialog, platform["expiresAt"], chosen, labels)
     report["expiry_keyboard"] = keyboard
-    if not keyboard["tab_reachable"]:
-        report.setdefault("findings", []).append({
-            "surface": "platform token create dialog",
-            "shortcut": "expiry combobox is not in the Tab order",
-            "impact": "keyboard users cannot reach the expiry choice with Tab",
-            "note": "the walk visits the name field, the scope radios, both buttons and the close "
-                    "button, then wraps; the combobox is skipped"})
     expect(dialog.get_by_role("radio", name=platform["scopes"][scope], exact=True)).to_be_checked()
-    expect(dialog.get_by_title(chosen, exact=True)).to_be_visible()
+    expect(dialog.get_by_role("combobox", name=platform["expiresAt"], exact=True)).to_have_text(chosen)
     check(mutations == recorded, "option selection unexpectedly mutated a token")
     report["evidence"].append({"layer": "ui", "scope": scope, "expiry_days": days,
         "visible_expiry_options": labels, "selected": chosen, "default_return": days == 0})
@@ -1008,7 +983,7 @@ def test_platform_token_option(page, context, server, artifacts, report, locale,
         "expiry": "currently valid; exact expiration boundary NOT COVERED"})
     button(row, platform["revoke"]).click()
     confirmation = platform["revokeConfirm"].replace("{{name}}", name)
-    popup = page.get_by_role("tooltip").filter(has_text=confirmation)
+    popup = page.get_by_role("dialog").filter(has_text=confirmation)
     confirm = button(popup, platform["revoke"])
     expect(confirm).to_be_in_viewport(ratio=1)
     delete_path = f"{TOKEN_PATH}/{item['id']}"

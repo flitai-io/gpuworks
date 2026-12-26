@@ -1,7 +1,7 @@
-import { ClockCircleOutlined, EllipsisOutlined, PauseOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import type { CardHealthCell } from "../../api";
 import { agoText } from "../../format";
+import { useIcon } from "../../lib/icon-context";
 import { Tooltip } from "../ui/tooltip";
 import { checkName, codeText, statusName } from "./text";
 
@@ -27,11 +27,20 @@ export default function CheckCell({
   onSelect?: () => void;
 }) {
   const { t } = useTranslation("nodes");
+  const ClockIcon = useIcon("clock");
+  const EllipsisIcon = useIcon("ellipsis");
+  const PauseIcon = useIcon("pause");
   const notRunYet = cell.status === "skip" && cell.code === "CARD_CHECK_NOT_RUN_YET";
   const shown = cell.stale ? "stale" : cell.status;
   const background = cell.stale ? "bg-emphasis" : notRunYet ? "bg-hover" : fills[cell.status] ?? "bg-emphasis";
   const border = cell.status === "na" ? "border border-dashed border-border" : selected ? "border-2 border-brand" : "border border-transparent";
-  const icon = cell.stale ? <ClockCircleOutlined /> : notRunYet ? <EllipsisOutlined /> : cell.status === "skip" ? <PauseOutlined /> : null;
+  const icon = cell.stale
+    ? <ClockIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+    : notRunYet
+      ? <EllipsisIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+      : cell.status === "skip"
+        ? <PauseIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+        : null;
   const reason = codeText(t, cell.status, cell.code);
   const ago = cell.checked_at ? agoText(t, (Date.now() - new Date(cell.checked_at).getTime()) / 1000) : "";
   const label = [checkName(t, cell.check), statusName(t, shown), reason, ago && t("cardHealth.lastChecked", { ago })].filter(Boolean).join(" · ");

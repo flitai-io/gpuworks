@@ -20,7 +20,7 @@ export default function KubeSelectionDropsDialog({ drops, busy, onCancel, onConf
   const { t: tCommon } = useTranslation("common");
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onCancel(); }} disablePointerDismissal>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(640px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }} className="flex max-h-[calc(100dvh-32px)] flex-col gap-4">
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(640px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }} className="flex flex-col gap-4">
         <DialogHeader><DialogTitle>{t("selectionDrops.title")}</DialogTitle></DialogHeader>
         <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto">
           {!drops.verified && <Notice tone="warning" title={t("selectionDrops.unverified")} />}

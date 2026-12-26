@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Space, Typography } from "antd";
 import { Badge, Tag } from "../pages/DeploymentControls";
 import { Button } from "../components/ui/button";
 import { useTranslation } from "react-i18next";
@@ -35,13 +34,13 @@ export default function DeploymentPdPanel({ dep, onChanged }: { dep: Deployment;
       <Button variant="tertiary" size="sm" onClick={() => setScaleOpen(true)}>{t("detail.pd.scale.action")}</Button>
     }>
       <div className="deployment-pd-summary">
-        <Space wrap>
+        <div className="inline-flex items-center gap-2 flex-wrap">
           <Tag color="blue">{t("detail.pd.mode", { mode: pd.mode })}</Tag>
           {!stopped && <Badge status={pdStateBadge(pd.state)} text={t(`detail.pd.state.${pd.state}`)} />}
-          <Typography.Text type="secondary">{t("detail.pd.readyUnits", { ready, desired: replicaCount(dep) })}</Typography.Text>
+          <span className="text-fg-muted">{t("detail.pd.readyUnits", { ready, desired: replicaCount(dep) })}</span>
           {!stopped && pd.short && <Tag>{t("detail.pd.short")}</Tag>}
-        </Space>
-        <Space wrap>
+        </div>
+        <div className="inline-flex items-center gap-2 flex-wrap">
           {pd.roles.map((role) => (
             <Tag key={role.role} color={(role.asleep ?? 0) > 0 ? "orange" : undefined}>
               {t("detail.pd.roleSummary", {
@@ -53,7 +52,7 @@ export default function DeploymentPdPanel({ dep, onChanged }: { dep: Deployment;
               {!!role.asleep && ` · ${t("detail.pd.roleAsleep", { count: role.asleep })}`}
             </Tag>
           ))}
-        </Space>
+        </div>
         {pd.roles.map(({ role, units }) => units.map((unit, unitIndex) => [unit, ...(unit.followers ?? [])].map((rank, rankIndex) => (
           <div key={`${role}/${unitIndex}/${rankIndex}/${rank.node_uuid}`} className="flex flex-wrap items-center gap-2">
             <span>{t("detail.placement.gpuSelection.rank", { role: t(`detail.pd.roleLabel.${role}`), unit: unitIndex + 1, rank: rankIndex })}{(rank.node_name || rank.node_uuid) && ` · ${rank.node_name || rank.node_uuid}`}</span>

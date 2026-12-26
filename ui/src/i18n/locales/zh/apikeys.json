@@ -16,8 +16,9 @@
     "nameRequired": "请输入名称",
     "title": "创建 API 令牌"
   },
-  "description": "签发并管理两种凭据：调用已部署模型的推理服务令牌，以及调用平台管理 API 与 MCP 的平台 API 令牌",
   "empty": "暂无 API 令牌",
+  "search": "搜索名称或前缀",
+  "noMatch": "没有匹配的令牌",
   "never": "从未",
   "secret": {
     "saved": "我已保存",
@@ -43,11 +44,13 @@
   "usageBatchesLink": "批处理任务",
   "gateway": {
     "title": "推理服务令牌",
-    "description": "下游应用调用已部署模型（/v1，OpenAI 兼容）时使用，以 gw- 开头。不能用来调用平台管理 API。"
+    "description": "应用调用已部署的模型时使用，兼容 OpenAI API。",
+    "help": "以 gw- 开头，用于 /v1 接口，不能调用平台管理 API。"
   },
   "platform": {
     "title": "平台 API 令牌",
-    "description": "代替登录调用平台管理 API，也用于接入 MCP 服务，以 gwp_ 开头。令牌以你的身份和当前权限执行，再叠加令牌范围：令牌能做多少由权限范围决定（见权限范围）。令牌只能在登录状态下创建和吊销。",
+    "description": "脚本和 MCP 客户端调用平台管理 API 时使用。",
+    "help": "以 gwp_ 开头。令牌以你的身份和当前权限执行，能做的操作再受“权限范围”限制。只能在登录状态下创建和吊销。",
     "create": "创建平台令牌",
     "createTitle": "创建平台 API 令牌",
     "namePlaceholder": "例如 claude-code、ci",

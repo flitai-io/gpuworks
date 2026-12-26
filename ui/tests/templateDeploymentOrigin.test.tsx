@@ -22,7 +22,7 @@ const wrap = (content: React.ReactNode) => <I18nextProvider i18n={i18n}><MemoryR
 test("deployment form offers a whole-template clone only for unambiguous names", async context => {
   const calls: unknown[][] = [];
   context.mock.method(api, "cloneInferenceTemplate", async (...args: unknown[]) => { calls.push(args); return model; });
-  const { message } = await import("antd");
+  const { message } = await import("../src/ui-kit/feedback");
   context.mock.method(message, "success", () => {});
   const user = userEvent.setup();
   function bar(ambiguous: boolean) {

@@ -4,7 +4,8 @@ import { api, type CloudProvider, type KubeCluster, type ProviderInstance, type 
 import ProviderInstallModal from "../../components/ProviderInstallModal";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Table, TableBody, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { TableBody, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { FramedTable } from "../../ui-kit/FramedTable";
 import { message } from "../../ui-kit/feedback";
 import { Notice } from "../../ui-kit/Notice";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
@@ -172,8 +173,7 @@ export default function ProviderResources({ provider, kindInfo, refreshKey, entr
   const joined = items.filter((inst) => inst.node_id !== 0).length;
 
   return (
-    // The detail steps in under its row, behind a rule, so it reads as the row's (ui-guidelines 4.1).
-    <div ref={root} className="ms-6 flex flex-col gap-2 border-s-2 border-border ps-3 [container-type:inline-size]">
+    <div ref={root} className="flex flex-col gap-2 [container-type:inline-size]">
       {/* Syncing lists the account's instances from the vendor again, and with them its clusters. */}
       <div className="flex min-h-7 flex-wrap items-center gap-2 text-body text-fg-muted">
         {onSync && <Button size="sm" variant="secondary" leadingIcon={ConsoleIcon.refresh} onClick={onSync} loading={syncing}>{t("table.sync")}</Button>}
@@ -197,7 +197,7 @@ export default function ProviderResources({ provider, kindInfo, refreshKey, entr
         </Notice>
       )}
       {hpc.loadError && <Notice tone="danger" title={t("hpc.loadFailed")} children={hpc.loadError} action={<Button variant="secondary" size="sm" onClick={() => hpc.load({ fresh: true })}>{t("instances.retry")}</Button>} />}
-      <Table variant="bordered" size="md" aria-busy={instances === null || (hasClusters && clusters.clusters === null) || (hasHPC && hpc.clusters === null)}>
+      <FramedTable size="md" aria-busy={instances === null || (hasClusters && clusters.clusters === null) || (hasHPC && hpc.clusters === null)}>
         <TableHeader>
           <TableRow>{titles.map(({ title, className }) => <TableHead key={title} className={`whitespace-nowrap ${className ?? ""}`}>{title}</TableHead>)}</TableRow>
         </TableHeader>
@@ -246,7 +246,7 @@ export default function ProviderResources({ provider, kindInfo, refreshKey, entr
             ))}
           </>
         )}
-      </Table>
+      </FramedTable>
       <ProviderInstallModal
         providerId={provider.id}
         providerKind={kindInfo?.kind}

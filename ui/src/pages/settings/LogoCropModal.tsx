@@ -1,12 +1,14 @@
+import { message } from "../../ui-kit/feedback";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Button } from "../../components/ui/button";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { Button, Checkbox, Modal, Space, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
 import ReactCrop, { type PercentCrop } from "react-image-crop";
 import { FULL_CROP, LogoError, prepareLogo, squareCrop, type LogoCrop } from "../../brandingLogo";
 import { LOGO_BOX } from "../../branding";
 import { Notice } from "../../ui-kit/Notice";
 
-const { Text } = Typography;
 
 
 const toPercent = (crop: LogoCrop): PercentCrop => ({
@@ -33,6 +35,7 @@ export interface LogoCropModalProps {
  */
 export default function LogoCropModal({ file, onCancel, onConfirm, prepare = prepareLogo }: LogoCropModalProps) {
   const { t } = useTranslation("settings");
+  const { t: tCommon } = useTranslation("common");
   const [crop, setCrop] = useState<PercentCrop>(toPercent(FULL_CROP));
   const [square, setSquare] = useState(false);
   const [size, setSize] = useState<{ width: number; height: number }>();
@@ -67,75 +70,68 @@ export default function LogoCropModal({ file, onCancel, onConfirm, prepare = pre
   };
 
   return (
-    <Modal
-      title={t("branding.crop.title")}
-      open={file !== null}
-      onCancel={onCancel}
-      // A drag that ends past the dialog's edge releases over the mask; that
-      // must not throw the crop away.
-      maskClosable={false}
-      destroyOnHidden
-      footer={(
-        <Space>
-          <Button onClick={() => toggleSquare(square)} disabled={busy}>{t("branding.crop.reset")}</Button>
-          <Button onClick={onCancel} disabled={busy}>{t("common.cancel")}</Button>
-          <Button type="primary" loading={busy} disabled={!size} onClick={() => void confirm()}>{t("branding.crop.confirm")}</Button>
-        </Space>
-      )}
-    >
-      <Space direction="vertical" size={12} style={{ width: "100%" }}>
-        <Text type="secondary">{t("branding.crop.help")}</Text>
-        {unreadable && <Notice tone="danger" role="alert" title={t("branding.logoError.unreadable")} />}
-        <div className="logo-crop-stage">
-          {url && (
-            <ReactCrop
-              crop={crop}
-              onChange={(_, percent) => setCrop(percent)}
-              aspect={square ? 1 : undefined}
-              keepSelection
-              minWidth={8}
-              minHeight={8}
-              ariaLabels={{
-                cropArea: t("branding.crop.area"),
-                nwDragHandle: t("branding.crop.handle"),
-                nDragHandle: t("branding.crop.handle"),
-                neDragHandle: t("branding.crop.handle"),
-                eDragHandle: t("branding.crop.handle"),
-                seDragHandle: t("branding.crop.handle"),
-                sDragHandle: t("branding.crop.handle"),
-                swDragHandle: t("branding.crop.handle"),
-                wDragHandle: t("branding.crop.handle"),
-              }}
-            >
-              <img
-                src={url}
-                alt={t("branding.crop.image")}
-                className="logo-crop-image"
-                onError={() => {
-                  setSize(undefined);
-                  setUnreadable(true);
+    <Dialog open={file !== null} disablePointerDismissal onOpenChange={(open) => { if (!open && !busy) onCancel(); }}>
+      <DialogContent nestedBackdrop size="lg" closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy}>
+        <DialogHeader><DialogTitle>{t("branding.crop.title")}</DialogTitle></DialogHeader>
+        <div className="flex flex-col gap-3" style={{ width: "100%" }}>
+          <span className="text-fg-muted">{t("branding.crop.help")}</span>
+          {unreadable && <Notice tone="danger" role="alert" title={t("branding.logoError.unreadable")} />}
+          <div className="logo-crop-stage">
+            {url && (
+              <ReactCrop
+                crop={crop}
+                onChange={(_, percent) => setCrop(percent)}
+                aspect={square ? 1 : undefined}
+                keepSelection
+                minWidth={8}
+                minHeight={8}
+                ariaLabels={{
+                  cropArea: t("branding.crop.area"),
+                  nwDragHandle: t("branding.crop.handle"),
+                  nDragHandle: t("branding.crop.handle"),
+                  neDragHandle: t("branding.crop.handle"),
+                  eDragHandle: t("branding.crop.handle"),
+                  seDragHandle: t("branding.crop.handle"),
+                  sDragHandle: t("branding.crop.handle"),
+                  swDragHandle: t("branding.crop.handle"),
+                  wDragHandle: t("branding.crop.handle"),
                 }}
-                onLoad={(event) => {
-                  const image = event.currentTarget;
-                  setSize({ width: image.naturalWidth || 1, height: image.naturalHeight || 1 });
-                }}
-              />
-            </ReactCrop>
-          )}
+              >
+                <img
+                  src={url}
+                  alt={t("branding.crop.image")}
+                  className="logo-crop-image"
+                  onError={() => {
+                    setSize(undefined);
+                    setUnreadable(true);
+                  }}
+                  onLoad={(event) => {
+                    const image = event.currentTarget;
+                    setSize({ width: image.naturalWidth || 1, height: image.naturalHeight || 1 });
+                  }}
+                />
+              </ReactCrop>
+            )}
+          </div>
+          <div className="flex items-center flex-wrap gap-4">
+            <label className="flex items-center gap-2"><Checkbox checked={square} disabled={!size} onCheckedChange={(next) => toggleSquare(next === true)} />
+              {t("branding.crop.square")}
+            </label>
+            <div className="flex items-center gap-2">
+              <span className="text-fg-muted">{t("branding.crop.preview")}</span>
+              <span className="logo-crop-preview" data-testid="logo-crop-preview">
+                {url && size && <span style={previewStyle(url, crop, size)} />}
+              </span>
+            </div>
+          </div>
         </div>
-        <Space size={16} wrap align="center">
-          <Checkbox checked={square} disabled={!size} onChange={(event) => toggleSquare(event.target.checked)}>
-            {t("branding.crop.square")}
-          </Checkbox>
-          <Space size={8} align="center">
-            <Text type="secondary">{t("branding.crop.preview")}</Text>
-            <span className="logo-crop-preview" data-testid="logo-crop-preview">
-              {url && size && <span style={previewStyle(url, crop, size)} />}
-            </span>
-          </Space>
-        </Space>
-      </Space>
-    </Modal>
+        <DialogFooter>
+          <Button variant="secondary" onClick={() => toggleSquare(square)} disabled={busy}>{t("branding.crop.reset")}</Button>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>{t("common.cancel")}</Button>
+          <Button loading={busy} disabled={!size} onClick={() => void confirm()}>{t("branding.crop.confirm")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -11,8 +11,10 @@
 # it, installs the CLI's declared dependencies, and builds the static Registry
 # from the revision's committed build output (public/r): registryDependencies
 # URLs are rebased from https://zeron-ui.vercel.app/r to the loopback server,
-# pinned backports in scripts/zeron-interactions.patch are applied before
-# installation, and r/manifest.json records upstream, patch, and local hashes.
+# and r/manifest.json records upstream and local hashes. After an install the
+# light-dark() values the CLI writes into ui/src/app.css are resolved to the
+# value of the block they sit in: the console supports Chrome 121, which has no
+# light-dark().
 #
 # Environment:
 #   ZERON_CACHE_DIR     cache root for this commit
@@ -112,9 +114,9 @@ build_registry() {
   log "building Registry for $BASE"
   rm -rf "$out.tmp"
   mkdir -p "$out.tmp/r"
-  node - "$CACHE/src" "$out.tmp/r" "$UPSTREAM_BASE" "$BASE" "$COMMIT" "$REGISTRY_SHA" "$PATCH_FILE" "$PATCH_SHA" <<'NODE' || { rm -rf "$out.tmp"; die "Registry build failed."; }
+  node - "$CACHE/src" "$out.tmp/r" "$UPSTREAM_BASE" "$BASE" "$COMMIT" "$REGISTRY_SHA" <<'NODE' || { rm -rf "$out.tmp"; die "Registry build failed."; }
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
-const [src, out, upstream, base, commit, expectedSurfaces, patchFile, patchSha256] = process.argv.slice(2);
+const [src, out, upstream, base, commit, expectedSurfaces] = process.argv.slice(2);
 const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
 const dir = path.join(src, "public/r");
 const names = fs.readdirSync(dir).filter((n) => n.endsWith(".json")).sort();
@@ -123,36 +125,9 @@ const surfaces = fs.readFileSync(path.join(dir, "surfaces.json"));
 if (expectedSurfaces && sha(surfaces) !== expectedSurfaces)
   throw new Error("public/r/surfaces.json does not match registrySha256 in source.json");
 const cliVersion = JSON.parse(fs.readFileSync(path.join(src, "packages/cli/package.json"), "utf8")).version;
-// Apply GWKS-1210 backports (merged upstream in Carlosfengv/zeron-ui 6640941b)
-// and preserve the existing dialog slots in the pinned registry inputs,
-// never in installed files. Review the slots separately on a pin update.
-if (commit !== "1e036c58957a752bbd3ed61866f4616118a7dc28")
-  throw new Error("Review zeron-interactions.patch against the new Zeron revision");
-const items = new Map();
-for (const name of ["breadcrumb", "data-table", "dialog", "tooltip"]) {
-  const item = JSON.parse(fs.readFileSync(path.join(dir, name + ".json")));
-  const file = item.files.find((f) => f.path === "packages/ui/src/components/" + name + ".tsx");
-  if (!file) throw new Error("Missing component source in " + name + ".json");
-  fs.writeFileSync(path.join(out, name + ".tsx"), file.content);
-  items.set(name + ".json", { item, file, name });
-}
-// A custom cache may itself be inside a Git worktree.
-require("node:child_process").execFileSync("git", ["apply", patchFile], {
-  cwd: out,
-  env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(out) },
-});
 const files = names.map((name) => {
   const raw = fs.readFileSync(path.join(dir, name));
-  let content = raw.toString("utf8");
-  if (items.has(name)) {
-    const entry = items.get(name);
-    const source = path.join(out, entry.name + ".tsx");
-    const patched = fs.readFileSync(source, "utf8");
-    if (patched === entry.file.content) throw new Error("Patch did not apply to " + name);
-    entry.file.content = patched;
-    fs.unlinkSync(source);
-    content = JSON.stringify(entry.item, null, 2) + "\n";
-  }
+  const content = raw.toString("utf8");
   const rebased = Buffer.from(content.split(upstream).join(base), "utf8");
   fs.writeFileSync(path.join(out, name), rebased);
   return { path: name, sourceSha256: sha(raw), sha256: sha(rebased) };
@@ -163,8 +138,7 @@ fs.writeFileSync(path.join(out, "manifest.json"), JSON.stringify({
   sourceRevision: commit,
   cliVersion,
   baseUrl: base,
-  patchSha256,
-  transformation: "Registry dependencies rebased to loopback and zeron-interactions.patch applied. Not an upstream public release.",
+  transformation: "Registry dependencies rebased to loopback. Not an upstream public release.",
   files,
 }, null, 2) + "\n");
 NODE
@@ -182,10 +156,7 @@ prepare() {
   mkdir -p "$CACHE"
   fetch_source
   install_cli_deps
-  PATCH_FILE="$ROOT/scripts/zeron-interactions.patch"
-  [ -f "$PATCH_FILE" ] || die "missing $PATCH_FILE."
-  PATCH_SHA="$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$PATCH_FILE")"
-  REGISTRY_DIR="$CACHE/registry-$PORT-$PATCH_SHA"
+  REGISTRY_DIR="$CACHE/registry-$PORT"
   build_registry
   CLI="$CACHE/src/packages/cli/src/index.js"
 }
@@ -214,11 +185,11 @@ for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => server.close(() => pr
 # if something else holds it, "free" otherwise.
 port_state() {
   node -e '
-    const [base, commit, patchSha] = process.argv.slice(1);
+    const [base, commit] = process.argv.slice(1);
     fetch(base + "/manifest.json", { signal: AbortSignal.timeout(2000) })
       .then((r) => r.ok ? r.json() : null)
-      .then((m) => console.log(m && m.sourceRevision === commit && m.patchSha256 === patchSha && m.baseUrl === base ? "same" : "busy"))
-      .catch((e) => console.log(/ECONNREFUSED/.test(String(e.cause && e.cause.code || e.cause || e)) ? "free" : "busy"));' "$BASE" "$COMMIT" "$PATCH_SHA"
+      .then((m) => console.log(m && m.sourceRevision === commit && m.baseUrl === base ? "same" : "busy"))
+      .catch((e) => console.log(/ECONNREFUSED/.test(String(e.cause && e.cause.code || e.cause || e)) ? "free" : "busy"));' "$BASE" "$COMMIT"
 }
 
 SERVER_PID=""
@@ -250,35 +221,48 @@ ensure_server() {
   die "Registry server did not start on 127.0.0.1:$PORT."
 }
 
+# --- browser floor ---------------------------------------------------------
+
+# Resolve light-dark(a, b) in app.css: b inside .dark blocks, a elsewhere.
+resolve_light_dark() {
+  node - "$UI/src/app.css" <<'NODE'
+const fs = require("fs"), file = process.argv[2];
+const css = fs.readFileSync(file, "utf8");
+function resolve(text, dark) {
+  for (let start; (start = text.indexOf("light-dark(")) >= 0;) {
+    let depth = 0, comma = -1, end = -1;
+    for (let i = start + 10; i < text.length && end < 0; i++) {
+      if (text[i] === "(") depth++;
+      else if (text[i] === ")") { if (--depth === 0) end = i; }
+      else if (text[i] === "," && depth === 1 && comma < 0) comma = i;
+    }
+    if (comma < 0 || end < 0) throw new Error("light-dark() not closed: " + text.slice(start, start + 80));
+    text = text.slice(0, start) + (dark ? text.slice(comma + 1, end) : text.slice(start + 11, comma)).trim() + text.slice(end + 1);
+  }
+  return text;
+}
+// Split at each selector line; a declaration may span lines inside its block.
+const parts = css.split(/^(?=[^\s@/*}][^\n;]*\{\s*$)/m);
+const out = parts.map((part) => resolve(part, /\.dark\b/.test(part.split("{", 1)[0]) && !/\.light\b/.test(part.split("{", 1)[0]))).join("");
+if (out !== css) { fs.writeFileSync(file, out); console.error("zeron-registry: resolved light-dark() in ui/src/app.css"); }
+NODE
+}
+
 # --- managed file hashes ---------------------------------------------------
 
+# The files are compared without the network, by the check CI runs too; the
+# records' CLI version needs the pinned CLI.
 verify_install_state() {
   [ -f "$STATE_FILE" ] || die "missing $STATE_FILE."
-  node - "$UI" "$STATE_FILE" "$CLI" <<'NODE'
-const fs = require("fs"), path = require("path"), crypto = require("crypto");
-const [ui, stateFile, cli] = process.argv.slice(2);
-const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  node - "$STATE_FILE" "$CLI" <<'NODE'
+const fs = require("fs"), path = require("path");
+const [stateFile, cli] = process.argv.slice(2);
 const cliVersion = JSON.parse(fs.readFileSync(path.join(path.dirname(cli), "../package.json"), "utf8")).version;
-const latest = new Map();
-for (const entry of state.installations || []) {
+for (const entry of JSON.parse(fs.readFileSync(stateFile, "utf8")).installations || [])
   if (entry.cliVersion && entry.cliVersion !== cliVersion)
     console.log(`! install record ${entry.items.join(",")} came from CLI ${entry.cliVersion}, pinned CLI is ${cliVersion}`);
-  for (const [file, h] of Object.entries(entry.fileHashes || {})) latest.set(file, h.installedHash); // later records win
-}
-const bad = [];
-for (const [file, expected] of latest) {
-  const p = path.join(ui, file);
-  if (!fs.existsSync(p)) { bad.push(`missing  ${file}`); continue; }
-  const actual = crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
-  if (actual !== expected) bad.push(`modified ${file}`);
-}
-for (const line of bad) console.log(`✗ ${line}`);
-console.log(`${bad.length ? "✗" : "✓"} managed files match install-state (${latest.size - bad.length}/${latest.size})`);
-if (bad.length) {
-  console.log("  Managed Zeron sources must not be edited. Restore them (git checkout -- <file>) or reinstall with \"add <name> --overwrite\".");
-  process.exit(1);
-}
 NODE
+  node "$ROOT/scripts/ui_style_audit.mjs" managed
 }
 
 # --- commands --------------------------------------------------------------
@@ -304,6 +288,7 @@ case "$cmd" in
     prepare
     ensure_server
     node "$CLI" add "$@" --cwd "$UI" --yes --registry "$BASE"
+    resolve_light_dark
     ;;
   check)
     prepare

@@ -333,7 +333,7 @@ test("button renders leading and trailing icons at the control size and icon-onl
     </>,
   );
   const lead = screen.getByTestId("button-leading-icon");
-  assert.equal(lead.getAttribute("data-stroke"), "1.5");
+  assert.equal(lead.getAttribute("data-stroke"), "1.75");
   assert.ok(Number(lead.getAttribute("data-size")) > 0);
   assert.ok(screen.getByTestId("button-trailing-icon"));
   const settings = screen.getByRole("button", { name: "Settings" });
@@ -381,7 +381,7 @@ test("a warning tone is exposed on the button and changes its surface for rest a
   // The pressed look of a held (menu-open) button is its contract: it must differ from the resting surface.
   assert.notEqual(background("Rest").className, background("Held").className);
   assert.ok(background("Filter").classList.contains("border-dashed"));
-  assert.ok(background("Filter").classList.contains("bg-active"));
+  assert.ok(background("Filter").classList.contains("bg-secondary-action-active"));
   const multi = screen.getByRole("button", { name: "Multi line" });
   assert.ok(multi.querySelector("[data-slot='button-content'].content"));
   assert.ok(multi.querySelector("[data-slot='button-label'].label"));

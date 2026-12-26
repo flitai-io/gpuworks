@@ -1,18 +1,18 @@
 "use client";
 import { cloneElement, createContext, useContext, useId, useState, type ReactNode, } from "react";
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
-import { spring } from "@/lib/springs";
 import { usePortalContainer } from "@/lib/portal-container-context";
+import TooltipMotionPopup from "./tooltip-motion-popup";
 // ---------------------------------------------------------------------------
 // Portal container context
 // ---------------------------------------------------------------------------
 const TooltipPortalContainerContext = createContext<HTMLElement | null>(null);
-function TooltipPortalContainer({ value, children, }: {
+export interface TooltipPortalContainerProps {
     value: HTMLElement | null;
     children: ReactNode;
-}) {
+}
+function TooltipPortalContainer({ value, children }: TooltipPortalContainerProps) {
     return (<TooltipPortalContainerContext.Provider value={value}>
       {children}
     </TooltipPortalContainerContext.Provider>);
@@ -58,39 +58,30 @@ interface TooltipProps {
      *  ambient TooltipProvider's delayDuration when one is present. */
     delayDuration?: number;
     className?: string;
-    /** When true, forces the tooltip open. When false, forces it closed. When undefined, uses default hover/focus behavior. */
+    /** Controlled visibility. */
+    open?: boolean;
+    /** Initial visibility when uncontrolled. */
+    defaultOpen?: boolean;
+    /** Compatibility override. Takes precedence over open when provided. */
     forceOpen?: boolean;
-    /** Called when the tooltip's internal open state changes (before forceOpen is applied). */
+    /** Called for visibility changes requested by hover, focus or dismissal. */
     onOpenChange?: (open: boolean) => void;
-}
-// ---------------------------------------------------------------------------
-// Animation helpers
-// ---------------------------------------------------------------------------
-function getSlideOffset(side: TooltipSide) {
-    switch (side) {
-        case "top":
-            return { y: 4 };
-        case "bottom":
-            return { y: -4 };
-        case "left":
-            return { x: 4 };
-        case "right":
-            return { x: -4 };
-    }
 }
 // ---------------------------------------------------------------------------
 // Tooltip
 // ---------------------------------------------------------------------------
-function Tooltip({ content, children, side = "top", sideOffset = 8, delayDuration, className, forceOpen, onOpenChange: onOpenChangeProp, }: TooltipProps) {
+function Tooltip({ content, children, side = "top", sideOffset = 8, delayDuration, className, open: openProp, defaultOpen = false, forceOpen, onOpenChange: onOpenChangeProp, }: TooltipProps) {
     const generatedId = useId();
-    const childProps = children.props as {
+    const trigger = children as React.ReactElement<{
         id?: string;
         "aria-describedby"?: string;
-    };
+    }>;
+    const childProps = trigger.props;
     const triggerId = childProps.id ?? generatedId;
     const contentId = `${triggerId}-tooltip`;
-    const [internalOpen, setInternalOpen] = useState(false);
-    const open = forceOpen !== undefined ? forceOpen : internalOpen;
+    const [internalOpen, setInternalOpen] = useState(defaultOpen);
+    const controlled = forceOpen ?? openProp;
+    const open = controlled ?? internalOpen;
     const description = childProps["aria-describedby"];
     const describedBy = open
         ? [...new Set([...(description?.trim().split(/\s+/) ?? []), contentId])].filter(Boolean).join(" ")
@@ -98,27 +89,22 @@ function Tooltip({ content, children, side = "top", sideOffset = 8, delayDuratio
     const portalContainer = useContext(TooltipPortalContainerContext);
     const fullscreenPortal = usePortalContainer();
     const hasAmbientProvider = useContext(TooltipGroupContext);
-    const slideOffset = getSlideOffset(side);
-    const tooltip = (<TooltipPrimitive.Root open={open} triggerId={forceOpen !== undefined ? triggerId : undefined} onOpenChange={(v) => {
-            setInternalOpen(v);
+    const tooltip = (<TooltipPrimitive.Root open={open} triggerId={controlled !== undefined ? triggerId : undefined} defaultTriggerId={defaultOpen ? triggerId : undefined} onOpenChange={(v) => {
+            if (openProp === undefined)
+                setInternalOpen(v);
             onOpenChangeProp?.(v);
         }}>
       {/* An explicit delayDuration overrides the ambient provider's delay;
             left undefined, the trigger inherits it from the provider. */}
-      <TooltipPrimitive.Trigger id={triggerId} aria-describedby={describedBy} render={description ? cloneElement(children as React.ReactElement<typeof childProps>, { "aria-describedby": describedBy }) : children} delay={delayDuration}/>
+      <TooltipPrimitive.Trigger id={triggerId} aria-describedby={describedBy} render={description ? cloneElement(trigger, { "aria-describedby": describedBy }) : trigger} delay={delayDuration}/>
       <TooltipPrimitive.Portal container={portalContainer ?? fullscreenPortal ?? undefined}>
-        <TooltipPrimitive.Positioner side={side} sideOffset={sideOffset} className="z-popover">
+        <TooltipPrimitive.Positioner side={side} sideOffset={sideOffset} className="z-tooltip">
           <TooltipPrimitive.Popup role="tooltip" id={contentId} render={(props, state) => {
-            const exiting = state.transitionStatus === "ending";
-            const { style: baseStyle, 
-            // motion.div has incompatible drag/animation event signatures —
-            // strip the React-DOM versions so they don't fight motion's own.
-            onDrag: _onDrag, onDragStart: _onDragStart, onDragEnd: _onDragEnd, onAnimationStart: _onAnimationStart, onAnimationEnd: _onAnimationEnd, onAnimationIteration: _onAnimationIteration, ...rest } = props as React.HTMLAttributes<HTMLDivElement>;
-            return (<motion.div {...rest} className={cn("bg-inverse-background text-fg-on-inverse text-label px-2 py-1", "rounded-lg", "font-medium", className)} style={{
-                    ...(baseStyle as React.CSSProperties | undefined)
-                }} initial={{ opacity: 0, ...slideOffset }} animate={exiting
-                    ? { opacity: 0, ...slideOffset }
-                    : { opacity: 1, x: 0, y: 0 }} transition={exiting ? spring.fast.exit : spring.fast}/>);
+            const popupProps = {
+                ...props,
+                className: cn("border border-tooltip-border bg-tooltip-background text-tooltip-foreground shadow-floating max-w-xs text-label px-2 py-1", "rounded-md font-medium", className),
+            };
+            return (<TooltipMotionPopup {...popupProps} resolvedSide={state.side} starting={state.transitionStatus === "starting"} exiting={state.transitionStatus === "ending"}/>);
         }}>
             {content}
           </TooltipPrimitive.Popup>

@@ -1,11 +1,16 @@
-import { useState } from "react";
-import { Alert, InputNumber, Modal, Space, Tag, Typography, message } from "antd";
+import { useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { api, type Deployment, type Node } from "../api";
 import { APIError, apiErrorText } from "../apiError";
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import NodePicker from "../nodes/NodePicker";
+import { message } from "../ui-kit/feedback";
 import { HelpTip } from "../ui-kit/HelpTip";
+import { Notice } from "../ui-kit/Notice";
+import { NumberInput } from "../ui-kit/NumberInput";
 import { scheduleText } from "./deploy/deploySchedule";
 import { useOrder } from "./useOrder";
 
@@ -34,10 +39,22 @@ export default function AutoReplicasDialog({ dep, ranks, onClose, onChanged }: {
   const { t: tDeploy } = useTranslation("deploy");
   const { t: tCommon } = useTranslation("common");
   const { busy, run } = useOrder();
-  const [count, setCount] = useState<number | null>(dep.replicas);
+  const submitting = useRef(false);
+  const [depID, setDepID] = useState(dep.id);
+  const [draft, setDraft] = useState<number | null>(dep.replicas);
   // One slot per rank of every new replica, in order; "" is not named.
   const [slots, setSlots] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  if (dep.id !== depID) {
+    setDepID(dep.id);
+    setDraft(dep.replicas);
+    setSlots([]);
+    setError(null);
+  }
+  // NumberInput exposes the draft even outside its bounds. Only expand ranks
+  // for a count in the range supplied to the field.
+  const min = 1;
+  const count = draft != null && draft >= min && (dep.max_replicas == null || draft <= dep.max_replicas) ? draft : null;
   const added = count != null && count > dep.replicas ? count - dep.replicas : 0;
   const visible = Array.from({ length: added * ranks }, (_, i) => slots[i] ?? "");
   // A rank can be named only when every rank before it is.
@@ -47,15 +64,21 @@ export default function AutoReplicasDialog({ dep, ranks, onClose, onChanged }: {
   const unpickable = (node: Node) => node.state !== "online" || (node.scheduling ?? "schedulable") !== "schedulable";
   const named = visible.filter(Boolean);
   const save = async () => {
-    if (count == null || count === dep.replicas) return;
+    if (submitting.current || count == null || count === dep.replicas) return;
+    submitting.current = true;
     setError(null);
-    const refused = await run(async () => {
-      try {
-        await api.scaleReplicas(dep.id, named.length > 0 ? { replicas: count, place_on: named } : { replicas: count });
-      } catch (e) {
-        throw placeOnRefusal(e, t, tDeploy, tCommon) ?? e;
-      }
-    });
+    let refused: string | null;
+    try {
+      refused = await run(async () => {
+        try {
+          await api.scaleReplicas(dep.id, named.length > 0 ? { replicas: count, place_on: named } : { replicas: count });
+        } catch (e) {
+          throw placeOnRefusal(e, t, tDeploy, tCommon) ?? e;
+        }
+      });
+    } finally {
+      submitting.current = false;
+    }
     if (refused !== null) {
       setError(t("replica.scaleFailed", { detail: refused }));
       return;
@@ -65,52 +88,88 @@ export default function AutoReplicasDialog({ dep, ranks, onClose, onChanged }: {
     onChanged();
   };
   return (
-    <Modal
-      title={t("replica.autoTitle")}
+    <Dialog
       open
-      onCancel={() => !busy && onClose()}
-      onOk={() => void save()}
-      okText={t("replica.apply")}
-      cancelText={t("detail.cancel")}
-      okButtonProps={{ loading: busy, disabled: count == null || count === dep.replicas }}
-      cancelButtonProps={{ disabled: busy }}
+      disablePointerDismissal={busy}
+      onOpenChange={(open, details) => {
+        if (open) return;
+        if (busy) details.cancel();
+        else onClose();
+      }}
     >
-      <Typography.Paragraph type="secondary">{t("replica.autoHint", { nnodes: ranks })}</Typography.Paragraph>
-      <Space direction="vertical" style={{ width: "100%" }}>
-        <InputNumber id="deployment-auto-replicas" min={1} max={dep.max_replicas} value={count} onChange={(next) => setCount(next)} aria-label={t("detail.replicas")} />
-        {added > 0 && (
-          <>
-            <Typography.Text type="secondary" className="inline-flex items-center gap-1">{t("unitsPlacement.scale.autoNote")}<HelpTip content={t("unitsPlacement.scale.prefixHelp")} /></Typography.Text>
-            {Array.from({ length: added }, (_, replica) => (
-              <Space key={replica} wrap align="center">
-                <Typography.Text strong>{t("unitsPlacement.scale.newReplica", { index: replica + 1 })}</Typography.Text>
-                {Array.from({ length: ranks }, (_, rank) => {
-                  const index = replica * ranks + rank;
-                  const value = visible[index];
-                  return (
-                    <Space key={rank} size={4}>
-                      <NodePicker
-                        style={{ minWidth: 170 }}
-                        allowClear
-                        disabled={!nameable(index)}
-                        placeholder={t("unitsPlacement.scale.preferPlaceholder")}
-                        aria-label={t("unitsPlacement.scale.rankSlotAria", { index: replica + 1, rank: rank + 1 })}
-                        value={value || undefined}
-                        optionDisabled={unpickable}
-                        onChange={(node) => setSlot(index, typeof node === "string" ? node : undefined)}
-                      />
-                      <Tag color={value ? "blue" : "default"}>
-                        {t(value ? "unitsPlacement.scale.specified" : "unitsPlacement.scale.automatic")}
-                      </Tag>
-                    </Space>
-                  );
-                })}
-              </Space>
-            ))}
-          </>
-        )}
-      </Space>
-      {error && <Alert style={{ marginTop: 12 }} type="error" showIcon message={error} />}
-    </Modal>
+      <DialogContent nestedBackdrop
+        size="lg"
+        className="flex flex-col"
+        closeButtonLabel={tCommon("actions.close")}
+        closeButtonDisabled={busy}
+      >
+        <DialogHeader className="shrink-0">
+          <DialogTitle>{t("replica.autoTitle")}</DialogTitle>
+          <DialogDescription>{t("replica.autoHint", { nnodes: ranks })}</DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
+          <NumberInput
+            id="deployment-auto-replicas"
+            className="w-32"
+            min={min}
+            max={dep.max_replicas}
+            value={draft}
+            onChange={setDraft}
+            aria-label={t("detail.replicas")}
+          />
+          {added > 0 && (
+            <div className="space-y-2.5">
+              <div className="inline-flex items-center gap-1 text-body text-fg-muted">
+                {t("unitsPlacement.scale.autoNote")}
+                <HelpTip content={t("unitsPlacement.scale.prefixHelp")} />
+              </div>
+              {Array.from({ length: added }, (_, replica) => (
+                <div key={replica} className="flex flex-wrap items-center gap-2">
+                  <span className="text-body font-semibold text-fg-default">
+                    {t("unitsPlacement.scale.newReplica", { index: replica + 1 })}
+                  </span>
+                  {Array.from({ length: ranks }, (_, rank) => {
+                    const index = replica * ranks + rank;
+                    const value = visible[index];
+                    return (
+                      <div key={rank} className="inline-flex items-center gap-1.5">
+                        <NodePicker
+                          style={{ minWidth: 170 }}
+                          allowClear
+                          disabled={!nameable(index)}
+                          placeholder={t("unitsPlacement.scale.preferPlaceholder")}
+                          aria-label={t("unitsPlacement.scale.rankSlotAria", { index: replica + 1, rank: rank + 1 })}
+                          value={value || undefined}
+                          optionDisabled={unpickable}
+                          onChange={(node) => setSlot(index, typeof node === "string" ? node : undefined)}
+                        />
+                        <Badge size="sm" color={value ? "blue" : "gray"}>
+                          {t(value ? "unitsPlacement.scale.specified" : "unitsPlacement.scale.automatic")}
+                        </Badge>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+          {error && <Notice tone="danger" title={error} />}
+        </div>
+        <DialogFooter className="shrink-0">
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => !busy && onClose()}>
+            {t("detail.cancel")}
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            loading={busy}
+            disabled={count == null || count === dep.replicas}
+            onClick={() => void save()}
+          >
+            {t("replica.apply")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

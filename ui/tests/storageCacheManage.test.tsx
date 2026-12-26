@@ -11,8 +11,8 @@ Object.defineProperty(globalThis, "Document", { value: dom.window.Document, conf
 const { act, cleanup, fireEvent, render, screen, within, waitFor } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { MemoryRouter } = await import("react-router-dom");
-const { ConfigProvider } = await import("antd");
 const { api } = await import("../src/api.ts");
+const { FeedbackHost, message: feedback } = await import("../src/ui-kit/feedback");
 const { default: Nodes } = await import("../src/pages/storage/StorageCacheNodes.tsx");
 // The cache state's explanation, the mount and the cache usage sit in each
 // row's expanded detail; open every row.
@@ -20,17 +20,25 @@ const expandAll = (label: string) => { for (const button of screen.queryAllByRol
 const original = {...api};
 const s = locale.storage;
 const GIB = 1024 ** 3;
-afterEach(() => { cleanup(); Object.assign(api, original); });
+afterEach(() => { cleanup(); feedback.destroy(); Object.assign(api, original); });
 function fixture(count = 1): Storage {
   return nfsStorage({type: "nfs_cache", updated_at: "2026-10-16T01:00:00Z", cache_path: "/cache", cache_max_bytes: 200 * GIB,
     nodes: {total: count, ready: count, problems: [], all: Array.from({length: count}, (_, i) => nodeStatus(`n${i}`, `gpu-${String(i).padStart(2,"0")}`, "ready", { cache_path: "/cache", cache_total_bytes: 1000 * GIB, cache_available_bytes: 800 * GIB, cache: {used_bytes: 100 * GIB, reclaimable_bytes: 50 * GIB, protected_bytes: 50 * GIB, limit_bytes: 200 * GIB, state: "satisfied"}}))} });
 }
 function view(storage = fixture(), admin = true) {
   let changed = 0;
-  const tree = (current: Storage) => <ConfigProvider theme={{token:{motion:false}}}><I18nextProvider i18n={i18n}><MemoryRouter><Nodes storage={current} nodes={[]} files={null} isAdmin={admin} onChanged={() => changed++} onEditScope={() => {}} /></MemoryRouter></I18nextProvider></ConfigProvider>;
+  const tree = (current: Storage) => <I18nextProvider i18n={i18n}><FeedbackHost /><MemoryRouter><Nodes storage={current} nodes={[]} files={null} isAdmin={admin} onChanged={() => changed++} onEditScope={() => {}} /></MemoryRouter></I18nextProvider>;
   const rendered = render(tree(storage));
   return {user: userEvent.setup({document:dom.window.document}), changed: () => changed, update: (current: Storage) => rendered.rerender(tree(current))};
 }
+
+test("the default path wraps inside its policy card", () => {
+  const cache_path = "/" + "x".repeat(100);
+  view({ ...fixture(), cache_path });
+  const path = screen.getByText(cache_path);
+  assert.ok(path.closest('[data-slot="card"]'));
+  assert.ok(path.className.includes("overflow-wrap:anywhere"));
+});
 
 test("node drawer saves explicit unlimited atomically; reset inherits without touching directory", async () => {
   const calls: unknown[] = [];
@@ -54,7 +62,7 @@ test("default editor sends only dirty fields and the opening revision; failure r
   await user.click(within(dialog).getByRole("button", {name:s.cacheManage.save}));
   await waitFor(() => assert.deepEqual(calls, [[2,{cache_max_bytes:0,expected_updated_at:"2026-10-16T01:00:00Z"}]]));
   assert.ok(await within(dialog).findByText("conflict example"));
-  assert.equal((within(dialog).getByRole("radio", {name:s.cachePolicy.unlimited}) as HTMLInputElement).checked, true);
+  assert.equal(within(dialog).getByRole("radio", {name:s.cachePolicy.unlimited}).getAttribute("aria-checked"), "true");
 });
 
 for (const kind of ["node", "bulk", "defaults"] as const) {
@@ -88,8 +96,9 @@ for (const kind of ["node", "bulk", "defaults"] as const) {
     const submit = dialog.getByRole("button", { name: s.cacheManage.save });
     await user.click(submit);
 
+    const isDisabled = (el: HTMLElement) => (el as HTMLInputElement).disabled === true || el.getAttribute("aria-disabled") === "true" || el.hasAttribute("data-disabled");
     const controls = [path, limit, dialog.getByRole("combobox", { name: s.cachePolicy.unit }), ...dialog.getAllByRole("radio"), ...dialog.queryAllByRole("checkbox")];
-    for (const control of controls) assert.equal((control as HTMLInputElement).disabled, true, "pending save freezes every policy control");
+    for (const control of controls) assert.equal(isDisabled(control), true, "pending save freezes every policy control");
     await user.click(dialog.getByRole("radio", { name: s.cachePolicy.unlimited }));
     await user.type(path, "/discarded");
     fireEvent.click(submit);
@@ -101,7 +110,7 @@ for (const kind of ["node", "bulk", "defaults"] as const) {
 
     await act(async () => { reject(new Error("save unavailable")); await pending.catch(() => undefined); });
     assert.ok(await dialog.findByText("save unavailable"));
-    for (const control of controls) assert.equal((control as HTMLInputElement).disabled, false, "failed save restores editable controls");
+    for (const control of controls) assert.equal(isDisabled(control), false, "failed save restores editable controls");
     assert.equal(path.value, "/new-cache");
     assert.equal(limit.value, "32");
     await user.click(submit);
@@ -118,7 +127,7 @@ test("management batch spans pages and keeps fixed node IDs while changing only 
   const calls: unknown[] = [];
   api.updateStorageNodeOverrides = async (...args) => {calls.push(args); return fixture(26);};
   const {user} = view(fixture(26));
-  await user.click(screen.getByTitle("gpu-00", {selector:"input"}));
+  await user.click(screen.getByRole("checkbox", { name: s.cacheManage.selectNode.replace("{{node}}", "gpu-00") }));
   await user.click(screen.getByRole("button", {name:s.cacheManage.selectFiltered.replace("{{count}}","26")}));
   await user.click(screen.getByRole("button", {name:s.cacheManage.batch}));
   const dialog = screen.getByRole("dialog");
@@ -143,7 +152,7 @@ test("leaving management destroys a pending destructive confirmation", async () 
   let calls = 0;
   api.reconcileStorageCache = async () => {calls++;};
   const {user} = view();
-  await user.click(screen.getByTitle("gpu-00", {selector:"input"}));
+  await user.click(screen.getByRole("checkbox", { name: s.cacheManage.selectNode.replace("{{node}}", "gpu-00") }));
   await user.click(screen.getByRole("button", {name:s.cacheManage.clear}));
   await screen.findByRole("dialog");
   cleanup();
@@ -174,7 +183,7 @@ test("manual page selection survives filtering and an open batch keeps its IDs a
   await user.click(within(screen.getByText("gpu-00").closest("tr")!).getByRole("checkbox"));
   await user.click(screen.getByRole("button", { name: "Next page" }));
   await user.click(within(screen.getByText("gpu-25").closest("tr")!).getByRole("checkbox"));
-  fireEvent.change(screen.getByRole("searchbox", { name: s.nodes.search }), { target: { value: "gpu-00" } });
+  fireEvent.change(screen.getByRole("searchbox", { name: s.cacheManage.search }), { target: { value: "gpu-00" } });
   await user.click(screen.getByRole("button", { name: s.cacheManage.batch }));
   const dialog = screen.getByRole("dialog");
   assert.ok(within(dialog).getByText(s.cacheManage.fixedSelection.replace("{{count}}", "2")));
@@ -203,7 +212,7 @@ test("keyboard can select a node, open batch settings and choose an unlimited po
   await user.keyboard(" ");
   within(dialog).getByRole("radio", { name: s.cachePolicy.unlimited }).focus();
   await user.keyboard("[Space]");
-  assert.equal((within(dialog).getByRole("radio", { name: s.cachePolicy.unlimited }) as HTMLInputElement).checked, true);
+  assert.equal(within(dialog).getByRole("radio", { name: s.cachePolicy.unlimited }).getAttribute("aria-checked"), "true");
   within(dialog).getByRole("button", { name: s.cacheManage.save }).focus();
   await user.keyboard("{Enter}");
   await waitFor(() => assert.deepEqual(calls, [[2, { node_uuids: ["n0"], cache_max_bytes: 0 }]]));
@@ -220,9 +229,8 @@ for (const filter of [
     const { user } = view(storage);
     const picker = screen.getByRole("combobox", { name: filter.name });
     await user.type(picker, filter.label);
-    assert.ok(await screen.findByRole("option", { name: filter.label }));
-    const dropdown = document.querySelector(".ant-select-dropdown:not(.ant-select-dropdown-hidden)") as HTMLElement;
-    await user.click(within(dropdown).getByText(filter.label, { selector: ".ant-select-item-option-content" }));
+    const option = await screen.findByRole("option", { name: filter.label });
+    await user.click(option);
     await user.keyboard("{Escape}");
     await waitFor(() => assert.ok(screen.queryByRole("link", { name: "gpu-00" }) === null));
     assert.ok(screen.getByRole("link", { name: "gpu-01" }));
@@ -234,7 +242,7 @@ test("following a node's link does not also expand its row", async () => {
   const link = await screen.findByRole("link", { name: "gpu-00" });
   const row = link.closest("tr") as HTMLElement;
   fireEvent.click(link);
-  assert.equal(row.nextElementSibling?.classList.contains("ant-table-expanded-row") ?? false, false);
+  assert.equal(row.nextElementSibling?.querySelector(".detail-extra") != null, false);
 });
 
 test("cache state reasons render localized explanations instead of machine codes", async () => {
@@ -244,7 +252,7 @@ test("cache state reasons render localized explanations instead of machine codes
     const localized = await createI18n(["storage"], language);
     const storage = fixture(reasons.length);
     reasons.forEach((reason, index) => { storage.nodes.all![index].cache = { ...storage.nodes.all![index].cache!, state: "pending", reason, message: reason }; });
-    render(<ConfigProvider theme={{token:{motion:false}}}><I18nextProvider i18n={localized.i18n}><MemoryRouter><Nodes storage={storage} nodes={[]} files={null} isAdmin={false} onChanged={() => {}} onEditScope={() => {}} /></MemoryRouter></I18nextProvider></ConfigProvider>);
+    render(<I18nextProvider i18n={localized.i18n}><MemoryRouter><Nodes storage={storage} nodes={[]} files={null} isAdmin={false} onChanged={() => {}} onEditScope={() => {}} /></MemoryRouter></I18nextProvider>);
     expandAll(localized.i18n.t("detail.expand", { ns: "storage" }));
     for (const reason of reasons) {
       assert.ok(screen.queryByText(reason) === null, `${language}: raw ${reason} must not appear`);

@@ -1,7 +1,10 @@
 import { PeerTransferDetails } from "../../components/peerTransfer/PeerTransferDetails";
 import { productMessageText } from "../../apiError";
-import { Button, Flex, Popconfirm, Progress, Space, Tag, Tooltip, Typography, message } from "antd";
-import { CheckCircleFilled, CloudDownloadOutlined, ReloadOutlined, StopOutlined } from "@ant-design/icons";
+import { Badge } from "../../components/ui/badge";
+import { Tooltip } from "../../components/ui/tooltip";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { message } from "../../ui-kit/feedback";
+import { Progress } from "../../ui-kit/Progress";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { api, type Model, type ModelNodePresence } from "../../api";
@@ -13,20 +16,14 @@ import { nodeRowName } from "../../nodeDisplay";
 import { storageErrorText, storageTypeLabel } from "../../storageDisplay";
 import { formatBytes } from "../../format";
 import { storageTypeInfo, type ModelStoragePresence } from "../../storageTypes";
+import { FileStateTag } from "./FileStateTag";
+import { IconAction } from "./IconAction";
+import { DoneIcon } from "./icons";
 import { ModelNodeFileDelete } from "./ModelNodeFileDelete";
 import { ModelStorageFileDelete } from "./ModelStorageFileDelete";
 import { acquisitionLabel, modelPresenceBytes, presenceVisual, rateLabel, remainingText, retryText, transferEtaSeconds, transferOrigin, transferPercent } from "./modelPresenceDisplay";
 
 type ModelFile = ModelNodePresence | ModelStoragePresence;
-
-function StateTag({ state }: { state: string }) {
-  const { t } = useTranslation("models");
-  const visual = presenceVisual[state];
-  const label = visual ? t(visual.labelKey) : state;
-  return <Tooltip title={label} trigger={["hover", "focus"]}>
-    <Tag className="model-file-state-tag" color={visual?.color} tabIndex={0}>{label}</Tag>
-  </Tooltip>;
-}
 
 function SourceText({ row }: { row: Parameters<typeof transferOrigin>[0] }) {
   const { t } = useTranslation("models");
@@ -38,10 +35,9 @@ function SourceText({ row }: { row: Parameters<typeof transferOrigin>[0] }) {
   const host = t("files.fromHost", { host: origin.host });
   // After a source failed the agent says why it moved on; the reason is long,
   // so it stays behind the host.
-  return <>{label} · {origin.switched ? <Tooltip title={t("files.switchedSource", { reason: origin.switched })}><span style={{ textDecoration: "underline dotted" }}>{host}</span></Tooltip> : host}</>;
+  return <>{label} · {origin.switched ? <Tooltip content={t("files.switchedSource", { reason: origin.switched })}><span tabIndex={0} className="underline decoration-dotted">{host}</span></Tooltip> : host}</>;
 }
 
-const FILE_PAGE_SIZE = 10;
 
 /** A transfer's progress, bytes and, while it moves, its rate and the time it still needs. */
 function TransferProgress({ row }: { row: ModelFile }) {
@@ -55,11 +51,16 @@ function TransferProgress({ row }: { row: ModelFile }) {
   // retry takes the place of the rate and the remaining time.
   const retrying = moving && row.retry ? retryText(t, row.retry) : "";
   const details = [modelPresenceBytes(row), retrying || rate, !retrying && eta > 0 ? remainingText(t, eta) : ""].filter(Boolean).join(" · ");
-  return <Space direction="vertical" size={0} className="model-file-progress">
-    <Progress percent={transferPercent(row.progress, complete)} size="small" status={moving ? "normal" : undefined}
-      format={complete ? () => <Space size={4}><CheckCircleFilled />{t("files.completed")}</Space> : undefined} />
-    <Typography.Text type="secondary" title={details}>{details}</Typography.Text>
-  </Space>;
+  const percent = transferPercent(row.progress, complete);
+  return <div className="model-file-progress flex flex-col gap-0.5 text-label">
+    <div className="flex items-center gap-2">
+      <Progress value={percent} label={t("detail.progress")} />
+      {complete
+        ? <span className="inline-flex shrink-0 items-center gap-1 text-fg-success"><DoneIcon size={14} aria-hidden />{t("files.completed")}</span>
+        : <span className="shrink-0 tabular-nums">{percent}%</span>}
+    </div>
+    <span className="block truncate text-fg-muted" title={details}>{details}</span>
+  </div>;
 }
 
 function CancelDownload({ modelId, storageId, nodeUuid, onChanged }: { modelId: number; storageId?: number; nodeUuid?: string; onChanged: () => void }) {
@@ -74,11 +75,8 @@ function CancelDownload({ modelId, storageId, nodeUuid, onChanged }: { modelId: 
     }
   };
   const label = t("presenceAction.cancelDownload");
-  return <Popconfirm title={t("presenceAction.cancelDownloadConfirm")} onConfirm={cancel} okText={label} cancelText={t("action.cancel")}>
-    <Tooltip title={label} trigger={["hover", "focus"]}>
-      <Button type="text" size="small" danger icon={<StopOutlined />} aria-label={label} />
-    </Tooltip>
-  </Popconfirm>;
+  return <IconAction label={label} icon={ConsoleIcon.stop} onAction={cancel}
+    confirm={{ title: t("presenceAction.cancelDownloadConfirm"), confirmText: label, cancelText: t("action.cancel") }} />;
 }
 
 // runFileAction runs one action on a file row: it says the outcome and, once
@@ -93,11 +91,9 @@ async function runFileAction<R>(t: TFunction, action: () => Promise<R>, success:
   }
 }
 
-function RetryButton({ onClick }: { onClick: () => void }) {
+function RetryButton({ onRetry }: { onRetry: () => unknown }) {
   const { t } = useTranslation("models");
-  return <Tooltip title={t("action.retry")} trigger={["hover", "focus"]}>
-    <Button type="text" size="small" icon={<ReloadOutlined />} aria-label={t("action.retry")} onClick={onClick} />
-  </Tooltip>;
+  return <IconAction label={t("action.retry")} icon={ConsoleIcon.refresh} onAction={onRetry} />;
 }
 
 /**
@@ -110,7 +106,7 @@ function SharedDownloadRetry({ modelId, row, onChanged }: { modelId: number; row
   // Someone else may have finished the download since this page read it.
   const outcome = (result: { status?: string } | undefined) => result?.status === "present"
     ? t("download.alreadyPresent", { storage: row.storage_name }) : t("presenceMessage.downloadStarted");
-  return <RetryButton onClick={() => void runFileAction(t, () => api.downloadModelToStorage(modelId, { storage_id: row.storage_id }), outcome, onChanged)} />;
+  return <RetryButton onRetry={() => runFileAction(t, () => api.downloadModelToStorage(modelId, { storage_id: row.storage_id }), outcome, onChanged)} />;
 }
 
 function NodeFileActions({ model, row, canDelete, canDistribute, onChanged }: { model: Model; row: ModelNodePresence; canDelete: boolean; canDistribute: boolean; onChanged: () => void }) {
@@ -132,17 +128,14 @@ function NodeFileActions({ model, row, canDelete, canDistribute, onChanged }: { 
     const rateLimit = row.state === "insufficient_disk_space" ? row.rate_limit_kib_s ?? 0 : row.last_rate_limit_kib_s ?? 0;
     return run(() => api.syncModel(model.id, row.node_uuid, row.source_node_uuid, rateLimit), t("presenceMessage.syncStarted"));
   };
-  return <Flex wrap>
-    {canDistribute && row.state === "download_required" && <Tooltip title={t("action.internetDownload")} trigger={["hover", "focus"]}>
-      <Button type="text" size="small" icon={<CloudDownloadOutlined />} aria-label={t("action.internetDownload")} onClick={() => run(() => api.downloadModel(model.id, row.node_uuid), t("presenceMessage.downloadStarted"))} />
-    </Tooltip>}
-    {canDistribute && (row.state === "failed" || row.state === "download_required" || row.state === "canceled" || diskRetry) && <RetryButton onClick={retry} />}
+  return <div className="flex flex-wrap">
+    {canDistribute && row.state === "download_required" && <IconAction label={t("action.internetDownload")} icon={ConsoleIcon.download}
+      onAction={() => run(() => api.downloadModel(model.id, row.node_uuid), t("presenceMessage.downloadStarted"))} />}
+    {canDistribute && (row.state === "failed" || row.state === "download_required" || row.state === "canceled" || diskRetry) && <RetryButton onRetry={retry} />}
     {canDistribute && row.acquisition === "download" && (row.state === "pending" || row.state === "downloading") && <CancelDownload modelId={model.id} storageId={row.storage_id} nodeUuid={row.node_uuid} onChanged={onChanged} />}
-    {canDistribute && row.state === "syncing" && <Popconfirm title={t("presenceAction.cancelConfirm")} onConfirm={() => run(() => api.cancelModelSync(model.id, row.node_uuid), t("presenceMessage.syncCanceled"))} okText={t("presenceAction.cancelSync")} cancelText={t("presenceAction.continueSync")}>
-      <Tooltip title={t("presenceAction.cancelSync")} trigger={["hover", "focus"]}>
-        <Button type="text" size="small" danger icon={<StopOutlined />} aria-label={t("presenceAction.cancelSync")} />
-      </Tooltip>
-    </Popconfirm>}
+    {canDistribute && row.state === "syncing" && <IconAction label={t("presenceAction.cancelSync")} icon={ConsoleIcon.stop}
+      confirm={{ title: t("presenceAction.cancelConfirm"), confirmText: t("presenceAction.cancelSync"), cancelText: t("presenceAction.continueSync") }}
+      onAction={() => run(() => api.cancelModelSync(model.id, row.node_uuid), t("presenceMessage.syncCanceled"))} />}
     {canDelete && <ModelNodeFileDelete
       fileId={row.file_id}
       deleteRoot={row.delete_root}
@@ -156,7 +149,7 @@ function NodeFileActions({ model, row, canDelete, canDistribute, onChanged }: { 
       writable={row.deletable === true}
       onDone={onChanged}
     />}
-  </Flex>;
+  </div>;
 }
 
 function FileDetails({ row }: { row: ModelFile }) {
@@ -173,14 +166,14 @@ function FileDetails({ row }: { row: ModelFile }) {
   const statusNote = listingMessage || (row.state === "missing" && !node ? t("files.missingHint")
     : ["failed", "download_required", "canceled", "insufficient_disk_space"].includes(row.state) ? row.message : undefined);
   return <><dl className="detail-extra">
-    <div style={{ gridColumn: node ? "1 / -1" : "1 / -2" }}>
+    <div style={{ gridColumn: "1 / -1" }}>
       <dt>{t(node ? "files.path" : "files.relativePath")}</dt>
-      <dd>{row.path ? <Typography.Text code>{row.path}</Typography.Text> : "—"}</dd>
+      <dd>{row.path ? <code>{row.path}</code> : "—"}</dd>
     </div>
     <div><dt>{t("column.source")}</dt><dd><SourceText row={row} /></dd></div>
     {node ? (
       <>
-        <div><dt>{t("detail.nodePinnedRevision")}</dt><dd>{row.revision ? <Typography.Text code>{row.revision}</Typography.Text> : t("detail.noResolvedRevision")}</dd></div>
+        <div><dt>{t("detail.nodePinnedRevision")}</dt><dd>{row.revision ? <code>{row.revision}</code> : t("detail.noResolvedRevision")}</dd></div>
         <div><dt>{t("files.lastUsed")}</dt><dd>{row.last_used_at ? formatTime(row.last_used_at) : t("files.neverUsed")}</dd></div>
       </>
     ) : (
@@ -204,12 +197,12 @@ function FileLocation({ row }: { row: ModelFile }) {
   const storageType = row.storage_type && storageTypeLabel(t, row.storage_type);
   const description = [node ? row.storage_name : t("files.sharedTitle"), storageType].filter(Boolean).join(" · ");
   return <>
-    <Flex align="center" gap={6}>
-      <Tooltip title={node && row.node_uuid !== name ? `${name} · ${row.node_uuid}` : name}>
-        <Typography.Text strong={!node || !!row.node_name} code={node && !row.node_name} ellipsis>{name}</Typography.Text>
+    <div className="flex min-w-0 items-center gap-1.5">
+      <Tooltip content={node && row.node_uuid !== name ? `${name} · ${row.node_uuid}` : name}>
+        <span tabIndex={0} className={`min-w-0 truncate ${node && !row.node_name ? "font-mono" : "font-semibold"}`}>{name}</span>
       </Tooltip>
-      {node && row.cache && <Tag style={{ flex: "none", marginInlineEnd: 0 }}>{t("files.cache")}</Tag>}
-    </Flex>
+      {node && row.cache && <Badge size="sm" className="shrink-0">{t("files.cache")}</Badge>}
+    </div>
     {description && <span className="resource-table-sub" title={description}>{description}</span>}
   </>;
 }
@@ -234,34 +227,33 @@ export function ModelFilesSection({ model, onChanged }: { model: Model; onChange
   ];
   const columns: ResourceColumn<ModelFile>[] = [
     { key: "location", title: tStorage("files.column.place"), width: 132, render: (_, row) => <FileLocation row={row} /> },
-    { key: "state", title: t("detail.status"), width: 88, ellipsis: false, render: (_, row) => <StateTag state={row.state} /> },
+    { key: "state", title: t("detail.status"), width: 88, ellipsis: false, render: (_, row) => <FileStateTag state={row.state} /> },
     { key: "progress", title: t("detail.progress"), width: 344, minWidth: 344, ellipsis: false, render: (_, row) => <TransferProgress row={row} /> },
     { key: "size", title: t("detail.size"), width: 78, render: (_, row) => row.size_bytes ? formatBytes(row.size_bytes) : "—" },
   ];
   if (canDistribute || canDelete) {
-    columns.push({ key: "actions", role: "actions", title: t("column.actions"), width: 100, render: (_, row) => (
+    columns.push({ key: "actions", role: "actions", title: t("column.actions"), width: 132, render: (_, row) => (
       <div onClick={(event) => event.stopPropagation()}>
-        {"node_uuid" in row ? <NodeFileActions model={model} row={row} canDelete={canDelete} canDistribute={canDistribute} onChanged={onChanged} /> : <Space size={4} wrap>
+        {"node_uuid" in row ? <NodeFileActions model={model} row={row} canDelete={canDelete} canDistribute={canDistribute} onChanged={onChanged} /> : <div className="flex flex-wrap">
           {canDistribute && row.acquisition === "download" && (row.state === "pending" || row.state === "downloading") &&
             <CancelDownload modelId={model.id} storageId={row.storage_id} onChanged={onChanged} />}
           {canDistribute && row.acquisition === "download" && row.writable && ["failed", "canceled", "download_required", "insufficient_disk_space"].includes(row.state) &&
             <SharedDownloadRetry modelId={model.id} row={row} onChanged={onChanged} />}
           {canDelete && <ModelStorageFileDelete modelId={model.id} storageId={row.storage_id} storageName={row.storage_name} storageType={row.storage_type} writable={row.writable} cachedNodes={row.cached_nodes} onDone={onChanged} />}
-        </Space>}
+        </div>}
       </div>
     ) });
   }
 
   return <div id="model-files" style={{ marginTop: 16, scrollMarginTop: 16 }}>
-    <Typography.Text strong>{t("files.title")}</Typography.Text>
+    <div className="mb-1 font-semibold text-fg-default">{t("files.title")}</div>
     <ResourceTable<ModelFile>
       key={model.id}
       tableId="model-file-locations"
       rowKey={fileKey}
       columns={columns}
       data={rows}
-      columnSettings={false}
-      pagination={rows.length > FILE_PAGE_SIZE ? { pageSize: FILE_PAGE_SIZE } : false}
+      embedded
       emptyDescription={t("files.empty")}
       expandable={detailExpandable((row) => <FileDetails row={row} />, {
         expand: tStorage("detail.expand"), collapse: tStorage("detail.collapse"),

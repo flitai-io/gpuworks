@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { api, type KubeRollout } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { Button } from "../../components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { FramedTable } from "../../ui-kit/FramedTable";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import { Notice } from "../../ui-kit/Notice";
 import { Spinner } from "../../ui-kit/Spinner";
@@ -52,7 +53,7 @@ export default function KubeRolloutStatus({ uuid }: { uuid: string }) {
       {error === null && rollout === null && <Spinner label={t("rollout.reading")} />}
       {rollout !== null && (
         <>
-          <Table variant="bordered" size="sm">
+          <FramedTable size="sm">
             <TableHeader>
               <TableRow>
                 <TableHead style={{ width: 200 }}>{t("rollout.column.node")}</TableHead>
@@ -76,7 +77,7 @@ export default function KubeRolloutStatus({ uuid }: { uuid: string }) {
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </FramedTable>
           {!rollout.done && rollout.poll_after_seconds && <span className="text-fg-muted">{t("rollout.waiting", { seconds: rollout.poll_after_seconds })}</span>}
         </>
       )}

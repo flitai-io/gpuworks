@@ -1,7 +1,6 @@
 {
   "page": {
     "title": "Storage",
-    "description": "Where models live: local directories on each node, NFS exports and shared directories. Open a storage to see its nodes and the model files in it.",
     "breadcrumb": {
       "platform": "AI Compute Platform",
       "resources": "Resources",
@@ -9,7 +8,9 @@
     },
     "add": "Add storage",
     "settings": "Storage settings",
-    "empty": "No storage yet. Add one so models have somewhere to live."
+    "empty": "No storage yet. Add one so models have somewhere to live.",
+    "search": "Search name, type or path",
+    "noMatch": "No storage matches this search"
   },
   "scope": {
     "all": "All nodes",

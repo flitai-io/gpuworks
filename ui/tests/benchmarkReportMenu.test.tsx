@@ -21,7 +21,7 @@ await i18n.use(initReactI18next).init({
 	resources: { zh: { evaluations: { agentic: { export: { button: "导出报告", png: "下载 PNG 长图", exporting: "正在生成报告…", visualFailed: "图片导出失败", markdown: "下载 Markdown", csv: "下载 CSV", html: "下载离线 HTML（与页面同款）" } } } } },
 });
 
-const { message } = await import("antd");
+const { message, FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { cleanup, render, screen, fireEvent, waitFor, act } = await import("@testing-library/react");
 const { benchmarkReportDownloads, benchmarkReportURL, default: BenchmarkReportMenu } = await import("../src/pages/evaluations/BenchmarkReportMenu.tsx");
 const { savedReportContext } = await import("../src/pages/evaluations/reportContext.ts");
@@ -82,16 +82,14 @@ test("report menu exposes Markdown, CSV, and standalone HTML downloads", () => {
 
 test("one offline row per point preserves preview order, full precision and points completed during export", () => {
 	const container = document.createElement("div");
-	container.innerHTML = `<div class="ant-table-title"><strong>Point Results</strong></div><table>
-		<thead class="ant-table-thead"><tr><th>Point</th><th>Throughput</th></tr></thead>
-		<tbody class="ant-table-tbody"><tr data-row-key="2"><td>#2</td><td>19.8 tok/s</td></tr>
+	container.innerHTML = `<div><strong>Point Results</strong></div><table>
+		<thead><tr><th>Point</th><th>Throughput</th></tr></thead>
+		<tbody><tr data-row-key="2"><td>#2</td><td>19.8 tok/s</td></tr>
 		<tr data-row-key="1"><td>#1</td><td>7.1 tok/s</td></tr><tr data-row-key="3"><td>#3</td><td>—</td></tr></tbody></table>`;
 	const original = `<section id="all-points"><h2>Point results</h2><div class="scroll"><table>
 		<thead><tr><th>Point</th><th>output_tok_s</th></tr></thead><tbody>
 		<tr data-seq="1"><th>#1</th><td>7.118</td></tr><tr data-seq="2"><th>#2</th><td>19.812</td></tr>
 		<tr data-seq="4"><th>#4</th><td>22.134</td></tr></tbody></table></div></section>`;
-	container.querySelector("tbody")!.className = "ant-table-tbody";
-	container.querySelector("thead")!.className = "ant-table-thead";
 	const originalSection = JSDOM.fragment(original).querySelector("section")!;
 	assert.equal(addFullPointColumns(container, originalSection, "Show full metrics"), true);
 	assert.equal(container.querySelectorAll("table").length, 1);
@@ -151,7 +149,7 @@ for (const format of ["png", "html"] as const) test(`${format} export supports k
 
 test("PNG export reports errors and permits another attempt", async () => {
 	let calls = 0;
-	render(<I18nextProvider i18n={i18n}><BenchmarkReportMenu runID={7} onExportVisual={async () => { calls++; throw new Error("canvas unavailable"); }} /></I18nextProvider>);
+	render(<I18nextProvider i18n={i18n}><FeedbackHost /><BenchmarkReportMenu runID={7} onExportVisual={async () => { calls++; throw new Error("canvas unavailable"); }} /></I18nextProvider>);
 	for (let attempt = 1; attempt <= 2; attempt++) {
 		fireEvent.click(screen.getByRole("button", { name: /导出报告/ }));
 		fireEvent.click(await screen.findByRole("menuitem", { name: "下载 PNG 长图" }));
@@ -178,7 +176,27 @@ test("the page menu has one HTML export alongside PNG, Markdown, and CSV", async
 	const items = await screen.findAllByRole("menuitem");
 	assert.equal(items.length, 4);
 	assert.deepEqual(items.map((item) => item.textContent), ["下载离线 HTML（与页面同款）", "下载 PNG 长图", "下载 Markdown", "下载 CSV"]);
-	assert.equal(screen.getByRole("link", { name: "下载 Markdown" }).getAttribute("href"), "/api/v1/benchmarks/7/report?format=markdown");
-	assert.equal(screen.getByRole("link", { name: "下载 CSV" }).getAttribute("href"), "/api/v1/benchmarks/7/report?format=csv");
+	assert.equal(screen.getByRole("menuitem", { name: "下载 Markdown" }).getAttribute("href"), "/api/v1/benchmarks/7/report?format=markdown");
+	assert.equal(screen.getByRole("menuitem", { name: "下载 CSV" }).getAttribute("href"), "/api/v1/benchmarks/7/report?format=csv");
 	assert.equal(document.querySelector('a[href="/api/v1/benchmarks/7/report?format=html"]'), null);
+});
+
+test("keyboard skips disabled visual exports and a download closes the menu", async () => {
+	const user = (await import("@testing-library/user-event")).default.setup({ document: dom.window.document });
+	render(<I18nextProvider i18n={i18n}><BenchmarkReportMenu runID={7} visualDisabled onExportVisual={async () => {}} /></I18nextProvider>);
+	const trigger = screen.getByRole("button", { name: /导出报告/ });
+	trigger.focus();
+	await user.keyboard("{ArrowDown}");
+	const markdown = await screen.findByRole("menuitem", { name: "下载 Markdown" });
+	await waitFor(() => assert.equal(document.activeElement === markdown, true));
+	await user.keyboard("{ArrowDown}");
+	const csv = screen.getByRole("menuitem", { name: "下载 CSV" });
+	assert.equal(document.activeElement === csv, true);
+	await user.keyboard("{ArrowDown}");
+	assert.equal(document.activeElement === markdown, true);
+	await user.keyboard("{ArrowUp}");
+	assert.equal(document.activeElement === csv, true);
+	assert.equal(csv.hasAttribute("download"), true);
+	await user.click(csv);
+	await waitFor(() => assert.equal(trigger.getAttribute("aria-expanded"), "false"));
 });

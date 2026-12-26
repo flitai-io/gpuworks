@@ -44,9 +44,8 @@ DENIED = {"code": "AUTHENTICATION_REQUIRED", "error": "authentication required"}
 def exercise_login_prefix(page, auth):
     """The username affix wrapper carries the input-prefix class."""
     username = page.get_by_role("textbox", name=auth["username"], exact=True)
-    affix = username.locator(
-        "xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-input-affix-wrapper ')][1]")
-    expect(affix.locator(".ant-input-prefix")).to_have_count(1, timeout=12000)
+    affix = username.locator("..")
+    expect(affix.locator("[data-align=inline-start] svg")).to_have_count(1, timeout=12000)
     return username
 
 
@@ -211,7 +210,7 @@ def exercise_field_boundaries_from_form(page, server, report, auth, username, se
     return limits
 
 
-def exercise_history_and_query_state(page, server, report):
+def exercise_history_and_query_state(page, server, report, locale):
     """22.2: back/forward, tab switching and URL parameters keep state, and the rendered
     page never disagrees with the entry the navigation says is selected.
 
@@ -231,8 +230,9 @@ def exercise_history_and_query_state(page, server, report):
         expect(chosen).to_have_count(1)
         return chosen.first.inner_text().strip()
 
+    tabs = page.get_by_role("tablist").filter(has=page.get_by_role("tab", name="Service quality" if locale == "en" else "服务质量", exact=True)).get_by_role("tab")
+
     def selected_tab():
-        tabs = page.get_by_role("tab")
         expect(tabs.first).to_be_visible()
         chosen = [tabs.nth(i).inner_text().strip() for i in range(tabs.count())
                   if tabs.nth(i).get_attribute("aria-selected") == "true"]
@@ -252,8 +252,8 @@ def exercise_history_and_query_state(page, server, report):
 
     # A different tab is a different address, and going back returns to the first tab - both
     # the address and the highlighted tab have to travel together.
-    page.get_by_role("tab").filter(has_text=quality_tab).click()
-    page.get_by_role("tab").nth(2).click()
+    tabs.filter(has_text=quality_tab).click()
+    tabs.nth(2).click()
     page.wait_for_timeout(600)
     second_path = urlsplit(page.url).path
     second_tab = selected_tab()
@@ -568,8 +568,7 @@ def test_inactivity_and_draft(play, args, artifacts, report, locale, idle="2s"):
             marker = "e2e-draft-" + uuid.uuid4().hex[:10]
             # /settings opens General; the draft goes into the branding card's product name.
             branding_card = page.locator("#branding")
-            field = branding_card.locator(".ant-form-item").filter(
-                has_text=settings["branding"]["productName"]).first.locator("input").first
+            field = branding_card.get_by_label(settings["branding"]["productName"], exact=True)
             expect(field).to_be_visible()
             field.fill(marker)
             check(field.input_value() == marker, "the settings form did not accept the draft marker")
@@ -580,7 +579,7 @@ def test_inactivity_and_draft(play, args, artifacts, report, locale, idle="2s"):
             check(field.input_value() == marker,
                   "the draft disappeared as soon as the login expired, before any request was made")
             report["inactivity"]["draft"]["survives_undetected_expiry"] = True
-            save = branding_card.locator("button.ant-btn-primary")
+            save = branding_card.get_by_role("button", name=settings["common"]["save"], exact=True)
             expect(save).to_be_enabled()
             with page.expect_response(lambda r: urlsplit(r.url).path == "/api/v1/branding"
                                       and r.request.method == "PATCH") as refused:
@@ -687,11 +686,10 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
     expect(page.get_by_role("heading", name=auth["title"], exact=True)).to_be_visible()
     expect(page).to_have_url(server.base + "/networks")
     report["preflight"] = "PASS"
-    # requiredMark={false} puts this class on the form. The accessible name of
-    # the textbox changes when the mark is shown, so this check comes first.
-    login_form = page.locator("form.ant-form")
+    # Check visible labels independently from their accessible names.
+    login_form = page.locator("form")
     expect(login_form).to_have_count(1, timeout=12000)
-    expect(login_form).to_have_class(re.compile(r"\bant-form-hide-required-mark\b"), timeout=12000)
+    expect(login_form.locator("label")).to_have_text([auth["username"], auth["password"]])
     username = exercise_login_prefix(page, auth)
     from login_inventory import exercise_language_switcher, exercise_login_inventory
     report["login_language_switcher"] = exercise_language_switcher(
@@ -706,7 +704,7 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
         return target.evaluate("(el, name) => getComputedStyle(el).getPropertyValue(name)", prop)
 
     props = ("outline-style", "outline-color", "border-color", "box-shadow")
-    wrapper_js = "(el, name) => getComputedStyle(el.closest('.ant-input-affix-wrapper') || el).getPropertyValue(name)"
+    wrapper_js = "(el, name) => getComputedStyle(el.closest('[data-slot=input-group]') || el).getPropertyValue(name)"
     # Reached by keyboard, not by .focus(): :focus-visible is what the theme paints, and a programmatic
     # focus would be measuring the non-visible variant.
     page.keyboard.press("Tab")
@@ -735,6 +733,13 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
 
     def ring_strength(shadow):
         """The alpha and spread of the first shadow, which is the ring this theme paints."""
+        # Select the ring from the composed shadows, including CSS Color 4.
+        rings = re.findall(r"([a-z0-9]+\([^)]*\)) 0px 0px 0px ([0-9.]+)px", shadow)
+        if rings:
+            color, spread = max(rings, key=lambda pair: float(pair[1]))
+            if "/" in color:
+                return float(color.split("/")[-1].strip(" )")), float(spread)
+            shadow = f"{color} 0px 0px 0px {spread}px"
         alpha = re.search(r"rgba?\(([^)]*)\)", shadow)
         width = re.search(r"0px 0px 0px ([0-9.]+)px", shadow)
         parts = [float(v) for v in alpha.group(1).split(",")] if alpha else []
@@ -785,7 +790,7 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
     secret.fill(probe)
     expect(secret).to_have_attribute("type", "password")
     check(secret.get_attribute("type") != "text", "a typed password was readable without its toggle")
-    toggle = page.locator(".ant-input-password-icon")
+    toggle = page.locator("[data-form-field=password] button[aria-pressed]")
     expect(toggle).to_have_count(1, timeout=8000)
     toggle.click()
     expect(secret).to_have_attribute("type", "text")
@@ -799,13 +804,13 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
     # 1.3: each message must be located at the field it belongs to, not merely somewhere on the page,
     # so the item is asserted by walking from the field to the message inside its own form item.
     for field, message in ((username, auth["usernameRequired"]), (secret, auth["passwordRequired"])):
-        item = page.locator(".ant-form-item").filter(
+        item = page.locator("[data-form-field]").filter(
             has=page.locator("label").filter(has_text=re.compile("^" + re.escape(
                 auth["username"] if field is username else auth["password"]) + "$")))
         expect(item).to_have_count(1, timeout=8000)
         expect(item.get_by_text(message, exact=True)).to_be_visible()
-        expect(item.locator(".ant-form-item-explain-error")).to_have_count(1, timeout=8000)
-    expect(page.get_by_role("alert")).to_have_count(0)
+        expect(item.get_by_role("alert")).to_have_count(1, timeout=8000)
+    expect(page.locator("[role=alert]:not([data-form-field] *)")).to_have_count(0)
     check(not login_requests, "empty login submitted a request")
     # 1.15: the keyboard order and the layout this form is used in. Tab is required to reach both
     # fields in reading order with no stop skipped and no hidden control in between, Enter in the
@@ -870,14 +875,14 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
           {"code": "INVALID_CREDENTIALS", "error": "invalid username or password"}, "invalid login not rejected precisely")
     check(rejected.value.request.post_data_json == {"username": "admin", "password": invalid}, "incorrect invalid-login request")
     expect(page.get_by_role("alert")).to_have_text(auth["invalidCredentials"])
-    # requiredMark={false} hides the asterisk. The class lives on the form.
-    login_form = page.locator("form.ant-form")
+    # No required asterisks should appear after validation.
+    login_form = page.locator("form")
     expect(login_form).to_have_count(1, timeout=12000)
-    expect(login_form).to_have_class(re.compile(r"\bant-form-hide-required-mark\b"), timeout=12000)
+    expect(login_form.locator("label")).to_have_text([auth["username"], auth["password"]])
     for label in (auth["username"], auth["password"]):
         marked = page.locator("label").filter(has_text=re.compile("^" + re.escape(label) + "$"))
         expect(marked).to_have_count(1, timeout=12000)
-        expect(marked).to_have_class(re.compile(r"\bant-form-item-required-mark-hidden\b"), timeout=12000)
+        expect(marked).to_have_text(label)
     expect(username).to_have_value("admin")
     expect(secret).to_have_value(invalid)
     expect(page.get_by_role("heading", name=auth["title"], exact=True)).to_be_visible()
@@ -918,11 +923,14 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
     check(len(held_logins) == 1, "sign-in did not stay in flight")
     # The duplicate attempts are checked before the visual busy state, so the case fails on the
     # contract - one sign-in, one request - rather than on the class that happens to enforce it.
-    submit.click(timeout=12000)
+    busy = page.locator('button.auth-submit[aria-busy="true"]')
+    expect(busy).to_be_disabled()
+    box = busy.bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     secret.press("Enter")
     page.wait_for_timeout(500)
     check(len(held_logins) == 1, "duplicate login while the first request is held")
-    expect(submit).to_have_class(re.compile(r"\bant-btn-loading\b"), timeout=12000)
+    expect(submit).to_have_attribute("aria-busy", "true", timeout=12000)
     try:
         with page.expect_response(lambda r: urlsplit(r.url).path == LOGIN and r.request.method == "POST") as accepted:
             held_logins[0].continue_()
@@ -932,7 +940,11 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
         page.unroute("**/api/v1/auth/login", hold_login)
     expect(page.get_by_role("heading", name=networks["title"], exact=True)).to_be_visible()
     expect(page.get_by_label(auth["password"], exact=True)).to_have_count(0)
-    old_cookie, old_bearer, identity = capture_credentials(accepted.value, context, artifacts, auth_body(page, LOGIN))
+    old_cookie, old_bearer, signed_in = capture_credentials(accepted.value, context, artifacts, auth_body(page, LOGIN))
+    # /auth/me answers the login's user together with its live permissions; both
+    # credentials have to read the same full record from here on.
+    status, identity = cookie_identity(play, server.base, old_cookie)
+    check(status == 200 and signed_in.items() <= identity.items(), "the session is not the user who signed in")
     check(cookie_identity(play, server.base, old_cookie) == (200, identity), "original cookie is not usable before logout")
     check(http(server.base, "GET", ME, old_bearer) == (200, identity), "original login bearer is not usable before logout")
     report["login_single_submit"] = True
@@ -949,7 +961,8 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
 
     # UI 注销撤销原会话；第二标签要求重登，原 Cookie/Bearer 必须真实返回 401。
     with page.expect_response(lambda r: urlsplit(r.url).path == LOGOUT and r.request.method == "POST") as logged_out:
-        button(page, common["header"]["logout"]).click()
+        page.get_by_role("button", name=common["header"]["account"].replace("{{name}}", "admin"), exact=True).click()
+        page.get_by_role("menuitem", name=common["header"]["logout"], exact=True).click()
     response = logged_out.value
     check(response.status == 200 and auth_body(page, LOGOUT) == {"status": "logged_out"}
           and response.request.post_data is None and not urlsplit(response.url).query, "logout request/response differs")
@@ -976,10 +989,12 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
     dialog.get_by_label(auth["password"], exact=True).fill("gpuworks-test-password-2026")
     with peer.expect_response(lambda r: urlsplit(r.url).path == LOGIN and r.request.method == "POST") as restored:
         dialog.get_by_label(auth["password"], exact=True).press("Enter")
-    check(restored.value.request.post_data_json == {"username": "admin", "password": "gpuworks-test-password-2026"}, "re-login request differs")
+    # The dialog signs back in to the tenant of the session it replaces.
+    check(restored.value.request.post_data_json == {"username": "admin", "password": "gpuworks-test-password-2026",
+        "tenant": identity["tenant"]["slug"]}, "re-login request differs")
     expect(dialog).to_have_count(0)
     new_cookie, new_bearer, new_identity = capture_credentials(restored.value, context, artifacts, auth_body(peer, LOGIN))
-    check(new_identity == identity and new_cookie != old_cookie and new_bearer != old_bearer, "re-login did not replace the revoked session")
+    check(new_identity == signed_in and new_cookie != old_cookie and new_bearer != old_bearer, "re-login did not replace the revoked session")
     expect(page.get_by_role("heading", name=networks["title"], exact=True)).to_be_visible()
     expect(peer.get_by_role("heading", name=settings["page"]["title"], exact=True)).to_be_visible()
     artifacts.start_trace(context)
@@ -1001,7 +1016,7 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
     # each entry's deep link, heading, highlighted entry and reload position.
     from session_persistence import exercise_navigation_entries
     report["navigation"] = exercise_navigation_entries(page, server, report)
-    exercise_history_and_query_state(page, server, report)
+    exercise_history_and_query_state(page, server, report, locale)
     # 22.7 needs the live session both to read the API space authenticated and to see what an
     # unknown address does while signed in, so it also sits before the cleanup logout.
     exercise_link_and_download_contract(page, server, report, play)
@@ -1019,7 +1034,8 @@ def test_two_tab_logout_relogin(play, context, server, artifacts, report, locale
     exercise_download_surfaces(server, report, new_bearer, new_cookie, {"platform_token": live})
     page.screenshot(path=artifacts.directory / "recovered-networks.png")
     with peer.expect_response(lambda r: urlsplit(r.url).path == LOGOUT) as cleanup:
-        button(peer, common["header"]["logout"]).click()
+        peer.get_by_role("button", name=common["header"]["account"].replace("{{name}}", "admin"), exact=True).click()
+        peer.get_by_role("menuitem", name=common["header"]["logout"], exact=True).click()
     check(cleanup.value.status == 200 and auth_body(peer, LOGOUT) == {"status": "logged_out"}, "cleanup logout failed")
     check(cookie_identity(play, server.base, new_cookie) == (401, DENIED), "cleanup cookie survived")
     check(http(server.base, "GET", ME, new_bearer) == (401, DENIED), "cleanup bearer survived")

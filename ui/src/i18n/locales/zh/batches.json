@@ -1,7 +1,7 @@
 {
   "page": {
     "title": "批处理任务",
-    "description": "上传 JSONL 文件，跟踪批处理进度并下载结果",
+    "description": "上传 JSONL 请求文件，批量推理后下载结果",
     "loadFailed": "无法加载批处理任务",
     "detailLoadFailed": "无法加载该批处理任务"
   },
@@ -44,7 +44,8 @@
   },
   "empty": {
     "all": "还没有批处理任务。上传一份 JSONL 请求文件即可创建。",
-    "filtered": "没有符合所选状态的批处理任务。"
+    "filtered": "没有符合所选状态的批处理任务。",
+    "noMatch": "没有符合搜索条件的批处理任务。"
   },
   "detail": {
     "title": "批处理任务 {{id}}",
@@ -239,6 +240,7 @@
     "loadFailed": "无法加载批处理任务",
     "loadFailedDescription": "暂时无法获取任务列表，请重新加载。",
     "retry": "重新加载",
-    "updateFailed": "更新失败，当前显示上次加载的数据"
+    "updateFailed": "更新失败，当前显示上次加载的数据",
+    "search": "搜索任务 ID 或模型"
   }
 }

@@ -26,7 +26,7 @@ from playground_manifest import ManifestLoader, NAVIGATION_PAGES, case_gaps, val
 
 
 def select_playground_mode(page: Page, label: str) -> None:
-    page.locator(".playground-mode .ant-segmented-item").filter(has_text=label).click()
+    page.get_by_role("tab", name=label, exact=True).click()
 
 
 def check_existing_deployment(page: Page, base: str, deployment_name: str, model: str, audio_file: Path | None) -> list[dict[str, Any]]:
@@ -44,14 +44,14 @@ def check_existing_deployment(page: Page, base: str, deployment_name: str, model
 
     composer = page.get_by_role("textbox", name="Message Input")
     composer.fill("hello from real GPU acceptance")
-    page.locator(".playground-composer button.ant-btn-primary").click()
+    page.get_by_role("button", name="Send", exact=True).click()
     expect(page.get_by_text("hello from fake-engine")).to_be_visible()
     observations.append({"chat": "ok"})
 
     observations.append(check_vector_modes(page, model))
 
     select_playground_mode(page, "Audio")
-    page.locator(".playground-audio-toolbar .ant-segmented-item").filter(has_text="Speech").click()
+    page.get_by_role("tab", name="Speech", exact=True).click()
     page.get_by_role("button", name="Request JSON", exact=True).click()
     expect(page.get_by_text("/v1/audio/speech")).to_be_visible()
     page.get_by_role("button", name="OpenAPI skeleton").click()
@@ -69,19 +69,19 @@ def check_existing_deployment(page: Page, base: str, deployment_name: str, model
     observations.append({"speech": "ok", "expert_raw": "ok", "openapi_skeleton": "ok", "preset": "ok"})
 
     if audio_file is not None:
-        page.locator(".playground-audio-toolbar .ant-segmented-item").filter(has_text="Transcription").click()
+        page.get_by_role("tab", name="Transcription", exact=True).click()
         page.locator('input[type="file"]').set_input_files(str(audio_file))
-        page.locator(".playground-audio-input > button.ant-btn-primary").click()
+        page.get_by_role("button", name="Start Transcription", exact=True).click()
         expect(page.get_by_text("hello from fake-engine")).to_be_visible()
         observations.append({"transcription": "ok"})
 
     select_playground_mode(page, "Image")
-    page.locator(".playground-operation-grid button.ant-btn-primary").click()
+    page.get_by_role("button", name="Generate Image", exact=True).click()
     expect(page.locator("img.playground-generated-image")).to_be_visible()
     observations.append({"image": "ok"})
 
     select_playground_mode(page, "Video")
-    page.locator(".playground-operation-grid button.ant-btn-primary").click()
+    page.get_by_role("button", name="Generate Video", exact=True).click()
     expect(page.locator("video.playground-generated-video")).to_be_visible(timeout=15_000)
     observations.append({"video": "ok"})
 

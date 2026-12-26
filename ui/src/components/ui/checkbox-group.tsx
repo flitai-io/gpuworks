@@ -1,11 +1,11 @@
 "use client";
 import { useRef, useState, useEffect, createContext, useContext, forwardRef, type ReactNode, type HTMLAttributes, } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "motion/react";
 import type { IconComponent } from "@/lib/icon-context";
 import { cn } from "@/lib/utils";
 import { spring } from "@/lib/springs";
 import { useProximityHover } from "@/hooks/use-proximity-hover";
-import { useMergeSplitBlocks, SelectionBackgrounds } from "@/hooks/use-merge-split";
+import { useMergeSplitBlocks, useSelectionRuns, SelectionBackgrounds } from "@/hooks/use-merge-split";
 import { Checkbox } from "@/components/ui/checkbox";
 interface CheckboxGroupContextValue {
     registerItem: (index: number, element: HTMLElement | null) => void;
@@ -24,47 +24,11 @@ interface CheckboxGroupProps extends HTMLAttributes<HTMLDivElement> {
 }
 const CheckboxGroup = forwardRef<HTMLDivElement, CheckboxGroupProps>(({ children, checkedIndices, className, ...props }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
-    const groupIdCounter = useRef(0);
-    const prevGroupMap = useRef(new Map<number, number>());
     const { activeIndex, setActiveIndex, itemRects, sessionRef, handlers, registerItem, measureItems, } = useProximityHover(containerRef);
     useEffect(() => {
         measureItems();
     }, [measureItems, children]);
-    // Group contiguous checked indices into runs with stable IDs
-    const runs: {
-        start: number;
-        end: number;
-    }[] = [];
-    const sortedChecked = [...checkedIndices].sort((a, b) => a - b);
-    for (const idx of sortedChecked) {
-        const last = runs[runs.length - 1];
-        if (last && idx === last.end + 1) {
-            last.end = idx;
-        }
-        else {
-            runs.push({ start: idx, end: idx });
-        }
-    }
-    // Assign stable IDs: reuse previous ID if any member overlaps
-    const usedIds = new Set<number>();
-    const newGroupMap = new Map<number, number>();
-    const checkedGroups = runs.map((run) => {
-        let stableId: number | null = null;
-        for (let i = run.start; i <= run.end; i++) {
-            const prevId = prevGroupMap.current.get(i);
-            if (prevId !== undefined && !usedIds.has(prevId)) {
-                stableId = prevId;
-                break;
-            }
-        }
-        const id = stableId ?? ++groupIdCounter.current;
-        usedIds.add(id);
-        for (let i = run.start; i <= run.end; i++) {
-            newGroupMap.set(i, id);
-        }
-        return { ...run, id };
-    });
-    prevGroupMap.current = newGroupMap;
+    const checkedGroups = useSelectionRuns(checkedIndices);
     const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
     const activeRect = activeIndex !== null ? itemRects[activeIndex] : null;
     const focusRect = focusedIndex !== null ? itemRects[focusedIndex] : null;
@@ -202,8 +166,7 @@ const CheckboxItem = forwardRef<HTMLDivElement, CheckboxItemProps>(({ label, ind
         }} className={cn(
         // Fixed height keeps every option row aligned and easy to target.
         `relative z-content flex h-control-md items-center gap-2.5 rounded-lg px-1.5 cursor-pointer outline-none`, className)} {...props}>
-        <Checkbox checked={checked} onCheckedChange={() => onToggle()} tabIndex={-1} aria-hidden className={cn("shrink-0", !checked && isActive &&
-            "border-input-hover")} onClick={(e) => e.stopPropagation()}/>
+        <Checkbox checked={checked} onCheckedChange={() => onToggle()} tabIndex={-1} aria-hidden onClick={(e) => e.stopPropagation()}/>
 
         {Icon && (<Icon className={cn("shrink-0 transition-[color,stroke-width] duration-fast", checked || isActive
                 ? "text-fg-default"

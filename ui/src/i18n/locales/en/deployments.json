@@ -31,8 +31,8 @@
     "viewRaw": "View Raw Audit Record"
   },
   "page": {
+    "noOperations": "The service declares no API operations",
     "title": "Inference Services",
-    "description": "View model services, instance state, and sleep operations in one place",
     "breadcrumb": {
       "services": "Inference Services",
       "deployments": "Inference Services"

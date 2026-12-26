@@ -1,6 +1,4 @@
 import { useMemo } from "react";
-import { Card, Space, Table, Typography } from "antd";
-import type { ColumnsType } from "antd/es/table";
 import { useTranslation } from "react-i18next";
 import { analyticsApi, type GPUTimeAnalytics, type GPUTimeRow } from "../../analyticsApi";
 import { SERIES_COLORS, stackedBarOption } from "./chartOptions";
@@ -9,8 +7,10 @@ import EChart from "./EChart";
 import { useExportModel } from "./exportContext";
 import { DASH, fmtCompact, fmtFixed, fmtInt, fmtPct, ratio } from "./format";
 import { DeploymentCell } from "./names";
+import Panel, { ChartTitle, Note } from "./Panel";
 import QueryState from "./QueryState";
 import StatCards, { type StatItem } from "./StatCards";
+import StatsTable, { type StatsColumn } from "./StatsTable";
 import type { TabProps } from "./types";
 import { useAnalyticsData } from "./useAnalyticsData";
 import { bucketLabel, spansDays } from "./zoned";
@@ -99,28 +99,28 @@ export default function GpuTimeTab({ from, to, granularity, deployment, tz, relo
     });
   };
 
-  const columns: ColumnsType<GPUTimeRow> = [
+  const columns: StatsColumn<GPUTimeRow>[] = [
     {
       key: "deployment", title: t("gpuTime.table.deployment"), width: 240,
-      sorter: (a, b) => (a.deployment_name || "").localeCompare(b.deployment_name || ""),
-      render: (_, r) => <DeploymentCell t={t} deployment={{ id: r.deployment_id, name: r.deployment_name, served: r.served_name, deleted: r.deployment_deleted }} />,
+      compare: (a, b) => (a.deployment_name || "").localeCompare(b.deployment_name || ""),
+      render: (r) => <DeploymentCell t={t} deployment={{ id: r.deployment_id, name: r.deployment_name, served: r.served_name, deleted: r.deployment_deleted }} />,
     },
-    { key: "model", title: t("gpuTime.table.model"), width: 160, sorter: (a, b) => a.gpu_model.localeCompare(b.gpu_model), render: (_, r) => r.gpu_model || DASH },
+    { key: "model", title: t("gpuTime.table.model"), width: 160, compare: (a, b) => a.gpu_model.localeCompare(b.gpu_model), render: (r) => r.gpu_model || DASH },
     {
-      key: "instances", title: t("gpuTime.table.instances"), align: "right", sorter: (a, b) => a.avg_instances - b.avg_instances,
-      render: (_, r) => `${r.avg_instances.toFixed(2)} / ${r.max_instances}`,
+      key: "instances", title: t("gpuTime.table.instances"), compare: (a, b) => a.avg_instances - b.avg_instances,
+      render: (r) => `${r.avg_instances.toFixed(2)} / ${r.max_instances}`,
     },
-    { key: "hours", title: t("gpuTime.table.gpuHours"), align: "right", defaultSortOrder: "descend", sorter: (a, b) => a.gpu_hours - b.gpu_hours, render: (_, r) => r.gpu_hours.toFixed(1) },
-    { key: "whole", title: t("gpuTime.table.wholeHours"), align: "right", sorter: (a, b) => a.whole_gpu_hours - b.whole_gpu_hours, render: (_, r) => r.whole_gpu_hours.toFixed(1) },
-    { key: "prompt", title: t("gpuTime.table.prompt"), align: "right", sorter: (a, b) => a.prompt_tokens - b.prompt_tokens, render: (_, r) => fmtInt(r.prompt_tokens) },
-    { key: "output", title: t("gpuTime.table.output"), align: "right", sorter: (a, b) => a.completion_tokens - b.completion_tokens, render: (_, r) => fmtInt(r.completion_tokens) },
+    { key: "hours", title: t("gpuTime.table.gpuHours"), compare: (a, b) => a.gpu_hours - b.gpu_hours, render: (r) => r.gpu_hours.toFixed(1) },
+    { key: "whole", title: t("gpuTime.table.wholeHours"), compare: (a, b) => a.whole_gpu_hours - b.whole_gpu_hours, render: (r) => r.whole_gpu_hours.toFixed(1) },
+    { key: "prompt", title: t("gpuTime.table.prompt"), compare: (a, b) => a.prompt_tokens - b.prompt_tokens, render: (r) => fmtInt(r.prompt_tokens) },
+    { key: "output", title: t("gpuTime.table.output"), compare: (a, b) => a.completion_tokens - b.completion_tokens, render: (r) => fmtInt(r.completion_tokens) },
     {
-      key: "perMillionOutput", title: t("gpuTime.table.perMillionOutput"), align: "right",
-      sorter: (a, b) => (a.gpu_hours_per_million_output ?? -1) - (b.gpu_hours_per_million_output ?? -1), render: (_, r) => fmtFixed(r.gpu_hours_per_million_output, 1),
+      key: "perMillionOutput", title: t("gpuTime.table.perMillionOutput"),
+      compare: (a, b) => (a.gpu_hours_per_million_output ?? -1) - (b.gpu_hours_per_million_output ?? -1), render: (r) => fmtFixed(r.gpu_hours_per_million_output, 1),
     },
     {
-      key: "perMillionAll", title: t("gpuTime.table.perMillionAll"), align: "right",
-      sorter: (a, b) => (a.gpu_hours_per_million_tokens ?? -1) - (b.gpu_hours_per_million_tokens ?? -1), render: (_, r) => fmtFixed(r.gpu_hours_per_million_tokens, 1),
+      key: "perMillionAll", title: t("gpuTime.table.perMillionAll"),
+      compare: (a, b) => (a.gpu_hours_per_million_tokens ?? -1) - (b.gpu_hours_per_million_tokens ?? -1), render: (r) => fmtFixed(r.gpu_hours_per_million_tokens, 1),
     },
   ];
 
@@ -133,39 +133,27 @@ export default function GpuTimeTab({ from, to, granularity, deployment, tz, relo
           return (
             <>
               <StatCards items={cards(d)} />
-              <Card style={{ marginBottom: 16 }}>
-                <Typography.Title level={5} style={{ marginTop: 0 }}>{t("gpuTime.chart.title", { granularity: t(`granularityName.${d.range.granularity}`) })}</Typography.Title>
+              <Panel>
+                <ChartTitle>{t("gpuTime.chart.title", { granularity: t(`granularityName.${d.range.granularity}`) })}</ChartTitle>
                 <EChart option={chart(d)} height={340} label={t("gpuTime.chart.aria")} />
-              </Card>
-              <Card styles={{ body: { padding: 0 } }} title={<Space align="baseline"><span>{t("gpuTime.table.title")}</span><Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>{t("gpuTime.table.hint")}</Typography.Text></Space>}>
-                <Table<GPUTimeRow>
-                  rowKey={(r) => `${r.deployment_id}/${r.gpu_model}`}
-                  size="middle"
+              </Panel>
+              <Panel flush title={<><span>{t("gpuTime.table.title")}</span><span className="text-label font-normal text-fg-muted">{t("gpuTime.table.hint")}</span></>}>
+                <StatsTable<GPUTimeRow>
+                  label={t("gpuTime.table.title")}
                   columns={columns}
-                  dataSource={d.rows}
-                  pagination={d.rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false}
-                  scroll={{ x: 1100 }}
-                  locale={{ emptyText: t("state.noRows") }}
-                  summary={() => (
-                    <Table.Summary fixed>
-                      <Table.Summary.Row>
-                        <Table.Summary.Cell index={0}><strong>{t("table.total")}</strong></Table.Summary.Cell>
-                        <Table.Summary.Cell index={1}>{DASH}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={2} align="right">{DASH}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={3} align="right">{hours.toFixed(1)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={4} align="right">{d.rows.reduce((a, r) => a + r.whole_gpu_hours, 0).toFixed(1)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={5} align="right">{fmtInt(tokens.prompt)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={6} align="right">{fmtInt(tokens.completion)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={7} align="right">{fmtFixed(perMillion(hours, tokens.completion), 1)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={8} align="right">{fmtFixed(perMillion(hours, tokens.prompt + tokens.completion), 1)}</Table.Summary.Cell>
-                      </Table.Summary.Row>
-                    </Table.Summary>
-                  )}
+                  rows={d.rows}
+                  rowKey={(r) => `${r.deployment_id}/${r.gpu_model}`}
+                  sortBy="hours"
+                  minWidth={1100}
+                  totals={[
+                    t("table.total"), DASH, DASH, hours.toFixed(1), d.rows.reduce((a, r) => a + r.whole_gpu_hours, 0).toFixed(1),
+                    fmtInt(tokens.prompt), fmtInt(tokens.completion), fmtFixed(perMillion(hours, tokens.completion), 1), fmtFixed(perMillion(hours, tokens.prompt + tokens.completion), 1),
+                  ]}
                 />
-              </Card>
-              <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "4px 0 0" }}>
+              </Panel>
+              <Note>
                 {t("gpuTime.foot")} {t("zoneNote", { zone: d.range.time_zone || tz })}
-              </Typography.Paragraph>
+              </Note>
             </>
           );
         }}

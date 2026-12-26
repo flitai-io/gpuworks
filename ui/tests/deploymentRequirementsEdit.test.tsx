@@ -35,6 +35,10 @@ await i18n.use(initReactI18next).init({
 });
 const edit = i18n.getResourceBundle("en", "deployments").detail.placement.edit;
 
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
@@ -102,7 +106,7 @@ test("the editor opens on the stored requirements, counts matches live and saves
   const user = userEvent.setup({ document: dom.window.document });
   show(deployment({ node_requirements: { "gpuworks.ai/node": ["u-b"], "gpuworks.ai/vendor": ["nvidia"], pool: ["inference"] } }), (dep) => changed.push(dep));
   await user.click(screen.getByRole("button", { name: edit.open }));
-  const modal = (await screen.findByText(edit.title)).closest(".ant-modal") as HTMLElement;
+  const modal = (await screen.findByText(edit.title)).closest("[role=dialog]") as HTMLElement;
   // The vendor is shown, translated, and is not a control.
   assert.ok(within(modal).getByText(edit.vendorFixed));
   // One helper line under the node picker; the GPU index rule is behind its help mark.
@@ -116,8 +120,8 @@ test("the editor opens on the stored requirements, counts matches live and saves
   assert.ok(await within(modal).findByText(edit.noMatch));
 
   // Unpin: the node select's clear control, then binpack from the keyboard.
-  await within(modal).findByText("gpu-b");
-  await user.click(within(modal).getByRole("button", { name: i18n.t("picker.clear", { ns: "common" }) }));
+  const picker = (await within(modal).findByText("gpu-b")).closest<HTMLElement>("[data-form-field]")!;
+  await user.click(within(picker).getByRole("button", { name: i18n.t("picker.clear", { ns: "common" }) }));
   await waitFor(() => assert.ok(within(modal).getByText(i18n.t("detail.placement.edit.matches", { count: 1, total: 3 }))));
   const binpack = within(modal).getByRole("radio", { name: i18n.t("detail.placement.strategy.binpack") });
   binpack.focus();
@@ -135,7 +139,7 @@ test("requirements nothing matches warn before saving, and the server's refusal 
   const user = userEvent.setup({ document: dom.window.document });
   show(deployment({ node_requirements: { "gpuworks.ai/vendor": ["nvidia"], pool: ["nowhere"] } }), (dep) => changed.push(dep));
   await user.click(screen.getByRole("button", { name: edit.open }));
-  const modal = (await screen.findByText(edit.title)).closest(".ant-modal") as HTMLElement;
+  const modal = (await screen.findByText(edit.title)).closest("[role=dialog]") as HTMLElement;
   assert.ok(await within(modal).findByText(edit.noMatch));
   await user.click(within(modal).getByRole("button", { name: edit.save }));
   await within(modal).findByText(new RegExp("No node this deployment may run on could fit a replica"));
@@ -159,4 +163,18 @@ test("the drawer shows requirements as the node pages do and flags a value no no
   const pinned = screen.getByText(`Node: gpu-a | gone (${i18n.t("detail.placement.noNode")})`);
   assert.ok(pinned.closest('[data-status="warning"]'), "a value no node carries is flagged");
   assert.ok(screen.getByText(/^Vendor: /));
+});
+
+test("Tab keeps the full highlighted label in the requirements update", async () => {
+  const sent: unknown[] = [];
+  apiAny.setDeploymentRequirements = async (_id: number, body: unknown) => { sent.push(body); return deployment(); };
+  const user = userEvent.setup({ document: dom.window.document });
+  show(deployment({ node_requirements: {}, placement_strategy: "spread" }));
+  await user.click(screen.getByRole("button", { name: edit.open }));
+  const box = await screen.findByPlaceholderText(edit.labelsPlaceholder);
+  box.focus();
+  await user.keyboard("train{ArrowDown}{Tab}");
+  assert.equal(document.activeElement === box, true);
+  await user.click(screen.getByRole("button", { name: edit.save }));
+  await waitFor(() => assert.deepEqual(sent, [{ node_requirements: { pool: ["training"] }, placement_strategy: "spread" }]));
 });

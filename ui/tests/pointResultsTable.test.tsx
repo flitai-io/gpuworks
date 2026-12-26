@@ -33,7 +33,6 @@ afterEach(() => {
 const base = { state: "done", success: 10, errors: 0, actual_isl: 8192, actual_osl: 256, target_isl: 8192, target_osl: 256, input_tokens: 0, output_tokens: 0, total_tput: 0, max_output_tput: 0, max_total_tput: 0, request_tput: 1, avg_ttft: 0, p50_ttft: 2000, p99_ttft: 2600, avg_tpot: 0, p99_tpot: 25, avg_latency: 0, p50_latency: 7100, p99_latency: 9000 };
 const point = (fields: Partial<BenchmarkPoint>) => ({ ...base, ...fields }) as BenchmarkPoint;
 
-// The sticky header renders the header and the body as two tables.
 function renderTable(run: BenchmarkRun) {
 	render(<I18nextProvider i18n={i18n}><PointResultsTable run={run} onSelect={() => {}} /></I18nextProvider>);
 	return document.body;
@@ -119,4 +118,35 @@ test("unrepresentable token aggregates stay unknown without hiding observed zero
 	assert.deepEqual(columnValues(table, "ISL / OSL"), ["— / 1", "1 / —", "0 / 0"]);
 	assert.deepEqual(columnValues(table, zh.pointTable.column.avg_output), ["—", "—", "0 tok/s"]);
 	assert.deepEqual(columnValues(table, zh.pointTable.column.avg_total), ["—", "—", "0 tok/s"]);
+});
+
+test("column choices persist, restore and leave the point reachable from the keyboard", async () => {
+	const user = userEvent.setup();
+	const run = { id: 9, mode: "grid", state: "done", ended: true, points: [point({ seq: 7, concurrency: 4 })] } as BenchmarkRun;
+	const selected: number[] = [];
+	render(<I18nextProvider i18n={i18n}><PointResultsTable run={run} onSelect={p => selected.push(p.seq)} /></I18nextProvider>);
+	const customize = () => screen.getByRole("button", { name: zh.pointTable.customize });
+	const request = zh.pointTable.column.request;
+	await user.click(customize());
+	await user.click(await screen.findByRole("checkbox", { name: request }));
+	await user.keyboard("{Escape}");
+	assert.equal(headerTitles(document.body).includes(request), false);
+	assert.equal(JSON.parse(localStorage.getItem(POINT_COLUMNS_STORAGE_KEY)!).visible.includes("request"), false);
+	await user.click(customize());
+	await user.click(await screen.findByRole("button", { name: zh.pointTable.restore }));
+	await user.keyboard("{Escape}");
+	assert.equal(headerTitles(document.body).includes(request), true);
+	screen.getByText("#7").closest("tr")!.focus();
+	await user.keyboard("{Enter}");
+	assert.deepEqual(selected, [7]);
+});
+
+test("long point tables scroll vertically within their sticky header container", () => {
+	const points = Array.from({ length: 80 }, (_, index) => point({ seq: index + 1 }));
+	const view = renderTable({ id: 4, mode: "grid", search: {}, points } as BenchmarkRun);
+	const table = within(view).getByRole("table") as HTMLTableElement;
+	assert.match(table.parentElement!.className, /max-h-\[/);
+	assert.match(table.parentElement!.className, /overflow-y-auto/);
+	assert.match(table.tHead!.className, /sticky top-0/);
+	assert.ok(within(table).getByText("#80"));
 });

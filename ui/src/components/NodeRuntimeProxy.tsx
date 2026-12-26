@@ -177,7 +177,7 @@ export default function NodeRuntimeProxy({ nodeUUID, effective, runtime, onRunti
     </Notice> : null}
 
     <Dialog open={confirmOpen} disablePointerDismissal onOpenChange={(next) => { if (!next && !restarting) setConfirmOpen(false); }}>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={restarting} style={DIALOG_STYLE}>
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={restarting} style={DIALOG_STYLE}>
         <DialogHeader>
           <DialogTitle>{t("runtimeProxy.confirmTitle")}</DialogTitle>
           <DialogDescription>{proxy.live_restore ? t("runtimeProxy.confirmLive") : t("runtimeProxy.confirmNoLive")}</DialogDescription>

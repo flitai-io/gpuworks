@@ -13,8 +13,11 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 
 const closeChannels = trackMessageChannels();
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "KeyboardEvent", "Document", "HTMLBodyElement"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLHtmlElement", "HTMLButtonElement", "HTMLInputElement", "HTMLTextAreaElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "KeyboardEvent", "MouseEvent", "FocusEvent", "Event", "Document", "HTMLBodyElement"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+if (!("getAnimations" in dom.window.Element.prototype)) {
+  Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 }
 Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -67,7 +70,7 @@ globalThis.fetch = async (input, init) => {
   if (method === "POST" && url === "/api/v1/inference-templates/import") return Response.json(imported);
   throw new Error(`Unexpected request: ${method} ${url}`);
 };
-afterEach(() => { cleanup(); calls = []; role = "admin"; exportAnswers = []; downloads.length = 0; });
+afterEach(() => { cleanup(); calls = []; role = "admin"; exportAnswers = []; downloads.length = 0; closed = 0; });
 after(() => { globalThis.fetch = originalFetch; closeChannels(); dom.window.close(); });
 
 let closed = 0;
@@ -131,8 +134,8 @@ test("keeping an env var the server left out rebuilds the export with it", async
   assert.deepEqual(JSON.parse(exports()[1].body ?? "{}"), { include_env: ["VLLM_LOGGING_LEVEL"] });
   await waitFor(() => assert.equal((within(dialog).getByRole("textbox", { name: text.yaml }) as HTMLTextAreaElement).value, exportedWithEnv.yaml));
   // The kept key stays listed and ticked, so it can be dropped again.
-  assert.equal((within(dialog).getByRole("checkbox", { name: "VLLM_LOGGING_LEVEL" }) as HTMLInputElement).checked, true);
-  assert.equal((within(dialog).getByRole("checkbox", { name: "HF_TOKEN" }) as HTMLInputElement).checked, false);
+  assert.equal(within(dialog).getByRole("checkbox", { name: "VLLM_LOGGING_LEVEL" }).getAttribute("aria-checked"), "true");
+  assert.equal(within(dialog).getByRole("checkbox", { name: "HF_TOKEN" }).getAttribute("aria-checked"), "false");
 });
 
 test("an administrator saves the edited YAML into the catalog", async () => {
@@ -359,7 +362,7 @@ test("changing deployment while an import is pending clears the old saving state
     fireEvent.click(await within(dialog).findByRole("button", { name: new RegExp(text.save) }));
     rendered.rerender(element(2));
     await within(dialog).findByRole("textbox", { name: text.yaml });
-    await waitFor(() => assert.equal(within(dialog).getByRole("button", { name: new RegExp(text.save) }).querySelector(".ant-btn-loading-icon"), null));
+    await waitFor(() => assert.equal(within(dialog).getByRole("button", { name: new RegExp(text.save) }).getAttribute("aria-busy"), null));
     resolveImport(Response.json(imported));
     await pending;
     assert.equal(within(dialog).queryByRole("link", { name: text.openTemplate }), null);
@@ -375,7 +378,9 @@ test("deployment downloads and saves its attached package instead of the YAML pr
   const dialog = await open();
   const preview = await within(dialog).findByRole("textbox", { name: text.yaml }) as HTMLTextAreaElement;
   assert.equal(preview.readOnly, true);
-  fireEvent.click(within(dialog).getByRole("button", { name: new RegExp(text.downloadPackage) }));
+  const download = within(dialog).getByRole("button", { name: new RegExp(text.downloadPackage) });
+  assert.ok(download.parentElement?.classList.contains("flex-wrap"));
+  fireEvent.click(download);
   assert.equal(downloads.length, 1);
   const [file] = downloads;
   if (!file) throw new Error("Missing download");
@@ -383,4 +388,90 @@ test("deployment downloads and saves its attached package instead of the YAML pr
   assert.equal(await file.text, content);
   fireEvent.click(await within(dialog).findByRole("button", { name: new RegExp(text.save) }));
   await waitFor(() => { assert.equal(calls.find(call => call.url.endsWith("/import"))?.body, content); });
+});
+
+test("a failed save reports the server's error and leaves save available to retry", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith("/inference-templates/import")) {
+      return Response.json({ error: "duplicate spec", code: "CONFLICT" }, { status: 409 });
+    }
+    return original(input, init);
+  };
+  try {
+    const dialog = await open();
+    const save = await within(dialog).findByRole("button", { name: new RegExp(text.save) }) as HTMLButtonElement;
+    fireEvent.click(save);
+    await within(dialog).findByText(text.saveFailed);
+    assert.ok(within(dialog).getByText(/duplicate spec/));
+    assert.equal(within(dialog).queryByRole("link", { name: text.openTemplate }), null);
+    assert.equal(save.disabled, false);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Escape and the footer close button dismiss the dialog when idle", async () => {
+  const dialog = await open();
+  await within(dialog).findByRole("textbox", { name: text.yaml });
+  fireEvent.keyDown(dialog, { key: "Escape", code: "Escape", keyCode: 27 });
+  assert.equal(closed, 1);
+  cleanup();
+  closed = 0;
+
+  exportAnswers = [Response.json(notRunning, { status: 409 })];
+  const errored = await open();
+  await within(errored).findByText(text.failed);
+  fireEvent.click(within(errored).getAllByRole("button", { name: text.close })[0]);
+  assert.equal(closed, 1);
+});
+
+test("while saving into the catalog, duplicate clicks send once and Escape or Close cannot dismiss", async () => {
+  const original = globalThis.fetch;
+  let resolveImport: (value: Response) => void = () => {};
+  let importCount = 0;
+  const pending = new Promise<Response>((resolve) => { resolveImport = resolve; });
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith("/inference-templates/import")) {
+      importCount++;
+      return pending;
+    }
+    return original(input, init);
+  };
+  try {
+    const dialog = await open();
+    const save = await within(dialog).findByRole("button", { name: new RegExp(text.save) }) as HTMLButtonElement;
+    fireEvent.click(save);
+    fireEvent.click(save);
+    assert.equal(importCount, 1);
+    assert.equal(save.getAttribute("aria-busy"), "true");
+    assert.equal(save.disabled, true);
+    fireEvent.click(within(dialog).getByRole("button", { name: new RegExp(text.rebuild) }));
+    const rebuiltSave = await within(dialog).findByRole("button", { name: new RegExp(text.save) });
+    fireEvent.click(rebuiltSave);
+    assert.equal(importCount, 1);
+    assert.equal(rebuiltSave.getAttribute("aria-busy"), "true");
+    const closeBtn = within(dialog).getByRole("button", { name: common.actions.close }) as HTMLButtonElement;
+    assert.equal(closeBtn.disabled, true);
+    fireEvent.click(closeBtn);
+    fireEvent.keyDown(dialog, { key: "Escape", code: "Escape", keyCode: 27 });
+    assert.equal(closed, 0);
+    resolveImport(Response.json(imported));
+    await within(dialog).findByRole("link", { name: text.openTemplate });
+    fireEvent.keyDown(dialog, { key: "Escape", code: "Escape", keyCode: 27 });
+    assert.equal(closed, 1);
+  } finally {
+    resolveImport(Response.json(imported));
+    globalThis.fetch = original;
+  }
+});
+
+test("rebuilding keeps environment keys in option order after reverse selection", async () => {
+  exportAnswers = [Response.json(exported), Response.json(exportedWithEnv)];
+  const dialog = within(await open());
+  fireEvent.click(await dialog.findByRole("checkbox", { name: "VLLM_LOGGING_LEVEL" }));
+  fireEvent.click(dialog.getByRole("checkbox", { name: "HF_TOKEN" }));
+  fireEvent.click(dialog.getByRole("button", { name: new RegExp(text.rebuild) }));
+  await waitFor(() => assert.equal(exports().length, 2));
+  assert.deepEqual(JSON.parse(exports()[1].body ?? "{}"), { include_env: ["HF_TOKEN", "VLLM_LOGGING_LEVEL"] });
 });

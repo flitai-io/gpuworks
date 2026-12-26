@@ -1,14 +1,18 @@
-import { QuestionCircleOutlined } from "@ant-design/icons";
-import { Checkbox, Input, InputNumber, Space, Tooltip, Typography } from "antd";
-import type { ExtraParameterPreset, ParameterDefinition, ParameterState, StreamOptionDefinition } from "./types";
-import { mergedExtraJSON } from "./extraPreset";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { localizedText } from "../../i18n/localizedText";
 import type { PriorityClasses } from "../../api";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Input } from "../../components/ui/input";
+import { Textarea } from "../../components/ui/textarea";
+import { Tooltip } from "../../components/ui/tooltip";
+import { localizedText } from "../../i18n/localizedText";
+import { cn } from "../../lib/utils";
 import { HelpTip } from "../../ui-kit/HelpTip";
+import { NumberInput } from "../../ui-kit/NumberInput";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { classLabel } from "../settings/PrioritySettingsCard";
+import { mergedExtraJSON } from "./extraPreset";
+import type { ExtraParameterPreset, ParameterDefinition, ParameterState, StreamOptionDefinition } from "./types";
 
 // The select needs a non-empty value for "ask for no class" (the default).
 const DEFAULT_CLASS = "__default__";
@@ -49,6 +53,7 @@ export default function ParametersPanel({
   priority?: PriorityChoice;
 }) {
   const { t, i18n } = useTranslation("playground");
+  const panelId = useId();
   const language = i18n.resolvedLanguage || i18n.language;
   const [presetError, setPresetError] = useState("");
   const toggle = (name: string, checked: boolean) => onChange({
@@ -86,12 +91,12 @@ export default function ParametersPanel({
       {priority && (
         <div className="playground-field">
           <span className="flex items-center gap-1">
-            <strong id="playground-priority-class-label">{t("parameters.priority")}</strong>
+            <strong id={`${panelId}-playground-priority-class-label`}>{t("parameters.priority")}</strong>
             <HelpTip content={t("parameters.priorityHelp")} />
           </span>
           <OptionSelect
-            id="playground-priority-class"
-            aria-labelledby="playground-priority-class-label"
+            id={`${panelId}-playground-priority-class`}
+            aria-labelledby={`${panelId}-playground-priority-class-label`}
             size="sm"
             disabled={!priority.classes}
             options={priorityOptions}
@@ -102,9 +107,9 @@ export default function ParametersPanel({
         </div>
       )}
       <div className="playground-field">
-        <Typography.Text strong>System prompt</Typography.Text>
-        <Input.TextArea
-          id="playground-system-prompt"
+        <label htmlFor={`${panelId}-playground-system-prompt`} className="text-body font-semibold text-fg-default">System prompt</label>
+        <Textarea
+          id={`${panelId}-playground-system-prompt`}
           name="playground-system-prompt"
           rows={3}
           value={value.systemPrompt}
@@ -115,32 +120,53 @@ export default function ParametersPanel({
       <div className="playground-parameter-list">
         {definitions.map((definition) => {
           const enabled = !!value.enabled[definition.name];
+          const label = localizedText(definition.label, language);
+          const rawValue = value.values[definition.name];
+          const commitBounds = (input: HTMLInputElement) => {
+            if (input.validity.rangeOverflow) setValue(definition.name, definition.maximum);
+            if (input.validity.rangeUnderflow) setValue(definition.name, definition.minimum);
+          };
           return (
             <div className="playground-parameter" key={definition.name}>
-              <Checkbox id={`playground-parameter-enabled-${definition.name}`} name={`playground-parameter-enabled-${definition.name}`} checked={enabled} onChange={(event) => toggle(definition.name, event.target.checked)}>
-                {localizedText(definition.label, language)}
-              </Checkbox>
+              <label className="flex min-w-0 cursor-pointer items-center gap-2 text-body text-fg-default">
+                <Checkbox
+                  id={`${panelId}-playground-parameter-enabled-${definition.name}`}
+                  name={`playground-parameter-enabled-${definition.name}`}
+                  checked={enabled}
+                  onCheckedChange={(checked) => toggle(definition.name, checked === true)}
+                />
+                <span>{label}</span>
+              </label>
               {definition.kind === "string" ? (
                 <Input
-                  id={`playground-parameter-${definition.name}`}
+                  id={`${panelId}-playground-parameter-${definition.name}`}
                   name={`playground-parameter-${definition.name}`}
-                  size="small"
+                  aria-label={label}
+                  size="sm"
                   disabled={!enabled}
-                  value={String(value.values[definition.name] ?? "")}
+                  value={String(rawValue ?? "")}
                   onChange={(event) => setValue(definition.name, event.target.value)}
                 />
               ) : (
-                <InputNumber
-                  id={`playground-parameter-${definition.name}`}
+                <NumberInput
+                  id={`${panelId}-playground-parameter-${definition.name}`}
                   name={`playground-parameter-${definition.name}`}
-                  size="small"
+                  aria-label={label}
+                  size="sm"
+                  className="w-full"
                   disabled={!enabled}
                   min={definition.minimum}
                   max={definition.maximum}
                   step={definition.step}
                   precision={definition.kind === "integer" ? 0 : undefined}
-                  value={value.values[definition.name] as number}
-                  onChange={(next) => setValue(definition.name, next)}
+                  value={typeof rawValue === "number" ? rawValue : null}
+                  onChange={(next) => {
+                    if (next != null && ((definition.minimum != null && next < definition.minimum)
+                      || (definition.maximum != null && next > definition.maximum))) return;
+                    setValue(definition.name, next);
+                  }}
+                  onBlur={(event) => commitBounds(event.currentTarget)}
+                  onKeyDown={(event) => { if (event.key === "Enter") commitBounds(event.currentTarget); }}
                 />
               )}
             </div>
@@ -149,33 +175,33 @@ export default function ParametersPanel({
       </div>
       {!!streamOptions.length && (
         <div className="playground-field">
-          <Typography.Text strong>{t("parameters.streamOptions")}</Typography.Text>
+          <strong className="text-body font-semibold text-fg-default">{t("parameters.streamOptions")}</strong>
           {streamOptions.map((option) => {
             const required = option.requires ? streamOptions.find((candidate) => candidate.name === option.requires) : undefined;
             // An option whose prerequisite is off has no effect, so it is
             // shown off without losing the user's own choice.
             const blocked = !!required && !streamOptionOn(required);
             return (
-              <Checkbox
-                key={option.name}
-                id={`playground-stream-option-${option.name}`}
-                name={`playground-stream-option-${option.name}`}
-                checked={streamOptionOn(option) && !blocked}
-                disabled={blocked}
-                onChange={(event) => setStreamOption(option.name, event.target.checked)}
-              >
-                <Space size={4}>
-                  {localizedText(option.label, language)}
-                  <Tooltip title={localizedText(option.description, language)}><QuestionCircleOutlined /></Tooltip>
-                </Space>
-              </Checkbox>
+              <div key={option.name} className="flex items-center gap-1.5">
+                <label className={cn("flex items-center gap-2 text-body", blocked ? "cursor-not-allowed text-fg-muted" : "cursor-pointer text-fg-default")}>
+                  <Checkbox
+                    id={`${panelId}-playground-stream-option-${option.name}`}
+                    name={`playground-stream-option-${option.name}`}
+                    checked={streamOptionOn(option) && !blocked}
+                    disabled={blocked}
+                    onCheckedChange={(checked) => setStreamOption(option.name, checked === true)}
+                  />
+                  <span>{localizedText(option.label, language)}</span>
+                </label>
+                <HelpTip content={localizedText(option.description, language)} />
+              </div>
             );
           })}
         </div>
       )}
       <div className="playground-field">
-        <Typography.Text strong>{t("parameters.extra")}</Typography.Text>
-        <Space size={[4, 4]} wrap>
+        <label htmlFor={`${panelId}-playground-extra-parameters`} className="text-body font-semibold text-fg-default">{t("parameters.extra")}</label>
+        <div className="flex flex-wrap gap-1">
           {presets.map((preset) => {
             const label = localizedText(preset.label, language);
             // The server only serves a value when it knows the deployment
@@ -186,7 +212,7 @@ export default function ParametersPanel({
             const button = (
               <button
                 type="button"
-                className="playground-preset"
+                className="playground-preset disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={blocked}
                 title={reason || undefined}
                 aria-label={reason ? `${label}. ${reason}` : label}
@@ -197,16 +223,20 @@ export default function ParametersPanel({
             );
             return (
               <span key={preset.key || label}>
-                {blocked ? <Tooltip title={reason}><span>{button}</span></Tooltip> : button}
+                {blocked ? (
+                  <Tooltip content={<div className="max-w-80 whitespace-pre-line font-normal">{reason}</div>}>
+                    <span tabIndex={0} className="inline-flex">{button}</span>
+                  </Tooltip>
+                ) : button}
               </span>
             );
           })}
-        </Space>
-        {presetError && <p role="alert">{presetError}</p>}
-        <Input.TextArea
-          id="playground-extra-parameters"
+        </div>
+        {presetError && <p role="alert" className="m-0 text-label text-fg-danger">{presetError}</p>}
+        <Textarea
+          id={`${panelId}-playground-extra-parameters`}
           name="playground-extra-parameters"
-          className="playground-json-input"
+          className="playground-json-input font-mono"
           rows={5}
           value={value.extraJSON}
           placeholder={'{\n  "reasoning_effort": "low"\n}'}

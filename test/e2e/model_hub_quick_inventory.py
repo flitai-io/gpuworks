@@ -10,18 +10,18 @@ from playwright.sync_api import expect
 def exercise_quick_weight_inventory(page, modal, deploy, repo):
     """Labels, the outlined source select, its options, and the disabled confirm."""
     expect(modal.get_by_text(deploy["action"]["selectWeightSourceDescription"], exact=True)).to_be_visible()
-    select = modal.locator(".ant-select-outlined")
+    select = modal.locator("[data-slot=select-trigger][data-variant=bordered]")
     expect(select).to_have_count(1)
     expect(select).to_be_visible()
     choose = modal.get_by_role("combobox", name=deploy["action"]["selectSourcePlaceholder"], exact=True)
     expect(choose).to_have_count(1)
-    expect(choose).to_have_value("")
+    expect(choose.locator("[data-slot=select-value][data-placeholder]")).to_be_visible()
     check(choose.get_attribute("aria-required") in (None, "false"), "source combobox is marked required")
     check(choose.get_attribute("maxlength") is None, "source combobox has a maximum length")
     expect(modal.get_by_role("spinbutton")).to_have_count(0)
     expect(modal.get_by_role("checkbox")).to_have_count(0)
     expect(modal.get_by_role("radio")).to_have_count(0)
-    expect(modal.locator(".ant-alert")).to_have_count(0)
+    expect(modal.get_by_role("alert")).to_have_count(0)
     expect(button(modal, deploy["action"]["registerAndDeploy"])).to_be_disabled()
     choose.click()
     popup_id = choose.get_attribute("aria-controls")
@@ -33,7 +33,9 @@ def exercise_quick_weight_inventory(page, modal, deploy, repo):
     ]
     for label in options:
         expect(popup.get_by_text(label, exact=True).filter(visible=True)).to_have_count(1)
-    modal.locator(".ant-modal-title").click()
+    page.keyboard.press("Escape")
+    expect(choose).to_be_focused()
+    modal.get_by_role("heading").first.click()
     expect(popup.get_by_text(options[0], exact=True).filter(visible=True)).to_have_count(0)
     return {
         "outlined_select": True,

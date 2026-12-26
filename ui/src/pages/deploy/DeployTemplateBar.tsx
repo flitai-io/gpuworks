@@ -1,4 +1,7 @@
-import { Button, Form, Tag, Typography } from "antd";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import CopyButton from "../../components/CopyButton";
+import { useDeployFormInstance, useDeployWatch } from "../../ui-kit/form/DeployForm";
 import { useTranslation } from "react-i18next";
 import { specDisplayName } from "../inferenceTemplateFlat";
 import type { WeightModel } from "./useTemplateWeightSource";
@@ -20,8 +23,8 @@ export default function DeployTemplateBar({
   weightModel?: WeightModel;
 }) {
   const { t, i18n } = useTranslation("deploy");
-  const form = Form.useFormInstance();
-  const imageOverride = Form.useWatch("image", { form, preserve: true }) as
+  const form = useDeployFormInstance();
+  const imageOverride = useDeployWatch("image", { form, preserve: true }) as
     string | undefined;
   const spec = selection.spec;
   const currentImage =
@@ -32,53 +35,45 @@ export default function DeployTemplateBar({
   return (
     <section className="deploy-template-lockbar">
       <div>
-        <Typography.Text strong>
+        <strong>
           {spec.weight_sources[0]?.repo_id}
-        </Typography.Text>
-        <Typography.Text
-          type={
-            changed === undefined
-              ? "secondary"
-              : changed
-                ? "warning"
-                : "success"
-          }
-        >
+        </strong>
+        <span className={changed === undefined ? "text-fg-muted" : changed ? "text-fg-warning" : "text-fg-success"}>
           {changed === undefined
             ? t("catalog.evaluationPending")
             : changed
               ? t("templateLock.deviated")
               : t("templateLock.usingPreset")}
-        </Typography.Text>
+        </span>
       </div>
       {weightModel && (
-        <Typography.Text>
+        <span>
           {t("templateLock.weightSource")}: <ModelSourceTag source={weightModel.source} />
           {weightModel.source_id}
-        </Typography.Text>
+        </span>
       )}
-      <Tag color="purple">
+      <Badge color="purple" size="sm">
         {spec.quantization} ·{" "}
         {spec.weight_bytes
           ? `${(spec.weight_bytes / 1024 ** 3).toFixed(1)} GiB`
           : t("templateLock.sizePending")}
-      </Tag>
-      <Tag color="red">{specDisplayName(spec, i18n.language)}</Tag>
-      <Tag color="blue">{spec.engine}</Tag>
-      <Typography.Text className="deploy-locked-image" copyable>
+      </Badge>
+      <Badge status="danger" size="sm">{specDisplayName(spec, i18n.language)}</Badge>
+      <Badge color="blue" size="sm">{spec.engine}</Badge>
+      <span className="deploy-locked-image">
         {t("catalog.currentImage")}: {currentImage}
-      </Typography.Text>
+       <CopyButton text={`${t("catalog.currentImage")}: ${currentImage}`} label={t("common:copy.code")} size="xs" /></span>
       {spec.image && spec.image !== currentImage && (
-        <Typography.Text type="secondary">
+        <span className="text-fg-muted">
           {t("catalog.templateImage")}: {spec.image}
-        </Typography.Text>
+        </span>
       )}
-      <Tag>
+      <Badge size="sm">
         {t("templateLock.scenario", {
           value: spec.scenario || t("templateLock.general"),
         })}
-      </Tag>
-      <Button type="link" onClick={onDetails}>
+      </Badge>
+      <Button onClick={onDetails} variant="link">
         {t("templateLock.details")}
       </Button>
     </section>

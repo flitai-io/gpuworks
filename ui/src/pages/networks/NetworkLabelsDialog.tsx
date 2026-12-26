@@ -1,3 +1,4 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -68,8 +69,9 @@ export default function NetworkLabelsDialog({ open, onClose, detail, onDetail }:
   });
 
   return <Dialog open={open} onOpenChange={next => { if (!next && !pending.current) onClose(); }}>
-    <DialogContent size="lg" className="max-h-[calc(100dvh-32px)] overflow-y-auto" closeButtonDisabled={busy} closeButtonLabel={common("actions.close")}>
+    <DialogContent nestedBackdrop size="lg" className="flex flex-col" closeButtonDisabled={busy} closeButtonLabel={common("actions.close")}>
       <DialogHeader><DialogTitle>{t("detail.manageLabels")}</DialogTitle></DialogHeader>
+      <div className="-mx-1 min-h-0 overflow-y-auto px-1 pb-1">
       <div className="flex flex-wrap items-center gap-1 text-label text-fg-muted"><span>{t("detail.directAttachmentCount", { count: detail.attachments.length - labels.length })} · {t("table.attachmentLabels", { count: labels.length })}</span><HelpTip content={t("attach.modeHint")} /></div>
       <form className="flex flex-col gap-3" onSubmit={save}>
         {editing && <div><h3 className="break-all text-body font-semibold">{t("detail.editLabel")} · {editing.label_key}={editing.label_value}</h3>
@@ -91,17 +93,18 @@ export default function NetworkLabelsDialog({ open, onClose, detail, onDetail }:
       </form>
       {labels.length === 0 ? <p className="text-label text-fg-muted">{t("detail.noLabels")}</p> :
         <NetworkTargetTable<NetworkAttachment> networkId={detail.id} kind="attachments" data={labels} rowKey="id"
-          searchLabel={t("detail.searchLabels")} tableId="network-attachment-labels" columnSettings={false} columns={[
+          searchLabel={t("detail.searchLabels")} tableId="network-attachment-labels" embedded columns={[
             { key: "target", title: t("attach.modeLabel"), role: "name", width: 200,
               render: (_, a) => <span className="whitespace-normal break-all">{a.label_key}={a.label_value}</span> },
             { key: "time", title: t("detail.attachedTime"), width: 160, render: (_, a) => formatTime(a.created_at) },
-            { key: "actions", role: "actions", width: 140, render: (_, a) => <div className="inline-flex gap-2">
-              <Button size="sm" variant="link" disabled={busy} onClick={() => { select(a); form.setFocus("label_key"); }}>{t("actions.edit")}</Button>
+            { key: "actions", role: "actions", width: 100, render: (_, a) => <div className="inline-flex gap-2">
+              <TableAction icon="edit" label={t("actions.edit")} hint={busy ? t("rowBusy", { ns: "settings" }) : undefined} disabled={busy} onClick={() => { select(a); form.setFocus("label_key"); }} />
               <ConfirmPopover destructive title={t("actions.confirmDetach")} confirmText={t("actions.detach")} cancelText={t("actions.cancel")}
                 onConfirm={() => change(() => api.detachNetwork(detail.id, a.id), () => { if (editing?.id === a.id) select(null); })}
-                trigger={<Button size="sm" variant="link" disabled={busy} className="text-fg-danger">{t("actions.detach")}</Button>} />
+                trigger={<TableAction icon="unlink" label={t("actions.detach")} danger hint={busy ? t("rowBusy", { ns: "settings" }) : undefined} disabled={busy} />} />
             </div> },
           ]} />}
+      </div>
     </DialogContent>
   </Dialog>;
 }

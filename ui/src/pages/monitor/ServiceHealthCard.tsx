@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Badge, Tag, Tooltip } from "antd";
+import { Badge, type BadgeProps } from "../../components/ui/badge";
+import { Tooltip } from "../../components/ui/tooltip";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import type { HealthProbe, MonitorDeployment } from "../../api";
@@ -13,12 +14,13 @@ import InfoTitle from "./InfoTitle";
 import { formatMS } from "./requestShape";
 import { replicaLabels } from "./RequestView";
 
-const STATE_COLOR: Record<string, string> = {
-  running: "green",
-  starting: "blue",
-  stopped: "default",
-  failed: "red",
-  asleep: "purple",
+// Asleep is a chosen state, not a warning: it keeps a colour of its own.
+const STATE_BADGE: Record<string, Pick<BadgeProps, "status" | "color">> = {
+  running: { status: "success" },
+  starting: { status: "info" },
+  stopped: { status: "neutral" },
+  failed: { status: "danger" },
+  asleep: { color: "purple" },
 };
 
 const RECENT = 10;
@@ -69,7 +71,7 @@ export default function ServiceHealthCard({
               probe ? (
                 <Tooltip
                   key={probe.at_ms}
-                  title={
+                  content={
                     <div
                       style={{
                         display: "flex",
@@ -80,7 +82,6 @@ export default function ServiceHealthCard({
                       <ProbeLines probe={probe} replicaName={replicaName} />
                     </div>
                   }
-                  trigger={["hover", "focus"]}
                 >
                   <span
                     role="listitem"
@@ -102,16 +103,18 @@ export default function ServiceHealthCard({
         )}
       </div>
       <div className="monitor-health-replicas">
-        <Badge status={ready < desired ? "warning" : "success"} />
-        <span>{t("health.replicasReady", { ready, desired })}</span>
+        <Badge variant="plain" status={ready < desired ? "warning" : "success"} style={{ color: "var(--fg-muted)" }}>
+          {t("health.replicasReady", { ready, desired })}
+        </Badge>
         {data.replicas.map((replica, i) => (
-          <Tag
+          <Badge
             key={replica.instance_uuid}
-            color={STATE_COLOR[replica.state] ?? "default"}
+            size="sm"
+            {...(STATE_BADGE[replica.state] ?? { status: "neutral" })}
           >
             {t("requests.replica", { n: i + 1, node: replica.node_name })} ·{" "}
             {t(`states.${replica.state}`, { defaultValue: replica.state })}
-          </Tag>
+          </Badge>
         ))}
       </div>
     </div>

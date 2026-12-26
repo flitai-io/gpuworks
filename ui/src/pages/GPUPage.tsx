@@ -1,15 +1,7 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { formatGPUCapacity } from "../gpuMemory";
 import { useEffect, useMemo, useState } from "react";
-import {
-  Alert, Badge, Button, Card, Input, Progress,
-  Space, Tabs, Tag, Tooltip, Typography,
-} from "antd";
-import {
-  ClusterOutlined, DashboardOutlined, DatabaseOutlined, DeploymentUnitOutlined,
-  ProfileOutlined, EditOutlined,
-} from "@ant-design/icons";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import type { TablePaginationConfig } from "antd/es/table/interface";
 import {
   api, useEvents, usePolling, type GPUListResponse, type GPUPage as GPUListPage,
   type PhysicalGPU, type DGPU,
@@ -19,25 +11,31 @@ import { useAddressFilters } from "../listParams";
 import PageHeader from "../components/PageHeader";
 import { useTranslation } from "react-i18next";
 import PartitionCapability from "../components/PartitionCapability";
-import { stateLabel } from "./state";
+import { detailBadgeTone, stateLabel } from "./state";
 import { cardHasDetail, physicalCardKey } from "../nodes/cardIdentity";
 import GPUHealthTag, { gpuHealthStatus, gpuOwned } from "../components/GPUHealth";
 import GPUClockState from "../components/GPUClockState";
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { Tooltip } from "../components/ui/tooltip";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { HelpTip } from "../ui-kit/HelpTip";
+import { Notice } from "../ui-kit/Notice";
+import { TabItem, TabPanel, Tabs, TabsList } from "../ui-kit/Tabs";
 import { CardSchedulingTag } from "./nodes/CardScheduling";
-import ResourceTable, { storedPageSize, type ResourceColumn, type ServerSort } from "../components/resourceTable/ResourceTable";
+import ResourceTable, { storedPageSize, type ResourceColumn, type ResourcePagination, type ServerSort } from "../components/resourceTable/ResourceTable";
 import DGPUQuotaModal from "./DGPUQuotaModal";
 import { DGPUDetail, PhysicalGPUDetail, SliceReadingAbsent } from "./gpus/GPUDetailDrawers";
-import { allocationLabels, fmtGiB, fmtPCIeRates, fmtPower, gpuHeading, optionalPercent, shortID, vendorLabel } from "./gpus/gpuFormat";
-
-
+import { allocationBadgeProps, allocationLabels, fmtGiB, fmtPCIeRates, fmtPower, gpuHeading, optionalPercent, shortID, vendorLabel } from "./gpus/gpuFormat";
 
 const GPU_TABLE_ID = "gpus";
 const GPU_FILTER_KEYS = ["node", "model", "vendor", "allocation_state"];
 
+
+
 export default function GPUPage() {
   const { t } = useTranslation("gpus");
-  const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   // The column filters live in the address, named as the list API's parameters
   // (?allocation_state=unusable), so a link such as the overview's count of
@@ -46,11 +44,6 @@ export default function GPUPage() {
   const [filters, setFilters] = useAddressFilters(GPU_FILTER_KEYS);
   const [searchParams, setSearchParams] = useSearchParams();
   const [sort, setSort] = useState<ServerSort | null>(null);
-  // The search follows typing, settled for a moment before the server is asked.
-  useEffect(() => {
-    const timer = setTimeout(() => setSearch(query.trim()), 300);
-    return () => clearTimeout(timer);
-  }, [query]);
   // The server pages, filters and sorts the fleet's GPUs from its 20-second
   // inventory snapshot; polling faster would only reread the same snapshot.
   const physical = usePagedList(api.gpusPage, {
@@ -59,6 +52,7 @@ export default function GPUPage() {
     intervalMs: 30000,
   });
   const dgpu = usePolling(api.dgpus, 30000);
+  const [visitedDGPU, setVisitedDGPU] = useState(false);
   const [activeTab, setActiveTab] = useState("physical");
   const [detail, setDetail] = useState<PhysicalGPU | null>(null);
   const [dgpuDetail, setDGPUDetail] = useState<DGPU | null>(null);
@@ -83,7 +77,7 @@ export default function GPUPage() {
           // An old link can name multiple nodes. Show the choices, never an arbitrary host.
           setActiveTab("physical");
           setDetail(null);
-          setQuery(target);
+          setSearch(target);
         } else if (matches.length === 1) {
           setActiveTab("physical");
           setDetail(matches[0]);
@@ -105,40 +99,43 @@ export default function GPUPage() {
     <div className="gpu-page">
       <PageHeader
         title={t("page.title")}
-        description={t("page.description")}
-        extra={<Typography.Text type="secondary">{t("page.physicalCount", { count: physical.data?.overview.total ?? 0 })}</Typography.Text>}
+        extra={<span className="text-body text-fg-muted">{t("page.physicalCount", { count: physical.data?.overview.total ?? 0 })}</span>}
       />
-      <Tabs
-        activeKey={activeTab}
-        onChange={setActiveTab}
-        items={[
-          {
-            key: "physical",
-            label: t("tab.physical"),
-            children: (
-              <PhysicalGPUView
-                page={physical.data}
-                loading={physical.loading}
-                error={physical.error}
-                pagination={physical.pagination}
-                query={query}
-                onQuery={setQuery}
-                filters={filters}
-                onFilters={setFilters}
-                sort={sort}
-                onSort={setSort}
-                onOpen={setDetail}
-                onRefresh={physical.refetch}
-              />
-            ),
-          },
-          {
-            key: "dgpu",
-            label: t("tab.dgpu"),
-            children: <DGPUView rows={dgpu.data?.items ?? []} loading={dgpu.loading} error={dgpu.error} onOpen={setDGPUDetail} onEditQuota={(row) => setQuotaDeployment(row.deployment_id)} onRefresh={dgpu.refetch} />,
-          },
-        ]}
-      />
+      <Tabs variant="underline" value={activeTab} onValueChange={value => {
+        if (value === "dgpu") setVisitedDGPU(true);
+        setActiveTab(value);
+      }}>
+        <TabsList activationMode="manual" aria-label={t("page.title")} className="mx-0 mt-0 mb-4">
+          <TabItem value="physical" label={t("tab.physical")} />
+          <TabItem value="dgpu" label={t("tab.dgpu")} />
+        </TabsList>
+        <TabPanel value="physical" keepMounted>
+          <PhysicalGPUView
+            page={physical.data}
+            loading={physical.loading}
+            error={physical.error}
+            pagination={physical.pagination}
+            search={search}
+            onSearch={setSearch}
+            filters={filters}
+            onFilters={setFilters}
+            sort={sort}
+            onSort={setSort}
+            onOpen={setDetail}
+            onRefresh={physical.refetch}
+          />
+        </TabPanel>
+        <TabPanel value="dgpu" keepMounted={visitedDGPU}>
+          <DGPUView
+            rows={dgpu.data?.items ?? []}
+            loading={dgpu.loading}
+            error={dgpu.error}
+            onOpen={setDGPUDetail}
+            onEditQuota={(row) => setQuotaDeployment(row.deployment_id)}
+            onRefresh={dgpu.refetch}
+          />
+        </TabPanel>
+      </Tabs>
       {/* An open detail follows the polled list, so its readings stay current;
           a card off the shown page keeps the copy it was opened with. */}
       <PhysicalGPUDetail gpu={detail && (physical.data?.items.find((row) => physicalCardKey(row) === physicalCardKey(detail)) ?? detail)} onClose={closePhysical} />
@@ -150,13 +147,13 @@ export default function GPUPage() {
   );
 }
 
-function PhysicalGPUView({ page, loading, error, pagination, query, onQuery, filters, onFilters, sort, onSort, onOpen, onRefresh }: {
+function PhysicalGPUView({ page, loading, error, pagination, search, onSearch, filters, onFilters, sort, onSort, onOpen, onRefresh }: {
   page: GPUListPage | null;
   loading: boolean;
   error: Error | null;
-  pagination: TablePaginationConfig;
-  query: string;
-  onQuery: (query: string) => void;
+  pagination: ResourcePagination;
+  search: string;
+  onSearch: (query: string) => void;
   filters: Record<string, string[]>;
   onFilters: (filters: Record<string, string[]>) => void;
   sort: ServerSort | null;
@@ -179,12 +176,22 @@ function PhysicalGPUView({ page, loading, error, pagination, query, onQuery, fil
     {
       key: "node", role: "name", title: t("column.nodeGPU"), width: 200,
       serverSort: true, filters: options.nodes, filterSearch: true, filteredValue: filtered("node"),
-      render: (_, gpu) => <>
-        {cardHasDetail(gpu)
-          ? <Button type="link" onClick={(event) => { event.stopPropagation(); onOpen(gpu); }}>{gpu.node_name}</Button>
-          : <Typography.Text>{gpu.node_name}</Typography.Text>}
-        <span className="resource-table-sub">{gpuHeading(gpu)}</span>
-      </>,
+      render: (_, gpu) => (
+        <>
+          {cardHasDetail(gpu)
+            ? (
+              <Button
+                variant="link"
+                className="font-normal no-underline hover:underline"
+                onClick={(event) => { event.stopPropagation(); onOpen(gpu); }}
+              >
+                {gpu.node_name}
+              </Button>
+            )
+            : <span>{gpu.node_name}</span>}
+          <span className="resource-table-sub">{gpuHeading(gpu)}</span>
+        </>
+      ),
     },
     {
       key: "model", title: t("column.model"), width: 190, serverSort: true,
@@ -203,8 +210,8 @@ function PhysicalGPUView({ page, loading, error, pagination, query, onQuery, fil
       key: "allocation_state", title: t("column.allocationState"), width: 230, serverSort: true,
       filters: Object.entries(allocationLabels).map(([value, item]) => ({ value, text: t(item.labelKey) })), filteredValue: filtered("allocation_state"),
       render: (_, gpu) => (
-        <Space size={4} wrap>
-          <Tag color={allocationLabels[gpu.allocation_state].color} style={{ marginInlineEnd: 0 }}>{t(allocationLabels[gpu.allocation_state].labelKey)}</Tag>
+        <div className="inline-flex flex-wrap items-center gap-1">
+          <Badge {...allocationBadgeProps[gpu.allocation_state]}>{t(allocationLabels[gpu.allocation_state].labelKey)}</Badge>
           {/* Why it takes no work, beside the verdict: a finding, or a card
               that is not this node's, or one held outside the platform, or
               an operator's or an extension's decision. A card without a
@@ -212,7 +219,7 @@ function PhysicalGPUView({ page, loading, error, pagination, query, onQuery, fil
               this is said. */}
           {(gpuHealthStatus(gpu) !== "OK" || !!gpu.health_code || !gpuOwned(gpu) || !!gpu.foreign_processes?.length || !!gpu.runtime_refusal) && <GPUHealthTag gpu={gpu} />}
           <CardSchedulingTag gpu={gpu} />
-        </Space>
+        </div>
       ),
     },
     {
@@ -231,7 +238,7 @@ function PhysicalGPUView({ page, loading, error, pagination, query, onQuery, fil
     },
     { key: "temperature", title: t("metric.temperature"), width: 90, serverSort: true, render: (_, gpu) => gpu.load.temperature_c == null ? "-" : `${gpu.load.temperature_c.toFixed(0)} °C` },
     {
-      key: "clock", label: t("metric.smClock"), title: <span className="inline-flex items-center gap-1">{t("metric.smClock")}<HelpTip content={t("metric.smClockHelp")} /></span>,
+      key: "clock", title: t("metric.smClock"), help: <HelpTip content={t("metric.smClockHelp")} />,
       width: 190, render: (_, gpu) => <GPUClockState clocks={gpu.load.clocks} />,
     },
     {
@@ -247,45 +254,37 @@ function PhysicalGPUView({ page, loading, error, pagination, query, onQuery, fil
     { key: "numa", title: "NUMA", width: 80, defaultHidden: true, serverSort: true, render: (_, gpu) => gpu.numa_node < 0 ? "-" : gpu.numa_node },
     {
       key: "actions", role: "actions", width: 100,
-      render: (_, gpu) => <Space size={2} onClick={(event) => event.stopPropagation()}>
-        <Tooltip title={t("action.details")}><Button type="text" size="small" disabled={!cardHasDetail(gpu)} icon={<ProfileOutlined />} aria-label={t("action.details")} onClick={() => onOpen(gpu)} /></Tooltip>
-        <Tooltip title={t("action.openNode")}><Button type="text" size="small" icon={<ClusterOutlined />} aria-label={t("action.openNode")} onClick={() => navigate("/nodes", { state: { nodeUUID: gpu.node_uuid } })} /></Tooltip>
-      </Space>,
+      render: (_, gpu) => {
+        const hasDetail = cardHasDetail(gpu);
+        return (
+          <span className="inline-flex items-center gap-0.5" onClick={(event) => event.stopPropagation()}>
+            <TableAction icon="manifest" label={t("action.details")} disabled={!hasDetail} hint={hasDetail ? undefined : t("action.noIdentifier")} onClick={() => onOpen(gpu)} />
+            <TableAction icon="nodes" label={t("action.openNode")} onClick={() => navigate("/nodes", { state: { nodeUUID: gpu.node_uuid } })} />
+          </span>
+        );
+      },
     },
   ];
 
   return (
     <>
       <GPUOverviewCards overview={page?.overview} />
-      <Card>
-        <ResourceTable<PhysicalGPU>
-          tableId={GPU_TABLE_ID}
-          rowKey={physicalCardKey}
-          columns={columns}
-          data={page?.items ?? []}
-          loading={loading}
-          error={error}
-          onRefresh={onRefresh}
-          pagination={pagination}
-          sort={sort}
-          onSortChange={onSort}
-          onFiltersChange={onFilters}
-          toolbar={
-            <Input.Search
-              id="gpu-search"
-              name="gpu-search"
-              aria-label={t("filter.searchAria")}
-              allowClear
-              placeholder={t("filter.searchPlaceholder")}
-              value={query}
-              onChange={(event) => onQuery(event.target.value)}
-              style={{ width: 300 }}
-            />
-          }
-          emptyDescription={t("empty.physical")}
-          onRow={(gpu) => cardHasDetail(gpu) ? { onClick: () => onOpen(gpu), className: "gpu-clickable-row" } : {}}
-        />
-      </Card>
+      <ResourceTable<PhysicalGPU>
+        tableId={GPU_TABLE_ID}
+        rowKey={physicalCardKey}
+        columns={columns}
+        data={page?.items ?? []}
+        loading={loading}
+        error={error}
+        onRefresh={onRefresh}
+        pagination={pagination}
+        sort={sort}
+        onSortChange={onSort}
+        onFiltersChange={onFilters}
+        search={{ label: t("filter.searchPlaceholder"), value: search, onChange: onSearch, emptyDescription: t("empty.physicalFiltered") }}
+        emptyDescription={t("empty.physical")}
+        onRow={(gpu) => cardHasDetail(gpu) ? { onClick: () => onOpen(gpu), className: "gpu-clickable-row" } : {}}
+      />
     </>
   );
 }
@@ -297,25 +296,101 @@ function GPUOverviewCards({ overview }: { overview?: GPUListResponse["overview"]
   const total = overview?.total ?? 0;
   return (
     <div className="gpu-overview-grid">
-      <Card title={<Space><DashboardOutlined />{t("overview.health")}</Space>} className="gpu-overview-card">
-        <OverviewDonut total={total} value={health.ok} color="#3ab333" label={t("health.ok")} />
-        <OverviewLegend items={[{ label: t("health.ok"), value: health.ok, color: "#3ab333" }, { label: t("health.warning"), value: health.warning, color: "#f5a623" }, { label: t("health.error"), value: health.error, color: "#db2e43" }]} />
+      <Card className="border border-border-subtle">
+        <CardHeader className="border-b border-border-subtle pb-3">
+          <CardTitle>
+            <span className="inline-flex items-center gap-2">
+              <ConsoleIcon.dashboard size={16} aria-hidden="true" />
+              {t("overview.health")}
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid min-h-[150px] grid-cols-[104px_minmax(0,1fr)] items-center gap-3 pt-4 sm:grid-cols-[124px_minmax(0,1fr)] sm:gap-5 sm:px-5">
+          <OverviewDonut total={total} value={health.ok} color="var(--success-strong)" label={t("health.ok")} />
+          <OverviewLegend items={[
+            { label: t("health.ok"), value: health.ok, color: "var(--success-strong)" },
+            { label: t("health.warning"), value: health.warning, color: "var(--warning-strong)" },
+            { label: t("health.error"), value: health.error, color: "var(--danger-strong)" },
+          ]} />
+        </CardContent>
       </Card>
-      <Card title={<Space><DatabaseOutlined />{t("overview.allocationState")}</Space>} className="gpu-overview-card">
-        <OverviewDonut total={total} value={allocation.allocated} color="#0076f7" label={t("allocation.allocated")} />
-        <OverviewLegend items={[{ label: t("allocation.allocated"), value: allocation.allocated, color: "#0076f7" }, { label: t("allocation.available"), value: allocation.allocatable, color: "#3ab333" }, { label: t("allocation.unusable"), value: allocation.unusable, color: "#db2e43" }, { label: t("allocation.unknown"), value: allocation.unknown, color: "#8c8c8c" }]} />
-        <Typography.Text type="secondary" style={{ gridColumn: "1 / -1" }}>{t("overview.allocationHint")}</Typography.Text>
+      <Card className="border border-border-subtle">
+        <CardHeader className="border-b border-border-subtle pb-3">
+          <CardTitle>
+            <span className="inline-flex items-center gap-2">
+              <ConsoleIcon.storage size={16} aria-hidden="true" />
+              {t("overview.allocationState")}
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid min-h-[150px] grid-cols-[104px_minmax(0,1fr)] items-center gap-3 pt-4 sm:grid-cols-[124px_minmax(0,1fr)] sm:gap-5 sm:px-5">
+          <OverviewDonut total={total} value={allocation.allocated} color="var(--brand)" label={t("allocation.allocated")} />
+          <OverviewLegend items={[
+            { label: t("allocation.allocated"), value: allocation.allocated, color: "var(--brand)" },
+            { label: t("allocation.available"), value: allocation.allocatable, color: "var(--success-strong)" },
+            { label: t("allocation.unusable"), value: allocation.unusable, color: "var(--danger-strong)" },
+            { label: t("allocation.unknown"), value: allocation.unknown, color: "var(--neutral-status-strong)" },
+          ]} />
+          <span className="col-span-full text-body text-fg-muted">{t("overview.allocationHint")}</span>
+        </CardContent>
       </Card>
     </div>
   );
 }
 
 function OverviewDonut({ total, value, color, label }: { total: number; value: number; color: string; label: string }) {
-  return <div className="gpu-overview-donut"><Progress type="circle" size={104} percent={total ? Math.round(value / total * 100) : 0} strokeColor={color} trailColor="#e6e8eb" format={() => <><strong>{value}</strong><small>{label}</small></>} /></div>;
+  const percent = total ? Math.min(100, Math.max(0, Math.round((value / total) * 100))) : 0;
+  const strokeWidth = 6;
+  const radius = (104 - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - percent / 100);
+  return (
+    <div className="gpu-overview-donut">
+      <div
+        className="relative grid size-[104px] place-items-center"
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+      >
+        <svg width={104} height={104} viewBox="0 0 104 104" className="-rotate-90" aria-hidden="true">
+          <circle cx={52} cy={52} r={radius} fill="none" stroke="var(--emphasis)" strokeWidth={strokeWidth} />
+          {percent > 0 && (
+            <circle
+              cx={52}
+              cy={52}
+              r={radius}
+              fill="none"
+              stroke={color}
+              strokeWidth={strokeWidth}
+              strokeLinecap="butt"
+              strokeDasharray={circumference}
+              strokeDashoffset={dashOffset}
+            />
+          )}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center leading-[1.1] text-fg-default">
+          <strong className="text-[24px] font-semibold tabular-nums">{value}</strong>
+          <small className="mt-1 text-[11px] font-normal text-fg-subtle">{label}</small>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function OverviewLegend({ items }: { items: { label: string; value: number; color: string }[] }) {
-  return <div className="gpu-overview-legend">{items.map((item) => <div key={item.label}><span style={{ background: item.color }} /><Typography.Text type="secondary">{item.label}</Typography.Text><strong>{item.value}</strong></div>)}</div>;
+  return (
+    <div className="gpu-overview-legend">
+      {items.map((item) => (
+        <div key={item.label}>
+          <span style={{ backgroundColor: item.color }} />
+          <span className="text-body text-fg-muted">{item.label}</span>
+          <strong>{item.value}</strong>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function DGPUView({ rows, loading, error, onOpen, onEditQuota, onRefresh }: { rows: DGPU[]; loading: boolean; error: Error | null; onOpen: (gpu: DGPU) => void; onEditQuota: (gpu: DGPU) => void; onRefresh: () => void }) {
@@ -323,33 +398,70 @@ function DGPUView({ rows, loading, error, onOpen, onEditQuota, onRefresh }: { ro
   const columns: ResourceColumn<DGPU>[] = [
     {
       key: "deployment", role: "name", title: t("column.deployment"), width: 180, sortValue: (row) => row.deployment_name,
-      render: (_, row) => <Button type="link" onClick={(event) => { event.stopPropagation(); onOpen(row); }}>{row.deployment_name || t("unnamedDeployment")}</Button>,
+      render: (_, row) => (
+        <Button
+          variant="link"
+          className="font-normal no-underline hover:underline"
+          onClick={(event) => { event.stopPropagation(); onOpen(row); }}
+        >
+          {row.deployment_name || t("unnamedDeployment")}
+        </Button>
+      ),
     },
-    { key: "instance", title: t("column.instance"), width: 130, render: (_, row) => <Typography.Text code>{shortID(row.instance_uuid)}</Typography.Text> },
+    { key: "instance", title: t("column.instance"), width: 130, render: (_, row) => <code className="font-mono text-body">{shortID(row.instance_uuid)}</code> },
     { key: "state", title: t("column.state"), width: 110, sortValue: (row) => row.state, render: (_, row) => <SliceState row={row} /> },
     { key: "node", title: t("column.node"), width: 140, sortValue: (row) => row.node_name, render: (_, row) => <Link to="/nodes" state={{ nodeUUID: row.node_uuid }} onClick={(event) => event.stopPropagation()}>{row.node_name}</Link> },
     { key: "gpu", title: t("column.physicalGPU"), width: 170, sortValue: (row) => `${row.node_name}\u0000${String(row.gpu_index).padStart(4, "0")}`, render: (_, row) => `${row.gpu_name?.replace(/^NVIDIA\s+/i, "") || "GPU"} #${row.gpu_index}` },
     {
       key: "memory_limit", title: t("column.vramLimit"), width: 130, sortValue: (row) => row.memory_limit_bytes,
       render: (_, row) => row.pending_limit_bytes
-        ? <Space direction="vertical" size={0}>{fmtGiB(row.memory_limit_bytes)}<Tooltip title={t("quota.pendingTooltip")}><Tag color="orange">{t("quota.pendingTag", { limit: fmtGiB(row.pending_limit_bytes) })}</Tag></Tooltip></Space>
+        ? (
+          <div className="flex flex-col items-start gap-0.5">
+            <span>{fmtGiB(row.memory_limit_bytes)}</span>
+            <Tooltip content={t("quota.pendingTooltip")}>
+              <Badge color="orange" size="sm" tabIndex={0}>{t("quota.pendingTag", { limit: fmtGiB(row.pending_limit_bytes) })}</Badge>
+            </Tooltip>
+          </div>
+        )
         : fmtGiB(row.memory_limit_bytes),
     },
-    { key: "memory_used", title: <Tooltip title={t("tooltip.actualVRAM")}><span className="gpu-column-help">{t("column.actualVRAM")}</span></Tooltip>, width: 120, sortValue: (row) => row.memory_used_bytes, render: (_, row) => row.memory_used_bytes == null ? <SliceReadingAbsent unsupported={row.memory_used_unsupported} /> : fmtGiB(row.memory_used_bytes) },
+    {
+      key: "memory_used",
+      label: t("column.actualVRAM"),
+      title: <Tooltip content={t("tooltip.actualVRAM")}><span className="gpu-column-help">{t("column.actualVRAM")}</span></Tooltip>,
+      width: 120,
+      sortValue: (row) => row.memory_used_bytes,
+      render: (_, row) => row.memory_used_bytes == null ? <SliceReadingAbsent unsupported={row.memory_used_unsupported} /> : fmtGiB(row.memory_used_bytes),
+    },
     { key: "sm_limit", title: t("column.smLimit"), width: 110, sortValue: (row) => row.sm_limit_pct, render: (_, row) => row.sm_limit_pct ? `${row.sm_limit_pct}%` : "-" },
-    { key: "sm_util", title: <Tooltip title={t("tooltip.smReference")}><span className="gpu-column-help">{t("column.smReference")}</span></Tooltip>, width: 110, sortValue: (row) => row.sm_util_pct, render: (_, row) => row.sm_util_pct == null ? <SliceReadingAbsent unsupported={row.sm_util_unsupported} /> : `${row.sm_util_pct.toFixed(0)}%` },
+    {
+      key: "sm_util",
+      label: t("column.smReference"),
+      title: <Tooltip content={t("tooltip.smReference")}><span className="gpu-column-help">{t("column.smReference")}</span></Tooltip>,
+      width: 110,
+      sortValue: (row) => row.sm_util_pct,
+      render: (_, row) => row.sm_util_pct == null ? <SliceReadingAbsent unsupported={row.sm_util_unsupported} /> : `${row.sm_util_pct.toFixed(0)}%`,
+    },
     {
       key: "actions", role: "actions", width: 120,
-      render: (_, row) => <Space size={2} onClick={(event) => event.stopPropagation()}>
-        <Tooltip title={t("action.details")}><Button type="text" size="small" icon={<ProfileOutlined />} aria-label={t("action.details")} onClick={() => onOpen(row)} /></Tooltip>
-        <Tooltip title={t("action.editQuota")}><Button type="text" size="small" icon={<EditOutlined />} aria-label={t("action.editQuota")} onClick={() => onEditQuota(row)} /></Tooltip>
-        <Tooltip title={t("action.openDeployment")}><Link to={`/deployments?deployment=${row.deployment_id}`} aria-label={t("action.openDeployment")}><Button type="text" size="small" icon={<DeploymentUnitOutlined />} /></Link></Tooltip>
-      </Space>,
+      render: (_, row) => (
+        <span className="inline-flex items-center gap-0.5" onClick={(event) => event.stopPropagation()}>
+          <TableAction icon="manifest" label={t("action.details")} onClick={() => onOpen(row)} />
+          <TableAction icon="edit" label={t("action.editQuota")} onClick={() => onEditQuota(row)} />
+          <Tooltip content={t("action.openDeployment")}>
+            <Button asChild variant="ghost" size="sm" iconOnly>
+              <Link to={`/deployments?deployment=${row.deployment_id}`} aria-label={t("action.openDeployment")}>
+                <ConsoleIcon.deployments size={16} />
+              </Link>
+            </Button>
+          </Tooltip>
+        </span>
+      ),
     },
   ];
-  return <>
-    <Alert className="dgpu-note" type="info" showIcon message={t("dgpu.note")} />
-    <Card>
+  return (
+    <>
+      <Notice className="dgpu-note" tone="info" title={t("dgpu.note")} />
       <ResourceTable<DGPU>
         tableId="dgpus"
         rowKey={(row) => `${row.instance_uuid}:${row.gpu_index}`}
@@ -358,11 +470,13 @@ function DGPUView({ rows, loading, error, onOpen, onEditQuota, onRefresh }: { ro
         loading={loading}
         error={error}
         onRefresh={onRefresh}
+        search={{ label: t("filter.searchDGPU"), emptyDescription: t("empty.dgpuFiltered"),
+          text: (row) => [row.deployment_name, row.instance_uuid, row.node_name, row.gpu_name] }}
         emptyDescription={t("empty.dgpu")}
         onRow={(row) => ({ onClick: () => onOpen(row), className: "gpu-clickable-row" })}
       />
-    </Card>
-  </>;
+    </>
+  );
 }
 
 // SliceSummary is the dGPU column of the card list.
@@ -372,13 +486,19 @@ function SliceSummary({ gpu }: { gpu: PhysicalGPU }) {
   if (slices.length) {
     const limit = slices.reduce((sum, item) => sum + (item.limit_bytes ?? 0), 0);
     return (
-      <Tooltip title={t("slices.summaryTitle", { limit: fmtGiB(limit), total: formatGPUCapacity(gpu, fmtGiB) })}>
-        <Tag color="blue" style={{ marginInlineEnd: 0 }}>{t("slices.summary", { count: slices.length, limit: fmtGiB(limit), total: formatGPUCapacity(gpu, fmtGiB) })}</Tag>
+      <Tooltip content={t("slices.summaryTitle", { limit: fmtGiB(limit), total: formatGPUCapacity(gpu, fmtGiB) })}>
+        <Badge status="info" tabIndex={0}>
+          {t("slices.summary", { count: slices.length, limit: fmtGiB(limit), total: formatGPUCapacity(gpu, fmtGiB) })}
+        </Badge>
       </Tooltip>
     );
   }
   if (!gpu.schedulable || !gpu.partition_capabilities?.length) return <>-</>;
-  return <Space direction="vertical" size={2}>{gpu.partition_capabilities.map((capability) => <PartitionCapability key={capability.backend} capability={capability} compact />)}</Space>;
+  return (
+    <div className="flex flex-col gap-0.5">
+      {gpu.partition_capabilities.map((capability) => <PartitionCapability key={capability.backend} capability={capability} compact />)}
+    </div>
+  );
 }
 
 // SliceState is a slice's lifecycle, with a sleeper named as one: the ledger
@@ -386,7 +506,7 @@ function SliceSummary({ gpu }: { gpu: PhysicalGPU }) {
 function SliceState({ row }: { row: DGPU }) {
   const { t } = useTranslation("gpus");
   const { t: tc } = useTranslation("common");
-  if (row.sleep_level) return <Badge status="default" text={t("state.asleep", { level: row.sleep_level })} />;
+  if (row.sleep_level) return <Badge variant="plain" size="lg" status="neutral">{t("state.asleep", { level: row.sleep_level })}</Badge>;
   const label = stateLabel(row.state, tc);
-  return <Badge status={label.status} text={label.text} />;
+  return <Badge variant="plain" size="lg" status={detailBadgeTone[label.status]}>{label.text}</Badge>;
 }

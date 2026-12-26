@@ -19,7 +19,7 @@ document.documentElement.classList.toggle('dark',p.get('theme')==='dark');
 <div id="bubble" style="background:#1f5fd6;color:#fff;padding:6px 10px">why slow? / 为什么慢？</div>
 <pre id="log"><span id="event">[system] Replica started / 副本已启动</span>\nINFO ready / 服务已就绪</pre>
 <pre class="code-block text-label">curl http://localhost:8080/v1/models</pre>
-<div class="ant-typography"><pre class="code-block">kubectl get pods</pre></div>
+<div><pre class="code-block">kubectl get pods</pre></div>
 <div class="deploy-command-preview"><pre>docker run gpuworks</pre></div>
 <div class="deploy-runtime-command"><pre>python -m vllm.entrypoints.openai.api_server</pre></div>
 <div class="markdown-content"><pre><code>echo GPUWorks</code></pre></div>
@@ -60,6 +60,29 @@ try {
     const errors = []; page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`${server.resolvedUrls.local[0]}.__semantic-check.html?theme=${theme}&locale=${locale}`);
     await page.waitForFunction(() => window.result, null, { timeout: 30000 }).catch((error) => { throw new Error(errors.join('\n') || error.message); });
+    const defaults = await page.evaluate(() => {
+      const sample = document.createElement('div');
+      sample.innerHTML = '<h2>Heading</h2><a href="#body">Link</a><span style="color:var(--fg-brand)"></span><div data-slot="table-container"></div>';
+      document.body.append(sample);
+      const body = getComputedStyle(document.body);
+      const values = {
+        font: body.fontFamily, size: body.fontSize, line: body.lineHeight,
+        box: getComputedStyle(sample).boxSizing, pseudo: getComputedStyle(sample, '::before').boxSizing,
+        heading: getComputedStyle(sample.querySelector('h2')).margin,
+        link: getComputedStyle(sample.querySelector('a')).color === getComputedStyle(sample.querySelector('span')).color,
+        scrollbar: getComputedStyle(sample.lastElementChild, '::-webkit-scrollbar').height,
+      };
+      sample.remove();
+      return values;
+    });
+    assert.match(defaults.font, /Inter/);
+    assert.equal(defaults.size, '14px');
+    assert.equal(defaults.line, '20px');
+    assert.equal(defaults.box, 'border-box');
+    assert.equal(defaults.pseudo, 'border-box');
+    assert.equal(defaults.heading, '0px');
+    assert.equal(defaults.link, true);
+    assert.equal(defaults.scrollbar, '8px');
     const result = await page.evaluate(() => ({...window.result,
       eventColor: getComputedStyle(document.querySelector('#event')).color,
       bodyFont: getComputedStyle(document.querySelector('#body')).fontSize,

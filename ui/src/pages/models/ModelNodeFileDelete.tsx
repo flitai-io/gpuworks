@@ -1,8 +1,9 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useState } from "react";
-import { Button, Popconfirm, Tooltip, message } from "antd";
-import { DeleteOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
-import { message as feedback } from "../../ui-kit/feedback";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { DisabledReason } from "../../ui-kit/DisabledReason";
+import { message } from "../../ui-kit/feedback";
 import { api } from "../../api";
 import { nodeRowName } from "../../nodeDisplay";
 import { storageErrorText } from "../../storageDisplay";
@@ -38,27 +39,28 @@ export function ModelNodeFileDelete({ modelId, fileId, path, deleteRoot, nodeUui
     if (!confirmed) return;
     try {
       const result = await api.deleteModelOnNode(confirmed.modelId, confirmed.nodeUuid, confirmed.storageId, confirmed.file);
-      if (result?.files_kept) feedback.warning(t("files.filesKept"), 8);
+      if (result?.files_kept) message.warning(t("files.filesKept"), 8);
       else message.success(t("files.nodeDeleted"));
       onDone();
     } catch (e) {
       message.error(storageErrorText(t, e));
     }
   };
-  const button = <Button danger type="text" size="small" icon={<DeleteOutlined />} aria-label={buttonLabel} title={writable ? buttonLabel : undefined} disabled={!canDelete} />;
+  const button = <TableAction icon="delete" label={buttonLabel} disabled={!canDelete} hint={writable && !fileId ? t("files.noIdentifier") : undefined}
+    // What is asked about is what the row showed when the question opened; a refresh behind it changes nothing.
+    onClick={() => setConfirmed(fileId ? { modelId, nodeUuid, storageId, file: { id: fileId, path, ...(deleteRoot && { root: deleteRoot }) } } : undefined)} />;
+  if (!writable) return <DisabledReason reason={t("storageDelete.readOnly", { storage: storageName })}>{button}</DisabledReason>;
   const shown = confirmed?.file ?? { path, root: deleteRoot };
   return (
-    <Popconfirm
+    <ConfirmPopover
+      destructive
       title={t("files.deleteOnNodeConfirm", { node: nodeRowName({ node_name: nodeName, node_uuid: nodeUuid }) })}
-      description={<>{t(cache ? "files.deleteCacheDescription" : "files.deleteOnNodeDescription")} <code>{shown.root ? `${shown.root.replace(/\/$/, "")}/${shown.path}` : shown.path}</code></>}
-      okText={t("action.delete")}
+      confirmText={t("action.delete")}
       cancelText={t("action.cancel")}
-      okButtonProps={{ danger: true }}
-      disabled={!canDelete}
-      onOpenChange={(open) => setConfirmed(open && fileId ? { modelId, nodeUuid, storageId, file: { id: fileId, path, ...(deleteRoot && { root: deleteRoot }) } } : undefined)}
-      onConfirm={() => void remove()}
+      onConfirm={remove}
+      trigger={button}
     >
-      {writable ? button : <Tooltip title={t("storageDelete.readOnly", { storage: storageName })}>{button}</Tooltip>}
-    </Popconfirm>
+      <div className="text-label text-fg-muted [overflow-wrap:anywhere]">{t(cache ? "files.deleteCacheDescription" : "files.deleteOnNodeDescription")} <code>{shown.root ? `${shown.root.replace(/\/$/, "")}/${shown.path}` : shown.path}</code></div>
+    </ConfirmPopover>
   );
 }

@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, Segmented, Select, Space, Spin, Tag, Typography } from "antd";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, usePolling } from "../../api";
@@ -11,12 +10,20 @@ import { formatTime } from "../../i18n/datetime";
 import { SCHEDULING_QUICK_RANGES, resolveRange, type QuickRangeKey, type TimeRangeSelection } from "../../timeRange";
 import { instanceEventText } from "../instanceEvents";
 import { NodeLink } from "./NodeLink";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Notice } from "../../ui-kit/Notice";
+import { Segmented } from "../../ui-kit/Segmented";
+import { Spinner } from "../../ui-kit/Spinner";
+import { Veil } from "../analytics/Loading";
+import Panel from "../analytics/Panel";
+import SearchSelect from "../../ui-kit/SearchSelect";
 
 const HISTORY_POLL_MS = 15_000;
 // A page shows PAGE_SIZE entries; one more is asked for to know whether there
 // is a next page without counting the history.
 const PAGE_SIZE = 20;
-const CATEGORY_COLORS: Record<SchedulingCategory, string> = { auto: "blue", failure: "red", manual: "default" };
+const CATEGORY_COLORS: Record<SchedulingCategory, "blue" | "red" | "gray"> = { auto: "blue", failure: "red", manual: "gray" };
 
 interface Filters {
   category: SchedulingCategory | "all";
@@ -78,42 +85,30 @@ export default function HistoryCard() {
   let body;
   if (!history.data && history.error) {
     body = (
-      <Alert
-        type="error"
-        showIcon
-        message={t("history.loadFailed")}
-        description={history.error.message}
-        action={<Button onClick={() => void history.refetch()}>{t("page.retry")}</Button>}
-      />
+      <Notice tone="danger" role="alert" title={t("history.loadFailed")} action={<Button variant="tertiary" size="md" onClick={() => void history.refetch()}>{t("page.retry")}</Button>}>{history.error.message}</Notice>
     );
   } else if (!history.data) {
-    body = <div role="status" className="scheduling-loading"><Spin /> <span>{t("history.loading")}</span></div>;
+    body = <div className="scheduling-loading"><Spinner label={t("history.loading")} /></div>;
   } else {
     body = (
       <>
         {history.error && (
-          <Alert
-            style={{ marginBottom: 12 }}
-            type="warning"
-            showIcon
-            message={t("history.refreshFailed", { detail: history.error.message })}
-            action={<Button size="small" onClick={() => void history.refetch()}>{t("page.retry")}</Button>}
-          />
+          <Notice tone="warning" role="alert" className="mb-3" title={t("history.refreshFailed", { detail: history.error.message })} action={<Button variant="tertiary" size="sm" onClick={() => void history.refetch()}>{t("page.retry")}</Button>} />
         )}
-        <Spin spinning={history.loading}>
+        <Veil loading={history.loading}>
           {shown.length === 0 ? (
             <EmptyState kind="data" compact description={t(filtered ? "history.emptyFiltered" : "history.empty")} />
           ) : (
             <HistoryTable rows={shown} />
           )}
-        </Spin>
+        </Veil>
         {(page > 1 || hasNext) && (
           <nav className="scheduling-pagination" aria-label={t("history.pagination")}>
-            <Space>
-              <Typography.Text type="secondary">{t("history.page", { page })}</Typography.Text>
-              <Button disabled={page === 1} onClick={() => setCursors((current) => current.slice(0, -1))}>{t("history.newer")}</Button>
-              <Button disabled={!hasNext} onClick={() => setCursors((current) => [...current, shown[shown.length - 1].id])}>{t("history.older")}</Button>
-            </Space>
+            <div className="flex items-center justify-end gap-2">
+              <span className="text-fg-muted">{t("history.page", { page })}</span>
+              <Button variant="tertiary" disabled={page === 1} onClick={() => setCursors((current) => current.slice(0, -1))}>{t("history.newer")}</Button>
+              <Button variant="tertiary" disabled={!hasNext} onClick={() => setCursors((current) => [...current, shown[shown.length - 1].id])}>{t("history.older")}</Button>
+            </div>
           </nav>
         )}
       </>
@@ -121,19 +116,19 @@ export default function HistoryCard() {
   }
 
   return (
-    <Card className="scheduling-card">
-      <Space wrap className="scheduling-filters">
+    <Panel className="scheduling-card">
+      <div className="scheduling-filters flex flex-wrap items-center gap-2">
         <Segmented
-          aria-label={t("history.filters.category")}
+          label={t("history.filters.category")}
           value={filters.category}
           options={(["all", "auto", "failure", "manual"] as const).map((value) => ({ value, label: t(`history.category.${value}`) }))}
           onChange={(value) => refine({ category: value as Filters["category"] })}
         />
         <DeploymentFilter value={filters.deployment} onChange={(deployment) => refine({ deployment })} />
         <TimeRangePicker quickRanges={SCHEDULING_QUICK_RANGES} value={filters.range} onChange={(range) => { if (range) refine({ range }); }} />
-      </Space>
+      </div>
       {body}
-    </Card>
+    </Panel>
   );
 }
 
@@ -141,37 +136,35 @@ export default function HistoryCard() {
 // a fleet's worth of deployments is never loaded into the page.
 function DeploymentFilter({ value, onChange }: { value: number | null; onChange: (id: number | null) => void }) {
   const { t } = useTranslation("scheduling");
-  const [options, setOptions] = useState<{ value: number; label: string }[]>([]);
+  const [options, setOptions] = useState<{ value: string; label: string }[]>([]);
   const [search, setSearch] = useState("");
-  const chosen = useRef<{ value: number; label: string } | null>(null);
+  const chosen = useRef<{ value: string; label: string } | null>(null);
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
       api.deploymentsPage({ page: 1, page_size: 20, q: search.trim() || undefined })
-        .then((page) => { if (live) setOptions(page.items.map((item) => ({ value: item.id, label: item.name }))); })
+        .then((page) => { if (live) setOptions(page.items.map((item) => ({ value: String(item.id), label: item.name }))); })
         .catch(() => { if (live) setOptions([]); });
     }, search ? 250 : 0);
     return () => { live = false; clearTimeout(timer); };
   }, [search]);
-  // The chosen deployment stays an option while the search moves on.
-  const shown = chosen.current && value === chosen.current.value && !options.some((o) => o.value === value) ? [chosen.current, ...options] : options;
+  // The chosen deployment stays an option while the search moves on, after what the search found.
+  const id = value === null ? undefined : String(value);
+  const shown = chosen.current && id === chosen.current.value && !options.some((o) => o.value === id) ? [...options, chosen.current] : options;
   return (
-    <Select<number>
-      showSearch
-      allowClear
-      style={{ width: 240 }}
+    <SearchSelect
+      clearable
+      className="w-60"
       aria-label={t("history.filters.deployment")}
       placeholder={t("history.filters.deploymentPlaceholder")}
-      value={value ?? undefined}
+      value={id}
       options={shown}
-      filterOption={false}
       onSearch={setSearch}
-      onChange={(id) => {
-        chosen.current = id == null ? null : (shown.find((o) => o.value === id) ?? null);
-        onChange(id ?? null);
+      onChange={(next) => {
+        chosen.current = shown.find((o) => o.value === next) ?? null;
+        onChange(next === undefined ? null : Number(next));
       }}
-      onClear={() => { chosen.current = null; onChange(null); }}
-      notFoundContent={t("history.filters.deploymentNone")}
+      emptyText={t("history.filters.deploymentNone")}
     />
   );
 }
@@ -202,19 +195,19 @@ function DetailsCell({ row }: { row: SchedulingHistoryEntry }) {
   const target = row.target;
   const text = instanceEventText(tDeployments, tCommon, event, { withActor: false, deploymentLabel: target ? () => TARGET : undefined });
   const details = !target || !text.includes(TARGET)
-    ? <Typography.Text>{text}</Typography.Text>
+    ? <span>{text}</span>
     : (
-      <Typography.Text>
+      <span>
         {text.split(TARGET).map((part, index) => (
           <Fragment key={index}>
             {index > 0 && <DeploymentRef id={target.id} name={target.name} deleted={target.deleted} />}
             {part}
           </Fragment>
         ))}
-      </Typography.Text>
+      </span>
     );
   if (!row.logs) return details;
-  return <Space size={8} wrap>{details}<FailedAttemptLogs logs={row.logs} /></Space>;
+  return <span className="flex flex-wrap items-center gap-2">{details}<FailedAttemptLogs logs={row.logs} /></span>;
 }
 
 // FailedAttemptLogs opens the logs page on the failed attempt's output in the
@@ -256,8 +249,8 @@ function HistoryTable({ rows }: { rows: SchedulingHistoryEntry[] }) {
       ellipsis: false,
       render: (_: unknown, row) => <DetailsCell row={row} />,
     },
-    { key: "category", title: t("history.columns.category"), width: 90, render: (_: unknown, row) => <Tag color={CATEGORY_COLORS[row.category]}>{t(`history.category.${row.category}`)}</Tag> },
+    { key: "category", title: t("history.columns.category"), width: 90, render: (_: unknown, row) => <Badge size="sm" color={CATEGORY_COLORS[row.category]}>{t(`history.category.${row.category}`)}</Badge> },
     { key: "actor", title: t("history.columns.actor"), width: 110, render: (_: unknown, row) => row.actor || "—" },
   ];
-  return <ResourceTable<SchedulingHistoryEntry> tableId="scheduling-history" columns={columns} data={rows} rowKey={(row) => String(row.id)} pagination={false} columnSettings={false} emptyDescription={t("history.empty")} />;
+  return <ResourceTable<SchedulingHistoryEntry> tableId="scheduling-history" columns={columns} data={rows} rowKey={(row) => String(row.id)} embedded pagination={false} emptyDescription={t("history.empty")} />;
 }

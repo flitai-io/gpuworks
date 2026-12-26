@@ -68,8 +68,8 @@ test('keyboard selection retains timing and nullable metric/source details', () 
   assert.ok(screen.getByText('2026-11-09T00:00:02Z'));
   assert.ok(screen.getAllByText('Unknown').length > 0);
   assert.ok(screen.getByText('server_usage'));
-  assert.equal(screen.queryByText('10', { selector: '.ant-descriptions-item-content' }), null);
-  assert.equal(container.querySelector('.ant-descriptions')?.closest('[data-report-exclude]'), null);
+  assert.equal(screen.queryByText('10', { selector: '[data-slot="detail-list-value"]' }), null);
+  assert.equal(container.querySelector('[data-slot="detail-list"]')?.closest('[data-report-exclude]'), null);
 });
 test('states explain disabled, unavailable, truncated, empty and loading data', () => {
   for (const [status, label] of [['disabled', 'Disabled'], ['unavailable', 'Unavailable'], ['truncated', 'Retained subset']] as const) {
@@ -93,11 +93,21 @@ test('errors allow retry and pagination shows at most 25 retained requests', () 
   const { container } = view({ status: 'truncated', records: Array.from({ length: 26 }, (_, index) => record({ session_id: `session-${index}` })) });
   assert.equal(container.querySelectorAll('svg [role="button"]').length, 25);
   assert.ok(screen.getByText('1–25 of 26 retained requests'));
-  fireEvent.click(screen.getByTitle('2'));
+  fireEvent.click(screen.getByRole('button', { name: '2' }));
   assert.equal(container.querySelectorAll('svg [role="button"]').length, 1);
   assert.ok(screen.getByText('26–26 of 26 retained requests'));
   // The new page starts with no request selected.
   assert.equal(screen.queryByText('session-25'), null);
   fireEvent.click(screen.getByRole('button', { name: /Session session-25/ }));
   assert.ok(screen.getByText('session-25'));
+});
+
+test('a reader can jump directly from the first to the third request page', () => {
+  view({ status: 'complete', records: Array.from({ length: 125 }, (_, index) => record({ session_id: `session-${index}` })) });
+  fireEvent.click(screen.getByRole('button', { name: /Session session-0/ }));
+  fireEvent.click(screen.getByRole('button', { name: '3' }));
+  assert.ok(screen.getByText('51–75 of 125 retained requests'));
+  assert.equal(Boolean(screen.queryByText('Request details')), false);
+  fireEvent.click(screen.getByRole('button', { name: /nextPage/ }));
+  assert.ok(screen.getByText('76–100 of 125 retained requests'));
 });

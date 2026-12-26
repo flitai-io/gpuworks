@@ -18,8 +18,8 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><script>
 const p=new URLSearchParams(location.search);document.documentElement.dataset.theme=p.get('theme');document.documentElement.classList.toggle('dark',p.get('theme')==='dark');
 </script></head><body><div id="root"></div><script type="module">
 import '/src/app.css';import '/src/theme/layers.css';import '/src/components/detail/detailDrawer.css';
-import React from 'react';import {createRoot} from 'react-dom/client';import {ConfigProvider,theme as antdTheme} from 'antd';import {StyleProvider} from '@ant-design/cssinjs';import {MemoryRouter} from 'react-router-dom';
-import {createInstance} from 'i18next';import {I18nextProvider,initReactI18next} from 'react-i18next';import {themeConfig,darkPreview} from '/src/theme/tokens.ts';
+import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter} from 'react-router-dom';
+import {createInstance} from 'i18next';import {I18nextProvider,initReactI18next} from 'react-i18next';
 import DetailDrawer from '/src/components/detail/DetailDrawer.tsx';import {NodeRecoveryStatus} from '/src/components/NodeRecoveryControls.tsx';
 import NetworkDetailDrawer from '/src/pages/networks/NetworkDetailDrawer.tsx';import {api} from '/src/api.ts';
 import NetworkFormModal from '/src/pages/networks/NetworkFormModal.tsx';
@@ -28,7 +28,7 @@ const locale=new URLSearchParams(location.search).get('locale');const i18n=creat
 const e=React.createElement,view=createRoot(document.getElementById('root'));const detail=${JSON.stringify(network)};
 api.me=async()=>({username:'layout-admin',role:'admin'});api.network=async(id)=>id===0?{...detail,id:0,builtin:true,type:'host_ethernet'}:detail;
 const node={uuid:'layout-node',recovery_phase:'recovered',recovery_attempts:1,last_probe_at:'2026-11-14T10:00:00Z'};
-const render=child=>view.render(e(StyleProvider,{layer:true},e(I18nextProvider,{i18n},e(ConfigProvider,{theme:{algorithm:darkPreview?antdTheme.darkAlgorithm:antdTheme.defaultAlgorithm,...themeConfig}},e(MemoryRouter,null,child)))));
+const render=child=>view.render(e(I18nextProvider,{i18n},e(MemoryRouter,null,child)));
 window.renderCase=(kind)=>{const child=kind.startsWith('node')?e(DetailDrawer,{key:kind,open:true,onClose:()=>{},title:'GPU server',subtitle:'gpu-server-01',banner:e(NodeRecoveryStatus,{node:kind==='node-empty'?{...node,recovery_phase:''}:node,onUpdated:()=>{}}),tabs:[{key:'basic',label:i18n.t('detail.tab.basic',{ns:'nodes'}),children:e('div',{className:'text-body'},'Node details')}]}):e(NetworkDetailDrawer,{key:kind,id:kind==='management'?0:detail.id,onTab:()=>{},onClose:()=>{},onChanged:()=>{}});render(child);};
 window.renderNetworkForm=(editing)=>render(e(NetworkFormModal,{
   key:editing?'edit':'create', open:true, network:editing?{...detail,type:'accelerator_ub'}:null, roleOptions:detail.role_options,

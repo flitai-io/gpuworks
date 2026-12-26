@@ -104,25 +104,24 @@ def visible_button(scope, text):
 
 
 def choose(page, control, text):
-    selector = control.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-select-selector ')][1]")
+    selector = control
     expect(selector).to_have_count(1)
     expect(selector).to_be_visible()
     selector.click()
     popup_id = control.get_attribute('aria-controls')
     check(bool(popup_id), 'select has no popup relationship')
     popup = page.locator('[id=' + json.dumps(popup_id) + ']').locator('..')
-    # AntD's role=option nodes are a hidden accessibility mirror; click the
-    # actual option in this control's associated popup.
-    popup.locator('.ant-select-item-option[title=' + json.dumps(text, ensure_ascii=False) + ']').click()
+    popup.get_by_role('option', name=text, exact=True).click()
+    expect(control).to_be_focused()
 
 
 def mode(page, labels, value):
-    modes = page.locator('.ant-segmented').filter(has=page.get_by_role(
-        'radio', name=labels['page']['mode']['expert'], exact=True))
-    radio = modes.get_by_role('radio', name=labels['page']['mode'][value], exact=True)
-    modes.locator('.ant-segmented-item-label').filter(has_text=re.compile(
+    modes = page.get_by_role('tablist').filter(has=page.get_by_role(
+        'tab', name=labels['page']['mode']['expert'], exact=True))
+    radio = modes.get_by_role('tab', name=labels['page']['mode'][value], exact=True)
+    modes.get_by_role('tab').filter(has_text=re.compile(
         '^' + re.escape(labels['page']['mode'][value]) + '$')).click()
-    expect(radio).to_be_checked()
+    expect(radio).to_have_attribute('aria-selected', 'true')
     if value == 'expert':
         expect(page.locator('.deploy-expert-card')).to_be_visible()
     else:
@@ -252,7 +251,7 @@ def manual_roundtrip(page, labels, body, report):
     if editor_checks:
         editor_contract.structured_preview(page, title, report, launch, same)
     edit.click()
-    pop = page.locator('.ant-popconfirm').filter(has_text=title['enterTitle'])
+    pop = page.get_by_role('dialog').filter(has_text=title['enterTitle'])
     expect(pop.get_by_text(title['enterDescription'], exact=True)).to_be_visible()
     button(pop, labels['shared']['cancel']).click()
     expect(page.locator('.deploy-command-editor')).to_have_count(0)
@@ -287,7 +286,7 @@ def manual_roundtrip(page, labels, body, report):
         and b.get('container_overrides', {}).get('cmd_display') == edited,
         report, 'manual-roundtrip-text-edit')
     visible_button(section, title['return']).click()
-    returning = page.locator('.ant-popconfirm').filter(has_text=title['returnTitle'])
+    returning = page.get_by_role('dialog').filter(has_text=title['returnTitle'])
     expect(returning.get_by_text(title['returnDescription'], exact=True)).to_be_visible()
     button(returning, title['continueEditing']).click()
     expect(editor).to_have_value(edited)

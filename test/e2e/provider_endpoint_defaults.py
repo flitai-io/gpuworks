@@ -23,6 +23,7 @@ from playwright.sync_api import expect, sync_playwright
 from local_browser_fixture import Artifacts, LocalServer, ROOT, digest
 from network_storage_lifecycle import read, mutate, locale_strings
 from platform_token_read_revoke import button, check
+from provider_form_checks import field, open_delete
 
 
 class AutoDLFixture:
@@ -73,56 +74,63 @@ class AutoDLFixture:
 # reject bad credentials without persistence; retry, reload, UI sync from stored
 # credentials, and delete. No cloud rental, agent, or GPU runtime claim.
 def test_provider_endpoint_defaults(page, server, fixture, report):
+    locale = report['locale']
+    copy = locale_strings(locale, 'providers')
+    config = copy['config']
+
+    def add_kind(kind):
+        button(page, copy['page']['addKind'].replace('{{kind}}', copy['kind'][kind])).click()
+
     evidence = report['evidence']
     prefix = '/api/v1/providers'
     page.goto(server.base + '/providers')
-    expect(page.get_by_role('heading', name='External Platforms', exact=True)).to_be_visible()
+    expect(page.get_by_role('heading', name=copy['platforms']['title'], exact=True)).to_be_visible()
     kinds = read(page, server.base, prefix + '/kinds')['items']
     baseline = read(page, server.base, prefix)['items']
     mutations = []
     page.on('request', lambda r: mutations.append(r.method) if urlsplit(r.url).path == prefix and r.method == 'POST' else None)
     defaults = {}
-    kind_labels = locale_strings('en', 'providers')['kind']
     for info in kinds:
         if info['kind'] == 'zstack':
             continue  # A private cloud has no vendor-wide endpoint.
-        button(page, 'Add ' + kind_labels[info['kind']]).click()
+        add_kind(info['kind'])
         dialog = page.get_by_role('dialog')
         expect(dialog).to_be_visible()
-        for field in info['credential_fields']:
-            control = dialog.get_by_label(field['label']['en'], exact=True)
-            want = '' if field['secret'] else field.get('default_value', '')
+        for spec in info['credential_fields']:
+            # By accessible name: a required field's label text also carries its mark.
+            control = dialog.get_by_role('textbox', name=spec['label'][locale], exact=True)
+            want = '' if spec['secret'] else spec.get('default_value', '')
             expect(control).to_have_value(want)
-            if field['name'] == 'endpoint':
+            if spec['name'] == 'endpoint':
                 defaults[info['kind']] = want
-        button(dialog, 'Cancel').click()
-    check(set(defaults) == {'autodl', 'compshare', 'runpod', 'vast'}, 'endpoint-bearing public provider inventory changed')
+        button(dialog, config['cancel']).click()
+    check(set(defaults) == {'autodl', 'compshare', 'digitalocean', 'runpod', 'vast'}, 'endpoint-bearing public provider inventory changed')
     check(all(defaults.values()), 'known vendor endpoint defaults must be real input values')
     check(not mutations, 'opening/canceling default forms sent a create request')
-    button(page, 'Add AutoDL').click()
+    add_kind('autodl')
     dialog = page.get_by_role('dialog')
-    endpoint_label = next(f['label']['en'] for k in kinds if k['kind'] == 'autodl' for f in k['credential_fields'] if f['name'] == 'endpoint')
-    key_label = next(f['label']['en'] for k in kinds if k['kind'] == 'autodl' for f in k['credential_fields'] if f['name'] == 'api_key')
-    endpoint = dialog.get_by_label(endpoint_label, exact=True)
+    endpoint_label = next(f['label'][locale] for k in kinds if k['kind'] == 'autodl' for f in k['credential_fields'] if f['name'] == 'endpoint')
+    key_label = next(f['label'][locale] for k in kinds if k['kind'] == 'autodl' for f in k['credential_fields'] if f['name'] == 'api_key')
+    endpoint = field(dialog, endpoint_label)
     endpoint.fill(fixture.endpoint)
-    dialog.get_by_label('External platform', exact=True).press('ArrowDown')
-    page.get_by_title('RunPod', exact=True).click()
+    dialog.get_by_role('combobox', name=config['type'], exact=True).click()
+    page.get_by_role('option', name=copy['kind']['runpod'], exact=True).click()
     expect(endpoint).to_have_value(defaults['runpod'])
-    button(dialog, 'Cancel').click()
-    button(page, 'Add AutoDL').click()
+    button(dialog, config['cancel']).click()
+    add_kind('autodl')
     expect(endpoint).to_have_value(defaults['autodl'])
     name = 'e2e-' + report['run_id'] + '-autodl'
-    dialog.get_by_label('Name', exact=True).fill(name)
+    field(dialog, config['name']).fill(name)
     endpoint.fill(fixture.endpoint)
-    dialog.get_by_label(key_label, exact=True).fill('invalid-fixture-key')
-    expected = {'kind': 'autodl', 'name': name, 'endpoint': fixture.endpoint, 'api_key': 'invalid-fixture-key', 'extra': {}}
-    mutate(page, button(dialog, 'Add').click, 'POST', prefix, expected, 400, evidence)
+    field(dialog, key_label).fill('invalid-fixture-key')
+    expected = {'kind': 'autodl', 'name': name, 'endpoint': fixture.endpoint, 'api_key': 'invalid-fixture-key'}
+    mutate(page, button(dialog, config['add']).click, 'POST', prefix, expected, 400, evidence)
     expect(dialog).to_be_visible()
     expect(endpoint).to_have_value(fixture.endpoint)
     check(read(page, server.base, prefix)['items'] == baseline, 'rejected credentials created a provider')
-    dialog.get_by_label(key_label, exact=True).fill(fixture.key)
+    field(dialog, key_label).fill(fixture.key)
     expected['api_key'] = fixture.key
-    created = mutate(page, button(dialog, 'Add').click, 'POST', prefix, expected, 201, evidence)
+    created = mutate(page, button(dialog, config['add']).click, 'POST', prefix, expected, 201, evidence)
     expect(dialog).not_to_be_visible()
     path = prefix + '/' + str(created['id'])
     page.reload()
@@ -132,13 +140,13 @@ def test_provider_endpoint_defaults(page, server, fixture, report):
     check(saved['name'] == name and saved['kind'] == 'autodl', 'independent provider read differs')
     before = len(fixture.requests)
     with page.expect_response(lambda r: urlsplit(r.url).path == path + '/sync' and r.request.method == 'POST') as synced:
-        button(row, 'Sync').click()
+        button(row, copy['table']['sync']).click()
     check(synced.value.status == 200, 'saved provider sync failed')
     check(any(r['authenticated'] and r['body'] == {'page_index': 1, 'page_size': 100} and r['status'] == 200 for r in fixture.requests[before:]),
           'sync did not use persisted custom endpoint and key')
-    button(row, 'Delete').click()
-    popup = page.locator('.ant-popconfirm')
-    mutate(page, button(popup, 'Delete').click, 'DELETE', path, None, 200, evidence)
+    open_delete(row, copy)
+    popup = page.get_by_role('dialog').filter(has_text=name)
+    mutate(page, button(popup, copy['table']['delete']).click, 'DELETE', path, None, 200, evidence)
     expect(row).to_have_count(0)
     check(read(page, server.base, prefix)['items'] == baseline, 'delete did not restore baseline')
     evidence.extend([{'layer': 'ui', 'defaults': defaults, 'checks': ['all public schemas', 'blank secrets', 'kind switch', 'cancel/reopen', 'failed save preserves draft']},
@@ -151,6 +159,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--server-bin', type=Path, default=ROOT / 'bin/gpuworks')
     parser.add_argument('--artifact-dir', type=Path)
+    parser.add_argument('--locale', choices=['en', 'zh'], default='en')
     args = parser.parse_args()
     os.umask(0o077)
     run_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ').lower() + '-' + uuid.uuid4().hex[:8]
@@ -162,7 +171,7 @@ def main():
     report = {'run_id': run_id, 'status': 'NOT_RUN', 'contract_id': 'gpuworks/provider/create-endpoint-defaults',
               'source_sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
               'working_tree': 'dirty' if subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT) else 'clean',
-              'lane': 'local-real-server-sqlite-autodl-fixture', 'locale': 'en', 'timezone': 'UTC',
+              'lane': 'local-real-server-sqlite-autodl-fixture', 'locale': args.locale, 'timezone': 'UTC',
               'test_sha256': digest(Path(__file__)), 'binary_sha256': digest(args.server_bin),
               'manifest_sha256': digest(ROOT / 'test/e2e/coverage/provider-endpoint-defaults.json'), 'evidence': []}
     try:
@@ -173,10 +182,10 @@ def main():
         with sync_playwright() as play:
             browser = play.chromium.launch(channel='chrome', headless=True)
             report['browser_version'] = browser.version
-            context = browser.new_context(viewport={'width': 1440, 'height': 900}, locale='en-US', timezone_id='UTC')
+            context = browser.new_context(viewport={'width': 1440, 'height': 900}, locale='zh-CN' if args.locale == 'zh' else 'en-US', timezone_id='UTC')
             page = context.new_page()
             page.set_default_timeout(10000)
-            auth = locale_strings('en', 'auth')
+            auth = locale_strings(args.locale, 'auth')
             page.goto(server.base + '/dashboard')
             page.get_by_role('textbox', name=auth['username'], exact=True).fill('admin')
             page.get_by_label(auth['password'], exact=True).fill('gpuworks-test-password-2026')

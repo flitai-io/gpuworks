@@ -63,7 +63,7 @@ await i18n.use(initReactI18next).init({
 const meta = {
 	modes: [{ value: "saturation", label: { en: "Saturation", zh: "饱和" }, description: { en: "d", zh: "d" } }],
 	mode_defaults: { saturation: { concurrency: [1], max_concurrency: 8, isl: [128], osl: [128], requests_per_point_multiplier: 10, min_throughput_gain: 0.05, objective: "output_tps" } },
-	datasets: [{ value: "random", label: { en: "Random", zh: "随机" } }],
+	datasets: [{ value: "random", label: { en: "Random", zh: "随机" } }, { value: "imported", label: { en: "Imported", zh: "导入" } }],
 	sla_constraints: [],
 	detail_cap_mb: { default: 20, min: 1, max: 50 },
 	load_defaults: { warmup_requests: 1, max_warmup_requests: 1000, request_timeout_s: 600, min_request_timeout_s: 10, max_request_timeout_s: 7200, burstiness: 1, point_duration_s: 60, min_point_duration_s: 5, max_point_duration_s: 3600, min_open_loop_requests: 20, max_request_rate: 10000, max_request_rates: 32, max_burstiness: 100, max_in_flight: 100000, ignore_eos: true, ignore_eos_datasets: ["random", "agentic"] },
@@ -82,14 +82,14 @@ const created = { id: 42, name: "新评测", tokenizer_ref: "/models/qwen/tokeni
 const calls: Array<Record<string, unknown>> = [];
 let respond: () => Promise<BenchmarkRun> = async () => created;
 
-// notices collects what the wizard tells the user through antd's message API.
+// notices collects what the wizard tells the user through the feedback API.
 const notices: string[] = [];
-(await import("antd")).message.info = ((content: string) => {
+(await import("../src/ui-kit/feedback/index.tsx")).message.info = ((content: string) => {
 	notices.push(content);
 	return {} as never;
 }) as never;
 const successes: string[] = [];
-(await import("antd")).message.success = ((content: string) => {
+(await import("../src/ui-kit/feedback/index.tsx")).message.success = ((content: string) => {
 	successes.push(content);
 	return {} as never;
 }) as never;
@@ -103,11 +103,8 @@ const originalCreateBenchmark = (await import("../src/api.ts")).api.createBenchm
 	return respond();
 }) as typeof originalCreateBenchmark;
 
-const { cleanup, render, screen } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
 
-// until polls until the condition holds. It is used instead of waitFor because
-// the assertions here are about what the wizard sent, and antd's own modal
-// teardown depends on transitions jsdom does not run to completion.
 async function until(predicate: () => boolean, what: string) {
 	for (let attempt = 0; attempt < 100; attempt++) {
 		if (predicate()) return;
@@ -116,16 +113,10 @@ async function until(predicate: () => boolean, what: string) {
 	throw new Error(`timed out waiting for ${what}`);
 }
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Modal } = await import("antd");
 const { default: BenchmarkWizard } = await import("../src/pages/evaluations/BenchmarkWizard.tsx");
 
 afterEach(() => {
 	cleanup();
-	// A static Modal.confirm renders into its own portal, which unmounting the
-	// tree does not remove; antd only tears it down once its exit transition
-	// finishes, so the node is removed outright.
-	Modal.destroyAll();
-	document.body.querySelectorAll(".ant-modal-root, .ant-message").forEach((node) => node.remove());
 	notices.length = 0;
 	successes.length = 0;
 	calls.length = 0;
@@ -135,17 +126,16 @@ afterEach(() => {
 
 // conflictDialog returns the confirmation dialog's three actions once it
 // appears. It is told apart from the wizard's own drawer by its start-now
-// button; antd separates two Han characters in a button, so "取消" is "取 消".
 async function conflictDialog() {
 	const start = await screen.findByRole("button", { name: "仍然立即开始" });
-	const modal = start.closest(".ant-modal") as HTMLElement;
+	const modal = start.closest("[role='dialog']") as HTMLElement;
 	const buttons = [...modal.querySelectorAll("button")];
 	const queue = buttons.find((button) => /^排队/.test(button.textContent || ""));
 	const cancel = buttons.find((button) => /^取\s*消$/.test(button.textContent || ""));
 	assert.ok(queue && cancel, "the dialog offers to queue and to cancel");
 	// The dialog's body: the kind of conflict, then at most one line of helper
 	// text (docs/dev/ui.md "One helper line").
-	const helpers = [...modal.querySelectorAll(".ant-modal-confirm-content .text-fg-muted")].map((line) => line.textContent);
+	const helpers = [...modal.querySelectorAll("div.text-fg-muted")].map((line) => line.textContent);
 	return { start, queue, cancel, buttons, helpers, text: modal.textContent || "" };
 }
 
@@ -156,8 +146,7 @@ async function openWizard(createdRuns: BenchmarkRun[]) {
 	// The wizard opens on the target step for a preset deployment; the load step
 	// holds the start button.
 	await user.click(await screen.findByRole("button", { name: "下一步" }));
-	// antd separates two Han characters in a button, so the accessible name of
-	// "开始" is "开 始".
+	// "开始" is "开始".
 	return { user, run: await screen.findByRole("button", { name: /^开\s*始$/ }) };
 }
 
@@ -184,12 +173,13 @@ test("a conflicting create offers to queue first and resends with the queue poli
 	// Queueing is the primary action and names the place the server gave;
 	// starting now and cancelling are the others, in that order.
 	assert.equal(dialog.queue.textContent, "排队（第 3 位 · 最多等 1 天）");
-	assert.ok(dialog.queue.classList.contains("ant-btn-primary"), "queueing is the primary action");
-	assert.ok(!dialog.start.classList.contains("ant-btn-primary"));
+	assert.ok(dialog.queue.classList.contains("text-fg-on-primary-action"), "queueing is the primary action");
+	assert.ok(!dialog.start.classList.contains("text-fg-on-primary-action"));
 	assert.deepEqual(dialog.buttons.map((button) => button.textContent?.replace(/\s+/g, "")), ["取消", "仍然立即开始", "排队（第3位·最多等1天）"]);
 
 	respond = async () => ({ ...created, state: "queued", queue: { position: 3, blockers: [{ run_id: 12, run_name: "既有评测", kind: "target_node" }], expires_at: "2026-12-05T08:00:00Z" } }) as BenchmarkRun;
-	await user.click(dialog.queue);
+	await until(() => document.activeElement === dialog.queue, "queue to receive initial focus");
+	await user.keyboard("{Enter}");
 	await until(() => createdRuns.length === 1, "the queued create to be accepted");
 	assert.equal(calls.length, 2);
 	assert.equal(calls[0].conflict_policy, undefined, "the first create lets a conflict be refused");
@@ -234,11 +224,7 @@ test("the server gate is a conflict too, and cancelling keeps the form", async (
 	await until(() => calls.length === 1, "the dismissed create to settle");
 	assert.equal(calls.length, 1, "cancelling must not resend the create");
 	assert.equal(createdRuns.length, 0);
-	// The wizard sits behind the confirm dialog's overlay, which marks the rest
-	// of the document aria-hidden, and antd only tears that overlay down once a
-	// transition this harness does not run has finished — so the button is read
-	// by its text rather than through the accessibility tree.
-	const start = [...document.querySelectorAll("button")].find((button) => button.textContent === "开 始");
+	const start = [...document.querySelectorAll("button")].find((button) => button.textContent === "开始");
 	assert.ok(start, "the form still offers to start the run");
 	assert.equal(start.hasAttribute("disabled"), false);
 });
@@ -276,9 +262,6 @@ test("an automatic source reports what it resolved to", async () => {
 	const { user, run } = await openWizard(createdRuns);
 	await user.click(run);
 	await until(() => createdRuns.length === 1, "the create to be accepted");
-	// antd's static message mounts its own portal, which this harness cannot
-	// render; the notice is observed where the wizard produces it, carrying the
-	// exact text a user would read.
 	await until(() => notices.length > 0, "the tokenizer notice");
 	assert.deepEqual(notices, ["本次已从目标机取回 tokenizer：/var/lib/gpuworks/tokenizer-fetched-1a2b.json"]);
 });
@@ -289,7 +272,7 @@ test("a transcription-only preset cannot start a chat benchmark", async () => {
 	const user = userEvent.setup();
 	render(<I18nextProvider i18n={i18n}><BenchmarkWizard open meta={meta} deployments={[asr]} nodes={nodes} preset={{ deploymentID: asr.id }} onClose={() => {}} onCreated={() => {}} /></I18nextProvider>);
 	await user.click(await screen.findByRole("button", { name: "下一步" }));
-	assert.ok(await screen.findByText("请选择声明聊天接口的服务", { selector: ".ant-form-item-explain-error" }));
+	assert.ok(await screen.findByText("请选择声明聊天接口的服务", { selector: "[role='alert']" }));
 	assert.equal(screen.queryByRole("button", { name: /^开\s*始$/ }), null);
 	assert.equal(calls.length, 0);
 });
@@ -311,9 +294,32 @@ for (const [source, label, scheme] of [["huggingface", "Hugging Face", "hf"], ["
 		assert.equal(calls.length, 0);
 		await user.clear(repository);
 		await user.type(repository, " Qwen/Qwen3-8B ");
+		assert.equal(Boolean(screen.queryByText("请输入模型仓库")), false);
+		assert.equal(repository.getAttribute("aria-required"), "true");
 		await user.click(run);
 		await until(() => calls.length === 1, "the validated create request");
 		assert.equal(calls[0].tokenizer_source, source);
 		assert.equal(calls[0].tokenizer_ref, `${scheme}://Qwen/Qwen3-8B`);
 	});
 }
+
+test("dropping JSONL prevents navigation and submits the imported samples", async (t) => {
+	const { api } = await import("../src/api.ts");
+	const samples = [{ messages: [{ role: "user", content: "hello" }] }];
+	const file = new dom.window.File([JSON.stringify(samples[0])], "questions.jsonl");
+	const dataset = { kind: "imported" as const, samples };
+	const upload = t.mock.method(api, "importBenchmarkDataset", async () => dataset);
+	const { user, run } = await openWizard([]);
+	await user.click(screen.getByRole("combobox", { name: "数据集" }));
+	await user.click(await screen.findByRole("option", { name: "导入" }));
+	const button = screen.getByRole("button", { name: "导入 JSONL" });
+	const drag = { dataTransfer: { types: ["Files"], files: [file] } };
+	assert.equal(fireEvent.dragOver(button, drag), false);
+	assert.equal(fireEvent.drop(button, drag), false);
+	await until(() => successes.includes("已导入 1 条样本"), "imported sample count");
+	assert.equal(upload.mock.callCount(), 1);
+	assert.equal(upload.mock.calls[0].arguments[0], file);
+	await user.click(run);
+	await until(() => calls.length === 1, "create with dropped samples");
+	assert.deepEqual(calls[0].dataset, dataset);
+});

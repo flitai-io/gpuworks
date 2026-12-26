@@ -1,16 +1,22 @@
-import { Notice } from "../../ui-kit/Notice";
-import { safeErrorText } from "./errors";
-import { Alert, Collapse, Space, Spin, Tag, Tooltip, Typography } from "antd";
+import Loading01Icon from "@hugeicons/core-free-icons/Loading01Icon";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import CopyButton from "../../components/CopyButton";
 import MarkdownContent from "../../components/MarkdownContent";
-import { ABORTED_ERROR } from "./conversations/streams";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "../../components/ui/accordion";
+import { Badge } from "../../components/ui/badge";
+import { Tooltip } from "../../components/ui/tooltip";
+import { createHugeIcon } from "../../lib/huge-icon";
+import { Notice } from "../../ui-kit/Notice";
 import { STREAM_INTERRUPTED_ERROR } from "./api";
+import { assistantText } from "./assistantText";
+import { ABORTED_ERROR } from "./conversations/streams";
+import { safeErrorText } from "./errors";
 import { PreviewAction } from "./HtmlPreview";
 import { documentPreviewLanguage, PREVIEW_LANGUAGES } from "./previewSandbox";
 import type { ChatMessage } from "./types";
-import { assistantText } from "./assistantText";
+
+const LoadingIcon = createHugeIcon(Loading01Icon);
 
 // Memoized: while a reply streams only its own bubble re-renders.
 const MessageBubble = memo(function MessageBubble({ message: item }: { message: ChatMessage }) {
@@ -42,12 +48,31 @@ const MessageBubble = memo(function MessageBubble({ message: item }: { message: 
     <article className={`playground-message is-${item.role}`}>
       {item.role === "assistant" && (
         <div className="playground-message-meta">
-          <Typography.Text strong>{item.model || t("pane.model")}</Typography.Text>
-          {item.streaming && <Spin size="small" />}
+          <strong className="text-label font-medium text-fg-muted">{item.model || t("pane.model")}</strong>
+          {item.streaming && (
+            <span className="inline-flex text-fg-muted" role="status" aria-label={t("conversations.generating")}>
+              <LoadingIcon className="motion-safe:animate-spin" size={14} aria-hidden="true" />
+            </span>
+          )}
         </div>
       )}
-      {!!item.attachments?.length && <Space size={[4, 4]} wrap>{item.attachments.map((attachment) => <Tag key={attachment.id}>{attachment.type === "image" ? t("pane.image") : t("pane.audio")} · {attachment.name}</Tag>)}</Space>}
-      {reasoning && <Collapse ghost size="small" defaultActiveKey={["reasoning"]} items={[{ key: "reasoning", label: t("pane.reasoning"), children: <MarkdownContent content={reasoning} /> }]} />}
+      {!!item.attachments?.length && (
+        <div className="mb-1 flex flex-wrap gap-1">
+          {item.attachments.map((attachment) => (
+            <Badge key={attachment.id} color="gray" size="sm">
+              {attachment.type === "image" ? t("pane.image") : t("pane.audio")} · {attachment.name}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {reasoning && (
+        <Accordion type="single" collapsible defaultValue="reasoning" className="playground-reasoning mb-2">
+          <AccordionItem value="reasoning">
+            <AccordionTrigger className="py-1.5">{t("pane.reasoning")}</AccordionTrigger>
+            <AccordionContent><MarkdownContent content={reasoning} /></AccordionContent>
+          </AccordionItem>
+        </Accordion>
+      )}
       {content ? (
         <MarkdownContent
           content={documentLanguage ? fencedDocument(content, documentLanguage) : content}
@@ -58,9 +83,9 @@ const MessageBubble = memo(function MessageBubble({ message: item }: { message: 
           )}
         />
       ) : item.streaming ? <span className="playground-stream-cursor" /> : null}
-      {item.interrupted && <Alert type="info" showIcon message={t("pane.interrupted")} />}
+      {item.interrupted && <Notice tone="info" title={t("pane.interrupted")} />}
       {item.truncated && <Notice tone="warning" title={t("pane.truncated")} />}
-      {item.error && <Alert type={item.error === ABORTED_ERROR ? "info" : "error"} showIcon message={errorText} />}
+      {item.error && <Notice tone={item.error === ABORTED_ERROR ? "info" : "danger"} role="alert" title={errorText} />}
       {(metrics || copyReply) && (
         <div className="playground-metrics">
           {metrics && (
@@ -97,7 +122,7 @@ function fencedDocument(content: string, language: string): string {
 
 function Metric({ label, value, help }: { label: string; value: string; help?: string }) {
   const body = <span><small>{label}</small><strong>{value}</strong></span>;
-  return help ? <Tooltip title={help}>{body}</Tooltip> : body;
+  return help ? <Tooltip content={help}>{body}</Tooltip> : body;
 }
 
 function formatMS(value?: number): string {

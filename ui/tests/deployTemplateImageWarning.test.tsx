@@ -6,7 +6,7 @@ import { createI18n, dom } from "./helpers/dom.ts";
 import type { EvaluateResponse, ProductWarning } from "../src/api.ts";
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
+const { useDeployForm, DeployField, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const Summary = (await import("../src/pages/deploy/DeployStepSummary.tsx")).default;
 afterEach(cleanup);
 after(() => dom.window.close());
@@ -20,15 +20,15 @@ function evaluated(warnings: ProductWarning[]): EvaluateResponse {
 
 // The summary with a form whose image is the chosen one; returns the form.
 function renderSummary(i18n: Parameters<typeof I18nextProvider>[0]["i18n"], result: EvaluateResponse) {
-  let form: ReturnType<typeof Form.useForm>[0] | undefined;
+  let form: ReturnType<typeof useDeployForm> | undefined;
   function Harness() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ image: chosenImage });
     form = instance;
     return (
-      <Form form={instance} initialValues={{ image: chosenImage }}>
-        <Form.Item name="image" hidden><input /></Form.Item>
+      <DeploymentForm form={instance}>
+        <DeployField name="image" hidden><input /></DeployField>
         <Summary result={result} error={null} loading={false} />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>);

@@ -134,7 +134,7 @@ test("each chart's time axis is the selected range, with a lone sample visible",
   stub("metricsQuery", async (metric) => list(metric === "gpuworks_node_nic_rx_bytes_per_sec" ? [{ labels: { node: "a", iface: "bond0" }, points: [[before - 20_000, 5e9]] }] : []));
   wrap(<NetworkMonitorPanel network={network("ethernet", ["compute"], [node("a", "gpu-a", "bond0")])} />);
   const echarts = await import("echarts/core");
-  const card = async () => (await screen.findByText(n.monitor.nicRx)).closest(".ant-card") as HTMLElement;
+  const card = async () => (await screen.findByText(n.monitor.nicRx)).closest("section") as HTMLElement;
   const option = async () => {
     await waitFor(async () => assert.ok((await card()).querySelector("div[role=img] canvas")));
     return echarts.getInstanceByDom((await card()).querySelector<HTMLElement>("div[role=img]")!)!.getOption() as { xAxis: Array<{ min: number; max: number }>; series: Array<{ showSymbol: boolean }> };

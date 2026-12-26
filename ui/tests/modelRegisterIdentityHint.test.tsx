@@ -14,6 +14,8 @@ const models = locale.models;
 const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const apiModule = await import("../src/api.ts");
 const { RegisterModal } = await import("../src/pages/models/RegisterModelModal.tsx");
+const { chooseOption } = await import("./helpers/zeronSelect.ts");
+const { pickNodes } = await import("./helpers/nodePicker.ts");
 
 const api = apiModule.api;
 const original = { storages: api.storages, registerLocalModel: api.registerLocalModel, previewLocalModel: api.previewLocalModel, imageVersions: api.imageVersions, nodesPage: api.nodesPage, nodes: api.nodes };
@@ -32,10 +34,8 @@ async function preview(answer: Record<string, unknown>) {
   const bodies: unknown[] = [];
   api.registerLocalModel = (async (body: unknown) => { bodies.push(body); return {}; }) as never;
   render(<I18nextProvider i18n={i18n}><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: models.column.source }));
-  fireEvent.click(await screen.findByText(models.register.localPath));
-  fireEvent.mouseDown(await screen.findByRole("combobox", { name: models.detail.node }));
-  fireEvent.click(await screen.findByText("gpu3"));
+  await chooseOption(screen.getByRole("combobox", { name: models.column.source }), models.register.localPath);
+  await pickNodes(await screen.findByRole("combobox", { name: models.detail.node }), "gpu3");
   fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: "/opt/models/Qwen3-0.6B" } });
   fireEvent.click(screen.getByRole("button", { name: models.register.parsePreview }));
   await screen.findByRole("button", { name: models.register.confirm });
@@ -78,12 +78,20 @@ test("the notice reads in Chinese from the same code", async () => {
   api.imageVersions = (async () => list([])) as never;
   api.previewLocalModel = (async () => ({ node_uuid: "n1", path: "/opt/models/Qwen3-0.6B", source_id: "Qwen3-0.6B", name: "Qwen3-0.6B", weight_bytes: 1024, source_id_hint: hint })) as never;
   render(<I18nextProvider i18n={zh.i18n}><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: zh.locale.models.column.source }));
-  fireEvent.click(await screen.findByText(zh.locale.models.register.localPath));
-  fireEvent.mouseDown(await screen.findByRole("combobox", { name: zh.locale.models.detail.node }));
-  fireEvent.click(await screen.findByText("gpu3"));
+  await chooseOption(screen.getByRole("combobox", { name: zh.locale.models.column.source }), zh.locale.models.register.localPath);
+  await pickNodes(await screen.findByRole("combobox", { name: zh.locale.models.detail.node }), "gpu3");
   fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: "/opt/models/Qwen3-0.6B" } });
   fireEvent.click(screen.getByRole("button", { name: zh.locale.models.register.parsePreview }));
   assert.ok(await screen.findByText("模型 ID 取自目录名 Qwen3-0.6B，模板认不出它。模板库中有 Qwen/Qwen3-0.6B；如果这个目录就是该模型，请把模型 ID 改为它，部署时才会推荐对应模板。"));
   assert.ok(screen.getByRole("button", { name: "改为 Qwen/Qwen3-0.6B" }));
+});
+
+test("reselecting the same node preserves the preview and edited model ID", async () => {
+  const bodies = await preview({});
+  fireEvent.change(modelIDField(), { target: { value: "team/custom" } });
+  await pickNodes(screen.getByRole("combobox", { name: models.detail.node }), "gpu3");
+  assert.ok(Boolean(screen.queryByRole("button", { name: models.register.confirm })), "preview remains ready to register");
+  fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
+  await waitFor(() => assert.equal(bodies.length, 1));
+  assert.deepEqual(bodies[0], { node_uuid: "n1", path: "/opt/models/Qwen3-0.6B", source_id: "team/custom", name: "Qwen3-0.6B" });
 });

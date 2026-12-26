@@ -1,6 +1,5 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useState } from "react";
-import { Alert, Button, Card, Popconfirm, Space, Tag, Tooltip, Typography, message } from "antd";
-import { DeleteOutlined, EditOutlined, ProfileOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import { numericDetailID, useDetailParam } from "../../components/detail/useDetailParam";
 import NetworkDetailDrawer from "./NetworkDetailDrawer";
@@ -11,13 +10,18 @@ import type { Network, NetworkList } from "../../networkTypes";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
 import PageHeader from "../../components/PageHeader";
 import NetworkFormModal from "./NetworkFormModal";
-import { Button as GuideButton } from "../../components/ui/button";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { HelpTip } from "../../ui-kit/HelpTip";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { message } from "../../ui-kit/feedback";
+import { Notice } from "../../ui-kit/Notice";
 import { useIcon } from "../../lib/icon-context";
 import { RoleTags, SelectorSummary, TypeTag, WarningMark, networkName } from "./networkDisplay";
 
 export function AttachmentTags({ network }: { network: Network }) {
   const { t } = useTranslation("networks");
-  if (network.builtin) return <Tag>{t("management.attachedTo")}</Tag>;
+  if (network.builtin) return <Badge size="sm">{t("management.attachedTo")}</Badge>;
   if (network.attachments.length === 0) return <span>—</span>;
   if (network.attachments.length > 5) {
     const nodes = network.attachments.filter(a => a.target === "node").length;
@@ -29,14 +33,14 @@ export function AttachmentTags({ network }: { network: Network }) {
     return <Link to={networkDetailPath(network.id)}>{summary}</Link>;
   }
   return (
-    <Space size={4} wrap>
+    <span className="inline-flex flex-wrap gap-1">
       {network.attachments.map((a) => (
-        <Tag key={a.id}>
+        <Badge size="sm" key={a.id}>
           {a.target === "node" ? (a.node_name || a.node_uuid) : `${a.label_key}=${a.label_value ?? ""}`}
-          {a.target === "label" && <span style={{ marginLeft: 4, opacity: 0.6 }}>{t("source.label")}</span>}
-        </Tag>
+          {a.target === "label" && <span className="ml-1 text-fg-muted">{t("source.label")}</span>}
+        </Badge>
       ))}
-    </Space>
+    </span>
   );
 }
 
@@ -46,7 +50,7 @@ const NODE_STATUS_REPORT = "status";
 
 export default function NetworksPage() {
   const { t } = useTranslation("networks");
-  const GuideIcon = useIcon("doc-introduction");
+  const GuideIcon = useIcon("info");
   const detail = useDetailParam("network");
   const detailID = numericDetailID(detail.id);
   const [managementRevision, setManagementRevision] = useState(0);
@@ -89,7 +93,7 @@ export default function NetworksPage() {
       onFilter: (value, n) => n.type === value,
       render: (_, n) => <TypeTag type={n.type} />,
     },
-    { key: "selector", title: t("table.selector"), width: 220, render: (_, n) => n.builtin ? <Typography.Text type="secondary">{t("management.selector")}</Typography.Text> : <SelectorSummary network={n} /> },
+    { key: "selector", title: t("table.selector"), width: 220, render: (_, n) => n.builtin ? <span className="text-fg-muted">{t("management.selector")}</span> : <SelectorSummary network={n} /> },
     { key: "attachments", title: t("table.attachedTo"), width: 220, render: (_, n) => <AttachmentTags network={n} /> },
     {
       key: "nodes",
@@ -107,26 +111,25 @@ export default function NetworksPage() {
       key: "actions",
       role: "actions",
       title: t("table.actions"),
-      width: 110,
+      width: 132,
       render: (_, n) => (
-        <Space size={2}>
-          <Tooltip title={t("actions.detail")}><Button type="text" size="small" icon={<ProfileOutlined />} aria-label={t("actions.detail")} onClick={() => detail.open(n.id)} /></Tooltip>
+        <span className="inline-flex items-center gap-0.5">
+          <TableAction icon="manifest" label={t("actions.detail")} onClick={() => detail.open(n.id)} />
           {/* The management network is built in: it is neither edited nor deleted. */}
           {!n.builtin && (
             <>
-              <Tooltip title={t("actions.edit")}><Button type="text" size="small" icon={<EditOutlined />} aria-label={t("actions.edit")} onClick={() => { setEditing(n); setFormOpen(true); }} /></Tooltip>
-              <Popconfirm
+              <TableAction icon="edit" label={t("actions.edit")} onClick={() => { setEditing(n); setFormOpen(true); }} />
+              <ConfirmPopover
+                destructive
                 title={t("actions.confirmDelete", { name: n.name })}
-                onConfirm={() => remove(n)}
-                okText={t("actions.delete")}
+                confirmText={t("actions.delete")}
                 cancelText={t("actions.cancel")}
-                okButtonProps={{ danger: true }}
-              >
-                <Tooltip title={t("actions.delete")}><Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label={t("actions.delete")} /></Tooltip>
-              </Popconfirm>
+                onConfirm={() => remove(n)}
+                trigger={<TableAction icon="delete" danger label={t("actions.delete")} />}
+              />
             </>
           )}
-        </Space>
+        </span>
       ),
     },
   ];
@@ -138,27 +141,27 @@ export default function NetworksPage() {
         description={t("description")}
         extra={
           <>
-            <GuideButton asChild variant="secondary" leadingIcon={GuideIcon}>
+            <Button asChild variant="secondary" leadingIcon={GuideIcon}>
               <Link to="/networks/guide">{t("topology.guide")}</Link>
-            </GuideButton>
-            <Button type="primary" onClick={() => { setEditing(null); setFormOpen(true); }}>{t("actions.create")}</Button>
+            </Button>
+            <Button variant="primary" onClick={() => { setEditing(null); setFormOpen(true); }}>{t("actions.create")}</Button>
           </>
         }
       />
-      <Card>
-        <ResourceTable<Network>
-          tableId="networks"
-          rowKey="id"
-          columns={columns}
-          data={data?.items ?? []}
-          loading={loading}
-          error={error}
-          onRefresh={refetch}
-          updatedAt={updatedAt}
-          emptyDescription={t("empty")}
-        />
-        <Alert style={{ marginTop: 16 }} type="info" showIcon message={t("fallbackNote")} />
-      </Card>
+      <ResourceTable<Network>
+        tableId="networks"
+        rowKey="id"
+        columns={columns}
+        data={data?.items ?? []}
+        loading={loading}
+        error={error}
+        search={{ label: t("search"), emptyDescription: t("noMatch"), text: (n) => [networkName(t, n), n.cidr, n.interface,
+          ...n.attachments.map((a) => a.target === "node" ? a.node_name || a.node_uuid : `${a.label_key}=${a.label_value ?? ""}`)] }}
+        onRefresh={refetch}
+        updatedAt={updatedAt}
+        emptyDescription={t("empty")}
+      />
+      <Notice className="mt-4" title={<>{t("fallbackNote")} <HelpTip content={t("fallbackHelp")} /></>} />
       <NetworkFormModal
         open={formOpen}
         network={editing}

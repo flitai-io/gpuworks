@@ -23,10 +23,8 @@ const HEALTH_COL_WIDTH = 150;
 // failed and timed-out checks first, unchecked last.
 const HEALTH_ORDER: HealthStatus[] = ["failed", "timeout", "no_replica", "pending", "ok", "off"];
 
-// A small, dependency-free media query hook. antd's own column `responsive`
-// prop exists, but it is driven by a global matchMedia listener that is hard
-// to control per test; owning the query here lets tests flip narrow/wide
-// deterministically by stubbing window.matchMedia.
+// A small, dependency-free media query hook. Owning the query here lets tests
+// flip narrow/wide deterministically by stubbing window.matchMedia.
 function useNarrow(breakpointPx = NARROW_BREAKPOINT): boolean {
   const query = () => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? `(min-width: ${breakpointPx}px)` : null);
   const [narrow, setNarrow] = useState(() => {
@@ -134,7 +132,7 @@ export default function ServiceTable({
       filters: offeredStates(stateCounts, stateFilter).map(({ state }) => ({ value: state, text: t(`states.${state}`, { defaultValue: state }) })),
       onFilter: (value, row) => row.state === value,
       render: (_: unknown, row: MonitorService) => (
-        <Badge variant="dot" status={STATE_BADGE[row.state] ?? "neutral"}>{t(`states.${row.state}`, { defaultValue: row.state })}</Badge>
+        <Badge variant="dot" {...(STATE_BADGE[row.state] ?? { status: "neutral" })}>{t(`states.${row.state}`, { defaultValue: row.state })}</Badge>
       ),
     },
     {
@@ -180,11 +178,13 @@ export default function ServiceTable({
 
   return (
     <section className="min-w-0">
+    <h2 className="mb-3 mt-0 text-body font-semibold">{t("table.service")}</h2>
     <ResourceTable<MonitorService>
       tableId={narrow ? "monitor-services-narrow" : "monitor-services"}
       rowKey="deployment_id"
       columns={columns}
-      toolbar={<div className="flex flex-wrap items-center gap-4"><h2 className="m-0 text-body font-semibold">{t("table.service")}</h2><StateSummary counts={stateCounts} selected={stateFilter} narrowed={!!signalFilter} onSelect={state => setStateFilter(state === null || (stateFilter.length === 1 && stateFilter[0] === state) ? [] : [state])} /></div>}
+      toolbar={<StateSummary counts={stateCounts} selected={stateFilter} narrowed={!!signalFilter} onSelect={state => setStateFilter(state === null || (stateFilter.length === 1 && stateFilter[0] === state) ? [] : [state])} />}
+      search={{ label: t("table.search"), emptyDescription: t("table.noMatch"), text: (row) => [row.name, row.engine, formatPlacement(t, row.placement)] }}
       onFilterStateChange={filters => { const next = filters.state ?? []; if (next.join("|") !== stateFilter.join("|")) setStateFilter(next); }}
       extraFilters={signalFilter ? [{ key: "signal", name: t("table.signalFilter"), value: signalFilter.label, onClear: () => onClearSignalFilter?.() }] : undefined}
       data={rows}

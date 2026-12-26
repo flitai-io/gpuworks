@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Card, Select, Segmented, Space, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { analyticsApi, type UsageAnalytics, type UsageSource } from "../../analyticsApi";
 import { api } from "../../api";
 import { Notice } from "../../ui-kit/Notice";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { Segmented } from "../../ui-kit/Segmented";
 import BackfillNote, { leadingBackfilled } from "./backfill";
 import { SERIES_COLORS, stackedBarOption } from "./chartOptions";
 import { type CsvModel } from "./csv";
@@ -11,7 +12,9 @@ import EChart from "./EChart";
 import { useExportModel } from "./exportContext";
 import { fmtCompact, fmtInt, fmtPct, ratio } from "./format";
 import { deploymentTitle, keyTitle } from "./names";
+import Panel, { ChartTitle, Field, Note } from "./Panel";
 import QueryState from "./QueryState";
+import SearchSelect from "../../ui-kit/SearchSelect";
 import StatCards, { type StatItem } from "./StatCards";
 import type { TabProps } from "./types";
 import { useAnalyticsData } from "./useAnalyticsData";
@@ -23,6 +26,9 @@ import {
 import { bucketLabel, fullTime, spansDays } from "./zoned";
 
 const GROUPS: UsageGroupBy[] = ["key", "deployment", "model"];
+
+/** The source choice that filters nothing; the select shows an empty value as its placeholder. */
+const ALL_SOURCES = "all";
 
 function groupParam(value: string | null): UsageGroupBy {
   return (GROUPS as string[]).includes(value ?? "") ? (value as UsageGroupBy) : "key";
@@ -158,81 +164,75 @@ export default function UsageTab(props: TabProps) {
   const keySelect = [
     { value: "", label: t("usage.filters.allKeys") },
     ...(keyless ? [{ value: "none", label: t("usage.filters.noKey") }] : []),
-    ...options.map((o) => ({ value: String(o.id), label: `${keyTitle(t, o.info).title}${o.info.revoked ? ` (${t("names.revoked")})` : ""}`.trim(), prefix: o.info.prefix })),
+    ...options.map((o) => ({ value: String(o.id), label: `${keyTitle(t, o.info).title}${o.info.revoked ? ` (${t("names.revoked")})` : ""}`.trim() })),
   ];
 
   return (
     <div>
-      <Space wrap size={16} style={{ marginBottom: 16 }}>
-        <Space size={8}>
-          <Typography.Text type="secondary">{t("usage.filters.key")}</Typography.Text>
-          <Select
-            showSearch
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Field label={t("usage.filters.key")}>
+          <SearchSelect
+            className="w-60"
             loading={keyQuery.loading}
-            optionFilterProp="label"
-            style={{ minWidth: 200 }}
             aria-label={t("usage.filters.key")}
             value={key}
             options={keySelect}
             onChange={(v) => setSearch({ key: v || undefined, keyPrefix: undefined })}
           />
-        </Space>
-        <Space size={8}>
-          <Typography.Text type="secondary">{t("usage.filters.source")}</Typography.Text>
-          <Select
-            style={{ minWidth: 140 }}
+        </Field>
+        <Field label={t("usage.filters.source")}>
+          <OptionSelect
+            className="min-w-36"
             aria-label={t("usage.filters.source")}
-            value={source ?? ""}
+            value={source ?? ALL_SOURCES}
             options={[
-              { value: "", label: t("usage.filters.allSources") },
+              { value: ALL_SOURCES, label: t("usage.filters.allSources") },
               { value: "api", label: t("usage.source.api") },
               { value: "playground", label: t("usage.source.playground") },
               { value: "batch", label: t("usage.source.batch") },
               { value: "evaluation", label: t("usage.source.evaluation") },
             ]}
-            onChange={(v) => setSearch({ source: v || undefined })}
+            onChange={(v) => setSearch({ source: v === ALL_SOURCES ? undefined : v })}
           />
-        </Space>
-      </Space>
+        </Field>
+      </div>
       {keyQuery.error && <Notice tone="warning" className="mb-4" title={t("state.loadFailed")}>{t("usage.filters.key")}</Notice>}
-      {prefixMissing && <Alert type="info" showIcon style={{ marginBottom: 16 }} message={t("usage.keyPrefixMissing", { prefix: keyPrefix })} />}
+      {prefixMissing && <Notice className="mb-4" title={t("usage.keyPrefixMissing", { prefix: keyPrefix })} />}
       <QueryState query={query} isEmpty={(d) => d.totals.requests === 0 && d.rows.length === 0}>
         {(d) => (
           <>
             <StatCards items={cards()} />
-            <Card style={{ marginBottom: 16 }}>
-              <Space wrap align="center" style={{ width: "100%", marginBottom: 8 }}>
-                <Typography.Title level={5} style={{ margin: 0 }}>
-                  {t(mode === "in" ? "usage.chart.inputTitle" : "usage.chart.outputTitle", { granularity: t(`granularityName.${d.range.granularity}`) })}
-                </Typography.Title>
+            <Panel>
+              <ChartTitle extra={<>
                 <Segmented
+                  label={t("usage.chart.aria")}
                   value={mode}
                   onChange={(v) => setMode(v as "in" | "out")}
                   options={[{ value: "in", label: t("usage.chart.modeIn") }, { value: "out", label: t("usage.chart.modeOut") }]}
                 />
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t(mode === "in" ? "usage.chart.metaIn" : "usage.chart.metaOut")}</Typography.Text>
-              </Space>
+                <span className="text-label text-fg-muted">{t(mode === "in" ? "usage.chart.metaIn" : "usage.chart.metaOut")}</span>
+              </>}>
+                {t(mode === "in" ? "usage.chart.inputTitle" : "usage.chart.outputTitle", { granularity: t(`granularityName.${d.range.granularity}`) })}
+              </ChartTitle>
               <EChart option={chart(d)} height={340} label={t("usage.chart.aria")} />
-            </Card>
+            </Panel>
             {/* The grouping shapes only the details, so it sits on them, where its effect is seen. */}
-            <Card
-              styles={{ body: { padding: 0 } }}
-              title={<Space align="baseline"><span>{t("usage.table.title")}</span><Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>{t("usage.table.hint")}</Typography.Text></Space>}
+            <Panel flush title={<><span>{t("usage.table.title")}</span><span className="text-label font-normal text-fg-muted">{t("usage.table.hint")}</span></>}
               extra={
-                <Space size={8}>
-                  <Typography.Text type="secondary">{t("usage.filters.group")}</Typography.Text>
+                <Field label={t("usage.filters.group")}>
                   <Segmented
+                    label={t("usage.filters.group")}
                     value={group}
-                    onChange={(v) => setSearch({ group: v === "key" ? undefined : String(v) })}
+                    onChange={(v) => setSearch({ group: v === "key" ? undefined : v })}
                     options={GROUPS.map((g) => ({ value: g, label: t(`usage.group.${g}`) }))}
                   />
-                </Space>
+                </Field>
               }
             >
               <UsageTable tree={tree} totals={d.totals} group={group} granularity={d.range.granularity} tz={tz} />
-            </Card>
+            </Panel>
             <BackfillNote range={d.range} kind="usage" />
-            <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("zoneNote", { zone: d.range.time_zone || tz })}</Typography.Paragraph>
+            <Note>{t("zoneNote", { zone: d.range.time_zone || tz })}</Note>
           </>
         )}
       </QueryState>

@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
-import { Input, Tag, Tooltip, Typography } from "antd";
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Badge, type BadgeStatus } from "../../components/ui/badge";
+import { Tooltip } from "../../components/ui/tooltip";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
 import { detailExpandable } from "../../components/detail/DetailDrawer";
 import { formatTime } from "../../i18n/datetime";
@@ -14,7 +15,7 @@ import { WarningMark } from "../networks/networkDisplay";
 import { cacheBytesByNode, cacheLimitOf } from "./storageFiles";
 import StorageNodeMountOptions, { mountOptionsText } from "./StorageNodeMountOptions";
 
-const stateColor: Record<string, string> = { ready: "green", mounting: "blue", failed: "red", unresponsive: "orange", unsupported: "default", offline: "default" };
+const stateStatus: Record<string, BadgeStatus> = { ready: "success", mounting: "info", failed: "danger", unresponsive: "warning", unsupported: "neutral", offline: "neutral" };
 
 /**
  * Every node the storage applies to: its state there, where it is mounted, and
@@ -26,14 +27,9 @@ const stateColor: Record<string, string> = { ready: "green", mounting: "blue", f
 export default function StorageNodesTab({ storage, files, isAdmin, onChanged }: { storage: Storage; files: StorageModelFile[]; isAdmin: boolean; onChanged: () => void }) {
   const { t } = useTranslation("storage");
   const { t: tCommon } = useTranslation("common");
-  const [search, setSearch] = useState("");
   const cached = useMemo(() => cacheBytesByNode(files), [files]);
   const withCache = storageTypeInfo(storage.type).cache;
-  const rows = useMemo(() => {
-    const all = storage.nodes.all ?? [];
-    const needle = search.trim().toLowerCase();
-    return needle ? all.filter((n) => nodeRowName(n).toLowerCase().includes(needle)) : all;
-  }, [storage.nodes.all, search]);
+  const rows = useMemo(() => storage.nodes.all ?? [], [storage.nodes.all]);
 
   // The row keeps what the table is read for (where, whether it works, how
   // full it is); the mount, the cache disk, the state's detail and since when
@@ -55,9 +51,9 @@ export default function StorageNodesTab({ storage, files, isAdmin, onChanged }: 
       title: t("nodes.column.state"),
       width: 130,
       sortValue: (n) => n.state,
-      filters: Object.keys(stateColor).map((state) => ({ value: state, text: storageStateLabel(t, state) })),
+      filters: Object.keys(stateStatus).map((state) => ({ value: state, text: storageStateLabel(t, state) })),
       onFilter: (value, n) => n.state === value,
-      render: (_, n) => <Tag color={stateColor[n.state] ?? "default"} className="status-tag" title={storageStateLabel(t, n.state)} style={{ marginInlineEnd: 0 }}>{storageStateLabel(t, n.state)}</Tag>,
+      render: (_, n) => <Badge size="sm" status={stateStatus[n.state] ?? "neutral"} className="status-tag" title={storageStateLabel(t, n.state)}>{storageStateLabel(t, n.state)}</Badge>,
     },
     {
       key: "capacity",
@@ -81,7 +77,7 @@ export default function StorageNodesTab({ storage, files, isAdmin, onChanged }: 
         <div style={{ gridColumn: "1 / -1" }}>
           <dt>{t(withCache ? "nodes.column.mountAndCache" : "nodes.column.path")}</dt>
           <dd>
-            {n.path ? <Typography.Text code>{n.path}</Typography.Text> : "—"}
+            {n.path ? <code className="font-mono">{n.path}</code> : "—"}
             {withCache && n.cache_path && <div>{t("nodes.cacheAt", { path: n.cache_path })}</div>}
           </dd>
         </div>
@@ -96,7 +92,7 @@ export default function StorageNodesTab({ storage, files, isAdmin, onChanged }: 
         )}
         <div>
           <dt>{t("nodes.column.updated")}</dt>
-          <dd>{n.updated_at ? <Tooltip title={formatTime(n.updated_at)}><span>{agoText(t, seconds)}</span></Tooltip> : "—"}</dd>
+          <dd>{n.updated_at ? <Tooltip content={formatTime(n.updated_at)}><span tabIndex={0}>{agoText(t, seconds)}</span></Tooltip> : "—"}</dd>
         </div>
         {options && (
           <div style={{ gridColumn: "1 / -1" }}>
@@ -119,7 +115,7 @@ export default function StorageNodesTab({ storage, files, isAdmin, onChanged }: 
                 </>
               )}
               {detail && <div>{detail}</div>}
-              {n.needs_own_directory && <Typography.Text type="warning">{t("nodes.ownDirectoryHint")}</Typography.Text>}
+              {n.needs_own_directory && <span className="text-fg-warning">{t("nodes.ownDirectoryHint")}</span>}
             </dd>
           </div>
         )}
@@ -128,15 +124,15 @@ export default function StorageNodesTab({ storage, files, isAdmin, onChanged }: 
   };
   return (
     <ResourceTable<StorageNodeStatus>
-        tableId="storage-nodes"
-        rowKey="node_uuid"
-        columns={columns}
-        data={rows}
-        emptyDescription={t(storage.nodes.total === 0 ? "health.none" : "nodes.empty")}
-        toolbar={<Input.Search allowClear aria-label={t("nodes.search")} placeholder={t("nodes.search")} value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 280 }} />}
-        onRow={(n) => ({ className: n.state === "offline" ? "storage-node-offline" : undefined })}
-        columnSettings={false}
-        expandable={detailExpandable<StorageNodeStatus>(extra, { expand: t("detail.expand"), collapse: t("detail.collapse") })}
-      />
+      tableId="storage-nodes"
+      rowKey="node_uuid"
+      columns={columns}
+      data={rows}
+      emptyDescription={t(storage.nodes.total === 0 ? "health.none" : "nodes.empty")}
+      search={{ label: t("nodes.search"), text: (n) => [nodeRowName(n)], emptyDescription: t("nodes.empty") }}
+      onRow={(n) => ({ className: n.state === "offline" ? "storage-node-offline" : undefined })}
+      embedded
+      expandable={detailExpandable<StorageNodeStatus>(extra, { expand: t("detail.expand"), collapse: t("detail.collapse") })}
+    />
   );
 }

@@ -1,5 +1,6 @@
-import { Tag, Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
+import { Badge } from "../../components/ui/badge";
+import { Tooltip } from "../../components/ui/tooltip";
 import type { Storage } from "../../storageTypes";
 import { storageTypeLabel } from "../../storageDisplay";
 
@@ -8,9 +9,9 @@ export default function StorageTags({ storage, withType = false }: { storage: St
   const { t } = useTranslation("storage");
   return (
     <>
-      {withType && <Tag color="blue">{storageTypeLabel(t, storage.type)}</Tag>}
-      {storage.is_default && <Tag color="gold">{t("tag.default")}</Tag>}
-      {!storage.enabled && <Tooltip title={t("tag.readOnlyHelp")}><Tag color="orange">{t("tag.readOnly")}</Tag></Tooltip>}
+      {withType && <Badge size="sm" color="blue">{storageTypeLabel(t, storage.type)}</Badge>}
+      {storage.is_default && <Badge size="sm" color="amber">{t("tag.default")}</Badge>}
+      {!storage.enabled && <Tooltip content={t("tag.readOnlyHelp")}><Badge size="sm" status="warning" tabIndex={0}>{t("tag.readOnly")}</Badge></Tooltip>}
     </>
   );
 }

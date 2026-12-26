@@ -305,8 +305,8 @@ export default function CloudProvidersPage() {
     {
       key: "action",
       role: "actions",
-      // Three icon buttons at most: a row with more folds the rest into a menu.
-      width: 120,
+      // Reserve room for the two frequent actions and More.
+      width: 132,
       render: (_: unknown, row: PlatformRow) => {
         if (row.type === "cluster") return isAdmin ? <KubeEntryActions cluster={row.cluster} onChanged={() => void clusters.refetch()} /> : null;
         if (row.type === "slurm") return isAdmin ? <SlurmEntryActions cluster={row.slurm} onChanged={() => void slurm.refetch()} /> : null;
@@ -316,8 +316,7 @@ export default function CloudProvidersPage() {
           <RowActions label={p.name} actions={[
             { key: "edit", label: t("table.edit"), icon: ConsoleIcon.edit, common: true, onSelect: () => openEdit(p) },
             { key: "sync", label: t("table.sync"), icon: ConsoleIcon.refresh, common: true, disabled: !syncable, hint: syncable ? undefined : t("table.comingSoon"), loading: syncing === p.id, onSelect: () => void doSync(p.id) },
-            // The row keeps its three buttons; the connection test folds into the menu.
-            { key: "delete", label: t("table.delete"), icon: ConsoleIcon.delete, common: true, danger: true, onSelect: () => confirmDelete(p) },
+            { key: "delete", label: t("table.delete"), icon: ConsoleIcon.delete, danger: true, onSelect: () => confirmDelete(p) },
             { key: "test", label: t("test.run"), icon: ConsoleIcon.networks, onSelect: () => setTestJob({ run: (onCheck, signal) => api.testSavedProviderConnection(p.id, onCheck, undefined, signal) }) },
           ]} />
         );
@@ -353,7 +352,6 @@ export default function CloudProvidersPage() {
     <>
       <PageHeader
         title={t("platforms.title")}
-        description={t("platforms.description")}
         // The connected table below already counts them; the header only acts.
         extra={<Button variant="primary" onClick={() => openAdd()}>{t("page.add")}</Button>}
       />
@@ -365,7 +363,7 @@ export default function CloudProvidersPage() {
           <div className="mb-3"><Notice tone="info" title={t("page.schemaMissing")} children={t("page.schemaMissingDescription")} /></div>
         )}
         {(kindInfos.length > 0 || (isAdmin && (clusterCategory || slurmCategory))) && (
-          <Container className="rounded-2xl">
+          <Container>
             <div className="provider-kind-grid">
               {kindInfos.map((kind) => kindCard(kind.kind, providerKindLabel(t, kind.kind, kind.label, language), kind.resources ?? [], () => openAdd(kind.kind), kind.homepage))}
               {/* Connecting a cluster makes an enrollment token, which only an administrator may. */}
@@ -386,72 +384,70 @@ export default function CloudProvidersPage() {
             </span>
           )}
         </div>
-        {/* The list sits in a bordered panel like the other list pages. */}
-        <div className="rounded-xl border border-border-subtle bg-surface-floating p-4">
-          {summary.invalid > 0 && (
-            <div className="mb-3"><Notice tone="warning" title={t("page.invalidMessage")} children={t("page.invalidDescription")} /></div>
-          )}
-          {/* The accounts are still listed; what is missing is the clusters connected on their own and where each cluster stands. */}
-          {clusters.error && (
-            <div className="mb-3">
-              <Notice tone="warning" title={t("page.clustersFailed")} children={clusters.error.message}
-                action={<Button variant="secondary" size="sm" onClick={() => void clusters.refetch()}>{t("instances.retry")}</Button>} />
+        {summary.invalid > 0 && (
+          <div className="mb-3"><Notice tone="warning" title={t("page.invalidMessage")} children={t("page.invalidDescription")} /></div>
+        )}
+        {/* The accounts are still listed; what is missing is the clusters connected on their own and where each cluster stands. */}
+        {clusters.error && (
+          <div className="mb-3">
+            <Notice tone="warning" title={t("page.clustersFailed")} children={clusters.error.message}
+              action={<Button variant="secondary" size="sm" onClick={() => void clusters.refetch()}>{t("instances.retry")}</Button>} />
+          </div>
+        )}
+        {slurm.error && (
+          <div className="mb-3">
+            <Notice tone="warning" title={t("page.slurmClustersFailed")} children={slurm.error.message}
+              action={<Button variant="secondary" size="sm" onClick={() => void slurm.refetch()}>{t("instances.retry")}</Button>} />
+          </div>
+        )}
+        <ResourceTable<PlatformRow>
+          // A different row in the address opens the list anew with it; the filters follow the address as they change.
+          key={`${openedRow ?? ""}|${openedCluster ?? ""}`}
+          tableId="providers"
+          rowKey="key"
+          error={error}
+          loading={loading}
+          columns={columns}
+          data={rows}
+          // The list keeps itself current; syncing is what brings the vendors' side in. A failed read can still be retried.
+          onRefresh={error ? refetchAll : undefined}
+          emptyDescription={t("platforms.empty")}
+          filteredEmptyDescription={t("platforms.filteredEmpty")}
+          emptyKind="data"
+          onFilterStateChange={(filters) => {
+            // The Connects column is keyed resources; its address parameter stays the singular ?resource= links use.
+            const params = withListParams(searchParams, ["category", "state", "resource"], { ...filters, resource: filters.resources });
+            if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true });
+          }}
+          search={{ label: t("platforms.search"), emptyDescription: t("platforms.noMatch"), text: (row) => [rowName(row), rowKind(row) && kindLabel(rowKind(row))] }}
+          toolbar={
+            <div className="flex flex-wrap items-center gap-2 text-body text-fg-muted">
+              <Button variant="secondary" leadingIcon={ConsoleIcon.refresh} onClick={() => void doSyncAll()} loading={syncingAll} disabled={syncableCount === 0}>{t("page.syncAll")}</Button>
+              {lastSynced && <span>{t("page.lastSynced", { time: formatTime(lastSynced) })}</span>}
             </div>
-          )}
-          {slurm.error && (
-            <div className="mb-3">
-              <Notice tone="warning" title={t("page.slurmClustersFailed")} children={slurm.error.message}
-                action={<Button variant="secondary" size="sm" onClick={() => void slurm.refetch()}>{t("instances.retry")}</Button>} />
-            </div>
-          )}
-          <ResourceTable<PlatformRow>
-            // A different row in the address opens the list anew with it; the filters follow the address as they change.
-            key={`${openedRow ?? ""}|${openedCluster ?? ""}`}
-            tableId="providers"
-            rowKey="key"
-            error={error}
-            loading={loading}
-            columns={columns}
-            data={rows}
-            // The list keeps itself current; syncing is what brings the vendors' side in. A failed read can still be retried.
-            onRefresh={error ? refetchAll : undefined}
-            emptyDescription={t("platforms.empty")}
-            filteredEmptyDescription={t("platforms.filteredEmpty")}
-            emptyKind="data"
-            onFilterStateChange={(filters) => {
-              // The Connects column is keyed resources; its address parameter stays the singular ?resource= links use.
-              const params = withListParams(searchParams, ["category", "state", "resource"], { ...filters, resource: filters.resources });
-              if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true });
-            }}
-            toolbar={
-              <div className="flex flex-wrap items-center gap-2 text-body text-fg-muted">
-                <Button variant="secondary" leadingIcon={ConsoleIcon.refresh} onClick={() => void doSyncAll()} loading={syncingAll} disabled={syncableCount === 0}>{t("page.syncAll")}</Button>
-                {lastSynced && <span>{t("page.lastSynced", { time: formatTime(lastSynced) })}</span>}
-              </div>
-            }
-            expandable={{
-              defaultExpandedRowKeys: openedRow ? [openedRow] : undefined,
-              expandedRowRender: (row) => row.type === "cluster"
-                ? <StandaloneClusterDetail cluster={row.cluster} />
-                : row.type === "slurm"
-                ? <StandaloneSlurmDetail cluster={row.slurm} admin={isAdmin} onChanged={() => void slurm.refetch()} />
-                : (
-                  <ProviderResources
-                    provider={row.provider}
-                    kindInfo={kindInfoOf(row.provider.kind)}
-                    refreshKey={`${row.provider.updated_at}:${instanceRefreshVersion}`}
-                    entries={entries}
-                    slurmEntries={slurm.data?.items ?? []}
-                    onEntriesChanged={refetchAll}
-                    admin={isAdmin}
-                    focusCluster={row.key === openedRow ? openedCluster : null}
-                    onSync={canSync(row.provider.kind) ? () => void doSync(row.provider.id) : undefined}
-                    syncing={syncing === row.provider.id}
-                  />
-                ),
-            }}
-          />
-        </div>
+          }
+          expandable={{
+            defaultExpandedRowKeys: openedRow ? [openedRow] : undefined,
+            expandedRowRender: (row) => row.type === "cluster"
+              ? <StandaloneClusterDetail cluster={row.cluster} />
+              : row.type === "slurm"
+              ? <StandaloneSlurmDetail cluster={row.slurm} admin={isAdmin} onChanged={() => void slurm.refetch()} />
+              : (
+                <ProviderResources
+                  provider={row.provider}
+                  kindInfo={kindInfoOf(row.provider.kind)}
+                  refreshKey={`${row.provider.updated_at}:${instanceRefreshVersion}`}
+                  entries={entries}
+                  slurmEntries={slurm.data?.items ?? []}
+                  onEntriesChanged={refetchAll}
+                  admin={isAdmin}
+                  focusCluster={row.key === openedRow ? openedCluster : null}
+                  onSync={canSync(row.provider.kind) ? () => void doSync(row.provider.id) : undefined}
+                  syncing={syncing === row.provider.id}
+                />
+              ),
+          }}
+        />
       </section>
 
       <ProviderConfigModal

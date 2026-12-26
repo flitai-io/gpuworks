@@ -20,6 +20,10 @@ ui/dist/
 ui/node_modules/
 ui/tsconfig.tsbuildinfo
 ui/coverage/
+# UI check reports (scripts/ui_check_ci.sh in CI, or its tools run by hand)
+ui-check-report/
+ui-flows-report/
+component-gallery-report/
 coverage*.out
 .livedemo/
 

@@ -1,3 +1,4 @@
+import { chooseOption, openSelect } from "./helpers/zeronSelect.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -9,7 +10,9 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "http://localhost/",
 });
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 for (const name of [
+  "Document", "KeyboardEvent", "AbortController", "AbortSignal", "HTMLInputElement", "HTMLButtonElement", "ShadowRoot", "NodeFilter",
   "window",
   "document",
   "navigator",
@@ -70,8 +73,8 @@ await i18n.use(initReactI18next).init({
 const { act, cleanup, fireEvent, render, screen, waitFor } = await import(
   "@testing-library/react"
 );
-const { Form } = await import("antd");
 const { api } = await import("../src/api.ts");
+const { useDeployForm, useDeployWatch, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployWeightSourceModal = (await import("../src/pages/deploy/DeployWeightSourceModal.tsx")).default;
 const useTemplateWeightSource = (
   await import("../src/pages/deploy/useTemplateWeightSource.ts")
@@ -137,7 +140,7 @@ const twoSources = spec([
 const oneSource = spec([{ provider: "modelscope", repo_id: "Org/Model" }]);
 
 function Host({ selection, engine = "vllm", initialSource, initialEnv, mayRegister }: { selection: unknown; engine?: string; initialSource?: Record<string, unknown>; initialEnv?: { key: string; value: string }[]; mayRegister?: boolean }) {
-  const [form] = Form.useForm();
+  const form = useDeployForm({ model_source: initialSource, container_env_rows: initialEnv });
   if (selection) declared = (selection as { spec: typeof declared }).spec;
   const state = useTemplateWeightSource({
     form,
@@ -146,9 +149,9 @@ function Host({ selection, engine = "vllm", initialSource, initialEnv, mayRegist
     engineProfile: { name: engine } as never,
     mayRegister,
   });
-  const values = Form.useWatch([], { form, preserve: true }) as Record<string, unknown> | undefined;
+  const values = useDeployWatch([], { form, preserve: true }) as Record<string, unknown> | undefined;
   return (
-    <Form form={form} initialValues={{ model_source: initialSource, container_env_rows: initialEnv }}>
+    <DeploymentForm form={form}>
       <span data-testid="modal-state">
         {state.modalOpen ? "open" : "closed"}
       </span>
@@ -173,7 +176,7 @@ function Host({ selection, engine = "vllm", initialSource, initialEnv, mayRegist
         onConfirm={state.confirm}
         mayRegister={state.mayRegister}
       />
-    </Form>
+    </DeploymentForm>
   );
 }
 
@@ -186,10 +189,7 @@ const mount = (selection: unknown, engine?: string, mayRegister?: boolean) =>
 const text = (id: string) => screen.getByTestId(id).textContent;
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 30)));
 const okButton = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
-const chooseSource = (label: string) => {
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Choose a model source" }));
-  fireEvent.click(screen.getByText(label, { selector: ".ant-select-item-option-content" }));
-};
+const chooseSource = (label: string) => chooseOption(screen.getByRole("combobox", { name: "Choose a model source" }), label);
 // Registering waits for the server's test of the chosen source to say proceed.
 const confirmSource = async () => {
   await waitFor(() => assert.equal(okButton(deployLocale.action.registerAndDeploy).disabled, false));
@@ -214,9 +214,9 @@ test("a template with local and public weights offers only downloadable sources 
   const { registered } = serve([]);
   mount(spec([{ provider: "local", repo_id: "org/private-model" }, { provider: "huggingface", repo_id: "org/public-model" }]));
   await waitFor(() => assert.equal(text("modal-state"), "open"));
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Choose a model source" }));
+  await openSelect(screen.getByRole("combobox", { name: "Choose a model source" }));
   assert.equal(screen.queryByText("Hugging Face · org/private-model") === null, true, "local weights must not be disguised as Hugging Face");
-  fireEvent.click(screen.getByText("Hugging Face · org/public-model", { selector: ".ant-select-item-option-content" }));
+  await (await import("@testing-library/user-event")).default.setup().keyboard("{Enter}");
   await confirmSource();
   await waitFor(() => assert.equal(text("model-id"), "101"));
   assert.deepEqual(registered.map((value) => (value as { source: string; source_id: string }).source_id), ["org/public-model"]);
@@ -246,7 +246,7 @@ test("a previous source confirmation cannot register or replace weights after se
   await waitFor(() => assert.equal(held.length, 1));
   await act(async () => held[0].release());
   await waitFor(() => assert.equal(text("modal-state"), "open"));
-  chooseSource("Hugging Face · org/model");
+  await chooseSource("Hugging Face · org/model");
   await confirmSource();
   await waitFor(() => assert.equal(held.length, 2));
   const localSelection = { spec: { name: "local-spec", source: "user", engine: "vllm", image: "local-image", weight_sources: [{ provider: "local", repo_id: "org/private-model" }] } };
@@ -314,12 +314,12 @@ test("no registered model matches and several sources are declared: the user cho
   const { registered } = serve([{ id: 4, source: "modelscope", source_id: "org/other" }]);
   mount(twoSources);
   await waitFor(() => assert.equal(text("modal-state"), "open"));
-  assert.ok(screen.getByText(deployLocale.action.selectWeightSource, { selector: ".ant-modal-title" }));
+  assert.ok(screen.getByText(deployLocale.action.selectWeightSource, { selector: "h2" }));
   assert.equal(okButton(deployLocale.action.registerAndDeploy).disabled, true, "no source is chosen yet");
-  assert.equal(screen.queryByText("ModelScope · org/model", { selector: ".ant-select-selection-item" }), null, "ModelScope is not the default");
+  assert.equal(screen.queryByText("ModelScope · org/model", { selector: "[data-slot=select-value]" }), null, "ModelScope is not the default");
   await settle();
   assert.equal(registered.length, 0);
-  chooseSource("ModelScope · org/model");
+  await chooseSource("ModelScope · org/model");
   await waitFor(() => assert.equal(okButton(deployLocale.action.registerAndDeploy).disabled, false));
   await confirmSource();
   await waitFor(() => assert.equal(text("model-id"), "101"));
@@ -334,7 +334,7 @@ test("one registered model matches: it is listed with where its files are and pr
   await waitFor(() => assert.equal(text("modal-state"), "open"));
   assert.ok(screen.getByText("My HF copy"));
   assert.ok(screen.getByText("2 node(s) · 1 shared storage(s)"));
-  assert.equal((screen.getByRole("radio", { name: /My HF copy/ }) as HTMLInputElement).checked, true);
+  assert.equal((screen.getByRole("radio", { name: /My HF copy/ }) as HTMLInputElement).getAttribute("aria-checked") === "true", true);
   await settle();
   assert.equal(text("model-id"), "", "nothing is used before the user confirms");
   fireEvent.click(okButton(useModelLabel));
@@ -353,8 +353,8 @@ test("several registered models match: none is preselected and the user picks on
   mount(twoSources);
   await waitFor(() => assert.equal(text("modal-state"), "open"));
   assert.equal(okButton(useModelLabel).disabled, true);
-  assert.equal((screen.getByRole("radio", { name: /HF copy/ }) as HTMLInputElement).checked, false);
-  assert.equal((screen.getByRole("radio", { name: /MS copy/ }) as HTMLInputElement).checked, false);
+  assert.equal((screen.getByRole("radio", { name: /HF copy/ }) as HTMLInputElement).getAttribute("aria-checked") === "true", false);
+  assert.equal((screen.getByRole("radio", { name: /MS copy/ }) as HTMLInputElement).getAttribute("aria-checked") === "true", false);
   fireEvent.click(screen.getByRole("radio", { name: /MS copy/ }));
   fireEvent.click(okButton(useModelLabel));
   await waitFor(() => assert.equal(text("model-id"), "8"));
@@ -369,7 +369,7 @@ test("declining the registered model lists the template's sources and registers 
   assert.equal(screen.queryByRole("combobox", { name: "Choose a model source" }), null, "sources are not offered while a model is preselected");
   fireEvent.click(screen.getByRole("radio", { name: fromTemplateLabel }));
   assert.equal(okButton(deployLocale.action.registerAndDeploy).disabled, true);
-  chooseSource("ModelScope · org/model");
+  await chooseSource("ModelScope · org/model");
   await confirmSource();
   await waitFor(() => assert.equal(text("model-id"), "101"));
   assert.deepEqual(registered.map((r) => (r as { source: string }).source), ["modelscope"]);
@@ -425,7 +425,7 @@ test("a failed lookup on confirming a source registers nothing and keeps the dia
   await waitFor(() => assert.equal(held.length, 1));
   await act(async () => held[0].release());
   await waitFor(() => assert.equal(text("modal-state"), "open"));
-  chooseSource("Hugging Face · org/model");
+  await chooseSource("Hugging Face · org/model");
   await confirmSource();
   await waitFor(() => assert.equal(held.length, 2));
   await act(async () => held[1].fail(new Error("server down")));
@@ -550,7 +550,7 @@ test("a chosen source is registered only after the server's test of it says proc
   await waitFor(() => assert.equal(text("modal-state"), "open"));
   assert.deepEqual(asked, [], "nothing is tested before a source is chosen");
 
-  chooseSource("Hugging Face · org/model");
+  await chooseSource("Hugging Face · org/model");
   await screen.findByText("the management node reached none of huggingface.co");
   assert.equal(okButton(deployLocale.action.registerAndDeploy).disabled, true);
   fireEvent.click(okButton(deployLocale.action.registerAndDeploy));
@@ -558,13 +558,13 @@ test("a chosen source is registered only after the server's test of it says proc
   assert.deepEqual(registered, [], "a source the server did not pass registers nothing");
 
   // Another source is tested on its own; the refusal of the first does not stand for it.
-  chooseSource("ModelScope · org/model");
+  await chooseSource("ModelScope · org/model");
   await screen.findByText("modelscope.cn serves this model.");
   assert.equal(screen.queryByText("the management node reached none of huggingface.co"), null);
   assert.equal(okButton(deployLocale.action.registerAndDeploy).disabled, false);
 
   // Back on the refused source the action is disabled again until a new test passes.
-  chooseSource("Hugging Face · org/model");
+  await chooseSource("Hugging Face · org/model");
   await screen.findByText("the management node reached none of huggingface.co");
   assert.equal(okButton(deployLocale.action.registerAndDeploy).disabled, true);
   huggingFaceUp = true;
@@ -581,7 +581,7 @@ test("the action stays disabled while a source is being tested and when the test
   serve([], { probe: () => new Promise((resolve, reject) => { settleProbe = (fail) => fail ? reject(new Error("503 from the server")) : resolve({ proceed: true, present: true }); }) });
   mount(twoSources);
   await waitFor(() => assert.equal(text("modal-state"), "open"));
-  chooseSource("ModelScope · org/model");
+  await chooseSource("ModelScope · org/model");
   await screen.findByText(deployLocale.sourceTest.testing);
   assert.equal(okButton(deployLocale.action.registerAndDeploy).disabled, true);
   await act(async () => settleProbe?.(true));

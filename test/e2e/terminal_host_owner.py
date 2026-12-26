@@ -35,7 +35,7 @@ class Owner:
         self.username = 'e2e-' + run_id + '-host-reader'
         now = datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(self.db) as db:
-            cursor = db.execute("INSERT INTO users(username,password_hash,role,created_at,updated_at) SELECT ?,password_hash,'user',?,? FROM users WHERE username='admin'", (self.username, now, now))
+            cursor = db.execute("INSERT INTO users(tenant_id,username,password_hash,role,created_at,updated_at) SELECT tenant_id,?,password_hash,'user',?,? FROM users WHERE username='admin'", (self.username, now, now))
             require(cursor.rowcount == 1, 'owned user not created')
         status, value = self.call('POST', '/api/v1/nodes', {'name': 'e2e-' + run_id + '-host-second',
                                                         'server_url': self.server.base})

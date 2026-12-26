@@ -8,6 +8,7 @@ const { i18n, locale } = await createI18n(["settings", "common"]);
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { default: AIConfigModal } = await import("../src/pages/settings/AIConfigModal.tsx");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback");
 const { default: TelemetryCard } = await import("../src/pages/settings/TelemetryCard.tsx");
 const { default: CredentialDrawer } = await import("../src/pages/settings/pull/CredentialDrawer.tsx");
 const { default: PullRuleDrawer } = await import("../src/pages/settings/pull/PullRuleDrawer.tsx");
@@ -62,6 +63,7 @@ function outboundFixture(reply?: (call: Call, policy: Policy) => Response | unde
 
 afterEach(() => {
   cleanup();
+  message.destroy();
   globalThis.fetch = originalFetch;
   assert.deepEqual(unexpectedRequests.splice(0), [], "the HTTP fixture must account for every request");
 });
@@ -300,7 +302,7 @@ test("saving a collector configuration can allow its endpoint before the exporte
     if (call.path === "/api/v1/telemetry/export" && call.method === "PUT") return json({ ...call.body, headers: [], status });
     return undefined;
   });
-  render(<I18nextProvider i18n={i18n}><TelemetryCard /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><TelemetryCard /></I18nextProvider>);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("checkbox", { name: /collector\.internal/ }));
   await user.click(screen.getByRole("button", { name: locale.settings.common.save, exact: true }));

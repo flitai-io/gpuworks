@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -85,8 +86,8 @@ await i18n.use(initReactI18next).init({
 
 const { cleanup, render, screen, waitFor, within } =
   await import("@testing-library/react");
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployQuickForm = (
   await import("../src/pages/deploy/DeployQuickForm.tsx")
 ).default;
@@ -124,7 +125,7 @@ const w = deployLocale.workbench;
 function renderQuick(initialValues: Record<string, unknown>, result: unknown) {
   function Host() {
     return (
-      <Form initialValues={{ engine: "vllm", image_mode: "auto", command_mode: "engine", ...initialValues }}>
+      <DeploymentForm form={createDeployForm({ engine: "vllm", image_mode: "auto", command_mode: "engine", ...initialValues })}>
         <DeployQuickForm
           templates={[]}
           nodes={[]}
@@ -137,7 +138,7 @@ function renderQuick(initialValues: Record<string, unknown>, result: unknown) {
           preflighting={false}
           runPreflight={() => {}}
         />
-      </Form>
+      </DeploymentForm>
     );
   }
   return render(
@@ -241,14 +242,14 @@ test("the degree inputs take whole numbers from the server's dictionary", async 
       { key: "pp", type: "integer", min: 2, step: 1 },
     ],
   } as never;
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: "vllm", image_mode: "auto", command_mode: "engine", node_selection_mode: "multi", nnodes: 2, units_placement: "manual" });
     form = instance;
     return (
-      <Form form={instance} initialValues={{ engine: "vllm", image_mode: "auto", command_mode: "engine", node_selection_mode: "multi", nnodes: 2, units_placement: "manual" }}>
+      <DeploymentForm form={instance}>
         <DeployQuickForm templates={[]} nodes={[]} selectedModel={model} profile={withDegrees} engine="vllm" images={[]} result={null} preflight={null} preflighting={false} runPreflight={() => {}} />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -258,8 +259,8 @@ test("the degree inputs take whole numbers from the server's dictionary", async 
   );
   const tp = screen.getByLabelText(w.resource.tp) as HTMLInputElement;
   const pp = screen.getByLabelText(w.resource.pp) as HTMLInputElement;
-  assert.equal(tp.getAttribute("aria-valuemin"), "1");
-  assert.equal(pp.getAttribute("aria-valuemin"), "2", "the least value is the dictionary's, not the form's own");
+  assert.equal(tp.getAttribute("min"), "1");
+  assert.equal(pp.getAttribute("min"), "2", "the least value is the dictionary's, not the form's own");
   fireEvent.change(tp, { target: { value: "1.5" } });
   fireEvent.blur(tp);
   await waitFor(() => assert.ok(Number.isInteger(form?.getFieldValue("tp")), `tp = ${form?.getFieldValue("tp")}`));

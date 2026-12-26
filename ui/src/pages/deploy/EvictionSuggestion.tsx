@@ -1,4 +1,5 @@
-import { Alert, Button, Typography } from "antd";
+import { Button } from "../../components/ui/button";
+import { Alert } from "../../pages/DeploymentControls";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type EvictionSuggestion as Suggestion } from "../../api";
@@ -88,13 +89,13 @@ export default function EvictionSuggestionAlert({ suggestion, onSlept, deploymen
   const description = (() => {
     switch (phase.kind) {
       case "sleeping":
-        return <Typography.Text>{t("eval.evictionSleeping", { deployment: suggestion.deployment })}</Typography.Text>;
+        return <span>{t("eval.evictionSleeping", { deployment: suggestion.deployment })}</span>;
       case "slept":
-        return <Typography.Text type="success">{t("eval.evictionSlept", { deployment: suggestion.deployment })}</Typography.Text>;
+        return <span className="text-fg-success">{t("eval.evictionSlept", { deployment: suggestion.deployment })}</span>;
       case "failed":
-        return <Typography.Text type="danger">{t("eval.evictionFailed", { deployment: suggestion.deployment, detail: phase.detail })}</Typography.Text>;
+        return <span className="text-fg-danger">{t("eval.evictionFailed", { deployment: suggestion.deployment, detail: phase.detail })}</span>;
       case "timeout":
-        return <Typography.Text type="danger">{t("eval.evictionTimeout", { deployment: suggestion.deployment, minutes: Math.round(timeoutMs / 60000) })}</Typography.Text>;
+        return <span className="text-fg-danger">{t("eval.evictionTimeout", { deployment: suggestion.deployment, minutes: Math.round(timeoutMs / 60000) })}</span>;
       default:
         return t("eval.evictionDescription", { gpus: suggestion.gpu_indexes.join(", ") });
     }
@@ -109,7 +110,7 @@ export default function EvictionSuggestionAlert({ suggestion, onSlept, deploymen
         description={description}
         action={
           phase.kind === "slept" ? null : (
-            <Button size="small" type="primary" loading={phase.kind === "sleeping"} onClick={() => setChoosingMode(true)}>
+            <Button size="sm" loading={phase.kind === "sleeping"} onClick={() => setChoosingMode(true)} variant="primary">
               {t("eval.sleepAndReevaluate")}
             </Button>
           )

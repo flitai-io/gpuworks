@@ -30,7 +30,7 @@ export default function MFAMethodRow({ status, onChanged, onStale }: {
   const close = () => setPanel(null);
 
   return (
-    <section aria-label={name} className="flex flex-col gap-3 rounded border border-border-subtle p-3">
+    <section aria-label={name} className="flex min-h-0 flex-col gap-3 rounded border border-border-subtle p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h3 className="text-body font-medium text-fg-default">{name}</h3>

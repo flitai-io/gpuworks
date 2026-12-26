@@ -1,5 +1,13 @@
+import { confirm, message } from "../../ui-kit/feedback";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { Notice } from "../../ui-kit/Notice";
+import { Switch } from "../../ui-kit/Switch";
+import { Skeleton } from "../../components/ui/skeleton";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem } from "../../components/ui/combobox";
+import { keepChoiceOnEscape, selectOnTab } from "../../ui-kit/comboboxKeys";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Button, Form, InputNumber, Modal, Select, Skeleton, Space, Switch, Tag, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
 import { api, type DataRetention, type DataRetentionStatus, type DataRetentionStore, type DataRetentionView } from "../../api";
 import { apiErrorText } from "../../apiError";
@@ -7,7 +15,6 @@ import { formatBytes } from "../../format";
 import { formatTime } from "../../i18n/datetime";
 import SettingsSection from "./SettingsSection";
 
-const { Text, Paragraph } = Typography;
 
 export const DATA_RETENTION_ANCHOR = "data-retention";
 
@@ -107,7 +114,7 @@ export default function DataRetentionCard() {
       void submit(draft);
       return;
     }
-    Modal.confirm({
+    confirm({
       title: t("dataRetention.shrinkTitle"),
       content: t("dataRetention.shrinkBody", { fields: less.map((f) => t(`dataRetention.fields.${f}`)).join(t("dataRetention.listSeparator")) }),
       okText: t("dataRetention.shrinkOk"),
@@ -121,25 +128,20 @@ export default function DataRetentionCard() {
     const limit = view?.limits[f];
     const bad = invalid.includes(f);
     return (
-      <Form.Item
-        key={f}
-        label={t(`dataRetention.fields.${f}`)}
-        htmlFor={`retention-${f}`}
-        validateStatus={bad ? "error" : undefined}
-        extra={limit ? t(`dataRetention.range.${unitOf(f)}`, { min: limit.min, max: limit.max }) : undefined}
-        style={{ marginBottom: 12, minWidth: 220 }}
-      >
-        <InputNumber
+      <div key={f} className="mb-3 flex min-w-[220px] flex-col gap-1.5">
+        <label className="text-body" htmlFor={`retention-${f}`}>{t(`dataRetention.fields.${f}`)}</label>
+        <NumberInput aria-invalid={bad}
           id={`retention-${f}`}
           min={limit?.min}
           max={limit?.max}
           precision={0}
           value={draft?.[f]}
           onChange={(v) => draft && setDraft({ ...draft, [f]: v == null ? (null as unknown as number) : Number(v) })}
-          suffix={t(`dataRetention.unit.${unitOf(f)}`)}
+          unit={t(`dataRetention.unit.${unitOf(f)}`)}
           style={{ width: 180 }}
         />
-      </Form.Item>
+        {limit && <span className="text-label text-fg-muted">{t(`dataRetention.range.${unitOf(f)}`, { min: limit.min, max: limit.max })}</span>}
+      </div>
     );
   };
 
@@ -149,7 +151,7 @@ export default function DataRetentionCard() {
     if (s.file_bytes != null) parts.push(t("dataRetention.fileSize", { file: s.file, size: formatBytes(s.file_bytes) }));
     if (s.hourly_rows != null) parts.push(t("dataRetention.rows", { hourly: s.hourly_rows.toLocaleString(), daily: (s.daily_rows ?? 0).toLocaleString() }));
     if (s.earliest_ms) parts.push(t("dataRetention.earliest", { time: formatTime(new Date(s.earliest_ms).toISOString()) }));
-    return <Text type="secondary" style={{ fontSize: 12 }}>{parts.join(" · ")}</Text>;
+    return <span className="text-fg-muted" style={{ fontSize: 12 }}>{parts.join(" · ")}</span>;
   };
 
   return (
@@ -157,76 +159,74 @@ export default function DataRetentionCard() {
       id={DATA_RETENTION_ANCHOR}
       title={t("dataRetention.title")}
       extra={
-        <Space>
+        <div className="flex items-center gap-2">
           <Button disabled={!dirty || saving} onClick={() => view && setDraft(view.value)}>{t("dataRetention.reset")}</Button>
-          <Button type="primary" loading={saving} disabled={!dirty || invalid.length > 0} onClick={save}>{t("common.save")}</Button>
-        </Space>
+          <Button loading={saving} disabled={!dirty || invalid.length > 0} onClick={save}>{t("common.save")}</Button>
+        </div>
       }
     >
-      <Space direction="vertical" size={12} style={{ width: "100%" }}>
-        <Text type="secondary">{t("dataRetention.description")}</Text>
-        {loadError && <Alert type="error" showIcon message={loadError} />}
-        {!draft && !loadError && <Skeleton active paragraph={{ rows: 6 }} />}
+      <div className="flex flex-col gap-3" style={{ width: "100%" }}>
+        <span className="text-fg-muted">{t("dataRetention.description")}</span>
+        {loadError && <Notice tone="danger" title={loadError} />}
+        {!draft && !loadError && <Skeleton className="w-full h-48" />}
         {draft && (
           <>
-            <Alert type="info" showIcon message={t("dataRetention.configNote")} />
+            <Notice tone="info" title={t("dataRetention.configNote")} />
             {GROUPS.map((g) => (
               <SettingsSection key={g.key} group title={
-                <Space size={8}>
+                <div className="flex items-center gap-2">
                   {t(`dataRetention.groups.${g.key}.title`)}
-                  {g.key === "usage" && <Tag color="blue">{t("dataRetention.billing")}</Tag>}
-                </Space>
+                  {g.key === "usage" && <Badge status="info">{t("dataRetention.billing")}</Badge>}
+                </div>
               }>
-                <Paragraph type="secondary" style={{ marginBottom: 8 }}>{t(`dataRetention.groups.${g.key}.description`)}</Paragraph>
-                <Form layout="vertical">
-                  <Space size={24} wrap align="start">{g.fields.map(field)}</Space>
-                </Form>
+                <p className="text-fg-muted" style={{ marginBottom: 8 }}>{t(`dataRetention.groups.${g.key}.description`)}</p>
+
+                <div className="flex items-start flex-wrap gap-6">{g.fields.map(field)}</div>
+
                 {g.key === "stats" ? (
-                  <Space direction="vertical" size={8} style={{ width: "100%" }}>
+                  <div className="flex flex-col gap-2" style={{ width: "100%" }}>
                     {SWITCHES.map(({ field: f, store: kind }) => (
-                      <Space key={f} size={12} wrap>
-                        <Switch
-                          size="small"
-                          checked={draft[f]}
-                          onChange={(on) => setDraft({ ...draft, [f]: on })}
-                          aria-label={t(`dataRetention.switches.${f}`)}
-                        />
-                        <Text>{t(`dataRetention.switches.${f}`)}</Text>
+                      <div className="flex items-center flex-wrap gap-3" key={f}>
+                        <Switch checked={draft[f]} onCheckedChange={(on) => setDraft({ ...draft, [f]: on })}
+                          label={t(`dataRetention.switches.${f}`)} />
                         {holding(store(kind))}
-                      </Space>
+                      </div>
                     ))}
                     {/* The scheduling activity is always counted: no switch. */}
-                    <Space size={12} wrap>
-                      <Text>{t("dataRetention.alwaysOn.scheduling")}</Text>
+                    <div className="flex items-center flex-wrap gap-3">
+                      <span>{t("dataRetention.alwaysOn.scheduling")}</span>
                       {holding(store("scheduling"))}
-                    </Space>
-                  </Space>
+                    </div>
+                  </div>
                 ) : (
                   g.stores.map((kind) => <div key={kind}>{holding(store(kind))}</div>)
                 )}
-                {g.key === "requests" && <Text type="secondary" style={{ display: "block", fontSize: 12, marginTop: 4 }}>{t("dataRetention.requestsNote")}</Text>}
+                {g.key === "requests" && <span className="text-fg-muted" style={{ display: "block", fontSize: 12, marginTop: 4 }}>{t("dataRetention.requestsNote")}</span>}
               </SettingsSection>
             ))}
             <SettingsSection group title={t("dataRetention.groups.zone.title")}>
-              <Paragraph type="secondary" style={{ marginBottom: 8 }}>{t("dataRetention.groups.zone.description")}</Paragraph>
-              <Select
-                showSearch
-                aria-label={t("dataRetention.groups.zone.title")}
-                value={draft.time_zone}
-                onChange={(zone) => setDraft({ ...draft, time_zone: zone })}
-                options={zones.map((z) => ({ value: z, label: z === view?.server_time_zone ? t("dataRetention.serverZone", { zone: z }) : z }))}
-                style={{ width: 320, maxWidth: "100%" }}
-              />
+              <p className="text-fg-muted" style={{ marginBottom: 8 }}>{t("dataRetention.groups.zone.description")}</p>
+              <div className="w-80 max-w-full">
+                <Combobox autoHighlight items={zones} value={draft.time_zone} onValueChange={(zone) => {
+                  if (zone !== null) setDraft({ ...draft, time_zone: zone });
+                }} itemToStringLabel={(zone) => zone === view?.server_time_zone ? t("dataRetention.serverZone", { zone }) : zone}>
+                  <ComboboxInput onKeyDown={event => { keepChoiceOnEscape(event); selectOnTab(event); }} aria-label={t("dataRetention.groups.zone.title")}
+                    triggerAriaLabel={t("dataRetention.groups.zone.title")} onFocus={(event) => event.currentTarget.select()} />
+                  <ComboboxContent><ComboboxList>{(zone: string) =>
+                    <ComboboxItem key={zone} value={zone}>{zone === view?.server_time_zone ? t("dataRetention.serverZone", { zone }) : zone}</ComboboxItem>
+                  }</ComboboxList></ComboboxContent>
+                </Combobox>
+              </div>
             </SettingsSection>
             {status && (status.retain.error || status.rollup.error || status.usage_flush.error) && (
-              <Alert type="warning" showIcon message={t("dataRetention.passFailed")} description={[status.retain.error, status.rollup.error, status.usage_flush.error].filter(Boolean).join("; ")} />
+              <Notice tone="warning" title={t("dataRetention.passFailed")}>{[status.retain.error, status.rollup.error, status.usage_flush.error].filter(Boolean).join("; ")}</Notice>
             )}
             {status && status.retain.at_ms > 0 && (
-              <Text type="secondary" style={{ fontSize: 12 }}>{t("dataRetention.lastRetain", { time: formatTime(new Date(status.retain.at_ms).toISOString()) })}</Text>
+              <span className="text-fg-muted" style={{ fontSize: 12 }}>{t("dataRetention.lastRetain", { time: formatTime(new Date(status.retain.at_ms).toISOString()) })}</span>
             )}
           </>
         )}
-      </Space>
+      </div>
     </SettingsSection>
   );
 }

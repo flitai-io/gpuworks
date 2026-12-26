@@ -270,7 +270,7 @@ test("what can be done with an instance is what the server allows on it: a runni
   mount({ kindInfo: { ...runpodKind, capabilities: { ...capabilities, can_delete: true } } });
   const offered = async (name: string) => {
     const cell = await cellUnder(await instanceRow(name), "Actions");
-    return { buttons: within(cell).queryAllByRole("button").map((button) => button.textContent), onboarded: within(cell).queryAllByText("Onboarded").length };
+    return { buttons: within(cell).queryAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent), onboarded: within(cell).queryAllByText("Onboarded").length };
   };
   assert.deepEqual(await offered("train-01"), { buttons: ["Power off", "Install Agent"], onboarded: 0 });
   assert.deepEqual(await offered("idle-01"), { buttons: ["Power on", "Install Agent"], onboarded: 0 }, "no release button: deleting an instance is not offered here");
@@ -371,7 +371,6 @@ test("Install Agent opens the install dialog on that instance; cancelling it cha
   await user.click(within(await instanceRow("train-02")).getByRole("button", { name: "Install Agent" }));
   let dialog = await screen.findByRole("dialog", { name: "Install Agent · train-02" });
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-  // antd's dialog leaves the page through its closing animation, which jsdom never finishes; what matters is what it did.
   assert.deepEqual([installs, server.reads], [[], 1], "nothing was installed and nothing is read again");
 
   await user.click(within(await instanceRow("train-02")).getByRole("button", { name: "Install Agent" }));
@@ -399,11 +398,11 @@ test("in zh an instance's connections and actions read in Chinese, and the power
   assert.equal(within(ways).getAllByRole("button", { name: "复制 SSH 命令" }).length, 2);
   assert.equal((await cellUnder(row, "费用")).textContent, "¥0.00/时");
   assert.equal((await cellUnder(row, "类型")).textContent, "虚拟机");
-  assert.deepEqual(within(await cellUnder(row, "操作")).getAllByRole("button").map((button) => button.textContent), ["关机", "一键装 Agent"]);
+  assert.deepEqual(within(await cellUnder(row, "操作")).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent), ["关机", "一键装 Agent"]);
 
   const node = await instanceRow("node-01");
   assert.equal((await cellUnder(node, "连接方式")).textContent, "未返回");
-  assert.equal((await cellUnder(node, "操作")).textContent, "开机已接入");
+  assert.equal((await cellUnder(node, "操作")).textContent, "已接入");
   await user.click(within(node).getByRole("button", { name: "开机" }));
   assert.equal((await screen.findByRole("alert")).textContent, "操作失败：限额不足");
 

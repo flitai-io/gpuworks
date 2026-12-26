@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -86,8 +87,8 @@ await i18n.use(initReactI18next).init({
 const { cleanup, render, screen, waitFor } =
   await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployQuickForm = (
   await import("../src/pages/deploy/DeployQuickForm.tsx")
 ).default;
@@ -156,14 +157,13 @@ for (const [name, size] of [
   test(`Quick form: spec ${name} shows ${size} GiB as the /dev/shm default`, () => {
     render(
       <I18nextProvider i18n={i18n}>
-        <Form
-          initialValues={{
+        <DeploymentForm form={createDeployForm({
             engine: "vllm",
             command_mode: "engine",
             template_id: 7,
             template_spec_name: name,
             template_spec_source: "upstream",
-          }}
+          })}
         >
           <DeployQuickForm
             templates={[template]}
@@ -173,7 +173,7 @@ for (const [name, size] of [
             images={[]}
             result={null}
           />
-        </Form>
+        </DeploymentForm>
       </I18nextProvider>,
     );
     assert.equal(shmField().placeholder, size);
@@ -184,7 +184,7 @@ for (const [name, size] of [
 test("Quick form: no template selected shows the engine default", () => {
   render(
     <I18nextProvider i18n={i18n}>
-      <Form initialValues={{ engine: "vllm", command_mode: "engine" }}>
+      <DeploymentForm form={createDeployForm({ engine: "vllm", command_mode: "engine" })}>
         <DeployQuickForm
           templates={[template]}
           selectedModel={model}
@@ -193,7 +193,7 @@ test("Quick form: no template selected shows the engine default", () => {
           images={[]}
           result={null}
         />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
   assert.equal(shmField().placeholder, "16");
@@ -203,14 +203,13 @@ test("Quick form: no template selected shows the engine default", () => {
 test("Quick form: the evaluated size replaces the template hint", () => {
   render(
     <I18nextProvider i18n={i18n}>
-      <Form
-        initialValues={{
+      <DeploymentForm form={createDeployForm({
           engine: "vllm",
           command_mode: "engine",
           template_id: 7,
           template_spec_name: "large-shm",
           template_spec_source: "upstream",
-        }}
+        })}
       >
         <DeployQuickForm
           templates={[template]}
@@ -220,7 +219,7 @@ test("Quick form: the evaluated size replaces the template hint", () => {
           images={[]}
           result={{ shm_bytes: 419 * gib } as never}
         />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
   assert.equal(shmField().placeholder, "419");
@@ -232,13 +231,13 @@ for (const [stated, size] of [
   [undefined, "16"],
 ] as const) {
   test(`Expert form: template shm_bytes ${stated ?? "absent"} shows ${size} GiB`, async () => {
-    let form: FormInstance | undefined;
+    let form: DeployFormInstance | undefined;
     function Host() {
-      const [instance] = Form.useForm();
+      const instance = useDeployForm({ engine: "vllm", image_mode: "auto", command_mode: "engine",
+          served_name: "keep-this-name", replicas: 2 });
       form = instance;
       return (
-        <Form form={instance} initialValues={{ engine: "vllm", image_mode: "auto", command_mode: "engine",
-          served_name: "keep-this-name", replicas: 2 }}>
+        <DeploymentForm form={instance}>
           <DeployImageFields
             engines={{ data: [vllm], loading: false }}
             templateShmBytes={stated}
@@ -249,7 +248,7 @@ for (const [stated, size] of [
             autoResolutionText="automatic"
             compatibilityWarnings={[]}
           />
-        </Form>
+        </DeploymentForm>
       );
     }
     render(<I18nextProvider i18n={i18n}><Host /></I18nextProvider>);

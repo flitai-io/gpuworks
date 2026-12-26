@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { chatCatalog, dom, locale, originalFetch, renderChat, serveStreams } from "./helpers/playgroundChat.tsx";
-const { message } = await import("antd");
+const { message } = await import("../src/ui-kit/feedback/index.tsx");
 const { cleanup, screen } = await import("@testing-library/react");
 afterEach(() => { cleanup(); message.destroy(); dom.window.sessionStorage.clear(); dom.window.localStorage.clear(); globalThis.fetch = originalFetch; });
 test("text-only model disables image and audio input before a file can be read", async () => {
@@ -87,4 +87,36 @@ test("keyboard focus explains why audio upload is disabled", async () => {
     const tooltip = await screen.findByRole("tooltip");
     assert.match(tooltip.textContent || "", /supported: text/);
     assert.match(tooltip.textContent || "", /model that supports it/);
+});
+
+test("queued attachments can be removed and file read errors report failure", async () => {
+    Object.defineProperty(globalThis, "FileReader", { configurable: true, value: dom.window.FileReader });
+    serveStreams([]);
+    const model = { ...chatCatalog().models[0], input_modalities: ["text", "image"] };
+    const user = await renderChat(chatCatalog({ models: [model] }));
+    const send = screen.getByRole("button", { name: new RegExp(locale.playground.chat.send) }) as HTMLButtonElement;
+    assert.equal(send.disabled, true);
+    const picker = document.querySelector('input[accept="image/*"]') as HTMLInputElement;
+    await user.upload(picker, new dom.window.File(["PNG"], "photo.png", { type: "image/png" }));
+    await screen.findByText(`${locale.playground.chat.image} · photo.png`);
+    assert.equal(send.disabled, false);
+    await user.click(screen.getByRole("button", { name: locale.common.actions.close }));
+    assert.equal(Boolean(screen.queryByText(/photo\.png/)), false);
+    assert.equal(send.disabled, true);
+
+    class FailingFileReader {
+        onload: null | (() => void) = null;
+        onerror: null | (() => void) = null;
+        readAsDataURL() { queueMicrotask(() => this.onerror?.()); }
+    }
+    Object.defineProperty(globalThis, "FileReader", { configurable: true, value: FailingFileReader });
+    try {
+        await user.upload(picker, new dom.window.File(["PNG"], "broken.png", { type: "image/png" }));
+        await screen.findByText(locale.playground.chat.fileReadFailed.replace("{{name}}", "broken.png"));
+        // The error toast also contains the filename. Only the queue should be empty.
+        assert.equal(Boolean(screen.queryByText(`${locale.playground.chat.image} · broken.png`)), false);
+        assert.equal(send.disabled, true);
+    } finally {
+        Object.defineProperty(globalThis, "FileReader", { configurable: true, value: dom.window.FileReader });
+    }
 });

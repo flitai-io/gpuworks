@@ -4,7 +4,7 @@ import { chatCatalog, controllableSSE, dom, locale, originalFetch, renderChat, s
 import type { ParameterDefinition, PlaygroundCatalog, PlaygroundModel } from "../src/pages/playground/types.ts";
 import { catalogParameters, parametersForModelSwitch } from "../src/pages/playground/catalogParameters.ts";
 
-const { cleanup, fireEvent, screen, waitFor } = await import("@testing-library/react");
+const { cleanup, screen, waitFor } = await import("@testing-library/react");
 const chat = locale.playground.chat as Record<string, string>;
 const pane = locale.playground.pane as Record<string, string>;
 const preview = locale.playground.preview as Record<string, string>;
@@ -35,15 +35,10 @@ const svgModel: PlaygroundModel = {
 const catalog = (models: PlaygroundModel[]): PlaygroundCatalog => chatCatalog({ models, parameters: definitions });
 const input = () => screen.getByRole("textbox", { name: chat.inputAria }) as HTMLTextAreaElement;
 
-async function chooseModel(label: string) {
-  const combobox = screen.getByRole("combobox", { name: pane.model });
-  fireEvent.mouseDown(combobox.closest(".ant-select")!.querySelector(".ant-select-selector") as HTMLElement);
-  let option: Element | undefined;
-  await waitFor(() => {
-    option = [...document.querySelectorAll(".ant-select-dropdown .ant-select-item-option")].find((element) => element.textContent === label);
-    assert.ok(option, `option ${label}`);
-  });
-  fireEvent.click(option!);
+async function chooseModel(user: Awaited<ReturnType<typeof renderChat>>, label: string) {
+  await user.click(screen.getByRole("combobox", { name: pane.model }));
+  await user.click(await screen.findByRole("option", { name: label }));
+  await waitFor(() => assert.equal(screen.getByRole("combobox", { name: pane.model }).getAttribute("aria-expanded"), "false"));
 }
 
 test("a chat model's declared message and request defaults are what a new conversation starts from and sends", async () => {
@@ -75,13 +70,13 @@ test("switching models moves untouched text and sampling to the new model's and 
   const bodies = serveStreams([controllableSSE()]);
   const user = await renderChat(catalog([svgModel, plain]));
   assert.equal(input().value, "<image> SVG:");
-  await chooseModel("chat-model");
+  await chooseModel(user, "chat-model");
   await waitFor(() => assert.equal(input().value, ""));
-  await chooseModel("svg-model");
+  await chooseModel(user, "svg-model");
   await waitFor(() => assert.equal(input().value, "<image> SVG:"));
   await user.clear(input());
   await user.type(input(), "describe it");
-  await chooseModel("chat-model");
+  await chooseModel(user, "chat-model");
   assert.equal(input().value, "describe it");
   await user.click(screen.getByRole("button", { name: new RegExp(chat.send) }));
   await waitFor(() => assert.equal(bodies.length, 1));
@@ -128,6 +123,7 @@ test("a reply that is an SVG image can be previewed, and a reply cut off at its 
   await waitFor(() => assert.ok(screen.getByRole("dialog", { name: preview.titleSvg }).querySelector("iframe")));
 
   await sendPrompt(user, "draw more");
+  assert.ok(screen.getByRole("dialog", { name: preview.titleSvg }).querySelector("iframe"));
   cut.push("<svg><path d=\"M0 0");
   cut.frame({ choices: [{ delta: {}, finish_reason: "length" }] });
   cut.end();

@@ -175,12 +175,12 @@ def test_shared_dir_lifecycle(page, context, server, artifacts, report, locale,
     modal.get_by_text(scope["nodes"], exact=True).click()
     picker = modal.get_by_role("combobox", name=scope["chooseNodes"])
     picker.click()
-    option = page.locator(
-        f'.ant-select-dropdown:not(.ant-select-dropdown-hidden) '
-        f'.ant-select-item-option[title="{node["name"]}"]')
+    option = page.get_by_role("option", name=node["name"], exact=True)
     expect(option).to_be_visible()
     option.click()
-    expect(modal.locator(".ant-select-selection-item")).to_have_text(node["name"])
+    page.keyboard.press("Escape")
+    expect(picker).to_be_focused()
+    expect(modal.locator("[data-slot=combobox-chip]")).to_have_text(node["name"])
     report["last_step"] = "storage-form-filled"
 
     with page.expect_response(lambda r: urlsplit(r.url).path == PROBE
@@ -218,7 +218,7 @@ def test_shared_dir_lifecycle(page, context, server, artifacts, report, locale,
     doc = response.json()
     storage_id = doc["id"]
     report["owned_storage_id"] = storage_id
-    expect(page.locator(".ant-message").get_by_text(
+    expect(page.locator("[role=status]").get_by_text(
         form["created"].replace("{{name}}", name), exact=True)).to_be_visible()
     # The detail is a drawer over the list now, and which one is open lives in the list page's own
     # query string (?storage=<id>), not in a /storage/<id> route. Asserting the old route failed on a
@@ -226,7 +226,7 @@ def test_shared_dir_lifecycle(page, context, server, artifacts, report, locale,
     expect(page).to_have_url(re.compile(r"\?storage=" + str(storage_id) + r"(?:&|$)"))
     # The create opens the detail as a drawer over the list; it is identified by its own surface
     # class rather than by a translated title, so the check holds under both locales.
-    drawer = page.locator(".ant-drawer-content").filter(has_text=name)
+    drawer = page.locator("[role=dialog][data-placement=right]").filter(has_text=name)
     expect(drawer).to_have_count(1)
     expect(drawer.get_by_text(name, exact=False).first).to_be_visible()
     report["last_step"] = "storage-created"
@@ -258,15 +258,13 @@ def test_shared_dir_lifecycle(page, context, server, artifacts, report, locale,
     check(model_rel in paths, f"the agent did not scan {model_rel}: {paths}")
     # The detail is a drawer, which also answers to role=dialog; the scan result is the modal that sits
     # above it. Binding to .last picked whichever came last in the DOM and closed the wrong surface.
-    scan_modal = page.locator(".ant-modal").filter(has=page.get_by_text(
+    scan_modal = page.locator("[role=dialog][data-placement=center]").filter(has=page.get_by_text(
         scan_text["found"].replace("{{count}}", "1"), exact=True))
     expect(scan_modal).to_have_count(1)
     expect(scan_modal.get_by_text(model_rel, exact=True)).to_be_visible(timeout=15000)
     expect(scan_modal.get_by_text(scan_text["found"].replace("{{count}}", "1"),
                                   exact=True)).to_be_visible()
-    # The header X shares the name "Close"; the footer's first button is the
-    # dialog's own close action.
-    scan_modal.locator(".ant-modal-footer button").first.click()
+    scan_modal.locator("button:has([data-slot=button-label])").get_by_text(scan_text["close"], exact=True).click()
     expect(scan_modal).to_be_hidden()
     report["last_step"] = "storage-scanned"
 
@@ -279,7 +277,7 @@ def test_shared_dir_lifecycle(page, context, server, artifacts, report, locale,
     check(disabled.value.status == 200, f"disable HTTP {disabled.value.status}")
     check(disabled.value.request.post_data_json == {"enabled": False},
           f"unexpected disable request: {disabled.value.request.post_data_json}")
-    expect(page.locator(".ant-message").get_by_text(
+    expect(page.locator("[role=status]").get_by_text(
         actions["disabledMessage"].replace("{{name}}", name), exact=True)).to_be_visible()
     expect(enabled_switch).not_to_be_checked()
     check(wait_json(page, server, STORAGES + f"/{storage_id}?all_nodes=1",
@@ -301,17 +299,17 @@ def test_shared_dir_lifecycle(page, context, server, artifacts, report, locale,
     more = page.get_by_role("button", name=re.compile("^" + re.escape(actions["more"])))
     more.click()
     page.get_by_role("menuitem", name=name_pattern(actions["delete"])).click()
-    confirm = page.locator(".ant-modal-confirm")
+    confirm = page.locator("[role=dialog][data-placement=center]")
     expect(confirm).to_be_visible()
-    expect(confirm.locator(".ant-modal-confirm-title")).to_contain_text(
+    expect(confirm.get_by_role("heading")).to_contain_text(
         actions["deleteConfirm"].replace("{{name}}", name))
-    expect(confirm.locator(".ant-modal-confirm-content")).to_contain_text(
+    expect(confirm).to_contain_text(
         actions["deleteSharedHelp"])
     with page.expect_response(lambda r: urlsplit(r.url).path == STORAGES + f"/{storage_id}"
                               and r.request.method == "DELETE") as deleted:
-        confirm.locator(".ant-modal-confirm-btns .ant-btn-primary").click()
+        confirm.get_by_role("button").filter(has_text=name_pattern(actions["delete"])).click()
     check(deleted.value.status == 204, f"delete HTTP {deleted.value.status}")
-    expect(page.locator(".ant-message").get_by_text(
+    expect(page.locator("[role=status]").get_by_text(
         actions["deleted"].replace("{{name}}", name), exact=True)).to_be_visible()
     expect(page).to_have_url(re.compile(r"/storage$"))
     expect(page.get_by_role("row").filter(has_text=name)).to_have_count(0, timeout=15000)

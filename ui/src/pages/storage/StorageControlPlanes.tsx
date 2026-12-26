@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Alert, Space, Tag, Typography } from "antd";
 import { useTranslation } from "react-i18next";
+import { Badge } from "../../components/ui/badge";
+import { Notice } from "../../ui-kit/Notice";
 import { agoText } from "../../format";
 import { api } from "../../api";
 import { storageErrorText } from "../../storageDisplay";
@@ -22,20 +23,20 @@ export default function StorageControlPlanes({ storageId }: { storageId: number 
     api.storageControlPlanes(storageId).then((rows) => { if (alive) setPlanes(rows.items); }).catch((e) => { if (alive) setError(storageErrorText(t, e)); });
     return () => { alive = false; };
   }, [storageId]);
-  if (error) return <Alert type="warning" showIcon message={t("controlPlanes.loadFailed")} description={error} />;
-  if (!planes) return <Typography.Text type="secondary">{t("controlPlanes.loading")}</Typography.Text>;
-  if (planes.length === 0) return <Typography.Text type="secondary">{t("controlPlanes.none")}</Typography.Text>;
+  if (error) return <Notice tone="warning" title={t("controlPlanes.loadFailed")}>{error}</Notice>;
+  if (!planes) return <span className="text-fg-muted">{t("controlPlanes.loading")}</span>;
+  if (planes.length === 0) return <span className="text-fg-muted">{t("controlPlanes.none")}</span>;
   return (
     <ul className="storage-control-planes" aria-label={t("controlPlanes.title")}>
       {planes.map((plane) => (
         <li key={plane.id}>
-          <Space size={6} wrap>
-            <Typography.Text strong type={plane.fresh ? undefined : "secondary"}>{plane.name || plane.id}</Typography.Text>
-            {plane.version && <Typography.Text type="secondary">{plane.version}</Typography.Text>}
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <span className={plane.fresh ? "font-semibold text-fg-default" : "font-semibold text-fg-muted"}>{plane.name || plane.id}</span>
+            {plane.version && <span className="text-fg-muted">{plane.version}</span>}
             {plane.fresh
-              ? <Tag color="blue">{t("controlPlanes.inUse", { ago: agoText(t, plane.last_seen_seconds) })}</Tag>
-              : <Tag>{t("controlPlanes.lastSeen", { ago: agoText(t, plane.last_seen_seconds) })}</Tag>}
-          </Space>
+              ? <Badge size="sm" color="blue">{t("controlPlanes.inUse", { ago: agoText(t, plane.last_seen_seconds) })}</Badge>
+              : <Badge size="sm">{t("controlPlanes.lastSeen", { ago: agoText(t, plane.last_seen_seconds) })}</Badge>}
+          </span>
         </li>
       ))}
     </ul>

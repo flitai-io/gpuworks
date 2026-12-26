@@ -110,7 +110,6 @@ export async function openNightly(user: ReturnType<typeof userEvent.setup>) {
   return { drawer, row: node.closest("tr") as HTMLElement };
 }
 
-// antd puts a space between the two characters of a Chinese button label.
 export const spaced = (label: string) => (label.length === 2 ? new RegExp(`^${label.split("").join(" ?")}$`) : label);
 export const PULL = spaced(z.nodeTable.pull);
 

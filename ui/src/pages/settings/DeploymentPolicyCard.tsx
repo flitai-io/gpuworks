@@ -1,5 +1,6 @@
+import { message } from "../../ui-kit/feedback";
+import { Button } from "../../components/ui/button";
 import { useEffect, useState } from "react";
-import { Alert, Button, Form, InputNumber, Space, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api";
 import { apiErrorText } from "../../apiError";
@@ -8,7 +9,6 @@ import { Notice } from "../../ui-kit/Notice";
 import { NumberInput } from "../../ui-kit/NumberInput";
 import SettingsSection from "./SettingsSection";
 
-const { Text } = Typography;
 
 // The server's bounds for deployment.start_timeout_sec
 // (store.DeploymentStartTimeoutSec*); it rejects anything outside them.
@@ -84,33 +84,25 @@ export default function DeploymentPolicyCard() {
   return (
     <SettingsSection
       title={t("deployment.title")}
-      extra={<Button type="primary" loading={saving} disabled={!valid} onClick={save}>{t("common.save")}</Button>}
+      extra={<Button loading={saving} disabled={!valid} onClick={save}>{t("common.save")}</Button>}
     >
-      <Space direction="vertical" size={4} style={{ width: "100%", maxWidth: 720 }}>
-        <Text type="secondary">{t("deployment.description")}</Text>
-        {loadError && <Alert type="error" showIcon message={loadError} />}
-        <Form layout="vertical" style={{ marginTop: 8 }}>
-          <Form.Item
-            label={t("deployment.startTimeout")}
-            htmlFor="deployment-start-timeout"
-            extra={t("deployment.startTimeoutHelp", { min: minSeconds, max: maxSeconds })}
-            validateStatus={seconds != null && !secondsValid ? "error" : undefined}
-            help={seconds != null && !secondsValid ? t("deployment.startTimeoutInvalid", { min: minSeconds, max: maxSeconds }) : undefined}
-            style={{ marginBottom: 12 }}
-          >
-            <InputNumber
+      <div className="flex flex-col gap-1" style={{ width: "100%", maxWidth: 720 }}>
+        <span className="text-fg-muted">{t("deployment.description")}</span>
+        {loadError && <Notice tone="danger" title={loadError} />}
+        <div className="mt-2 mb-3 flex flex-col gap-1.5">
+          <label className="text-body" htmlFor="deployment-start-timeout">{t("deployment.startTimeout")}</label>
+          <NumberInput aria-invalid={seconds != null && !secondsValid}
               id="deployment-start-timeout"
               step={60}
               value={seconds}
               onChange={(value) => setSeconds(value == null ? null : Number(value))}
-              suffix={t("deployment.seconds")}
+              unit={t("deployment.seconds")}
               style={{ width: 200 }}
             />
-          </Form.Item>
-        </Form>
+          {seconds != null && !secondsValid && <span role="alert" className="text-fg-danger">{t("deployment.startTimeoutInvalid", { min: minSeconds, max: maxSeconds })}</span>}
+          <span className="text-label text-fg-muted">{t("deployment.startTimeoutHelp", { min: minSeconds, max: maxSeconds })}</span>
+        </div>
         {hasHeadroom && (
-          // Composed from ui-kit: the card's older field above is antd, and
-          // new antd use is not added (ui/antd-inventory.json).
           <div className="flex flex-col gap-1.5" role="group" aria-labelledby="deployment-foreign-headroom">
             <div className="flex items-center gap-1">
               <span id="deployment-foreign-headroom">{t("deployment.foreignHeadroom")}</span>
@@ -134,7 +126,7 @@ export default function DeploymentPolicyCard() {
             {noHeadroom && <Notice tone="warning" title={t("deployment.warning.noForeignHeadroom")} />}
           </div>
         )}
-      </Space>
+      </div>
     </SettingsSection>
   );
 }

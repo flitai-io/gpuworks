@@ -12,10 +12,40 @@ const highlighted = () => document.activeElement?.getAttribute("role") === "opti
 /** Opens the select and returns the labels it offers, top to bottom. */
 export async function openSelect(trigger: HTMLElement): Promise<string[]> {
   const { screen, waitFor } = await rtl();
+  await waitFor(() => assert.ok(!screen.queryByRole("listbox"), "the list used before has gone"));
   trigger.focus();
   await keyboard("{ArrowDown}");
   await waitFor(() => assert.ok(Boolean(highlighted()), "the list opens with an option highlighted"));
   return screen.getAllByRole("option").map((option) => option.textContent ?? "");
+}
+
+/** Waits until the open list has the focus: a key pressed before that goes to the trigger and is lost. */
+export async function listReady() {
+  const { waitFor } = await rtl();
+  await waitFor(() => assert.ok(Boolean(highlighted()), "the list has the focus"));
+}
+
+/** Presses keys one by one in the open list, each after the previous one moved the highlight. */
+export async function pressInList(...keys: string[]) {
+  const { waitFor } = await rtl();
+  for (const key of keys) {
+    await listReady();
+    const before = highlighted();
+    await keyboard(`{${key}}`);
+    if (/^Arrow/.test(key)) await waitFor(() => assert.ok(highlighted() !== before && Boolean(highlighted()), `${key} moved the highlight`));
+  }
+}
+
+/** The option once its list takes pointer input: a list still opening or closing ignores it. */
+export async function clickable(find: () => HTMLElement | null | undefined): Promise<HTMLElement> {
+  const { waitFor } = await rtl();
+  return waitFor(() => {
+    const option = find();
+    assert.ok(Boolean(option), "the option is offered");
+    for (let el: HTMLElement | null = option!; el; el = el.parentElement)
+      assert.notEqual(el.style.pointerEvents, "none", "the list takes pointer input");
+    return option!;
+  });
 }
 
 /** Picks the option that reads `label`; the select must offer it. */

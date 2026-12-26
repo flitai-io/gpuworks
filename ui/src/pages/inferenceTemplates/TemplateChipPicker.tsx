@@ -398,7 +398,7 @@ export function TemplateChipPicker({
         if (!open) handleDismiss();
       }}
     >
-      <DialogContent
+      <DialogContent closeButtonLabel={t("common:actions.close")}
         size="lg"
         className={`faded-disabled max-w-none ${mode === "custom" ? "w-[min(560px,calc(100vw-32px))]" : "w-[min(860px,calc(100vw-32px))]"}`}
       >

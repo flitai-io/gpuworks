@@ -167,7 +167,7 @@ def label_filter(page: Page, evidence: Evidence) -> None:
     selector.fill("zone=missing")
     selector.press("Enter")
     expect(page.get_by_text(re.compile(r"No nodes match these labels"))).to_be_visible()
-    page.locator(".deploy-workbench .ant-select-selection-item-remove").last.click()
+    page.locator(".deploy-workbench button[aria-label^=Remove]").last.click()
     expect(page.get_by_text(re.compile(r"Matching 1 nodes"))).to_be_visible()
     wait_until(page, lambda: any(call["path"] == "evaluate" and call["status"] == 200
         and call["request"].get("node_requirements") == {"pool": ["browser"]}
@@ -195,11 +195,12 @@ def custom_image_and_view_state(page: Page, evidence: Evidence, fixture: dict) -
         partition.click()
     eager = page.get_by_role("combobox", name="Enforce Eager Mode", exact=True)
     expect(eager).to_be_visible()
-    page.locator(".deploy-feature-card").filter(has=eager).locator(".ant-select-selector").click()
-    page.locator(".ant-select-dropdown:visible").get_by_title("On", exact=True).click()
+    page.locator(".deploy-feature-card").filter(has=eager).get_by_role("combobox").click()
+    page.get_by_role("option", name="On", exact=True).click()
+    expect(eager).to_be_focused()
     # Free arguments remain advanced; the common environment/mount editor is
     # visible without opening that section. Both share the same form draft.
-    advanced_header = page.locator(".deploy-advanced-collapse .ant-collapse-header")
+    advanced_header = page.locator(".deploy-advanced-collapse button[aria-expanded]")
     if advanced_header.get_attribute("aria-expanded") != "true":
         advanced_header.click()
     page.locator("#extra_args").fill("--browser-acceptance-marker=kept")
@@ -211,11 +212,11 @@ def custom_image_and_view_state(page: Page, evidence: Evidence, fixture: dict) -
     editor.locator("#runspec-compact-mount-add").click()
     editor.get_by_placeholder("Host path, for example /srv/cache").last.fill(fixture["model_path"])
     editor.get_by_placeholder("Container path, for example /cache").last.fill("/browser-extra")
-    page.locator(".ant-segmented-item").filter(has_text="Expert Deploy").click()
+    page.get_by_role("tab", name="Expert Deploy", exact=True).click()
     page.get_by_role("tab", name="Runtime Environment").click()
     # The expert renderer can use different field markup, but the form's
     # environment must survive the trip back to the quick view and the wire.
-    page.locator(".ant-segmented-item").filter(has_text="Quick Deploy").click()
+    page.get_by_role("tab", name="Quick Deploy", exact=True).click()
     expect(page.get_by_role("combobox", name=re.compile("Image options|Selectable runtime images"))).to_have_value(private_ref)
     expect(page.locator("#extra_args")).to_have_value("--browser-acceptance-marker=kept")
     assert "E2E_KEEP" in editor.locator("input").evaluate_all(
@@ -378,9 +379,9 @@ def deep_link_and_manual(page: Page, evidence: Evidence, fixture: dict) -> None:
     editor = page.locator(".deploy-command-editor")
     expect(editor).to_be_visible()
     editor.fill("echo browser-manual-command")
-    page.locator(".ant-segmented-item").filter(has_text="Expert Deploy").click()
+    page.get_by_role("tab", name="Expert Deploy", exact=True).click()
     page.get_by_role("tab", name="Runtime Environment").click()
-    page.locator(".ant-segmented-item").filter(has_text="Quick Deploy").click()
+    page.get_by_role("tab", name="Quick Deploy", exact=True).click()
     expect(page.locator(".deploy-command-editor")).to_have_value("echo browser-manual-command")
     wait_until(page, lambda: any(call["path"] == "evaluate" and call["status"] == 200
         and call["request"].get("container_overrides", {}).get("command_mode") == "manual"
@@ -409,7 +410,7 @@ def mobile_no_overflow(page: Page, fixture: dict) -> None:
 def kv_draft_round_trip(page: Page, evidence: Evidence, fixture: dict) -> None:
     page.goto(f"{fixture['base_url']}/deploy?template={fixture['template_id']}&spec_source=user&spec=browser-vllm&model={fixture['model_id']}")
     expect(page.locator(".deploy-template-lockbar")).to_contain_text("vllm")
-    page.locator(".ant-segmented-item").filter(has_text="Expert Deploy").click()
+    page.get_by_role("tab", name="Expert Deploy", exact=True).click()
     page.get_by_role("tab", name="Performance", exact=True).click()
     memory = page.get_by_role("switch", name="Tier 2 · CPU Memory", exact=True)
     disk = page.get_by_role("switch", name="Tier 3 · Shared Disk", exact=True)
@@ -435,8 +436,8 @@ def kv_draft_round_trip(page: Page, evidence: Evidence, fixture: dict) -> None:
     command = disabled["response"].get("command") or []
     assert "--kv-offloading-size" not in command and "--kv-transfer-config" not in command, command
     assert not any(mount.get("target") == "/browser-kv" for mount in disabled["response"].get("mounts", [])), disabled
-    page.locator(".ant-segmented-item").filter(has_text="Quick Deploy").click()
-    page.locator(".ant-segmented-item").filter(has_text="Expert Deploy").click()
+    page.get_by_role("tab", name="Quick Deploy", exact=True).click()
+    page.get_by_role("tab", name="Expert Deploy", exact=True).click()
     page.get_by_role("tab", name="Performance", exact=True).click()
     expect(memory).not_to_be_checked()
     expect(disk).to_be_checked()

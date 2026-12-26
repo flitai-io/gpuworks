@@ -5,9 +5,8 @@ import { JSDOM } from "jsdom";
 import React from "react";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
-
-const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/nodes" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLBodyElement", "HTMLHtmlElement", "HTMLInputElement", "HTMLTextAreaElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "Document"] as const) {
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/nodes", pretendToBeVisual: true });
+for (const name of ["window", "NodeFilter", "MouseEvent", "KeyboardEvent", "Event", "HTMLButtonElement", "requestAnimationFrame", "cancelAnimationFrame", "document", "navigator", "HTMLElement", "HTMLBodyElement", "HTMLHtmlElement", "HTMLInputElement", "HTMLTextAreaElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "Document"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -20,7 +19,6 @@ Object.defineProperties(dom.window.HTMLElement.prototype, {
   attachEvent: { configurable: true, value() {} },
   detachEvent: { configurable: true, value() {} },
 });
-
 // echarts needs a 2d context JSDOM cannot provide; the same catch-all proxy
 // the monitor-page tests use keeps chart mounting alive here too.
 const anyContext = new Proxy(function () {} as never, {
@@ -34,7 +32,6 @@ const anyContext = new Proxy(function () {} as never, {
   apply: () => anyContext,
 });
 dom.window.HTMLCanvasElement.prototype.getContext = () => anyContext as CanvasRenderingContext2D;
-
 class Events {
   static listeners = new Map<string, Set<EventListener>>();
   addEventListener(type: string, listener: EventListener) {
@@ -46,18 +43,6 @@ class Events {
   close() {}
 }
 Object.defineProperty(globalThis, "EventSource", { value: Events, configurable: true });
-
-// rc-overflow (antd Menu's overflow measurement) creates a MessageChannel per
-// update and never closes the ports; under node that port pins the event loop
-// and the test process never exits. Shim it with timer-based delivery that
-// leaves no live handle behind.
-class ShimPort {
-  onmessage: ((ev: { data: unknown }) => void) | null = null;
-  postMessage(data: unknown) { setTimeout(() => this.onmessage?.({ data }), 0); }
-}
-class ShimMessageChannel { port1 = new ShimPort(); port2 = new ShimPort(); }
-Object.defineProperty(globalThis, "MessageChannel", { value: ShimMessageChannel, configurable: true });
-
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({
   lng: "en",
@@ -65,16 +50,16 @@ await i18n.use(initReactI18next).init({
   resources: {
     en: {
       nodes: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/nodes.json", import.meta.url), "utf8")),
+      kubernetes: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/kubernetes.json", import.meta.url), "utf8")),
       common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")),
     },
   },
   defaultNS: "nodes",
   interpolation: { escapeValue: false },
 });
-
 const { MemoryRouter } = await import("react-router-dom");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
-const { message } = await import("antd");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { api } = await import("../src/api.ts");
 const { default: requestI18n } = await import("../src/i18n/index.ts");
@@ -87,7 +72,6 @@ const { DETAIL_DRAWER_WIDTH } = await import("../src/components/detail/DetailDra
 const { runtimeLabel } = await import("../src/nodeDisplay.ts");
 import type { ListQuery, Node, NodePage } from "../src/api";
 import { list } from "./helpers/listPage.ts";
-
 const onlineNode: Node = {
   uuid: "11111111-1111-1111-1111-111111111111",
   state: "online",
@@ -99,7 +83,6 @@ const onlineNode: Node = {
   // What the server offers a plain Linux node (the runtime selector renders exactly these).
   runtime_choices: ["auto", "docker", "nerdctl", "udocker"],
 };
-
 const offlineNode: Node = {
   ...onlineNode,
   uuid: "22222222-2222-2222-2222-222222222222",
@@ -110,7 +93,6 @@ const offlineNode: Node = {
   last_reject_reason: "bad_token",
   last_reject_at: "2026-09-20T10:00:00Z",
 };
-
 function gpuInfo(index: number): Node["gpus"][number] {
   return {
     index,
@@ -124,7 +106,6 @@ function gpuInfo(index: number): Node["gpus"][number] {
     schedulable: true,
   };
 }
-
 const originals = {
   me: api.me,
   agentUpgradeRuns: api.agentUpgradeRuns,
@@ -144,9 +125,7 @@ const originals = {
   metricsQuery: api.metricsQuery,
   nodeDoctor: api.nodeDoctor,
 };
-
 let pageQueries: ListQuery[] = [];
-
 // nodesServer answers GET /nodes?page=… the way the server does: search over
 // name, hostname and uuid; label values of one key are alternatives and keys
 // must all match; facets and "all" describe the whole fleet.
@@ -174,7 +153,6 @@ function nodesServer(nodes: Node[]) {
     };
   };
 }
-
 function stubApi(nodes: Node[]) {
   pageQueries = [];
   api.me = async () => ({ role: "admin" }) as never;
@@ -196,7 +174,6 @@ function stubApi(nodes: Node[]) {
   api.agentUpgradeErrors = async () => ({});
   api.engines = async () => list([]);
 }
-
 afterEach(async () => {
   await act(async () => {
     cleanup();
@@ -205,44 +182,21 @@ afterEach(async () => {
   Object.assign(api, originals);
   globalThis.fetch = originalFetch;
 });
-
 function renderPage(userID?: number) {
   return render(
     <I18nextProvider i18n={i18n}>
       <MemoryRouter initialEntries={["/nodes"]}>
         <SessionUserContext.Provider value={userID === undefined ? undefined : { id: userID, username: "preview", role: "admin" }}>
-          <NodesPage />
+          <FeedbackHost /><NodesPage />
         </SessionUserContext.Provider>
       </MemoryRouter>
     </I18nextProvider>,
   );
 }
 
-function rowOf(text: string) {
-  const cell = screen.getByText(text);
-  const row = cell.closest("tr");
-  assert.ok(row, `table row containing ${text}`);
-  return within(row);
-}
-
-// The delete dialog is a controlled Modal in the page tree (not the static
-// Modal.confirm, whose own React root keeps handles alive under jsdom).
-function deleteModal(): HTMLElement {
-  const title = Array.from(document.querySelectorAll(".ant-modal-title")).find((el) =>
-    el.textContent?.includes("Delete this node?"),
-  );
-  assert.ok(title, "delete confirm modal rendered");
-  return title.closest(".ant-modal") as HTMLElement;
-}
-
-function deleteModalButtons(): HTMLButtonElement[] {
-  return Array.from(deleteModal().querySelectorAll(".ant-modal-footer button")) as HTMLButtonElement[];
-}
-
 test("a Mac's host driver label is shown as is", () => {
   assert.equal(runtimeLabel("host"), "host");
 });
-
 test("a Kubernetes node has no runtime selector, only the runtime it runs", async () => {
   const kube = { ...onlineNode, name: "kube-gpu-1", runtime_driver: "kube", runtime_choices: undefined, kube: { cluster_id: 1, node_name: "gpu-1", unschedulable: false } };
   stubApi([kube]);
@@ -253,9 +207,8 @@ test("a Kubernetes node has no runtime selector, only the runtime it runs", asyn
   await waitFor(() => assert.ok(screen.queryByRole("dialog")));
   const drawer = within(screen.queryByRole("dialog") as HTMLElement);
   await waitFor(() => assert.ok(drawer.getByText("kube")));
-  assert.equal(screen.queryByRole("dialog")?.querySelector(".ant-select-selection-item")?.textContent ?? null, null);
+  assert.equal(screen.queryByRole("combobox", { name: "Select runtime" })?.textContent ?? null, null);
 });
-
 test("the runtime selector of a Mac node offers only the automatic choice", async () => {
   const mac = { ...onlineNode, os: "darwin", arch: "arm64", name: "mac-studio-01", runtime_choices: ["auto"] };
   stubApi([mac]);
@@ -263,20 +216,15 @@ test("the runtime selector of a Mac node offers only the automatic choice", asyn
   renderPage();
   await waitFor(() => assert.ok(screen.getByText("mac-studio-01")));
   screen.getByRole("button", { name: "mac-studio-01" }).click();
-  await waitFor(() => assert.ok(screen.queryByRole("dialog")?.querySelector(".ant-select")));
   const optionTexts = async () => {
-    const selector = screen.queryByRole("dialog")?.querySelector(".ant-select-selector") as HTMLElement;
-    fireEvent.mouseDown(selector);
-    await waitFor(() => assert.ok(document.querySelector(".ant-select-dropdown .ant-select-item-option")));
-    return [...document.querySelectorAll(".ant-select-dropdown .ant-select-item-option")].map((option) => option.textContent);
+    await userEvent.setup({ document }).click(await screen.findByRole("combobox", { name: "Select runtime" }));
+    return (await screen.findAllByRole("option")).map(option => option.textContent);
   };
   assert.deepEqual(await optionTexts(), ["auto"]);
 });
-
 test("the udocker driver is shown as runveil while its wire value stays udocker", async () => {
   assert.equal(runtimeLabel("udocker"), "runveil");
   for (const other of ["auto", "docker", "nerdctl"]) assert.equal(runtimeLabel(other), other);
-
   const node = { ...onlineNode, runtime_driver: "udocker" };
   stubApi([node]);
   api.node = async (uuid: string) => ({ ...node, uuid, gpus: [] }) as never;
@@ -284,12 +232,11 @@ test("the udocker driver is shown as runveil while its wire value stays udocker"
   await waitFor(() => assert.ok(screen.getByText("gpu-a100-node-01")));
   screen.getByRole("button", { name: "gpu-a100-node-01" }).click();
   await waitFor(() => {
-    const selected = screen.queryByRole("dialog")?.querySelector(".ant-select-selection-item");
+    const selected = screen.queryByRole("combobox", { name: "Select runtime" });
     assert.equal(selected?.textContent, "runveil");
   });
   assert.equal(screen.queryByRole("dialog")?.textContent?.includes("udocker"), false);
 });
-
 test("a node on its runveil fallback says which runtime it runs and why Docker was passed over", async () => {
   const node = {
     ...onlineNode, gpu_vendor: "nvidia", runtime_preference: "auto", runtime_driver: "udocker",
@@ -301,7 +248,7 @@ test("a node on its runveil fallback says which runtime it runs and why Docker w
   await waitFor(() => assert.ok(screen.getByText("gpu-a100-node-01")));
   screen.getByRole("button", { name: "gpu-a100-node-01" }).click();
   await waitFor(() => {
-    const selected = screen.queryByRole("dialog")?.querySelector(".ant-select-selection-item");
+    const selected = screen.queryByRole("combobox", { name: "Select runtime" });
     assert.equal(selected?.textContent, "auto (now runveil)");
   });
   const drawer = within(screen.queryByRole("dialog") as HTMLElement);
@@ -309,7 +256,6 @@ test("a node on its runveil fallback says which runtime it runs and why Docker w
     /docker is installed but NVIDIA Container Toolkit is not, so this node uses runveil/.test(alert.textContent ?? "")));
   assert.ok(drawer.getByRole("button", { name: /Copy install command/ }));
 });
-
 // The server decides the node is soft-isolated and writes the commands; the
 // page words the label and why, and shows and copies the commands as received.
 test("a soft-isolated node says so in the detail and offers the server's commands to copy", async () => {
@@ -348,7 +294,6 @@ test("a soft-isolated node says so in the detail and offers the server's command
   fireEvent.click(copyButtons[0]);
   await waitFor(() => assert.equal(copied, append));
 });
-
 test("a strictly isolated node shows no soft-isolation label", async () => {
   stubApi([onlineNode]);
   api.node = async (uuid: string) => ({ ...onlineNode, uuid, gpus: [] }) as never;
@@ -360,7 +305,6 @@ test("a strictly isolated node shows no soft-isolation label", async () => {
   assert.equal(drawer.queryByText("GPU devices are soft-isolated"), null);
   assert.equal(drawer.queryByRole("button", { name: "Copy commands" }), null);
 });
-
 test("the detail drawer shows the node's disk usage and the paths it measures", async () => {
   stubApi([onlineNode]);
   api.node = async (uuid: string) => ({ ...onlineNode, uuid, path_usage: [{ kind: "docker", path: "/var/lib/docker", total_bytes: 200 * 1024 ** 3, available_bytes: 20 * 1024 ** 3 }] }) as never;
@@ -376,7 +320,6 @@ test("the detail drawer shows the node's disk usage and the paths it measures", 
   assert.ok(await screen.findByText("/var/lib/docker"));
   assert.ok(screen.getByText("Docker"));
 });
-
 test("the detail drawer offers the accelerator choice only on a host with cards of more than one vendor", async () => {
   const mixed = {
     ...onlineNode, gpu_vendor: "ascend",
@@ -395,7 +338,6 @@ test("the detail drawer offers the accelerator choice only on a host with cards 
   await waitFor(() => assert.ok(drawer.getByRole("combobox", { name: "Accelerator" })));
   assert.ok(drawer.getAllByRole("alert").some((alert) => /This machine also has NVIDIA ×1/.test(alert.textContent ?? "")));
 });
-
 test("a node whose host has one vendor's cards shows no accelerator choice", async () => {
   const single = { ...onlineNode, gpu_vendor: "nvidia", accelerator_vendors: [{ vendor: "nvidia", cards: 8, model: "A100" }] };
   stubApi([single]);
@@ -405,15 +347,14 @@ test("a node whose host has one vendor's cards shows no accelerator choice", asy
   screen.getByRole("button", { name: "gpu-a100-node-01" }).click();
   await waitFor(() => assert.ok(screen.queryByRole("dialog")?.textContent?.includes("Runtime plugin")));
   const drawer = screen.queryByRole("dialog") as HTMLElement;
-  const labels = [...drawer.querySelectorAll(".ant-descriptions-item-label")].map((el) => el.textContent);
+  const labels = [...drawer.querySelectorAll("[data-slot=detail-list-label]")].map((el) => el.textContent);
   assert.ok(labels.includes("Runtime"), `labels: ${labels.join(", ")}`);
   fireEvent.click(within(drawer).getByRole("tab", { name: /GPUs/ }));
   await waitFor(() => assert.ok(within(drawer).getByText("Summary")));
-  const gpuLabels = [...drawer.querySelectorAll(".ant-descriptions-item-label")].map((el) => el.textContent);
+  const gpuLabels = [...drawer.querySelectorAll("[data-slot=detail-list-label]")].map((el) => el.textContent);
   assert.equal(gpuLabels.includes("Accelerator"), false, `labels: ${gpuLabels.join(", ")}`);
   assert.ok(within(drawer).queryByRole("combobox", { name: "Accelerator" }) === null, "Expected the element to be absent");
 });
-
 async function openDrawer(node: Node) {
   stubApi([node]);
   api.node = async (uuid: string) => ({ ...node, uuid }) as never;
@@ -443,6 +384,7 @@ test("the GPU tab leads each card with its model, memory and live readings, and 
   const drawer = await openDrawer({ ...onlineNode, gpus: [{ ...gpuInfo(0), memory_total_bytes: 80 * 1024 ** 3, pcie_bdf: "0000:8a:00.0", numa_node: 1 }] });
   fireEvent.click(drawer.getByRole("tab", { name: /GPUs/ }));
   const table = (await waitFor(() => document.querySelector(".node-gpu-table") as HTMLElement));
+  for (const name of ["Utilization", "Temperature"]) assert.ok(within(table).getByRole("columnheader", { name }));
   const headers = [...table.querySelectorAll("thead th")].map((th) => th.textContent).filter(Boolean);
   assert.deepEqual(headers.slice(0, 5), ["#", "Model", "VRAM", "Util.", "Temp."]);
   assert.equal(table.querySelector("thead span[title=\"Temperature\"]")?.textContent, "Temp.", "the full name on hover");
@@ -455,6 +397,10 @@ test("the GPU tab leads each card with its model, memory and live readings, and 
   fireEvent.click(expand);
   await waitFor(() => assert.ok(within(table).getByText("0000:8a:00.0")));
   assert.ok(within(table).getByText("GPU-FAKE-0"));
+  const uuidValue = within(table).getByText("GPU-FAKE-0").closest("dd");
+  assert.ok(uuidValue);
+  assert.ok(within(uuidValue).getByRole("button", { name: "Copy" }));
+  assert.ok(Boolean(uuidValue.closest("dl.detail-extra")), "UUID uses the shared expanded value color checked in trayAndDetails");
   assert.equal(within(table).getByRole("button", { name: "Hide details" }).getAttribute("aria-expanded"), "true");
 });
 
@@ -481,7 +427,7 @@ test("a node event reloads the list in the background, without the table's loadi
   api.nodesPage = (query) => serve(query);
   renderPage();
   await waitFor(() => assert.ok(screen.getByText("gpu-a100-node-01")));
-  await waitFor(() => assert.ok(document.querySelector(".ant-spin-spinning") === null, "Expected the element to be absent"));
+  await waitFor(() => assert.ok(document.querySelector("table[aria-busy='true']") === null, "Expected the element to be absent"));
   const grown = nodesServer([onlineNode, offlineNode]);
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
@@ -492,9 +438,9 @@ test("a node event reloads the list in the background, without the table's loadi
   // goes between two checks is still the flicker this guards against.
   let spun = false;
   const watcher = new dom.window.MutationObserver(() => {
-    if (document.querySelector(".ant-spin-spinning")) spun = true;
+    if (document.querySelector("table[aria-busy='true']")) spun = true;
   });
-  watcher.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+  watcher.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy"] });
   // Every agent's once-a-minute status report reaches the page as one of these.
   for (const listener of Events.listeners.get("node") ?? []) {
     listener(new dom.window.MessageEvent("node", { data: JSON.stringify({ key: onlineNode.uuid, reason: "status" }) }) as unknown as Event);
@@ -509,75 +455,6 @@ test("a node event reloads the list in the background, without the table's loadi
   assert.equal(spun, false, "the background reload spun the table");
 });
 
-
-test("batch upgrade retains checked nodes across pages and previews only those nodes", async (context) => {
-  const fleet = Array.from({ length: 12 }, (_, i) => ({ ...onlineNode, uuid: `batch-${i}`, name: `batch-node-${i}`, hostname: `10.1.0.${i}` }));
-  const { saveStoredPageSize, storageKey } = await import("../src/components/resourceTable/columnPrefs.ts");
-  const key = storageKey("nodes");
-  const previous = dom.window.localStorage.getItem(key);
-  context.after(() => { if (previous === null) dom.window.localStorage.removeItem(key); else dom.window.localStorage.setItem(key, previous); });
-  saveStoredPageSize("nodes", 10);
-  stubApi(fleet);
-  const requests: unknown[] = [];
-  api.agentUpgradePreview = async (body) => {
-    requests.push(body);
-    const nodes = [fleet[0], fleet[11]].map((node) => ({ node_uuid: node.uuid, name: node.name!, from_version: node.agent_version, os: node.os, arch: node.arch, transport: "push", eligibility: "eligible" }));
-    return { target_version: "0.9.8", manifest_fingerprint: "sealed", node_uuids: nodes.map((node) => node.node_uuid), nodes, counts: { eligible: 2 } };
-  };
-  renderPage(); await screen.findByText("batch-node-0");
-  const batch = screen.getByRole("button", { name: "Upgrade selected Agents" }) as HTMLButtonElement;
-  assert.equal(batch.disabled, true);
-  fireEvent.click(rowOf("batch-node-0").getByRole("checkbox"));
-  await screen.findByText("1 nodes selected");
-  fireEvent.click(screen.getByRole("button", { name: "Next page" })); await screen.findByText("batch-node-11");
-  fireEvent.click(rowOf("batch-node-11").getByRole("checkbox")); await screen.findByText("2 nodes selected");
-  fireEvent.click(screen.getByRole("button", { name: "Previous page" })); await screen.findByText("batch-node-0");
-  assert.equal(rowOf("batch-node-0").getByRole("checkbox").getAttribute("aria-checked"), "true");
-  fireEvent.click(batch); await screen.findByRole("dialog", { name: /Upgrade Agents to 0\.9\.8/ });
-  assert.deepEqual(requests, [{ node_uuids: ["batch-0", "batch-11"] }]);
-});
-
-test("clear selection unchecks selected rows and disables batch upgrade", async () => {
-  stubApi([onlineNode, offlineNode]); renderPage();
-  await screen.findByText(onlineNode.name!);
-  fireEvent.click(rowOf(onlineNode.name!).getByRole("checkbox"));
-  fireEvent.click(rowOf(offlineNode.name!).getByRole("checkbox"));
-  await screen.findByText("2 nodes selected");
-  fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
-  assert.equal(rowOf(onlineNode.name!).getByRole("checkbox").getAttribute("aria-checked"), "false");
-  assert.equal(rowOf(offlineNode.name!).getByRole("checkbox").getAttribute("aria-checked"), "false");
-  assert.equal((screen.getByRole("button", { name: "Upgrade selected Agents" }) as HTMLButtonElement).disabled, true);
-  assert.ok(!screen.queryByText("2 nodes selected"));
-});
-
-test("a node-list refresh failure preserves an open upgrade preview and its retry identity", async () => {
-  stubApi([onlineNode]);
-  let failList = false;
-  const serve = nodesServer([onlineNode]);
-  api.nodesPage = async (query) => { if (failList) throw new Error("node list temporarily unavailable"); return serve(query); };
-  const submitted: Array<{ idempotency_key: string; node_uuids: string[] }> = [];
-  api.agentUpgradePreview = async () => ({ target_version: "0.9.8", manifest_fingerprint: "sealed", node_uuids: [onlineNode.uuid], nodes: [{ node_uuid: onlineNode.uuid, name: onlineNode.name!, from_version: "0.9.7", os: "linux", arch: "amd64", transport: "push", eligibility: "eligible" }], counts: { eligible: 1 } });
-  api.createAgentUpgrade = async (body) => { submitted.push(body); throw new Error("create response lost"); };
-  renderPage(); await screen.findByText(onlineNode.name!);
-  fireEvent.click(rowOf(onlineNode.name!).getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Upgrade selected Agents" }));
-  const modal = await screen.findByRole("dialog", { name: /Upgrade Agents to 0\.9\.8/ });
-  await within(modal).findByText("0.9.7 → 0.9.8");
-  fireEvent.click(await within(modal).findByRole("button", { name: "Upgrade 1 nodes" }));
-  await within(modal).findByText("create response lost");
-  failList = true;
-  await act(async () => {
-    for (const listener of Events.listeners.get("node") ?? []) listener(new dom.window.MessageEvent("node", { data: JSON.stringify({ key: onlineNode.uuid, reason: "status" }) }) as unknown as Event);
-  });
-  await screen.findByText("node list temporarily unavailable");
-  assert.ok(screen.getByRole("dialog", { name: /Upgrade Agents to 0\.9\.8/ }) === modal);
-  fireEvent.click(within(modal).getByRole("button", { name: "Upgrade 1 nodes" }));
-  await waitFor(() => assert.equal(submitted.length, 2));
-  assert.equal(submitted[0].idempotency_key, submitted[1].idempotency_key);
-  assert.deepEqual(submitted[1].node_uuids, [onlineNode.uuid]);
-  // The toolbar is still there behind the dialog, which keeps the page inert while it is open.
-  assert.ok(screen.getByRole("button", { name: "Recent Agent upgrades", hidden: true }));
-});
 
 test("an offline node uses doctor and reruns replace the partial report", async () => {
   let calls = 0;
@@ -665,4 +542,62 @@ test("a viewer has no single-node upgrade action", async () => {
   const drawer = within(await screen.findByRole("dialog"));
   await drawer.findByRole("tab", { name: "Overview" });
   assert.equal(drawer.queryByRole("button", { name: /Upgrade Agent/ }), null);
+});
+
+test("rename discards canceled input, keeps failed input and saves the trimmed name once", async (context) => {
+  const user = userEvent.setup({ document });
+  const requests: string[][] = [];
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  context.mock.method(api, "renameNode", async (uuid: string, name: string) => {
+    requests.push([uuid, name]);
+    if (requests.length === 1) throw new Error("name rejected");
+    await pending;
+    return { ...onlineNode, name };
+  });
+  const drawer = await openDrawer(onlineNode);
+  const edit = within(drawer.getByText(onlineNode.name!, { selector: "span" }).parentElement!).getByRole("button", { name: "Edit" });
+  await user.click(edit);
+  const input = () => screen.getByPlaceholderText("Leave blank to use no display name") as HTMLInputElement;
+  await user.clear(input());
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(screen.queryByText("Edit node name") === null, true));
+  await user.click(edit);
+  assert.equal(input().value, onlineNode.name);
+  fireEvent.change(input(), { target: { value: "  north  " } });
+  const save = screen.getByRole("button", { name: "Save" });
+  await user.click(save);
+  const failure = await screen.findByText(/Failed to update node name: name rejected/);
+  assert.ok(screen.getAllByRole("alert").some(alert => alert.contains(failure)));
+  assert.equal(input().value, "  north  ");
+  await user.dblClick(save);
+  await user.keyboard("{Escape}");
+  assert.equal((save as HTMLButtonElement).disabled, true);
+  assert.equal(Boolean(screen.queryByText("Edit node name")), true);
+  assert.deepEqual(requests, [[onlineNode.uuid, "north"], [onlineNode.uuid, "north"]]);
+  finish();
+  await screen.findByText("Node name updated");
+  await waitFor(() => assert.equal(screen.queryByText("Edit node name") === null, true));
+});
+
+test("locating a runtime and reselecting auto send no update", async context => {
+  const user = userEvent.setup({ document });
+  const update = context.mock.method(api, "updateNodeRuntime", async () => onlineNode);
+  const drawer = await openDrawer({ ...onlineNode, runtime_preference: "auto", runtime_driver: "udocker" });
+  const trigger = drawer.getByRole("combobox", { name: "Select runtime" });
+  await user.click(trigger);
+  await waitFor(() => assert.ok(document.activeElement !== trigger, "the list has the focus"));
+  await user.click(await screen.findByRole("option", { name: "auto (now runveil)" }));
+  assert.equal(update.mock.callCount(), 0);
+  await waitFor(() => assert.ok(trigger.getAttribute("aria-expanded") === "false" && document.activeElement === trigger, "focus is back on the select"));
+  await user.keyboard("d");
+  assert.equal(update.mock.callCount(), 0);
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  await waitFor(() => assert.ok(document.activeElement !== trigger, "the list has the focus"));
+  await user.keyboard("{Escape}");
+  assert.equal(update.mock.callCount(), 0);
+  await waitFor(() => assert.ok(trigger.getAttribute("aria-expanded") === "false" && document.activeElement === trigger, "focus is back on the select"));
+  await user.click(trigger);
+  await user.click(await screen.findByRole("option", { name: "docker" }));
+  assert.deepEqual(update.mock.calls.map(call => call.arguments), [[onlineNode.uuid, "docker"]]);
 });

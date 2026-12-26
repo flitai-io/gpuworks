@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import { dom, createI18n } from "./helpers/dom.ts";
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
@@ -7,7 +8,7 @@ import type { GPU, GPUCandidates, Node as GPUNode, EvaluateResponse } from "../s
 
 const { render, screen, cleanup, waitFor, fireEvent } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { GPUGrid } = await import("../src/pages/deploy/DeployChoiceCards.tsx");
 const { gpuSelectOptions } = await import("../src/pages/deploy/gpuOptions.ts");
 const { gpuResourceHint } = await import("../src/pages/deploy/gpuResourceHint.ts");
@@ -27,12 +28,12 @@ const candidates = (available: boolean, uuid = node.uuid): GPUCandidates => ({ n
   { index: 0, available, ...(!available ? { reason: { code: "no_free_gpu" } } : {}) },
   { index: 1, available: true },
 ] });
-let form: ReturnType<typeof Form.useForm>[0];
+let form: ReturnType<typeof useDeployForm>;
 function Grid({ value, pending = false, uuid = node.uuid, selected = [], cards = gpus, automatic }: { value?: GPUCandidates; pending?: boolean; uuid?: string; selected?: number[]; cards?: GPU[]; automatic?: number[] }) {
-  [form] = Form.useForm();
-  return <I18nextProvider i18n={i18n}><Form form={form} initialValues={{ node_selection_mode: "manual", gpu_indexes: selected }}>
+  form = useDeployForm({ node_selection_mode: "manual", gpu_indexes: selected });
+  return <I18nextProvider i18n={i18n}><DeploymentForm form={form}>
     <GPUGrid node={{ ...node, uuid, gpus: cards }} automatic={automatic} resourceContext={{ nodeUUID: uuid, candidates: value, pending, t }} />
-  </Form></I18nextProvider>;
+  </DeploymentForm></I18nextProvider>;
 }
 
 test("resource-unavailable cards show a reason but remain selectable by keyboard", async () => {
@@ -159,32 +160,32 @@ test("dropdown availability is informational and missing device indexes remain d
 test("expert form annotates unavailable resources and remains usable when evaluation fails", async () => {
   installFleet(api as never, [node] as never);
   function Expert({ value, pending = false }: { value?: GPUCandidates; pending?: boolean }) {
-    [form] = Form.useForm();
-    return <I18nextProvider i18n={i18n}><Form form={form} initialValues={{ node_selection_mode: "manual", gpu_indexes: [] }}>
+    form = useDeployForm({ node_selection_mode: "manual", gpu_indexes: [] });
+    return <I18nextProvider i18n={i18n}><DeploymentForm form={form}>
       <ResourceStep selectedNode={node} result={{ ok: false, gpu_candidates: value } as EvaluateResponse} evaluating={pending} />
-    </Form></I18nextProvider>;
+    </DeploymentForm></I18nextProvider>;
   }
   const view = render(<Expert value={candidates(false)} />);
   const select = screen.getByRole("combobox", { name: t("resource.gpuSelection") });
-  fireEvent.mouseDown(select);
+  fireEvent.keyDown(select, { key: "ArrowDown", code: "ArrowDown" });
   const busy = await screen.findByText(/GPU 0 · Test GPU.*Resources unavailable/);
-  assert.ok(!busy.closest(".ant-select-item-option")?.classList.contains("ant-select-item-option-disabled"));
+  assert.ok(!busy.closest("[role=option]")?.matches("[aria-disabled=true]"));
   fireEvent.click(busy);
   await waitFor(() => assert.deepEqual(form.getFieldValue("gpu_indexes"), [0]));
   view.rerender(<Expert pending />);
-  fireEvent.mouseDown(select);
+  fireEvent.keyDown(select, { key: "ArrowDown", code: "ArrowDown" });
   const unknown = await screen.findByText(/GPU 1 · Test GPU.*has not been evaluated/);
-  assert.ok(!unknown.closest(".ant-select-item-option")?.classList.contains("ant-select-item-option-disabled"));
+  assert.ok(!unknown.closest("[role=option]")?.matches("[aria-disabled=true]"));
 });
 
 test("multi-node selection keeps its inventory behavior without manual single-node feedback", async () => {
   installFleet(api as never, [node] as never);
-  render(<I18nextProvider i18n={i18n}><Form initialValues={{ node_selection_mode: "manual", nnodes: 2 }}>
+  render(<I18nextProvider i18n={i18n}><DeploymentForm form={createDeployForm({ node_selection_mode: "manual", nnodes: 2 })}>
     <ResourceStep selectedNode={node} result={null} />
-  </Form></I18nextProvider>);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: t("resource.gpuSelection") }));
+  </DeploymentForm></I18nextProvider>);
+  fireEvent.keyDown(screen.getByRole("combobox", { name: t("resource.gpuSelection") }), { key: "ArrowDown", code: "ArrowDown" });
   const free = await screen.findByText("GPU 0 · Test GPU");
-  assert.ok(!free.closest(".ant-select-item-option")?.classList.contains("ant-select-item-option-disabled"));
+  assert.ok(!free.closest("[role=option]")?.matches("[aria-disabled=true]"));
 });
 
 test("scheduler-chosen GPUs of a pending answer or another node are not previewed", () => {

@@ -14,18 +14,16 @@ import unittest
 
 from playwright.sync_api import expect, sync_playwright
 
-from reduced_motion import BUILD, UI
+from reduced_motion import production_css, BUILD, UI
 
 
 FIXTURE = """
 const React = require('react');
 const {createRoot} = require('react-dom/client');
-const {ConfigProvider, Layout} = require('antd');
 const {MemoryRouter} = require('react-router-dom');
 const {I18nextProvider} = require('react-i18next');
 const i18n = require('i18next').createInstance();
 const Playground = require('./src/pages/playground/PlaygroundPage').default;
-const {themeConfig} = require('./src/theme/tokens');
 const h = React.createElement;
 const locale = new URL(location.href).searchParams.get('locale') || 'en';
 i18n.init({lng: locale, defaultNS: 'common', resources: {
@@ -33,13 +31,13 @@ i18n.init({lng: locale, defaultNS: 'common', resources: {
   zh: {common: require('./src/i18n/locales/zh/common.json'), playground: require('./src/i18n/locales/zh/playground.json')},
 }, interpolation: {escapeValue: false}}).then(() => {
   createRoot(document.getElementById('root')).render(
-    h(I18nextProvider, {i18n}, h(ConfigProvider, {theme: themeConfig},
+    h(I18nextProvider, {i18n},
       h(MemoryRouter, {initialEntries: ['/playground/chat?model=layout-model']},
-        h(Layout, {className: 'app-shell'},
-          h(Layout.Header, {className: 'app-header'}, 'GPUWorks'),
-          h(Layout, null,
-            h(Layout.Sider, {width: 208, breakpoint: 'lg', collapsedWidth: 0}),
-            h(Layout.Content, {className: 'app-content'}, h(Playground))))))));
+        h('div', {className: 'app-shell'},
+          h('header', {className: 'app-header'}, 'GPUWorks'),
+          h('div', {className: 'app-body'},
+            h('aside', {style: {flex: '0 0 208px'}}),
+            h('main', {className: 'app-content'}, h('div', {className: 'app-page'}, h(Playground))))))));
 });
 """
 
@@ -61,7 +59,7 @@ class PlaygroundLayout(unittest.TestCase):
             ["node", "-e", BUILD, str(UI / "node_modules/esbuild"), FIXTURE, str(UI)],
             check=True, capture_output=True, text=True,
         ).stdout
-        cls.css = (UI / "src/styles.css").read_text() + (UI / "src/pages/playground/playground.css").read_text()
+        cls.css = production_css("src/pages/playground/playground.css")
         cls.playwright = sync_playwright().start()
         cls.browser = cls.playwright.chromium.launch(executable_path=shutil.which("google-chrome"))
 
@@ -115,7 +113,7 @@ class PlaygroundLayout(unittest.TestCase):
                 item.evaluate("el => el.scrollTop = el.scrollHeight")
             if expanded:
                 composer.fill("Draft line\n" * 6)
-                # Ant Design autosizes on its next render; check geometry only
+                # The textarea autosizes on its next render; check geometry only
                 # after the textarea has grown, then reveal the reply's tail.
                 page.wait_for_function("document.querySelector('textarea').clientHeight > 100")
                 page.locator(".playground-message-list").evaluate("el => el.scrollTop = el.scrollHeight")

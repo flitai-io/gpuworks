@@ -15,6 +15,7 @@ const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["deployments"]);
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { api } = await import("../src/api.ts");
 const { yieldOffered } = await import("../src/pages/DeploymentWakeWait.tsx");
 const { APIError } = await import("../src/apiError.ts");
@@ -64,13 +65,13 @@ function stub(wake: (opts: WakeOptions) => Promise<unknown>) {
 }
 
 function mount(dep = asleep(), onDone = () => {}) {
-  render(<I18nextProvider i18n={i18n}><SleepControls dep={dep} onDone={onDone} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><SleepControls dep={dep} onDone={onDone} /></I18nextProvider>);
   return userEvent.setup();
 }
 
 const button = (name: string) => screen.getByText(name).closest("button") as HTMLButtonElement;
 
-afterEach(() => { cleanup(); Object.assign(api, original); });
+afterEach(() => { cleanup(); feedback.destroy(); Object.assign(api, original); });
 after(() => closeChannels());
 
 test("a wake the cards cannot take shows the refusal with a way to wait and a way to yield, and no error toast", async () => {
@@ -127,7 +128,7 @@ test("putting the occupants to sleep is confirmed first, saying they stay asleep
   await user.click(screen.getByRole("button", { name: sl.wake }));
   await screen.findByText(sl.refused.title);
   await user.click(button(i18n.t("deployments:sleep.refused.yield", { occupants: "other, third" })));
-  const confirm = (await screen.findByText(i18n.t("deployments:sleep.refused.yieldConfirm", { occupants: "other, third" }))).closest(".ant-popover") as HTMLElement;
+  const confirm = (await screen.findByText(i18n.t("deployments:sleep.refused.yieldConfirm", { occupants: "other, third" }))).closest('[role="dialog"]') as HTMLElement;
   assert.ok(within(confirm).getByText(i18n.t("deployments:sleep.refused.yieldHeld", { occupants: "other, third" })));
   // Nothing is ordered until the operator confirms.
   assert.deepEqual(wakes, [{ partial: false }]);
@@ -140,7 +141,7 @@ test("putting the occupants to sleep is confirmed first, saying they stay asleep
 // popover.
 async function confirmYield(user: ReturnType<typeof mount>, occupants: string) {
   await user.click(button(i18n.t("deployments:sleep.refused.yield", { occupants })));
-  const confirm = (await screen.findByText(i18n.t("deployments:sleep.refused.yieldConfirm", { occupants }))).closest(".ant-popover") as HTMLElement;
+  const confirm = (await screen.findByText(i18n.t("deployments:sleep.refused.yieldConfirm", { occupants }))).closest('[role="dialog"]') as HTMLElement;
   await user.click(within(confirm).getByRole("button", { name: sl.refused.yieldOk }));
 }
 
@@ -208,7 +209,7 @@ test("a card held outside the platform shows its message only: no waiting, no yi
 test("how long a wake waits is the server's limit, in words", async () => {
   stub(async () => ({ status: "waking" }));
   mount(asleep({ wake_waiting_since: "2026-10-25T09:00:00Z", wake_wait_limit_sec: 7200 }));
-  const banner = screen.getByText(i18n.t("deployments:sleep.waiting.since", { time: formatTime("2026-10-25T09:00:00Z") })).closest(".ant-alert") as HTMLElement;
+  const banner = screen.getByText(i18n.t("deployments:sleep.waiting.since", { time: formatTime("2026-10-25T09:00:00Z") })).closest('[role="alert"]') as HTMLElement;
   assert.ok(within(banner).getByText(i18n.t("deployments:sleep.waiting.hint", { limit: "2 h" })));
   assert.equal(within(banner).queryByText(/30 min/), null);
 });
@@ -219,7 +220,7 @@ test("a wake that is waiting shows since when and is cancelled from the keyboard
   api.endWakeWaiting = async (id) => { ended.push(id); return { items: ["inst-a"], total: 1 }; };
   let done = 0;
   const user = mount(asleep({ wake_waiting_since: "2026-10-25T09:00:00Z" }), () => { done += 1; });
-  const banner = screen.getByText(i18n.t("deployments:sleep.waiting.since", { time: formatTime("2026-10-25T09:00:00Z") })).closest(".ant-alert") as HTMLElement;
+  const banner = screen.getByText(i18n.t("deployments:sleep.waiting.since", { time: formatTime("2026-10-25T09:00:00Z") })).closest('[role="alert"]') as HTMLElement;
   assert.ok(within(banner).getByText(i18n.t("deployments:sleep.waiting.hint", { limit: "30 min" })));
   const cancel = within(banner).getByRole("button", { name: sl.waiting.cancel });
   cancel.focus();
@@ -280,7 +281,8 @@ test("a yield names who a request wakes again and who stays asleep, as the serve
   await user.click(screen.getByRole("button", { name: sl.wake }));
   await screen.findByText(sl.refused.title);
   await confirmYield(user, "other, third");
-  await screen.findByText(`${i18n.t("deployments:sleep.yieldStarted", { names: "other" })} ${i18n.t("deployments:sleep.yieldStartedHeld", { names: "third" })}`);
+  const result = await screen.findByText(`${i18n.t("deployments:sleep.yieldStarted", { names: "other" })} ${i18n.t("deployments:sleep.yieldStartedHeld", { names: "third" })}`);
+  assert.ok(result.classList.contains("whitespace-normal"));
 });
 
 test("a held sleep offers to let requests wake it, which wakes nothing and refreshes the deployment", async () => {
@@ -311,8 +313,8 @@ test("the sleep dialog starts from the deployment's default and the order carrie
   const awake = asleep({ instances: [{ ...instance("inst-a", 0), sleep_level: 0, desired_sleep: 0, asleep: false }], sleep_wakes_on_request: true });
   const user = mount(awake);
   await user.click(screen.getByRole("button", { name: sl.quickAction }));
-  const box = await screen.findByRole("checkbox") as HTMLInputElement;
-  assert.equal(box.checked, true);
+  const box = await screen.findByRole("checkbox");
+  assert.equal(box.getAttribute("aria-checked"), "true");
   await user.click(box);
   await user.click(screen.getByRole("button", { name: locale.deployments.sleepMode.confirm }));
   await waitFor(() => assert.deepEqual(orders, [[1, 1, "wait", undefined, false]]));
@@ -330,22 +332,46 @@ test("a sleep that held a waking replica back says so with the server's reason",
   })) as typeof api.sleepDeployment;
   const awakeInstance = (uuid: string, index: number) => ({ ...instance(uuid, index), sleep_level: 0, desired_sleep: 0, asleep: false });
   const user = mount(asleep({ replicas: 2, instances: [awakeInstance("inst-a", 0), awakeInstance("inst-b", 1)] }));
-  // The held-back toast goes through the console's feedback bridge; the
-  // started toast is still antd's, read off the notices this order adds (an
-  // earlier case's toast may still be up).
   const warnings: unknown[] = [];
   const warning = feedback.warning;
-  feedback.warning = ((content: unknown) => { warnings.push(content); return () => {}; }) as typeof feedback.warning;
+  const success = feedback.success;
+  const started: unknown[] = [];
+  feedback.success = (content) => { started.push(content); return success(content); };
+  feedback.warning = (content) => { warnings.push(content); return warning(content); };
   try {
-    const before = new Set(document.querySelectorAll(".ant-message-notice"));
-    const notices = () => [...document.querySelectorAll(".ant-message-notice")].filter((n) => !before.has(n));
     await user.click(screen.getByRole("button", { name: sl.quickAction }));
     await user.click(await screen.findByRole("button", { name: locale.deployments.sleepMode.confirm }));
     const reason = i18n.t("deployments:sleepWakeInFlight.waitedLimit", { waited: i18n.t("deployments:duration.minutes", { value: 2 }), limit: i18n.t("deployments:duration.minutes", { value: 10 }) });
     const want = i18n.t("deployments:sleep.heldBack", { slept: 1, held: 1, reason });
     await waitFor(() => assert.deepEqual(warnings, [want]));
-    assert.ok(!notices().some((n) => n.textContent === sl.quickStarted), "a sleep that held a replica back said it started");
+    await screen.findByText(want);
+    assert.equal(Boolean(screen.queryByText(sl.quickStarted)), false);
+    assert.ok(!started.includes(sl.quickStarted), "a sleep that held a replica back said it started");
   } finally {
     feedback.warning = warning;
+    feedback.success = success;
   }
+});
+
+test("yield confirmation waits for the request and allows retry after refusal", async () => {
+  let fail!: () => void;
+  let attempts = 0;
+  stub(async opts => {
+    if (!opts.yield) throw shortage();
+    if (++attempts === 1) return new Promise((_, reject) => { fail = () => reject(new Error("yield refused")); });
+    return { status: "waiting", woken: [], waiting: ["inst-a"], yielded: ["other"] };
+  });
+  const user = mount();
+  await user.click(screen.getByRole("button", { name: sl.wake }));
+  await screen.findByText(sl.refused.title);
+  await confirmYield(user, "other, third");
+  await waitFor(() => assert.equal(attempts, 1));
+  const dialog = screen.getByRole("dialog");
+  const submit = within(dialog).getByRole("button", { name: sl.refused.yieldOk }) as HTMLButtonElement;
+  assert.equal(submit.disabled, true);
+  fail();
+  assert.ok((await within(dialog).findByRole("alert")).textContent?.includes("yield refused"));
+  await user.click(submit);
+  await waitFor(() => assert.equal(dialog.isConnected, false));
+  assert.equal(attempts, 2);
 });

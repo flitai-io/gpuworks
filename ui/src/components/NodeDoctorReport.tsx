@@ -7,7 +7,8 @@ import NodeDoctorChecks from "./NodeDoctorChecks";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "./ui/accordion";
 import { Badge, type BadgeStatus } from "./ui/badge";
 import { DetailList, DetailListItem, DetailListLabel, DetailListValue } from "./ui/detail-list";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { FramedTable } from "../ui-kit/FramedTable";
 import { Notice } from "../ui-kit/Notice";
 import { runtimeLabel } from "../nodeDisplay";
 import { fixedDarkSelectionStyle } from "../theme/terminalTheme";
@@ -175,19 +176,19 @@ function NodeFinding({ finding }: { finding: DoctorFinding }) {
         </span>
       )}
       {impact && (
-        <div className="gpu-health-section">
+        <div className="flex flex-col gap-0.5">
           <span className="font-semibold text-fg-muted">{t("doctor.impact")}</span>
           <span>{impact}</span>
         </div>
       )}
       {(finding.probe || !!finding.evidence?.length) && (
-        <div className="gpu-health-section">
+        <div className="flex flex-col gap-0.5">
           <span className="font-semibold text-fg-muted">{t("doctor.evidence")}</span>
           {finding.probe && <HealthCommand command={finding.probe} />}
           <HealthEvidence fields={finding.evidence} />
         </div>
       )}
-      <div className="gpu-health-section">
+      <div className="flex flex-col gap-0.5">
         <span className="font-semibold text-fg-muted">{t("doctor.recheck")}</span>
         {finding.recheck ? <HealthCommand command={finding.recheck} /> : <span>{t("doctor.rerun")}</span>}
       </div>
@@ -302,7 +303,7 @@ export default function NodeDoctorReport({ report }: { report: Report }) {
             <span>
               {t("doctor.acceleratorSummary", { vendor: accel.vendor, driver: accel.driver || "—", total: accel.gpus.length, ok: counts.OK, warning: counts.Warning, error: counts.Error })}
             </span>
-            <Table containerClassName="overflow-x-auto">
+            <FramedTable>
               <TableHeader>
                 <TableRow>
                   <TableHead style={{ width: 48 }}>{t("doctor.column.index")}</TableHead>
@@ -327,7 +328,7 @@ export default function NodeDoctorReport({ report }: { report: Report }) {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+            </FramedTable>
           </div>
         )}
       </section>}

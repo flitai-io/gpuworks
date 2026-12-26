@@ -1,8 +1,8 @@
+import { TableAction, TableMenuItem } from "@/components/resourceTable/TableAction";
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { DropdownContent, DropdownMenu, DropdownSeparator, DropdownTrigger } from "../../components/ui/dropdown";
-import { MenuItem } from "../../components/ui/menu-item";
 import { Tooltip } from "../../components/ui/tooltip";
 import type { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { ConsoleIcon as Icons } from "../../ui-kit/consoleIcons";
@@ -42,43 +42,36 @@ const SHOWN = 3;
 export default function RowActions({ actions, label, labeled = false }: { actions: RowAction[]; label: string; labeled?: boolean }) {
   const { t } = useTranslation("common");
   const fold = actions.length > SHOWN;
-  const shown = fold ? actions.filter((a) => a.common) : actions;
-  const folded = fold ? actions.filter((a) => !a.common) : [];
+  const priority = (a: RowAction) => a.key === "delete" ? 3 : a.danger ? 2 : a.common ? 0 : 1;
+  const ordered = labeled ? actions : [...actions].sort((a, b) => priority(a) - priority(b));
+  const shown = !fold ? ordered : labeled ? actions.filter(a => a.common) : ordered.slice(0, 2);
+  const folded = fold ? ordered.filter(a => !shown.includes(a)) : [];
   const plain = folded.filter((a) => !a.danger);
   const danger = folded.filter((a) => a.danger);
-  const button = (a: RowAction): ReactElement => (
+  const button = (a: RowAction): ReactElement => labeled ? (
     <Tooltip key={a.key} content={a.disabled && a.hint ? a.hint : a.label}>
       <span className="inline-flex">
-        {labeled ? (
-          // The Button lays its icon and its label out in a row itself; an icon placed among the children is not part of that row.
-          <Button variant={a.primary ? "primary" : "secondary"} size="sm" leadingIcon={a.icon} aria-label={a.label} disabled={a.disabled} loading={a.loading} onClick={a.onSelect}>
-            {a.label}
-          </Button>
-        ) : (
-          <Button variant="ghost" size="sm" iconOnly aria-label={a.label} disabled={a.disabled} loading={a.loading}
-            className={a.danger ? "text-fg-danger hover:text-fg-danger" : undefined} onClick={a.onSelect}>
-            <a.icon size={16} />
-          </Button>
-        )}
+        <Button variant={a.primary ? "primary" : "secondary"} size="sm" leadingIcon={a.icon} aria-label={a.label} disabled={a.disabled} loading={a.loading} onClick={a.onSelect}>
+          {a.label}
+        </Button>
       </span>
     </Tooltip>
-  );
+  ) : <TableAction key={a.key} icon={a.icon} label={a.label} disabled={a.disabled} hint={a.hint}
+    danger={a.danger} loading={a.loading} onClick={a.onSelect} />;
   const item = (a: RowAction, index: number) => (
-    <MenuItem key={a.key} index={index} icon={a.icon} label={a.label} disabled={a.disabled} title={a.disabled ? a.hint : undefined}
-      className={a.danger ? "text-fg-danger [&_*]:text-fg-danger" : undefined} onSelect={a.onSelect} />
+    <TableMenuItem key={a.key} index={index} icon={a.icon} label={a.label} disabled={a.disabled} hint={a.hint}
+      danger={a.danger} onSelect={a.onSelect} />
   );
   return (
     <div className={labeled ? "flex items-center gap-1.5" : "flex items-center gap-0.5"} role="group" aria-label={label}>
       {shown.map(button)}
       {folded.length > 0 && (
         <DropdownMenu>
-          <Tooltip content={t("actions.more")}>
+          {labeled ? <Tooltip content={t("actions.more")}>
             <span className="inline-flex">
-              <DropdownTrigger render={labeled
-                ? <Button variant="ghost" size="sm" leadingIcon={Icons.more} aria-label={t("actions.more")}>{t("actions.more")}</Button>
-                : <Button variant="ghost" size="sm" iconOnly aria-label={t("actions.more")}><Icons.more size={16} /></Button>} />
+              <DropdownTrigger render={<Button variant="ghost" size="sm" leadingIcon={Icons.more} aria-label={t("actions.more")}>{t("actions.more")}</Button>} />
             </span>
-          </Tooltip>
+          </Tooltip> : <DropdownTrigger render={<TableAction icon="more" label={t("actions.more")} />} />}
           <DropdownContent align="end">
             {plain.map((a, i) => item(a, i))}
             {plain.length > 0 && danger.length > 0 && <DropdownSeparator />}

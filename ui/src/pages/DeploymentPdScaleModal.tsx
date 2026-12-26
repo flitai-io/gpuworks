@@ -1,5 +1,10 @@
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
+import { Alert } from "../pages/DeploymentControls";
+import { Button } from "../components/ui/button";
+import { OptionSelect } from "../ui-kit/OptionSelect";
+import { message } from "../ui-kit/feedback";
+import { useDeployForm, DeployField, DeployList, DeployForm as DeploymentForm } from "../ui-kit/form/DeployForm";
 import { useEffect, useState } from "react";
-import { Alert, Button, Form, Modal, Select, Space, message } from "antd";
 import { useTranslation } from "react-i18next";
 import { api, type Deployment, type PdModeProfile, type PdRoleName, type PdScaleFollowerInput, type PdScaleRoleUnit } from "../api";
 import { PD_ROLE_ORDER, pdModeOf, pdRoleRemovable } from "./deploy/deployPd";
@@ -43,6 +48,25 @@ function initialRoles(dep: Deployment): RolesDraft {
   return roles;
 }
 
+function scaleUnits(units: UnitDraft[] = [], auto: boolean): PdScaleRoleUnit[] {
+  // A manual deployment names every unit's node (a unit without one is
+  // incomplete and left out); an automatic one lets a new unit go
+  // without, and pins no cards.
+  return units
+    .filter((unit) => auto || Boolean(unit.node_uuid))
+    .map((unit) => {
+      const out: PdScaleRoleUnit = unit.node_uuid ? { node_uuid: unit.node_uuid } : {};
+      if (!auto && unit.gpus?.length) out.gpus = unit.gpus;
+      const followers = (unit.followers ?? [])
+        .filter((follower): follower is FollowerDraft & { node_uuid: string } => Boolean(follower.node_uuid))
+        .map((follower): PdScaleFollowerInput =>
+          !auto && follower.gpus?.length ? { node_uuid: follower.node_uuid, gpus: follower.gpus } : { node_uuid: follower.node_uuid },
+        );
+      if (followers.length) out.followers = followers;
+      return out;
+    });
+}
+
 // DeploymentPdScaleModal edits a PD deployment's per-role unit list and
 // fallback policy via PUT /deployments/{id}/pd (ADR 0028). On a deployment the
 // platform places (placement_mode "auto") a new unit may name a node to start
@@ -54,21 +78,23 @@ function initialRoles(dep: Deployment): RolesDraft {
 // fallback options come from the mode's entry in the engine catalog; until it
 // has loaded every role keeps one unit and the fallback stays as it is. The
 // server checks all of it again.
-export default function DeploymentPdScaleModal({
-  open,
-  dep,
-  onClose,
-  onChanged,
-}: {
+type ScaleProps = {
   open: boolean;
   dep: Deployment;
   onClose: () => void;
   onChanged: () => void;
-}) {
+};
+
+export default function DeploymentPdScaleModal(props: ScaleProps) {
+  return props.open ? <ScaleEditor key={props.dep.id} {...props} /> : null;
+}
+
+function ScaleEditor({ open, dep, onClose, onChanged }: ScaleProps) {
   const { t } = useTranslation("deployments");
   const { t: tDeploy } = useTranslation("deploy");
   const { t: tCommon } = useTranslation("common");
-  const [form] = Form.useForm<ScaleFormValues>();
+  const [opened] = useState(() => ({ roles: initialRoles(dep), fallback: dep.pd?.fallback }));
+  const form = useDeployForm(opened);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<PdModeProfile>();
@@ -76,15 +102,6 @@ export default function DeploymentPdScaleModal({
   // online node is offered enabled (PdNodeChoice without eligibility) - the
   // server, not this form, judges whether a pick still fits.
   const choice: PdNodeChoice = {};
-
-  useEffect(() => {
-    if (!open) return;
-    form.setFieldsValue({
-      roles: initialRoles(dep),
-      fallback: dep.pd?.fallback,
-    });
-    setError(null);
-  }, [open, dep, form]);
 
   useEffect(() => {
     if (!open) return;
@@ -110,37 +127,39 @@ export default function DeploymentPdScaleModal({
   const submit = async () => {
     let values: ScaleFormValues;
     try {
-      values = await form.validateFields();
+      values = await form.validateFields() as ScaleFormValues;
     } catch {
       return;
     }
+    const latest = initialRoles(dep);
     const roles: Partial<Record<PdRoleName, { units: PdScaleRoleUnit[] }>> = {};
     for (const role of PD_ROLE_ORDER) {
       const draft = values.roles?.[role];
       if (!draft) continue;
-      roles[role] = {
-        // A manual deployment names every unit's node (a unit without one is
-        // incomplete and left out); an automatic one lets a new unit go
-        // without, and pins no cards.
-        units: (draft.units ?? [])
-          .filter((unit) => auto || Boolean(unit.node_uuid))
-          .map((unit) => {
-            const out: PdScaleRoleUnit = unit.node_uuid ? { node_uuid: unit.node_uuid } : {};
-            if (!auto && unit.gpus?.length) out.gpus = unit.gpus;
-            const followers = (unit.followers ?? [])
-              .filter((follower): follower is FollowerDraft & { node_uuid: string } => Boolean(follower.node_uuid))
-              .map((follower): PdScaleFollowerInput =>
-                !auto && follower.gpus?.length ? { node_uuid: follower.node_uuid, gpus: follower.gpus } : { node_uuid: follower.node_uuid },
-              );
-            if (followers.length) out.followers = followers;
-            return out;
-          }),
-      };
+      const units = scaleUnits(draft.units, auto);
+      const before = JSON.stringify(scaleUnits(opened.roles[role]?.units, auto));
+      const next = JSON.stringify(units);
+      if (next === before) continue;
+      const current = JSON.stringify(scaleUnits(latest[role]?.units, auto));
+      if (next === current) continue;
+      if (current !== before) {
+        setError(tDeploy(`pd.role.${role}`) + " · " + tCommon("apiError.STATE_CHANGED"));
+        return;
+      }
+      roles[role] = { units };
     }
+    if (values.fallback !== opened.fallback && dep.pd?.fallback !== opened.fallback && values.fallback !== dep.pd?.fallback) {
+      setError(t("detail.pd.scale.fallback") + " · " + tCommon("apiError.STATE_CHANGED"));
+      return;
+    }
+    const fallbackChanged = values.fallback !== opened.fallback && values.fallback !== dep.pd?.fallback;
     setSaving(true);
     setError(null);
     try {
-      await api.updateDeploymentPd(dep.id, { roles, fallback: values.fallback });
+      await api.updateDeploymentPd(dep.id, {
+        ...(Object.keys(roles).length && { roles }),
+        ...(fallbackChanged && { fallback: values.fallback }),
+      });
       message.success(t("detail.pd.scale.saved"));
       onClose();
       onChanged();
@@ -152,30 +171,26 @@ export default function DeploymentPdScaleModal({
   };
 
   return (
-    <Modal
-      title={t("detail.pd.scale.title")}
-      open={open}
-      onCancel={() => !saving && onClose()}
-      onOk={() => void submit()}
-      okText={t("detail.pd.scale.save")}
-      cancelText={t("detail.pd.scale.cancel")}
-      confirmLoading={saving}
-      maskClosable={!saving}
-      closable={!saving}
-      destroyOnHidden
-    >
+    <Dialog open={open} onOpenChange={next => { if (!next && !saving) onClose(); }} disablePointerDismissal={saving}>
+      <DialogContent nestedBackdrop className="flex flex-col"
+        closeButtonLabel={t("common:actions.close")}
+        closeButtonDisabled={saving}
+        style={{ width: "min(520px, calc(100vw - 2rem))", maxWidth: "calc(100vw - 2rem)" }}
+      >
+        <DialogHeader><DialogTitle>{t("detail.pd.scale.title")}</DialogTitle></DialogHeader>
+        <div className="relative grid min-h-0 gap-4 overflow-y-auto">
       {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />}
       {auto && <Alert type="info" showIcon message={t("unitsPlacement.scale.autoNote")} style={{ marginBottom: 12 }} />}
-      <Form form={form} layout="vertical">
+      <DeploymentForm form={form}>
         {PD_ROLE_ORDER.map((role) => (
           <div key={role} className="deploy-node-card" style={{ marginBottom: 12 }}>
             <div className="deploy-node-card-head">
               <strong>{tDeploy(`pd.role.${role}`)}</strong>
               <span>{t("detail.pd.scale.tp", { tp: roleTP(role) })}</span>
             </div>
-            <Form.List name={["roles", role, "units"]}>
+            <DeployList name={["roles", role, "units"]}>
               {(fields, { add, remove }) => (
-                <Space direction="vertical" style={{ width: "100%" }} size={6}>
+                <div style={{ width: "100%" }} className="inline-flex flex-col gap-[6px]">
                   {fields.map((field, index) => (
                     <PdUnitRow
                       key={field.key}
@@ -191,27 +206,32 @@ export default function DeploymentPdScaleModal({
                     />
                   ))}
                   <Button
-                    type="dashed"
-                    size="small"
+                    size="sm"
                     disabled={mode != null && fields.length >= mode.max_units_per_role}
                     onClick={() => add(auto ? { added: true } : {})}
+                    variant="tertiary"
+                    dashed
                   >
                     {t("detail.pd.scale.addUnit", { role: tDeploy(`pd.role.${role}`) })}
                   </Button>
-                </Space>
+                </div>
               )}
-            </Form.List>
+            </DeployList>
           </div>
         ))}
-        <Form.Item label={t("detail.pd.scale.fallback")} name="fallback">
-          <Select
-            options={fallbackOptions.map((value) => ({
+        <DeployField label={t("detail.pd.scale.fallback")} name="fallback">
+          {fieldProps => <OptionSelect {...fieldProps} options={fallbackOptions.map((value) => ({
               value,
               label: tDeploy(`pd.fallbackOption.${value}`, { defaultValue: value }),
-            }))}
-          />
-        </Form.Item>
-      </Form>
-    </Modal>
+            }))} />}
+        </DeployField>
+      </DeploymentForm>
+        </div>
+        <DialogFooter>
+          <Button variant="tertiary" disabled={saving} onClick={onClose}>{t("detail.pd.scale.cancel")}</Button>
+          <Button variant="primary" loading={saving} onClick={() => void submit()}>{t("detail.pd.scale.save")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

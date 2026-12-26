@@ -180,7 +180,7 @@ test("an uncontrolled sidebar starts from defaultOpen and toggles from its trigg
 
 test("the open state is remembered under its persistence key and restored on the next visit", async () => {
   const first = render(<Basic persistenceKey="nav" />);
-  assert.equal(localStorage.getItem("nav"), "open");
+  assert.equal(localStorage.getItem("nav"), null, "nothing is remembered before the user chooses");
   await userEvent.setup().click(screen.getByRole("button", { name: "Toggle sidebar" }));
   assert.equal(localStorage.getItem("nav"), "closed");
   first.unmount();

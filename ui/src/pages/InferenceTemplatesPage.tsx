@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertTitle, AlertAction } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { TemplateFilterPanel } from "./inferenceTemplates/TemplateFilterPanel";
-import { Input } from "../components/ui/input";
+import { SearchField } from "../ui-kit/SearchField";
 import { Spinner } from "../ui-kit/Spinner";
 import EmptyState from "../components/EmptyState";
 import { message, confirm } from "../ui-kit/feedback";
@@ -148,7 +148,7 @@ export default function InferenceTemplatesPage() {
     {!detail && <><PageHeader title={t("page.title")} description={t(view === "mine" ? "views.mineHint" : view === "market" ? "views.marketHint"
       : "views.builtinHint")} extra={controls}
       toolbar={<div className="template-view-nav">
-        <TabsList className="w-full" aria-label={t("views.navigation")} activationMode="manual">
+        <TabsList className="mx-0 my-0 w-full" aria-label={t("views.navigation")} activationMode="manual">
           <TabItem value="mine" aria-label={t("flat.myTemplates")} label={t(compact ? "views.mineShort" : "flat.myTemplates")} />
           {available && <TabItem value="market" aria-label={t("views.market")} label={t(compact ? "views.marketShort" : "views.market")} />}
           <TabItem value="builtin" aria-label={t("views.builtin")} label={t(compact ? "views.builtinShort" : "views.builtin")} />
@@ -359,10 +359,9 @@ function TemplateCatalog({ view, addingChip, setAddingChip }: {
     </div>;
   }
 
-  const searchInput = <Input className="template-search w-[280px] max-w-full" aria-label={t("flat.search")} value={query}
-    onChange={(event) => setQuery(event.target.value)} placeholder={t("flat.search")} />;
+  const searchInput = <SearchField label={t("flat.search")} value={query} onChange={setQuery} />;
   return <>
-    {offlineFallback && <Alert status="info"><AlertTitle>{t("views.offline")}</AlertTitle></Alert>}
+    {offlineFallback && <Alert status="info" className="mb-3"><AlertTitle>{t("views.offline")}</AlertTitle></Alert>}
     {sharedChipMissing && <Alert status="info" className="mb-3"><AlertTitle>{t("chips.sharedChipMissing")}</AlertTitle><AlertAction><Button variant="ghost" size="sm" onClick={() => setSharedChipMissing(false)}>{t("actions.close", { ns: "common" })}</Button></AlertAction></Alert>}
 
     <TemplateFilterPanel open={filtersOpen} onOpenChange={setFiltersOpen}

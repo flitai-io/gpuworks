@@ -30,12 +30,12 @@ export default function NodeInUseDialog({ name, deployments, deletable, agentUni
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(640px, calc(100vw - 32px))" }} className="flex flex-col gap-4">
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(640px, calc(100vw - 32px))" }} className="flex flex-col gap-4">
         <DialogHeader><DialogTitle>{t("inUse.title", { name })}</DialogTitle></DialogHeader>
         <Notice tone={deletable && !agentUninstalled ? "info" : "warning"} title={t(deletable ? "inUse.idle" : "inUse.running", { count: deployments.length })}>
           {agentUninstalled ? t("inUse.agentUninstalled") : undefined}
         </Notice>
-        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+        <ul className="m-0 flex min-h-0 list-none flex-col gap-1 overflow-y-auto p-0">
           {deployments.map((d) => (
             <li key={d.id} className="flex flex-wrap items-center gap-2">
               <Link to={`/deployments?deployment=${d.id}`}>{d.name || `#${d.id}`}</Link>

@@ -1,5 +1,6 @@
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { DeployField } from "../../ui-kit/form/DeployForm";
 import type { ReactNode } from "react";
-import { Form, InputNumber, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { EngineProfile, EvaluateResponse } from "../../api";
 import { degreeInputProps } from "./deployPlacementDegrees";
@@ -40,21 +41,26 @@ export default function DeployParallelFields({ result, multi, tpLabel, ppLabel, 
   return (
     <>
       {wrap(
-        <Form.Item label={tpLabel} name="tp" required={tpRequired} extra={<Typography.Text type="secondary">{hint}</Typography.Text>}>
-          <InputNumber
+        <DeployField label={tpLabel} name="tp" required={tpRequired} extra={<span className="text-fg-muted">{hint}</span>}>
+          <NumberInput
             {...degreeInputProps(profile, "tp")}
             aria-required={tpRequired || undefined}
             disabled={disabled}
             placeholder={t(tpRequired ? "workbench.parallel.enterTP" : "workbench.automatic")}
             style={{ width: "100%" }}
           />
-        </Form.Item>,
+        </DeployField>,
         "tp",
       )}
       {wrap(
-        <Form.Item label={ppLabel} name="pp">
-          <InputNumber {...degreeInputProps(profile, "pp")} disabled={disabled} placeholder={multi && !autoPlaced ? t("workbench.automatic") : "1"} style={{ width: "100%" }} />
-        </Form.Item>,
+        <DeployField label={ppLabel} name="pp">
+          <NumberInput
+            {...degreeInputProps(profile, "pp")}
+            disabled={disabled}
+            placeholder={multi && !autoPlaced ? t("workbench.automatic") : "1"}
+            style={{ width: "100%" }}
+          />
+        </DeployField>,
         "pp",
       )}
     </>

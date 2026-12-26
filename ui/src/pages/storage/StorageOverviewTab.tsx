@@ -1,6 +1,8 @@
-import { Button, Descriptions, Space, Tag, Typography } from "antd";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Facts, type Fact } from "../../ui-kit/Facts";
 import { storageTypeInfo, type Storage, type StorageTarget } from "../../storageTypes";
 import { storageTypeLabel } from "../../storageDisplay";
 import { formatBytes } from "../../format";
@@ -11,14 +13,19 @@ import StorageTags from "./StorageTags";
 import { nodeRowName } from "../../nodeDisplay";
 
 function Path({ value, fallback }: { value?: string; fallback: string }) {
-  return value ? <Typography.Text code>{value}</Typography.Text> : <Typography.Text type="secondary">{fallback}</Typography.Text>;
+  return value ? <code className="font-mono">{value}</code> : <span className="text-fg-muted">{fallback}</span>;
 }
 
 /** One entry of the applies-to list: a label, or a node with the settings that differ on it. */
 function TargetLine({ target }: { target: StorageTarget }) {
   const { t } = useTranslation("storage");
   if (target.label_key) {
-    return <li><Tag>{t("overview.targetLabel")}</Tag><Typography.Text code>{`${target.label_key}=${target.label_value ?? ""}`}</Typography.Text></li>;
+    return (
+      <li className="flex flex-wrap items-center gap-1.5">
+        <Badge size="sm">{t("overview.targetLabel")}</Badge>
+        <code className="font-mono">{`${target.label_key}=${target.label_value ?? ""}`}</code>
+      </li>
+    );
   }
   const overrides = [
     target.path && t("overview.overridePath", { path: target.path }),
@@ -27,9 +34,10 @@ function TargetLine({ target }: { target: StorageTarget }) {
     target.existing && t("overview.overrideExisting"),
   ].filter(Boolean);
   return (
-    <li>
-      <Tag>{t("overview.targetNode")}</Tag>{nodeRowName(target)}
-      {overrides.length > 0 && <Typography.Text type="secondary"> · {overrides.join(" · ")}</Typography.Text>}
+    <li className="flex flex-wrap items-center gap-1.5">
+      <Badge size="sm">{t("overview.targetNode")}</Badge>
+      <span>{nodeRowName(target)}</span>
+      {overrides.length > 0 && <span className="text-fg-muted"> · {overrides.join(" · ")}</span>}
     </li>
   );
 }
@@ -41,13 +49,13 @@ function LocalCapacity({ storage, onShowNodes }: { storage: Storage; onShowNodes
   const least = reporting.reduce<typeof reporting[number] | null>((m, n) => (!m || (n.available_bytes ?? 0) < (m.available_bytes ?? 0) ? n : m), null);
   const most = reporting.reduce<typeof reporting[number] | null>((m, n) => (!m || (n.available_bytes ?? 0) > (m.available_bytes ?? 0) ? n : m), null);
   return (
-    <Space direction="vertical" size={2}>
-      <Typography.Text type="secondary">{t("capacity.perNode")}</Typography.Text>
+    <div className="flex flex-col items-start gap-1">
+      <span className="text-fg-muted">{t("capacity.perNode")}</span>
       {least && most
-        ? <Typography.Text>{t("overview.freeSpread", { min: formatBytes(least.available_bytes ?? 0), minNode: nodeRowName(least), max: formatBytes(most.available_bytes ?? 0), maxNode: nodeRowName(most) })}</Typography.Text>
-        : <Typography.Text type="secondary">{t("capacity.unknown")}</Typography.Text>}
-      <Button type="link" size="small" onClick={onShowNodes} style={{ padding: 0 }}>{t("overview.showNodes")}</Button>
-    </Space>
+        ? <span>{t("overview.freeSpread", { min: formatBytes(least.available_bytes ?? 0), minNode: nodeRowName(least), max: formatBytes(most.available_bytes ?? 0), maxNode: nodeRowName(most) })}</span>
+        : <span className="text-fg-muted">{t("capacity.unknown")}</span>}
+      <Button variant="link" size="sm" onClick={onShowNodes}>{t("overview.showNodes")}</Button>
+    </div>
   );
 }
 
@@ -56,38 +64,47 @@ export default function StorageOverviewTab({ storage, onShowNodes }: { storage: 
   const { t } = useTranslation("storage");
   const shared = storageTypeInfo(storage.type).shared;
   const nfs = storageTypeInfo(storage.type).nfs;
+  const configFacts: Fact[] = [
+    { key: "type", label: t("overview.type"), value: storageTypeLabel(t, storage.type) },
+    {
+      key: "state",
+      label: t("overview.state"),
+      value: (
+        <span className="inline-flex flex-wrap items-center gap-1">
+          <span>{t(storage.enabled ? "overview.enabled" : "overview.disabled")}</span>
+          <StorageTags storage={storage} />
+        </span>
+      ),
+    },
+    ...(nfs ? [{ key: "export", label: t("overview.export"), value: <code className="font-mono">{storage.export}</code> }] : []),
+    { key: "path", label: t(nfs ? "overview.mountPoint" : "overview.path"), value: <Path value={storage.path} fallback="—" /> },
+    ...(nfs ? [{ key: "mountOptions", label: t("overview.mountOptions"), value: <Path value={storage.mount_options} fallback="—" /> }] : []),
+    ...(storageTypeInfo(storage.type).cache ? [
+      { key: "cachePath", label: t("overview.cachePath"), value: <Path value={storage.cache_path} fallback="—" /> },
+      { key: "cacheMax", label: t("overview.cacheMax"), value: storage.cache_max_bytes ? formatBytes(storage.cache_max_bytes) : t("overview.cacheUnlimited") },
+    ] : []),
+    {
+      key: "scope",
+      label: t("overview.scope"),
+      value: (
+        <div>
+          <span>{t(storage.all_nodes ? "scope.all" : "overview.scopeChosen")}</span>
+          {storage.targets.length > 0 && <ul className="storage-target-list">{storage.targets.map((x, i) => <TargetLine key={`${x.node_uuid ?? x.label_key}-${i}`} target={x} />)}</ul>}
+        </div>
+      ),
+    },
+  ];
   return (
     <>
       <DetailSection title={t("overview.config")}>
-        <Descriptions size="small" column={1} bordered>
-          <Descriptions.Item label={t("overview.type")}>{storageTypeLabel(t, storage.type)}</Descriptions.Item>
-          <Descriptions.Item label={t("overview.state")}>
-            <Space size={4} wrap>
-              <Typography.Text>{t(storage.enabled ? "overview.enabled" : "overview.disabled")}</Typography.Text>
-              <StorageTags storage={storage} />
-            </Space>
-          </Descriptions.Item>
-          {nfs && <Descriptions.Item label={t("overview.export")}><Typography.Text code>{storage.export}</Typography.Text></Descriptions.Item>}
-          <Descriptions.Item label={t(nfs ? "overview.mountPoint" : "overview.path")}><Path value={storage.path} fallback="—" /></Descriptions.Item>
-          {nfs && <Descriptions.Item label={t("overview.mountOptions")}><Path value={storage.mount_options} fallback="—" /></Descriptions.Item>}
-          {storageTypeInfo(storage.type).cache && (
-            <>
-              <Descriptions.Item label={t("overview.cachePath")}><Path value={storage.cache_path} fallback="—" /></Descriptions.Item>
-              <Descriptions.Item label={t("overview.cacheMax")}>{storage.cache_max_bytes ? formatBytes(storage.cache_max_bytes) : t("overview.cacheUnlimited")}</Descriptions.Item>
-            </>
-          )}
-          <Descriptions.Item label={t("overview.scope")}>
-            <Typography.Text>{t(storage.all_nodes ? "scope.all" : "overview.scopeChosen")}</Typography.Text>
-            {storage.targets.length > 0 && <ul className="storage-target-list">{storage.targets.map((x, i) => <TargetLine key={`${x.node_uuid ?? x.label_key}-${i}`} target={x} />)}</ul>}
-          </Descriptions.Item>
-        </Descriptions>
+        <Facts columns={1} items={configFacts} />
       </DetailSection>
       <DetailSection title={t("overview.capacity")}>
         {shared ? (
-          <Space direction="vertical" size={4} style={{ display: "flex" }}>
+          <div className="flex flex-col gap-1">
             <StorageCapacity total={storage.total_bytes} available={storage.available_bytes} label={t("overview.capacity")} />
-            <Typography.Text type="secondary">{t("capacity.once")}</Typography.Text>
-          </Space>
+            <span className="text-fg-muted">{t("capacity.once")}</span>
+          </div>
         ) : <LocalCapacity storage={storage} onShowNodes={onShowNodes} />}
       </DetailSection>
       {shared && (
@@ -96,13 +113,13 @@ export default function StorageOverviewTab({ storage, onShowNodes }: { storage: 
               write carries none of its own and is never deleted from here. */}
           {storage.writable && storage.enabled
             ? <StorageControlPlanes storageId={storage.id} />
-            : <Typography.Text type="secondary">{t("controlPlanes.readOnly")}</Typography.Text>}
+            : <span className="text-fg-muted">{t("controlPlanes.readOnly")}</span>}
         </DetailSection>
       )}
       <DetailSection title={t("overview.deployments")}>
         {storage.deployment_ids.length > 0
-          ? <Space size={4} wrap>{storage.deployment_ids.map((id) => <Link key={id} to={`/deployments?deployment=${id}`}>#{id}</Link>)}</Space>
-          : <Typography.Text type="secondary">{t("overview.noDeployments")}</Typography.Text>}
+          ? <span className="inline-flex flex-wrap gap-2">{storage.deployment_ids.map((id) => <Link key={id} to={`/deployments?deployment=${id}`}>#{id}</Link>)}</span>
+          : <span className="text-fg-muted">{t("overview.noDeployments")}</span>}
       </DetailSection>
     </>
   );

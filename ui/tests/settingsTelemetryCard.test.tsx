@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
-import { createI18n } from "./helpers/dom.ts";
+import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const closeChannels = trackMessageChannels();
-const { i18n, locale } = await createI18n(["settings", "common"]);
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
+const { i18n, locale } = await createI18n(["common", "settings", "monitoring"]);
+const { FeedbackHost } = await import("../src/ui-kit/feedback");
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const apiModule = await import("../src/api.ts");
@@ -64,7 +67,7 @@ function stub({ role = "admin", load }: { role?: string; load: () => Promise<Tel
 
 function renderCard() {
   const user = userEvent.setup();
-  render(<I18nextProvider i18n={i18n}><TelemetryCard /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><TelemetryCard /></I18nextProvider>);
   return user;
 }
 const saveButton = () => screen.getByRole("button", { name: locale.settings.common.save });
@@ -85,7 +88,12 @@ test("an admin turns export on with a collector and a token, and saves it", asyn
   await user.type(endpoint(), "http://otel-collector:4318");
   await user.click(screen.getByRole("button", { name: new RegExp(tl.addHeader) }));
   await user.type(screen.getByRole("textbox", { name: "Name of header 1" }), "Authorization");
-  await user.type(screen.getByLabelText("Value of header 1"), "Bearer t0k");
+  const secret = screen.getByLabelText("Value of header 1");
+  await user.type(secret, "Bearer ");
+  await user.click(screen.getByRole("button", { name: locale.common.actions.showPassword }));
+  assert.ok(document.activeElement === secret);
+  assert.equal((secret as HTMLInputElement).type, "text");
+  await user.keyboard("t0k");
   const ratio = screen.getByRole("spinbutton", { name: tl.sampleRatio });
   await user.clear(ratio);
   await user.type(ratio, "25");
@@ -109,6 +117,7 @@ test("a stored header left empty is kept, a removed one is dropped", async () =>
   const api = stub({ load: async () => exported({ enabled: true, endpoint: "http://c:4318", headers: [{ name: "Authorization" }, { name: "X-Scope-OrgID" }] }) });
   const user = renderCard();
   await waitFor(() => assert.equal(endpoint().value, "http://c:4318"));
+  assert.ok(Boolean(screen.getByRole("button", { name: "Remove header 2" }).querySelector("svg")));
   await user.click(screen.getByRole("button", { name: "Remove header 2" }));
   await user.click(saveButton());
   await waitFor(() => assert.equal(api.updates.length, 1));
@@ -121,6 +130,7 @@ test("a test sends the draft without saving and shows what the collector said", 
   await waitFor(() => assert.equal(endpoint().value, "http://c:4318"));
   await user.click(screen.getByRole("button", { name: new RegExp(tl.test) }));
   assert.ok(await screen.findByText(tl.testOK));
+  assert.ok(screen.getByRole("button", { name: i18n.t("copy.named", { ns: "common", name: "Trace ID" }) }));
   assert.ok(screen.getByText("0199e5fa257b00000000000000000001"));
   assert.deepEqual(api.tests[0], { enabled: false, endpoint: "http://c:4318", headers: [{ name: "Authorization", value: null }], sample_ratio: 1, trace_link: "" });
   assert.equal(api.updates.length, 0);
@@ -205,4 +215,17 @@ test("the switch and the save work from the keyboard", async () => {
   await user.keyboard("{Enter}");
   await waitFor(() => assert.equal(api.updates.length, 1));
   assert.equal(api.updates[0].enabled, true);
+});
+
+test("clearing full sampling restores the submitted ratio on Tab", async () => {
+  const api = stub({ load: async () => exported() });
+  const user = renderCard();
+  await waitFor(() => assert.equal(endpoint().disabled, false));
+  const ratio = screen.getByRole("spinbutton", { name: tl.sampleRatio }) as HTMLInputElement;
+  await user.clear(ratio);
+  await user.tab();
+  assert.equal(ratio.value, "100");
+  assert.ok(screen.getByRole("switch", { name: tl.enabled }).closest('[data-slot="switch"]')?.classList.contains("w-fit"));
+  await user.click(saveButton());
+  await waitFor(() => assert.equal(api.updates[0]?.sample_ratio, 1));
 });

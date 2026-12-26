@@ -1,6 +1,5 @@
 import { logColors, logSurfaceStyle, logEventStyle } from "../theme/terminalTheme";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { api, useEventPayload, type InstanceEvent, type LogEntry } from "../api";
@@ -269,14 +268,14 @@ export function LogStream({
   return (
     <div className="deployment-log-stream">
       {showHistoryHint && (
-        <Typography.Text type="secondary" style={{ display: "block", fontSize: "var(--font-size-body)", margin: "4px 0" }}>
+        <span className="text-fg-muted" style={{ display: "block", fontSize: "var(--font-size-body)", margin: "4px 0" }}>
           {t("instance.logsHistoryHint")}
-        </Typography.Text>
+        </span>
       )}
       {showTruncated && (
-        <Typography.Text type="warning" style={{ display: "block", fontSize: "var(--font-size-body)", margin: "4px 0" }}>
+        <span className="text-fg-warning" style={{ display: "block", fontSize: "var(--font-size-body)", margin: "4px 0" }}>
           {t("instance.logsTruncated", { count: LOG_TAIL_LIMIT })}
-        </Typography.Text>
+        </span>
       )}
       <pre
         ref={preRef}

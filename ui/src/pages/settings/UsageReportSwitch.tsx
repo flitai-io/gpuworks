@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Switch } from "../../components/ui/switch";
+import { Switch } from "../../ui-kit/Switch";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import { message } from "../../ui-kit/feedback";
 import { useTranslation } from "react-i18next";

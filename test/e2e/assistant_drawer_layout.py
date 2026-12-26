@@ -54,8 +54,8 @@ def prepare(server, token, run_id, report, holder, agent_bin, artifacts):
             (prefix + "-model", prefix + "/model", T0, T0)).lastrowid
         node_id = db.execute("SELECT id FROM nodes WHERE uuid = ?", (node["uuid"],)).fetchone()[0]
         dep_id = db.execute(
-            "INSERT INTO deployments (name, model_id, served_name, engine, node_id, desired_state, replicas, created_at, updated_at) "
-            "VALUES (?, ?, ?, 'vllm', ?, 'stopped', 1, ?, ?)", (name, model_id, name, node_id, T0, T0)).lastrowid
+            "INSERT INTO deployments (tenant_id, owner_account_id, name, model_id, served_name, engine, node_id, desired_state, replicas, created_at, updated_at) "
+            "VALUES (1, 0, ?, ?, ?, 'vllm', ?, 'stopped', 1, ?, ?)", (name, model_id, name, node_id, T0, T0)).lastrowid
     owned.extend([{"kind": "model", "id": model_id}, {"kind": "deployment", "id": dep_id}])
     report["fixture"] = {"deployment_id": dep_id, "name": name, "model_id": model_id,
                          "node_uuid": node["uuid"], "node_name": node["name"], "state": "stopped"}
@@ -109,7 +109,7 @@ def ready_drawers(page, detail, assistant):
     # only the outer surfaces so a loading spinner does not block readiness.
     page.wait_for_function("""([detail, assistant]) => {
       const a = assistant.getBoundingClientRect(), d = detail.getBoundingClientRect();
-      const wrapper = assistant.closest('.ant-drawer-content-wrapper');
+      const wrapper = assistant.closest('[data-placement=right]');
       const moving = [wrapper, detail].some(e => e && e.getAnimations().some(
         animation => animation.pending || animation.playState === 'running'));
       const detailRight = innerWidth >= 1200 ? a.left : innerWidth;
@@ -126,7 +126,7 @@ def geometry(page, detail, assistant, report, label):
       const point={x:r.x+r.width/2,y:r.y+r.height/2};
       const hit=document.elementFromPoint(point.x,point.y);
       // Both drawer implementations must leave the resident assistant reachable.
-      const maskEl=detail.closest('.ant-drawer')?.querySelector('.ant-drawer-mask') ?? detail.closest('[data-base-ui-portal]')?.querySelector('[data-slot=dialog-backdrop]') ?? null;
+      const maskEl=detail.closest('[data-base-ui-portal]')?.querySelector('[data-slot=dialog-backdrop]') ?? null;
       return {detail:rect(detail),assistant:rect(assistant),mask:maskEl?rect(maskEl):null,
         point,hit:hit?.className,inputHit:hit===input,viewport:innerWidth};
     }""", arg=[detail.element_handle(), assistant.element_handle()])
@@ -220,7 +220,7 @@ def node_detail(page, server, ai, data, report, locale):
         expect(row).to_be_visible()
         if assistant_first:
             button(page, ai["title"]).click()
-        assistant = page.locator(".assistant-panel").get_by_role("dialog")
+        assistant = page.locator(".assistant-panel[role=dialog]")
         path = f"/api/v1/nodes/{data['node_uuid']}"
         with page.expect_response(lambda r: urlsplit(r.url).path == path and r.request.method == "GET") as read:
             row.click()
@@ -231,7 +231,8 @@ def node_detail(page, server, ai, data, report, locale):
         if not assistant_first:
             with page.expect_request(lambda r: urlsplit(r.url).path == "/api/v1/ai/ask" and r.method == "POST") as diagnosis:
                 button(detail, ai["task"]["node.health"]["action"]).click()
-            checked(diagnosis.value.post_data_json == {"task": task, "node_uuid": data["node_uuid"], "locale": locale}, "node diagnosis request differs")
+            checked(diagnosis.value.post_data_json == {"task": task, "node_uuid": data["node_uuid"], "locale": locale,
+                                                         "permission_mode": "confirm"}, "node diagnosis request differs")
             expect(assistant.get_by_text(answer, exact=True)).to_be_visible()
         expect(assistant).to_be_visible()
         geometry(page, detail, assistant, report, report["step"])
@@ -241,7 +242,8 @@ def node_detail(page, server, ai, data, report, locale):
         expect(question).to_be_focused()
         with page.expect_request(lambda r: urlsplit(r.url).path == "/api/v1/ai/ask" and r.method == "POST") as asked:
             button(assistant, ai["panel"]["send"]).click()
-        expected = {"task": task, "node_uuid": data["node_uuid"], "locale": locale, "question": "Summarize this node."}
+        expected = {"task": task, "node_uuid": data["node_uuid"], "locale": locale, "question": "Summarize this node.",
+                    "permission_mode": "confirm"}
         if not assistant_first:
             expected["history"] = [{"role": "user", "content": ai["task"]["node.health"]["title"]}, {"role": "assistant", "content": answer}]
         checked(asked.value.post_data_json == expected, f"node follow-up request differs: {asked.value.post_data_json}")
@@ -299,7 +301,7 @@ def test_assistant_drawer_layout(page, context, server, artifacts, report, local
         expect(detail).to_be_visible()
         if not assistant_first:
             page.keyboard.press("Control+i")
-        assistant = page.locator(".assistant-panel").get_by_role("dialog")
+        assistant = page.locator(".assistant-panel[role=dialog]")
         expect(assistant).to_be_visible()
         geometry(page, detail, assistant, report, report["step"])
         question = assistant.get_by_role("textbox", name=ai["panel"]["input"], exact=True)
@@ -309,7 +311,8 @@ def test_assistant_drawer_layout(page, context, server, artifacts, report, local
         with page.expect_request(lambda r: urlsplit(r.url).path == "/api/v1/ai/ask" and r.method == "POST") as asked:
             button(assistant, ai["panel"]["send"]).click()
         payload = asked.value.post_data_json
-        checked(payload == {"task": "ask", "deployment_id": data["deployment_id"], "locale": locale, "question": QUESTION},
+        checked(payload == {"task": "ask", "deployment_id": data["deployment_id"], "locale": locale, "question": QUESTION,
+                         "permission_mode": "confirm"},  # the panel's default: ask before a change
                 f"assistant request differs: {payload}")
         answer = f"The cluster overview reports 1 node(s); attention includes {data['node_name']}."
         expect(assistant.get_by_text(answer, exact=True)).to_be_visible()

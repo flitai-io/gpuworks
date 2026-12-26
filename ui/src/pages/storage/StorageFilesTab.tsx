@@ -1,10 +1,14 @@
 import { useMemo, useState } from "react";
-import { Button, Input, Progress, Select, Space, Tag, Tooltip, Typography } from "antd";
 import { Link } from "react-router-dom";
-import { Button as ActionButton } from "../../components/ui/button";
 import { useTranslation } from "react-i18next";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Tooltip } from "../../components/ui/tooltip";
+import CopyButton from "../../components/CopyButton";
 import { detailExpandable } from "../../components/detail/DetailDrawer";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { Progress } from "../../ui-kit/Progress";
 import { formatTime } from "../../i18n/datetime";
 import { formatBytes } from "../../format";
 import { storageTypeInfo, type Storage, type StorageModelFile } from "../../storageTypes";
@@ -14,17 +18,23 @@ import { fileKey, filterFiles, type FileScope } from "./storageFiles";
 import { nodeRowName } from "../../nodeDisplay";
 
 const transferring = ["downloading", "syncing", "copying"];
+const badgeStatus: Record<string, "danger" | "warning" | "success" | "info"> = { red: "danger", orange: "warning", green: "success", blue: "info", processing: "info" };
 
 /** A file's state; while it is being fetched, a bar, and a failure's message in a tooltip. */
 function FileState({ file }: { file: StorageModelFile }) {
   const { t } = useTranslation("models");
   const visual = presenceVisual[file.state];
-  const tag = <Tag color={visual?.color} style={{ marginInlineEnd: 0 }}>{visual ? t(visual.labelKey) : file.state}</Tag>;
+  const label = visual ? t(visual.labelKey) : file.state;
+  const percent = Math.round((file.progress || 0) * 100);
+  const tag = <Badge size="sm" status={(visual && badgeStatus[visual.color]) ?? "neutral"} tabIndex={file.message ? 0 : undefined}>{label}</Badge>;
   return (
-    <Space direction="vertical" size={2}>
-      {file.message ? <Tooltip title={file.message}>{tag}</Tooltip> : tag}
-      {transferring.includes(file.state) && <Progress percent={Math.round((file.progress || 0) * 100)} size="small" style={{ width: 120, margin: 0 }} />}
-    </Space>
+    <div className="flex flex-col gap-1">
+      {file.message ? <Tooltip content={file.message}>{tag}</Tooltip> : tag}
+      {transferring.includes(file.state) && <div className="flex w-30 items-center gap-2 text-label tabular-nums">
+        <Progress value={percent} label={t("detail.progress")} />
+        <span>{percent}%</span>
+      </div>}
+    </div>
   );
 }
 
@@ -45,6 +55,7 @@ export default function StorageFilesTab({ storage, files, loading, error, isAdmi
 }) {
   const { t } = useTranslation("storage");
   const { t: tModels } = useTranslation("models");
+  const { t: tCommon } = useTranslation("common");
   const [scope, setScope] = useState<FileScope>("all");
   const [search, setSearch] = useState("");
   const shared = storageTypeInfo(storage.type).shared;
@@ -80,10 +91,10 @@ export default function StorageFilesTab({ storage, files, loading, error, isAdmi
       width: 140,
       sortValue: (f) => (f.node_uuid ? nodeRowName(f) : ""),
       render: (_, f) => (
-        <Space size={4}>
-          {f.node_uuid ? <Typography.Text>{nodeRowName(f)}</Typography.Text> : <Typography.Text>{t("files.shared")}</Typography.Text>}
-          {f.cache && <Tag>{tModels("files.cache")}</Tag>}
-        </Space>
+        <span className="inline-flex items-center gap-1">
+          <span>{f.node_uuid ? nodeRowName(f) : t("files.shared")}</span>
+          {f.cache && <Badge size="sm">{tModels("files.cache")}</Badge>}
+        </span>
       ),
     },
     { key: "size_bytes", title: t("files.column.size"), width: 90, sortValue: (f) => f.size_bytes, render: (_, f) => (f.size_bytes ? formatBytes(f.size_bytes) : "—") },
@@ -113,7 +124,7 @@ export default function StorageFilesTab({ storage, files, loading, error, isAdmi
     <dl className="detail-extra">
       <div style={{ gridColumn: "1 / -1" }}>
         <dt>{t("files.column.path")}</dt>
-        <dd>{f.path ? <Typography.Text code copyable={{ text: f.path }}>{f.path}</Typography.Text> : "—"}</dd>
+        <dd>{f.path ? <span className="inline-flex items-center gap-1"><code className="font-mono">{f.path}</code><CopyButton text={f.path} label={tCommon("copy.named", { name: t("files.column.path") })} size="xs" /></span> : "—"}</dd>
       </div>
       <div>
         <dt>{t("files.column.source")}</dt>
@@ -132,7 +143,7 @@ export default function StorageFilesTab({ storage, files, loading, error, isAdmi
         <dt>{t("files.column.deployments")}</dt>
         <dd>
           {f.deployment_ids.length > 0
-            ? <Space size={4}>{f.deployment_ids.map((id) => <Link key={id} to={`/deployments?deployment=${id}`}>#{id}</Link>)}</Space>
+            ? <span className="inline-flex flex-wrap gap-1">{f.deployment_ids.map((id) => <Link key={id} to={`/deployments?deployment=${id}`}>#{id}</Link>)}</span>
             : "—"}
         </dd>
       </div>
@@ -145,7 +156,7 @@ export default function StorageFilesTab({ storage, files, loading, error, isAdmi
     </dl>
   );
   const empty = all.length === 0
-    ? { text: t(shared ? "files.emptyShared" : "files.emptyLocal"), action: shared && isAdmin ? <Button type="primary" onClick={onScan}>{t("actions.scan")}</Button> : undefined }
+    ? { text: t(shared ? "files.emptyShared" : "files.emptyLocal"), action: shared && isAdmin ? <Button variant="primary" onClick={onScan}>{t("actions.scan")}</Button> : undefined }
     : { text: t("files.noMatch"), action: undefined };
   return (
     <ResourceTable<StorageModelFile>
@@ -158,23 +169,23 @@ export default function StorageFilesTab({ storage, files, loading, error, isAdmi
       onRefresh={onRefresh}
       emptyDescription={empty.text}
       emptyAction={empty.action}
-      columnSettings={false}
+      embedded
+      search={{ label: t("files.search"), value: search, onChange: setSearch, instant: true, emptyDescription: t("files.noMatch") }}
       expandable={detailExpandable<StorageModelFile>(extra, { expand: t("detail.expand"), collapse: t("detail.collapse") })}
       toolbar={
         <>
-          {isAdmin && <ActionButton variant="secondary" size="sm" onClick={onBrowse}>{t("files.browseDisk")}</ActionButton>}
-          <Select
+          {isAdmin && <Button variant="secondary" size="sm" onClick={onBrowse}>{t("files.browseDisk")}</Button>}
+          <OptionSelect
             aria-label={t("files.filterPlace")}
             value={scope}
-            onChange={setScope}
-            style={{ minWidth: 160 }}
+            onChange={(value) => setScope(value as FileScope)}
+            className="min-w-[160px]"
             options={[
               { value: "all", label: t("files.placeAll") },
               ...(shared ? [{ value: "shared", label: t("files.shared") }] : []),
               ...nodeOptions,
             ]}
           />
-          <Input.Search allowClear aria-label={t("files.search")} placeholder={t("files.search")} value={search} onChange={(e) => setSearch(e.target.value)} style={{ width: 220 }} />
         </>
       }
     />

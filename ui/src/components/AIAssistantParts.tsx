@@ -1,5 +1,6 @@
 import { Badge } from "./ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { FramedTable } from "../ui-kit/FramedTable";
 import { Tooltip } from "./ui/tooltip";
 import { Notice } from "../ui-kit/Notice";
 import type { ReactNode } from "react";
@@ -77,7 +78,7 @@ export function FitTable({ fit }: { fit: AIModelFit }) {
         <span className="font-semibold">{t("fit.title")}</span>
         <Badge size="sm" color="blue">{t("fit.estimatorTag")}</Badge>
       </span>
-      <Table size="sm">
+      <FramedTable size="sm">
         <TableHeader>
           <TableRow>{columns.map((c) => <TableHead key={c.key}>{c.title}</TableHead>)}</TableRow>
         </TableHeader>
@@ -86,7 +87,7 @@ export function FitTable({ fit }: { fit: AIModelFit }) {
             <TableRow key={`${r.vendor}/${r.name}`}>{columns.map((c) => <TableCell key={c.key}>{c.render(r)}</TableCell>)}</TableRow>
           ))}
         </TableBody>
-      </Table>
+      </FramedTable>
       <span className="text-fg-muted text-label">
         {t("fit.note", { util: Math.round(fit.gpu_memory_utilization * 100) })}
       </span>

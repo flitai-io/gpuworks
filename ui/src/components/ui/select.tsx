@@ -1,6 +1,6 @@
 "use client";
 import { Children, forwardRef, isValidElement, useRef, useEffect, useState, useCallback, useMemo, createContext, useContext, type ReactNode, type HTMLAttributes, type ComponentProps, type ComponentPropsWithoutRef, } from "react";
-import { motion, AnimatePresence, useReducedMotionConfig } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotionConfig } from "motion/react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import type { IconComponent } from "@/lib/icon-context";
@@ -21,11 +21,8 @@ import { controlFieldPaddingClasses, controlSizeClasses, controlSizeRecipe, type
 // proximity-hover overlays, the spring open/close animation (via actionsRef
 // deferred unmount), and the animated checkmark.
 // ---------------------------------------------------------------------------
-// How long a selection holds the popup open before closing, so the
-// acknowledgment — the checkmark drawing in and the selected background
-// springing to the picked row — is visible instead of being cut off by the
-// ~60ms close fade. Escape and outside presses still close immediately.
-const selectionAckMs = 300;
+// Close immediately on selection to preserve crisp productivity responsiveness.
+const selectionAckMs = 0;
 interface SelectContextValue {
     value: string;
     open: boolean;
@@ -54,6 +51,11 @@ const SelectContentContext = createContext<SelectContentContextValue | null>(nul
 export type SelectItemDensity = "compact" | "regular" | "comfortable";
 interface SelectProps {
     children: ReactNode;
+    /** The current rendered options in order, including disabled options. Values must be unique. */
+    items?: readonly {
+        value: string;
+        label: ReactNode;
+    }[];
     value?: string;
     defaultValue?: string;
     onValueChange?: (value: string) => void;
@@ -70,8 +72,8 @@ interface SelectProps {
  * Walk the children tree collecting `{ value, label }` pairs from SelectItem
  * elements. Passed to Base UI's `items` prop so the trigger can resolve the
  * label of an initial value before the popup has ever mounted (items only
- * render while open). Non-string labels fall back to the raw value, matching
- * the previous labelMap behaviour.
+ * render while open). Use the explicit items prop when a custom component
+ * creates options that are not visible in the supplied children.
  */
 function collectSelectItems(node: ReactNode, out: {
     value: string;
@@ -100,13 +102,13 @@ function collectSelectItems(node: ReactNode, out: {
     });
     return out;
 }
-function Select({ children, value, defaultValue, onValueChange, open: openProp, defaultOpen = false, onOpenChange, disabled = false, name, required, size = "md", itemDensity = "regular", }: SelectProps) {
+function Select({ children, items: suppliedItems, value, defaultValue, onValueChange, open: openProp, defaultOpen = false, onOpenChange, disabled = false, name, required, size = "md", itemDensity = "regular", }: SelectProps) {
     const [internalValue, setInternalValue] = useState(defaultValue ?? "");
     const [internalOpen, setInternalOpen] = useState(defaultOpen);
     const open = openProp !== undefined ? openProp : internalOpen;
     const actionsRef = useRef<SelectPrimitive.Root.Actions | null>(null);
     const currentValue = value !== undefined ? value : internalValue;
-    const items = useMemo(() => collectSelectItems(children), [children]);
+    const items = useMemo(() => suppliedItems ?? collectSelectItems(children), [children, suppliedItems]);
     const itemIndexByValue = useMemo(() => new Map(items.map((item, index) => [item.value, index])), [items]);
     const handleValueChange = useCallback((next: string | null) => {
         const v = next ?? "";
@@ -171,21 +173,22 @@ Select.displayName = "Select";
 // ---------------------------------------------------------------------------
 const triggerVariants = cva([
     "group inline-flex min-w-[160px] items-center justify-between outline-none cursor-pointer",
-    "transition-all duration-fast",
+    "transition-[background-color,border-color,box-shadow,color] duration-fast",
     "disabled:opacity-50 disabled:pointer-events-none",
-    "focus-visible:ring-1 focus-visible:ring-focus-ring",
+    "focus-visible:border-focus-ring focus-visible:ring-2 focus-visible:ring-focus-ring/25",
 ], {
     variants: {
         variant: {
-            bordered: "border border-input bg-transparent text-fg-default shadow-control hover:border-input-hover hover:bg-hover",
+            bordered: "border border-input bg-surface-floating text-fg-default shadow-control hover:border-input-hover",
             borderless: "border border-transparent bg-transparent text-fg-default hover:bg-hover",
+            inspector: "min-w-0 w-full border border-input bg-surface-base text-fg-default hover:border-input-hover hover:bg-hover",
         },
         size: {
-            xs: cn(controlSizeClasses.xs, controlFieldPaddingClasses.xs, "gap-1 text-label"),
-            sm: cn(controlSizeClasses.sm, controlFieldPaddingClasses.sm, "gap-1 text-label"),
-            md: cn(controlSizeClasses.md, controlFieldPaddingClasses.md, "gap-1.5 text-body"),
-            lg: cn(controlSizeClasses.lg, controlFieldPaddingClasses.lg, "gap-1.5 text-body"),
-            xl: cn(controlSizeClasses.xl, controlFieldPaddingClasses.xl, "gap-2 text-body"),
+            xs: cn(controlSizeClasses.xs, controlFieldPaddingClasses.xs, "rounded-md gap-1 text-label"),
+            sm: cn(controlSizeClasses.sm, controlFieldPaddingClasses.sm, "rounded-md gap-1 text-label"),
+            md: cn(controlSizeClasses.md, controlFieldPaddingClasses.md, "rounded-lg gap-1.5 text-body"),
+            lg: cn(controlSizeClasses.lg, controlFieldPaddingClasses.lg, "rounded-lg gap-1.5 text-body"),
+            xl: cn(controlSizeClasses.xl, controlFieldPaddingClasses.xl, "rounded-lg gap-2 text-body"),
         },
     },
     defaultVariants: {
@@ -206,9 +209,9 @@ const SelectTrigger = forwardRef<HTMLButtonElement, SelectTriggerProps>(({ class
     const { size } = useSelectContext();
     const iconSize = controlSizeRecipe[size].icon;
     return (<div className={cn("flex flex-col gap-1", wrapperClassName)}>
-        <SelectPrimitive.Trigger ref={ref} aria-invalid={!!error || undefined} data-size={size} data-slot="select-trigger" data-variant={variant ?? "bordered"} className={cn(triggerVariants({ variant, size }), "rounded-lg", contentSized && "h-auto min-h-0 px-1.5 py-1", error && "border-danger-border hover:border-danger-border", className)} {...props}>
+        <SelectPrimitive.Trigger ref={ref} aria-invalid={!!error || undefined} data-size={size} data-slot="select-trigger" data-variant={variant ?? "bordered"} className={cn(triggerVariants({ variant, size }), contentSized && "h-auto min-h-0 px-1.5 py-1", error && "border-danger-border hover:border-danger-border", className)} {...props}>
           <span data-slot="select-trigger-content" className="flex min-w-0 flex-1 items-center gap-[inherit]">
-            {Icon && (<Icon data-slot="select-leading-icon" size={iconSize} strokeWidth={1.5} className="shrink-0 text-fg-subtle transition-[color,stroke-width] duration-fast group-hover:text-fg-default group-hover:stroke-[2]"/>)}
+            {Icon && (<Icon data-slot="select-leading-icon" size={iconSize} strokeWidth={1.75} className="shrink-0 text-fg-subtle transition-colors duration-fast group-hover:text-fg-default"/>)}
             {prefix && <span data-slot="select-prefix" className="flex shrink-0 items-center gap-1.5 text-label text-fg-muted">{prefix}</span>}
             <SelectPrimitive.Value data-slot="select-value" placeholder={placeholder} className="min-w-0 flex-1 text-left truncate data-[placeholder]:text-fg-subtle"/>
           </span>
@@ -217,7 +220,7 @@ const SelectTrigger = forwardRef<HTMLButtonElement, SelectTriggerProps>(({ class
             <path d="M6 9l6 6 6-6"/>
           </svg>
         </SelectPrimitive.Trigger>
-        {error && (<span className="text-label text-fg-danger pl-3">{error}</span>)}
+        {error && (<span className="text-label text-fg-danger pl-0">{error}</span>)}
       </div>);
 });
 SelectTrigger.displayName = "SelectTrigger";
@@ -251,7 +254,12 @@ const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(({ classNam
         ? "translateY(0px) scaleY(1)"
         : "translateY(-4px) scaleY(0.96)";
     const { activeIndex, setActiveIndex, itemRects, isMeasured, sessionRef, handlers, registerItem, remeasure, } = useProximityHover(containerRef);
-    const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
+    const [focusedItem, setFocusedItem] = useState<{
+        value: string;
+        fallbackIndex?: number;
+    } | null>(null);
+    const focusedIndex = focusedItem ? itemIndexByValue.get(focusedItem.value) ?? focusedItem.fallbackIndex : undefined;
+    const highlightedIndex = focusedIndex ?? activeIndex;
     // Item discovery already owns the indexes used by proximity registration.
     // Read selection synchronously instead of querying the DOM two frames later.
     const checkedIndex = open ? itemIndexByValue.get(value) : undefined;
@@ -295,15 +303,15 @@ const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(({ classNam
         if (open)
             return;
         setActiveIndex(null);
-        setFocusedIndex(null);
+        setFocusedItem(null);
     }, [open, setActiveIndex]);
     // Overlays read rects only once the hook reports the item set fully
     // measured. Positioning one from an incomplete pass mounts it at the wrong
     // row, and the correcting pass then springs it across the list.
-    const activeRect = isMeasured && activeIndex !== null ? itemRects[activeIndex] : null;
+    const activeRect = isMeasured && highlightedIndex !== null ? itemRects[highlightedIndex] : null;
     const checkedRect = isMeasured && checkedIndex != null ? itemRects[checkedIndex] : null;
-    const focusRect = isMeasured && focusedIndex !== null ? itemRects[focusedIndex] : null;
-    const contentCtx = useMemo(() => ({ registerItem, activeIndex, checkedIndex }), [registerItem, activeIndex, checkedIndex]);
+    const focusRect = isMeasured && focusedIndex !== undefined ? itemRects[focusedIndex] : null;
+    const contentCtx = useMemo(() => ({ registerItem, activeIndex: highlightedIndex, checkedIndex }), [registerItem, highlightedIndex, checkedIndex]);
     const renderPopup = useCallback((renderProps: React.ComponentPropsWithRef<"div">, state: SelectPrimitive.Popup.State) => (<motion.div initial={animated ? { opacity: 0, transform: closedTransform } : false} animate={state.open && (!animated || state.transitionStatus !== "starting")
             ? { opacity: 1, transform: "translateY(0px) scaleY(1)" }
             : { opacity: 0, transform: closedTransform }} transition={state.open && !animated
@@ -324,11 +332,13 @@ const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(({ classNam
             if (event.defaultPrevented)
                 return;
             handlers.onMouseEnter();
-            setFocusedIndex(null);
+            setFocusedItem(null);
         }} onMouseMove={(event) => {
             popupProps.onMouseMove?.(event);
-            if (!event.defaultPrevented)
-                handlers.onMouseMove(event);
+            if (event.defaultPrevented)
+                return;
+            setFocusedItem(null);
+            handlers.onMouseMove(event);
         }} onMouseLeave={(event) => {
             popupProps.onMouseLeave?.(event);
             if (!event.defaultPrevented)
@@ -337,14 +347,14 @@ const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(({ classNam
             popupProps.onFocus?.(e);
             if (e.defaultPrevented)
                 return;
-            const indexAttr = (e.target as HTMLElement)
-                .closest("[data-proximity-index]")
-                ?.getAttribute("data-proximity-index");
-            if (indexAttr != null) {
-                const idx = Number(indexAttr);
-                setActiveIndex(idx);
-                setFocusedIndex((e.target as HTMLElement).matches(":focus-visible")
-                    ? idx
+            const target = e.target as HTMLElement;
+            const option = target.closest<HTMLElement>('[role="option"][data-proximity-index]');
+            if (option?.dataset.value !== undefined) {
+                const value = option.dataset.value;
+                const index = Number(option.dataset.proximityIndex);
+                setActiveIndex(index);
+                setFocusedItem(target.matches(":focus-visible")
+                    ? { value, fallbackIndex: itemIndexByValue.has(value) ? undefined : index }
                     : null);
             }
         }} onBlur={(e) => {
@@ -353,12 +363,12 @@ const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(({ classNam
                 return;
             if (containerRef.current?.contains(e.relatedTarget as Node))
                 return;
-            setFocusedIndex(null);
+            setFocusedItem(null);
             setActiveIndex(null);
         }} className={cn(
         // min-w tracks the trigger via the Positioner's --anchor-width
         // var, matching the pre-migration minWidth: triggerRect.width.
-        `relative flex flex-col gap-0.5 min-w-[var(--anchor-width)] max-h-[min(300px,var(--available-height))] overflow-y-auto rounded-xl p-1 select-none outline-none`, className)}>
+        `concentric-xl relative flex flex-col gap-0.5 min-w-[var(--anchor-width)] max-h-[min(300px,var(--available-height))] overflow-y-auto rounded-xl p-1 select-none outline-none`, className)}>
                 {/* The three overlays are torn down as the close begins rather
             than exit-animated, because an overlay still mounted when the
             popup reopens is one AnimatePresence re-adopts under its old
@@ -367,7 +377,7 @@ const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(({ classNam
             popup's own fade covers their disappearance. */}
                 {/* Selected background */}
                 {open && (<AnimatePresence>
-                    {checkedRect && (<motion.div className={`absolute rounded-lg bg-selection pointer-events-none`} 
+                    {checkedRect && (<motion.div data-slot="select-selection-indicator" className={`pointer-events-none absolute left-0 top-0 rounded-concentric bg-selection`} 
             // Position lives in `animate` so an in-session value
             // change springs the marker to the picked row (the
             // selection acknowledgment). Safe against the reopen
@@ -375,8 +385,8 @@ const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(({ classNam
             // survives a close, and a fresh mount with
             // initial={false} renders snapped at these values.
             initial={false} animate={{
-                    top: checkedRect.top,
-                    left: checkedRect.left,
+                    x: checkedRect.left,
+                    y: checkedRect.top,
                     width: checkedRect.width,
                     height: checkedRect.height,
                     opacity: 1,
@@ -388,16 +398,16 @@ const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(({ classNam
 
                 {/* Hover background */}
                 {open && (<AnimatePresence>
-                    {activeRect && (<motion.div key={sessionRef.current} className={`absolute rounded-lg bg-hover pointer-events-none`} initial={{
+                    {activeRect && (<motion.div data-slot="select-hover-indicator" key={sessionRef.current} className={`pointer-events-none absolute left-0 top-0 rounded-concentric bg-hover`} initial={{
                     opacity: 0,
-                    top: activeRect.top,
-                    left: activeRect.left,
+                    x: activeRect.left,
+                    y: activeRect.top,
                     width: activeRect.width,
                     height: activeRect.height,
                 }} animate={{
                     opacity: 1,
-                    top: activeRect.top,
-                    left: activeRect.left,
+                    x: activeRect.left,
+                    y: activeRect.top,
                     width: activeRect.width,
                     height: activeRect.height,
                 }} exit={{ opacity: 0, transition: spring.fast.exit }} transition={{
@@ -408,7 +418,7 @@ const SelectContent = forwardRef<HTMLDivElement, SelectContentProps>(({ classNam
 
                 {/* Focus ring */}
                 {open && (<AnimatePresence>
-                    {focusRect && (<motion.div className={`absolute rounded-lg pointer-events-none z-raised outline outline-1 outline-focus-ring outline-offset-2`} initial={false} animate={{
+                    {focusRect && (<motion.div data-slot="select-focus-indicator" className={`absolute rounded-lg pointer-events-none z-raised outline outline-1 outline-focus-ring outline-offset-2`} initial={false} animate={{
                     left: focusRect.left,
                     top: focusRect.top,
                     width: focusRect.width,
@@ -446,8 +456,7 @@ const selectItemIconSizes: Record<SelectItemDensity, number> = {
     regular: 16,
     comfortable: 18,
 };
-// Shared by BadgeOverflow's option-style popup. It intentionally uses the
-// Select regular density unless the consumer explicitly supplies another one.
+// Preserve the regular-density class list for consumers styling custom options.
 const selectItemClassName = selectItemVariants();
 interface SelectItemProps extends HTMLAttributes<HTMLDivElement> {
     icon?: IconComponent;

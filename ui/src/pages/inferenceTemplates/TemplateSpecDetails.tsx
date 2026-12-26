@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { EvaluateResponse, InferenceSpec, InferenceTemplate } from "../../api";
 import EmptyState from "../../components/EmptyState";
 import MarkdownContent from "../../components/MarkdownContent";
-import { Tabs, TabsList, TabItem, TabPanel } from "../../components/ui/tabs";
+import { Tabs, TabsList, TabItem, TabPanel } from "../../ui-kit/Tabs";
 import { SpecMonitoring } from "./SpecFacts";
 import SpecRuntime from "./SpecRuntime";
 import SpecUsage from "./SpecUsage";

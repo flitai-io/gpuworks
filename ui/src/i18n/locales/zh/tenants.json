@@ -1,9 +1,10 @@
 {
   "menu": "租户",
   "title": "租户",
-  "description": "每个租户有自己的账号，用户在租户自己的登录页登录。",
   "create": "新建租户",
   "loadFailed": "无法读取租户列表。",
+  "search": "搜索名称或标识",
+  "noMatch": "没有符合搜索条件的租户。",
   "column": {
     "name": "名称",
     "slug": "Slug",
@@ -18,6 +19,7 @@
   },
   "rename": "重命名",
   "accounts": "账号",
+  "accountsOf": "查看 {{name}} 的账号",
   "renameTenant": "重命名 {{name}}",
   "createDialog": {
     "title": "新建租户",

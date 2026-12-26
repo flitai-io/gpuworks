@@ -1,7 +1,16 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Card, Col, Input, Modal, Row, Select, Space, Tag, Tooltip, Typography, message } from "antd";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Badge, type BadgeStatus } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Card } from "../../components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Tooltip } from "../../components/ui/tooltip";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { MultiSelect } from "../../ui-kit/MultiSelect";
+import { Notice } from "../../ui-kit/Notice";
+import { message } from "../../ui-kit/feedback";
 import { api, type Node } from "../../api";
 import { DetailExtra, detailExpandable } from "../../components/detail/DetailDrawer";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
@@ -16,7 +25,7 @@ import { scopeText } from "./storageScope";
 import StorageNodeMountOptions from "./StorageNodeMountOptions";
 import { cacheDiskKnown, cacheNodeRows, cachePolicyMode, cacheRowState, filterCacheRows, type CacheNodeRow } from "./storageCachePolicy";
 
-const stateColors: Record<string, string> = { satisfied: "green", pending: "blue", cleaning: "blue", running: "blue", failed: "red", blocked: "orange", offline: "default", unavailable: "orange", inactive: "default", unknown: "default" };
+const stateStatus: Record<string, BadgeStatus> = { satisfied: "success", pending: "info", cleaning: "info", running: "info", failed: "danger", blocked: "warning", offline: "neutral", unavailable: "warning", inactive: "neutral", unknown: "neutral" };
 const cacheStates = ["satisfied", "pending", "running", "failed", "blocked", "offline", "unavailable", "inactive", "unknown"];
 
 // A column of the expanded detail, as DetailExtra takes it.
@@ -31,6 +40,7 @@ export default function StorageCacheNodes({ storage, nodes, files, isAdmin, onCh
   onEditScope: () => void;
 }) {
   const { t } = useTranslation("storage");
+  const { t: tCommon } = useTranslation("common");
   const [search, setSearch] = useState("");
   const [modes, setModes] = useState<string[]>([]);
   const [states, setStates] = useState<string[]>([]);
@@ -49,9 +59,9 @@ export default function StorageCacheNodes({ storage, nodes, files, isAdmin, onCh
   const selectedRows = selected.map((id) => byID.get(id)!);
   const applicable = allRows.filter((row) => row.active);
   const canClean = selectedRows.length > 0 && selectedRows.every((row) => row.active);
-  const openEditor = (kind: CacheEditorSession["kind"], selectedRows: CacheNodeRow[], restore = false) => {
+  const openEditor = (kind: CacheEditorSession["kind"], chosen: CacheNodeRow[], restore = false) => {
     // Scope and node identities are frozen at opening, even if polling changes the table.
-    setEditing({ kind, storage: structuredClone(storage), rows: structuredClone(selectedRows), restore });
+    setEditing({ kind, storage: structuredClone(storage), rows: structuredClone(chosen), restore });
   };
   const runReconcile = async (ids: string[], mode: "trim" | "clear") => {
     setBusy(true); setError("");
@@ -65,28 +75,47 @@ export default function StorageCacheNodes({ storage, nodes, files, isAdmin, onCh
   const clear = () => setClearIDs([...selected]);
   // Each column is valid both in the table and in the expanded detail.
   const allColumns: (ResourceColumn<CacheNodeRow> & ExtraColumn)[] = [
-    { key: "node", role: "name", title: t("nodes.column.node"), width: 160, sortValue: (row) => row.node_name, render: (_, row) => <Space direction="vertical" size={0}><Link to="/nodes" state={{ nodeUUID: row.node_uuid }} onClick={(event) => event.stopPropagation()}>{row.node_name}</Link>{row.node?.management_address && <Typography.Text type="secondary">{row.node.management_address}</Typography.Text>}</Space> },
-    { key: "state", title: t("nodes.column.state"), width: 110, render: (_, row) => { const label = row.active ? storageStateLabel(t, row.state) : t("cacheManage.state.inactive"); return <Tag className="status-tag" title={label}>{label}</Tag>; } },
-    { key: "stateDetail", title: t("nodes.column.state"), wide: true, width: 0, render: (_, row) => <Space direction="vertical" size={0}>{row.state === "offline" && <Typography.Text type="secondary">{t("nodes.offlineHint")}</Typography.Text>}{row.needs_own_directory && <Typography.Text type="warning">{t("nodes.ownDirectoryHint")}</Typography.Text>}{row.message && <Typography.Text type="secondary">{row.message}</Typography.Text>}{row.state !== "offline" && !row.needs_own_directory && !row.message && "—"}</Space> },
-    { key: "path", title: t("nodes.column.mountAndCache"), wide: true, width: 0, render: (_, row) => <Space direction="vertical" size={0}><Typography.Text code>{row.path || row.target?.path || storage.path}</Typography.Text><Typography.Text type="secondary">{t("nodes.cacheAt", { path: row.target?.cache_path || storage.cache_path || "—" })}</Typography.Text><Typography.Text type="secondary">{cacheDiskKnown(storage, row) ? t("cacheManage.freeValue", { value: formatBytes(row.cache_available_bytes ?? 0) }) : t("cacheManage.unverified")}</Typography.Text></Space> },
+    { key: "node", role: "name", title: t("nodes.column.node"), width: 160, sortValue: (row) => row.node_name, render: (_, row) => <div className="flex flex-col"><Link to="/nodes" state={{ nodeUUID: row.node_uuid }} onClick={(event) => event.stopPropagation()}>{row.node_name}</Link>{row.node?.management_address && <span className="text-label text-fg-muted">{row.node.management_address}</span>}</div> },
+    { key: "state", title: t("nodes.column.state"), width: 110, render: (_, row) => { const label = row.active ? storageStateLabel(t, row.state) : t("cacheManage.state.inactive"); return <Badge size="sm" className="status-tag" title={label}>{label}</Badge>; } },
+    { key: "stateDetail", title: t("nodes.column.state"), wide: true, width: 0, render: (_, row) => <div className="flex flex-col">{row.state === "offline" && <span className="text-fg-muted">{t("nodes.offlineHint")}</span>}{row.needs_own_directory && <span className="text-fg-warning">{t("nodes.ownDirectoryHint")}</span>}{row.message && <span className="text-fg-muted">{row.message}</span>}{row.state !== "offline" && !row.needs_own_directory && !row.message && "—"}</div> },
+    { key: "path", title: t("nodes.column.mountAndCache"), wide: true, width: 0, render: (_, row) => <div className="flex flex-col"><code className="font-mono">{row.path || row.target?.path || storage.path}</code><span className="text-label text-fg-muted">{t("nodes.cacheAt", { path: row.target?.cache_path || storage.cache_path || "—" })}</span><span className="text-label text-fg-muted">{cacheDiskKnown(storage, row) ? t("cacheManage.freeValue", { value: formatBytes(row.cache_available_bytes ?? 0) }) : t("cacheManage.unverified")}</span></div> },
     { key: "mountOptions", title: t("nodes.column.mountOptions"), wide: true, width: 0, render: (_, row) => <StorageNodeMountOptions storageID={storage.id} node={row} isAdmin={isAdmin} onChanged={onChanged} empty="—" /> },
     { key: "writable", title: t("nodes.column.writable"), width: 100, render: (_, row) => t(row.writable ? "nodes.yes" : "nodes.no") },
     { key: "capacity", title: t("nodes.column.capacity"), width: 210, render: (_, row) => <StorageCapacity compact total={row.total_bytes} available={row.available_bytes} label={t("nodes.capacityAria", { node: row.node_name })} /> },
-    { key: "cache", title: t("nodes.column.cache"), wide: true, width: 0, render: (_, row) => {
-      const limit = cacheLimitOf(storage, row.node_uuid);
-      return <Space direction="vertical" size={2}>{cacheDiskKnown(storage, row) && <StorageCapacity compact total={row.cache_total_bytes} available={row.cache_available_bytes} label={t("nodes.cacheAria", { node: row.node_name })} />}<Typography.Text>{row.cache ? (limit > 0 ? t("nodes.cacheModels", { used: formatBytes(row.cache.used_bytes), limit: formatBytes(limit) }) : t("nodes.cacheModelsUnlimited", { used: formatBytes(row.cache.used_bytes) })) : t("cacheManage.unknown")}</Typography.Text><Typography.Text type="secondary">{t("cacheManage.effectiveLimit", { value: limit ? formatBytes(limit) : t("overview.cacheUnlimited") })}</Typography.Text>{row.cache && <Typography.Text type="secondary">{t("cacheManage.reclaimableValue", { value: formatBytes(row.cache.reclaimable_bytes) })}</Typography.Text>}</Space>;
-    } },
-    { key: "policy", title: t("cacheManage.source"), width: 135, render: (_, row) => <Tag color={cachePolicyMode(row.target) === "inherit" ? "default" : "blue"}>{t(`cacheManage.mode.${cachePolicyMode(row.target)}`)}</Tag> },
-    { key: "cacheState", title: t("cacheManage.status"), width: 130, render: (_, row) => { const label = t(`cacheManage.state.${cacheRowState(row)}`, { defaultValue: cacheRowState(row) }); return <Tag color={stateColors[cacheRowState(row)]} className="status-tag" title={label}>{label}</Tag>; } },
-    { key: "cacheDetail", title: t("cacheManage.status"), wide: true, width: 0, render: (_, row) => {
-      const cache = row.cache;
-      const explanation = cache?.reason && cache.reason !== "cleanup_failed" && cache.state !== "failed"
-        ? t(`cacheManage.reason.${cache.reason}`, { defaultValue: cache.message ?? "" })
-        : cache?.message;
-      return <Space direction="vertical" size={0}>{explanation && <Typography.Text type="secondary">{explanation}</Typography.Text>}{cache && cache.protected_bytes > 0 && <Typography.Text type="secondary">{t("cacheManage.protectedValue", { value: formatBytes(cache.protected_bytes) })}</Typography.Text>}{!explanation && !(cache && cache.protected_bytes > 0) && "—"}</Space>;
-    } },
-    { key: "updated", title: t("nodes.column.updated"), width: 180, render: (_, row) => row.updated_at ? <Tooltip title={formatTime(row.updated_at)}><Typography.Text type="secondary">{agoText(t, Math.max(0, (Date.now() - new Date(row.updated_at).getTime()) / 1000))}</Typography.Text></Tooltip> : "—" },
-    ...(isAdmin ? [{ key: "actions", role: "actions" as const, title: t("list.column.actions"), width: 130, render: (_: unknown, row: CacheNodeRow) => <Space wrap size={4} style={{ maxWidth: "100%" }} onClick={(event) => event.stopPropagation()}><Button type="link" size="small" onClick={() => openEditor("node", [row])}>{t("cacheManage.configure")}</Button>{row.active && ["failed", "blocked", "offline", "unavailable"].includes(cacheRowState(row)) && <Button size="small" type="link" disabled={busy} onClick={() => void runReconcile([row.node_uuid], "trim")}>{t("cacheManage.retry")}</Button>}</Space> }] : []),
+    {
+      key: "cache",
+      title: t("nodes.column.cache"),
+      wide: true,
+      width: 0,
+      render: (_, row) => {
+        const limit = cacheLimitOf(storage, row.node_uuid);
+        return (
+          <div className="flex flex-col gap-0.5">
+            {cacheDiskKnown(storage, row) && <StorageCapacity compact total={row.cache_total_bytes} available={row.cache_available_bytes} label={t("nodes.cacheAria", { node: row.node_name })} />}
+            <span>{row.cache ? (limit > 0 ? t("nodes.cacheModels", { used: formatBytes(row.cache.used_bytes), limit: formatBytes(limit) }) : t("nodes.cacheModelsUnlimited", { used: formatBytes(row.cache.used_bytes) })) : t("cacheManage.unknown")}</span>
+            <span className="text-label text-fg-muted">{t("cacheManage.effectiveLimit", { value: limit ? formatBytes(limit) : t("overview.cacheUnlimited") })}</span>
+            {row.cache && <span className="text-label text-fg-muted">{t("cacheManage.reclaimableValue", { value: formatBytes(row.cache.reclaimable_bytes) })}</span>}
+          </div>
+        );
+      },
+    },
+    { key: "policy", title: t("cacheManage.source"), width: 135, render: (_, row) => <Badge size="sm" color={cachePolicyMode(row.target) === "inherit" ? "gray" : "blue"}>{t(`cacheManage.mode.${cachePolicyMode(row.target)}`)}</Badge> },
+    { key: "cacheState", title: t("cacheManage.status"), width: 130, render: (_, row) => { const state = cacheRowState(row); const label = t(`cacheManage.state.${state}`, { defaultValue: state }); return <Badge size="sm" status={stateStatus[state] ?? "neutral"} className="status-tag" title={label}>{label}</Badge>; } },
+    {
+      key: "cacheDetail",
+      title: t("cacheManage.status"),
+      wide: true,
+      width: 0,
+      render: (_, row) => {
+        const cache = row.cache;
+        const explanation = cache?.reason && cache.reason !== "cleanup_failed" && cache.state !== "failed"
+          ? t(`cacheManage.reason.${cache.reason}`, { defaultValue: cache.message ?? "" })
+          : cache?.message;
+        return <div className="flex flex-col">{explanation && <span className="text-fg-muted">{explanation}</span>}{cache && cache.protected_bytes > 0 && <span className="text-fg-muted">{t("cacheManage.protectedValue", { value: formatBytes(cache.protected_bytes) })}</span>}{!explanation && !(cache && cache.protected_bytes > 0) && "—"}</div>;
+      },
+    },
+    { key: "updated", title: t("nodes.column.updated"), width: 180, render: (_, row) => row.updated_at ? <Tooltip content={formatTime(row.updated_at)}><span tabIndex={0} className="text-fg-muted">{agoText(t, Math.max(0, (Date.now() - new Date(row.updated_at).getTime()) / 1000))}</span></Tooltip> : "—" },
+    ...(isAdmin ? [{ key: "actions", role: "actions" as const, title: t("list.column.actions"), width: 100, render: (_: unknown, row: CacheNodeRow) => <span className="inline-flex items-center gap-1" onClick={(event) => event.stopPropagation()}><TableAction icon="settings" label={t("cacheManage.configure")} onClick={() => openEditor("node", [row])} />{row.active && ["failed", "blocked", "offline", "unavailable"].includes(cacheRowState(row)) && <TableAction icon="refresh" label={t("cacheManage.retry")} hint={busy ? t("rowBusy", { ns: "settings" }) : undefined} disabled={busy} onClick={() => void runReconcile([row.node_uuid], "trim")} />}</span> }] : []),
   ];
   // The row keeps the node, its state, the cache's state and the actions,
   // beside the selection the batch actions use; the mount and cache disk, the
@@ -107,30 +136,106 @@ export default function StorageCacheNodes({ storage, nodes, files, isAdmin, onCh
     { key: "attention", count: applicable.filter((row) => ["blocked", "failed", "unavailable"].includes(cacheRowState(row))).length, label: "attention", states: ["blocked", "failed", "unavailable"] },
     { key: "offline", count: applicable.filter((row) => cacheRowState(row) === "offline").length, label: "offline", states: ["offline"] },
   ];
-  return <Space className="storage-cache-management" direction="vertical" size={16} style={{ width: "100%" }}>
-    <Card size="small"><Row gutter={[20, 16]}><Col xs={24} md={14}><Typography.Text strong>{t("cacheManage.defaultPolicy")}</Typography.Text><Typography.Paragraph style={{ margin: "8px 0" }}><Typography.Text code>{storage.cache_path || "—"}</Typography.Text> <Tag color="blue">{t("cacheManage.defaultLimitValue", { value: storage.cache_max_bytes ? formatBytes(storage.cache_max_bytes) : t("overview.cacheUnlimited") })}</Tag></Typography.Paragraph><Typography.Text type="secondary">{t("cacheManage.inheritanceCount", { inherited: applicable.filter((row) => cachePolicyMode(row.target) === "inherit").length, overridden: applicable.filter((row) => cachePolicyMode(row.target) !== "inherit").length })}</Typography.Text>{isAdmin && <div><Button type="link" style={{ paddingLeft: 0 }} onClick={() => openEditor("defaults", allRows)}>{t("cacheManage.defaults")}</Button></div>}</Col><Col xs={24} md={10}><Typography.Text strong>{t("overview.scope")}</Typography.Text><Typography.Paragraph>{scopeText(t, storage)}</Typography.Paragraph>{isAdmin && <Button type="link" style={{ paddingLeft: 0 }} onClick={onEditScope}>{t("cacheManage.editScope")}</Button>}</Col></Row></Card>
-    <Row gutter={[12, 12]}>{metrics.map((metric) => <Col flex="1 1 150px" key={metric.key}><Button block style={{ height: "auto", textAlign: "left", padding: 12 }} onClick={() => setStates(metric.states)}><Typography.Text type="secondary">{t(`cacheManage.metric.${metric.label}`)}</Typography.Text><div style={{ fontSize: 24 }}>{metric.count}</div></Button></Col>)}</Row>
-    {error && <Alert type="error" showIcon closable onClose={() => setError("")} message={error} />}
-    {selected.length > 0 && isAdmin && <Alert type="info" message={<Space wrap><span>{t("cacheManage.selectedCount", { count: selected.length })}</span><Button type="link" size="small" onClick={() => setSelection(rows.map((row) => row.node_uuid))}>{t("cacheManage.selectFiltered", { count: rows.length })}</Button><Button type="link" size="small" onClick={() => setSelection([])}>{t("cacheManage.deselect")}</Button></Space>} />}
-    <ResourceTable<CacheNodeRow>
-      tableId="storage-cache-nodes" rowKey="node_uuid" columns={columns} data={rows}
-      emptyDescription={t(allRows.length ? "nodes.empty" : "health.none")}
-      onRefresh={onChanged}
-      onRow={(row) => ({ className: row.state === "offline" ? "storage-node-offline" : undefined })}
-      columnSettings={false}
-      expandable={detailExpandable<CacheNodeRow>((row) => <DetailExtra columns={extraColumns} record={row} />, { expand: t("detail.expand"), collapse: t("detail.collapse") })}
-      toolbar={<Space wrap><Input.Search allowClear value={search} aria-label={t("nodes.search")} placeholder={t("cacheManage.search")} onChange={(e) => setSearch(e.target.value)} style={{ width: 240 }} /><Select mode="multiple" optionFilterProp="label" allowClear aria-label={t("cacheManage.filterMode")} placeholder={t("cacheManage.filterMode")} value={modes} onChange={setModes} style={{ minWidth: 170 }} options={["inherit", "custom", "unlimited"].map((value) => ({ value, label: t(`cacheManage.mode.${value}`) }))} /><Select mode="multiple" optionFilterProp="label" allowClear aria-label={t("cacheManage.filterState")} placeholder={t("cacheManage.filterState")} value={states} onChange={setStates} style={{ minWidth: 180 }} options={cacheStates.map((value) => ({ value, label: t(`cacheManage.state.${value}`) }))} /><Button onClick={() => { setSearch(""); setModes([]); setStates([]); }}>{t("cacheManage.clearFilters")}</Button></Space>}
-      toolbarExtra={isAdmin ? <Space wrap><Button disabled={!selected.length} onClick={() => openEditor("bulk", selectedRows)}>{t("cacheManage.batch")}</Button><Button disabled={!selected.length} onClick={() => openEditor("bulk", selectedRows, true)}>{t("cacheManage.restore")}</Button><Button disabled={!canClean || busy} onClick={clear}>{t("cacheManage.clear")}</Button></Space> : undefined}
-      rowSelection={isAdmin ? { selectedRowKeys: selected, preserveSelectedRowKeys: true, onChange: (keys) => setSelection(keys.map(String)), getCheckboxProps: (row) => ({ title: row.node_name, "aria-label": t("cacheManage.selectNode", { node: row.node_name }) }) } : undefined}
-    />
-    <Typography.Paragraph type="secondary">{t("cacheManage.budgetHelp")}</Typography.Paragraph>
-    <Modal open={clearIDs !== null} title={t("cacheManage.clearTitle", { count: clearIDs?.length ?? 0 })}
-      okText={t("cacheManage.clear")} cancelText={t("actions.cancel")} confirmLoading={busy}
-      onCancel={() => setClearIDs(null)} onOk={async () => {
-        if (!clearIDs) return;
-        await runReconcile(clearIDs, "clear");
-        if (alive.current) setClearIDs(null);
-      }}>{t("cacheManage.clearHelp")}</Modal>
-    {editing && <StorageCacheEditor session={editing} files={files} onClose={() => setEditing(null)} onSaved={onChanged} />}
-  </Space>;
+  return (
+    <div className="storage-cache-management flex w-full flex-col gap-4">
+      <Card className="grid grid-cols-1 gap-4 p-4 md:grid-cols-12">
+        <div className="flex flex-col gap-2 md:col-span-7">
+          <strong className="font-semibold text-fg-default">{t("cacheManage.defaultPolicy")}</strong>
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="min-w-0 font-mono [overflow-wrap:anywhere]">{storage.cache_path || "—"}</code>
+            <Badge size="sm" color="blue">{t("cacheManage.defaultLimitValue", { value: storage.cache_max_bytes ? formatBytes(storage.cache_max_bytes) : t("overview.cacheUnlimited") })}</Badge>
+          </div>
+          <span className="text-label text-fg-muted">{t("cacheManage.inheritanceCount", { inherited: applicable.filter((row) => cachePolicyMode(row.target) === "inherit").length, overridden: applicable.filter((row) => cachePolicyMode(row.target) !== "inherit").length })}</span>
+          {isAdmin && <div><Button type="button" variant="link" size="sm" onClick={() => openEditor("defaults", allRows)}>{t("cacheManage.defaults")}</Button></div>}
+        </div>
+        <div className="flex flex-col gap-2 md:col-span-5">
+          <strong className="font-semibold text-fg-default">{t("overview.scope")}</strong>
+          <p className="m-0 text-body text-fg-default">{scopeText(t, storage)}</p>
+          {isAdmin && <div><Button type="button" variant="link" size="sm" onClick={onEditScope}>{t("cacheManage.editScope")}</Button></div>}
+        </div>
+      </Card>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {metrics.map((metric) => (
+          <button
+            type="button"
+            key={metric.key}
+            className="flex cursor-pointer flex-col items-start rounded-lg border border-border-subtle bg-surface-floating p-3 text-left transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            onClick={() => setStates(metric.states)}
+          >
+            <span className="text-label text-fg-muted">{t(`cacheManage.metric.${metric.label}`)}</span>
+            <span className="text-2xl font-medium tabular-nums text-fg-default">{metric.count}</span>
+          </button>
+        ))}
+      </div>
+      {error && (
+        <Notice
+          tone="danger"
+          title={error}
+          action={<Button type="button" variant="ghost" size="sm" iconOnly aria-label={tCommon("actions.close")} onClick={() => setError("")}><ConsoleIcon.close size={14} aria-hidden /></Button>}
+        />
+      )}
+      {selected.length > 0 && isAdmin && (
+        <Notice
+          tone="info"
+          title={
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <span>{t("cacheManage.selectedCount", { count: selected.length })}</span>
+              <Button type="button" variant="link" size="sm" onClick={() => setSelection(rows.map((row) => row.node_uuid))}>{t("cacheManage.selectFiltered", { count: rows.length })}</Button>
+              <Button type="button" variant="link" size="sm" onClick={() => setSelection([])}>{t("cacheManage.deselect")}</Button>
+            </span>
+          }
+        />
+      )}
+      <ResourceTable<CacheNodeRow>
+        tableId="storage-cache-nodes"
+        rowKey="node_uuid"
+        columns={columns}
+        data={rows}
+        emptyDescription={t(allRows.length ? "nodes.empty" : "health.none")}
+        onRefresh={onChanged}
+        onRow={(row) => ({ className: row.state === "offline" ? "storage-node-offline" : undefined })}
+        embedded
+        search={{ label: t("cacheManage.search"), value: search, onChange: setSearch, instant: true, emptyDescription: t("nodes.empty") }}
+        expandable={detailExpandable<CacheNodeRow>((row) => <DetailExtra columns={extraColumns} record={row} />, { expand: t("detail.expand"), collapse: t("detail.collapse") })}
+        toolbar={
+          <div className="flex flex-wrap items-center gap-2">
+            <MultiSelect className="min-w-[170px] w-auto" aria-label={t("cacheManage.filterMode")} placeholder={t("cacheManage.filterMode")} value={modes} onChange={setModes} options={["inherit", "custom", "unlimited"].map((value) => ({ value, label: t(`cacheManage.mode.${value}`) }))} />
+            <MultiSelect className="min-w-[180px] w-auto" aria-label={t("cacheManage.filterState")} placeholder={t("cacheManage.filterState")} value={states} onChange={setStates} options={cacheStates.map((value) => ({ value, label: t(`cacheManage.state.${value}`) }))} />
+            <Button type="button" variant="secondary" size="sm" onClick={() => { setSearch(""); setModes([]); setStates([]); }}>{t("cacheManage.clearFilters")}</Button>
+          </div>
+        }
+        toolbarExtra={isAdmin ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="secondary" size="sm" disabled={!selected.length} onClick={() => openEditor("bulk", selectedRows)}>{t("cacheManage.batch")}</Button>
+            <Button type="button" variant="secondary" size="sm" disabled={!selected.length} onClick={() => openEditor("bulk", selectedRows, true)}>{t("cacheManage.restore")}</Button>
+            <Button type="button" variant="secondary" size="sm" disabled={!canClean || busy} onClick={clear}>{t("cacheManage.clear")}</Button>
+          </div>
+        ) : undefined}
+        rowSelection={isAdmin ? { selectedRowKeys: selected, preserveSelectedRowKeys: true, onChange: (keys) => setSelection(keys.map(String)), getCheckboxProps: (row) => ({ title: row.node_name, "aria-label": t("cacheManage.selectNode", { node: row.node_name }) }) } : undefined}
+      />
+      <p className="m-0 text-label text-fg-muted">{t("cacheManage.budgetHelp")}</p>
+      <Dialog open={clearIDs !== null} onOpenChange={(next) => { if (!next && !busy) setClearIDs(null); }}>
+        <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(520px, calc(100vw - 32px))" }} className="flex max-w-none flex-col gap-4">
+          <DialogHeader><DialogTitle>{t("cacheManage.clearTitle", { count: clearIDs?.length ?? 0 })}</DialogTitle></DialogHeader>
+          <p className="m-0 text-body text-fg-default">{t("cacheManage.clearHelp")}</p>
+          <DialogFooter>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => setClearIDs(null)}>{t("actions.cancel")}</Button>
+            <Button
+              type="button"
+              variant="primary"
+              loading={busy}
+              onClick={async () => {
+                if (!clearIDs) return;
+                await runReconcile(clearIDs, "clear");
+                if (alive.current) setClearIDs(null);
+              }}
+            >
+              {t("cacheManage.clear")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {editing && <StorageCacheEditor session={editing} files={files} onClose={() => setEditing(null)} onSaved={onChanged} />}
+    </div>
+  );
 }

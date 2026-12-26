@@ -1,5 +1,5 @@
+import { type DeployFormInstance } from "../../ui-kit/form/DeployForm";
 import { useEffect, useMemo, useState } from "react";
-import type { FormInstance } from "antd";
 import type { DeploymentDraft, EngineProfile } from "../../api";
 import { draftOmittedParamKeysField, draftToFormValues } from "./deployDraftValues";
 
@@ -18,7 +18,7 @@ export default function useDeployDraftSetup({
   modalities,
   settled,
 }: {
-  form: FormInstance;
+  form: DeployFormInstance;
   draft?: DeploymentDraft;
   profile?: EngineProfile;
   modalities: string[];

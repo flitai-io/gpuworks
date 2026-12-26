@@ -1,3 +1,4 @@
+import { chooseOption } from "./zeronSelect.ts";
 import assert from "node:assert/strict";
 import { fakeFleet } from "./fakeFleet.ts";
 import { fakeModels } from "./fakeModels.ts";
@@ -98,6 +99,10 @@ await i18n.use(initReactI18next).init({
 });
 
 export const { MemoryRouter } = await import("react-router-dom");
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 export const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 export const userEvent = (await import("@testing-library/user-event")).default;
 export const { apiErrorText, APIError } = await import("../../src/apiError.ts");
@@ -226,8 +231,7 @@ export async function openDeployPage() {
   const vendor = await screen.findByRole("combobox", {
     name: new RegExp(deployLocale.basic.targetVendor),
   });
-  fireEvent.mouseDown(vendor);
-  fireEvent.click(await screen.findByTitle(vendorLocale.nvidia));
+  await chooseOption(vendor, vendorLocale.nvidia);
 }
 
 export async function chooseTopology(card: "pd" | "multi" | "single") {
@@ -238,8 +242,8 @@ export async function chooseTopology(card: "pd" | "multi" | "single") {
 }
 
 export const pool = () => within(document.querySelector(".deploy-node-pool") as HTMLElement);
-export const segment = (label: string) => pool().getByText(label).closest("label") as HTMLElement;
-export const selected = (label: string) => segment(label).classList.contains("ant-segmented-item-selected");
+export const segment = (label: string) => pool().getByText(label).closest("[role=tab]") as HTMLElement;
+export const selected = (label: string) => segment(label).getAttribute("aria-selected") === "true";
 export const node = deployLocale.workbench.node;
 
 export async function selectOption(combobox: HTMLElement, label: string) {

@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { CustomRangePicker } from "../components/TimeRangePicker";
+import dayjs from "dayjs";
+import { DateTimeRange, type InstantRange } from "../ui-kit/DateTimeRange";
 import { Button } from "../components/ui/button";
 import { DropdownContent, DropdownMenu, DropdownTrigger } from "../components/ui/dropdown";
 import { MenuItem } from "../components/ui/menu-item";
@@ -61,7 +62,8 @@ function sinceName(t: TFunction<"deployments">, { since }: DeploymentLogExport) 
 /** Any other time: its start and end, then the export. */
 function CustomExport({ onExport }: { onExport: (range: TimeRangeSelection) => void }) {
   const { t } = useTranslation("deployments");
-  const [range, setRange] = useState<TimeRangeSelection | null>(null);
+  const [range, setRange] = useState<InstantRange | null>(null);
+  const today = dayjs();
   // The calendar opens inside the panel, so that choosing a day does not count
   // as leaving the panel, which would close it.
   const [panel, setPanel] = useState<HTMLElement | null>(null);
@@ -70,9 +72,11 @@ function CustomExport({ onExport }: { onExport: (range: TimeRangeSelection) => v
       <PopoverTitle>{t("logExport.customTitle", { days: MAX_DAYS })}</PopoverTitle>
       <div className="flex flex-wrap items-center gap-2">
         <PortalContainerProvider value={panel}>
-          <CustomRangePicker value={range} onChange={setRange} maxDays={MAX_DAYS} />
+          <DateTimeRange label={t("logExport.custom")} value={range} onChange={setRange} maxDays={MAX_DAYS}
+            startFrom={{ from: today.startOf("day").valueOf(), to: today.endOf("day").valueOf() }}
+            limits={() => ({ max: dayjs().endOf("day").valueOf() })} />
         </PortalContainerProvider>
-        <Button size="md" disabled={!range} onClick={() => { if (range) onExport(range); }}>{t("logExport.start")}</Button>
+        <Button size="md" disabled={!range} onClick={() => { if (range) onExport({ kind: "custom", startMS: range.from, endMS: range.to }); }}>{t("logExport.start")}</Button>
       </div>
     </div>
   );

@@ -26,7 +26,6 @@
   },
   "overview": {
     "title": "Monitor Center",
-    "description": "Cluster, service and instance runtime health in one view.",
     "asOf": "Data as of {{time}}",
     "noSamples": "No samples yet",
     "stale": "Stale — no fresh samples in the last 30s",
@@ -78,7 +77,9 @@
     "prefillTokS": "Prefill tok/s",
     "decodeTokS": "Decode tok/s",
     "placement": "{{engine}} · {{placement}}",
-    "signalFilter": "Signal"
+    "signalFilter": "Signal",
+    "search": "Search service, engine, or node",
+    "noMatch": "No service matches the search"
   },
   "placement": {
     "none": "Not placed yet",

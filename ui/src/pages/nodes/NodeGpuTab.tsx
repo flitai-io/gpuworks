@@ -1,5 +1,11 @@
 import { formatGPUCapacity, gpuCapacityBytes } from "../../gpuMemory";
-import { Alert, Descriptions, Empty, Progress, Space, Table, Typography } from "antd";
+import { useEffect, useState } from "react";
+import ResourceTable from "../../components/resourceTable/ResourceTable";
+import CopyButton from "../../components/CopyButton";
+import EmptyState from "../../components/EmptyState";
+import { Facts } from "../../ui-kit/Facts";
+import { Notice } from "../../ui-kit/Notice";
+import { Progress } from "../../ui-kit/Progress";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -13,7 +19,6 @@ import TopologyMatrix, { TopologySpreadNotice } from "../../components/TopologyM
 import { formatTime } from "../../i18n/datetime";
 import { cardHasDetail, cardKey, physicalCardKey } from "../../nodes/cardIdentity";
 import { useGpuTelemetry, type GpuSnapshot } from "../../nodes/useGpuTelemetry";
-import { colors } from "../../theme/tokens";
 import { formatFramework, formatGPUDriver } from "./nodeColumns";
 import DetailSection from "../../components/detail/DetailSection";
 import { detailExpandable } from "../../components/detail/DetailDrawer";
@@ -37,66 +42,64 @@ export default function NodeGpuTab({
   const { t } = useTranslation("nodes");
   const gpus = node.gpus;
   const telemetry = useGpuTelemetry(node.uuid, gpus);
+  const [wide, setWide] = useState(() => window.matchMedia("(min-width: 992px)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 992px)");
+    const resize = () => setWide(media.matches);
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
   const numbered = gpus.some((gpu) => gpu.index >= 0);
 
   return (
     <>
       <DetailSection title={t("accelerators.overview")}>
-        <Descriptions bordered size="small" column={1}>
-          <Descriptions.Item label={t("detail.gpuDriver")}>{formatGPUDriver(node)}</Descriptions.Item>
-          <Descriptions.Item label={t("detail.computeFramework")}>{formatFramework(node)}</Descriptions.Item>
-          {hasAcceleratorChoice(node) && (
-            <Descriptions.Item label={t("detail.accelerator")}>
-              <AcceleratorChoice node={node} onUpdated={onUpdated} />
-            </Descriptions.Item>
-          )}
-          <Descriptions.Item label={t("detail.partitioningCapability")}>
-            <Space direction="vertical" size={4}>
+        <Facts items={[
+          { key: "detail.gpuDriver", label: t("detail.gpuDriver"), value: formatGPUDriver(node) },
+          { key: "detail.computeFramework", label: t("detail.computeFramework"), value: formatFramework(node) },
+          ...(hasAcceleratorChoice(node) ? [
+            { key: "detail.accelerator", label: t("detail.accelerator"), value: <AcceleratorChoice node={node} onUpdated={onUpdated} /> },
+          ] : []),
+          { key: "detail.partitioningCapability", label: t("detail.partitioningCapability"), value: <>
+            <div className="flex flex-col gap-1">
               {sameCapabilities(node.partition_capabilities ?? []).map(({ key, capability, count }) => (
-                <Space key={key} size={4}>
+                <div key={key} className="flex items-center gap-1">
                   <PartitionCapability capability={capability} compact />
-                  {count > 1 && <Typography.Text type="secondary">{t("accelerators.capabilityCards", { count })}</Typography.Text>}
-                </Space>
+                  {count > 1 && <span className="text-fg-muted">{t("accelerators.capabilityCards", { count })}</span>}
+                </div>
               ))}
               {!node.partition_capabilities?.length && (
-                <Typography.Text type="secondary">{t("detail.partitioningCapabilityEmpty")}</Typography.Text>
+                <span className="text-fg-muted">{t("detail.partitioningCapabilityEmpty")}</span>
               )}
-            </Space>
-          </Descriptions.Item>
-        </Descriptions>
+            </div>
+          </> },
+        ]} />
       </DetailSection>
 
       <DetailSection title={t("accelerators.list")}>
         {gpus.length === 0 ? (
-          <Empty description={t("accelerators.empty")} />
+          <EmptyState description={t("accelerators.empty")} />
         ) : (
           <>
             {numbered && !telemetry.hasAnyMetric && !telemetry.loading ? (
-              <Alert
-                type="info"
-                showIcon
-                style={{ marginBottom: 10 }}
-                message={t("telemetry.waiting")}
-                description={t("telemetry.waitingDescription")}
-              />
+              <Notice className="mb-2.5" title={t("telemetry.waiting")}>{t("telemetry.waitingDescription")}</Notice>
             ) : (
-              <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "-4px 0 10px" }}>
-                {t("accelerators.listHint")}
-              </Typography.Paragraph>
+              <p className="-mt-1 mb-2.5 text-label text-fg-muted">{t("accelerators.listHint")}</p>
             )}
-            <Table<GPU>
-              className="node-gpu-table detail-expandable"
-              rowKey={cardKey}
-              size="small"
-              pagination={false}
-              scroll={{ x: "max-content" }}
-              dataSource={gpus}
-              columns={gpuColumns(t, node.uuid, telemetry.snapshotOf)}
-              expandable={detailExpandable<GPU>(
-                (gpu) => <GpuExtra node={node} gpu={gpu} snapshot={telemetry.snapshotOf(gpu)} onUpdated={onUpdated} />,
-                { expand: t("accelerators.expand"), collapse: t("accelerators.collapse") },
-              )}
-            />
+            <div className="node-gpu-table">
+              <ResourceTable<GPU>
+                embedded
+                tableId="node-gpu"
+                rowKey={cardKey}
+                pagination={false}
+                data={gpus}
+                columns={gpuColumns(t, node.uuid, telemetry.snapshotOf).filter(column => wide || column.key !== "power")}
+                expandable={detailExpandable<GPU>(
+                  (gpu) => <GpuExtra node={node} gpu={gpu} snapshot={telemetry.snapshotOf(gpu)} onUpdated={onUpdated} />,
+                  { expand: t("accelerators.expand"), collapse: t("accelerators.collapse") },
+                )}
+              />
+            </div>
           </>
         )}
       </DetailSection>
@@ -117,17 +120,17 @@ function gpuColumns(t: TFunction<"nodes">, nodeUUID: string, snapshotOf: (gpu: G
     {
       // A card the vendor CLI does not list has no index of its own; its
       // PCI address is what names it.
-      title: "#",
+      key: "index", title: "#",
       dataIndex: "index",
-      width: 32,
+      width: 48,
       render: (index: number) => (index < 0 ? "—" : index),
     },
     {
-      title: t("accelerators.column.model"),
+      key: "model", width: 160, lines: 3, title: t("accelerators.column.model"),
       dataIndex: "name",
       render: (name: string, gpu: GPU) =>
         cardHasDetail(gpu) ? (
-          <Link to={`/gpus?gpu=${encodeURIComponent(physicalCardKey({ ...gpu, node_uuid: nodeUUID }))}`} onClick={(event) => event.stopPropagation()}>
+          <Link title={name} to={`/gpus?gpu=${encodeURIComponent(physicalCardKey({ ...gpu, node_uuid: nodeUUID }))}`} onClick={(event) => event.stopPropagation()}>
             {name}
           </Link>
         ) : (
@@ -135,15 +138,15 @@ function gpuColumns(t: TFunction<"nodes">, nodeUUID: string, snapshotOf: (gpu: G
           // there is no page about it to open. The address goes under the
           // name: beside it, it widened the column past the drawer.
           <div className="node-gpu-model">
-            <span>{name}</span>
-            {gpu.pcie_bdf && <Typography.Text type="secondary">{gpu.pcie_bdf}</Typography.Text>}
+            <span title={name}>{name}</span>
+            {gpu.pcie_bdf && <span className="text-fg-muted">{gpu.pcie_bdf}</span>}
           </div>
         ),
     },
     {
       title: t("accelerators.column.vram"),
       key: "vram",
-      width: 112,
+      width: 144,
       render: (_: unknown, gpu: GPU) => {
         const used = snapshotOf(gpu).memoryUsedBytes;
         const total = formatGPUCapacity(gpu, (bytes) => `${(bytes / GIB).toFixed(0)} GiB`);
@@ -151,13 +154,7 @@ function gpuColumns(t: TFunction<"nodes">, nodeUUID: string, snapshotOf: (gpu: G
           <div className="node-gpu-vram">
             <span className="node-gpu-num">{used == null ? "—" : (used / GIB).toFixed(1)} / {total}</span>
             {used != null && gpuCapacityBytes(gpu) !== undefined && (
-              <Progress
-                percent={Math.min(100, (used / gpu.memory_total_bytes) * 100)}
-                size="small"
-                showInfo={false}
-                strokeColor={colors.chartPrimary}
-                trailColor={colors.borderSoft}
-              />
+              <Progress label={t("accelerators.column.vram")} value={Math.min(100, (used / gpu.memory_total_bytes) * 100)} />
             )}
           </div>
         );
@@ -165,15 +162,16 @@ function gpuColumns(t: TFunction<"nodes">, nodeUUID: string, snapshotOf: (gpu: G
     },
     {
       title: <span title={t("telemetry.utilization")}>{t("accelerators.column.utilizationShort")}</span>,
+      label: t("telemetry.utilization"),
       key: "utilization",
-      width: 92,
+      width: 104,
       render: (_: unknown, gpu: GPU) => {
         const value = snapshotOf(gpu).utilization;
         if (value == null) return "—";
         const percent = Math.max(0, Math.min(100, value));
         return (
           <div className="node-gpu-meter">
-            <Progress percent={percent} size="small" showInfo={false} strokeColor={colors.chartPrimary} trailColor={colors.borderSoft} />
+            <Progress label={t("telemetry.utilization")} value={percent} />
             <span className="node-gpu-num">{percent.toFixed(0)}%</span>
           </div>
         );
@@ -181,8 +179,9 @@ function gpuColumns(t: TFunction<"nodes">, nodeUUID: string, snapshotOf: (gpu: G
     },
     {
       title: <span title={t("telemetry.temperature")}>{t("accelerators.column.temperatureShort")}</span>,
+      label: t("telemetry.temperature"),
       key: "temperature",
-      width: 52,
+      width: 80,
       render: (_: unknown, gpu: GPU) => {
         const value = snapshotOf(gpu).temperatureC;
         return <span className="node-gpu-num">{value == null ? "—" : `${value.toFixed(0)}°C`}</span>;
@@ -191,9 +190,8 @@ function gpuColumns(t: TFunction<"nodes">, nodeUUID: string, snapshotOf: (gpu: G
     {
       title: t("telemetry.power"),
       key: "power",
-      width: 54,
+      width: 88,
       // Too narrow a window drops this column; the expanded row keeps it.
-      responsive: ["lg" as const],
       render: (_: unknown, gpu: GPU) => {
         const value = snapshotOf(gpu).powerWatts;
         return <span className="node-gpu-num">{value == null ? "—" : `${value.toFixed(0)} W`}</span>;
@@ -202,12 +200,14 @@ function gpuColumns(t: TFunction<"nodes">, nodeUUID: string, snapshotOf: (gpu: G
     {
       title: t("accelerators.column.health"),
       key: "health",
-      width: 122,
+      width: 192,
+      lines: 3,
+      className: "node-gpu-health",
       render: (_: unknown, gpu: GPU) => (
-        <Space size={4} wrap>
+        <div className="flex items-center flex-wrap gap-1">
           <GPUHealthTag gpu={gpu} />
           <CardSchedulingTag gpu={gpu} />
-        </Space>
+        </div>
       ),
     },
   ];
@@ -239,11 +239,11 @@ function GpuExtra({ node, gpu, snapshot, onUpdated }: { node: Node; gpu: GPU; sn
         <dt>{t("accelerators.column.partitioning")}</dt>
         <dd>
           {gpu.partition_capabilities?.length ? (
-            <Space direction="vertical" size={2}>
+            <div className="flex flex-col gap-0.5">
               {gpu.partition_capabilities.map((capability) => (
                 <PartitionCapability key={capability.backend} capability={capability} compact />
               ))}
-            </Space>
+            </div>
           ) : (
             "—"
           )}
@@ -267,7 +267,7 @@ function GpuExtra({ node, gpu, snapshot, onUpdated }: { node: Node; gpu: GPU; sn
       ) : null}
       <div style={{ gridColumn: "1 / -1" }}>
         <dt>{t("accelerators.field.uuid")}</dt>
-        <dd>{gpu.uuid ? <Typography.Text copyable style={{ fontSize: 12 }}>{gpu.uuid}</Typography.Text> : "—"}</dd>
+        <dd>{gpu.uuid ? <span>{gpu.uuid} <CopyButton text={gpu.uuid} label={t("kubernetes:check.copy")} size="xs" /></span> : "—"}</dd>
       </div>
     </dl>
   );

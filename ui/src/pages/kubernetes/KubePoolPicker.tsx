@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { ProviderClusterPool } from "../../api";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "../../components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../../ui-kit/Select";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { Notice } from "../../ui-kit/Notice";
 

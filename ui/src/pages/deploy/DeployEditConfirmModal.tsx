@@ -1,5 +1,11 @@
-import { useEffect, useState } from "react";
-import { Alert, Button, Checkbox, Modal, Radio, Space, Table, Tag, Typography } from "antd";
+import { FramedTable } from "../../ui-kit/FramedTable";
+import { TableHeader, TableBody, TableRow, TableHead, TableCell } from "../../components/ui/table";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/dialog";
+import { Button } from "../../components/ui/button";
+import { Alert, Checkbox } from "../../pages/DeploymentControls";
+import { Badge } from "../../components/ui/badge";
+import { RadioGroupItem, RadioGroup } from "../../components/ui/radio-group";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DeploymentChange, DeploymentEditApply } from "../../api";
 import { APIError, apiErrorText } from "../../apiError";
@@ -83,12 +89,9 @@ export default function DeployEditConfirmModal({
   const { t } = useTranslation("deploy");
   const { t: tCommon } = useTranslation("common");
   const plan = review.plan;
-  const [selection, setSelection] = useState<Selection>("none");
+  const [selection, setSelection] = useState<Selection>(plan?.default_apply ?? "none");
   const [start, setStart] = useState(false);
-  useEffect(() => {
-    setSelection(plan?.default_apply ?? "none");
-    setStart(false);
-  }, [plan]);
+
 
   const conflict = review.error instanceof APIError && review.error.code === "DEPLOYMENT_CHANGED";
   const options: Selection[] = plan
@@ -103,31 +106,14 @@ export default function DeployEditConfirmModal({
   // replace instances.
   const nothingToDo = plan ? plan.changes.length === 0 && (!askApply || selection === "none") : true;
   return (
-    <Modal
-      open
-      title={t("edit.confirm.title")}
-      width="min(72rem, calc(100vw - 2rem))"
-      onCancel={saving ? undefined : onCancel}
-      maskClosable={!saving}
-      keyboard={!saving}
-      footer={
-        <Space>
-          <Button onClick={onCancel} disabled={saving}>
-            {t("edit.confirm.cancel")}
-          </Button>
-          {plan && (
-            <Button
-              type="primary"
-              loading={saving}
-              disabled={conflict || nothingToDo}
-              onClick={() => onSave(askApply ? choiceOf(selection, start) : start ? { start: true } : {})}
-            >
-              {t(okKey(askApply ? selection : "none", start))}
-            </Button>
-          )}
-        </Space>
-      }
-    >
+    <Dialog open={true} onOpenChange={next => { if (!next && !saving) onCancel(); }} disablePointerDismissal={saving}>
+      <DialogContent nestedBackdrop className="flex flex-col"
+        closeButtonLabel={t("common:actions.close")}
+        closeButtonDisabled={saving}
+        style={{ width: "min(72rem, calc(100vw - 2rem))", maxWidth: "calc(100vw - 2rem)" }}
+      >
+        <DialogHeader><DialogTitle>{t("edit.confirm.title")}</DialogTitle></DialogHeader>
+        <div className="relative grid min-h-0 gap-4 overflow-y-auto">
       {review.error != null && (
         <Alert
           style={{ marginBottom: 12 }}
@@ -137,7 +123,7 @@ export default function DeployEditConfirmModal({
           description={conflict ? t("edit.confirm.conflictHelp") : undefined}
           action={
             conflict ? (
-              <Button size="small" loading={reloading} onClick={onReload}>
+              <Button size="sm" loading={reloading} onClick={onReload} variant="tertiary">
                 {t("edit.confirm.reload")}
               </Button>
             ) : undefined
@@ -147,79 +133,78 @@ export default function DeployEditConfirmModal({
       {plan && (
         <>
           {plan.changes.length === 0 ? (
-            <Typography.Paragraph type="secondary">{t("edit.confirm.noChanges")}</Typography.Paragraph>
+            <p className="text-fg-muted">{t("edit.confirm.noChanges")}</p>
           ) : (
-            <Table<DeploymentChange>
-              className="deploy-edit-changes"
-              tableLayout="fixed"
-              size="small"
-              pagination={false}
-              rowKey="field"
-              dataSource={plan.changes}
-              columns={[
-                {
-                  title: t("edit.confirm.field"),
-                  dataIndex: "field",
-                  width: "24%",
-                  render: (field: string) => (
-                    <Typography.Text code>
-                      {field.split(".").flatMap((part, index) => index === 0 ? [part] : [".", <wbr key={index} />, part])}
-                    </Typography.Text>
-                  ),
-                },
-                {
-                  title: t("edit.confirm.from"),
-                  render: (_: unknown, change) => <pre>{shown(change, change.from)}</pre>,
-                },
-                {
-                  title: t("edit.confirm.to"),
-                  render: (_: unknown, change) => <pre>{shown(change, change.to)}</pre>,
-                },
-                {
-                  title: t("edit.confirm.layer"),
-                  dataIndex: "layer",
-                  width: "var(--deploy-edit-layer-width)",
-                  render: (layer: DeploymentChange["layer"]) => (
-                    <Tag className="deploy-edit-layer" color={layer === "live" ? "green" : "orange"}>
-                      {t(`edit.layer.${layer}`)}
-                    </Tag>
-                  ),
-                },
-              ]}
-            />
+            <FramedTable className="deploy-edit-changes table-fixed">
+              <TableHeader><TableRow>
+                <TableHead className="w-[24%]">{t("edit.confirm.field")}</TableHead>
+                <TableHead>{t("edit.confirm.from")}</TableHead>
+                <TableHead>{t("edit.confirm.to")}</TableHead>
+                <TableHead style={{ width: "var(--deploy-edit-layer-width)" }}>{t("edit.confirm.layer")}</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>{plan.changes.map(change => (
+                <TableRow key={change.field}>
+                  <TableCell><code>{change.field.split(".").flatMap((part, index) => index === 0 ? [part] : [".", <wbr key={index} />, part])}</code></TableCell>
+                  <TableCell><pre>{shown(change, change.from)}</pre></TableCell>
+                  <TableCell><pre>{shown(change, change.to)}</pre></TableCell>
+                  <TableCell><Badge className="deploy-edit-layer" size="sm" status={change.layer === "live" ? "success" : "warning"}>
+                    {t(`edit.layer.${change.layer}`)}
+                  </Badge></TableCell>
+                </TableRow>
+              ))}</TableBody>
+            </FramedTable>
           )}
           {askApply && (
             <div style={{ marginTop: 16 }}>
-              <Typography.Text strong>{t("edit.confirm.apply")}</Typography.Text>
+              <strong>{t("edit.confirm.apply")}</strong>
               {plan.apply_note && (
                 <Alert style={{ marginTop: 8 }} type="warning" showIcon message={t(`edit.applyNote.${plan.apply_note}`)} />
               )}
               {lagging > 0 && (
                 <Notice className="mt-2" title={t("edit.confirm.outdated", { count: lagging })} />
               )}
-              <Radio.Group
+              <RadioGroup
                 style={{ display: "block", marginTop: 8 }}
                 value={selection}
-                onChange={(event) => setSelection(event.target.value as Selection)}
+                onValueChange={(event) => setSelection(event as Selection)}
               >
-                <Space direction="vertical">
+                <div className="inline-flex flex-col gap-2">
                   {options.map((option) => (
-                    <Radio key={option} value={option}>
+                    <label key={option} className="inline-flex items-center gap-2"><RadioGroupItem data-value={option} value={option} />
                       {t(`edit.apply.${option}.label`)}
-                      <Typography.Text type="secondary"> — {t(`edit.apply.${option}.help`)}</Typography.Text>
-                    </Radio>
+                      <span className="text-fg-muted"> — {t(`edit.apply.${option}.help`)}</span>
+                    </label>
                   ))}
-                </Space>
-              </Radio.Group>
+                </div>
+              </RadioGroup>
             </div>
           )}
           {plan.can_start && selection !== "wake" && (
-            <Checkbox style={{ marginTop: 12 }} checked={start} onChange={(event) => setStart(event.target.checked)}>
+            <div className="mt-3"><Checkbox checked={start} onChange={(event) => setStart(event.target.checked)}>
               {t("edit.confirm.startAfter")}
-            </Checkbox>
+            </Checkbox></div>
           )}
         </>
       )}
-    </Modal>
+        </div>
+        <DialogFooter>
+          <span className="inline-flex items-center gap-2">
+          <Button onClick={onCancel} disabled={saving} variant="tertiary">
+            {t("edit.confirm.cancel")}
+          </Button>
+          {plan && (
+            <Button
+              loading={saving}
+              disabled={conflict || nothingToDo}
+              onClick={() => onSave(askApply ? choiceOf(selection, start) : start ? { start: true } : {})}
+              variant="primary"
+            >
+              {t(okKey(askApply ? selection : "none", start))}
+            </Button>
+          )}
+        </span>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

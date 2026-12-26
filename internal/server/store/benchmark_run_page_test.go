@@ -233,3 +233,92 @@ func TestBenchmarkRunPageOfRareStatesDoesNotReadTheHistory(t *testing.T) {
 		t.Fatalf("merged page %v, one query gives %v", got, want)
 	}
 }
+
+// A search finds a run by its name, its target deployment's name or an
+// external endpoint's address, only within the tenant, and a wildcard in it
+// is only itself.
+
+func TestBenchmarkRunPageSearch(t *testing.T) {
+	st := newTestStore(t)
+	first, _ := seedBenchmarkRunPage(t, st)
+	dep, err := st.CreateDeployment(&Deployment{Name: "Qwen-prod", ServedName: "qwen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range []BenchmarkRun{
+		{TargetKind: "instance", DeploymentID: dep.ID, BaseURL: "http://gateway/v1"},
+		{TargetKind: "endpoint", TargetSnapshot: "", BaseURL: "https://llm.example.com/v1"},
+	} {
+		run.LoadOrigin, run.State, run.Mode = "server", "done", "grid"
+		if _, err := first.CreateBenchmarkRun(testAudit(), &run, BenchmarkConflictStart); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, _, err := first.BenchmarkRunPage(BenchmarkRunFilter{}, 0, 2)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("runs = %+v, %v", all, err)
+	}
+	external, deployed := all[0].ID, all[1].ID
+	for _, c := range []struct {
+		filter        BenchmarkRunFilter
+		offset, limit int
+		want          string
+		total         int64
+	}{
+		{BenchmarkRunFilter{Search: "RUN-1"}, 0, 5, "12 11 10", 3},
+		{BenchmarkRunFilter{Search: "run-1"}, 1, 1, "11", 3},
+		{BenchmarkRunFilter{Search: "run-", States: []string{"failed"}}, 0, 2, "12 9", 4},
+		{BenchmarkRunFilter{Search: "qwen"}, 0, 5, fmt.Sprint(deployed), 1},
+		{BenchmarkRunFilter{Search: "example.com"}, 0, 5, fmt.Sprint(external), 1},
+		{BenchmarkRunFilter{Search: "gateway"}, 0, 5, "", 0},
+		{BenchmarkRunFilter{Search: fmt.Sprintf("run #%d", external)}, 0, 5, fmt.Sprint(external), 1},
+		{BenchmarkRunFilter{Search: "theirs"}, 0, 5, "", 0},
+		{BenchmarkRunFilter{Search: "run_0"}, 0, 5, "", 0},
+	} {
+		runs, total, err := first.BenchmarkRunPage(c.filter, c.offset, c.limit)
+		var ids []string
+		for _, run := range runs {
+			ids = append(ids, fmt.Sprint(run.ID))
+		}
+		if got := strings.Join(ids, " "); err != nil || got != c.want || total != c.total {
+			t.Errorf("%+v = %q of %d, %v, want %q of %d", c.filter, got, total, err, c.want, c.total)
+		}
+	}
+	// Its deployment gone, the run still shows the name, so it is still found by it.
+	if err := st.DeleteDeployment(dep.ID); err != nil {
+		t.Fatal(err)
+	}
+	if runs, total, err := first.BenchmarkRunPage(BenchmarkRunFilter{Search: "qwen"}, 0, 5); err != nil || total != 1 || runs[0].ID != deployed {
+		t.Errorf("after its deployment was deleted: %+v of %d, %v", runs, total, err)
+	}
+}
+
+func TestBenchmarkRunPageSearchChunksLargeTargetSet(t *testing.T) {
+	st := newTestStore(t)
+	first := st.InTenant(DefaultTenantID)
+	const count = 1100
+	if err := st.DB().Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO deployments (id, tenant_id, owner_account_id, name, served_name, engine, created_at, updated_at)
+		SELECT i, ?, 0, 'bulk-dep-' || i, 'bulk-' || i, 'vllm', '2026-12-01 00:00:00', '2026-12-01 00:00:00' FROM n`,
+		count, DefaultTenantID).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Make half the runs also match by run name so deduplication across
+	// name matches and deployment target matches is exercised too.
+	if err := st.DB().Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO benchmark_runs (id, tenant_id, name, target_kind, deployment_id, load_origin, state, mode, created_at, updated_at)
+		SELECT i, ?, CASE WHEN i % 2 = 0 THEN 'bulk-dep-run-' || i ELSE '' END, 'instance', i, 'server', 'done', 'grid', '2026-12-01 00:00:00', '2026-12-01 00:00:00' FROM n`,
+		count, DefaultTenantID).Error; err != nil {
+		t.Fatal(err)
+	}
+	runs, total, err := first.BenchmarkRunPage(BenchmarkRunFilter{Search: "bulk-dep"}, 5, 10)
+	if err != nil {
+		t.Fatalf("BenchmarkRunPage with %d matching deployments failed: %v", count, err)
+	}
+	if total != count || len(runs) != 10 {
+		t.Fatalf("got %d runs of %d, want 10 of %d", len(runs), total, count)
+	}
+	if runs[0].ID != count-5 || runs[9].ID != count-14 {
+		t.Fatalf("page ids %d..%d, want %d..%d", runs[0].ID, runs[9].ID, count-5, count-14)
+	}
+}

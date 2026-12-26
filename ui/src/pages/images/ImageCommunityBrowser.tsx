@@ -3,7 +3,8 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { FramedTable } from "../../ui-kit/FramedTable";
 import { Tooltip } from "../../components/ui/tooltip";
 import EmptyState from "../../components/EmptyState";
 import { Notice } from "../../ui-kit/Notice";
@@ -279,7 +280,7 @@ export default function ImageCommunityBrowser({ onPick }: Props) {
               value={query}
               onChange={event => { setQuery(event.target.value); setPage(1); }}
             />
-            <Table variant="bordered" size="md" className="min-w-[560px] table-fixed">
+            <FramedTable size="md" className="min-w-[560px] table-fixed">
               <TableHeader><TableRow>
                 <TableHead className="w-[43%]">{t("import.community.column.tag")}</TableHead>
                 <TableHead className="w-[27%]">{t("import.community.column.labels")}</TableHead>
@@ -304,7 +305,7 @@ export default function ImageCommunityBrowser({ onPick }: Props) {
                         {tag.upstream_gone && <Badge size="sm" status="danger">{t("tag.upstreamGone")}</Badge>}
                         {tag.engine_version && <span className="text-fg-muted">{tag.engine_version}</span>}
                       </div></TableCell>
-                      <TableCell className="text-fg-muted">{formatTime(tag.last_updated)}</TableCell>
+                      <TableCell><span className="text-fg-muted">{formatTime(tag.last_updated)}</span></TableCell>
                     </TableRow>
                   );
                 })}
@@ -312,7 +313,7 @@ export default function ImageCommunityBrowser({ onPick }: Props) {
                   <EmptyState compact description={t(browse.result.tags?.length ? "import.community.noMatch" : "import.community.noTags")} />
                 </TableCell></TableRow>}
               </TableBody>
-            </Table>
+            </FramedTable>
             {visible.length > TAGS_PER_PAGE && <Pager page={tagPage} pageSize={TAGS_PER_PAGE} total={visible.length} onChange={setPage} />}
           </div>
         )}

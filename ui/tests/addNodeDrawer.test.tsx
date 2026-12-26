@@ -436,7 +436,6 @@ test("a refused copy offers the install command for manual selection", async () 
   try {
     renderDrawer();
     const command = await generateManualCommand();
-    // antd toasts outlive cleanup in jsdom, so compare counts across the click.
     const toastsBefore = screen.queryAllByText(nodes.add.message.copied).length;
     fireEvent.click(screen.getByRole("button", { name: new RegExp(nodes.add.copyCommand) }));
     const dialog = await screen.findByRole("dialog", { name: common.copy.manualTitle });

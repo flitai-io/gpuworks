@@ -10,7 +10,7 @@ Verified behavior:
 - the deployment drawer shows the time-range select over the metrics panel;
 - quick ranges re-issue the panel's /api/v1/monitor/deployments/{id}/signals query with
   start/end/step for the window;
-- the custom range drives start/end through the RangePicker;
+- the custom range drives start/end through the range picker;
 - a range beyond retention surfaces the warning;
 - the instance log tab's range picker queries /api/v1/logs/search with bounds.
 
@@ -71,20 +71,27 @@ def quick_range_drives_metrics_queries(page: Page) -> None:
 def custom_range_drives_start_end(page: Page, capture) -> None:
     drawer = page.get_by_role("dialog")
     choose_range(page, "Custom")
-    inputs = drawer.locator(".ant-picker:visible input")
-    expect(inputs.first).to_be_visible()
-    inputs.first.click()
-    panel = page.locator(".ant-picker-dropdown:visible")
-    days = panel.locator("td.ant-picker-cell-in-view[title]")
-    confirm = panel.locator(".ant-picker-ok button")
+    # Choosing it opens the picker; closed unapplied, by Escape too, the drawer stays on its window.
+    panel = page.locator('[data-slot="date-time-range"]')
+    expect(panel).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(panel).to_have_count(0)
+    expect(drawer.get_by_role("combobox", name="Time range").first).to_have_text("1 hour")
+    choose_range(page, "Custom")
+    inputs = panel.get_by_role("textbox")
+    expect(inputs).to_have_count(2)
     capture("custom-calendar")
+    # The first day pressed is the start and the second the end, at one time of day.
+    days = panel.locator("[data-day]:not([data-outside=true]) > button")
     days.nth(0).click()
     capture("custom-start")
-    confirm.click()
     days.nth(7).click()
+    time_of_day = inputs.first.input_value()[11:]
+    inputs.last.fill(f"{inputs.last.input_value()[:10]} {time_of_day}")
     capture("custom-end")
     with metrics_window(page, "1h") as issued:
-        confirm.click()
+        inputs.last.press("Enter")
+    expect(panel).to_have_count(0)
     params = parse_qs(urlparse(issued.value.url).query)
     assert int(params["end"][0]) - int(params["start"][0]) == 7 * 24 * 60 * 60 * 1000
     capture("custom-applied")
@@ -92,10 +99,10 @@ def custom_range_drives_start_end(page: Page, capture) -> None:
 
 def beyond_retention_warns(page: Page, capture) -> None:
     choose_range(page, "1 month")
-    expect(page.get_by_text(re.compile("exceeds the 7-day retention"))).to_be_visible()
+    expect(page.get_by_text(re.compile(r"exceeds the \d+-hour retention"))).to_be_visible()
     capture("retention-warning")
     choose_range(page, "15 minutes")
-    expect(page.get_by_text(re.compile("exceeds the 7-day retention"))).to_have_count(0)
+    expect(page.get_by_text(re.compile(r"exceeds the \d+-hour retention"))).to_have_count(0)
     capture("restore-default-range")
 
 

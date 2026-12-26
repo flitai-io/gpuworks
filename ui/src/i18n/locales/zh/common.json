@@ -1738,6 +1738,7 @@
     "days": "{{value}} 天前"
   },
   "copy": {
+    "named": "复制 {{name}}",
     "copied": "已复制",
     "code": "复制代码",
     "manualTitle": "手动复制",
@@ -2021,7 +2022,6 @@
     "active": "{{active}} / {{max}} 条中继正在运行",
     "accountingHelp": "Server 计数只是加密流的转发量，不代表模型进度或已校验的文件字节；资源是否就绪以目标节点报告为准。",
     "history": "可在日志中心按传输 ID 检索已保留的阶段事件；运行明细属于当前管理节点进程。",
-    "phaseConnecting": "正在建立连接",
     "phaseTransferring": "正在传输",
     "phaseWaiting": "等待中继容量",
     "phaseConfirming": "等待目标确认",

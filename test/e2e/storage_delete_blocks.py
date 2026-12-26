@@ -27,7 +27,7 @@ def place_storage_reference(server, storage_id):
     conn = storage_conn(server)
     try:
         cur = conn.execute(
-            'INSERT INTO deployments (name, model_id, served_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+            'INSERT INTO deployments (tenant_id, owner_account_id, name, model_id, served_name, created_at, updated_at) VALUES (1, 0, ?, ?, ?, ?, ?)',
             (f'e2e-storage-ref-{storage_id}', 0, f'e2e-storage-ref-{storage_id}',
              '2026-10-24 00:00:00', '2026-10-24 00:00:00'))
         dep_id = cur.lastrowid
@@ -84,7 +84,7 @@ def clear_storage_deleting_file(server, storage_id):
 def refuse_storage_delete(page, row, t, name, path, label):
     button(row, t['actions']['delete']).click()
     confirmation = t['actions']['deleteConfirm'].replace('{{name}}', name)
-    popup = page.get_by_role('tooltip').filter(has_text=confirmation)
+    popup = page.get_by_role('dialog').filter(has_text=confirmation)
     expect(popup.get_by_text(t['actions']['deleteHelp'], exact=True)).to_be_visible()
     with page.expect_response(lambda r: urlsplit(r.url).path == path and r.request.method == 'DELETE') as received:
         button(popup, t['actions']['delete']).click()

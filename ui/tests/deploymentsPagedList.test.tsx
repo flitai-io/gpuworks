@@ -51,6 +51,7 @@ await i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { MemoryRouter, useLocation } = await import("react-router-dom");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
@@ -108,7 +109,7 @@ function renderPage(serve: (query: ListQuery) => Promise<DeploymentPage>, path =
   api.deployments = async () => { throw new Error("the list page fetched every deployment"); };
   api.nodes = async () => { throw new Error("the list page fetched every node without an open detail"); };
   api.routingPolicies = async () => list([]);
-  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[path]}><TooltipProvider delayDuration={0}><DeploymentsPage /></TooltipProvider><LocationProbe /></MemoryRouter></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[path]}><TooltipProvider delayDuration={0}><FeedbackHost /><DeploymentsPage /></TooltipProvider><LocationProbe /></MemoryRouter></I18nextProvider>);
 }
 
 // The first column is the rows' selection; the name follows it.
@@ -220,30 +221,41 @@ test("a long served name keeps its copy button clickable", async () => {
   const index = headers.indexOf(screen.getByRole("columnheader", { name: "Served name" }));
   const cell = within(name.closest("tr")!).getAllByRole("cell")[index];
 
-  assert.equal(cell.classList.contains("ant-table-cell-ellipsis"), false, "the cell clips nothing, so the button stays inside the column");
+  for (const clipping of ["overflow-hidden", "text-ellipsis", "truncate"]) {
+    assert.equal(cell.classList.contains(clipping), false, `the served name cell must not apply ${clipping}`);
+  }
+  assert.equal(cell.querySelector(".served-name-cell")?.classList.contains("truncate"), false);
   const text = within(cell).getByText(long);
-  assert.ok(text.classList.contains("ant-typography-ellipsis"), "the name truncates on its own");
+  assert.ok(text.classList.contains("truncate"), "the name truncates on its own");
   assert.equal(text.querySelector("button"), null, "truncating the name cannot clip the button");
   assert.ok(cell.textContent?.includes(long), "the full name stays in the DOM, not a JS-sliced prefix");
 
-  const button = within(cell).getByRole("button", { name: "Copy" });
+  const button = within(cell).getByRole("button", { name: i18n.t("common:copy.named", { name: i18n.t("deployments:detail.servedName") }) });
   assert.equal(button.textContent, "", "the button is the icon-only copy affordance");
   assert.equal(button.hasAttribute("disabled"), false);
 
   // And it copies what the cell shows, not the truncated prefix.
+  const user = userEvent.setup({ document: dom.window.document });
+  // userEvent installs a clipboard even for HTTP. Exercise the selection fallback.
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
   const originalExecCommand = document.execCommand;
   let copied = "";
   document.execCommand = (command) => {
     assert.equal(command, "copy");
-    copied = window.getSelection()?.toString() || "";
+    const field = document.activeElement as HTMLTextAreaElement;
+    copied = field.value.slice(field.selectionStart, field.selectionEnd);
     return true;
   };
   try {
-    await userEvent.setup({ document: dom.window.document }).click(button);
+    await user.click(button);
   } finally {
     document.execCommand = originalExecCommand;
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
   }
   assert.equal(copied, long);
+  await screen.findByText(commonLocale.copy.copied);
 });
 
 test("the list asks the server for one page and shows the total", async () => {
@@ -421,13 +433,10 @@ test("a sleeping deployment is not shown as running and refuses to open the Play
   await screen.findByText("awake");
 
   const row = (name: string) => within(screen.getByText(name).closest("tr")!);
-  // The badge text is the state, and only the awake row is green: antd marks
-  // the status on the dot beside the text.
+  // Translate the badge's semantic tone into the state names used by the assertions.
   const badgeStatus = (name: string, text: string) => {
-    const badge = row(name).getByText(text).closest(".ant-badge")!;
-    return [...badge.querySelector(".ant-badge-status-dot")!.classList]
-      .map((cls) => cls.match(/^ant-badge-status-(success|warning|processing|default|error)$/)?.[1])
-      .find(Boolean);
+    const tone = row(name).getByText(text).closest("[data-status]")?.getAttribute("data-status");
+    return tone === "info" ? "processing" : tone;
   };
   assert.equal(badgeStatus("awake", commonLocale.states.running), "success");
   assert.equal(badgeStatus("draining", commonLocale.states.sleeping), "processing");
@@ -460,7 +469,7 @@ test("the state filter offers sleeping and asleep", async () => {
   assert.ok(await screen.findByRole("checkbox", { name: new RegExp(commonLocale.states.sleeping) }));
   fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(commonLocale.states.asleep) }));
   await waitFor(() => assert.deepEqual(server.queries.at(-1)?.state, ["asleep"]));
-  await waitFor(() => assert.equal(screen.queryByText("awake"), null));
+  await waitFor(() => assert.equal(Boolean(screen.queryByText("awake")), false));
   assert.ok(screen.getByText("slept"));
 });
 
@@ -545,4 +554,15 @@ test("a state the server refuses shows its error, not the whole list", async () 
   await screen.findByText(/unknown state filter/);
   assert.deepEqual(queries[0].state, ["broken"]);
   assert.equal(screen.queryByText("svc-45"), null);
+});
+
+test("tapping the folded node list shows each node and replica count", async () => {
+  const runtime_nodes = [
+    { node_uuid: "n1", node_name: "gpu-alpha", instances: 2 },
+    { node_uuid: "n2", node_name: "gpu-beta", instances: 1 },
+  ];
+  renderPage(fakeServer([{ ...fleet[0], runtime_nodes }]).serve);
+  const all = runtime_nodes.map(node => node.node_name + " (" + i18n.t("deployments:page.runtimeNodes.replicas", { count: node.instances }) + ")").join(", ");
+  fireEvent.click(await screen.findByLabelText(all));
+  assert.equal((await screen.findByRole("tooltip")).textContent, all);
 });

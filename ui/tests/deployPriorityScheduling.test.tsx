@@ -30,10 +30,10 @@ await i18n.use(initReactI18next).init({
 
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployField, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { PrioritySchedulingLabel, PrioritySchedulingSwitch, withFixArgs } = await import("../src/pages/deploy/PrioritySchedulingField.tsx");
 const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
-import type { FormInstance } from "antd";
 import type { PrioritySchedulingEligibility } from "../src/api";
 
 afterEach(() => cleanup());
@@ -42,25 +42,25 @@ after(() => {
   dom.window.close();
 });
 
-let form: FormInstance | undefined;
+let form: DeployFormInstance | undefined;
 function Host({ eligibility, initial }: { eligibility?: PrioritySchedulingEligibility; initial?: Record<string, unknown> }) {
-  const [instance] = Form.useForm();
+  const instance = useDeployForm(initial);
   form = instance;
   return (
-    <Form form={instance} initialValues={initial}>
-      <Form.Item name="extra_args" noStyle><input type="hidden" /></Form.Item>
-      <Form.Item name="priority_scheduling" label={<PrioritySchedulingLabel />}>
+    <DeploymentForm form={instance}>
+      <DeployField name="extra_args" noStyle><input type="hidden" /></DeployField>
+      <DeployField name="priority_scheduling" label={<PrioritySchedulingLabel />}>
         <PrioritySchedulingSwitch
           eligibility={eligibility}
           onApplyFix={(fixArgs) => instance.setFieldsValue({ extra_args: withFixArgs(instance.getFieldValue("extra_args"), fixArgs), priority_scheduling: undefined })}
         />
-      </Form.Item>
-    </Form>
+      </DeployField>
+    </DeploymentForm>
   );
 }
 const view = (eligibility?: PrioritySchedulingEligibility, initial?: Record<string, unknown>) =>
   render(<I18nextProvider i18n={i18n}><Host eligibility={eligibility} initial={initial} /></I18nextProvider>);
-const box = () => screen.getByRole("checkbox", { name: "Schedule by request priority" });
+const box = () => screen.getByText("Schedule by request priority").querySelector<HTMLElement>('[role="checkbox"]')!;
 const payload = () => buildPayload(form!.getFieldsValue(true)).payload as Record<string, unknown>;
 
 test("an allowed draft shows priority scheduling on, leaves the default to the server, and sends what the operator states", async () => {

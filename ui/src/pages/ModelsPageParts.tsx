@@ -1,30 +1,21 @@
 import { Badge } from "../components/ui/badge";
 import { Card as ZeronCard, CardHeader, CardAction, CardTitle, CardFooter } from "../components/ui/card";
+import { Button } from "../components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { Input } from "../components/ui/input";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
+import { Tooltip } from "../components/ui/tooltip";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  Button,
-  Card,
-  Descriptions,
-  Flex,
-  Form,
-  Input,
-  Modal,
-  Popconfirm,
-  Select,
-  Space,
-  Table,
-  Tag,
-  Tooltip,
-  Typography,
-  message,
-} from "antd";
-import {
-  CloudDownloadOutlined,
-  CopyOutlined,
-	DeleteOutlined,
-  FolderAddOutlined,
-  RocketOutlined,
-} from "@ant-design/icons";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
+import { Facts } from "../ui-kit/Facts";
+import { FramedTable } from "../ui-kit/FramedTable";
+import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, useComboboxAnchor } from "../components/ui/combobox";
+import { keepChoiceOnEscape, selectOnTab } from "../ui-kit/comboboxKeys";
+import { MultiSelect } from "../ui-kit/MultiSelect";
+import { IconAction } from "./models/IconAction";
+import { DeployIcon, DownloadIcon, FolderAddIcon } from "./models/icons";
+import { PlaceSelect } from "./models/PlaceSelect";
+import { TaskDialog, useLast } from "./models/TaskDialog";
 import { formatDate } from "../i18n/datetime";
 import { useTranslation } from "react-i18next";
 import ModelSourceIDField from "./models/ModelSourceIDField";
@@ -37,7 +28,7 @@ import {
 import { isModelFileReady } from "../storageTypes";
 import { HelpTip } from "../ui-kit/HelpTip";
 import { Notice } from "../ui-kit/Notice";
-import { message as feedback } from "../ui-kit/feedback";
+import { message } from "../ui-kit/feedback";
 import { Checkbox } from "../components/ui/checkbox";
 import { directoryRejected, forceableRefusal, localRegistrationErrorText, modelDirFindingsText } from "./models/localRegistrationError";
 import AIAssistant from "../components/AIAssistant";
@@ -61,20 +52,16 @@ export const sourceLabel: Record<string, string> = {
   url: "source.url",
 };
 
-export function ModelSourceTag({ source, badge = false }: { source: string; badge?: boolean }) {
+export function ModelSourceTag({ source }: { source: string }) {
   const { t } = useTranslation("models");
-  const color = source === "huggingface" ? "gold" : source === "modelscope" ? "blue" : source === "url" ? "geekblue" : "default";
   const short = source === "huggingface" ? "HF" : source === "modelscope" ? "MS" : source === "url" ? "URL" : sourceLabel[source] ? t(sourceLabel[source]) : source;
-  if (badge) {
-    const tone = source === "huggingface" ? "amber" : source === "modelscope" ? "blue" : source === "url" ? "indigo" : "gray";
-    return <Badge size="sm" color={tone}>{short}</Badge>;
-  }
-  return <Tag color={color}>{short}</Tag>;
+  const tone = source === "huggingface" ? "amber" : source === "modelscope" ? "blue" : source === "url" ? "indigo" : "gray";
+  return <Badge size="sm" color={tone}>{short}</Badge>;
 }
 
-export const modalityLabel: Record<string, { labelKey: string; color: string }> = {
+export const modalityLabel: Record<string, { labelKey: string; color: "blue" | "pink" | "cyan" | "purple" }> = {
   text: { labelKey: "modality.text", color: "blue" },
-  image: { labelKey: "modality.image", color: "magenta" },
+  image: { labelKey: "modality.image", color: "pink" },
   audio: { labelKey: "modality.audio", color: "cyan" },
   video: { labelKey: "modality.video", color: "purple" },
 };
@@ -82,15 +69,15 @@ export const modalityLabel: Record<string, { labelKey: string; color: string }> 
 
 export function Modalities({ values, badge = false }: { values?: string[]; badge?: boolean }) {
   const { t } = useTranslation("models");
-  if (!values?.length) return <Typography.Text type="secondary">—</Typography.Text>;
+  if (!values?.length) return <span className="text-fg-muted">—</span>;
   return (
-    <Space size={[4, 4]} wrap>
+    <span className="inline-flex flex-wrap gap-1">
       {values.map((value) => {
         const visual = modalityLabel[value];
         const label = visual ? t(visual.labelKey) : value;
-        return badge ? <Badge key={value} size="sm">{label}</Badge> : <Tag key={value} color={visual?.color ?? "default"}>{label}</Tag>;
+        return <Badge key={value} size="sm" color={badge ? "gray" : visual?.color ?? "gray"}>{label}</Badge>;
       })}
-    </Space>
+    </span>
   );
 }
 
@@ -134,7 +121,7 @@ export function ModelTile({
   onDownload,
   onCopy,
   onRegisterPath,
-	onDelete,
+  onDelete,
 }: {
   model: ModelCore;
   canDistribute: boolean;
@@ -142,22 +129,23 @@ export function ModelTile({
   canDeploy: boolean;
   canAsk: boolean;
   onOpen: () => void;
-  onDownload: () => void;
-  onCopy: () => void;
-  onRegisterPath: () => void;
-	onDelete: () => void;
+  onDownload: () => unknown;
+  onCopy: () => unknown;
+  onRegisterPath: () => unknown;
+  onDelete: () => void;
 }) {
   const { t } = useTranslation("models");
   return <ModelTileFrame onOpen={onOpen} name={model.name || model.source_id} logo={<ModelLogo model={model} />}
     tags={<>{operationTypesOf(model.operations).slice(0, 2).map((value) => <Badge size="sm" color="blue" key={value}>{t(operationLabelKey[value])}</Badge>)}
             {inputModalitiesOf(model.input_modalities).slice(0, 2).map((value) => <Badge size="sm" key={value}>{modalityLabel[value] ? t(modalityLabel[value].labelKey) : value}</Badge>)}</>}
-    actions={<>{canDeploy && <Tooltip title={t("action.deployInferenceTemplate")}><Button type="text" icon={<RocketOutlined />} onClick={() => location.assign(`/deploy?model=${model.id}`)} aria-label={t("action.deployInferenceTemplate")} /></Tooltip>}
-          {canDistribute && model.source !== "local" && <Tooltip title={t("action.downloadToNode")}><Button type="text" icon={<CloudDownloadOutlined />} onClick={onDownload} aria-label={t("action.downloadToNode")} /></Tooltip>}
-          {canDistribute && <Tooltip title={t("action.copyTo")}><Button type="text" icon={<CopyOutlined />} onClick={onCopy} aria-label={t("action.copyTo")} /></Tooltip>}
-          {canDistribute && <Tooltip title={t("action.registerExistingPath")}><Button type="text" icon={<FolderAddOutlined />} onClick={onRegisterPath} aria-label={t("action.registerNodePath")} /></Tooltip>}
-		  {canDelete && <Popconfirm title={t("delete.confirm", { name: model.name || model.source_id })} description={t("delete.tileDescription")} okText={t("action.delete")} cancelText={t("action.cancel")} okButtonProps={{ danger: true }} onConfirm={onDelete}><Tooltip title={t("action.deleteModel")}><Button danger type="text" icon={<DeleteOutlined />} aria-label={t("action.deleteModel")} /></Tooltip></Popconfirm>}
+    actions={<>{canDeploy && <IconAction label={t("action.deployInferenceTemplate")} icon={DeployIcon} onAction={() => location.assign(`/deploy?model=${model.id}`)} />}
+          {canDistribute && model.source !== "local" && <IconAction label={t("action.downloadToNode")} icon={DownloadIcon} onAction={onDownload} />}
+          {canDistribute && <IconAction label={t("action.copyTo")} icon={ConsoleIcon.copy} onAction={onCopy} />}
+          {canDistribute && <IconAction label={t("action.registerNodePath")} tip={t("action.registerExistingPath")} icon={FolderAddIcon} onAction={onRegisterPath} />}
+          {canDelete && <IconAction label={t("action.deleteModel")} icon={ConsoleIcon.delete} danger onAction={onDelete}
+            confirm={{ title: t("delete.confirm", { name: model.name || model.source_id }), description: t("delete.tileDescription"), confirmText: t("action.delete"), cancelText: t("action.cancel"), destructive: true }} />}
           {canAsk && <AIAssistant task="model.fit" subject={{ kind: "model", id: model.id, label: model.name || model.source_id }} buttonText="" buttonType="link" buttonSize="small" />}</>}
-    footer={<><ModelSourceTag source={model.source} badge />
+    footer={<><ModelSourceTag source={model.source} />
         <span className="model-tile-divider" />
         <span>{model.weight_gib ? `${model.weight_gib.toFixed(1)} GiB` : t("unknownSize")}</span>
         <span className="model-tile-divider" />
@@ -184,8 +172,16 @@ export function ModelTileFrame({name, logo, tags, actions, footer, onOpen}: {
   );
 }
 
+/** A model's README in a frame that scrolls by itself, by keyboard too. */
+export function ReadmeBox({ title, content, className }: { title: string; content: string; className: string }) {
+  return <div role="region" aria-label={title} tabIndex={0} className={`shrink-0 overflow-auto rounded-lg border border-border ${className}`}>
+    <div className="border-b border-border-subtle px-3 py-2 font-semibold text-fg-default">{title}</div>
+    <div className="p-3"><MarkdownContent content={content} allowHtml /></div>
+  </div>;
+}
+
 export function ModelDetailModal({
-  model,
+  model: current,
   onClose,
   focusFiles,
   onDownload,
@@ -203,7 +199,9 @@ export function ModelDetailModal({
   onChanged: (model?: Model) => void;
 }) {
   const { t } = useTranslation("models");
-  const modelId = model?.id;
+  // The closing dialog keeps what it showed until it is gone.
+  const model = useLast(current);
+  const modelId = current?.id;
   const { actions } = useConsoleActions();
   const canUpdate = actions.has("models.update");
   const canDistribute = actions.has("models.distribute");
@@ -214,9 +212,12 @@ export function ModelDetailModal({
     const timer = setTimeout(() => document.getElementById("model-files")?.scrollIntoView({ block: "start", behavior: "smooth" }), 120);
     return () => clearTimeout(timer);
   }, [focusFiles, modelId]);
+  const modalityAnchor = useComboboxAnchor();
+  const modalityName = (value: string) => modalityLabel[value] ? t(modalityLabel[value].labelKey) : value;
   const [selectedOperations, setSelectedOperations] = useState<OperationType[]>([]);
   const [selectedInputModalities, setSelectedInputModalities] = useState<string[]>([]);
   const [savingInferenceConfig, setSavingInferenceConfig] = useState(false);
+  const saving = useRef(false);
   // The models list is polled while downloads run, so model.operations and
   // model.input_modalities arrive as fresh array instances on every refresh.
   // Depend on their content, and never overwrite an in-progress edit: only
@@ -229,14 +230,15 @@ export function ModelDetailModal({
   const loadedInferenceConfig = useRef<{ id?: number; operations: string; inputModalities: string }>({ operations: "", inputModalities: "" });
   useEffect(() => {
     const prev = loadedInferenceConfig.current;
-    loadedInferenceConfig.current = { id: model?.id, operations: serverOperationsKey, inputModalities: serverInputModalitiesKey };
-    const sameModel = canUpdate && prev.id === model?.id;
-    setSelectedOperations((current) => (sameModel && current.join(",") !== prev.operations ? current : serverOperations));
-    setSelectedInputModalities((current) => (sameModel && current.join(",") !== prev.inputModalities ? current : serverInputModalities));
+    loadedInferenceConfig.current = { id: modelId, operations: serverOperationsKey, inputModalities: serverInputModalitiesKey };
+    const sameModel = canUpdate && prev.id === modelId;
+    setSelectedOperations((chosen) => (sameModel && chosen.join(",") !== prev.operations ? chosen : serverOperations));
+    setSelectedInputModalities((chosen) => (sameModel && chosen.join(",") !== prev.inputModalities ? chosen : serverInputModalities));
     // serverOperations/serverInputModalities are fully described by their keys.
-  }, [model?.id, serverOperationsKey, serverInputModalitiesKey, canUpdate]);
+  }, [modelId, serverOperationsKey, serverInputModalitiesKey, canUpdate]);
   const saveInferenceConfig = async () => {
-    if (!model || !canUpdate) return;
+    if (!model || !canUpdate || saving.current) return;
+    saving.current = true;
     setSavingInferenceConfig(true);
     try {
       const updated = await api.updateModelInferenceConfig(model.id, selectedOperations.map((type) => ({ type })), selectedInputModalities);
@@ -245,98 +247,98 @@ export function ModelDetailModal({
     } catch (e) {
       message.error(t("detail.message.inferenceConfigFailed", { detail: (e as Error).message }));
     } finally {
+      saving.current = false;
       setSavingInferenceConfig(false);
     }
   };
 
   return (
-    <Modal
-      title={t("detail.title")}
-      open={!!model}
-      className="model-detail-modal"
-      onCancel={onClose}
-      width={848}
-      footer={model ? [
-        <Button key="close" onClick={onClose}>{t("action.close")}</Button>,
-		actions.has("deployments.create") && <Button key="template" icon={<RocketOutlined />} onClick={() => location.assign(`/deploy?model=${model.id}`)}>{t("action.deployInferenceTemplate")}</Button>,
-        canDistribute && <Button key="path" icon={<FolderAddOutlined />} onClick={() => onRegisterPath(model)}>{t("action.registerPath")}</Button>,
-        canDistribute && <Button key="copy" icon={<CopyOutlined />} onClick={() => onCopy(model)}>{t("action.copyTo")}</Button>,
-        canDistribute && model.source !== "local" ? <Button key="download" type="primary" icon={<CloudDownloadOutlined />} onClick={() => onDownload(model)}>{t("action.downloadToNode")}</Button> : null,
-      ] : null}
-    >
-      {model && (
-        <>
-          <Flex vertical gap={8} className="model-detail-heading">
-            <Flex align="center" gap={12}>
+    <Dialog open={!!current} onOpenChange={(next) => { if (!next && !savingInferenceConfig) onClose(); }}>
+      {model && <DialogContent nestedBackdrop closeButtonLabel={t("action.close")} closeButtonDisabled={savingInferenceConfig} style={{ width: "min(848px, calc(100vw - 32px))" }} className="model-detail-modal flex max-w-none flex-col">
+        <DialogHeader className="shrink-0"><DialogTitle>{t("detail.title")}</DialogTitle></DialogHeader>
+        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-1">
+          <div className="model-detail-heading flex flex-col gap-2">
+            <div className="flex items-center gap-3">
               <ModelLogo model={model} />
-              <div>
-                <Typography.Title level={4}>{displayName}</Typography.Title>
-                <Typography.Paragraph type="secondary" title={t("column.sourceID")} style={{ marginBottom: 0 }}>
-                  <ModelSourceIDField key={model.id} editable={canUpdate} model={model} onChanged={onChanged} />
-                </Typography.Paragraph>
+              <div className="min-w-0">
+                <h4 className="m-0 text-title font-semibold text-fg-default">{displayName}</h4>
+                <div className="text-fg-muted" title={t("column.sourceID")}>
+                  <ModelSourceIDField editable={canUpdate} key={model.id} model={model} onChanged={onChanged} />
+                </div>
               </div>
-            </Flex>
-            <Flex gap={8} wrap style={{ alignItems: "last baseline" }}>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
               <div className="model-detail-specs">
-                <Tag>{t("detail.contextLength")} <span>{model.context_length ? model.context_length.toLocaleString() : t("unrecognized")}</span></Tag>
-                <Tag>{t("column.weight")} <span>{model.weight_gib ? `${model.weight_gib.toFixed(1)} GiB` : "—"}</span></Tag>
-                <Tag>{t("detail.precision")} <span>{model.precision || t("unrecognized")}</span></Tag>
+                <Badge>{t("detail.contextLength")} <span>{model.context_length ? model.context_length.toLocaleString() : t("unrecognized")}</span></Badge>
+                <Badge>{t("column.weight")} <span>{model.weight_gib ? `${model.weight_gib.toFixed(1)} GiB` : "—"}</span></Badge>
+                <Badge>{t("detail.precision")} <span>{model.precision || t("unrecognized")}</span></Badge>
               </div>
               {canUpdate && model.source !== "local" && (
                 <ModelMetadataRefreshAction key={model.id} model={model} onChanged={onChanged} />
               )}
-            </Flex>
-          </Flex>
-          <Descriptions bordered size="small" column={{ xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 2 }}
-            styles={{ label: { paddingInline: 8, whiteSpace: "nowrap" }, content: { paddingInline: 8 } }}>
-            <Descriptions.Item label={t("column.source")}>{sourceLabel[model.source] ? t(sourceLabel[model.source]) : model.source}</Descriptions.Item>
-            <Descriptions.Item label={t("detail.architecture")}>{model.arch || t("unrecognized")}</Descriptions.Item>
-            <Descriptions.Item label={t("detail.originCreatedAt")}>{modelDate(modelPublishedAt(model))}</Descriptions.Item>
-            <Descriptions.Item label={t("detail.originUpdatedAt")}>{modelDate(model.origin_updated_at)}</Descriptions.Item>
-            <Descriptions.Item label={t("detail.createdAt")}>{modelDate(model.created_at)}</Descriptions.Item>
-            <Descriptions.Item label={t("files.count")}>{(model.nodes ?? []).filter((item) => !item.cache && isModelFileReady(item.state)).length + (model.storages ?? []).filter((item) => isModelFileReady(item.state)).length}</Descriptions.Item>
-            <Descriptions.Item label={t("detail.requestedRevision")}>
+            </div>
+          </div>
+          <Facts columns={2} items={[
+            { key: "source", label: t("column.source"), value: sourceLabel[model.source] ? t(sourceLabel[model.source]) : model.source },
+            { key: "architecture", label: t("detail.architecture"), value: model.arch || t("unrecognized") },
+            { key: "originCreated", label: t("detail.originCreatedAt"), value: modelDate(modelPublishedAt(model)) },
+            { key: "originUpdated", label: t("detail.originUpdatedAt"), value: modelDate(model.origin_updated_at) },
+            { key: "created", label: t("detail.createdAt"), value: modelDate(model.created_at) },
+            { key: "files", label: t("files.count"), value: (model.nodes ?? []).filter((item) => !item.cache && isModelFileReady(item.state)).length + (model.storages ?? []).filter((item) => isModelFileReady(item.state)).length },
+            { key: "revision", label: t("detail.requestedRevision"), value: <span className="inline-flex flex-wrap items-center gap-2">
               {model.revision || t("detail.defaultBranch")}
-              {hasUnpinnedLocalCopy(model) && <Tooltip title={t("detail.unpinnedHint")}><Tag color="orange" style={{ marginLeft: 8 }}>{t("detail.unpinned")}</Tag></Tooltip>}
-            </Descriptions.Item>
-          </Descriptions>
-          <Form component="div" layout="vertical" className="model-detail-inference-form">
-            <Form.Item label={t("column.operations")} htmlFor="model-detail-operations">
-              <Select
-                id="model-detail-operations"
-                mode="multiple"
+              {hasUnpinnedLocalCopy(model) && <Tooltip content={t("detail.unpinnedHint")}><Badge size="sm" status="warning" tabIndex={0}>{t("detail.unpinned")}</Badge></Tooltip>}
+            </span> },
+          ]} />
+          <div className="model-detail-inference-form">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label className="text-body font-medium" htmlFor="model-detail-operations">{t("column.operations")}</label>
+              <MultiSelect id="model-detail-operations"
                 aria-label={t("detail.operations")}
                 disabled={!canUpdate}
                 value={selectedOperations}
                 onChange={(values) => setSelectedOperations(values as OperationType[])}
                 options={operationTypes.map((value) => ({ value, label: t(operationLabelKey[value]) }))}
                 placeholder={t("detail.operationsPlaceholder")}
+                clearable={false}
               />
-            </Form.Item>
-            <Form.Item label={t("column.inputModalities")} htmlFor="model-detail-modalities">
-              <Select
-                id="model-detail-modalities"
-                mode="multiple"
-                aria-label={t("detail.inputModalities")}
-                disabled={!canUpdate}
-                value={selectedInputModalities}
-                onChange={setSelectedInputModalities}
-                options={inputModalityTypes.map((value) => ({ value, label: modalityLabel[value] ? t(modalityLabel[value].labelKey) : value }))}
-                placeholder={t("detail.inputModalitiesPlaceholder")}
-              />
-            </Form.Item>
-            {canUpdate && <Button loading={savingInferenceConfig} onClick={saveInferenceConfig}>{t("action.save")}</Button>}
-          </Form>
-        </>
-      )}
-      {model && <ModelFilesSection model={model} onChanged={onChanged} />}
-      {model?.readme && <Card size="small" title="README" style={{ marginTop: 16, maxHeight: 360, overflow: "auto" }}><MarkdownContent content={model.readme} allowHtml /></Card>}
-    </Modal>
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label className="text-body font-medium" htmlFor="model-detail-modalities">{t("column.inputModalities")}</label>
+              <Combobox<string, true> multiple disabled={!canUpdate} autoHighlight items={[...inputModalityTypes]} value={selectedInputModalities}
+                onValueChange={setSelectedInputModalities} itemToStringLabel={modalityName}
+                filter={(key, query) => [key, modalityName(key)].some((name) => name.toLowerCase().includes(query.trim().toLowerCase()))}>
+                <ComboboxChips ref={modalityAnchor} className="w-full min-w-0">
+                  {selectedInputModalities.map((key) => <ComboboxChip key={key} removeAriaLabel={t("common:picker.remove", { name: modalityName(key) })}>{modalityName(key)}</ComboboxChip>)}
+                  <ComboboxChipsInput id="model-detail-modalities" aria-label={t("detail.inputModalities")} onKeyDown={event => { keepChoiceOnEscape(event); selectOnTab(event); }}
+                    placeholder={selectedInputModalities.length ? undefined : t("detail.inputModalitiesPlaceholder")} />
+                </ComboboxChips>
+                <ComboboxContent anchor={modalityAnchor}>
+                  <ComboboxEmpty>{t("common:dataTable.empty")}</ComboboxEmpty>
+                  <ComboboxList>{(key: string) => <ComboboxItem key={key} value={key}>{modalityName(key)}</ComboboxItem>}</ComboboxList>
+                </ComboboxContent>
+              </Combobox>
+            </div>
+            {canUpdate && <Button variant="secondary" className="justify-self-start" loading={savingInferenceConfig} disabled={savingInferenceConfig} onClick={() => void saveInferenceConfig()}>{t("action.save")}</Button>}
+          </div>
+          <ModelFilesSection model={model} onChanged={onChanged} />
+          {model.readme && <ReadmeBox title="README" content={model.readme} className="mt-4 max-h-90" />}
+        </div>
+        <DialogFooter className="shrink-0 flex-wrap">
+          <Button variant="ghost" disabled={savingInferenceConfig} onClick={onClose}>{t("action.close")}</Button>
+          {actions.has("deployments.create") && <Button variant="secondary" disabled={savingInferenceConfig} leadingIcon={DeployIcon} onClick={() => location.assign(`/deploy?model=${model.id}`)}>{t("action.deployInferenceTemplate")}</Button>}
+          {canDistribute && <Button variant="secondary" disabled={savingInferenceConfig} leadingIcon={FolderAddIcon} onClick={() => onRegisterPath(model)}>{t("action.registerPath")}</Button>}
+          {canDistribute && <Button variant="secondary" disabled={savingInferenceConfig} leadingIcon={ConsoleIcon.copy} onClick={() => onCopy(model)}>{t("action.copyTo")}</Button>}
+          {canDistribute && model.source !== "local" && <Button disabled={savingInferenceConfig} leadingIcon={DownloadIcon} onClick={() => onDownload(model)}>{t("action.downloadToNode")}</Button>}
+        </DialogFooter>
+      </DialogContent>}
+    </Dialog>
   );
 }
 
-export function RegisterPathModal({ model, onClose, onDone }: { model: Model | null; onClose: () => void; onDone: () => void }) {
+export function RegisterPathModal({ model: current, onClose, onDone }: { model: Model | null; onClose: () => void; onDone: () => void }) {
   const { t } = useTranslation("models");
+  const model = useLast(current);
   const { manifest } = useConsoleActions();
   const canReadNodes = manifestGrants(manifest, "nodes.read");
   const [nodeUuid, setNodeUuid] = useState<string>();
@@ -344,27 +346,33 @@ export function RegisterPathModal({ model, onClose, onDone }: { model: Model | n
   const [entries, setEntries] = useState<FSEntry[]>([]);
   const [listing, setListing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const running = useRef(false);
   const [force, setForce] = useState(false);
   // Why the directory was refused; forcing is offered only when the server
   // says it would register the directory.
   const [problem, setProblem] = useState<{ text: string; rejected: boolean; forceable: boolean } | null>(null);
   const [storageId, setStorageId] = useState<number>();
-  const localStorages = useLocalStorageChoice(!!model);
+  const localStorages = useLocalStorageChoice(!!current);
   useEffect(() => { setStorageId(localStorages.defaultId); }, [localStorages.defaultId]);
-  const reset = () => { setForce(false); setProblem(null); setNodeUuid(undefined); setPath(""); setEntries([]); setStorageId(localStorages.defaultId); };
+  // Which listing is shown: the answer of a node since changed is dropped.
+  const listRequest = useRef(0);
+  const dropListing = () => { listRequest.current++; setListing(false); setEntries([]); };
+  const reset = () => { dropListing(); setForce(false); setProblem(null); setNodeUuid(undefined); setPath(""); setStorageId(localStorages.defaultId); };
   const list = async () => {
     if (!canReadNodes || !nodeUuid || !path) return;
+    const request = ++listRequest.current;
     setListing(true);
-    try { const res = await api.nodeFSList(nodeUuid, path); setEntries(res.items); }
-    catch (e) { message.error(t("path.listFailed", { detail: (e as Error).message })); }
-    finally { setListing(false); }
+    try { const res = await api.nodeFSList(nodeUuid, path); if (request === listRequest.current) setEntries(res.items); }
+    catch (e) { if (request === listRequest.current) message.error(t("path.listFailed", { detail: (e as Error).message })); }
+    finally { if (request === listRequest.current) setListing(false); }
   };
   const submit = async () => {
-    if (!model || !canReadNodes || !nodeUuid || !path) return;
+    if (!model || !canReadNodes || !nodeUuid || !path || running.current) return;
+    running.current = true;
     setSubmitting(true);
     try {
       const result = force ? await api.registerModelPath(model.id, nodeUuid, path, localStorages.choose ? storageId : undefined, true) : await (localStorages.choose && storageId ? api.registerModelPath(model.id, nodeUuid, path, storageId) : api.registerModelPath(model.id, nodeUuid, path));
-      if (result?.registration_findings?.length) feedback.warning(<span style={{ whiteSpace: "pre-wrap" }}>{`${t("register.inspectionWarning")}\n${modelDirFindingsText(t, result.registration_findings)}`}</span>, 10);
+      if (result?.registration_findings?.length) message.warning(<span style={{ whiteSpace: "pre-wrap" }}>{`${t("register.inspectionWarning")}\n${modelDirFindingsText(t, result.registration_findings)}`}</span>, 10);
       message.success(t("path.registered"));
       reset();
       onDone();
@@ -373,18 +381,28 @@ export function RegisterPathModal({ model, onClose, onDone }: { model: Model | n
       setProblem({ text: localRegistrationErrorText(t, e), rejected: directoryRejected(e), forceable });
       if (!forceable) setForce(false);
     } finally {
+      running.current = false;
       setSubmitting(false);
     }
   };
-  return <Modal title={t("path.title", { name: model?.name || model?.source_id || "" })} open={!!model} onCancel={() => { reset(); onClose(); }} onOk={submit} confirmLoading={submitting} okText={t(force ? "register.forceConfirm" : "path.register")} cancelText={t("action.cancel")} okButtonProps={{ disabled: !canReadNodes || !nodeUuid || !path }} destroyOnHidden width={680}>
-    <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      {localStorages.choose && <Select aria-label={t("register.storage")} style={{ width: "100%" }} value={storageId} onChange={setStorageId} options={localStorages.options.map((s) => ({ value: s.id, label: s.name }))} />}
-      {canReadNodes && <NodePicker style={{ width: "100%" }} aria-label={t("detail.node")} placeholder={t("register.selectOnlineNode")} value={nodeUuid} onChange={(v) => { setForce(false); setProblem(null); setNodeUuid(Array.isArray(v) ? v[0] : v); setEntries([]); }} filter={{ state: ["online"] }} optionLabel={(n) => `${nodeDisplayName(n)} · ${t("download.gpuCount", { count: n.gpu_count })}`} notFoundContent={t("download.noOnlineNodes")} />}
-      <Space.Compact style={{ width: "100%" }}><Input value={path} onChange={(e) => { setForce(false); setProblem(null); setPath(e.target.value); }} placeholder="/models/Qwen/Qwen3-8B" /><Button loading={listing} onClick={list} disabled={!canReadNodes || !nodeUuid || !path}>{t("path.listDirectory")}</Button></Space.Compact>
-      {problem && <Notice tone={problem.rejected ? "warning" : "danger"} title={t(problem.rejected ? "register.inspectionWarning" : "register.failedTitle")}><div style={{ whiteSpace: "pre-wrap" }}>{problem.text}</div></Notice>}
-      {problem?.forceable && <div className="flex items-center gap-1"><label className="flex items-center gap-2"><Checkbox checked={force} onCheckedChange={setForce} />{t("register.forceDirectory")}</label><HelpTip content={t("register.forceHelp")} /></div>}
-      {entries.length > 0 && <Table<FSEntry> rowKey="name" size="small" pagination={false} dataSource={entries} columns={[{ title: t("column.name"), dataIndex: "name", render: (name: string, entry: FSEntry) => (entry.is_dir ? `${name}/` : name) }, { title: t("path.type"), dataIndex: "is_dir", width: 90, render: (isDir: boolean) => t(isDir ? "path.directory" : "path.file") }, { title: t("detail.size"), dataIndex: "size", width: 120, render: (size: number, entry: FSEntry) => (entry.is_dir ? "—" : formatBytes(size)) }]} />}
-    </Space>
-  </Modal>;
+  return <TaskDialog open={!!current} title={t("path.title", { name: model?.name || model?.source_id || "" })} width={680} busy={submitting}
+    okText={t(force ? "register.forceConfirm" : "path.register")} cancelText={t("action.cancel")} okDisabled={!canReadNodes || !nodeUuid || !path}
+    onOk={() => void submit()} onClose={() => { reset(); onClose(); }}>
+    {localStorages.choose && <PlaceSelect label={t("register.storage")} value={storageId} onChange={setStorageId} options={localStorages.options.map((s) => ({ value: s.id, label: s.name }))} />}
+    {canReadNodes && <NodePicker style={{ width: "100%" }} aria-label={t("detail.node")} placeholder={t("register.selectOnlineNode")} value={nodeUuid} onChange={(v) => { setForce(false); setProblem(null); setNodeUuid(Array.isArray(v) ? v[0] : v); dropListing(); }} filter={{ state: ["online"] }} optionLabel={(n) => `${nodeDisplayName(n)} · ${t("download.gpuCount", { count: n.gpu_count })}`} notFoundContent={t("download.noOnlineNodes")} />}
+    <div className="flex w-full items-center gap-2">
+      <Input className="min-w-0 flex-1" aria-label={t("register.modelDirectory")} value={path} onChange={(e) => { setForce(false); setProblem(null); setPath(e.target.value); }} placeholder="/models/Qwen/Qwen3-8B" />
+      <Button variant="secondary" loading={listing} onClick={() => void list()} disabled={!canReadNodes || !nodeUuid || !path || listing}>{t("path.listDirectory")}</Button>
+    </div>
+    {problem && <Notice tone={problem.rejected ? "warning" : "danger"} title={t(problem.rejected ? "register.inspectionWarning" : "register.failedTitle")}><div style={{ whiteSpace: "pre-wrap" }}>{problem.text}</div></Notice>}
+    {problem?.forceable && <div className="flex items-center gap-1"><label className="flex items-center gap-2"><Checkbox checked={force} onCheckedChange={setForce} />{t("register.forceDirectory")}</label><HelpTip content={t("register.forceHelp")} /></div>}
+    {entries.length > 0 && <FramedTable containerClassName="shrink-0">
+      <TableHeader><TableRow><TableHead>{t("column.name")}</TableHead><TableHead className="w-24">{t("path.type")}</TableHead><TableHead className="w-32">{t("detail.size")}</TableHead></TableRow></TableHeader>
+      <TableBody>{entries.map((entry) => <TableRow key={entry.name}>
+        <TableCell className="[overflow-wrap:anywhere]">{entry.is_dir ? `${entry.name}/` : entry.name}</TableCell>
+        <TableCell>{t(entry.is_dir ? "path.directory" : "path.file")}</TableCell>
+        <TableCell>{entry.is_dir ? "—" : formatBytes(entry.size)}</TableCell>
+      </TableRow>)}</TableBody>
+    </FramedTable>}
+  </TaskDialog>;
 }
-

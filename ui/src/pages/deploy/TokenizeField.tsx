@@ -1,4 +1,5 @@
-import { Checkbox, Form, Space } from "antd";
+import { Checkbox } from "../../pages/DeploymentControls";
+import { DeployField } from "../../ui-kit/form/DeployForm";
 import { useTranslation } from "react-i18next";
 import { TokenizeHelp } from "../../components/DeploymentTokenize";
 
@@ -13,10 +14,7 @@ function TokenizeBox({
 }) {
   const { t } = useTranslation("common");
   return (
-    <Checkbox
-      checked={value ?? true}
-      onChange={(e) => onChange?.(e.target.checked)}
-    >
+    <Checkbox checked={value ?? true} onChange={(e) => onChange?.(e.target.checked)}>
       {t("tokenize.enable")}
     </Checkbox>
   );
@@ -28,18 +26,18 @@ function TokenizeBox({
 export default function TokenizeField() {
   const { t } = useTranslation("common");
   return (
-    <Form.Item
+    <DeployField
       label={
-        <Space size={4}>
+        <span className="inline-flex items-center gap-[4px]">
           {t("tokenize.title")}
           <TokenizeHelp />
-        </Space>
+        </span>
       }
       extra={t("tokenize.otherEngine")}
     >
-      <Form.Item name="tokenize_enabled" noStyle>
+      <DeployField name="tokenize_enabled" noStyle>
         <TokenizeBox />
-      </Form.Item>
-    </Form.Item>
+      </DeployField>
+    </DeployField>
   );
 }

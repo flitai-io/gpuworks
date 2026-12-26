@@ -18,7 +18,6 @@ const { i18n, locale } = await createI18n(["batches"]);
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
-const { ConfigProvider } = await import("antd");
 const { MemoryRouter, Route, Routes } = await import("react-router-dom");
 const { api } = await import("../src/api.ts");
 const { batchApi } = await import("../src/batchApi.ts");
@@ -46,11 +45,9 @@ after(() => closeChannels());
 function mountPage() {
   render(
     <I18nextProvider i18n={i18n}><FeedbackHost />
-      <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter initialEntries={["/batches"]}>
           <Routes><Route path="/batches" element={<BatchesPage />} /><Route path="/apikeys" element={<h1>API token destination</h1>} /></Routes>
         </MemoryRouter>
-      </ConfigProvider>
     </I18nextProvider>,
   );
   return userEvent.setup({ document: dom.window.document });
@@ -267,7 +264,7 @@ test("the page says batches are an OpenAI-compatible API and shows the calls", a
   assert.equal(within(dialog).getAllByRole("region").length, 4);
   assert.ok(!within(dialog).queryByText(b.api.steps.sdk));
   const link = within(dialog).getByRole("link", { name: b.api.tokenLink }) as HTMLAnchorElement;
-  assert.equal(link.getAttribute("href"), "/apikeys");
+  assert.equal(link.getAttribute("href"), "/apikeys?tab=inference");
   assert.equal(link.querySelector("svg")?.getAttribute("aria-hidden"), "true");
   const upload = batchAPISteps(window.location.origin)[0];
   await user.click(within(dialog).getByRole("button", { name: b.api.copy.replace("{{step}}", b.api.steps.upload) }));

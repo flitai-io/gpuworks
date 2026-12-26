@@ -11,7 +11,7 @@ export type ListFilters = Omit<ListQuery, "page" | "page_size">;
  * size. When the rows of the page go away (deleted, or no longer matching)
  * and the server's total says the page is past the end, the same read goes
  * on to the last page that has rows, and the list is on that page from then
- * on. `pagination` plugs straight into DataTable/antd Table.
+ * on. `pagination` plugs straight into ResourceTable.
  */
 export function usePagedList<T, P extends ListPage<T> = ListPage<T>>(
   fetchPage: (query: ListQuery) => Promise<P>,
@@ -23,6 +23,8 @@ export function usePagedList<T, P extends ListPage<T> = ListPage<T>>(
   // user's choices of page, so an answer is known to be for this one.
   const [paging, setPaging] = useState({ page: 1, pageSize: initialPageSize, filtersKey, choice: 0 });
   const chosen = paging.filtersKey === filtersKey ? paging.page : 1;
+  // Forget the page of the filters left behind: coming back to them, as clearing a search does, is a change too.
+  if (paging.filtersKey !== filtersKey) setPaging({ ...paging, page: 1, filtersKey });
   const pageSize = paging.pageSize;
   const asked = `${paging.choice}:${filtersKey}`;
   const list = usePolling<{ answer: P; asked: string; page: number }>(async () => {
@@ -42,6 +44,8 @@ export function usePagedList<T, P extends ListPage<T> = ListPage<T>>(
   return {
     ...list,
     data: list.data ? list.data.answer : null,
+    /** Whether data answers these filters, not the ones before a change still being read. */
+    answered: current !== null,
     page,
     pageSize,
     pagination: {

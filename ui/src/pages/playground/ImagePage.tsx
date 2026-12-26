@@ -2,10 +2,15 @@ import { useExampleInput } from "./exampleInput";
 import UnsupportedModel from "./UnsupportedModel";
 import RequestDrawer from "./RequestDrawer";
 import { composeRequest, declaredValues } from "./compose";
-import { Button, Empty, Input, Segmented, Select, Space, Typography, message } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import EmptyState from "../../components/EmptyState";
+import { Button } from "../../components/ui/button";
+import { AutoTextarea } from "../../ui-kit/AutoTextarea";
+import { message } from "../../ui-kit/feedback";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { Segmented } from "../../ui-kit/Segmented";
 import { invokeOperation } from "./api";
 import { modelsForOperation, operationOf } from "./operations";
 import type { PlaygroundCatalog } from "./types";
@@ -66,10 +71,78 @@ export default function ImagePage({ catalog }: { catalog: PlaygroundCatalog }) {
     setResult(undefined);
   };
   const imageURL = generatedImageURL(result);
-  return <div className="playground-operation-page">
-    <Space wrap className="playground-operation-toolbar"><Select className="playground-model-select" value={modelID || undefined} placeholder={t("image.modelPlaceholder")} options={models.map((model) => ({ value: model.id, label: model.label }))} onChange={(value) => { const next = new URLSearchParams(search); next.set("model", value); setSearch(next, { replace: true }); }} /><RequestDrawer operation={operation} model={modelID} body={operation ? composeRequest(operation, modelID, { prompt, ...referenceInput(editing, references) }, declaredValues(operation, { size })) : {}} onSend={(raw) => { void invokeOperation(operation!, modelID, JSON.parse(raw)).then(setResult); }} /><Select aria-label={t("image.size")} value={size} options={sizeChoice.options.map((value) => ({ value }))} onChange={setSize} />{generateOperation && editOperation && <Segmented value={operation?.type} options={[{ value: "openai.image.generate", label: t("common:operation.imageGenerate") }, { value: "openai.image.edit", label: t("common:operation.imageEdit") }]} onChange={(value) => chooseOperation(String(value))} />}</Space>
-    {requested && !operation ? <UnsupportedModel modelID={requested} models={catalog.models} /> : !models.length ? <Empty description={t("image.noModels")} /> : <div className="playground-operation-grid"><section>{editing && <ReferenceImages limit={referenceLimit} images={references} onChange={setReferences} onWarning={(text) => message.warning(text)} />}<Typography.Title level={5}>{t("image.prompt")}</Typography.Title><Input.TextArea value={prompt} onChange={(event) => setPrompt(event.target.value)} autoSize={{ minRows: 6 }} /><Button type="primary" loading={loading} disabled={!prompt.trim() || (editing && !references.length)} onClick={() => void submit()}>{t(editing ? "image.edit" : "image.generate")}</Button></section><section><Typography.Title level={5}>{t("image.result")}</Typography.Title>{imageURL ? <img className="playground-generated-image" src={imageURL} alt={prompt} /> : result ? <pre>{JSON.stringify(result, null, 2)}</pre> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("image.empty")} />}</section></div>}
-  </div>;
+  return (
+    <div className="playground-operation-page">
+      <div className="playground-operation-toolbar flex flex-wrap items-center gap-2">
+        <div className="playground-model-select">
+          <OptionSelect
+            aria-label={t("image.modelPlaceholder")}
+            value={modelID || undefined}
+            placeholder={t("image.modelPlaceholder")}
+            options={models.map((model) => ({ value: model.id, label: model.label }))}
+            onChange={(value) => {
+              const next = new URLSearchParams(search);
+              next.set("model", value);
+              setSearch(next, { replace: true });
+            }}
+          />
+        </div>
+        <RequestDrawer
+          operation={operation}
+          model={modelID}
+          body={operation ? composeRequest(operation, modelID, { prompt, ...referenceInput(editing, references) }, declaredValues(operation, { size })) : {}}
+          onSend={(raw) => { void invokeOperation(operation!, modelID, JSON.parse(raw)).then(setResult); }}
+        />
+        <OptionSelect
+          aria-label={t("image.size")}
+          value={size}
+          options={sizeChoice.options.map((value) => ({ value, label: value }))}
+          onChange={setSize}
+        />
+        {generateOperation && editOperation && (
+          <Segmented
+            label={t("page.image")}
+            value={operation!.type}
+            options={[
+              { value: "openai.image.generate", label: t("common:operation.imageGenerate") },
+              { value: "openai.image.edit", label: t("common:operation.imageEdit") },
+            ]}
+            onChange={chooseOperation}
+          />
+        )}
+      </div>
+      {requested && !operation ? (
+        <UnsupportedModel modelID={requested} models={catalog.models} />
+      ) : !models.length ? (
+        <EmptyState description={t("image.noModels")} />
+      ) : (
+        <div className="playground-operation-grid">
+          <section>
+            {editing && <ReferenceImages limit={referenceLimit} images={references} onChange={setReferences} onWarning={(text) => message.warning(text)} />}
+            <h5 className="m-0 text-body font-medium text-fg-default"><label htmlFor="playground-image-prompt">{t("image.prompt")}</label></h5>
+            <AutoTextarea id="playground-image-prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} minRows={6} />
+            <Button
+              type="button"
+              variant="primary"
+              loading={loading}
+              disabled={!prompt.trim() || (editing && !references.length)}
+              onClick={() => void submit()}
+            >
+              {t(editing ? "image.edit" : "image.generate")}
+            </Button>
+          </section>
+          <section>
+            <h5 className="m-0 text-body font-medium text-fg-default">{t("image.result")}</h5>
+            {imageURL
+              ? <img className="playground-generated-image" src={imageURL} alt={prompt} />
+              : result
+                ? <pre>{JSON.stringify(result, null, 2)}</pre>
+                : <EmptyState compact description={t("image.empty")} />}
+          </section>
+        </div>
+      )}
+    </div>
+  );
 }
 
 // referenceInput is the image field of an edit: one data URL for a single

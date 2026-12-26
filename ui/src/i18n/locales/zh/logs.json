@@ -2,7 +2,6 @@
   "breadcrumb": {
     "platform": "平台"
   },
-  "description": "按关键字、实例、级别与时间检索容器及基础设施日志",
   "histogram": {
     "caption": "所选时间范围内的日志量，点击柱子缩小到该时间段",
     "legend": {

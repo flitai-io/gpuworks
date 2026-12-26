@@ -8,10 +8,10 @@ from platform_token_read_revoke import check
 def exercise_add_inventory(modal, settings):
     """Labels, types, required flags, defaults, and the visible default switch."""
     ai = settings["ai"]
-    expect(modal.locator(".ant-select-selection-item").first).to_have_text(ai["presetName"]["deepseek"])
-    name = modal.get_by_label(ai["name"], exact=True)
-    url = modal.get_by_label(ai["baseUrl"], exact=True)
-    model = modal.get_by_label(ai["model"], exact=True)
+    expect(modal.get_by_role("combobox").first).to_have_text(ai["presetName"]["deepseek"])
+    name = modal.get_by_role("textbox", name=ai["name"], exact=True)
+    url = modal.get_by_role("textbox", name=ai["baseUrl"], exact=True)
+    model = modal.get_by_role("textbox", name=ai["model"], exact=True)
     key = modal.get_by_label(ai["upstreamKey"], exact=True)
     expect(name).to_have_value("")
     expect(name).to_have_attribute("aria-required", "true")

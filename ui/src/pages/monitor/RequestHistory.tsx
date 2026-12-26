@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button, DatePicker, InputNumber, Select, Space, Typography } from "antd";
-import type { Dayjs } from "dayjs";
+import { Button } from "../../components/ui/button";
 import dayjs from "dayjs";
 import { useTranslation } from "react-i18next";
 import { api, type MonitorRange } from "../../api";
+import { rangeBounds } from "../../monitorRange";
 import type { MemberCoverage } from "../../api/http";
 import { MemberCoverageNotice } from "../../components/MemberCoverageNotice";
 import { MONITOR_REQUEST_RESULTS, type MonitorRequest, type MonitorRequestResult } from "../../monitorRequestsApi";
 import { colors } from "../../theme/tokens";
+import { DateTimeRange, type InstantRange } from "../../ui-kit/DateTimeRange";
+import { MultiSelect } from "../../ui-kit/MultiSelect";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import RetryNotice from "./RetryNotice";
 import { Placeholder, RequestList, type ReplicaLabels } from "./RequestView";
 
 const PAGE_SIZE = 50;
@@ -16,12 +20,12 @@ const PAGE_SIZE = 50;
 // over at the first page.
 interface Filters {
   // An explicit time range; null follows the page's range, ending now.
-  window: [Dayjs, Dayjs] | null;
+  window: InstantRange | null;
   results: MonitorRequestResult[];
-  // End-to-end bounds in seconds; null is open.
+  // End-to-end bounds in seconds; null and 0 are open.
   minSec: number | null;
   maxSec: number | null;
-  // Time-to-first-token bounds in milliseconds; null is open. Either keeps
+  // Time-to-first-token bounds in milliseconds; null and 0 are open. Either keeps
   // only streamed replies that had a first token (the server's filter).
   minTtftMs: number | null;
   maxTtftMs: number | null;
@@ -43,6 +47,11 @@ interface PageState {
   loading: boolean;
   error: Error | null;
 }
+
+// bound is a filter's end as the query takes it, in whole milliseconds:
+// nothing and zero both leave it open. The field itself keeps a zero, which is
+// also what 0.5 looks like while it is being typed.
+const bound = (value: number | null, msPerUnit = 1) => Math.max(0, Math.round((value ?? 0) * msPerUnit)) || undefined;
 
 const EMPTY: PageState = { requests: [], cursors: [""], next: "", fromMS: 0, toMS: 0, total: null, coverage: {}, loading: true, error: null };
 
@@ -67,7 +76,6 @@ export default function RequestHistory({
   onRows: (r: MonitorRequest[]) => void;
 }) {
   const { t } = useTranslation("monitoring");
-  const { t: tCommon } = useTranslation("common");
   const [filters, setFilters] = useState<Filters>({ window: null, results: [], minSec: null, maxSec: null, minTtftMs: null, maxTtftMs: null });
   const [state, setState] = useState<PageState>(EMPTY);
   // A generation counter drops answers to a query the user has since changed.
@@ -79,7 +87,7 @@ export default function RequestHistory({
     async (index: number, cursor: string, pinned: { fromMS: number; toMS: number } | null) => {
       const mine = ++generation.current;
       setState((prev) => ({ ...prev, loading: true, error: null }));
-      const window = pinned ?? (filters.window ? { fromMS: filters.window[0].valueOf(), toMS: filters.window[1].valueOf() } : null);
+      const window = pinned ?? (filters.window ? { fromMS: filters.window.from, toMS: filters.window.to } : null);
       try {
         const page = await api.monitorRequests(deploymentId, {
           view: "history",
@@ -89,10 +97,10 @@ export default function RequestHistory({
           key: apiKey,
           instance,
           results: filters.results,
-          minMs: filters.minSec != null ? filters.minSec * 1000 : undefined,
-          maxMs: filters.maxSec != null ? filters.maxSec * 1000 : undefined,
-          minTtftMs: filters.minTtftMs ?? undefined,
-          maxTtftMs: filters.maxTtftMs ?? undefined,
+          minMs: bound(filters.minSec, 1000),
+          maxMs: bound(filters.maxSec, 1000),
+          minTtftMs: bound(filters.minTtftMs),
+          maxTtftMs: bound(filters.maxTtftMs),
           cursor,
         });
         if (mine !== generation.current) return;
@@ -123,100 +131,46 @@ export default function RequestHistory({
 
   const page = state.cursors.length - 1;
   const pinned = { fromMS: state.fromMS, toMS: state.toMS };
-  const filtered = filters.results.length > 0 || filters.minSec != null || filters.maxSec != null || filters.minTtftMs != null || filters.maxTtftMs != null || apiKey !== 0 || instance !== "";
+  const filtered = filters.results.length > 0 || bound(filters.minSec, 1000) != null || bound(filters.maxSec, 1000) != null || bound(filters.minTtftMs) != null || bound(filters.maxTtftMs) != null || apiKey !== 0 || instance !== "";
   const sampled = state.requests.some((r) => r.weight > 1);
 
   return (
     <div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
-        <DatePicker.RangePicker
-          size="small"
-          showTime={{ format: "HH:mm" }}
-          format="MM-DD HH:mm"
-          allowClear
+        <DateTimeRange
+          size="sm"
+          precision="minute"
+          label={t("requests.timeRange")}
           value={filters.window}
-          placeholder={[t("requests.from"), t("requests.to")]}
-          aria-label={t("requests.timeRange")}
-          disabledDate={(d) => d.isAfter(dayjs())}
-          onChange={(value) =>
-            setFilters((f) => ({ ...f, window: value && value[0] && value[1] ? [value[0], value[1]] : null }))
-          }
+          startFrom={rangeBounds(range)}
+          limits={() => ({ max: dayjs().endOf("day").valueOf() })}
+          onChange={(window) => setFilters((f) => ({ ...f, window }))}
+          onClear={() => setFilters((f) => ({ ...f, window: null }))}
         />
-        <Select
-          size="small"
-          mode="multiple"
-          allowClear
+        <MultiSelect
+          size="sm"
           aria-label={t("requests.resultFilter")}
           placeholder={t("requests.allResults")}
+          className="w-auto min-w-40"
           value={filters.results}
-          onChange={(results) => setFilters((f) => ({ ...f, results }))}
+          onChange={(results) => setFilters((f) => ({ ...f, results: results as MonitorRequestResult[] }))}
           options={MONITOR_REQUEST_RESULTS.map((r) => ({ value: r, label: t(`requests.result.${r}`) }))}
-          style={{ minWidth: 160 }}
-          maxTagCount="responsive"
-          popupMatchSelectWidth={false}
         />
-        <Space.Compact size="small">
-          <InputNumber
-            size="small"
-            min={0}
-            step={1}
-            aria-label={t("requests.latencyMin")}
-            placeholder={t("requests.latencyMin")}
-            value={filters.minSec}
-            onChange={(v) => setFilters((f) => ({ ...f, minSec: v != null && v > 0 ? v : null }))}
-            style={{ width: 104 }}
-          />
-          <InputNumber
-            size="small"
-            min={0}
-            step={1}
-            aria-label={t("requests.latencyMax")}
-            placeholder={t("requests.latencyMax")}
-            value={filters.maxSec}
-            onChange={(v) => setFilters((f) => ({ ...f, maxSec: v != null && v > 0 ? v : null }))}
-            style={{ width: 104 }}
-            suffix="s"
-          />
-        </Space.Compact>
-        <Space.Compact size="small">
-          <InputNumber
-            size="small"
-            min={0}
-            step={100}
-            precision={0}
-            aria-label={t("requests.ttftMin")}
-            placeholder={t("requests.ttftMin")}
-            value={filters.minTtftMs}
-            onChange={(v) => setFilters((f) => ({ ...f, minTtftMs: v != null && v > 0 ? v : null }))}
-            style={{ width: 104 }}
-          />
-          <InputNumber
-            size="small"
-            min={0}
-            step={100}
-            precision={0}
-            aria-label={t("requests.ttftMax")}
-            placeholder={t("requests.ttftMax")}
-            value={filters.maxTtftMs}
-            onChange={(v) => setFilters((f) => ({ ...f, maxTtftMs: v != null && v > 0 ? v : null }))}
-            style={{ width: 112 }}
-            suffix="ms"
-          />
-        </Space.Compact>
-        <Button size="small" onClick={reload} loading={state.loading && page === 0}>
+        <div className="flex gap-1">
+          <Bound label={t("requests.latencyMin")} unit="s" step={1} value={filters.minSec} onChange={(minSec) => setFilters((f) => ({ ...f, minSec }))} />
+          <Bound label={t("requests.latencyMax")} unit="s" step={1} value={filters.maxSec} onChange={(maxSec) => setFilters((f) => ({ ...f, maxSec }))} />
+        </div>
+        <div className="flex gap-1">
+          <Bound label={t("requests.ttftMin")} unit="ms" step={100} precision={0} value={filters.minTtftMs} onChange={(minTtftMs) => setFilters((f) => ({ ...f, minTtftMs }))} />
+          <Bound label={t("requests.ttftMax")} unit="ms" step={100} precision={0} value={filters.maxTtftMs} onChange={(maxTtftMs) => setFilters((f) => ({ ...f, maxTtftMs }))} />
+        </div>
+        <Button size="sm" variant="tertiary" onClick={reload} loading={state.loading && page === 0}>
           {t("requests.reload")}
         </Button>
       </div>
       <MemberCoverageNotice coverages={[state.coverage]} className="monitor-coverage-notice" />
       {state.error && (
-        <Alert
-          type="error"
-          showIcon
-          message={t("requests.loadFailed")}
-          description={state.error.message}
-          action={<Button size="small" onClick={() => void load(page, state.cursors[page], page === 0 ? null : pinned)}>{tCommon("actions.retry")}</Button>}
-          style={{ marginBottom: 8 }}
-        />
+        <RetryNotice className="mb-2" title={t("requests.loadFailed")} reason={state.error.message} onRetry={() => void load(page, state.cursors[page], page === 0 ? null : pinned)} />
       )}
       {state.loading && state.requests.length === 0 && !state.error && <Placeholder text={t("requests.loading")} />}
       {!state.loading && !state.error && state.requests.length === 0 && (
@@ -224,7 +178,7 @@ export default function RequestHistory({
       )}
       {state.requests.length > 0 && <RequestList requests={state.requests} label={t("requests.history")} replicas={replicas} />}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        <span className="text-label text-fg-subtle">
           {state.toMS > 0 &&
             t("requests.rangeSummary", {
               from: dayjs(state.fromMS).format("MM-DD HH:mm"),
@@ -232,21 +186,33 @@ export default function RequestHistory({
             })}
           {state.total != null && ` · ${t("requests.rangeTotal", { count: state.total })}`}
           {sampled && <span style={{ color: colors.muted }}> · {t("requests.sampledNote")}</span>}
-        </Typography.Text>
-        <Space size={6}>
+        </span>
+        <div className="flex items-center gap-1.5">
           <Button
-            size="small"
+            size="sm"
+            variant="tertiary"
             disabled={page === 0 || state.loading}
             onClick={() => void load(page - 1, state.cursors[page - 1], page - 1 === 0 ? null : pinned)}
           >
             {t("requests.prevPage")}
           </Button>
-          <Typography.Text style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>{t("requests.page", { n: page + 1 })}</Typography.Text>
-          <Button size="small" disabled={!state.next || state.loading} onClick={() => void load(page + 1, state.next, pinned)}>
+          <span className="text-label tabular-nums text-fg-muted">{t("requests.page", { n: page + 1 })}</span>
+          <Button size="sm" variant="tertiary" disabled={!state.next || state.loading} onClick={() => void load(page + 1, state.next, pinned)}>
             {t("requests.nextPage")}
           </Button>
-        </Space>
+        </div>
       </div>
     </div>
+  );
+}
+
+// Bound is one end of a time filter: a number of its unit. Its name is the placeholder, as the filter
+// row has no room for labels.
+function Bound({ label, unit, step, precision, value, onChange }: {
+  label: string; unit: string; step: number; precision?: number; value: number | null; onChange: (value: number | null) => void;
+}) {
+  return (
+    <NumberInput size="sm" className="w-36" min={0} step={step} precision={precision} unit={unit} aria-label={label} placeholder={label}
+      value={value} onChange={onChange} />
   );
 }

@@ -12,9 +12,11 @@ const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-l
 const apiModule = await import("../src/api.ts");
 const { RegisterPathModal } = await import("../src/pages/ModelsPageParts.tsx");
 const { RegisterModal } = await import("../src/pages/models/RegisterModelModal.tsx");
+const { chooseOption } = await import("./helpers/zeronSelect.ts");
+const { pickNodes } = await import("./helpers/nodePicker.ts");
 
 const api = apiModule.api;
-const original = { storages: api.storages, registerModelPath: api.registerModelPath, registerLocalModel: api.registerLocalModel, previewLocalModel: api.previewLocalModel, imageVersions: api.imageVersions, nodesPage: api.nodesPage, nodes: api.nodes };
+const original = { nodeFSList: api.nodeFSList, storages: api.storages, registerModelPath: api.registerModelPath, registerLocalModel: api.registerLocalModel, previewLocalModel: api.previewLocalModel, imageVersions: api.imageVersions, nodesPage: api.nodesPage, nodes: api.nodes };
 // The dialogs search nodes on the server (NodePicker); the fake answers as GET /nodes?page=… does,
 // and refuses a request for the whole fleet.
 afterEach(() => { cleanup(); Object.assign(api, original) });
@@ -33,8 +35,7 @@ function stubPath() {
   return calls;
 }
 async function fillPath(path = "/models/qwen") {
-  fireEvent.mouseDown(screen.getAllByRole("combobox").at(-1)!); // the node select has only a placeholder
-  fireEvent.click(await screen.findByText(/gpu3/));
+  await pickNodes(screen.getByRole("combobox", { name: models.detail.node }), /gpu3/);
   fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: path } });
 }
 function renderPath() {
@@ -61,8 +62,7 @@ test("with several local storages the path dialog asks which one, preselects the
   renderPath();
   const combo = await screen.findByRole("combobox", { name: models.register.storage });
   assert.ok(await screen.findByText("default"), "the default storage is preselected");
-  fireEvent.mouseDown(combo);
-  fireEvent.click(await screen.findByText("nvme"));
+  await chooseOption(combo, "nvme");
   await fillPath();
   fireEvent.click(screen.getByRole("button", { name: models.path.register }));
   await waitFor(() => assert.equal(calls.length, 1));
@@ -87,13 +87,11 @@ async function registerLocal(storages: unknown[]) {
   const bodies: unknown[] = [];
   api.registerLocalModel = (async (body: unknown) => { bodies.push(body); return {}; }) as never;
   render(<I18nextProvider i18n={i18n}><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: models.column.source }));
-  fireEvent.click(await screen.findByText(models.register.localPath));
+  await chooseOption(screen.getByRole("combobox", { name: models.column.source }), models.register.localPath);
   return bodies;
 }
 async function submitLocal() {
-  fireEvent.mouseDown(await screen.findByRole("combobox", { name: models.detail.node }));
-  fireEvent.click(await screen.findByText("gpu3"));
+  await pickNodes(await screen.findByRole("combobox", { name: models.detail.node }), "gpu3");
   fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: "/models/qwen" } });
   fireEvent.click(screen.getByRole("button", { name: models.register.parsePreview }));
   fireEvent.click(await screen.findByRole("button", { name: models.register.confirm }));
@@ -111,9 +109,32 @@ test("registering a node path sends no storage_id with one local storage", async
 test("registering a node path with several local storages sends the chosen storage_id", async () => {
   const bodies = await registerLocal(twoLocal);
   const combo = await screen.findByRole("combobox", { name: models.register.storage });
-  fireEvent.mouseDown(combo);
-  fireEvent.click(await screen.findByText("nvme"));
+  await chooseOption(combo, "nvme");
   await submitLocal();
   await waitFor(() => assert.equal(bodies.length, 1));
   assert.deepEqual(bodies[0], { node_uuid: "n1", path: "/models/qwen", source_id: "local/qwen", name: "qwen", storage_id: 2 });
+});
+
+test("reselecting the local storage keeps the preview and corrected ID", async () => {
+  await registerLocal(twoLocal);
+  const combo = await screen.findByRole("combobox", { name: models.register.storage });
+  await pickNodes(screen.getByRole("combobox", { name: models.detail.node }), "gpu3");
+  fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: "/models/qwen" } });
+  fireEvent.click(screen.getByRole("button", { name: models.register.parsePreview }));
+  const id = await screen.findByRole("textbox", { name: models.register.modelID });
+  fireEvent.change(id, { target: { value: "corrected" } });
+  await chooseOption(combo, "default");
+  assert.ok(screen.queryByDisplayValue("corrected"));
+});
+
+test("path registration leaves directory inspection and editing available", async () => {
+  api.storages = (async () => list(twoLocal)) as never;
+  api.registerModelPath = () => new Promise(() => {});
+  api.nodeFSList = (async () => ({ items: [{ name: "config.json", size: 28, is_dir: false }] })) as never;
+  renderPath();
+  await fillPath();
+  fireEvent.click(screen.getByRole("button", { name: models.path.register }));
+  fireEvent.click(screen.getByRole("button", { name: models.path.listDirectory }));
+  await screen.findByText("config.json");
+  assert.ok(!(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B") as HTMLInputElement).disabled);
 });

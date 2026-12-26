@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Space, Spin, Tag } from "antd";
 import { useTranslation } from "react-i18next";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Notice } from "../../ui-kit/Notice";
+import { Spinner } from "../../ui-kit/Spinner";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { useIsAdmin } from "../../components/useIsAdmin";
 import DetailDrawer from "../../components/detail/DetailDrawer";
 import { api, usePolling, type Node } from "../../api";
@@ -35,7 +39,6 @@ type Props = {
 };
 
 /** One storage in a drawer over the list: configuration and capacity, its nodes, the model files in it, and (for admins) its whole tree. */
-// antd's drawer slides out in 0.3 s (motionDurationSlow).
 const SLIDE_OUT_MS = 400;
 
 export default function StorageDetailDrawer(props: Props) {
@@ -56,6 +59,7 @@ export default function StorageDetailDrawer(props: Props) {
 /** Polls the storage and its files every 15 s while shown. */
 function OpenStorageDetail({ id, open, tab: requested, onTab, onClose, onDeleted, nodes }: Omit<Props, "id"> & { id: number; open: boolean }) {
   const { t } = useTranslation("storage");
+  const { t: tCommon } = useTranslation("common");
   const isAdmin = useIsAdmin();
   const storage = usePolling<Storage>(() => api.storage(id, true), 15000, [id]);
   const files = usePolling<{ storageID: number; items: StorageModelFile[] }>(async () => ({ storageID: id, items: (await api.storageModelFiles(id)).items }), 15000, [id]);
@@ -72,15 +76,15 @@ function OpenStorageDetail({ id, open, tab: requested, onTab, onClose, onDeleted
     return (
       <DetailDrawer open={open} onClose={onClose} title={t("detail.title")}>
         {storage.error ? (
-          <Alert
-            type="error"
-            showIcon
-            message={t("detail.loadFailed")}
-            description={storage.error.message}
-            action={<Button size="small" onClick={() => void storage.refetch()}>{t("detail.retry")}</Button>}
-          />
+          <Notice
+            tone="danger"
+            title={t("detail.loadFailed")}
+            action={<Button variant="secondary" size="sm" onClick={() => void storage.refetch()}>{t("detail.retry")}</Button>}
+          >
+            {storage.error.message}
+          </Notice>
         ) : (
-          <Spin />
+          <div className="flex justify-center p-6"><Spinner label={tCommon("picker.loading")} /></div>
         )}
       </DetailDrawer>
     );
@@ -96,24 +100,38 @@ function OpenStorageDetail({ id, open, tab: requested, onTab, onClose, onDeleted
       open={open}
       onClose={onClose}
       title={current.name}
-      subtitle={<Space size={4} wrap><Tag color="blue">{storageTypeLabel(t, current.type)}</Tag><StorageTags storage={current} /></Space>}
+      subtitle={<span className="inline-flex flex-wrap items-center gap-1"><Badge size="sm" color="blue">{storageTypeLabel(t, current.type)}</Badge><StorageTags storage={current} /></span>}
       extra={isAdmin ? <StorageDetailActions storage={current} runner={runner} onEdit={() => setEditing(true)} onScan={() => setScanning(true)} onDeleted={onDeleted} /> : undefined}
       banner={
-        <>
-          {runner.error && <Alert type="error" showIcon closable onClose={runner.clearError} message={t("actions.failed")} description={runner.error} style={{ marginTop: 12 }} />}
-          {storage.error && <Alert type="warning" showIcon message={t("detail.refreshFailed")} description={storage.error.message}
-            action={<Button size="small" onClick={() => void storage.refetch()}>{t("detail.retry")}</Button>} style={{ marginTop: 12 }} />}
-          {notReady > 0 && (
-            <Alert
-              type="warning"
-              showIcon
-              style={{ marginTop: 12 }}
-              message={t("detail.notReady", { count: notReady, total: current.nodes.total })}
-              description={<div style={{ whiteSpace: "pre-line" }}>{problemLines(t, failing.slice(0, 3)).join("\n")}</div>}
-              action={<Button size="small" onClick={() => onTab("nodes")}>{t("detail.showNodes")}</Button>}
-            />
+        <div className="flex flex-col gap-3 empty:hidden mb-3">
+          {runner.error && (
+            <Notice
+              tone="danger"
+              title={t("actions.failed")}
+              action={<Button variant="ghost" size="sm" iconOnly aria-label={tCommon("actions.close")} onClick={runner.clearError}><ConsoleIcon.close size={14} aria-hidden /></Button>}
+            >
+              {runner.error}
+            </Notice>
           )}
-        </>
+          {storage.error && (
+            <Notice
+              tone="warning"
+              title={t("detail.refreshFailed")}
+              action={<Button variant="secondary" size="sm" onClick={() => void storage.refetch()}>{t("detail.retry")}</Button>}
+            >
+              {storage.error.message}
+            </Notice>
+          )}
+          {notReady > 0 && (
+            <Notice
+              tone="warning"
+              title={t("detail.notReady", { count: notReady, total: current.nodes.total })}
+              action={<Button variant="secondary" size="sm" onClick={() => onTab("nodes")}>{t("detail.showNodes")}</Button>}
+            >
+              <div className="whitespace-pre-line">{problemLines(t, failing.slice(0, 3)).join("\n")}</div>
+            </Notice>
+          )}
+        </div>
       }
       activeTab={tab}
       onTabChange={onTab}

@@ -1,14 +1,15 @@
+import { message } from "../../ui-kit/feedback";
+import { Notice } from "../../ui-kit/Notice";
+import { Button } from "../../components/ui/button";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button, Space, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
 import { api, type SecuritySettings } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { useIsAdmin } from "../../components/useIsAdmin";
 import { Field, FieldDescription } from "../../components/ui/field";
-import { Switch } from "../../components/ui/switch";
+import { Switch } from "../../ui-kit/Switch";
 import SettingsSection from "./SettingsSection";
 
-const { Text } = Typography;
 
 /** SECURITY_ANCHOR is the fragment the playground links to (/settings#security). */
 export const SECURITY_ANCHOR = "security";
@@ -113,12 +114,12 @@ export default function SecurityCard() {
     <div id={SECURITY_ANCHOR} ref={cardRef}>
       <SettingsSection
         title={t("security.title")}
-        extra={<Button type="primary" loading={saving} disabled={!isAdmin || !loaded || !dirty} onClick={() => void save()}>{t("common.save")}</Button>}
+        extra={<Button loading={saving} disabled={!isAdmin || !loaded || !dirty} onClick={() => void save()}>{t("common.save")}</Button>}
       >
-        <Space direction="vertical" size={8} style={{ width: "100%", maxWidth: 720 }}>
-          <Text type="secondary">{t("security.description")}</Text>
-          {loadError && <Alert type="error" showIcon message={loadError} action={<Button size="small" onClick={() => void load()}>{tCommon("actions.retry")}</Button>} />}
-          {!isAdmin && <Alert type="info" showIcon message={t("security.adminOnly")} />}
+        <div className="flex flex-col gap-2" style={{ width: "100%", maxWidth: 720 }}>
+          <span className="text-fg-muted">{t("security.description")}</span>
+          {loadError && <Notice tone="danger" title={loadError} action={<Button variant="secondary" size="sm" onClick={() => void load()}>{tCommon("actions.retry")}</Button>} />}
+          {!isAdmin && <Notice tone="info" title={t("security.adminOnly")} />}
           <div className="mt-2 flex flex-col gap-2">
             {switches.map(({ id, label, help, checked, onChange }) => (
               <Field key={id}>
@@ -135,7 +136,7 @@ export default function SecurityCard() {
               </Field>
             ))}
           </div>
-        </Space>
+        </div>
       </SettingsSection>
     </div>
   );

@@ -212,7 +212,7 @@ def _mount_fields(page, labels, body, report, phase, surface):
         expect(row.get_by_placeholder(labels['containerOverrides']['hostPathPlaceholder'], exact=True)).to_have_value(literal['host_path'])
         expect(row.get_by_placeholder(labels['containerOverrides']['containerPathPlaceholder'], exact=True)).to_have_value(literal['container_path'])
         expect(row.get_by_role('combobox')).to_have_count(1)
-        expect(row.locator('.ant-select-selection-item')).to_have_text(labels['containerOverrides']['purpose']['data'])
+        expect(row.locator('[data-slot=select-value]')).to_have_text(labels['containerOverrides']['purpose']['data'])
         checkbox = row.get_by_role('checkbox', name=labels['containerOverrides']['readOnly'], exact=True)
         expect(checkbox).to_be_visible()
         expect(checkbox).to_be_enabled()
@@ -241,7 +241,7 @@ def _append_mount(page, labels, body, report):
     expect(checkbox).not_to_be_checked()
     row.get_by_placeholder(labels['containerOverrides']['hostPathPlaceholder'], exact=True).fill(pending['host_path'])
     row.get_by_placeholder(labels['containerOverrides']['containerPathPlaceholder'], exact=True).fill(pending['container_path'])
-    expect(row.locator('.ant-select-selection-item')).to_have_text(labels['containerOverrides']['purpose']['data'])
+    expect(row.locator('[data-slot=select-value]')).to_have_text(labels['containerOverrides']['purpose']['data'])
     checkbox.check()
     expect(checkbox).to_be_checked()
     report['boolean_rejection']['mount_seed'] = {'owned_index': index, 'initial_read_only': False,
@@ -334,7 +334,7 @@ def _matrix(page, labels, body, report, token, phase):
         lambda: inventory._quick_static(page, labels, common, body, report, evidence))
     quick_mount = _at(report, 'boolean-rejection-' + phase + '-mount-read-only-quick',
         lambda: _mount_fields(page, labels, body, report, phase, 'quick'))
-    header = page.locator('.deploy-advanced-collapse .ant-collapse-header')
+    header = page.locator('.deploy-advanced-collapse  button[aria-expanded]:not([role=combobox])')
     expect(header).to_have_count(1)
     opened = header.get_attribute('aria-expanded') == 'true'
     if not opened:
@@ -353,7 +353,7 @@ def _matrix(page, labels, body, report, token, phase):
         if group == 'performance':
             inventory._memory_tier(page, labels, body, evidence)
         if group == 'performance_advanced':
-            header = page.locator('.deploy-expert-card .ant-collapse-header')
+            header = page.locator('.deploy-expert-card  button[aria-expanded]:not([role=combobox])')
             expect(header).to_have_count(1)
             expect(header).to_have_text(labels['performance']['advanced'])
             if header.get_attribute('aria-expanded') != 'true':
@@ -376,7 +376,7 @@ def _matrix(page, labels, body, report, token, phase):
 
 
 def _empty(page, labels, report, token, phase):
-    expect(page.locator('.ant-message-success').filter(has_text=labels['action']['created'])).to_have_count(0)
+    expect(page.locator('[role=status]').filter(has_text=labels['action']['created'])).to_have_count(0)
     same(urlsplit(page.url).path, '/deploy', '6.5 failed save must retain the deployment draft route')
     status, document = http(urljoin(page.url, '/').rstrip('/'), 'GET', '/api/v1/deployments', token=token)
     check(status == 200 and document['items'] == [] and document['total'] == 0,

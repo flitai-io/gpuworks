@@ -70,10 +70,10 @@ def stored_title(server, identity, expected):
 
 def measure(page, dialog, editor, save, reset):
     boxes = {name: locator.bounding_box() for name, locator in {
-        'drawer': dialog, 'header': dialog.locator('.ant-drawer-header'),
-        'title': dialog.locator('.ant-drawer-title'),
-        'actions': dialog.locator('.ant-drawer-extra'),
-        'body': dialog.locator('.ant-drawer-body'), 'editor': editor,
+        'drawer': dialog, 'header': dialog.locator('[data-slot=dialog-header]'),
+        'title': dialog.locator('h2'),
+        'actions': dialog.locator('[data-slot=dialog-header]'),
+        'body': dialog.locator('[data-slot=dialog-header] + div'), 'editor': editor,
         'save': save, 'reset': reset}.items()}
     try:
         geometry(boxes, page.viewport_size)
@@ -163,7 +163,7 @@ def reopen_clone_editor(page, server, report, t, identity, baseline, canonical, 
     auto_dialog, auto_editor = editor_ready(page, t['flat']['editYAML'])
     editor_bytes(auto_editor, canonical)
     before = list(mutations)
-    auto_dialog.locator('.ant-drawer-close').click()
+    auto_dialog.locator('button[aria-label=Close]').click()
     expect(auto_dialog).not_to_be_visible()
     require(mutations == before, 'closing clone auto-open drawer sent mutation')
     require(model(page, server.base, identity) == baseline and yaml_read(page, server.base, identity) == canonical
@@ -199,13 +199,13 @@ def dismiss_matrix(page, t, trigger, dialog, editor, canonical, changed, mutatio
     observations = []
     def dismiss(how):
         if how == 'close':
-            dialog.locator('.ant-drawer-close').click()
+            dialog.locator('button[aria-label=Close]').click()
         elif how == 'escape':
             editor.focus()
             page.keyboard.press('Escape')
         else:
             # rc-drawer mask is outside role=dialog. This is a real user click.
-            dialog.locator('xpath=ancestor::div[contains(@class,"ant-drawer")][last()]').locator('.ant-drawer-mask').click(position={'x': 8, 'y': 8})
+            page.locator("[data-slot=dialog-backdrop]").last.click(position={"x": 8, "y": 8})
     for how in ('close', 'escape', 'mask'):
         baseline = list(mutations)
         dismiss(how)
@@ -273,7 +273,7 @@ def submit_real(page, cdp, request_ids, save, expected, status, report):
     page.route(pattern, barrier)
     try:
         save.click()
-        expect(save).to_have_class(re.compile(r'\bant-btn-loading\b'))
+        expect(save).to_have_attribute("aria-busy", "true")
         save.click()
         require(len(held) == 1, 'duplicate import while real request barrier held')
         with page.expect_response(lambda r: urlsplit(r.url).path == API + '/import' and r.request.method == 'POST') as result:
@@ -330,7 +330,7 @@ def exercise(page, context, server, artifacts, report, upstream_id):
     source = report['fixture_model']
     report['step'] = 'owned template real entry and editor geometry'
     page.get_by_placeholder(t['flat']['search'], exact=True).fill(report['fixture_title'])
-    action(page, report['fixture_title']).click()
+    page.get_by_role('link', name=report['fixture_title'], exact=True).click()
     original = model(page, server.base, source)
     source_yaml, source_db = yaml_read(page, server.base, source), db_snapshot(server, source)
     source_package = package_read(page, server, source)
@@ -373,7 +373,7 @@ def exercise(page, context, server, artifacts, report, upstream_id):
     expect(page.get_by_role('heading', name=expected['display_title'], exact=True)).to_be_visible()
     _, dialog, editor = open_editor(page, t)
     editor_bytes(editor, updated)
-    dialog.locator('.ant-drawer-close').click()
+    dialog.locator('button[aria-label=Close]').click()
     require(model(page, server.base, source) == original and yaml_read(page, server.base, source) == source_yaml
             and db_snapshot(server, source) == source_db and package_read(page, server, source) == source_package,
             'user clone editing changed original model/spec/package bytes')
@@ -488,7 +488,7 @@ def upstream_clone(page, server, report, t, upstream_id, cdp, imports, mutations
     expect(dialog.get_by_role('alert')).to_contain_text('unknown_candidate_field')
     expect(dialog.get_by_role('alert')).to_contain_text(t['editor']['saveFailed'])
     expect(save).to_be_enabled()
-    expect(save).not_to_have_class(re.compile(r'\bant-btn-loading\b'))
+    expect(save).not_to_have_attribute("aria-busy", "true")
     require(model(page, server.base, candidate) == copy_model and yaml_read(page, server.base, candidate) == baseline_yaml
             and db_snapshot(server, candidate) == copy_db, 'rejected draft changed clone/YAML/SQLite')
     require(model(page, server.base, upstream_id) == upstream and db_snapshot(server, upstream_id) == original_db
@@ -505,7 +505,7 @@ def upstream_clone(page, server, report, t, upstream_id, cdp, imports, mutations
     expect(page.get_by_role('heading', name=expected['display_title'], exact=True)).to_be_visible()
     _, dialog, editor = open_editor(page, t)
     editor_bytes(editor, yaml_read(page, server.base, candidate))
-    dialog.locator('.ant-drawer-close').click()
+    dialog.locator('button[aria-label=Close]').click()
     require(model(page, server.base, upstream_id) == upstream and yaml_read(page, server.base, upstream_id) == original_yaml
             and db_snapshot(server, upstream_id) == original_db and package_read(page, server, upstream_id) == original_package,
             'clone success changed upstream model/spec/package identity')

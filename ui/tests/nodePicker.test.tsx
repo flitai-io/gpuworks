@@ -107,3 +107,78 @@ test("a new search over listed nodes says it is still loading until the server a
   assert.equal(screen.queryByText(picker.loading), null);
   assert.equal(fake.pages.at(-1)?.q, "gpu-b");
 });
+
+test("Escape with the list closed keeps the chosen nodes", async () => {
+  installFleet(api as never, fleet as never);
+  const changes: unknown[] = [];
+  for (const mode of ["multiple", undefined] as const) {
+    render(<I18nextProvider i18n={i18n}><NodePicker mode={mode} aria-label="Node" value={mode ? ["n1", "n2"] : "n1"} onChange={(next) => changes.push(next)} /></I18nextProvider>);
+    const box = screen.getByRole("combobox", { name: "Node" });
+    await openNodePicker(box);
+    fireEvent.keyDown(box, { key: "Escape" });
+    await waitFor(() => assert.equal(box.getAttribute("aria-expanded"), "false"));
+    await waitFor(() => assert.equal(document.querySelector('[role="listbox"]'), null));
+    fireEvent.keyDown(box, { key: "Escape" });
+    cleanup();
+  }
+  assert.deepEqual(changes, []);
+});
+
+for (const mode of [undefined, "multiple"] as const) test(`locked while its list is open, the ${mode ?? "single"} choice can no longer be changed and the list is gone`, async () => {
+  installFleet(api as never, fleet);
+  const changes: unknown[] = [];
+  const view = (disabled: boolean) => <I18nextProvider i18n={i18n}><NodePicker aria-label="Node" mode={mode} disabled={disabled} onChange={(value) => changes.push(value)} /></I18nextProvider>;
+  const { rerender } = render(view(false));
+  await openNodePicker(screen.getByRole("combobox", { name: "Node" }));
+  await screen.findByRole("option", { name: "gpu-a" });
+  rerender(view(true));
+  const option = screen.queryByRole("option", { name: "gpu-a" });
+  if (option) fireEvent.click(option);
+  assert.deepEqual(changes, []);
+  await waitFor(() => assert.deepEqual(options(), []));
+});
+
+test("single search Enter skips disabled results and ignores composition", async () => {
+  installFleet(api as never, fleet);
+  const changes: unknown[] = [];
+  show({ optionDisabled: node => node.uuid === "n1", onChange: next => changes.push(next) });
+  const box = screen.getByRole("combobox");
+  await openNodePicker(box);
+  fireEvent.change(box, { target: { value: "gpu" } });
+  await waitFor(() => assert.deepEqual(options(), ["gpu-a", "gpu-b"]));
+  fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
+  assert.deepEqual(changes, []);
+  assert.equal(fireEvent.keyDown(box, { key: "Enter" }), false);
+  assert.deepEqual(changes, ["n2"]);
+});
+
+test("an unmatched node search consumes Enter without choosing the old node", async () => {
+  installFleet(api as never, fleet);
+  const changes: unknown[] = [];
+  show({ value: "n1", onChange: next => changes.push(next) });
+  const box = screen.getByRole("combobox");
+  await openNodePicker(box);
+  await screen.findByRole("option", { name: "gpu-b" });
+  fireEvent.change(box, { target: { value: "missing" } });
+  await waitFor(() => assert.ok(!options().includes("gpu-b")));
+  assert.equal(fireEvent.keyDown(box, { key: "Enter" }), false);
+  assert.deepEqual(changes, []);
+});
+
+test("Enter without a search still bubbles, and arrow navigation overrides the first match", async () => {
+  installFleet(api as never, fleet);
+  const changes: unknown[] = [];
+  show({ onChange: next => changes.push(next) });
+  const box = screen.getByRole("combobox");
+  assert.equal(fireEvent.keyDown(box, { key: "Enter" }), true);
+  await openNodePicker(box);
+  fireEvent.change(box, { target: { value: "gpu" } });
+  await waitFor(() => assert.deepEqual(options(), ["gpu-a", "gpu-b"]));
+  const second = screen.getByRole("option", { name: "gpu-b" });
+  fireEvent.keyDown(box, { key: "ArrowDown" });
+  if (box.getAttribute("aria-activedescendant") !== second.id) fireEvent.keyDown(box, { key: "ArrowDown" });
+  assert.equal(box.getAttribute("aria-activedescendant"), second.id);
+  fireEvent.keyDown(box, { key: "Enter" });
+  assert.deepEqual(changes, ["n2"]);
+});

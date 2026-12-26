@@ -7,7 +7,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/monitor" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "NodeFilter", "ShadowRoot"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -64,6 +64,7 @@ const { formatTimeSec } = await import("../src/i18n/datetime.ts");
 const { default: MonitorPage } = await import("../src/pages/monitor/MonitorPage.tsx");
 import type { MonitorOverview } from "../src/api";
 import { sortColumn } from "./helpers/sortColumn";
+import { chooseOption } from "./helpers/zeronSelect.ts";
 
 const overview = JSON.parse(fs.readFileSync(new URL("./fixtures/monitor-overview.json", import.meta.url), "utf8")) as MonitorOverview;
 const originalOverview = api.monitorOverview;
@@ -103,7 +104,7 @@ test("shows a loading skeleton before the first response arrives", async () => {
   let resolve!: (value: MonitorOverview) => void;
   api.monitorOverview = () => new Promise((r) => { resolve = r; });
   const { container } = renderPage();
-  assert.ok(container.querySelector(".ant-skeleton"));
+  assert.ok(container.querySelector('[data-slot="skeleton"]'));
   resolve(overview);
   await waitFor(() => assert.ok(screen.getByText("Qwen3-32B")));
 });
@@ -311,7 +312,7 @@ test("the cluster input/output card replaces VRAM by node and reads the whole cl
   renderPage();
   await waitFor(() => assert.ok(screen.getByRole("grid", { name: "Input × output" })));
   assert.equal(screen.queryByText("VRAM by node"), null);
-  assert.ok(screen.getByRole("img", { name: "About Input and output sizes" }));
+  assert.ok(screen.getByRole("button", { name: "About Input and output sizes" }));
   assert.deepEqual(distributionCalls[0], ["1h", undefined]);
   assert.ok(screen.getByRole("gridcell", { name: "Input 1K–2K · output 128–256: 30 requests (75%)" }));
   assert.ok(screen.getByText("Covers 80% of 50 requests (the rest returned no usage)"));
@@ -326,7 +327,7 @@ test("the cluster tokens chart holds the selected range as its time axis, a lone
   const { container } = renderPage();
   const echarts = await import("echarts/core");
   await waitFor(() => assert.ok(container.querySelector("div[role=img] canvas")));
-  const card = (await screen.findByText("Cluster token throughput")).closest(".ant-card") as HTMLElement;
+  const card = (await screen.findByText("Cluster token throughput")).closest('[data-slot="card"]') as HTMLElement;
   const chart = echarts.getInstanceByDom(card.querySelector<HTMLElement>("div[role=img]")!)!;
   const option = chart.getOption() as { xAxis: Array<{ min: number; max: number }>; series: Array<{ showSymbol: boolean }> };
   assert.equal(option.xAxis[0].max - option.xAxis[0].min, 3_600_000);
@@ -360,8 +361,8 @@ test("keeps existing services usable without a loading mask during a slow event 
   assert.equal(calls, 2);
   assert.ok(screen.getByText("Qwen3-32B"));
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
-  assert.equal(container.querySelector(".ant-spin-spinning"), null);
-  assert.equal(container.querySelector(".ant-spin-blur"), null);
+  assert.equal(container.querySelector('[data-slot="skeleton"]'), null);
+  assert.equal(screen.getByText("Qwen3-32B").closest("[hidden]") === null, true);
   await act(async () => resolve(overview));
 });
 
@@ -374,7 +375,8 @@ test("enabling follow keeps the current services visible without a loading mask"
   assert.equal(calls, 2);
   assert.ok(screen.getByText("Qwen3-32B"));
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
-  assert.equal(container.querySelector(".ant-spin-spinning"), null);
+  assert.equal(container.querySelector('[data-slot="skeleton"]'), null);
+  assert.equal(screen.getByText("Qwen3-32B").closest("[hidden]") === null, true);
 });
 
 test("changing range hides previous data and ignores an old in-flight refresh", async () => {
@@ -390,7 +392,7 @@ test("changing range hides previous data and ignores an old in-flight refresh", 
   await act(async () => emitInstanceChange());
   await userEvent.setup().click(screen.getByText("24h"));
   assert.ok(screen.getByText("Qwen3-32B").closest("[hidden]"));
-  assert.ok(container.querySelector(".ant-skeleton"));
+  assert.ok(container.querySelector('[data-slot="skeleton"]'));
   await act(async () => oldResolve(overview));
   assert.ok(screen.getByText("Qwen3-32B").closest("[hidden]"));
   await act(async () => nextResolve({ ...overview, services: [] }));
@@ -417,8 +419,7 @@ test("changing range preserves the open metric explorer and its aggregation", as
   await waitFor(() => assert.ok(screen.getByText("Qwen3-32B")));
   const user = userEvent.setup();
   await user.click(screen.getByText("Metric explorer"));
-  await user.click(screen.getByRole("combobox", { name: "Aggregation" }));
-  await user.click(screen.getByText("max", { selector: ".ant-select-item-option-content" }));
+  await chooseOption(screen.getByRole("combobox", { name: "Aggregation" }), "max");
   await waitFor(() => assert.ok(screen.getByText(/fn=max/)));
   await user.click(screen.getByText("24h"));
   await waitFor(() => assert.ok(screen.getByRole("combobox", { name: "Aggregation" })));
@@ -445,7 +446,7 @@ test("a signal narrowing is a chip in the table toolbar, with no separate line a
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: /^Ready replicas/ }));
   const chip = await screen.findByRole("button", { name: "Clear filter: Signal Ready replicas" });
-  const toolbar = screen.getByRole("heading", { name: "Inference Services" }).closest(".resource-table-toolbar") as HTMLElement;
+  const toolbar = screen.getByRole("searchbox", { name: "Search service, engine, or node" }).closest(".resource-table-toolbar") as HTMLElement;
   assert.ok(within(toolbar).getByRole("group", { name: "Filtered" }).contains(chip));
   assert.equal(screen.queryByText(/filtered service/), null);
   // The footer total is what is visible: the two services short of replicas.

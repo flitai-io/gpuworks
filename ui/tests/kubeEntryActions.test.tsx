@@ -91,7 +91,7 @@ const noMenu = () => waitFor(() => assert.equal(screen.queryAllByRole("menu").le
 /** The items folded into More, by name, and closes the menu again. */
 const folded = async (name = MORE, scope = row) => {
   const menu = await openMore(name, scope);
-  const names = menu.getAllByRole("menuitem").map((each) => each.getAttribute("aria-label"));
+  const names = menu.getAllByRole("menuitem").map((each) => each.textContent);
   fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape", code: "Escape", keyCode: 27 });
   await noMenu();
   return names;
@@ -139,7 +139,7 @@ test("Uninstall is offered in More when gpuworks cannot remove an entry and the 
   assert.deepEqual(await each(cloudEntry({ remove_commands: REMOVE, can_remove: false, can_apply: false, operation_blocked: "private_api" })),
     { row: [...names("edit", "apply"), MORE], menu: names("copyCommand", "manifest", "remove", "uninstall", "revoke", "delete") }, "a cloud entry gpuworks cannot reach is uninstalled by hand");
   // The server sends the command, which carries the token, to administrators alone.
-  assert.deepEqual(await each({ ...prod, apply_command: undefined }), { row: [...names("edit"), MORE], menu: names("manifest", "revoke", "delete") });
+  assert.deepEqual(await each({ ...prod, apply_command: undefined }), { row: [...names("edit", "manifest"), MORE], menu: names("revoke", "delete") });
 });
 
 test("the connect command of an entry made by hand is copied from its button and says so; a revoked entry's cannot be", async () => {

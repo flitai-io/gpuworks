@@ -14,13 +14,15 @@ const userEventModule = await import("@testing-library/user-event");
 const userEvent = userEventModule.default ?? userEventModule;
 const apiModule = await import("../src/api.ts");
 const { DownloadModal } = await import("../src/pages/ModelsPageParts.tsx");
+const { FeedbackHost, message: feedback } = await import("../src/ui-kit/feedback");
 const { APIError } = await import("../src/apiError.ts");
+const { chooseOption, openSelect, pressInList } = await import("./helpers/zeronSelect.ts");
 
 const api = apiModule.api;
 const original = { storages: api.storages, downloadModelToStorage: api.downloadModelToStorage, nodesPage: api.nodesPage, nodes: api.nodes };
 // The dialogs search nodes on the server (NodePicker); the fake answers as GET /nodes?page=… does,
 // and refuses a request for the whole fleet.
-afterEach(() => { cleanup(); Object.assign(api, original) });
+afterEach(() => { cleanup(); feedback.destroy(); Object.assign(api, original) });
 
 const model = { id: 9, source: "huggingface", source_id: "Qwen/Qwen3-8B", name: "Qwen3-8B", weight_gib: 15.3 } as never;
 const nodes = [
@@ -38,11 +40,17 @@ function stubDownload() {
   return calls;
 }
 function renderModal(onDone = () => {}) {
-  return render(<I18nextProvider i18n={i18n}><DownloadModal model={model} onClose={() => {}} onDone={onDone} /></I18nextProvider>);
+  return render(<I18nextProvider i18n={i18n}><FeedbackHost /><DownloadModal model={model} onClose={() => {}} onDone={onDone} /></I18nextProvider>);
 }
 async function pick(name: string, option: string | RegExp) {
-  fireEvent.mouseDown(await screen.findByRole("combobox", { name }));
-  fireEvent.click(await screen.findByText(option));
+  const trigger = await screen.findByRole("combobox", { name });
+  if (typeof option === "string") { await chooseOption(trigger, option); return; }
+  const labels = await openSelect(trigger);
+  const matched = labels.find((label) => option.test(label));
+  assert.ok(matched, `option matching ${option} in ${JSON.stringify(labels)}`);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => assert.equal(trigger.getAttribute("aria-expanded"), "false"));
+  await chooseOption(trigger, matched);
 }
 async function pickNode(name: string, option: string | RegExp) {
   await pickNodes(await screen.findByRole("combobox", { name }), option);
@@ -78,16 +86,15 @@ test("the storage list only offers writable enabled storages and preselects the 
   renderModal();
   const combo = await screen.findByRole("combobox", { name: models.download.storage });
   assert.ok(await screen.findByText(/default · Local storage/), "the default storage is preselected");
-  fireEvent.mouseDown(combo);
-  // The option list renders after the dropdown opens; wait for all four entries.
-  await waitFor(() => assert.equal(document.querySelectorAll(".ant-select-item-option").length, 4));
-  const options = Array.from(document.querySelectorAll(".ant-select-item-option"));
+  await openSelect(combo);
+  const options = screen.getAllByRole("option");
+  assert.equal(options.length, 4);
   const byText = (text: string) => options.find((o) => o.textContent?.startsWith(`${text} · `)) as HTMLElement;
   assert.ok(byText("archive"));
-  assert.ok(!byText("archive").className.includes("disabled"));
+  assert.notEqual(byText("archive").getAttribute("aria-disabled"), "true");
   for (const readOnly of ["nvme", "ro-nfs"]) {
     const option = byText(readOnly);
-    assert.ok(option.className.includes("ant-select-item-option-disabled"), `${readOnly} is greyed out`);
+    assert.equal(option.getAttribute("aria-disabled"), "true", `${readOnly} is greyed out`);
     assert.ok(option.textContent?.includes(models.download.storageReadOnly));
   }
 });
@@ -100,6 +107,7 @@ test("a shared storage requires one chosen writer and sends that exact node", as
   assert.ok(await screen.findByText(models.download.sharedHint));
   assert.equal((screen.getByRole("button", { name: models.download.action }) as HTMLButtonElement).disabled, true);
   await pickNode(models.download.writer, /node-01/);
+  await pick(models.download.storage, /archive/);
   fireEvent.click(screen.getByRole("button", { name: models.download.action }));
   await waitFor(() => assert.equal(calls.length, 1));
   assert.deepEqual(calls[0], [9, { storage_id: 3, node_uuids: ["n2"] }]);
@@ -111,9 +119,8 @@ test("the storage can be chosen from the keyboard", async () => {
   renderModal();
   const combo = await screen.findByRole("combobox", { name: models.download.storage });
   combo.focus();
-  fireEvent.keyDown(combo, { key: "ArrowDown", code: "ArrowDown", keyCode: 40 });
-  fireEvent.keyDown(combo, { key: "ArrowDown", code: "ArrowDown", keyCode: 40 });
-  fireEvent.keyDown(combo, { key: "Enter", code: "Enter", keyCode: 13 });
+  await userEvent.keyboard("{ArrowDown}");
+  await pressInList("ArrowDown", "Enter");
   assert.ok(await screen.findByText(models.download.sharedHint), "Enter on the highlighted option picked the NFS storage");
   const writer = await screen.findByRole("combobox", { name: models.download.writer });
   writer.focus();
@@ -130,7 +137,7 @@ test("loading, load failure with retry, and the no-writable-storage case", async
   let release: (value: unknown) => void = () => {};
   api.storages = (() => new Promise((resolve) => { release = resolve as never; })) as never;
   const view = renderModal();
-  assert.ok(document.querySelector(".ant-spin"), "a spinner while the storages load");
+  assert.ok(screen.getByText(locale.common.picker.loading).closest('[role="status"]'), "a spinner while the storages load");
   assert.equal((screen.getByRole("button", { name: models.download.action }) as HTMLButtonElement).disabled, true);
   release(list([storage({ enabled: false })]));
   assert.ok(await screen.findByText(models.download.noWritableStorage), "only a stopped storage: nothing can be written");
@@ -141,7 +148,7 @@ test("loading, load failure with retry, and the no-writable-storage case", async
   renderModal();
   const alert = await screen.findByText(/boom/);
   assert.ok(alert.textContent?.includes("Failed to load storages"));
-  const retry = within(alert.closest(".ant-alert") as HTMLElement).getByRole("button", { name: models.action.retry });
+  const retry = within(alert.closest('[role="alert"]') as HTMLElement).getByRole("button", { name: models.action.retry });
   await userEvent.click(retry);
   assert.ok(await screen.findByRole("combobox", { name: models.download.nodes }));
   assert.equal(attempts, 2);
@@ -167,16 +174,17 @@ test("where the model already is cannot be chosen again, and a no-op answer says
   } as never;
   const calls: unknown[][] = [];
   api.downloadModelToStorage = (async (...args: unknown[]) => { calls.push(args); return { status: "present" }; }) as never;
-  render(<I18nextProvider i18n={i18n}><DownloadModal model={held} onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><DownloadModal model={held} onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
 
   const storageBox = await screen.findByRole("combobox", { name: models.download.storage });
-  fireEvent.mouseDown(storageBox);
-  const teamOption = (await screen.findByText(`team-nfs · NFS ${models.download.storageHasIt}`)).closest(".ant-select-item") as HTMLElement;
-  assert.ok(teamOption.className.includes("ant-select-item-option-disabled"), "a shared storage that has it is not offered");
+  await openSelect(storageBox);
+  const teamOption = screen.getByRole("option", { name: `team-nfs · NFS ${models.download.storageHasIt}` });
+  assert.equal(teamOption.getAttribute("aria-disabled"), "true", "a shared storage that has it is not offered");
 
   // The local storage (preselected, the default): the node that has it is
   // shown but cannot be picked.
-  fireEvent.keyDown(storageBox, { key: "Escape" });
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => assert.equal(storageBox.getAttribute("aria-expanded"), "false"));
   const gpu3 = await findNodeOption(await screen.findByRole("combobox", { name: models.download.nodes }), `gpu3 · 8 GPU ${models.download.storageHasIt}`);
   assert.ok(unavailable(gpu3));
   fireEvent.keyDown(screen.getByRole("combobox", { name: models.download.nodes }), { key: "Escape" });

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -148,16 +149,15 @@ func (a *apiHandlers) tenantListState(tenants int64) dto.TenantListState {
 }
 
 // listTenants answers every tenant, or the page q asks for, reading only
-// that page and the count. No filter is taken: q and state are refused.
+// that page and the count. q finds a part of a tenant's name or slug; state is
+// refused. Whether a tenant can be created depends on all of them, not on
+// those q finds.
 func (a *apiHandlers) listTenants(w http.ResponseWriter, r *http.Request) {
 	if a.d.Store == nil {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAuthNotConfigured, "management auth is not configured", nil)
 		return
 	}
 	q, err := parseListQuery(r, nil)
-	if err == nil && r.URL.Query().Has("q") {
-		err = listFilterError("q", r.URL.Query().Get("q"))
-	}
 	if err == nil && r.URL.Query().Has("state") {
 		err = listFilterError("state", r.URL.Query().Get("state"))
 	}
@@ -167,14 +167,21 @@ func (a *apiHandlers) listTenants(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if q.paged {
-		rows, total, err := a.d.Store.TenantPage(ctx, q.offset(), q.pageSize)
+		rows, total, err := a.d.Store.TenantPage(ctx, q.search, q.offset(), q.pageSize)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
+		all := total
+		if q.search != "" {
+			if all, err = a.d.Store.CountTenants(ctx); err != nil {
+				writeErr(w, http.StatusInternalServerError, err)
+				return
+			}
+		}
 		writeJSON(w, http.StatusOK, dto.TenantPage{
 			ListPage:        dto.ListPage[dto.Tenant]{Items: tenantDTOs(rows, a.platformChangeRefusal() == nil), Page: q.page, PageSize: q.pageSize, Total: int(total)},
-			TenantListState: a.tenantListState(total)})
+			TenantListState: a.tenantListState(all)})
 		return
 	}
 	var rows []store.TenantSummary
@@ -190,7 +197,9 @@ func (a *apiHandlers) listTenants(w http.ResponseWriter, r *http.Request) {
 		}
 		cursor = page.Next
 	}
-	writeJSON(w, http.StatusOK, dto.TenantList{List: dto.NewList(tenantDTOs(rows, a.platformChangeRefusal() == nil)), TenantListState: a.tenantListState(int64(len(rows)))})
+	all := int64(len(rows))
+	rows = slices.DeleteFunc(rows, func(t store.TenantSummary) bool { return !q.matchesSearch(t.Name, t.Slug) })
+	writeJSON(w, http.StatusOK, dto.TenantList{List: dto.NewList(tenantDTOs(rows, a.platformChangeRefusal() == nil)), TenantListState: a.tenantListState(all)})
 }
 
 // tenantCapacityRetryAfter is when a creation refused because the

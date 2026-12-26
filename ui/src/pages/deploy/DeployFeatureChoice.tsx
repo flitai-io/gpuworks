@@ -1,5 +1,10 @@
+import { Select, SelectTrigger, SelectItem, SelectContent } from "../../ui-kit/Select";
+import { useDisabled } from "../../ui-kit/DisabledScope";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { SuggestInput } from "../../ui-kit/SuggestInput";
+import { Switch } from "../../ui-kit/Switch";
+import { useDeployFormInstance, useDeployWatch } from "../../ui-kit/form/DeployForm";
 import { useEffect, useState } from "react";
-import { AutoComplete, Form, Select, Switch } from "antd";
 import type { EngineParamSpec } from "../../api";
 import { localizedText } from "../../i18n/localizedText";
 import DeployLogLevelField from "./DeployLogLevelField";
@@ -15,8 +20,9 @@ export default function FeatureChoice({
   disabled?: boolean;
 }) {
   const { t, i18n } = useTranslation("deploy");
-  const form = Form.useFormInstance();
-  const watched = Form.useWatch(spec.key, { form, preserve: true });
+  const form = useDeployFormInstance();
+  const locked = useDisabled(disabled);
+  const watched = useDeployWatch(spec.key, { form, preserve: true });
   const boolean = spec.type === "boolean" || spec.control === "switch";
   // A key a deployment left unstated is "cleared" ("") in a form opened from
   // its draft; a boolean card shows that as its unstated position.
@@ -106,45 +112,7 @@ export default function FeatureChoice({
       >
         <div className="deploy-feature-heading">
           <strong>{label}</strong>
-          <Select
-            size="small"
-            disabled={disabled}
-            aria-label={label}
-            style={{ minWidth: 104 }}
-            popupMatchSelectWidth={false}
-            dropdownAlign={{
-              overflow: { adjustX: true, adjustY: true, shiftX: true },
-            }}
-            styles={{
-              popup: {
-                root: {
-                  width: "max-content",
-                  maxWidth: "min(480px, calc(100vw - 32px))",
-                },
-              },
-            }}
-            value={position}
-            options={(engineDecides
-              ? ["auto", "on", "off"]
-              : ["on", "off"]
-            ).map((p) => ({
-              value: p,
-              label:
-                p === "auto"
-                  ? t("workbench.triStateAuto")
-                  : p === "on"
-                    ? t("workbench.triStateOn")
-                    : t("workbench.triStateOff"),
-            }))}
-            optionRender={(option) => (
-              <span className="deploy-select-option">
-                {String(option.label)}
-                {flagHints[String(option.value)] ? (
-                  <small>{flagHints[String(option.value)]}</small>
-                ) : null}
-              </span>
-            )}
-            onChange={(next) =>
+          <Select key={String(locked)} size="sm" disabled={locked} value={position} onValueChange={(next) =>
               form.setFieldValue(
                 spec.key,
                 engineDecides
@@ -153,8 +121,17 @@ export default function FeatureChoice({
                     : next === "on"
                   : next === "on",
               )
-            }
-          />
+            }>
+            <SelectTrigger aria-label={label} style={{ minWidth: 104 }} />
+            <SelectContent className="max-w-[min(480px,calc(100vw-32px))]">
+              {(engineDecides ? ["auto", "on", "off"] : ["on", "off"]).map(p => {
+                const name = p === "auto" ? t("workbench.triStateAuto") : p === "on" ? t("workbench.triStateOn") : t("workbench.triStateOff");
+                return <SelectItem key={p} value={p} label={name}>
+                  <span className="deploy-select-option">{name}{flagHints[p] && <small>{flagHints[p]}</small>}</span>
+                </SelectItem>;
+              })}
+            </SelectContent>
+          </Select>
         </div>
         <small>{description}</small>
       </div>
@@ -190,35 +167,31 @@ export default function FeatureChoice({
     compositeOwner && (next === "" || next == null) ? undefined : next;
   const control =
     spec.control === "combobox" ? (
-      <AutoComplete
-        allowClear
+      <SuggestInput
         disabled={disabled || !enabled}
         aria-label={t("workbench.currentValue", { label })}
-        value={value}
+        value={value as string | undefined}
         placeholder={t("workbench.selectValue")}
         options={options}
         onChange={(next) => form.setFieldValue(spec.key, normalizeCompositeClear(next))}
+        clearable
       />
     ) : (
-      <Select
-        allowClear
+      <OptionSelect
         disabled={disabled || !enabled}
         aria-label={t("workbench.currentValue", { label })}
-        value={value}
+        value={value as string | undefined}
         placeholder={t("workbench.selectValue")}
         options={options}
-        onChange={(next) => form.setFieldValue(spec.key, normalizeCompositeClear(next))}
+        onChange={(next) => form.setFieldValue(spec.key, normalizeCompositeClear(next || undefined))}
+        clearable
       />
     );
   return (
     <div className={`deploy-feature-card${enabled ? " is-active" : ""}`}>
       <div className="deploy-feature-heading">
         <strong>{label}</strong>
-        <Switch
-          checked={enabled}
-          disabled={disabled}
-          aria-label={label}
-          onChange={(checked) => {
+        <Switch checked={enabled} disabled={disabled} label={label} labelVisibility="sr-only" onCheckedChange={(checked) => {
             setEditing(checked);
             if (!checked)
               form.setFieldValue(
@@ -227,8 +200,7 @@ export default function FeatureChoice({
               );
             else if (spec.control !== "combobox")
               form.setFieldValue(spec.key, spec.default ?? options[0]?.value);
-          }}
-        />
+          }} />
       </div>
       {control}
       {compositeOwner && (

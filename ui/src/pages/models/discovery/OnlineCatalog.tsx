@@ -14,7 +14,7 @@ import EmptyState from "../../../components/EmptyState";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
-import { Tabs, TabsList, TabItem } from "../../../components/ui/tabs";
+import { Tabs, TabsList, TabItem } from "../../../ui-kit/Tabs";
 import { createHugeIcon } from "../../../lib/huge-icon";
 import LayoutTwoColumnIcon from "@hugeicons/core-free-icons/LayoutTwoColumnIcon";
 import GridViewIcon from "@hugeicons/core-free-icons/GridViewIcon";

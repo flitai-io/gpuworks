@@ -78,7 +78,7 @@ export function AccountIdentitiesDialog({ user, tenantId, canManage, onClose }: 
 
   return (
     <Dialog open={!!user} onOpenChange={(next) => { if (!next) close(); }} disablePointerDismissal>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={dialogStyle}>
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={dialogStyle}>
         <DialogHeader>
           <DialogTitle>{t("identitiesDialog.title", { username: user?.username ?? "" })}</DialogTitle>
           <DialogDescription>{t("identitiesDialog.description")}</DialogDescription>
@@ -91,7 +91,7 @@ export function AccountIdentitiesDialog({ user, tenantId, canManage, onClose }: 
           ) : (
             <div className="flex flex-col gap-2">
               {items.map((item) => (
-                <div key={item.id} className="flex items-center justify-between gap-3 rounded-md border border-border-default px-3 py-2">
+                <div key={item.id} className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
                   <div className="min-w-0 flex flex-col">
                     <div className="flex items-center gap-2 text-body">
                       <code>{item.source}</code>
@@ -119,7 +119,7 @@ export function AccountIdentitiesDialog({ user, tenantId, canManage, onClose }: 
           )}
 
           {canManage && (
-            <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, submit)} className="flex flex-col gap-3 border-t border-border-default pt-4">
+            <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, submit)} className="flex flex-col gap-3 border-t border-border pt-4">
               {linkError && <Notice tone="danger" title={linkError} />}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <FormField control={form.control} name="source" label={t("identitiesDialog.source")}>

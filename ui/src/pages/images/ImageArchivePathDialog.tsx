@@ -37,7 +37,7 @@ export default function ImageArchivePathDialog({ imageRef, replace, nodeLabel, o
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !starting) onCancel(); }}>
-      <DialogContent size="lg" className="image-typography" closeButtonLabel={common("actions.close")} closeButtonDisabled={starting}>
+      <DialogContent nestedBackdrop size="lg" className="image-typography" closeButtonLabel={common("actions.close")} closeButtonDisabled={starting}>
         <DialogHeader>
           <DialogTitle>{t("nodeTable.localDialog.title", { node: nodeLabel })}</DialogTitle>
           <DialogDescription>{t(replace ? "nodeTable.localDialog.replaceDescription" : "nodeTable.localDialog.description", { ref: imageRef })}</DialogDescription>
@@ -45,7 +45,7 @@ export default function ImageArchivePathDialog({ imageRef, replace, nodeLabel, o
         <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           <div className="space-y-2">
             <div className="flex items-center gap-1">
-              <label htmlFor="image-archive-path" className="text-body">{t("nodeTable.localDialog.path")}</label>
+              <label htmlFor="image-archive-path" className="text-body font-medium text-fg-default">{t("nodeTable.localDialog.path")}</label>
               <HelpTip content={t("nodeTable.localDialog.help")} />
             </div>
             <Input

@@ -212,8 +212,9 @@ async function selectOption(combobox: HTMLElement, label: string) {
   await pickNodes(combobox, label);
 }
 
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
-const { Form } = await import("antd");
 const useDeploySpecDefaults = (await import("../src/pages/deploy/useDeploySpecDefaults.ts")).default;
 
 // Template specs that declare their own PD layout and launch script
@@ -381,13 +382,13 @@ test("a spec with neither field leaves the form as it was", async () => {
 // The hook alone, on a bare form, for the cases the page cannot set up.
 type Spec = Parameters<typeof useDeploySpecDefaults>[0]["spec"];
 function mountHook(initial: Record<string, unknown>, first: Spec, enabled = true) {
-  let form: import("antd").FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   let rerender: (spec: Spec) => void = () => {};
   function Host({ spec }: { spec: Spec }) {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm(initial);
     form = instance;
     useDeploySpecDefaults({ form: instance, templateID: 7, spec, enabled });
-    return <Form form={instance} initialValues={initial} />;
+    return <DeploymentForm form={instance} />;
   }
   const view = render(<Host spec={first} />);
   rerender = (spec) => view.rerender(<Host spec={spec} />);

@@ -22,7 +22,7 @@ import { Button } from "./ui/button";
 import { Field, FieldDescription, FieldLabel } from "./ui/field";
 import { Input } from "./ui/input";
 import { RadioGroup, RadioItem } from "./ui/radio-group";
-import { Switch } from "./ui/switch";
+import { Switch } from "../ui-kit/Switch";
 import { fixedDarkSelectionStyle } from "../theme/terminalTheme";
 
 type SSHFormValues = SSHSecretValues & { target: string };
@@ -298,7 +298,7 @@ export default function AddNodeDrawer({
         <AccordionContent>
           <div className="flex flex-col gap-3">
             <Field>
-              <span className="inline-flex items-center gap-1"><FieldLabel>{t("add.installDir")}</FieldLabel><HelpTip content={t("add.installDirTooltip")} /></span>
+              <span className="inline-flex items-center gap-1"><FieldLabel className="w-fit max-w-full">{t("add.installDir")}</FieldLabel><HelpTip content={t("add.installDirTooltip")} /></span>
               <Input value={installDir} onChange={(e) => { resetResults(); setInstallDir(e.target.value); }} placeholder={t("add.installDirPlaceholder")} />
               <FieldDescription>{t("add.installDirHelp")}</FieldDescription>
             </Field>
@@ -307,7 +307,7 @@ export default function AddNodeDrawer({
                 <Switch checked={useSystemd} onCheckedChange={(checked) => { resetResults(); setUseSystemd(checked); }} label={t("add.useSystemd")} />
                 <HelpTip content={t("add.useSystemdHelp")} />
               </span>
-              {!useSystemd && <span className="px-1.5 text-label text-fg-subtle">{t("add.useSystemdOff")}</span>}
+              {!useSystemd && <span className="text-label text-fg-subtle">{t("add.useSystemdOff")}</span>}
             </div>
           </div>
         </AccordionContent>
@@ -325,7 +325,7 @@ export default function AddNodeDrawer({
           options={[{ value: "yes", label: t("add.sshSupported") }, { value: "no", label: t("add.sshUnsupported") }]} />
 
         <Field>
-          <FieldLabel>{t("add.nodeNameOptional")}</FieldLabel>
+          <FieldLabel className="w-fit max-w-full">{t("add.nodeNameOptional")}</FieldLabel>
           <Input value={nodeName} onChange={(e) => { resetResults(); setNodeName(e.target.value); }} placeholder={t("add.nodeNamePlaceholder")} />
         </Field>
 
@@ -335,7 +335,7 @@ export default function AddNodeDrawer({
 
         {connectMode === "agent_dial" ? (
           <Field>
-            <FieldLabel>{t("detail.serverExternalAddress")}</FieldLabel>
+            <FieldLabel className="w-fit max-w-full">{t("detail.serverExternalAddress")}</FieldLabel>
             <Input value={serverURL} onChange={(e) => { resetResults(); setServerURL(e.target.value); }} placeholder={origin} />
             {/* The hint belongs on the address the node will dial: it becomes
                 server_url and has to keep working after the connector restarts. */}
@@ -347,7 +347,7 @@ export default function AddNodeDrawer({
                 another port when a platform maps it, and reading only that
                 one the agent would seem to listen there. */}
             <Field>
-              <FieldLabel>{t("add.agentListenAddress")}</FieldLabel>
+              <FieldLabel className="w-fit max-w-full">{t("add.agentListenAddress")}</FieldLabel>
               <Input
                 aria-label={t("add.agentListenAddress")}
                 value={serverDialListen}
@@ -357,7 +357,7 @@ export default function AddNodeDrawer({
               <FieldDescription>{t("add.agentListenAddressHelp")}</FieldDescription>
             </Field>
             <Field>
-              <FieldLabel>{t("add.hostAddress")}<span aria-hidden="true"> *</span></FieldLabel>
+              <FieldLabel className="w-fit max-w-full">{t("add.hostAddress")}<span aria-hidden="true"> *</span></FieldLabel>
               <Input
                 aria-label={t("add.hostAddress")}
                 aria-required
@@ -444,7 +444,7 @@ export default function AddNodeDrawer({
 function Choice({ label, value, onChange, options }: { label: ReactNode; value: string; onChange: (value: string) => void; options: { value: string; label: string }[] }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="px-1.5 text-body font-medium text-fg-muted">{label}</span>
+      <span className="text-body font-medium text-fg-default">{label}</span>
       <RadioGroup aria-label={typeof label === "string" ? label : undefined} value={value} onValueChange={onChange} className="w-auto flex-row flex-wrap">
         {options.map((option, index) => <RadioItem key={option.value} index={index} value={option.value} label={option.label} />)}
       </RadioGroup>

@@ -6,6 +6,7 @@ import { I18nextProvider } from "react-i18next";
 import { createI18n } from "./dom.ts";
 import { trackMessageChannels } from "./trackedMessageChannels.ts";
 import * as shapes from "./deploymentCapabilities.ts";
+import { chooseOption, openSelect } from "./zeronSelect.ts";
 
 // The harness of the yield policy editor's tests (deploymentYieldPolicy and
 // deploymentYieldPolicySave): the real English locale, a scheduling policy
@@ -16,7 +17,8 @@ const closeChannels = trackMessageChannels();
 export const { i18n, locale } = await createI18n(["deployments", "deploy"]);
 // user-event walks a radio group by CSS.escape, which jsdom does not have.
 (window as unknown as { CSS?: unknown }).CSS ??= { escape: (value: string) => value.replace(/[^\w-]/g, (char) => `\\${char}`) };
-export const { message } = await import("antd");
+const { FeedbackHost, message: feedback } = await import("../../src/ui-kit/feedback");
+export const message = feedback;
 export const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 export const userEvent = (await import("@testing-library/user-event")).default;
 export const { api } = await import("../../src/api.ts");
@@ -147,13 +149,13 @@ function Host() {
 
 export function mount(dep = deployment()) {
   state.current = dep;
-  render(<I18nextProvider i18n={i18n}><Host /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><Host /></I18nextProvider>);
   return userEvent.setup();
 }
 
 export const withPolicy = (policy: YieldPolicy) => deployment({ yield_policy: policy });
 export const summaryOf = (value: string) => i18n.t("deployments:schedulingPolicy.item", { label: y.summaryLabel, value });
-export const summaryText = async () => (await screen.findByRole("region", { name: p.title })).textContent ?? "";
+export const summaryText = async () => (await screen.findByRole("region", { name: p.title, hidden: true })).textContent ?? "";
 
 export async function openEditor(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: p.edit }));
@@ -164,7 +166,8 @@ export async function openEditor(user: ReturnType<typeof userEvent.setup>) {
 }
 
 export type Editor = Awaited<ReturnType<typeof openEditor>>;
-export const radio = (editor: Editor, name: string) => editor.getByRole("radio", { name }) as HTMLInputElement;
+export const radio = (editor: Editor, name: string) => editor.getByRole("radio", { name });
+export const chosen = (editor: Editor, name: string) => radio(editor, name).getAttribute("aria-checked") === "true";
 export const spin = (editor: Editor, name: string) => editor.queryByRole("spinbutton", { name }) as HTMLInputElement | null;
 export const saveButton = (editor: Editor) => editor.getByText(locale.deployments.automation.save).closest("button") as HTMLButtonElement;
 export const f = y.field;
@@ -181,9 +184,18 @@ export function controls(editor: Editor) {
   };
 }
 
-export async function choosePolicy(user: ReturnType<typeof userEvent.setup>, editor: Editor, policy: keyof typeof y.policy.name) {
-  await user.click(editor.getByRole("combobox", { name: y.policyLabel }));
-  await user.click(await screen.findByText(`${y.policy.name[policy]} - ${y.policy.description[policy]}`));
+const policyText = (policy: keyof typeof y.policy.name) => `${y.policy.name[policy]} - ${y.policy.description[policy]}`;
+
+/** Chooses a policy with the keyboard; jsdom's bare click carries no pointer press for the select. */
+export async function choosePolicy(_user: ReturnType<typeof userEvent.setup>, editor: Editor, policy: keyof typeof y.policy.name) {
+  await chooseOption(editor.getByRole("combobox", { name: y.policyLabel }), policyText(policy));
+}
+
+/** Opens the policy list and says, per policy, whether it can be chosen. */
+export async function offeredPolicies(editor: Editor) {
+  await openSelect(editor.getByRole("combobox", { name: y.policyLabel }));
+  return Object.fromEntries((["never", "idle", "timeslice", "anytime"] as const).map((policy) =>
+    [policy, screen.getByRole("option", { name: policyText(policy) }).getAttribute("aria-disabled") !== "true"]));
 }
 
 // Toasts live outside the rendered tree: clear them so one test's does not answer another's query.

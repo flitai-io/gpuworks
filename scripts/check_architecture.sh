@@ -359,8 +359,8 @@ measure() {
       | grep -v '\.test\.' | grep -v '^ui/src/i18n/' | drop_ui_overlays | grep -c . || true
     ;;
   ui_antd_import_files)
-    # Count source files, including re-exports, dynamic imports and subpaths.
-    grep -rlE "['\"]antd(/[^'\"]*)?['\"]" ui/src \
+    # Include all scoped packages, side effects, re-exports and subpaths.
+    grep -rlE "['\"](antd|@ant-design)(/[^'\"]*)?['\"]" ui/src \
       --include='*.ts' --include='*.tsx' 2>/dev/null \
       | grep -v '\.test\.' | drop_ui_overlays | grep -c . || true
     ;;
@@ -381,10 +381,27 @@ measure() {
         | drop_ui_overlays || true
     } | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|#)' | grep -c . || true
     ;;
+  ui_source_ant_names)
+    # Non-comment lines of product code that look up or write antd's class names.
+    grep -rnE '(^|[^A-Za-z0-9_@-])\.?ant-[a-z]' ui/src \
+      --include='*.ts' --include='*.tsx' 2>/dev/null \
+      | grep -vE '\.test\.tsx?:' | drop_ui_overlays \
+      | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*|\{/\*)' | grep -c . || true
+    ;;
+  e2e_ant_names)
+    # Non-comment lines of the browser cases that find controls by antd's class names.
+    grep -rnE '(^|[^A-Za-z0-9_@-])\.?ant-[a-z]' test/e2e --include='*.py' --include='*.mjs' 2>/dev/null \
+      | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//|\*)' | grep -c . || true
+    ;;
+  ui_files_over_600_lines)
+    # Zeron-managed files are not split here.
+    find ui/src -type f \( -name '*.ts' -o -name '*.tsx' \) -exec awk 'END { if (NR > 600) print FILENAME }' {} \; 2>/dev/null \
+      | grep -vE '\.test\.tsx?$|^ui/src/components/ui/' | drop_ui_overlays | grep -c . || true
+    ;;
   ui_untested_shared_files)
     untested_shared_ui | grep -c . || true
     ;;
-  ui_copy_*_strings | ui_copy_inline_help_refs | ui_common_locale_keys | ee_ui_internal_imports)
+  ui_copy_*_strings | ui_copy_inline_help_refs | ui_common_locale_keys | ee_ui_internal_imports | ui_raw_color | ui_raw_radius | ui_old_tables | ui_antd_sites | ui_antd_css_rules)
     echo "UI"
     ;;
   ui_bundle_gzip_kb)
@@ -1311,9 +1328,6 @@ while IFS= read -r line || [ -n "$line" ]; do
     ;;
   esac
   echo "  $key $measured/$limit ($direction)"
-  if [ "$key" = "ui_antd_import_files" ] && [ "$measured" -eq 0 ]; then
-    echo "WARNING: antd 已清零：请在 scripts/arch-constraints.txt 加上 ui_raw_color / ui_raw_radius 计数规则，见 docs/dev/ui.md 的迁移收尾清单"
-  fi
   case "$direction" in
   max)
     if [ "$measured" -gt "$limit" ]; then

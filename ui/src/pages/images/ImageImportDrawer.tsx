@@ -1,3 +1,4 @@
+import { keepChoiceOnEscape } from "../../ui-kit/comboboxKeys";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -5,7 +6,7 @@ import { api, type ImageArchivePreview, type ArchiveImageMetadata, type NodeImag
 import { useConsoleActions } from "../../extensions/featureAccess";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import { Switch } from "../../components/ui/switch";
+import { Switch } from "../../ui-kit/Switch";
 import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput } from "../../components/ui/combobox";
 import { OutboundHostAccess, useOutboundHostAccess } from "../../components/OutboundHostAccess";
 import { SideDrawer } from "../../ui-kit/SideDrawer";
@@ -190,7 +191,7 @@ export default function ImageImportDrawer({
         )}
         {sourceTab === "custom" && (
           <div className="grid gap-2">
-            <label htmlFor="image-import-method">{t("import.method")}</label>
+            <label htmlFor="image-import-method" className="text-body font-medium text-fg-default">{t("import.method")}</label>
             <OptionSelect
               id="image-import-method"
               aria-label={t("import.method")}
@@ -283,6 +284,7 @@ export default function ImageImportDrawer({
                     {field.value.map(source => <ComboboxChip key={source} removeAriaLabel={`${t("common:actions.remove")} ${source}`}>{source}</ComboboxChip>)}
                     <ComboboxChipsInput id={field.id} ref={field.ref} aria-label={t("import.registrySources")} aria-describedby={field["aria-describedby"]}
                       placeholder="https://containerimages.example/runner.tar" onKeyDown={event => {
+                        keepChoiceOnEscape(event);
                         if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                           event.preventDefault();
                           if (sourceDraft) addSources([sourceDraft]);

@@ -1,13 +1,16 @@
 import { Badge } from "./ui/badge";
 import { Tooltip } from "./ui/tooltip";
-import { ExclamationCircleFilled } from "@ant-design/icons";
+import AlertCircleIcon from "@hugeicons/core-free-icons/AlertCircleIcon";
 import { useTranslation } from "react-i18next";
 
 import type { Node } from "../api";
+import { createHugeIcon } from "../lib/huge-icon";
 import { nodeConnection } from "../nodes/connectionState";
 import { recoveryErrorText } from "../nodes/recoveryError";
 import { detailBadgeTone } from "../pages/state";
 import { formatTime } from "../i18n/datetime";
+
+const AlertIcon = createHugeIcon(AlertCircleIcon);
 
 type ConnectionNode = Pick<Node, "state" | "recovery_phase" | "last_recovery_error" | "last_recovery_code" | "last_seen_at" | "last_probe_at" | "recovery_attempts">;
 
@@ -26,11 +29,13 @@ export function NodeConnectionBadge({ node }: { node: ConnectionNode }) {
       <span tabIndex={0} className="inline-flex items-center gap-1" aria-label={t(connection.labelKey) + " · " + (detail || t("connectionDiagnostics.historyTitle"))}>
         <Badge variant="plain" size="lg" status={detailBadgeTone[connection.badge]}>{t(connection.labelKey)}</Badge>
         {detail && (
-          <ExclamationCircleFilled
+          <span
             role="img"
             aria-label={detail}
-            className="cursor-help text-fg-warning"
-          />
+            className="inline-flex size-4 cursor-help items-center justify-center text-fg-warning"
+          >
+            <AlertIcon size={14} strokeWidth={2} aria-hidden="true" />
+          </span>
         )}
       </span>
     </Tooltip>

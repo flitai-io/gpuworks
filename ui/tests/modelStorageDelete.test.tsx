@@ -52,7 +52,7 @@ test("a read-only storage offers no delete: the button is disabled and nothing i
   api.deleteModelInStorage = (async (...args: unknown[]) => { calls.push(args); }) as never;
   renderDelete(presence({ storage_name: "library", writable: false }));
   const button = screen.getByRole("button", { name: models.action.deleteModelFiles }) as HTMLButtonElement;
-  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute("aria-disabled"), "true");
   fireEvent.click(button);
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.ok(screen.queryByRole("dialog") === null, "dialog is closed");
@@ -78,7 +78,7 @@ test("removing a shared registration warns when the directory was kept", async (
   fireEvent.click(screen.getByRole("button", { name: models.action.deleteModelFiles }));
   fireEvent.click(within(await dialog()).getByRole("button", { name: models.storageDelete.confirm }));
   const notice = await screen.findByText(models.files.filesKept);
-  assert.ok(notice.closest('[role="status"]')?.querySelector('[aria-label="warning"]') != null, "warning toast");
+  assert.ok(notice.closest('[role="status"]')?.querySelector(".bg-warning-surface") != null, "warning toast uses warning styling");
   assert.equal(done, 1);
 });
 
@@ -100,7 +100,6 @@ test("when other gpuworks use the storage the dialog lists them and force must b
   assert.ok(within(box).getByText(new RegExp(fill(models.storageDelete.lastSeen, { ago: fill(common.ago.minutes, { value: 2 }) }))));
   assert.ok(within(box).getByText("lab-west"));
   assert.ok(within(box).getByText(new RegExp(fill(models.storageDelete.lastSeen, { ago: fill(common.ago.hours, { value: 2 }) }))));
-  // antd keeps the spinner icon (and so "loading" in the accessible name) around after a request, jsdom never ends its exit animation.
   const forceName = new RegExp(`${models.storageDelete.forceConfirm}$`);
   const confirm = await within(box).findByRole("button", { name: forceName }) as HTMLButtonElement;
   assert.equal(confirm.disabled, true, "force is not on yet");

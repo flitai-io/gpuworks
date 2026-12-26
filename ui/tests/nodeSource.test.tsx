@@ -16,7 +16,7 @@ Object.defineProperty(globalThis, "EventSource", { value: SilentEventSource, con
 const languages = { en: await createI18n(["nodes", "providers"], "en"), zh: await createI18n(["nodes", "providers"], "zh") };
 const { RouterProvider, createMemoryRouter } = await import("react-router-dom");
 const { act, cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
-const { message } = await import("antd");
+const { message } = await import("../src/ui-kit/feedback/index.tsx");
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
 const { default: NodesPage } = await import("../src/pages/NodesPage.tsx");

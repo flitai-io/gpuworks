@@ -5,6 +5,10 @@ import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { installPullFake } from "./helpers/pullFake.ts";
 
+// jsdom lacks the pointer capture used by the console switch.
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
+
 const { i18n, locale } = await createI18n(["settings", "nodes"]);
 const { cleanup, render, screen, waitFor, within, fireEvent } = await import("@testing-library/react");
 const userEventModule = await import("@testing-library/user-event");
@@ -14,7 +18,6 @@ const PullSourceRules = (await import("../src/pages/settings/pull/PullSourceRule
 
 const text = locale.settings.pull.rules as Record<string, string>;
 const action = locale.settings.pull.action as Record<string, string>;
-// A button that just finished loading keeps antd's fading spinner (named "loading") in jsdom, where no transition ends.
 const saveName = new RegExp(`^(loading)?\\s*${locale.settings.pull.action.save}$`);
 const selector = locale.settings.pull.selector as Record<string, string>;
 const fill = (template: string, values: Record<string, string | number>) => i18n.t(template.replace(/^/, ""), values);
@@ -38,14 +41,17 @@ function setup(initial: Parameters<typeof installPullFake>[1] = { rules: RULES, 
   render(<I18nextProvider i18n={i18n}><PullSourceRules /></I18nextProvider>);
   return { fake, user: userEvent.setup({ document: dom.window.document }) };
 }
-// Types a label into the selector and commits it with Enter (rc-select reads the legacy `which`).
+// Types a label into the selector and commits it with Enter .
 async function pickLabel(user: ReturnType<typeof userEvent.setup>, combobox: HTMLElement, label: string) {
   await user.type(combobox, label);
   fireEvent.keyDown(combobox, { key: "Enter", keyCode: 13, which: 13 });
+  // The list stays open for more; Escape closes it and leaves the drawer.
+  await user.keyboard("{Escape}");
 }
-// antd renders the empty state as a body row (tr.ant-table-placeholder): counting it as a
+// The empty state is a body row of one cell: counting it as a
 // rule made "one row" true while a just-saved rule was still waiting for the refetch.
-const rows = () => within(screen.getByRole("region", { name: text.tableLabel })).getAllByRole("row").slice(1).filter((row) => !row.classList.contains("ant-table-placeholder"));
+const rows = () => within(screen.getByRole("region", { name: text.tableLabel })).getAllByRole("row").slice(1).filter((row) => row.querySelectorAll("td").length > 1);
+const checked = (control: HTMLElement) => control.getAttribute("aria-checked") === "true";
 const rowText = (row: HTMLElement) => row.textContent ?? "";
 
 test("rules load with a spinner first, then show match, ordered endpoints, upstream, nodes and credential status", async () => {
@@ -56,7 +62,7 @@ test("rules load with a spinner first, then show match, ordered endpoints, upstr
   const inner = api.pullSourceRules;
   api.pullSourceRules = async () => { await gate; return inner(); };
   render(<I18nextProvider i18n={i18n}><PullSourceRules /></I18nextProvider>);
-  assert.ok(document.querySelector(".ant-spin-spinning"), "a loading indicator shows while the rules load");
+  assert.ok(within(screen.getByRole("region", { name: text.tableLabel })).getByRole("status"), "a loading indicator shows while the rules load");
   release();
   await waitFor(() => assert.equal(rows().length, 3));
   const [first, second, third] = rows().map(rowText);
@@ -189,10 +195,7 @@ test("deleting asks first: cancel keeps the rule, confirm removes it", async () 
   assert.equal(fake.calls.filter((call) => call.method === "deletePullSourceRule").length, 0);
   assert.equal(rows().length, 3);
   await user.click(screen.getByRole("button", { name: fill(text.deleteRule, { match: "quay.io" }) }));
-  await user.click(await screen.findByRole("button", { name: action.delete, hidden: false }).then(() => {
-    const popover = document.querySelector(".ant-popconfirm") as HTMLElement;
-    return within(popover).getByRole("button", { name: action.delete });
-  }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: action.delete }));
   await waitFor(() => assert.equal(rows().length, 2));
   assert.deepEqual(fake.calls.find((call) => call.method === "deletePullSourceRule")?.args, [3]);
 });
@@ -248,7 +251,7 @@ test("a new rule chooses its type first: image has no management option, a model
   await user.click(screen.getByRole("button", { name: text.new }));
   const drawer = await screen.findByRole("dialog");
   const type = within(drawer).getByRole("radiogroup", { name: text.type });
-  assert.equal((within(type).getByRole("radio", { name: text.kindImage }) as HTMLInputElement).checked, true);
+  assert.equal(checked(within(type).getByRole("radio", { name: text.kindImage })), true);
   assert.equal(within(drawer).queryByRole("checkbox", { name: text.controlPlane }), null, "image rules cannot serve the management node");
   assert.equal(within(drawer).getByLabelText(text.match).getAttribute("placeholder"), text.matchPlaceholder);
   assert.ok(within(drawer).getByText(text.docsHint));
@@ -257,8 +260,8 @@ test("a new rule chooses its type first: image has no management option, a model
   await user.click(within(type).getByRole("radio", { name: text.kindUrl }));
   assert.equal(within(drawer).getByLabelText(text.match).getAttribute("placeholder"), text.matchPlaceholderUrl);
   assert.ok(within(drawer).getByText(text.matchHelpUrl));
-  const control = within(drawer).getByRole("checkbox", { name: text.controlPlane }) as HTMLInputElement;
-  assert.equal(control.checked, true);
+  const control = within(drawer).getByRole("checkbox", { name: text.controlPlane });
+  assert.equal(checked(control), true);
   assert.ok(within(drawer).getByText(text.controlPlaneHelp));
   await user.type(within(drawer).getByLabelText(text.match), "https://huggingface.co");
   await user.type(within(drawer).getByLabelText(fill(text.endpointN, { n: 1 })), "https://hf-mirror.com");
@@ -277,7 +280,7 @@ test("a site rule narrowed to some nodes starts without the management mark, and
   const drawer = await screen.findByRole("dialog");
   await user.click(within(drawer).getByRole("radio", { name: text.kindUrl }));
   await pickLabel(user, within(drawer).getByRole("combobox", { name: text.nodes }), "site=idc-a");
-  await waitFor(() => assert.equal((within(drawer).getByRole("checkbox", { name: text.controlPlane }) as HTMLInputElement).checked, false));
+  await waitFor(() => assert.equal(checked(within(drawer).getByRole("checkbox", { name: text.controlPlane })), false));
   await user.click(within(drawer).getByRole("checkbox", { name: text.controlPlane }));
   await user.click(within(drawer).getByRole("checkbox", { name: text.controlPlane }));
   await user.type(within(drawer).getByLabelText(text.match), "https://huggingface.co");
@@ -293,9 +296,9 @@ test("editing a rule keeps its type fixed and starts from the stored management 
   await user.click(within(rows()[0]).getByRole("button", { name: action.edit }));
   let drawer = await screen.findByRole("dialog");
   const type = within(drawer).getByRole("radiogroup", { name: text.type });
-  assert.equal((within(type).getByRole("radio", { name: text.kindUrl }) as HTMLInputElement).checked, true);
-  assert.equal((within(type).getByRole("radio", { name: text.kindImage }) as HTMLInputElement).disabled, true);
-  assert.equal((within(drawer).getByRole("checkbox", { name: text.controlPlane }) as HTMLInputElement).checked, false, "an edit never re-applies the new-rule default");
+  assert.equal(checked(within(type).getByRole("radio", { name: text.kindUrl })), true);
+  assert.equal((within(type).getByRole("radio", { name: text.kindImage }).getAttribute("aria-disabled") === "true"), true);
+  assert.equal(checked(within(drawer).getByRole("checkbox", { name: text.controlPlane })), false, "an edit never re-applies the new-rule default");
   await user.click(within(drawer).getByRole("checkbox", { name: text.controlPlane }));
   await user.click(within(drawer).getByRole("button", { name: saveName }));
   await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
@@ -303,7 +306,7 @@ test("editing a rule keeps its type fixed and starts from the stored management 
 
   await user.click(within(rows()[1]).getByRole("button", { name: action.edit }));
   drawer = await screen.findByRole("dialog");
-  assert.equal((within(drawer).getByRole("radio", { name: text.kindImage }) as HTMLInputElement).checked, true);
+  assert.equal(checked(within(drawer).getByRole("radio", { name: text.kindImage })), true);
   assert.equal(within(drawer).queryByRole("checkbox", { name: text.controlPlane }), null);
 });
 
@@ -318,4 +321,33 @@ test("a refused control_plane is shown at its checkbox", async () => {
   await user.click(within(drawer).getByRole("button", { name: saveName }));
   await within(drawer).findByText(i18n.t("pull.invalidField", { ns: "settings", field: i18n.t("pull.fields.control_plane", { ns: "settings" }), detail: i18n.t("pullSettingReason.invalid_value", { ns: "common" }) }));
   assert.ok(screen.getByRole("dialog"));
+});
+
+test("a new rule can be narrowed with a label called target", async () => {
+  const { fake, user } = setup();
+  await waitFor(() => assert.equal(rows().length, 3));
+  await user.click(screen.getByRole("button", { name: text.new }));
+  const drawer = await screen.findByRole("dialog");
+  await user.type(within(drawer).getByLabelText(text.match), "ghcr.io");
+  await pickLabel(user, within(drawer).getByRole("combobox", { name: text.nodes }), "target=prod");
+  await user.click(within(drawer).getByRole("button", { name: saveName }));
+  await waitFor(() => assert.deepEqual(fake.calls.find((call) => call.method === "createPullSourceRule")?.args[0], {
+    match: "ghcr.io", endpoints: [], allow_upstream: true, note: "", node_requirements: { target: ["prod"] },
+  }));
+});
+
+test("Tab saves the highlighted GPU label in a new pull rule", async () => {
+  const { fake, user } = setup({ rules: RULES, fleet: [{ name: "gpu", labels: { "gpuworks.ai/gpu-model": "RTX 4090" } }] });
+  await waitFor(() => assert.equal(rows().length, 3));
+  await user.click(screen.getByRole("button", { name: text.new }));
+  const drawer = within(await screen.findByRole("dialog"));
+  await user.type(drawer.getByLabelText(text.match), "ghcr.io");
+  const box = drawer.getByRole("combobox", { name: text.nodes });
+  box.focus();
+  await user.keyboard("4090{ArrowDown}{Tab}");
+  assert.equal(document.activeElement === box, true);
+  await user.click(drawer.getByRole("button", { name: saveName }));
+  await waitFor(() => assert.deepEqual(fake.calls.find(call => call.method === "createPullSourceRule")?.args[0], {
+    match: "ghcr.io", endpoints: [], allow_upstream: true, note: "", node_requirements: { "gpuworks.ai/gpu-model": ["RTX 4090"] },
+  }));
 });

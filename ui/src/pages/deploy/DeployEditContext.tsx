@@ -1,8 +1,8 @@
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { createContext, useContext, type ReactNode } from "react";
-import { ConfigProvider } from "antd";
-import { LockOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { DisabledScope } from "../../ui-kit/DisabledScope";
 
 /**
  * How the page was opened: to create, to edit the deployment `deploymentID`
@@ -39,7 +39,7 @@ export function LockedHint({ controls }: { controls: string[] }) {
   if (!locked) return null;
   return (
     <div className="deploy-locked-hint">
-      <LockOutlined aria-hidden />
+      <ConsoleIcon.locked aria-hidden />
       <span>{cloneRefusal ?? t("edit.locked")}</span>
       {!cloneRefusal && <Link to={`/deploy?from=${deploymentID}`}>{t("edit.lockedClone")}</Link>}
     </div>
@@ -50,7 +50,7 @@ export function LockedHint({ controls }: { controls: string[] }) {
  * LockedGroup disables the controls it wraps when an edit cannot change them,
  * and says why beneath: changing them is a clone's job. Unlocked, it renders
  * its children as they are. The native fieldset takes the plain inputs and
- * buttons out of reach, the config provider greys the antd controls.
+ * buttons out of reach, and the scope disables composite controls.
  */
 export function LockedGroup({
   controls,
@@ -66,7 +66,7 @@ export function LockedGroup({
   return (
     <>
       <fieldset disabled className="deploy-locked-group">
-        <ConfigProvider componentDisabled>{children}</ConfigProvider>
+        <DisabledScope disabled>{children}</DisabledScope>
       </fieldset>
       {hint && <LockedHint controls={controls} />}
     </>

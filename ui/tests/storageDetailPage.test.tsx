@@ -1,13 +1,12 @@
+import React from "react";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { api, chooseMore, confirmDialog, localStorage, moreItems, locale, nodeStatus, renderDetail, restoreApi, rtl, s, stubDetail, where } from "./helpers/storageDetailHarness.tsx";
+import { i18n, api, chooseMore, confirmDialog, localStorage, modals, moreItems, locale, nodeStatus, renderDetail, restoreApi, rtl, s, stubDetail, where } from "./helpers/storageDetailHarness.tsx";
 import { nfsStorage } from "./helpers/storageFixtures.ts";
 
 const { cleanup, fireEvent, screen, waitFor, within } = rtl;
 const { APIError, apiResponseError } = await import("../src/apiError.ts");
-const { Modal } = await import("antd");
-// Confirmation dialogs live outside the rendered tree; close them between tests.
-afterEach(() => { Modal.destroyAll(); cleanup(); restoreApi(); });
+afterEach(() => { cleanup(); restoreApi(); });
 
 const archive = nfsStorage({ nodes: { total: 130, ready: 128, problems: nfsStorage().nodes.problems, all: [nodeStatus("n1", "gpu-01", "ready")] } });
 const cache = nfsStorage({
@@ -22,7 +21,7 @@ test("while loading it shows a spinner; a failed load says so with retry, and th
   stubDetail();
   api.storage = (() => new Promise((resolve) => { release = resolve; })) as never;
   const pending = renderDetail("/storage/2");
-  await waitFor(() => assert.ok(document.querySelector('[role="dialog"] .ant-spin'), "a spinner while the first load runs"));
+  await waitFor(() => assert.ok(screen.getByRole("status"), "a spinner while the first load runs"));
   release(archive);
   await screen.findByRole("heading", { name: /model-archive/ });
   pending.view.unmount();
@@ -143,6 +142,7 @@ test("an admin can make the storage default and disable and enable it from the k
   await waitFor(() => assert.ok(calls.storage.length >= 2 && calls.storageModelFiles.length >= 2), "storage and model files are reloaded");
 
   const toggle = screen.getByRole("switch", { name: s.actions.enabledSwitch.replace("{{name}}", "model-archive") });
+  assert.ok(toggle.parentElement?.textContent?.includes(s.actions.enabled));
   toggle.focus();
   await user.keyboard(" ");
   await waitFor(() => assert.deepEqual(calls.updateStorage[1], [2, { enabled: false }]));
@@ -158,7 +158,7 @@ test("a default storage's delete action is disabled and explains why", async () 
   assert.match(item.textContent ?? "", new RegExp(s.actions.deleteDefaultBlocked));
   fireEvent.click(item);
   assert.equal(calls.deleteStorage, undefined);
-  assert.ok(document.querySelector(".ant-modal-confirm:not(.ant-zoom-leave)") === null, "Expected the element to be absent");
+  assert.equal(modals().length, 0, "Expected the element to be absent");
 });
 
 test("a default or read-only storage offers no Make default", async () => {
@@ -179,6 +179,7 @@ test("enabling a storage no node can write to shows the server's reason", async 
   stubDetail({ storage: nfsStorage({ enabled: false, writable: false }) });
   const { user } = renderDetail("/storage/2");
   const toggle = await screen.findByRole("switch");
+  assert.ok(toggle.parentElement?.textContent?.includes(s.actions.disabled));
   api.updateStorage = (async () => { throw new APIError("STORAGE_NOT_WRITABLE", undefined, "no node can write", 409); }) as never;
   await user.click(toggle);
   assert.ok(await screen.findByText(s.actions.failed));
@@ -197,8 +198,6 @@ test("only an NFS cache has Clear cache, and only NFS types switch into each oth
   await confirmDialog(s.actions.switch);
   await waitFor(() => assert.deepEqual(calls.updateStorage.at(-1), [3, { type: "nfs" }]));
   assert.deepEqual(calls.clearStorageCache, [[3], [3]], "the node caches are cleared again before the switch");
-  // The confirmations above are Modal.confirm portals; clear them as afterEach does.
-  Modal.destroyAll();
   cleanup();
 
   const plain = stubDetail({ storage: archive });
@@ -206,6 +205,7 @@ test("only an NFS cache has Clear cache, and only NFS types switch into each oth
   await screen.findByRole("heading", { name: /model-archive/ });
   assert.ok(!(await moreItems()).includes(s.actions.clearCache));
   await chooseMore(s.actions.switchTo.replace("{{type}}", locale.common.storageType.nfs_cache));
+  await waitFor(() => assert.equal(document.activeElement?.textContent, s.actions.switch));
   await confirmDialog(s.actions.switch);
   await waitFor(() => assert.deepEqual(plain.updateStorage.at(-1), [2, { type: "nfs_cache" }]));
   cleanup();
@@ -251,6 +251,36 @@ test("deleting asks first and goes back to the list; one a deployment uses is re
   api.deleteStorage = (async (...args: unknown[]) => { (calls.deleteStorage ??= []).push(args); }) as never;
   await chooseMore(s.actions.delete);
   await confirmDialog(s.actions.delete);
+  await waitFor(() => assert.equal(where(), "/storage"));
+});
+
+test("a pending storage deletion keeps the detail confirmation open and sends only one request", async () => {
+  const calls = stubDetail({ storage: archive });
+  const { user } = renderDetail("/storage/2");
+  await screen.findByRole("heading", { name: /model-archive/ });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  api.deleteStorage = (async (...args: unknown[]) => {
+    (calls.deleteStorage ??= []).push(args);
+    await pending;
+  }) as never;
+  await chooseMore(s.actions.delete);
+  const title = s.actions.deleteConfirm.replace("{{name}}", archive.name);
+  const dialog = await screen.findByRole("dialog", { name: title });
+  const ok = within(dialog).getByRole("button", { name: s.actions.delete }) as HTMLButtonElement;
+  try {
+    await user.click(ok);
+    assert.equal(ok.getAttribute("aria-busy"), "true");
+    assert.equal(ok.disabled, true);
+    assert.equal((within(dialog).getByRole("button", { name: s.actions.cancel }) as HTMLButtonElement).disabled, true);
+    await user.keyboard("{Escape}");
+    fireEvent.click(ok);
+    assert.ok(dialog.isConnected);
+    assert.deepEqual(calls.deleteStorage, [[2]]);
+    assert.equal(where(), "/storage?storage=2");
+  } finally {
+    release();
+  }
   await waitFor(() => assert.equal(where(), "/storage"));
 });
 
@@ -379,4 +409,29 @@ test("refresh failure retains the storage with an explicit stale-data warning an
   api.storage = async () => archive;
   await user.click(screen.getByRole("button", { name: s.detail.retry }));
   await waitFor(() => assert.ok(screen.queryByText("refresh unavailable") === null));
+});
+
+test("a storage type refresh revokes the pending switch", async () => {
+  const { default: Actions } = await import("../src/pages/storage/StorageDetailActions.tsx");
+  const { useStorageRunner } = await import("../src/pages/storage/useStorageRunner.ts");
+  const { I18nextProvider } = await import("react-i18next");
+  const calls = stubDetail({ storage: archive });
+  function Header({ storage }: { storage: typeof archive }) {
+    const runner = useStorageRunner(() => {});
+    return <Actions storage={storage} runner={runner} onEdit={() => {}} onScan={() => {}} onDeleted={() => {}} />;
+  }
+  const header = (storage: typeof archive) => <I18nextProvider i18n={i18n}><Header storage={storage} /></I18nextProvider>;
+  const view = rtl.render(header(archive));
+  await chooseMore(s.actions.switchTo.replace("{{type}}", locale.common.storageType.nfs_cache));
+  await screen.findByText(s.actions.switchHelp);
+  view.rerender(header({ ...archive }));
+  assert.ok(Boolean(screen.queryByText(s.actions.switchHelp)));
+  view.rerender(header({ ...archive, type: "nfs_cache" }));
+  const stale = screen.queryByRole("button", { name: s.actions.switch });
+  if (stale) fireEvent.click(stale);
+  assert.deepEqual(calls.clearStorageCache ?? [], []);
+  assert.deepEqual(calls.updateStorage ?? [], []);
+  assert.equal(modals().length, 0);
+  view.rerender(header(archive));
+  assert.equal(modals().length, 0);
 });

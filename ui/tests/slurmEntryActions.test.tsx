@@ -99,7 +99,8 @@ test("a revoked entry has no setup command to copy and cannot be revoked again",
   stubApi();
   renderActions(slurmEntry({ revoked: true, setup_command: undefined }));
   const names = await rowActions(group().parentElement as HTMLElement);
-  assert.deepEqual(names.folded, [s.actions.script, s.actions.uninstall, s.actions.revoke, s.actions.delete]);
+  assert.deepEqual(names.shown, [s.actions.edit, s.actions.script, MORE]);
+  assert.deepEqual(names.folded, [s.actions.uninstall, s.actions.revoke, s.actions.delete]);
   const revoke = within(await (async () => { (within(group()).getByRole("button", { name: MORE }) as HTMLButtonElement).click(); return screen.findByRole("menu"); })()).getByRole("menuitem", { name: s.actions.revoke });
   assert.equal(revoke.getAttribute("aria-disabled") === "true" || (revoke as HTMLButtonElement).disabled, true);
 });

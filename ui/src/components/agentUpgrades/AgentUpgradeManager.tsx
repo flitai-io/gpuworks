@@ -79,7 +79,7 @@ export default function AgentUpgradeManager({ isAdmin, requestedRunID, selectedN
       <Button variant="secondary" onClick={() => { setHistoryOpen(true); refresh(); }}>{t("batchUpgrade.history")}</Button>
     </div>
     <Dialog open={historyOpen} onOpenChange={(next) => { if (!next) setHistoryOpen(false); }}>
-      <DialogContent size="lg" closeButtonLabel={t("batchUpgrade.close")} className="flex max-h-[calc(100dvh-32px)] w-[min(850px,calc(100vw-32px))] max-w-none flex-col gap-4">
+      <DialogContent nestedBackdrop size="lg" closeButtonLabel={t("batchUpgrade.close")} className="flex w-[min(850px,calc(100vw-32px))] max-w-none flex-col gap-4">
         <DialogHeader><DialogTitle>{t("batchUpgrade.historyTitle")}</DialogTitle></DialogHeader>
         <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
           {runs.loading && <Spinner label={t("batchUpgrade.loadingRuns")} />}

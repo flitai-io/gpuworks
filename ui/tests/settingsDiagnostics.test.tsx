@@ -1,12 +1,17 @@
+import { chooseOption } from "./helpers/zeronSelect.ts";
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
-import { createI18n } from "./helpers/dom.ts";
+import { fillDateTimeRange, rangeTrigger } from "./helpers/dateTimeRange.ts";
+import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const closeChannels = trackMessageChannels();
-const { i18n, locale } = await createI18n(["settings", "common"]);
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
+const { i18n, locale } = await createI18n(["settings", "common", "dateRange"]);
+const { FeedbackHost } = await import("../src/ui-kit/feedback");
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const apiModule = await import("../src/api.ts");
@@ -71,12 +76,12 @@ function stub({ role = "admin", debug, bundles, suggested }: { suggested?: Diagn
 
 function renderWith(node: React.ReactNode) {
   const user = userEvent.setup();
-  render(<I18nextProvider i18n={i18n}>{node}</I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost />{node}</I18nextProvider>);
   return user;
 }
 
 async function confirm(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "OK" }));
+  await user.click(await screen.findByRole("button", { name: locale.common.actions.confirm }));
 }
 
 afterEach(() => {
@@ -91,9 +96,15 @@ test("an admin starts a debug collection with the server's defaults and the chos
   const duration = (await screen.findByRole("spinbutton", { name: d.debug.duration })) as HTMLInputElement;
   await waitFor(() => assert.equal(duration.value, "10"));
   assert.equal((screen.getByRole("spinbutton", { name: d.debug.size }) as HTMLInputElement).value, "10");
+  for (const input of screen.getAllByRole("spinbutton")) {
+    await user.clear(input);
+    await user.tab();
+    assert.equal((input as HTMLInputElement).value, "10");
+  }
   assert.ok(screen.getByText(/prompts and replies included/));
   await user.click(screen.getByRole("combobox", { name: d.debug.deployments }));
   await user.click(await screen.findByText("qwen-chat"));
+  assert.equal(screen.getByRole("combobox", { name: d.debug.deployments }).getAttribute("aria-expanded"), "true");
   await user.click(screen.getByRole("button", { name: d.debug.start }));
   await confirm(user);
   await waitFor(() => assert.equal(api.starts.length, 1));
@@ -181,7 +192,7 @@ test("collecting diagnostics sends the window and lists the archive to download"
   // Each status reads differently; a skipped part is never shown as passed.
   const offline = await row("nodes/n2");
   assert.ok(within(offline).getByText(c.checkStatus.skip));
-  assert.equal(within(offline).queryByText(c.checkStatus.pass), null);
+  assert.equal(Boolean(within(offline).queryByText(c.checkStatus.pass)), false);
   assert.ok(within(offline).getByText(c.apiError.DIAGNOSTICS_NODE_OFFLINE));
   assert.ok(within(await row("server/gpuworks-server.log")).getByText(c.checkStatus.pass));
   const cut = await row("nodes/n1/agent.log");
@@ -203,7 +214,7 @@ test("the collection's items read in Chinese from their codes", async () => {
     items: [{ id: "node", path: "nodes/n2", status: "skip", code: "DIAGNOSTICS_NODE_OFFLINE", params: { node: "n2", path: "nodes/n2" }, bytes: 0 }],
   }], limits: bundleLimits }) });
   const user = userEvent.setup();
-  render(<I18nextProvider i18n={zh.i18n}><DiagnosticsBundleCard /></I18nextProvider>);
+  render(<I18nextProvider i18n={zh.i18n}><FeedbackHost /><DiagnosticsBundleCard /></I18nextProvider>);
   await user.click(await screen.findByRole("button", { name: /expand row|展开行/i }));
   const offline = (await screen.findByText("nodes/n2")).closest("tr")!;
   assert.ok(within(offline).getByText(zc.checkStatus.skip));
@@ -237,10 +248,12 @@ test("a single server's list has no member column and no notice", async () => {
     id: "b-1", requested_by: "admin", created_at: "2026-11-02T10:00:00Z", from: "2026-11-02T09:00:00Z", to: "2026-11-02T10:00:00Z",
     deployment_ids: [], instance_uuids: [], node_uuids: [], doctor: false, state: "ready", size_bytes: 10, items: [],
   }], limits: bundleLimits }) });
-  renderWith(<DiagnosticsBundleCard />);
+  const user = renderWith(<DiagnosticsBundleCard />);
   assert.ok(await screen.findByRole("link", { name: new RegExp(d.bundle.download) }));
   assert.equal(screen.queryByRole("columnheader", { name: d.bundle.member }), null);
-  assert.equal(screen.queryByText(new RegExp(d.bundle.unavailableMembers.split("{{members}}")[1].trim())), null);
+  await user.click(screen.getByRole("button", { name: /expand row/i }));
+  assert.ok(screen.getByText(locale.common.dataTable.empty));
+  assert.equal(Boolean(screen.queryByText(new RegExp(d.bundle.unavailableMembers.split("{{members}}")[1].trim()))), false);
 });
 
 test("a running collection blocks another; a failed one says why", async () => {
@@ -252,7 +265,9 @@ test("a running collection blocks another; a failed one says why", async () => {
   renderWith(<DiagnosticsBundleCard />);
   assert.ok(await screen.findByText("disk full"));
   const busy = screen.getByRole("button", { name: new RegExp(d.bundle.running) }) as HTMLButtonElement;
-  assert.ok(busy.className.includes("loading"));
+  assert.ok(busy.getAttribute("aria-busy") === "true");
+  assert.equal(Boolean(within(busy).getByText(d.bundle.running).closest(".opacity-0")), false);
+  assert.equal(busy.disabled, true);
 });
 
 test("a collection the leader change stopped, or one a stopped server left, says so in the reader's language", async () => {
@@ -266,10 +281,10 @@ test("a collection the leader change stopped, or one a stopped server left, says
     { ...failed, id: "b4", code: "DIAGNOSTICS_COLLECTION_TERM_ENDED", error: "this server stopped leading before the diagnostics collection finished; start a new collection" },
     { ...failed, id: "b5", code: "DIAGNOSTICS_COLLECTION_INTERRUPTED", error: "the server that ran this diagnostics collection stopped before it finished; start a new collection" },
   ], limits: bundleLimits }) });
-  render(<I18nextProvider i18n={zh.i18n}><DiagnosticsBundleCard /></I18nextProvider>);
+  render(<I18nextProvider i18n={zh.i18n}><FeedbackHost /><DiagnosticsBundleCard /></I18nextProvider>);
   assert.ok(await screen.findByText(zc.apiError.DIAGNOSTICS_COLLECTION_TERM_ENDED));
   assert.ok(screen.getByText(zc.apiError.DIAGNOSTICS_COLLECTION_INTERRUPTED));
-  assert.equal(screen.queryByText(/stopped leading/), null);
+  assert.equal(Boolean(screen.queryByText(/stopped leading/)), false);
 });
 
 test("each card states what it does in one line and keeps the details behind the help mark", async () => {
@@ -280,11 +295,37 @@ test("each card states what it does in one line and keeps the details behind the
   ] as const) {
     const user = renderWith(card);
     assert.ok(await screen.findByText(description));
-    assert.equal(screen.queryByText(help), null);
+    assert.equal(Boolean(screen.queryByText(help)), false);
     await user.hover(screen.getByRole("button", { name: locale.common.helpTip.label }));
     assert.equal((await screen.findByRole("tooltip")).textContent, help);
     cleanup();
   }
+});
+
+async function customRange() {
+  const api = stub({});
+  const user = renderWith(<DiagnosticsBundleCard />);
+  await chooseOption(await screen.findByRole("combobox", { name: d.bundle.window }), d.bundle.custom);
+  return { api, user };
+}
+
+test("a bundle for a custom range is not collected before the range is chosen", async () => {
+  const { api, user } = await customRange();
+  assert.equal((await rangeTrigger(d.bundle.range)).textContent, "Choose start and end");
+  await user.click(screen.getByRole("button", { name: d.bundle.start }));
+  await confirm(user);
+  assert.ok(await screen.findByText(d.bundle.rangeRequired));
+  assert.equal(api.bundleStarts.length, 0);
+});
+
+test("a bundle for a custom range collects exactly that range", async () => {
+  const { api, user } = await customRange();
+  await fillDateTimeRange(d.bundle.range, "2026-11-01 08:00:05", "2026-11-01 09:30:00");
+  await user.click(screen.getByRole("button", { name: d.bundle.start }));
+  await confirm(user);
+  await waitFor(() => assert.equal(api.bundleStarts.length, 1));
+  const iso = (text: string) => new Date(text).toISOString().replace(".000Z", "Z");
+  assert.deepEqual([api.bundleStarts[0].from, api.bundleStarts[0].to], [iso("2026-11-01T08:00:05"), iso("2026-11-01T09:30:00")]);
 });
 
 test("pre-selects suggested deployments and nodes, allows clearing and restoring suggested scope, and warns on empty scope", async () => {

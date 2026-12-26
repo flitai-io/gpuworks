@@ -1,10 +1,10 @@
-import { Tooltip, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { LogsBucket } from "../api";
+import { Tooltip, TooltipProvider } from "../components/ui/tooltip";
 import { formatTimeSec } from "../i18n/datetime";
 
-const ERROR_COLOR = "#cf1322";
-const OTHER_COLOR = "#5b8ff0";
+const ERROR_COLOR = "var(--danger-strong)";
+const OTHER_COLOR = "var(--chart-1)";
 
 // LogsHistogram draws log volume per time bucket, error/fatal stacked in red
 // over everything else in blue. With onPick each bar is a button that hands
@@ -23,44 +23,47 @@ export default function LogsHistogram({ buckets, onPick }: { buckets: LogsBucket
   });
   const max = Math.max(...totals, 1);
   return (
-    <div style={{ marginBottom: 12 }} data-testid="logs-histogram">
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+    <div className="mb-3" data-testid="logs-histogram">
+      <span className="text-label text-fg-subtle">
         {t("histogram.caption")}
-      </Typography.Text>
-      <ul data-part="legend" style={{ display: "flex", gap: 12, margin: "4px 0 0", padding: 0, listStyle: "none", fontSize: 12 }}>
+      </span>
+      <ul data-part="legend" className="mt-1 mb-0 flex list-none gap-3 p-0 text-label">
         {([["error", ERROR_COLOR], ["other", OTHER_COLOR]] as const).map(([key, color]) => (
-          <li key={key} style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 2, background: color }} />
+          <li key={key} className="flex items-center gap-1">
+            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-xs" style={{ background: color }} />
             {t(`histogram.legend.${key}`)}
           </li>
         ))}
       </ul>
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 64, marginTop: 6 }}>
-        {oldestFirst.map((b, i) => {
-          const bad = (b.counts["error"] ?? 0) + (b.counts["fatal"] ?? 0); // unstamped lines are not "bad"
-          const good = totals[i] - bad;
-          return (
-            <Tooltip key={b.start_ms} title={`${formatTimeSec(b.start_ms)} · ${totals[i]}`}>
-              <div
-                role={onPick ? "button" : "img"}
-                tabIndex={onPick ? 0 : undefined}
-                aria-label={`${formatTimeSec(b.start_ms)} ${totals[i]}`}
-                onClick={() => onPick?.(b.start_ms)}
-                onKeyDown={(e) => {
-                  if (onPick && (e.key === "Enter" || e.key === " ")) {
-                    e.preventDefault();
-                    onPick(b.start_ms);
-                  }
-                }}
-                style={{ flex: 1, height: `${Math.max((totals[i] / max) * 100, 3)}%`, display: "flex", flexDirection: "column", justifyContent: "flex-end", cursor: onPick ? "pointer" : "default", minWidth: 3 }}
-              >
-                <div style={{ background: ERROR_COLOR, height: totals[i] ? `${(bad / totals[i]) * 100}%` : 0, borderRadius: 2 }} />
-                <div style={{ background: OTHER_COLOR, height: totals[i] ? `${(good / totals[i]) * 100}%` : 0, borderRadius: 2 }} />
-              </div>
-            </Tooltip>
-          );
-        })}
-      </div>
+      <TooltipProvider>
+        <div className="mt-1.5 flex h-16 items-end gap-0.5">
+          {oldestFirst.map((b, i) => {
+            const bad = (b.counts["error"] ?? 0) + (b.counts["fatal"] ?? 0); // unstamped lines are not "bad"
+            const good = totals[i] - bad;
+            return (
+              <Tooltip key={b.start_ms} content={`${formatTimeSec(b.start_ms)} · ${totals[i]}`}>
+                <div
+                  role={onPick ? "button" : "img"}
+                  tabIndex={onPick ? 0 : undefined}
+                  aria-label={`${formatTimeSec(b.start_ms)} ${totals[i]}`}
+                  onClick={() => onPick?.(b.start_ms)}
+                  onKeyDown={(e) => {
+                    if (onPick && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      onPick(b.start_ms);
+                    }
+                  }}
+                  className={onPick ? "flex min-w-[3px] flex-1 cursor-pointer flex-col justify-end" : "flex min-w-[3px] flex-1 cursor-default flex-col justify-end"}
+                  style={{ height: `${Math.max((totals[i] / max) * 100, 3)}%` }}
+                >
+                  <div className="rounded-xs" style={{ background: ERROR_COLOR, height: totals[i] ? `${(bad / totals[i]) * 100}%` : 0 }} />
+                  <div className="rounded-xs" style={{ background: OTHER_COLOR, height: totals[i] ? `${(good / totals[i]) * 100}%` : 0 }} />
+                </div>
+              </Tooltip>
+            );
+          })}
+        </div>
+      </TooltipProvider>
     </div>
   );
 }

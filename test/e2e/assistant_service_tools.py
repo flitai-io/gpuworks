@@ -49,9 +49,9 @@ def strings(locale):
 
 
 def confirm_popconfirm(page):
-    popconfirm = page.locator(".ant-popconfirm")
+    popconfirm = page.get_by_role("dialog")
     expect(popconfirm).to_be_visible(timeout=5000)
-    popconfirm.locator(".ant-btn-primary").click()
+    popconfirm.locator("button:last-child").click()
 
 
 def wait_fixture(fixture, wanted, timeout=15):
@@ -102,7 +102,7 @@ def exercise_add_dialog(page, trigger, title, parent_name, field_label, save_lab
         return dialog
 
     dialog = open_dialog()
-    assert_dialog_shell(page, dialog, dialog.get_by_label(field_label, exact=True), button(dialog, save_label))
+    assert_dialog_shell(page, dialog, dialog.get_by_role("textbox", name=field_label, exact=True), button(dialog, save_label))
     dialog = assert_nested_dismissals(
         dialog, parent, open_dialog,
         [("cancel", cancel_button(cancel_label)), ("escape", escape),
@@ -127,8 +127,8 @@ def exercise_add_inflight(page, modal, settings, name, base, model, api_key, bad
 
     page.route("**" + CONFIGS, hold_create)
     button(modal, settings["common"]["add"]).click()
-    inflight = modal.locator(".ant-modal-footer button.ant-btn-primary")
-    expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
+    inflight = modal.locator("button[aria-busy=true]")
+    expect(inflight).to_have_attribute("aria-busy", "true")
     inflight.click()
     modal.get_by_label(settings["ai"]["name"], exact=True).press("Enter")
     check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
@@ -144,8 +144,8 @@ def exercise_add_inflight(page, modal, settings, name, base, model, api_key, bad
     expect(modal.get_by_label(settings["ai"]["baseUrl"], exact=True)).to_have_value(base)
     expect(modal.get_by_label(settings["ai"]["model"], exact=True)).to_have_value(model)
     expect(modal.get_by_label(settings["ai"]["upstreamKey"], exact=True)).to_have_value(api_key)
-    expect(modal.locator(".ant-select-selection-item").first).to_have_text(settings["ai"]["presetName"]["custom"])
-    expect(modal.get_by_role("switch")).to_be_checked()
+    expect(modal.locator("[data-slot=select-value]").first).to_have_text(settings["ai"]["presetName"]["custom"])
+    expect(modal.locator("[data-form-field=is_default]").get_by_role("switch")).to_be_checked()
     expect(page.get_by_text(reason)).to_be_visible()
     check(any(item["path"] == CONFIGS and item["status"] == 502 for item in bad_responses), "502 was not recorded")
     check(any("502" in text for text in console_errors), "502 console line absent: " + str(console_errors))
@@ -248,9 +248,9 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
         settings["ai"]["name"], settings["common"]["add"], settings["common"]["cancel"],
         report["evidence"])
     report["last_step"] = "add-switch"
-    add_switch = modal.locator(".ant-switch")
+    add_switch = modal.locator("[data-form-field=is_default]").get_by_role("switch")
     expect(add_switch).to_have_count(1, timeout=12000)
-    expect(add_switch).not_to_have_class(re.compile(r"\bant-switch-small\b"), timeout=12000)
+    expect(add_switch).to_have_css("height", "20px")
     expect(add_switch).to_be_checked()
     report["add_switch"] = {"count": 1, "small": False, "checked": True}
     from assistant_add_inventory import exercise_add_inventory
@@ -259,7 +259,7 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     # 1.2: a create dialog that opens has to open on the product's own defaults, not blank.
     # The preset, its declared address and model, the empty key and the default switch are all
     # asserted before anything is typed, so a dialog that opened empty would fail here.
-    expect(modal.locator(".ant-select-selection-item").first).to_have_text(
+    expect(modal.locator("[data-slot=select-value]").first).to_have_text(
         settings["ai"]["presetName"]["deepseek"])
     expect(modal.get_by_label(settings["ai"]["name"], exact=True)).to_have_value("")
     expect(modal.get_by_label(settings["ai"]["baseUrl"], exact=True)).to_have_value("https://api.deepseek.com")
@@ -277,13 +277,14 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     ]
     seen_presets = []
     for preset_key, expected_base, expected_model in preset_expectations:
-        modal.locator(".ant-select-selector").first.click()
+        modal.get_by_role("combobox").first.click()
         label = settings["ai"]["presetName"][preset_key]
-        option = page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter(
+        option = page.get_by_role("option").filter(
             has_text=re.compile(r"^" + re.escape(label) + r"$"))
         expect(option).to_be_visible()
         option.click()
-        expect(modal.locator(".ant-select-selection-item").first).to_have_text(label)
+        expect(modal.get_by_role("combobox").first).to_be_focused()
+        expect(modal.locator("[data-slot=select-value]").first).to_have_text(label)
         expect(modal.get_by_label(settings["ai"]["baseUrl"], exact=True)).to_have_value(expected_base)
         expect(modal.get_by_label(settings["ai"]["model"], exact=True)).to_have_value(expected_model)
         seen_presets.append({"preset": preset_key, "base_url": expected_base, "model": expected_model})
@@ -294,20 +295,22 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     # address must be replaced by the next preset's declared values.
     modal.get_by_label(settings["ai"]["baseUrl"], exact=True).fill("https://hand-typed.invalid/v1")
     modal.get_by_label(settings["ai"]["model"], exact=True).fill("hand-typed-model")
-    modal.locator(".ant-select-selector").first.click()
-    reopen = page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter(
+    modal.get_by_role("combobox").first.click()
+    reopen = page.get_by_role("option").filter(
         has_text=re.compile(r"^" + re.escape(settings["ai"]["presetName"]["bailian"]) + r"$"))
     expect(reopen).to_be_visible()
     reopen.click()
+    expect(modal.get_by_role("combobox").first).to_be_focused()
     expect(modal.get_by_label(settings["ai"]["baseUrl"], exact=True)).to_have_value(
         "https://dashscope.aliyuncs.com/compatible-mode/v1")
     expect(modal.get_by_label(settings["ai"]["model"], exact=True)).to_have_value("qwen-plus")
     report["preset_cascade"] = {"overwrites_typed_base_url": True, "overwrites_typed_model": True}
-    modal.locator(".ant-select-selector").first.click()
-    custom = page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter(
+    modal.get_by_role("combobox").first.click()
+    custom = page.get_by_role("option").filter(
         has_text=re.compile(r"^" + re.escape(settings["ai"]["presetName"]["custom"]) + r"$"))
     expect(custom).to_be_visible()
     custom.click()
+    expect(modal.get_by_role("combobox").first).to_be_focused()
     # 1.3: each required text field must reject a whitespace-only value and send nothing.
     # antd's required rule only trims when whitespace:true is set, so without it a value of
     # spaces validates and the form posts a record with a blank name, URL or model.
@@ -523,7 +526,7 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     ui_id = ui_created.json()["id"]
     page.reload()
     expect(card.get_by_text(ui_name, exact=True)).to_be_visible()
-    ui_row = card.locator("tr.ant-table-row").filter(has_text=ui_name)
+    ui_row = card.locator("[data-slot=table-body] [data-proximity-index]").filter(has_text=ui_name)
     ui_row.get_by_role("button", name=settings["common"]["edit"], exact=True).click()
     ui_modal = page.get_by_role("dialog", name=settings["ai"]["editService"], exact=True)
     expect(ui_modal).to_be_visible()
@@ -538,7 +541,7 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     check(ui_saved.value.status == 404,
           f"the console edit of a deleted service answered {ui_saved.value.status}")
     expect(ui_modal).to_be_visible()
-    expect(page.locator(".ant-message-notice").filter(has_text=re.compile(r"\S")).first).to_be_visible(timeout=8000)
+    expect(page.get_by_role("status").filter(has_text=re.compile(r"\S")).first).to_be_visible(timeout=8000)
     check(not any(item["id"] == ui_id
                   for item in page.request.get(server.base + CONFIGS).json()["items"]),
           "the console edit of a deleted service brought it back")
@@ -681,7 +684,7 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     check([item["kind"] for item in fixture.snapshot()["requests"]][-1:] == ["hostile"],
           "the hostile question never reached the fixture as one request")
     hostile_text = HOSTILE_ANSWER
-    transcript = panel.locator(".ant-drawer-body, .ant-modal-body").first
+    transcript = panel.locator(".detail-body")
     expect(transcript.get_by_text(re.compile(r"Cluster\s+looks\s+healthy")).first).to_be_visible(timeout=30000)
     check(transcript.locator("script").count() == 0, "a script element from the answer reached the transcript")
     check(transcript.locator("img[src='x']").count() == 0, "an image from the answer reached the transcript")
@@ -750,17 +753,18 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     button(card, settings["common"]["add"]).click()
     off_modal = page.get_by_role("dialog", name=settings["ai"]["addService"], exact=True)
     expect(off_modal).to_be_visible()
-    off_switch = off_modal.locator(".ant-switch")
+    off_switch = off_modal.locator("[data-form-field=is_default]").get_by_role("switch")
     expect(off_switch).to_have_count(1, timeout=12000)
-    expect(off_switch).not_to_have_class(re.compile(r"\bant-switch-small\b"), timeout=12000)
+    expect(off_switch).to_have_css("height", "20px")
     expect(off_switch).to_be_checked()
     off_switch.click()
     expect(off_switch).not_to_be_checked()
-    off_modal.locator(".ant-select-selector").first.click()
-    off_custom = page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter(
+    off_modal.get_by_role("combobox").first.click()
+    off_custom = page.get_by_role("option").filter(
         has_text=re.compile(r"^" + re.escape(settings["ai"]["presetName"]["custom"]) + r"$"))
     expect(off_custom).to_be_visible()
     off_custom.click()
+    expect(off_modal.get_by_role("combobox").first).to_be_focused()
     expect(off_switch).not_to_be_checked()
     off_modal.get_by_label(settings["ai"]["name"], exact=True).fill(off_name)
     off_modal.get_by_label(settings["ai"]["baseUrl"], exact=True).fill(fixture.base)
@@ -787,12 +791,12 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
         has=page.get_by_role("heading", name=settings["ai"]["service"], exact=True))
     expect(card.get_by_text(off_name, exact=True)).to_be_visible()
     expect(card.get_by_text(config_name, exact=True)).to_be_visible()
-    off_row = card.locator("tr.ant-table-row").filter(has_text=off_name)
-    first_row = card.locator("tr.ant-table-row").filter(
+    off_row = card.locator("[data-slot=table-body] [data-proximity-index]").filter(has_text=off_name)
+    first_row = card.locator("[data-slot=table-body] [data-proximity-index]").filter(
         has_text=re.compile(re.escape(config_name) + r"(?!-)"))
-    expect(off_row.locator(".ant-tag")).to_have_count(0, timeout=12000)
+    expect(off_row.locator("[data-slot=badge-label]")).to_have_count(0, timeout=12000)
     expect(off_row.get_by_text("—", exact=True)).to_be_visible()
-    expect(first_row.locator(".ant-tag")).to_have_count(1, timeout=12000)
+    expect(first_row.locator("[data-slot=badge-label]")).to_have_count(1, timeout=12000)
     expect(first_row.get_by_text(settings["ai"]["default"], exact=True)).to_be_visible()
     both = page.request.get(server.base + CONFIGS)
     check(both.status == 200, f"off-switch AI config GET HTTP {both.status}")
@@ -865,9 +869,9 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     expect(page.get_by_role("heading", name=settings["page"]["title"], exact=True)).to_be_visible()
     card = page.locator("section.settings-section").filter(
         has=page.get_by_role("heading", name=settings["ai"]["service"], exact=True))
-    omit_row = card.locator("tr.ant-table-row").filter(has_text=omit_name)
+    omit_row = card.locator("[data-slot=table-body] [data-proximity-index]").filter(has_text=omit_name)
     expect(omit_row).to_have_count(1, timeout=12000)
-    expect(omit_row.locator(".ant-tag")).to_have_count(0, timeout=12000)
+    expect(omit_row.locator("[data-slot=badge-label]")).to_have_count(0, timeout=12000)
     button(omit_row, settings["common"]["delete"]).click()
     confirm_popconfirm(page)
     expect(omit_row).to_have_count(0, timeout=12000)
@@ -883,7 +887,7 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
     report["last_step"] = "optional-default-persisted"
 
     button(card, settings["common"]["delete"]).click()
-    popconfirm = page.locator(".ant-popconfirm")
+    popconfirm = page.get_by_role("dialog")
     # 12.7 asks the confirmation to name what is being deleted, so resolve the placeholder
     # and assert the real name is in the prompt rather than the raw catalogue string.
     delete_prompt = settings["ai"]["deleteConfirm"].replace("{{name}}", config_name)

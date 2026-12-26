@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -23,7 +24,7 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en: { deploy: deployLocale } }, defaultNS: "deploy", interpolation: { escapeValue: false } });
 
 const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
-const { Form } = await import("antd");
+const { DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const NodeSection = (await import("../src/pages/deploy/DeployNodeSection.tsx")).default;
 const { nodeDisplayName, nodeRankAddress } = await import("../src/nodeDisplay.ts");
 const { deploymentTargetLabel, runtimeNodesLabel, actualNodesDiffer } = await import("../src/pages/DeploymentsPage.tsx");
@@ -89,9 +90,9 @@ function renderSection(values: Record<string, unknown>, modelReady = true) {
   installFleet(api as never, nodes as never);
   return render(
     <I18nextProvider i18n={i18n}>
-      <Form initialValues={values}>
+      <DeploymentForm form={createDeployForm(values)}>
         <NodeSection fleet={null} knownNodes={new Map()} selection={undefined as never} modelReady={modelReady} result={null} onNodeMode={() => {}} />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
 }

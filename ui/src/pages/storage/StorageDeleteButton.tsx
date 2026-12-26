@@ -1,10 +1,10 @@
-import { useState } from "react";
-import { Button, Popconfirm, Tooltip } from "antd";
-import { DeleteOutlined } from "@ant-design/icons";
+import { TableAction } from "@/components/resourceTable/TableAction";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { Button } from "../../components/ui/button";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { DisabledReason } from "../../ui-kit/DisabledReason";
 import { storageTypeInfo, type Storage } from "../../storageTypes";
-import { WithReason } from "./StorageBrowseActions";
 
 /** The words of the delete confirmation, for the list's button and the detail page's menu alike. */
 export function storageDeleteConfirmText(t: TFunction<"storage">, storage: Storage) {
@@ -22,30 +22,27 @@ export default function StorageDeleteButton({ storage, loading, link = false, on
   loading?: boolean;
   /** An icon for a table row's actions; a normal danger button otherwise. */
   link?: boolean;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<unknown>;
 }) {
   const { t } = useTranslation("storage");
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const text = storageDeleteConfirmText(t, storage);
+  const button = link
+    ? <TableAction icon="delete" label={t("actions.delete")} loading={loading} />
+    : <Button variant="destructive" loading={loading}>{t("actions.delete")}</Button>;
   if (storage.is_default) {
-    const button = link
-      ? <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={t("actions.delete")} />
-      : <Button danger>{t("actions.delete")}</Button>;
-    return <WithReason reason={t("actions.deleteDefaultBlocked")}>{button}</WithReason>;
+    return <DisabledReason reason={t("actions.deleteDefaultBlocked")}>{button}</DisabledReason>;
   }
-  return (
-    <Popconfirm
+  const popover = (
+    <ConfirmPopover
+      destructive
       title={text.title}
-      description={text.description}
-      okText={text.okText}
+      confirmText={text.okText}
       cancelText={text.cancelText}
-      okButtonProps={{ danger: true }}
       onConfirm={onConfirm}
-      onOpenChange={setConfirmOpen}
+      trigger={button}
     >
-      {link
-        ? <Tooltip title={t("actions.delete")} open={confirmOpen ? false : undefined}><Button size="small" type="text" danger loading={loading} icon={<DeleteOutlined />} aria-label={t("actions.delete")} /></Tooltip>
-        : <Button danger loading={loading}>{t("actions.delete")}</Button>}
-    </Popconfirm>
+      <div className="text-label text-fg-muted [overflow-wrap:anywhere]">{text.description}</div>
+    </ConfirmPopover>
   );
+  return popover;
 }

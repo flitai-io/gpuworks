@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { Instance } from "../api";
 import TimeRangePicker, { type TimeRangeValue } from "../components/TimeRangePicker";
 import { Button } from "../components/ui/button";
-import { Switch } from "../components/ui/switch";
+import { Switch } from "../ui-kit/Switch";
 import { PortalContainerProvider, usePortalContainer } from "../lib/portal-container-context";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { Checkbox } from "./DeploymentControls";
@@ -65,7 +65,7 @@ export default function InstanceLogs({ inst, live, timeline, runtimeLine, logExp
         <header className="deployment-log-toolbar">
           <h4 className="deployment-section-title">{t("instance.tab.logs")}</h4>
           <div className="deployment-log-controls">
-            <TimeRangePicker deploymentDetail value={range} onChange={setRange} size="small" className="deployment-log-range"
+            <TimeRangePicker value={range} onChange={setRange} size="small" className="deployment-log-range"
               liveLabel={live ? t("timeRange.live") : t("timeRange.recent")} />
             <Checkbox checked={follow} onChange={(e) => setFollow(e.target.checked)}>
               {t("instance.followLogs")}

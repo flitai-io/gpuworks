@@ -1,12 +1,20 @@
+import { message } from "../../ui-kit/feedback";
+import { FormField } from "../../ui-kit/form/FormField";
+import { Notice } from "../../ui-kit/Notice";
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "../../components/ui/accordion";
+import { Input } from "../../components/ui/input";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Collapse, Form, Input, Space, Tag, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
 import { api, type ServerListen } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import SettingsSection from "./SettingsSection";
 
-const { Text } = Typography;
 
 interface FormValues {
   console: string;
@@ -50,7 +58,15 @@ export default function ServerListenCard() {
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [restarting, setRestarting] = useState(false);
-  const [form] = Form.useForm<FormValues>();
+  const form = useForm<FormValues>({
+    mode: "onChange",
+    defaultValues: { console: "", agent: "", gateway: "" },
+    resolver: zodResolver(z.object({
+      console: z.string().refine((value) => Boolean(value.trim()), t("listen.consoleRequired")),
+      agent: z.string(),
+      gateway: z.string(),
+    })),
+  });
 
   const load = useCallback(() => {
     return api
@@ -58,7 +74,7 @@ export default function ServerListenCard() {
       .then((value) => {
         setListen(value);
         setLoadError("");
-        form.setFieldsValue(formOf(value));
+        form.reset(formOf(value));
       })
       .catch((error) => setLoadError(apiErrorText(tCommon, error)));
   }, [form, tCommon]);
@@ -67,13 +83,7 @@ export default function ServerListenCard() {
     void load();
   }, [load]);
 
-  const save = async () => {
-    let values: FormValues;
-    try {
-      values = await form.validateFields();
-    } catch {
-      return;
-    }
+  const save = form.handleSubmit(async (values) => {
     setSaving(true);
     try {
       const saved = await api.updateServerListen({
@@ -82,14 +92,14 @@ export default function ServerListenCard() {
         gateway: splitAddresses(values.gateway),
       });
       setListen(saved);
-      form.setFieldsValue(formOf(saved));
+      form.reset(formOf(saved));
       message.success(t("listen.saved"));
     } catch (error) {
       message.error(apiErrorText(tCommon, error));
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   const restart = async () => {
     setRestarting(true);
@@ -110,66 +120,53 @@ export default function ServerListenCard() {
   return (
     <SettingsSection
       title={t("listen.title")}
-      extra={<Button type="primary" loading={saving} disabled={!editable} onClick={() => void save()}>{t("common.save")}</Button>}
+      extra={<Button loading={saving} disabled={!editable} onClick={() => void save()}>{t("common.save")}</Button>}
     >
-      <Space direction="vertical" size={12} style={{ width: "100%", maxWidth: 860 }}>
-        <Text type="secondary">{t("listen.description")} <HelpTip content={t("listen.descriptionHelp")} /></Text>
-        {loadError && <Alert type="error" showIcon message={loadError} />}
+      <div className="flex flex-col gap-3" style={{ width: "100%", maxWidth: 860 }}>
+        <span className="text-fg-muted">{t("listen.description")} <HelpTip content={t("listen.descriptionHelp")} /></span>
+        {loadError && <Notice tone="danger" title={loadError} />}
         {listen && !listen.editable && (
-          <Alert type="info" showIcon message={listen.per_member ? t("listen.perMember") : listen.overridden ? t("listen.overridden") : t("listen.noConfig")} />
+          <Notice tone="info" title={listen.per_member ? t("listen.perMember") : listen.overridden ? t("listen.overridden") : t("listen.noConfig")} />
         )}
         {listen?.restart_pending && (
-          <Alert
-            type="warning"
-            showIcon
-            message={t("listen.pending")}
-            description={listen.restart_mode === "command" ? t("listen.restartCommand", { command: listen.restart_command }) : undefined}
+          <Notice tone="warning" title={t("listen.pending")}
             action={listen.restart_mode === "self" ? (
-              <Button size="small" danger loading={restarting} onClick={() => void restart()}>{t("listen.restartNow")}</Button>
+              <Button variant="destructive" size="sm" loading={restarting} onClick={() => void restart()}>{t("listen.restartNow")}</Button>
             ) : undefined}
-          />
+          >{listen.restart_mode === "command" ? t("listen.restartCommand", { command: listen.restart_command }) : undefined}</Notice>
         )}
-        <Form form={form} layout="vertical" disabled={!editable}>
-          <Form.Item
-            label={t("listen.console")}
-            name="console"
-            extra={t("listen.consoleHelp")}
-            rules={[{ required: true, whitespace: true, message: t("listen.consoleRequired") }]}
-          >
-            <Input placeholder="192.0.2.156:8800" />
-          </Form.Item>
-          <Collapse
-            ghost
-            items={[{
-              key: "advanced",
-              label: t("listen.advanced"),
-              children: (
-                <>
-                  <Form.Item label={t("listen.agent")} name="agent" extra={t("listen.agentHelp")}>
-                    <Input placeholder={t("listen.inherit")} />
-                  </Form.Item>
-                  <Form.Item label={t("listen.gateway")} name="gateway" extra={t("listen.gatewayHelp")}>
-                    <Input placeholder={t("listen.inherit")} />
-                  </Form.Item>
-                </>
-              ),
-            }]}
-          />
-        </Form>
+        <div className="flex flex-col gap-3">
+          <FormField control={form.control} name="console" required label={t("listen.console")} description={t("listen.consoleHelp")}>
+            {(field) => <Input {...field} aria-label={t("listen.console")} disabled={!editable} placeholder="192.0.2.156:8800" />}
+          </FormField>
+          <Accordion type="single" collapsible>
+            <AccordionItem value="advanced">
+              <AccordionTrigger>{t("listen.advanced")}</AccordionTrigger>
+              <AccordionContent className="flex flex-col gap-3">
+                <FormField control={form.control} name="agent" label={t("listen.agent")} description={t("listen.agentHelp")}>
+                  {(field) => <Input {...field} disabled={!editable} placeholder={t("listen.inherit")} />}
+                </FormField>
+                <FormField control={form.control} name="gateway" label={t("listen.gateway")} description={t("listen.gatewayHelp")}>
+                  {(field) => <Input {...field} disabled={!editable} placeholder={t("listen.inherit")} />}
+                </FormField>
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
+        </div>
         {listen && listen.running.length > 0 && (
           <div>
-            <Text type="secondary">{t("listen.running")}</Text>
+            <span className="text-fg-muted">{t("listen.running")}</span>
             <ul style={{ margin: "4px 0 0", paddingLeft: 20 }}>
               {listen.running.map((binding) => (
                 <li key={binding.addr}>
-                  <Text code>{binding.addr}</Text>{" "}
-                  {binding.functions.map((fn) => <Tag key={fn}>{t(`listen.function.${fn}`)}</Tag>)}
+                  <code>{binding.addr}</code>{" "}
+                  {binding.functions.map((fn) => <Badge key={fn}>{t(`listen.function.${fn}`)}</Badge>)}
                 </li>
               ))}
             </ul>
           </div>
         )}
-      </Space>
+      </div>
     </SettingsSection>
   );
 }

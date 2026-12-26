@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { InfoCircleOutlined } from "@ant-design/icons";
-import { Modal, Tabs, Tooltip } from "antd";
+import { useEffect, useState } from "react";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { HelpTip } from "../ui-kit/HelpTip";
+import { Tabs, TabsList, TabItem, TabPanel } from "../ui-kit/Tabs";
 
 import { Button } from "../components/ui/button";
 import { useTranslation } from "react-i18next";
@@ -20,10 +21,22 @@ function PolicyCard({ dep, onChanged }: { dep: Deployment; onChanged: () => void
   const isAdmin = useIsAdmin();
   const schedules = useSchedules(dep.id);
   const [editing, setEditing] = useState(false);
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
+  const [busy, setBusy] = useState(false);
+  // The policy editors own their requests and expose pending actions through aria-busy.
+  const isSaving = () => Boolean(content?.querySelector('[aria-busy="true"]'));
+  useEffect(() => {
+    if (!content) return;
+    const element = content;
+    const observer = new MutationObserver(() => setBusy(Boolean(element.querySelector('[aria-busy="true"]'))));
+    observer.observe(element, { subtree: true, attributes: true, attributeFilter: ["aria-busy"], childList: true });
+    return () => observer.disconnect();
+  }, [content]);
+  const [visited, setVisited] = useState<string[]>([]);
   const context = { dep, schedules, onChanged };
   const sections = policySections.filter((section) => section.visible(dep));
   const editButton = isAdmin && (
-    <Button className="ms-1 align-middle" variant="tertiary" size="xs" aria-label={t("schedulingPolicy.edit")} onClick={() => setEditing(true)}>
+    <Button className="ms-1 align-middle" variant="tertiary" size="xs" aria-label={t("schedulingPolicy.edit")} onClick={() => { setVisited([sections[0].key]); setEditing(true); }}>
       {t("detail.edit")}
     </Button>
   );
@@ -32,9 +45,7 @@ function PolicyCard({ dep, onChanged }: { dep: Deployment; onChanged: () => void
       <DeploymentInfoList>
         <DeploymentInfoField
           label={t("schedulingPolicy.title")}
-          hint={<Tooltip title={t("schedulingPolicy.help")} trigger={["hover", "focus"]}>
-                <InfoCircleOutlined role="img" aria-label={t("schedulingPolicy.helpLabel")} tabIndex={0} style={{ fontSize: 13, cursor: "help" }} />
-              </Tooltip>}
+          hint={<HelpTip content={t("schedulingPolicy.help")} label={t("schedulingPolicy.helpLabel")} />}
         >
             <div>
               {sections.map(section => t("schedulingPolicy.item", {
@@ -46,17 +57,25 @@ function PolicyCard({ dep, onChanged }: { dep: Deployment; onChanged: () => void
         </DeploymentInfoField>
       </DeploymentInfoList>
       {editing && (
-        <Modal
-          open
-          width={720}
-          title={t("schedulingPolicy.title")}
-          onCancel={() => setEditing(false)}
-          footer={<Button variant="tertiary" size="md" onClick={() => setEditing(false)}>{t("schedulingPolicy.close")}</Button>}
-        >
-          <Tabs
-            items={sections.map((section) => ({ key: section.key, label: t(section.label), children: section.render(context) }))}
-          />
-        </Modal>
+        <Dialog open disablePointerDismissal={busy} onOpenChange={(open, event) => {
+          if (!open && isSaving()) event.cancel();
+          else if (!open) setEditing(false);
+        }}>
+          <DialogContent ref={setContent} nestedBackdrop closeButtonDisabled={busy} closeButtonLabel={t("common:actions.close")} className="flex flex-col" style={{ width: 720, maxWidth: "calc(100vw - 32px)" }}>
+            <DialogHeader><DialogTitle>{t("schedulingPolicy.title")}</DialogTitle></DialogHeader>
+            <Tabs defaultValue={sections[0]?.key}
+              onValueChange={key => setVisited(keys => keys.includes(key) ? keys : [...keys, key])}
+              variant="underline" className="min-h-0 overflow-auto">
+              <TabsList aria-label={t("schedulingPolicy.title")}>
+                {sections.map(section => <TabItem key={section.key} value={section.key} label={t(section.label)} />)}
+              </TabsList>
+              {sections.map(section => <TabPanel key={section.key} value={section.key} keepMounted={visited.includes(section.key)} className="pt-3">{section.render(context)}</TabPanel>)}
+            </Tabs>
+            <DialogFooter>
+              <Button variant="tertiary" size="md" disabled={busy} onClick={() => { if (!isSaving()) setEditing(false); }}>{t("schedulingPolicy.close")}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </section>
   );

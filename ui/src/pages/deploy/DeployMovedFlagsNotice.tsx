@@ -1,5 +1,6 @@
+import { Button } from "../../components/ui/button";
+import { Alert } from "../../pages/DeploymentControls";
 import { useState } from "react";
-import { Alert, Button } from "antd";
 import { useTranslation } from "react-i18next";
 import type { MovedLaunchFlag } from "../../api";
 
@@ -19,22 +20,12 @@ export default function DeployMovedFlagsNotice({
   const [dismissed, setDismissed] = useState("");
   if (!moved?.length || dismissed === signature) return null;
   return (
-    <Alert
-      className="deploy-moved-flags"
-      type="info"
-      showIcon
-      message={t("launchConfig.moved", {
+    <Alert className="deploy-moved-flags" type="info" showIcon message={t("launchConfig.moved", {
         keys: moved.map((item) => item.key).join(", "),
-      })}
-      action={
-        <Button
-          size="small"
-          type="text"
-          onClick={() => setDismissed(signature)}
-        >
+      })} action={
+        <Button size="sm" onClick={() => setDismissed(signature)} variant="ghost">
           {t("launchConfig.movedDismiss")}
         </Button>
-      }
-    />
+      } />
   );
 }

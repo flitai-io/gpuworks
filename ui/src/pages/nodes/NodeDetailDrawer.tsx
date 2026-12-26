@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Input, Modal, Space, message } from "antd";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { message } from "../../ui-kit/feedback";
 import { useTranslation } from "react-i18next";
 import {
   api,
@@ -53,6 +56,7 @@ export default function NodeDetailDrawer({
   const [doctor, setDoctor] = useState<NodeDoctorReportData>();
   const [doctorLoading, setDoctorLoading] = useState(false);
   const doctorGeneration = useRef(0);
+  const [renameError, setRenameError] = useState("");
   const [renameLoading, setRenameLoading] = useState(false);
   const [runtimeLoading, setRuntimeLoading] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -75,6 +79,7 @@ export default function NodeDetailDrawer({
       alive = false;
     };
   }, [node, initialTab]);
+  useEffect(() => setRenameOpen(false), [node?.uuid]);
   const shown = full ?? node;
   // An update answers with the node without its token; keep the one the
   // detail read carried.
@@ -99,14 +104,15 @@ export default function NodeDetailDrawer({
   };
 
   const rename = async () => {
-    if (!node) return;
+    if (!node || renameLoading) return;
+    setRenameError("");
     setRenameLoading(true);
     try {
       merge(await api.renameNode(node.uuid, renameValue.trim()));
       message.success(t("rename.updated"));
       setRenameOpen(false);
     } catch (e) {
-      message.error(t("rename.failed", { detail: (e as Error).message }));
+      setRenameError(t("rename.failed", { detail: (e as Error).message }));
     } finally {
       setRenameLoading(false);
     }
@@ -135,14 +141,14 @@ export default function NodeDetailDrawer({
       subtitle={node && shown?.name && shown.name !== node.hostname ? node.hostname : undefined}
       extra={
         node && (
-          <Space wrap>
+          <div className="flex flex-wrap items-center gap-2">
             <NodeReconnectButton node={shown ?? node} onUpdated={setFull} />
-            <Button size="small" aria-label={doctor ? t("doctorChecks.rerun") : t("action.doctor")} loading={doctorLoading} onClick={runDoctor}>
+            <Button variant="secondary" size="sm" aria-label={doctor ? t("doctorChecks.rerun") : t("action.doctor")} loading={doctorLoading} onClick={runDoctor}>
               {doctor ? t("doctorChecks.rerun") : t("action.doctor")}
             </Button>
             <AIAssistant task="node.health" subject={{ kind: "node", uuid: node.uuid, label: nodeDisplayName(node) }} buttonSize="small" />
             {isAdmin && <AgentUpgradeButton nodeUUID={node.uuid} online={shown?.state === "online"} eligibility={shown?.agent_eligibility} phase={upgradePhase} onUpgrade={() => onUpgrade(shown ?? node)} />}
-          </Space>
+          </div>
         )
       }
       banner={shown && <NodeRecoveryStatus node={shown} onUpdated={setFull} />}
@@ -161,6 +167,7 @@ export default function NodeDetailDrawer({
                     upgradePhase={upgradePhase}
                     runtimeLoading={runtimeLoading}
                     onRename={() => {
+                      setRenameError("");
                       setRenameValue(shown.name || "");
                       setRenameOpen(true);
                     }}
@@ -184,22 +191,23 @@ export default function NodeDetailDrawer({
           : undefined
       }
     >
-      <Modal
-        title={t("rename.title")}
-        open={renameOpen}
-        onCancel={() => setRenameOpen(false)}
-        onOk={rename}
-        confirmLoading={renameLoading}
-        okText={t("action.save")}
-        cancelText={t("action.cancel")}
-      >
-        <Input
-          value={renameValue}
-          maxLength={255}
-          onChange={(e) => setRenameValue(e.target.value)}
-          placeholder={t("rename.placeholder")}
-        />
-      </Modal>
+      <Dialog open={renameOpen} onOpenChange={open => { if (!renameLoading) setRenameOpen(open); }}>
+        <DialogContent nestedBackdrop closeButtonLabel={t("common:actions.close")} closeButtonDisabled={renameLoading}>
+          <DialogHeader><DialogTitle>{t("rename.title")}</DialogTitle></DialogHeader>
+          <Input
+            aria-label={t("detail.name")}
+            value={renameValue}
+            maxLength={255}
+            onChange={(e) => setRenameValue(e.target.value)}
+            placeholder={t("rename.placeholder")}
+          />
+          {renameError && <p role="alert" className="text-body text-fg-danger">{renameError}</p>}
+          <DialogFooter>
+            <Button variant="secondary" disabled={renameLoading} onClick={() => setRenameOpen(false)}>{t("action.cancel")}</Button>
+            <Button loading={renameLoading} onClick={rename}>{t("action.save")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </DetailDrawer>
   );
 }

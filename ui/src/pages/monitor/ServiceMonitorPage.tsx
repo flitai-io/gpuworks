@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Alert, Button, Card, Col, Row, Skeleton, Space, Tabs, Typography } from "antd";
+import { Button } from "../../components/ui/button";
+import { Notice } from "../../ui-kit/Notice";
+import { TabItem, Tabs, TabsList } from "../../ui-kit/Tabs";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { APIError } from "../../apiError";
@@ -11,7 +13,10 @@ import AsOfCaption from "./AsOfCaption";
 import InfoTitle from "./InfoTitle";
 import { serviceSeriesName } from "./monitorSeries";
 import { formatPlacement } from "./placement";
+import LoadingLines from "./LoadingLines";
+import Panel from "./Panel";
 import PdCard from "./PdCard";
+import RetryNotice from "./RetryNotice";
 import ReplicaTable from "./ReplicaTable";
 import LatencyBreakdown from "./LatencyBreakdown";
 import LiveRequestsOverview from "./LiveRequestsOverview";
@@ -50,7 +55,6 @@ export default function ServiceMonitorPage() {
 
 function ServiceMonitorPageContent() {
   const { t } = useTranslation("monitoring");
-  const { t: tCommon } = useTranslation("common");
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { range } = useTimeRange();
@@ -79,7 +83,7 @@ function ServiceMonitorPageContent() {
   const chartWindow = useMemo(() => rangeWindow(range), [range, data]);
 
   if (!validId) {
-    return <Alert type="error" showIcon message={t("deployment.notFound")} />;
+    return <Notice tone="danger" title={t("deployment.notFound")} />;
   }
   const notFound = error instanceof APIError && error.status === 404;
   // A deleted deployment's page names it by the name it left and points at
@@ -93,30 +97,22 @@ function ServiceMonitorPageContent() {
     const series = layoutData.charts[key] ?? [];
     const hasData = series.some((entry) => entry.points?.length > 0);
     return (
-      <Col key={key} xs={24} md={12} xl={8}>
-        <Card
-          size="small"
-          title={<InfoTitle title={t(`deployment.charts.${key}`)} help={t(`deployment.${key}Help`)} />}
-        >
-          {hasData ? (
-            <TimeSeriesChart
-              series={series}
-              height={CHART_HEIGHT}
-              group="monitor-service"
-              xRange={chartWindow}
-              seriesName={seriesName}
-              {...(key === "kv" ? { leftName: t("metrics.usage_pct"), yRange: PERCENT_RANGE, rightAxis: kvHitRateAxis } : {})}
-            />
-          ) : (
-            <Typography.Text
-              type="secondary"
-              style={{ height: CHART_HEIGHT, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}
-            >
-              {t(engineOnly && ENGINE_ONLY_CHARTS.has(key) ? "deployment.charts.engineOnly" : "deployment.charts.notCollected")}
-            </Typography.Text>
-          )}
-        </Card>
-      </Col>
+      <Panel key={key} title={<InfoTitle title={t(`deployment.charts.${key}`)} help={t(`deployment.${key}Help`)} />}>
+        {hasData ? (
+          <TimeSeriesChart
+            series={series}
+            height={CHART_HEIGHT}
+            group="monitor-service"
+            xRange={chartWindow}
+            seriesName={seriesName}
+            {...(key === "kv" ? { leftName: t("metrics.usage_pct"), yRange: PERCENT_RANGE, rightAxis: kvHitRateAxis } : {})}
+          />
+        ) : (
+          <span className="flex items-center justify-center text-center text-fg-subtle" style={{ height: CHART_HEIGHT }}>
+            {t(engineOnly && ENGINE_ONLY_CHARTS.has(key) ? "deployment.charts.engineOnly" : "deployment.charts.notCollected")}
+          </span>
+        )}
+      </Panel>
     );
   };
 
@@ -139,11 +135,9 @@ function ServiceMonitorPageContent() {
         toolbar={<TimeRangeControl />}
         extra={
           <>
-            <Button onClick={() => navigate("/monitor")}>{t("deployment.backToMonitor")}</Button>
+            <Button variant="tertiary" onClick={() => navigate("/monitor")}>{t("deployment.backToMonitor")}</Button>
             {deletedName === undefined && (
-              <Link to={`/deployments?deployment=${deploymentId}`}>
-                <Button type="primary">{t("deployment.goToDeployment")}</Button>
-              </Link>
+              <Button asChild><Link to={`/deployments?deployment=${deploymentId}`}>{t("deployment.goToDeployment")}</Link></Button>
             )}
           </>
         }
@@ -151,30 +145,22 @@ function ServiceMonitorPageContent() {
       <MemberCoverageNotice coverages={[data, distributions.data]} className="monitor-coverage-notice" />
 
       {deletedName !== undefined && (
-        <Alert
-          type="info"
-          showIcon
-          message={t("deployment.deleted.title", { name: deletedName || `#${deploymentId}` })}
-          description={t("deployment.deleted.help")}
+        <Notice
+          title={t("deployment.deleted.title", { name: deletedName || `#${deploymentId}` })}
           action={
-            <Link to={`/analytics/usage?range=30d&deployment=${deploymentId}`}>
-              <Button size="small">{t("deployment.deleted.openAnalytics")}</Button>
-            </Link>
+            <Button asChild size="sm" variant="tertiary">
+              <Link to={`/analytics/usage?range=30d&deployment=${deploymentId}`}>{t("deployment.deleted.openAnalytics")}</Link>
+            </Button>
           }
-        />
+        >
+          {t("deployment.deleted.help")}
+        </Notice>
       )}
-      {notFound && deletedName === undefined && <Alert type="error" showIcon message={t("deployment.notFound")} />}
+      {notFound && deletedName === undefined && <Notice tone="danger" title={t("deployment.notFound")} />}
       {error && !notFound && (
-        <Alert
-          type="error"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message={t("deployment.loadFailed")}
-          description={error.message}
-          action={<Button size="small" onClick={() => refetch()}>{tCommon("actions.retry")}</Button>}
-        />
+        <RetryNotice className="mb-4" title={t("deployment.loadFailed")} reason={error.message} onRetry={() => void refetch()} />
       )}
-      {loading && !data && <Skeleton active paragraph={{ rows: 8 }} />}
+      {loading && !data && <LoadingLines rows={8} />}
 
       {layoutData && (
         <div hidden={!data}>
@@ -182,90 +168,80 @@ function ServiceMonitorPageContent() {
           <PickedRangeNote />
 
           {layoutData.deployment.no_ready_replica && (
-            <Alert
-              type="warning"
-              showIcon
-              style={{ marginBottom: 16 }}
-              message={t("deployment.noReadyReplicas")}
-              description={t("deployment.noReadyReplicasDetail")}
-            />
+            <Notice tone="warning" role="alert" className="mb-4" title={t("deployment.noReadyReplicas")}>
+              {t("deployment.noReadyReplicasDetail")}
+            </Notice>
           )}
           {layoutData.pd && <PdCard pd={layoutData.pd} />}
 
           <div className="monitor-service-top">
-            <Card size="small">
+            <Panel compact>
               <LatencyBreakdown deploymentId={deploymentId} range={range} pd={layoutData.pd != null} />
-            </Card>
-            <Card size="small">
+            </Panel>
+            <Panel compact>
               <ServiceHealthCard data={layoutData} />
-            </Card>
+            </Panel>
           </div>
           <LiveRequestsOverview deploymentId={deploymentId} replicas={layoutData.replicas} />
 
-          <Tabs
-            activeKey={tab}
-            onChange={(next) => setTab(next as ServiceTab)}
-            items={[
-              { key: "overview", label: t("deployment.tabs.overview") },
-              { key: "live", label: t("requests.live") },
-              { key: "history", label: t("requests.history") },
-            ]}
-          />
+          <Tabs variant="underline" value={tab} onValueChange={(next) => setTab(next as ServiceTab)}>
+            <TabsList aria-label={title} className="mb-4">
+              <TabItem value="overview" label={t("deployment.tabs.overview")} />
+              <TabItem value="live" label={t("requests.live")} />
+              <TabItem value="history" label={t("requests.history")} />
+            </TabsList>
+          </Tabs>
           {tab !== "overview" && (
-            <Card title={<InfoTitle title={t("requests.title")} help={t("requests.help")} />}>
+            <Panel title={<InfoTitle title={t("requests.title")} help={t("requests.help")} />}>
               <RequestView view={tab} deploymentId={deploymentId} range={range} replicas={layoutData.replicas} pd={layoutData.pd != null} />
-            </Card>
+            </Panel>
           )}
           {tab === "overview" && (
             <>
               {layoutData.alignment && (
-                <Card size="small" style={{ marginBottom: 16 }} title={<InfoTitle title={t("deployment.alignment")} help={t("deployment.alignmentHelp")} />}>
-                  <Space size={16} wrap>
-                    <Typography.Text>{t("deployment.alignmentProxy")}: {layoutData.alignment.proxy_requests}</Typography.Text>
-                    <Typography.Text>{t("deployment.alignmentEngine")}: {layoutData.alignment.engine_completed}</Typography.Text>
-                    <Typography.Text>{t("deployment.alignmentErrors")}: {layoutData.alignment.client_errors}</Typography.Text>
-                    <Typography.Text>{t("deployment.alignmentServerErrors")}: {layoutData.alignment.server_errors}</Typography.Text>
-                    <Typography.Text>{t("deployment.alignmentInFlight")}: {layoutData.alignment.in_flight}</Typography.Text>
-                  </Space>
+                <Panel className="mb-4" title={<InfoTitle title={t("deployment.alignment")} help={t("deployment.alignmentHelp")} />}>
+                  <div className="flex flex-wrap gap-4 text-fg-muted">
+                    <span>{t("deployment.alignmentProxy")}: {layoutData.alignment.proxy_requests}</span>
+                    <span>{t("deployment.alignmentEngine")}: {layoutData.alignment.engine_completed}</span>
+                    <span>{t("deployment.alignmentErrors")}: {layoutData.alignment.client_errors}</span>
+                    <span>{t("deployment.alignmentServerErrors")}: {layoutData.alignment.server_errors}</span>
+                    <span>{t("deployment.alignmentInFlight")}: {layoutData.alignment.in_flight}</span>
+                  </div>
                   {/* A transient gap (requests still in flight, counters
                       sampled mid-window) is not a loss; only a discrepancy the
                       server has seen persist gets the red sentence. */}
                   {layoutData.alignment.discrepancy_persistent && (
-                    <Typography.Text type="danger" style={{ display: "block", marginTop: 6 }}>
+                    <span className="mt-1.5 block text-fg-danger">
                       {t("deployment.alignmentLost", { count: layoutData.alignment.lost })}
-                    </Typography.Text>
+                    </span>
                   )}
-                </Card>
+                </Panel>
               )}
 
-              <Row gutter={[16, 16]}>
+              <div className="grid grid-cols-1 gap-4 min-[768px]:grid-cols-2 min-[1200px]:grid-cols-3">
                 {CHART_KEYS.slice(0, LEADING_CHARTS).map(renderChart)}
-                <Col xs={24} md={12} xl={8}>
-                  <Card size="small" title={<InfoTitle title={t("distribution.inputOutput")} help={t("distribution.help.inputOutput")} />}>
-                    <DistributionState state={distributions} height={CHART_HEIGHT}>
-                      {(dist) => <InputOutputHeatmap dist={dist} height={CHART_HEIGHT} />}
-                    </DistributionState>
-                  </Card>
-                </Col>
-                <Col xs={24} md={12} xl={8}>
-                  <Card size="small" title={<InfoTitle title={t("distribution.uncachedTTFT")} help={t("distribution.help.uncachedTTFT")} />}>
-                    <DistributionState state={distributions} height={CHART_HEIGHT}>
-                      {(dist) => <UncachedTTFTHeatmap dist={dist} height={CHART_HEIGHT} />}
-                    </DistributionState>
-                  </Card>
-                </Col>
+                <Panel title={<InfoTitle title={t("distribution.inputOutput")} help={t("distribution.help.inputOutput")} />}>
+                  <DistributionState state={distributions} height={CHART_HEIGHT}>
+                    {(dist) => <InputOutputHeatmap dist={dist} height={CHART_HEIGHT} />}
+                  </DistributionState>
+                </Panel>
+                <Panel title={<InfoTitle title={t("distribution.uncachedTTFT")} help={t("distribution.help.uncachedTTFT")} />}>
+                  <DistributionState state={distributions} height={CHART_HEIGHT}>
+                    {(dist) => <UncachedTTFTHeatmap dist={dist} height={CHART_HEIGHT} />}
+                  </DistributionState>
+                </Panel>
                 {CHART_KEYS.slice(LEADING_CHARTS).map(renderChart)}
-              </Row>
-              <Card
-                style={{ marginTop: 16 }}
+              </div>
+              <Panel
+                className="mt-4"
                 title={<InfoTitle title={t("deployment.replicas")} help={t("deployment.replicasHelp")} />}
               >
                 <ReplicaTable replicas={layoutData.replicas} deploymentId={deploymentId} loading={loading && !data} />
-              </Card>
+              </Panel>
 
-              <Card style={{ marginTop: 16 }} title={t("deployment.logs.title")}>
+              <Panel className="mt-4" title={t("deployment.logs.title")}>
                 <ServiceLogStream deploymentId={deploymentId} logInstances={layoutData.log_instances ?? []} liveInstances={layoutData.live_instances ?? []} range={range} />
-              </Card>
+              </Panel>
             </>
           )}
         </div>

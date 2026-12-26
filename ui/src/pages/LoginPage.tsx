@@ -1,18 +1,26 @@
-import { CloudServerOutlined, LockOutlined, UserOutlined } from "@ant-design/icons";
-import { Alert, Button, Form, Input, Typography } from "antd";
 import { useEffect, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
+import { z } from "zod";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { api } from "../api";
 import { APIError, apiErrorText, productMessageText } from "../apiError";
 import type { SignInOptions } from "../api";
 import LanguageSwitcher from "../components/LanguageSwitcher";
 import ForgotPasswordHint from "../components/ForgotPasswordHint";
 import { BrandMark, useBranding, useDocumentBranding } from "../branding";
-import { Button as ZButton } from "../components/ui/button";
+import { Button } from "../components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../components/ui/input-group";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
+import { FormField } from "../ui-kit/form/FormField";
+import { formSubmit } from "../ui-kit/form/submit";
+import { Notice } from "../ui-kit/Notice";
 import LoginMFAStep, { type MFAChallenge } from "./LoginMFAStep";
 import { throttledText } from "./loginErrors";
 
-const { Title } = Typography;
+const ServerIcon = ConsoleIcon.nodes;
+const UserIcon = ConsoleIcon.account;
+const LockIcon = ConsoleIcon.locked;
 
 /**
  * The slug of the tenant whose sign-in page this is, from /t/<slug>/login;
@@ -55,8 +63,8 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
         </section>
 
         <section className="auth-form-panel">
-          <CloudServerOutlined style={{ color: "#005bd4", fontSize: 24, marginBottom: 16 }} aria-hidden="true" />
-          <Title level={2} className="auth-title">{t("title")}</Title>
+          <ServerIcon size={24} className="mb-4 text-fg-brand" aria-hidden="true" />
+          <h2 className="auth-title font-semibold">{t("title")}</h2>
           <SignInMethods
             onLogin={onLogin}
             tenant={signInPageTenant()}
@@ -121,7 +129,7 @@ export function SignInMethods({ onLogin, tenant, onReturn, mode = "page", onExte
 
   const linkTarget = inModal ? { target: "_blank", rel: "noopener noreferrer" } : {};
   const defaultTenantLink = (
-    <ZButton asChild variant="tertiary" size="lg" className="w-full"><a href="/login" {...linkTarget}>{t("defaultTenantSignIn")}</a></ZButton>
+    <Button asChild variant="tertiary" size="lg" className="w-full"><a href="/login" {...linkTarget}>{t("defaultTenantSignIn")}</a></Button>
   );
   if (missing) return (
     <>
@@ -149,7 +157,7 @@ export function SignInMethods({ onLogin, tenant, onReturn, mode = "page", onExte
       {failed && (
         <div role="alert" className="mb-3 flex items-center justify-between gap-2 text-body text-fg-danger">
           <span>{t("signInOptionsFailed")}</span>
-          <ZButton variant="tertiary" size="sm" onClick={() => setAttempt((n) => n + 1)}>{t("retry")}</ZButton>
+          <Button type="button" variant="tertiary" size="sm" onClick={() => setAttempt((n) => n + 1)}>{t("retry")}</Button>
         </div>
       )}
       {refusal && <p role="alert" className="mb-3 text-body text-fg-danger">{productMessageText(tCommon, refusal)}</p>}
@@ -160,14 +168,14 @@ export function SignInMethods({ onLogin, tenant, onReturn, mode = "page", onExte
         <nav aria-label={t("signInWithOthers")} className="mt-4 flex flex-col gap-2">
           {passwordOffered && <p className="text-label text-fg-muted text-center">{t("signInWithOthers")}</p>}
           {entries.map((e) => (
-            <ZButton key={e.source} asChild variant="tertiary" size="lg">
+            <Button key={e.source} asChild variant="tertiary" size="lg">
               <a href={e.url} {...linkTarget} onClick={inModal ? () => onExternalStart?.() : undefined}>{e.label}</a>
-            </ZButton>
+            </Button>
           ))}
         </nav>
       )}
       {passwordFolded && (
-        <ZButton variant="link" size="md" className="mt-3 w-full" onClick={() => setShowPassword(true)}>{t("localAdminSignIn")}</ZButton>
+        <Button type="button" variant="link" size="md" className="mt-3 w-full" onClick={() => setShowPassword(true)}>{t("localAdminSignIn")}</Button>
       )}
     </>
   );
@@ -207,6 +215,8 @@ export function LoginForm({ onLogin, tenant }: { onLogin: () => void; tenant?: s
   );
 }
 
+type PasswordValues = { username: string; password: string };
+
 function PasswordStep({ tenant, username, notice, onLogin, onChallenge }: {
   tenant?: string;
   username: string;
@@ -215,11 +225,25 @@ function PasswordStep({ tenant, username, notice, onLogin, onChallenge }: {
   onChallenge: (challenge: MFAChallenge) => void;
 }) {
   const { t } = useTranslation("auth");
+  const { t: tCommon } = useTranslation("common");
+  const schema = z.object({
+    username: z.string().refine((value) => value.trim().length > 0, t("usernameRequired")),
+    password: z.string().refine((value) => value.trim().length > 0, t("passwordRequired")),
+  });
+  const formRef = useRef<HTMLFormElement>(null);
+  const form = useForm<PasswordValues>({
+    mode: "onChange",
+    resolver: zodResolver(schema),
+    shouldFocusError: false,
+    defaultValues: { username, password: "" },
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(notice);
-  const [form] = Form.useForm<{ username: string; password: string }>();
+  const [passwordShown, setPasswordShown] = useState(false);
+  const VisibilityIcon = passwordShown ? ConsoleIcon.hide : ConsoleIcon.show;
 
-  async function submit(values: { username: string; password: string }) {
+  async function submit(values: PasswordValues) {
+    if (loading) return;
     setLoading(true);
     setError("");
     try {
@@ -248,21 +272,63 @@ function PasswordStep({ tenant, username, notice, onLogin, onChallenge }: {
   }
 
   return (
-    <Form form={form} layout="vertical" onFinish={submit} requiredMark={false} initialValues={{ username }}>
-      <Form.Item label={t("username")} name="username" rules={[{ required: true, whitespace: true, message: t("usernameRequired") }]}>
-        <Input size="large" prefix={<UserOutlined />} placeholder={t("username")} autoComplete="username" onChange={() => error && setError("")} />
-      </Form.Item>
-      <Form.Item label={t("password")} name="password" rules={[{ required: true, whitespace: true, message: t("passwordRequired") }]}>
-        <Input.Password size="large" prefix={<LockOutlined />} placeholder={t("password")} autoComplete="current-password" onChange={() => error && setError("")} />
-      </Form.Item>
-      <div className="auth-error-slot">
-        {error && <Alert type="error" showIcon message={error} role="alert" />}
+    <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, submit)} className="flex flex-col">
+      <div className="mb-5 flex flex-col gap-5">
+        <FormField control={form.control} name="username" label={t("username")}>
+          {(binding) => (
+            <InputGroup size="lg">
+              <InputGroupAddon><UserIcon aria-hidden="true" /></InputGroupAddon>
+              <InputGroupInput
+                {...binding}
+                aria-required={true}
+                placeholder={t("username")}
+                autoComplete="username"
+                onChange={(event) => { binding.onChange(event); if (error) setError(""); }}
+              />
+            </InputGroup>
+          )}
+        </FormField>
+        <FormField control={form.control} name="password" label={t("password")}>
+          {(binding) => (
+            <InputGroup size="lg">
+              <InputGroupAddon><LockIcon aria-hidden="true" /></InputGroupAddon>
+              <InputGroupInput
+                {...binding}
+                // Keep the password input uncontrolled so React never writes the secret into the DOM value attribute.
+                value={undefined}
+                type={passwordShown ? "text" : "password"}
+                aria-required={true}
+                placeholder={t("password")}
+                autoComplete="current-password"
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                onChange={(event) => { binding.onChange(event); if (error) setError(""); }}
+              />
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  iconOnly
+                  aria-label={tCommon(passwordShown ? "actions.hidePassword" : "actions.showPassword")}
+                  aria-pressed={passwordShown}
+                  onMouseDown={event => event.preventDefault()}
+                  onMouseUp={event => event.preventDefault()}
+                  onClick={() => setPasswordShown((shown) => !shown)}
+                >
+                  <VisibilityIcon aria-hidden="true" />
+                </InputGroupButton>
+              </InputGroupAddon>
+            </InputGroup>
+          )}
+        </FormField>
       </div>
-      <Button className="auth-submit" type="primary" htmlType="submit" loading={loading}>
+      <div className="auth-error-slot">
+        {error && <Notice tone="danger" role="alert" title={error} />}
+      </div>
+      <Button className="auth-submit" variant="primary" size="lg" type="submit" loading={loading}>
         {t("submit")}
       </Button>
       <ForgotPasswordHint />
-    </Form>
+    </form>
   );
 }
 

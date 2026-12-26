@@ -1,4 +1,3 @@
-import { Alert, Button, Modal, Spin, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { APIError, apiResponseError } from "../apiError";
@@ -7,6 +6,10 @@ import type { AuthUser } from "../api";
 import { SessionUserContext, SessionUserUpdateContext } from "./sessionUser";
 import { forgetConsoleManifest, loadConsoleManifest } from "../extensions/featureAccess";
 import { announceAuthenticatedIfExpired, notifySessionAuthenticated, notifySessionExpired, startSessionActivity, subscribeSessionChanges } from "../session";
+import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Notice } from "../ui-kit/Notice";
+import { Spinner } from "../ui-kit/Spinner";
 
 /**
  * SessionBoundary shows the sign-in page until a session exists and the
@@ -124,24 +127,46 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
 
   if (authenticated === null) return (
     <main className="auth-page">
-      {error ? <Alert type="error" showIcon message={t(error)} role="alert" action={<Button onClick={() => void checkSession()} loading={checking}>{t("retry")}</Button>} /> : <Spin tip={t("checkingSession")}><div style={{ minHeight: 80, minWidth: 240 }} /></Spin>}
+      {error ? (
+        <Notice
+          tone="danger"
+          role="alert"
+          title={t(error)}
+          action={<Button type="button" variant="tertiary" size="sm" onClick={() => void checkSession()} loading={checking}>{t("retry")}</Button>}
+        />
+      ) : (
+        <Spinner label={t("checkingSession")} />
+      )}
     </main>
   );
   if (!authenticated) return <LoginPage onLogin={loggedIn} />;
 
   return <>
-    {error && <Alert type="error" showIcon role="alert" message={t(error)} action={<Button onClick={() => void checkSession()} loading={checking}>{t("retry")}</Button>} />}
+    {error && (
+      <Notice
+        tone="danger"
+        role="alert"
+        className="rounded-none"
+        title={t(error)}
+        action={<Button type="button" variant="tertiary" size="sm" onClick={() => void checkSession()} loading={checking}>{t("retry")}</Button>}
+      />
+    )}
     <SessionUserUpdateContext.Provider value={setUser}><SessionUserContext.Provider value={user}>{children(logout)}</SessionUserContext.Provider></SessionUserUpdateContext.Provider>
-    <Modal open={expired} title={t("sessionExpiredTitle")} footer={null} closable={false} maskClosable={false} keyboard={false} destroyOnHidden>
-      <Typography.Paragraph>{t("sessionExpiredDescription")}</Typography.Paragraph>
-      {expired && (
-        <SignInMethods
-          mode="modal"
-          onLogin={loggedIn}
-          tenant={user?.tenant?.sign_in_path === "/login" ? undefined : (user?.tenant?.slug ?? signInPageTenant())}
-          onExternalStart={() => { externalSignInOpened.current = true; }}
-        />
-      )}
-    </Modal>
+    <Dialog open={expired} disablePointerDismissal onOpenChange={(next, details) => { if (!next) details.cancel(); }}>
+      <DialogContent nestedBackdrop size="md" showCloseButton={false}>
+        <DialogHeader className="pr-0">
+          <DialogTitle>{t("sessionExpiredTitle")}</DialogTitle>
+          <DialogDescription>{t("sessionExpiredDescription")}</DialogDescription>
+        </DialogHeader>
+        {expired && (
+          <SignInMethods
+            mode="modal"
+            onLogin={loggedIn}
+            tenant={user?.tenant?.sign_in_path === "/login" ? undefined : (user?.tenant?.slug ?? signInPageTenant())}
+            onExternalStart={() => { externalSignInOpened.current = true; }}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   </>;
 }

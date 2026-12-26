@@ -1,4 +1,4 @@
-// Zeron Switch (ui/src/components/ui/switch.tsx). The app renders it
+// Zeron Switch (ui/src/ui-kit/Switch.tsx). The app renders it
 // controlled and disabled-until-loaded in the Kubernetes cluster drawer
 // (ui/src/pages/kubernetes/KubeClusterDrawer.tsx, "keep cards").
 import { dom, pendingFrameCount } from "./helpers/dom.ts";
@@ -20,7 +20,7 @@ Object.defineProperty(dom.window.Element.prototype, "hasPointerCapture", { confi
 
 const { render, screen, fireEvent, waitFor, cleanup, act } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { Switch } = await import("../src/components/ui/switch.tsx");
+const { Switch } = await import("../src/ui-kit/Switch.tsx");
 afterEach(cleanup);
 // helpers/dom.ts drops a finished test's pending animation frames, which would
 // leave framer-motion's frame loop waiting forever. Let animations finish first.
@@ -43,6 +43,7 @@ test("the controlled switch is named by its label and toggles when the track or 
   const calls: boolean[] = [];
   render(<KeepCards onChange={(c) => calls.push(c)} />);
   const user = userEvent.setup();
+  assert.equal(toggle().closest('[data-slot="switch"]')?.classList.contains("px-0"), true);
   assert.equal(checkedOf(), "false");
   await user.click(toggle());
   assert.equal(checkedOf(), "true");
@@ -185,12 +186,12 @@ test("consumer pointer and click handlers run first and can cancel the switch's 
 // Off the thumb rests at x=2; dragging is clamped to [2, 12] and the midpoint is 7.
 
 const drag = (root: HTMLElement, moves: number[], end: "up" | "cancel" = "up") => {
-  fireEvent.pointerDown(root, { pointerId: 7, clientX: 100, pointerType: "mouse", button: 0 });
+  fireEvent.pointerDown(toggle(), { pointerId: 7, clientX: 100, pointerType: "mouse", button: 0 });
   for (const dx of moves) fireEvent.pointerMove(root, { pointerId: 7, clientX: 100 + dx });
   if (end === "up") fireEvent.pointerUp(root, { pointerId: 7 });
   else fireEvent.pointerCancel(root, { pointerId: 7 });
   // The browser follows pointerup with a click on the same element.
-  if (end === "up") fireEvent.click(root);
+  if (end === "up") fireEvent.click(toggle());
 };
 
 test("dragging the thumb past the midpoint turns the switch on exactly once", async () => {
@@ -274,4 +275,36 @@ test("a click on the hidden checkbox toggles once, through the primitive only", 
   fireEvent.click(inputRef.current!);
   assert.equal(checkedOf(), "true");
   assert.deepEqual(calls, [true]);
+});
+
+test("switch row whitespace cannot toggle or start a drag", async () => {
+  const calls: boolean[] = [];
+  render(<KeepCards onChange={next => calls.push(next)} />);
+  const row = toggle().closest('[data-slot="switch"]')!;
+  fireEvent.click(row);
+  fireEvent.pointerDown(row, { pointerId: 8, clientX: 0, pointerType: "mouse", button: 0 });
+  fireEvent.pointerMove(row, { pointerId: 8, clientX: 24 });
+  fireEvent.pointerUp(row, { pointerId: 8, clientX: 24 });
+  assert.deepEqual(calls, []);
+  assert.equal(checkedOf(), "false");
+});
+
+test("a label press keeps pointer capture on the label and dragging it toggles once", async () => {
+  const calls: boolean[] = [];
+  render(<KeepCards onChange={next => calls.push(next)} />);
+  const label = screen.getByText("Keep cards");
+  const row = toggle().parentElement!;
+  let owner: Element | undefined;
+  for (const element of [row, label]) {
+    Object.defineProperty(element, "setPointerCapture", { value: () => { owner = element; } });
+    Object.defineProperty(element, "hasPointerCapture", { value: () => owner === element });
+  }
+  fireEvent.pointerDown(label, { pointerId: 9, clientX: 0, pointerType: "mouse", button: 0 });
+  await Promise.resolve();
+  assert.ok(owner === label);
+  fireEvent.pointerMove(label, { pointerId: 9, clientX: 24 });
+  fireEvent.pointerUp(label, { pointerId: 9, clientX: 24 });
+  fireEvent.click(label);
+  assert.deepEqual(calls, [true]);
+  assert.equal(checkedOf(), "true");
 });

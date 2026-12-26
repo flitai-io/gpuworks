@@ -1,15 +1,20 @@
 import { useMemo, useState } from "react";
-import { Alert, Button, Descriptions, Modal, Space, Table, Tag, Tooltip, Typography } from "antd";
-import type { ColumnsType } from "antd/es/table";
 import { useTranslation } from "react-i18next";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Tooltip } from "../../components/ui/tooltip";
+import ResourceTable from "../../components/resourceTable/ResourceTable";
+import { Facts } from "../../ui-kit/Facts";
+import { Notice } from "../../ui-kit/Notice";
+import EvidenceTable, { PAIR_DIALOG_STYLE, PortAddress } from "./EvidenceTable";
 import type { CardShape, NetworkTestPair, NetworkTestRail, NetworkTestRun } from "../../networkTypes";
 import { cardOK } from "./cardTest";
 import { failureText } from "./testFailure";
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
-const shapeColor: Record<CardShape, string> = { full: "green", diagonal: "blue", mixed: "orange", incomplete: "orange", none: "red", untested: "red" };
-const verdictType: Record<CardShape, "success" | "info" | "warning" | "error"> = { full: "success", diagonal: "info", mixed: "warning", incomplete: "warning", none: "error", untested: "error" };
+const shapeTone: Record<CardShape, "success" | "info" | "warning" | "danger"> = { full: "success", diagonal: "info", mixed: "warning", incomplete: "warning", none: "danger", untested: "danger" };
 
 /** The shape the server read for a node pair; a run stored by an older server has none. */
 function shapeOf(pair: NetworkTestPair): CardShape {
@@ -33,7 +38,9 @@ function pairNode(pair: NetworkTestPair, side?: string) {
  */
 export default function CardTestResult({ run }: { run: NetworkTestRun }) {
   const { t } = useTranslation("networks");
-  const [open, setOpen] = useState<NetworkTestPair | null>(null);
+  const [pair, setPair] = useState<NetworkTestPair | null>(null);
+  const [open, setOpen] = useState(false);
+  const openPair = (selected: NetworkTestPair) => { setPair(selected); setOpen(true); };
   // The verdict is the server's reading of this run; what is left here is to
   // name the node pairs that differ from it.
   const verdict = run.card_shape;
@@ -42,32 +49,30 @@ export default function CardTestResult({ run }: { run: NetworkTestRun }) {
   const odd = oddPairs.map((p) => `${p.source_name} ↔ ${p.target_name}`);
   const shown = odd.slice(0, 5).join(t("test.card.listSeparator"));
   return (
-    <Space direction="vertical" size={16} style={{ width: "100%" }}>
-      <div>
-        {verdict && (
-          <Alert
-            style={{ marginBottom: 16 }}
-            type={odd.length > 0 && verdictType[verdict] === "success" ? "warning" : verdictType[verdict]}
-            showIcon
-            message={t(`test.card.verdict.${matrix ? "matrix" : "ping"}.${verdict}`)}
-            description={odd.length > 0 ? <span className="text-fg-default">{t("test.card.odd", { count: odd.length, pairs: shown + (odd.length > 5 ? t("test.card.more", { count: odd.length - 5 }) : "") })}</span> : undefined}
-          />
-        )}
-        {run.pairs.length === 1
-          ? <CardPairView run={run} pair={run.pairs[0]} />
-          : run.pattern === "ring"
-            ? <ShapeList run={run} onOpen={setOpen} />
-            : <ShapeOverview run={run} onOpen={setOpen} />}
-        {run.pairs.length > 1 && <ShapeLegend matrix={matrix} incomplete={run.pairs.some((p) => p.card_shape === "incomplete")} />}
-        <p className="mt-2 text-label text-fg-muted">{t("test.card.measuredAt")}</p>
-      </div>
-      {open && (
-        <Modal open title={`${open.source_name} ↔ ${open.target_name}`} onCancel={() => setOpen(null)} footer={null} width={860} destroyOnHidden>
-          <CardPairView run={run} pair={open} />
-          <Space style={{ marginTop: 12, width: "100%", justifyContent: "flex-end" }}><Button onClick={() => setOpen(null)}>{t("actions.close")}</Button></Space>
-        </Modal>
+    <div className="min-w-0">
+      {verdict && (
+        <Notice className="mb-4" tone={odd.length > 0 && shapeTone[verdict] === "success" ? "warning" : shapeTone[verdict]}
+          title={t(`test.card.verdict.${matrix ? "matrix" : "ping"}.${verdict}`)}>
+          {odd.length > 0 && <span className="text-body text-fg-default">{t("test.card.odd", { count: odd.length, pairs: shown + (odd.length > 5 ? t("test.card.more", { count: odd.length - 5 }) : "") })}</span>}
+        </Notice>
       )}
-    </Space>
+      {run.pairs.length === 1
+        ? <CardPairView run={run} pair={run.pairs[0]} />
+        : run.pattern === "ring"
+          ? <ShapeList run={run} onOpen={openPair} />
+          : <ShapeOverview run={run} onOpen={openPair} />}
+      {run.pairs.length > 1 && <ShapeLegend matrix={matrix} incomplete={run.pairs.some((p) => p.card_shape === "incomplete")} />}
+      <p className="mt-2 text-label text-fg-muted">{t("test.card.measuredAt")}</p>
+      {pair && (
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent nestedBackdrop className="flex flex-col" style={PAIR_DIALOG_STYLE} closeButtonLabel={t("actions.close")}>
+            <DialogHeader><DialogTitle>{`${pair.source_name} ↔ ${pair.target_name}`}</DialogTitle></DialogHeader>
+            <div className="min-h-0 overflow-y-auto"><CardPairView run={run} pair={pair} /></div>
+            <DialogFooter><Button variant="secondary" onClick={() => setOpen(false)}>{t("actions.close")}</Button></DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
   );
 }
 
@@ -81,21 +86,13 @@ function ShapeTag({ run, pair, onOpen }: { run: NetworkTestRun; pair: NetworkTes
   const { t } = useTranslation("networks");
   const label = shapeLabel(t, run.kind === "card_matrix", pair);
   const why = cardFailure(t, pair, pairNode(pair, pair.side));
-  return (
-    <Tooltip trigger={["hover", "focus"]} title={why || undefined}>
-      <Tag
-        role="button"
-        tabIndex={0}
-        color={shapeColor[shapeOf(pair)]}
-        style={{ cursor: "pointer" }}
-        aria-label={`${pair.source_name} ↔ ${pair.target_name}: ${label}`}
-        onClick={onOpen}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
-      >
-        {label}
-      </Tag>
-    </Tooltip>
+  const tag = (
+    <button type="button" onClick={onOpen} aria-label={`${pair.source_name} ↔ ${pair.target_name}: ${label}`}
+      className="inline-flex cursor-pointer rounded-sm outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-focus-ring">
+      <Badge size="sm" status={shapeTone[shapeOf(pair)]}>{label}</Badge>
+    </button>
   );
+  return why ? <Tooltip content={why}>{tag}</Tooltip> : tag;
 }
 
 function ShapeLegend({ matrix, incomplete }: { matrix: boolean; incomplete: boolean }) {
@@ -103,10 +100,10 @@ function ShapeLegend({ matrix, incomplete }: { matrix: boolean; incomplete: bool
   const shapes: CardShape[] = matrix ? ["full", "diagonal", "mixed", "none"] : ["full", "mixed", "none"];
   if (incomplete) shapes.push("incomplete");
   return (
-    <Space size={4} wrap style={{ marginTop: 12 }}>
-      {shapes.map((shape) => <Tag key={shape} color={shapeColor[shape]}>{t(`test.card.shape.${matrix ? "matrix" : "ping"}.${shape}`)}</Tag>)}
-      <Typography.Text type="secondary">{t("test.card.openHint")}</Typography.Text>
-    </Space>
+    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+      {shapes.map((shape) => <Badge size="sm" key={shape} status={shapeTone[shape]}>{t(`test.card.shape.${matrix ? "matrix" : "ping"}.${shape}`)}</Badge>)}
+      <span className="text-body text-fg-muted">{t("test.card.openHint")}</span>
+    </div>
   );
 }
 
@@ -126,34 +123,32 @@ function ShapeOverview({ run, onOpen }: { run: NetworkTestRun; onOpen: (p: Netwo
     byKey.set(`${p.source_uuid}>${p.target_uuid}`, p);
     byKey.set(`${p.target_uuid}>${p.source_uuid}`, p);
   }
-  const columns: ColumnsType<{ uuid: string; name: string }> = [
-    { title: t("test.card.overview"), dataIndex: "name", fixed: "left" },
+  return <EvidenceTable pinFirst rows={nodes} rowKey={(node) => node.uuid} columns={[
+    { key: "node", title: t("test.card.overview"), render: (node) => node.name },
     ...nodes.map((other) => ({
-      title: other.name,
       key: other.uuid,
-      align: "center" as const,
-      render: (_: unknown, node: { uuid: string }) => {
-        if (node.uuid === other.uuid) return <Typography.Text type="secondary">—</Typography.Text>;
+      title: other.name,
+      render: (node: { uuid: string }) => {
+        if (node.uuid === other.uuid) return <span className="text-fg-muted">—</span>;
         const pair = byKey.get(`${node.uuid}>${other.uuid}`);
         return pair ? <ShapeTag run={run} pair={pair} onOpen={() => onOpen(pair)} /> : null;
       },
     })),
-  ];
-  return <Table rowKey="uuid" size="small" pagination={false} columns={columns} dataSource={nodes} scroll={{ x: true }} />;
+  ]} />;
 }
 
 function ShapeList({ run, onOpen }: { run: NetworkTestRun; onOpen: (p: NetworkTestPair) => void }) {
   const { t } = useTranslation("networks");
   return (
-    <Table<NetworkTestPair>
+    <ResourceTable<NetworkTestPair>
+      embedded
+      tableId="network-test-card-pairs"
       rowKey={(p) => `${p.source_uuid}>${p.target_uuid}`}
-      size="small"
-      pagination={run.pairs.length > 50 ? { defaultPageSize: 50 } : false}
-      dataSource={run.pairs}
+      data={run.pairs}
       columns={[
-        { title: t("test.source"), dataIndex: "source_name" },
-        { title: t("test.target"), dataIndex: "target_name" },
-        { title: t("test.result"), key: "result", render: (_, p) => <ShapeTag run={run} pair={p} onOpen={() => onOpen(p)} /> },
+        { key: "source", title: t("test.source"), width: 200, render: (_, p) => <span title={p.source_name}>{p.source_name}</span> },
+        { key: "target", title: t("test.target"), width: 200, render: (_, p) => <span title={p.target_name}>{p.target_name}</span> },
+        { key: "result", title: t("test.result"), width: 220, render: (_, p) => <ShapeTag run={run} pair={p} onOpen={() => onOpen(p)} /> },
       ]}
     />
   );
@@ -166,10 +161,10 @@ function CardPairView({ run, pair }: { run: NetworkTestRun; pair: NetworkTestPai
   const why = cardFailure(t, pair, pairNode(pair, pair.side));
   return (
     <>
-      <Descriptions column={1} size="small" style={{ marginBottom: 12 }}>
-        <Descriptions.Item label={t("test.result")}><Tag color={shapeColor[shapeOf(pair)]}>{shapeLabel(t, run.kind === "card_matrix", pair)}</Tag></Descriptions.Item>
-        {why && <Descriptions.Item label={t("test.problemWhy")}>{why}</Descriptions.Item>}
-      </Descriptions>
+      <Facts framed={false} className="mb-3" items={[
+        { key: "result", label: t("test.result"), value: <Badge size="sm" status={shapeTone[shapeOf(pair)]}>{shapeLabel(t, run.kind === "card_matrix", pair)}</Badge> },
+        ...(why ? [{ key: "why", label: t("test.problemWhy"), value: why }] : []),
+      ]} />
       {rails.length > 0 && (run.kind === "card_matrix" ? <CardGrid pair={pair} /> : <CardList pair={pair} />)}
     </>
   );
@@ -177,15 +172,15 @@ function CardPairView({ run, pair }: { run: NetworkTestRun; pair: NetworkTestPai
 
 function CardCell({ pair, rail }: { pair: NetworkTestPair; rail?: NetworkTestRail }) {
   const { t } = useTranslation("networks");
-  if (!rail) return <Typography.Text type="secondary">—</Typography.Text>;
+  if (!rail) return <span className="text-fg-muted">—</span>;
   const skipped = rail.code === "no_direct_link";
   const ok = cardOK(rail);
   const text = ok ? t("test.card.rtt", { value: (rail.rtt_ms ?? 0).toFixed(2) }) : cardFailure(t, rail, pairNode(pair, rail.side));
   const outcome = skipped ? t("test.card.shape.matrix.untested") : ok ? t("test.reachable") : t("test.card.unreachable");
   const label = `${rail.rail} → ${rail.target_rail}: ${outcome}`;
   return (
-    <Tooltip trigger={["hover", "focus"]} title={rail.source_ip || rail.target_ip ? `${rail.source_ip ?? ""} → ${rail.target_ip ?? ""} · ${text}` : text}>
-      <Tag tabIndex={0} color={ok ? "green" : "default"} aria-label={label} style={{ marginInlineEnd: 0 }}>{skipped ? outcome : ok ? "✓" : "✗"}</Tag>
+    <Tooltip content={rail.source_ip || rail.target_ip ? `${rail.source_ip ?? ""} → ${rail.target_ip ?? ""} · ${text}` : text}>
+      <Badge size="sm" role="img" tabIndex={0} status={ok ? "success" : "neutral"} aria-label={label}>{skipped ? outcome : ok ? "✓" : "✗"}</Badge>
     </Tooltip>
   );
 }
@@ -195,41 +190,35 @@ function CardGrid({ pair }: { pair: NetworkTestPair }) {
   const sources = [...new Set(probed.map((r) => r.rail))];
   const targets = [...new Set(probed.map((r) => r.target_rail as string))];
   const byKey = new Map(probed.map((r) => [`${r.rail}>${r.target_rail}`, r]));
-  const columns: ColumnsType<{ card: string }> = [
-    { title: `${pair.source_name} \\ ${pair.target_name}`, dataIndex: "card", fixed: "left", render: (v: string) => <Typography.Text code className="whitespace-nowrap">{v}</Typography.Text> },
+  return <EvidenceTable pinFirst rows={sources} rowKey={(card) => card} columns={[
+    { key: "card", title: `${pair.source_name} \\ ${pair.target_name}`, render: (card) => <code className="font-mono">{card}</code> },
     ...targets.map((target) => ({
-      title: <Typography.Text code className="whitespace-nowrap">{target}</Typography.Text>,
-      key: target,
-      align: "center" as const,
-      render: (_: unknown, row: { card: string }) => <CardCell pair={pair} rail={byKey.get(`${row.card}>${target}`)} />,
+      key: `to:${target}`,
+      title: <code className="font-mono">{target}</code>,
+      render: (card: string) => <CardCell pair={pair} rail={byKey.get(`${card}>${target}`)} />,
     })),
-  ];
-  return <Table rowKey="card" size="small" pagination={false} columns={columns} dataSource={sources.map((card) => ({ card }))} scroll={{ x: true }} />;
+  ]} />;
 }
 
 function CardList({ pair }: { pair: NetworkTestPair }) {
   const { t } = useTranslation("networks");
   return (
-    <Table<NetworkTestRail>
+    <EvidenceTable<NetworkTestRail>
       rowKey={(r) => `${r.rail}>${r.target_rail ?? ""}`}
-      size="small"
-      pagination={false}
-      dataSource={pair.rails ?? []}
-      scroll={{ x: true }}
+      rows={pair.rails ?? []}
       columns={[
-        { title: pair.source_name, key: "source", render: (_, r) => (r.rail ? <Space size={6}><Typography.Text code className="whitespace-nowrap">{r.rail}</Typography.Text><Typography.Text type="secondary">{r.source_ip || "—"}</Typography.Text></Space> : "—") },
-        { title: pair.target_name, key: "target", render: (_, r) => (r.target_rail ? <Space size={6}><Typography.Text code className="whitespace-nowrap">{r.target_rail}</Typography.Text><Typography.Text type="secondary">{r.target_ip || "—"}</Typography.Text></Space> : "—") },
+        { key: "source", title: pair.source_name, render: (r) => <PortAddress name={r.rail} ip={r.source_ip} /> },
+        { key: "target", title: pair.target_name, render: (r) => <PortAddress name={r.target_rail} ip={r.target_ip} /> },
         {
-          title: t("test.result"),
-          key: "result",
-          render: (_, r) => {
-            if (cardOK(r)) return <Tag color="green">{t("test.card.rtt", { value: (r.rtt_ms ?? 0).toFixed(2) })}</Tag>;
+          key: "result", title: t("test.result"), wrap: true,
+          render: (r) => {
+            if (cardOK(r)) return <Badge size="sm" status="success">{t("test.card.rtt", { value: (r.rtt_ms ?? 0).toFixed(2) })}</Badge>;
             const skipped = r.code === "no_direct_link";
             return (
-              <Space size={4} wrap>
-                <Tag color={skipped ? "default" : "red"}>{skipped ? t("test.card.shape.ping.untested") : t("test.card.unreachable")}</Tag>
-                <Typography.Text>{cardFailure(t, r, pairNode(pair, r.side))}</Typography.Text>
-              </Space>
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                <Badge size="sm" status={skipped ? "neutral" : "danger"}>{skipped ? t("test.card.shape.ping.untested") : t("test.card.unreachable")}</Badge>
+                <span>{cardFailure(t, r, pairNode(pair, r.side))}</span>
+              </span>
             );
           },
         },

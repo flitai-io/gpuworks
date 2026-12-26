@@ -1,4 +1,3 @@
-import { Col, Divider, Row, Typography } from "antd";
 import type { EngineProfile, Model } from "../../api";
 import DeployParamField from "./DeployParamField";
 import { visibleParamSpecs } from "./deployHelpers";
@@ -28,24 +27,24 @@ export default function DeployModelStep({
   );
   return (
     <div>
-      <Typography.Title level={4}>{t("modelStep.title")}</Typography.Title>
-      <Row gutter={16}>
+      <h4 className="mb-2 text-body font-semibold">{t("modelStep.title")}</h4>
+      <div className="grid grid-cols-24 gap-x-4 gap-y-4">
         {modelSpecs.map((spec) => (
-          <Col xs={24} md={12} key={spec.key}>
+          <div key={spec.key} className="min-w-0 col-span-24 md:col-span-12">
             <DeployParamField spec={spec} />
-          </Col>
+          </div>
         ))}
-      </Row>
+      </div>
       {multimodalSpecs.length > 0 && (
         <>
-          <Divider orientation="left">{t("modelStep.multimodal")}</Divider>
-          <Row gutter={16}>
+          <h5 className="my-4 flex items-center gap-3 font-medium after:flex-1 after:border-t after:border-border">{t("modelStep.multimodal")}</h5>
+          <div className="grid grid-cols-24 gap-x-4 gap-y-4">
             {multimodalSpecs.map((spec) => (
-              <Col xs={24} md={12} key={spec.key}>
+              <div key={spec.key} className="min-w-0 col-span-24 md:col-span-12">
                 <DeployParamField spec={spec} />
-              </Col>
+              </div>
             ))}
-          </Row>
+          </div>
         </>
       )}
     </div>

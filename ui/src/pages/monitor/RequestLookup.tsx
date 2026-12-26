@@ -1,12 +1,21 @@
 import { useMemo, useRef, useState } from "react";
-import { Alert, Button, Drawer, Input, Space, Typography } from "antd";
+import { Button } from "../../components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../../components/ui/input-group";
 import dayjs from "dayjs";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { MemberCoverageNotice } from "../../components/MemberCoverageNotice";
 import { TRACE_ID_PATTERN, type MonitorRequestLookup, type MonitorRequestLookupQuery } from "../../monitorRequestsApi";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { Notice } from "../../ui-kit/Notice";
+import { SideDrawer } from "../../ui-kit/SideDrawer";
+import CopyableCode from "./CopyableCode";
 import { Placeholder, RequestList } from "./RequestView";
+import RetryNotice from "./RetryNotice";
+
+const SearchIcon = ConsoleIcon.search;
+const ClearIcon = ConsoleIcon.close;
 
 // The widest window a lookup asks for when the user widens it: the server's
 // limit (uxrecord.MaxLookupWindow).
@@ -29,6 +38,7 @@ export default function RequestLookup() {
   const [text, setText] = useState("");
   const [state, setState] = useState<State | null>(null);
   const generation = useRef(0);
+  const box = useRef<HTMLInputElement>(null);
 
   const run = async (query: MonitorRequestLookupQuery) => {
     const mine = ++generation.current;
@@ -58,55 +68,58 @@ export default function RequestLookup() {
 
   return (
     <>
-      <Input.Search
-        size="small"
-        allowClear
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onSearch={search}
-        placeholder={t("lookup.placeholder")}
-        aria-label={t("lookup.label")}
-        style={{ width: 200 }}
-      />
-      <Drawer open={state != null} onClose={() => setState(null)} title={t(`lookup.title.${kind}`)} width={720}>
+      <InputGroup size="sm" className="w-60 max-w-full" role="search">
+        <InputGroupInput
+          ref={box}
+          type="search"
+          className="[&::-webkit-search-cancel-button]:hidden"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) search(text); }}
+          placeholder={t("lookup.placeholder")}
+          aria-label={t("lookup.label")}
+        />
+        <InputGroupAddon align="inline-end" className="gap-0.5">
+          {text && <InputGroupButton iconOnly aria-label={tCommon("picker.clear")} onClick={() => { setText(""); box.current?.focus(); }}><ClearIcon /></InputGroupButton>}
+          <InputGroupButton iconOnly aria-label={t("lookup.label")} onClick={() => search(text)}><SearchIcon /></InputGroupButton>
+        </InputGroupAddon>
+      </InputGroup>
+      <SideDrawer open={state != null} onClose={() => { generation.current++; setState(null); }} title={t(`lookup.title.${kind}`)} width={720}>
         {state && (
-          <Space direction="vertical" size={8} style={{ width: "100%" }}>
-            <Typography.Text code copyable>
-              {state.query.traceId ?? state.query.requestId}
-            </Typography.Text>
+          <div className="flex flex-col gap-2">
+            <CopyableCode text={state.query.traceId ?? state.query.requestId ?? ""} name={t(`requests.drawer.${kind}Id`)} />
             {state.error && (
-              <Alert type="error" showIcon message={t("lookup.failed")} description={state.error} action={<Button size="small" onClick={() => void run(state.query)}>{tCommon("actions.retry")}</Button>} />
+              <RetryNotice title={t("lookup.failed")} reason={state.error} onRetry={() => void run(state.query)} />
             )}
             {state.loading && <Placeholder text={t("lookup.searching")} />}
             {result && (
               <>
                 <MemberCoverageNotice coverages={[result]} />
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <span className="text-label text-fg-subtle">
                   {t(`lookup.window.${result.window}`, { from: dayjs(result.from_ms).format("MM-DD HH:mm"), to: dayjs(result.to_ms).format("MM-DD HH:mm") })}
                   {result.requests.length > 0 && ` · ${t("lookup.found", { count: result.requests.length })}`}
-                </Typography.Text>
+                </span>
                 {result.requests.length > 0 ? (
                   <RequestList requests={result.requests} label={t("lookup.results")} replicas={new Map()} deploymentNames={names} />
                 ) : (
-                  <Alert
-                    type="info"
-                    showIcon
-                    message={t("lookup.none")}
-                    description={t("lookup.noneHelp")}
+                  <Notice
+                    title={t("lookup.none")}
                     action={
                       result.to_ms - result.from_ms < WIDEST_MS ? (
-                        <Button size="small" onClick={widen}>
+                        <Button size="sm" variant="tertiary" onClick={widen}>
                           {t("lookup.widen")}
                         </Button>
                       ) : undefined
                     }
-                  />
+                  >
+                    {t("lookup.noneHelp")}
+                  </Notice>
                 )}
               </>
             )}
-          </Space>
+          </div>
         )}
-      </Drawer>
+      </SideDrawer>
     </>
   );
 }

@@ -1,10 +1,18 @@
-import { useState } from "react";
-import { Alert, Button, Drawer, Form, Input, Radio, Space, Typography } from "antd";
+import { useRef, useState } from "react";
+import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { api, type Credential } from "../../../api";
 import { OutboundHostAccess, useOutboundHostAccess } from "../../../components/OutboundHostAccess";
+import { Button } from "../../../components/ui/button";
+import { Input } from "../../../components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../../../components/ui/input-group";
+import { RadioGroup, RadioGroupItem } from "../../../components/ui/radio-group";
+import { FormField } from "../../../ui-kit/form/FormField";
+import { formSubmit } from "../../../ui-kit/form/submit";
+import { Notice } from "../../../ui-kit/Notice";
+import { SideDrawer } from "../../../ui-kit/SideDrawer";
 import { useLoginTests } from "./loginTest";
-import { pullErrorField, pullErrorText } from "./pullFormat";
+import { onEnter, showPullError, useSingleRun } from "./pullForm";
 
 /** isSiteToken: a credential without a user name is a model site's token. */
 export function isSiteToken(credential: { username: string }): boolean {
@@ -19,6 +27,12 @@ export function credentialLoginHost(host: string, site: boolean): string {
 }
 
 type CredentialKind = "registry" | "site";
+interface CredentialDraft {
+  kind: CredentialKind;
+  host: string;
+  username: string;
+  secret: string;
+}
 
 /**
  * CredentialDrawer creates or edits a credential: a registry login (user name
@@ -39,153 +53,148 @@ export default function CredentialDrawer({
 }) {
   const { t } = useTranslation("settings");
   const { t: tCommon } = useTranslation("common");
+  const root = useRef<HTMLFormElement>(null);
   const [savedId, setSavedId] = useState<number | null>(credential?.id ?? null);
   const [hadSecret, setHadSecret] = useState(credential?.has_secret ?? false);
-  const [kind, setKind] = useState<CredentialKind>(credential && isSiteToken(credential) ? "site" : "registry");
-  const [host, setHost] = useState(credential?.host ?? "");
-  const loginHost = credentialLoginHost(host, kind === "site");
-  const outboundAccess = useOutboundHostAccess([loginHost]);
-  const [username, setUsername] = useState(credential?.username ?? "");
-  const [secret, setSecret] = useState("");
+  const form = useForm<CredentialDraft>({
+    shouldFocusError: false,
+    defaultValues: {
+      kind: credential && isSiteToken(credential) ? "site" : "registry",
+      host: credential?.host ?? "",
+      username: credential?.username ?? "",
+      secret: "",
+    },
+  });
+  const site = form.watch("kind") === "site";
+  const outboundAccess = useOutboundHostAccess([credentialLoginHost(form.watch("host"), site)]);
+  const secretInput = useRef<HTMLInputElement>(null);
   const [revealed, setRevealed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ field: string; text: string } | null>(null);
+  const [running, setRunning] = useState<"save" | "test" | null>(null);
+  const once = useSingleRun();
   const { results, test } = useLoginTests();
   const testResult = savedId != null ? results[savedId] : undefined;
 
-  // persist stores the login (a create the first time, a replace afterwards)
-  // and forgets the typed password; it returns the id, or null after showing why not.
-  const persist = async (): Promise<number | null> => {
-    setError(null);
-    if (kind === "registry" && !username.trim()) {
-      setError({ field: "username", text: t("pull.credentials.usernameRequired") });
-      return null;
-    }
-    const body = { host: host.trim(), username: kind === "site" ? "" : username.trim(), secret };
+  // Stores the login (a create the first time, a replace afterwards) and
+  // forgets the typed password, then closes, or tries the login and stays.
+  const run = (action: "save" | "test") => once(async () => {
+    setRunning(action);
     try {
-      await outboundAccess.authorize();
-      const saved = savedId != null ? await api.updateCredential(savedId, body) : await api.createCredential(body);
-      setSavedId(saved.id);
-      setHadSecret(saved.has_secret);
-      setSecret("");
-      setRevealed(false);
-      onChanged();
-      return saved.id;
-    } catch (err) {
-      setError({ field: pullErrorField(err), text: pullErrorText(t, tCommon, err) });
-      return null;
-    }
-  };
-  const save = async () => {
-    setBusy(true);
-    try {
-      if ((await persist()) != null) onClose();
+      await formSubmit(form, () => root.current, async (draft) => {
+        const body = { host: draft.host.trim(), username: draft.kind === "site" ? "" : draft.username.trim(), secret: draft.secret };
+        let saved: Credential;
+        try {
+          await outboundAccess.authorize();
+          saved = savedId != null ? await api.updateCredential(savedId, body) : await api.createCredential(body);
+        } catch (err) {
+          showPullError(form, draft.kind === "site" ? ["host", "secret"] : ["host", "username", "secret"], t, tCommon, err);
+          return;
+        }
+        setSavedId(saved.id);
+        setHadSecret(saved.has_secret);
+        form.setValue("secret", "");
+        if (secretInput.current) secretInput.current.value = "";
+        setRevealed(false);
+        onChanged();
+        if (action === "save") onClose();
+        else await test(saved.id);
+      })();
     } finally {
-      setBusy(false);
+      setRunning(null);
     }
-  };
-  const saveAndTest = async () => {
-    setBusy(true);
-    try {
-      const id = await persist();
-      if (id != null) await test(id);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const fieldHelp = (field: string) => (error?.field === field ? error.text : undefined);
-  const fieldStatus = (field: string) => (error?.field === field ? "error" : undefined);
-  const testing = testResult?.state === "testing";
-  const site = kind === "site";
+  });
+  const busy = running !== null;
+  const save = onEnter(() => void run("save"));
 
   return (
-    <Drawer
+    <SideDrawer
       open
       width={480}
+      busy={busy}
       title={credential ? t("pull.credentials.editTitle") : t("pull.credentials.newTitle")}
       onClose={onClose}
-      maskClosable={!busy}
       footer={
-        <Space style={{ display: "flex", justifyContent: "flex-end" }}>
-          <Button onClick={onClose} disabled={busy}>{t("pull.action.cancel")}</Button>
-          <Button loading={busy && testing} disabled={busy} onClick={() => void saveAndTest()}>{t("pull.credentials.saveAndTest")}</Button>
-          <Button type="primary" loading={busy && !testing} disabled={busy} onClick={() => void save()}>{t("pull.action.save")}</Button>
-        </Space>
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>{t("pull.action.cancel")}</Button>
+          <Button variant="tertiary" loading={running === "test"} disabled={busy} onClick={() => void run("test")}>{t("pull.credentials.saveAndTest")}</Button>
+          <Button loading={running === "save"} disabled={busy} onClick={() => void run("save")}>{t("pull.action.save")}</Button>
+        </>
       }
     >
-      <Form layout="vertical">
-        <Form.Item label={t("pull.credentials.type")} extra={t(site ? "pull.credentials.typeSiteHelp" : "pull.credentials.typeRegistryHelp")}>
-          {credential ? (
-            <Typography.Text>{t(site ? "pull.credentials.typeSite" : "pull.credentials.typeRegistry")}</Typography.Text>
+      <form ref={root} noValidate className="flex flex-col gap-4" onSubmit={(event) => event.preventDefault()}>
+        <FormField control={form.control} name="kind" label={t("pull.credentials.type")} description={t(site ? "pull.credentials.typeSiteHelp" : "pull.credentials.typeRegistryHelp")}>
+          {(field) => (credential ? (
+            <span className="text-body text-fg-default">{t(site ? "pull.credentials.typeSite" : "pull.credentials.typeRegistry")}</span>
           ) : (
-            <Radio.Group
-              value={kind}
-              onChange={(event) => setKind(event.target.value as CredentialKind)}
-              options={[
+            <RadioGroup aria-label={t("pull.credentials.type")} aria-describedby={field["aria-describedby"]} value={field.value} onValueChange={field.onChange} className="flex flex-wrap gap-x-6 gap-y-2">
+              {[
                 { value: "registry", label: t("pull.credentials.typeRegistry") },
                 { value: "site", label: t("pull.credentials.typeSite") },
-              ]}
+              ].map((option) => (
+                <label key={option.value} className="inline-flex cursor-pointer items-center gap-2 text-body text-fg-default">
+                  <RadioGroupItem value={option.value} aria-label={option.label} />
+                  {option.label}
+                </label>
+              ))}
+            </RadioGroup>
+          ))}
+        </FormField>
+        <FormField control={form.control} name="host" label={t("pull.credentials.host")} description={t("pull.credentials.hostHelp")}>
+          {(field) => (
+            <Input
+              {...field}
+              autoFocus
+              autoComplete="off"
+              placeholder={t(site ? "pull.credentials.hostPlaceholderSite" : "pull.credentials.hostPlaceholderRegistry")}
+              onKeyDown={save}
             />
           )}
-        </Form.Item>
-        <Form.Item
-          label={t("pull.credentials.host")}
-          htmlFor="pull-credential-host"
-          extra={t("pull.credentials.hostHelp")}
-          validateStatus={fieldStatus("host")}
-          help={fieldHelp("host")}
-        >
-          <Input
-            id="pull-credential-host"
-            autoFocus
-            autoComplete="off"
-            value={host}
-            placeholder={t(site ? "pull.credentials.hostPlaceholderSite" : "pull.credentials.hostPlaceholderRegistry")}
-            onChange={(event) => setHost(event.target.value)}
-            onPressEnter={() => void save()}
-          />
-        </Form.Item>
+        </FormField>
         <OutboundHostAccess access={outboundAccess} />
         {!site && (
-          <Form.Item label={t("pull.credentials.username")} htmlFor="pull-credential-username" validateStatus={fieldStatus("username")} help={fieldHelp("username")}>
-            <Input
-              id="pull-credential-username"
-              autoComplete="off"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              onPressEnter={() => void save()}
-            />
-          </Form.Item>
+          <FormField
+            control={form.control}
+            name="username"
+            label={t("pull.credentials.username")}
+            rules={{ validate: (name, draft) => draft.kind === "site" || name.trim() !== "" || t("pull.credentials.usernameRequired") }}
+          >
+            {(field) => <Input {...field} autoComplete="off" onKeyDown={save} />}
+          </FormField>
         )}
-        <Form.Item
+        <FormField
+          control={form.control}
+          name="secret"
           label={t(site ? "pull.credentials.token" : "pull.credentials.secret")}
-          htmlFor="pull-credential-secret"
-          extra={hadSecret ? t(site ? "pull.credentials.tokenKeepHelp" : "pull.credentials.secretKeepHelp") : t(site ? "pull.credentials.tokenHelp" : "pull.credentials.secretHelp")}
-          validateStatus={fieldStatus("secret")}
-          help={fieldHelp("secret")}
+          description={hadSecret ? t(site ? "pull.credentials.tokenKeepHelp" : "pull.credentials.secretKeepHelp") : t(site ? "pull.credentials.tokenHelp" : "pull.credentials.secretHelp")}
         >
-          <Space.Compact style={{ width: "100%" }}>
-            <Input
-              id="pull-credential-secret"
-              type={revealed ? "text" : "password"}
-              autoComplete="new-password"
-              value={secret}
-              placeholder={hadSecret ? t("pull.credentials.secretStored") : undefined}
-              onChange={(event) => setSecret(event.target.value)}
-              onPressEnter={() => void save()}
-            />
-            <Button aria-pressed={revealed} onClick={() => setRevealed((current) => !current)}>
-              {revealed ? t("pull.credentials.hideSecret") : t("pull.credentials.showSecret")}
-            </Button>
-          </Space.Compact>
-        </Form.Item>
-        <div aria-live="polite">
-          {testResult?.state === "ok" && <Alert type="success" showIcon message={t(site ? "pull.credentials.testOkToken" : "pull.credentials.testOk")} />}
-          {testResult?.state === "failed" && <Alert type="error" showIcon message={testResult.text} />}
-          {testing && <Typography.Text type="secondary">{t("pull.credentials.testing")}</Typography.Text>}
+          {({ value: _secret, ref, ...field }) => (
+            <InputGroup>
+              {/* A revealed secret is text to the browser: it must not be spellchecked or corrected. */}
+              <InputGroupInput
+                {...field}
+                ref={(node) => { secretInput.current = node; ref(node); }}
+                type={revealed ? "text" : "password"}
+                autoComplete="new-password"
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                placeholder={hadSecret ? t("pull.credentials.secretStored") : undefined}
+                onKeyDown={save}
+              />
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton aria-pressed={revealed} onClick={() => setRevealed((current) => !current)}>
+                  {revealed ? t("pull.credentials.hideSecret") : t("pull.credentials.showSecret")}
+                </InputGroupButton>
+              </InputGroupAddon>
+            </InputGroup>
+          )}
+        </FormField>
+        <div aria-live="polite" className="text-body text-fg-muted">
+          {testResult?.state === "ok" && <Notice tone="success" title={t(site ? "pull.credentials.testOkToken" : "pull.credentials.testOk")} />}
+          {testResult?.state === "failed" && <Notice tone="danger" title={testResult.text} />}
+          {testResult?.state === "testing" && t("pull.credentials.testing")}
         </div>
-        {error && !["host", "username", "secret"].includes(error.field) && <Alert role="alert" type="error" showIcon message={error.text} />}
-      </Form>
-    </Drawer>
+        {form.formState.errors.root && <Notice tone="danger" title={form.formState.errors.root.message} />}
+      </form>
+    </SideDrawer>
   );
 }

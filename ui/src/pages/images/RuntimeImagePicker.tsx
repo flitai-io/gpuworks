@@ -68,11 +68,11 @@ export default function RuntimeImagePicker({ disabled, onClear, onSelect }: Prop
     }
   }
   return <div className="grid gap-3">
-    <label htmlFor="local-image-node">{t("nodeTable.column.node")}</label>
+    <label htmlFor="local-image-node" className="text-body font-medium text-fg-default">{t("nodeTable.column.node")}</label>
     <NodePicker id="local-image-node" value={node} disabled={disabled} filter={{ state: ["online"] }}
       onChange={value => void scan(String(value || ""), "")} />
     {list?.target_namespace && <div className="grid gap-1">
-      <label htmlFor="local-image-namespace">{t("import.runtime.namespace")}</label>
+      <label htmlFor="local-image-namespace" className="text-body font-medium text-fg-default">{t("import.runtime.namespace")}</label>
       <OptionSelect id="local-image-namespace" value={list.namespace} disabled={disabled}
         options={(list.namespaces ?? []).map(ns => ({ value: ns, label: ns }))}
         onChange={ns => void scan(node, ns)} />

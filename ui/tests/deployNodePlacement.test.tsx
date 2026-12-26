@@ -32,13 +32,17 @@ await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources:
 
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const NodeSection = (await import("../src/pages/deploy/DeployNodeSection.tsx")).default;
 const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
 const { api } = await import("../src/api.ts");
 const { installFleet } = await import("./helpers/fakeFleet.ts");
 const apiOriginal = { ...api };
 const { systemConditionsToRequirements } = await import("../src/components/SystemLabelConditions.tsx");
+const { DeployEditContext, LockedGroup } = await import("../src/pages/deploy/DeployEditContext.tsx");
+const { default: NodePicker } = await import("../src/nodes/NodePicker.tsx");
+const { OptionSelect } = await import("../src/ui-kit/OptionSelect.tsx");
+const { MultiSelect } = await import("../src/ui-kit/MultiSelect.tsx");
 
 afterEach(() => { cleanup(); Object.assign(api, apiOriginal); });
 after(() => { closeChannels(); dom.window.close(); });
@@ -46,7 +50,7 @@ const node = deployLocale.workbench.node;
 
 const label = (key: string, value: string, display = value) => ({ key: `gpuworks.ai/${key}`, value, display });
 const nodes = [
-  { uuid: "a", name: "a100-1", state: "online", gpu_count: 8, gpus: [{ index: 0, name: "A100" }], system_labels: [label("node", "a", "a100-1"), label("vendor", "nvidia", "NVIDIA"), label("gpu-model", "A100"), label("compute-network", "7", "ib-east")] },
+  { uuid: "a", name: "a100-1", labels: { pool: "inference" }, state: "online", gpu_count: 8, gpus: [{ index: 0, name: "A100" }], system_labels: [label("node", "a", "a100-1"), label("vendor", "nvidia", "NVIDIA"), label("gpu-model", "A100"), label("compute-network", "7", "ib-east")] },
   { uuid: "b", name: "a100-2", state: "online", gpu_count: 8, gpus: [{ index: 0, name: "A100" }], system_labels: [label("node", "b", "a100-2"), label("vendor", "nvidia", "NVIDIA"), label("gpu-model", "A100"), label("compute-network", "8", "ib-west")] },
   { uuid: "c", name: "h100-1", state: "online", gpu_count: 8, gpus: [{ index: 0, name: "H100" }], system_labels: [label("node", "c", "h100-1"), label("vendor", "nvidia", "NVIDIA"), label("gpu-model", "H100")] },
 ] as never[];
@@ -54,22 +58,36 @@ const nodes = [
 // renderSection mounts the node block the way the deploy page does: the
 // online nodes' facets in hand, the node endpoints answered by a faithful
 // fake of the server.
-async function renderSection(values: Record<string, unknown>, onNodeMode: (mode: string) => void = () => {}, eligible?: Array<{ uuid: string; eligible: boolean }>, profile?: import("../src/api.ts").EngineProfile, known: Array<{ uuid: string }> = []) {
-  const fake = installFleet(api as never, nodes as never);
+async function renderSection(values: Record<string, unknown>, onNodeMode: (mode: string) => void = () => {}, eligible?: Array<{ uuid: string; eligible: boolean }>, profile?: import("../src/api.ts").EngineProfile, known: Array<{ uuid: string }> = [], modelReady = true, fleetNodes = nodes) {
+  const fake = installFleet(api as never, fleetNodes as never);
   const fleet = await fake.nodeFacets({ state: ["online"] });
-  let form: ReturnType<typeof Form.useForm>[0] | undefined;
+  let form: ReturnType<typeof useDeployForm> | undefined;
   function Harness() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm(values);
     form = instance;
     return (
-      <Form form={instance} initialValues={values}>
-        <NodeSection fleet={fleet} knownNodes={new Map(known.map((row) => [row.uuid, row])) as never} selection={undefined as never} modelReady result={null} loading={false} onNodeMode={onNodeMode as never} eligibleNodes={eligible as never} profile={profile} />
-      </Form>
+      <DeploymentForm form={instance}>
+        <NodeSection fleet={fleet} knownNodes={new Map(known.map((row) => [row.uuid, row])) as never} selection={undefined as never} modelReady={modelReady} result={null} loading={false} onNodeMode={onNodeMode as never} eligibleNodes={eligible as never} profile={profile} />
+      </DeploymentForm>
     );
   }
   render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>);
   return () => form!;
 }
+
+test("before choosing a model, manual placement is disabled and both constraint lists have arrows", async () => {
+  const modes: string[] = [];
+  await renderSection({ node_selection_mode: "auto", target_vendor: "nvidia" }, mode => modes.push(mode), undefined, undefined, [], false);
+  const manual = screen.getByRole("tab", { name: node.manual });
+  assert.equal(manual.matches(":disabled,[aria-disabled=true]"), true);
+  assert.equal(manual.hasAttribute("data-disabled"), true);
+  fireEvent.click(manual);
+  assert.deepEqual(modes, []);
+  for (const name of [read("nodes").labels.placement, node.systemConditions]) {
+    const input = screen.getByRole("combobox", { name });
+    assert.equal(Boolean(input.parentElement?.querySelector(":scope > svg[aria-hidden=true]")), true);
+  }
+});
 
 test("a single-node replica chooses automatic or pinned candidates; multi-node and PD are other shapes", async () => {
   const modes: string[] = [];
@@ -83,10 +101,9 @@ test("a single-node replica chooses automatic or pinned candidates; multi-node a
   await user.hover(screen.getByRole("button", { name: read("common").helpTip.label }));
   assert.equal((await screen.findByRole("tooltip")).textContent, node.poolNodesHelp);
   await user.unhover(screen.getByRole("button", { name: read("common").helpTip.label }));
-  // The candidate choice is a radio group, reachable by keyboard.
-  const manual = screen.getByRole("radio", { name: node.manual });
-  manual.focus();
-  await user.keyboard(" ");
+  // The candidate choice is a segmented control, reachable by keyboard.
+  screen.getByRole("tab", { name: node.auto }).focus();
+  await user.keyboard("{ArrowRight}");
   assert.deepEqual(modes, ["manual"]);
   await user.click(screen.getByText(node.multi));
   assert.deepEqual(modes, ["manual", "multi"]);
@@ -120,19 +137,17 @@ test("the strategy is a placement option of automatic candidates, spread by defa
 
 test("hardware and network conditions offer the server's labels with node counts, without node or vendor", async () => {
   const form = await renderSection({ node_selection_mode: "auto", target_vendor: "nvidia" });
-  const control = screen.getByText(node.systemConditionsPlaceholder).closest(".ant-select") as HTMLElement;
-  fireEvent.mouseDown(control.querySelector(".ant-select-selector") as HTMLElement);
-  await waitFor(() => assert.ok(document.querySelectorAll(".ant-select-item-option").length > 0));
-  const options = [...document.querySelectorAll(".ant-select-item-option")].map((el) => el.textContent);
+  const control = screen.getByPlaceholderText(node.systemConditionsPlaceholder);
+  await openNodePicker(control);
+  const options = (await screen.findAllByRole("option")).map((el) => el.textContent);
   assert.deepEqual(options, [
     i18n.t("workbench.node.systemConditionOption", { key: "Compute network", value: "ib-east", count: 1 }),
     i18n.t("workbench.node.systemConditionOption", { key: "Compute network", value: "ib-west", count: 1 }),
     i18n.t("workbench.node.systemConditionOption", { key: "GPU model", value: "A100", count: 2 }),
     i18n.t("workbench.node.systemConditionOption", { key: "GPU model", value: "H100", count: 1 }),
   ]);
-  const dropdown = document.querySelector(".ant-select-dropdown") as HTMLElement;
-  fireEvent.click(within(dropdown).getByText(options[2]!));
-  fireEvent.click(within(dropdown).getByText(options[3]!));
+  fireEvent.click(screen.getByRole("option", { name: options[2]! }));
+  fireEvent.click(await screen.findByRole("option", { name: options[3]! }));
   assert.deepEqual(form().getFieldValue("system_conditions"), ["gpuworks.ai/gpu-model=A100", "gpuworks.ai/gpu-model=H100"]);
 });
 
@@ -207,4 +222,32 @@ test("a chosen node whose details are not read yet shows no GPU count, rather th
   await renderSection({ node_selection_mode: "multi", units_placement: "manual", nnodes: 2, distributed_nodes: ["a", "b"], target_vendor: "nvidia" }, undefined, undefined, undefined, [first]);
   const rows = [...document.querySelectorAll(".deploy-multi-node-list .deploy-node-item")].map((row) => row.textContent);
   assert.deepEqual(rows, ["Mastera100-18 GPU", "Workerb— GPU"]);
+});
+
+test("what an edit locks is greyed in both libraries' controls", () => {
+  const wrapped = (locked: string[]) => <I18nextProvider i18n={i18n}><DeployEditContext.Provider value={{ mode: "edit", deploymentID: 1, locked: new Set(locked) }}>
+    <LockedGroup controls={["node_requirements"]} hint={false}>
+      <NodePicker mode="multiple" allowClear aria-label="nodes" value={["a"]} />
+      <OptionSelect aria-label="one" options={[{ value: "x", label: "x" }]} value="x" onChange={() => {}} clearable />
+      <MultiSelect aria-label="many" value={["x"]} />
+    </LockedGroup>
+  </DeployEditContext.Provider></I18nextProvider>;
+  const { rerender } = render(wrapped(["node_requirements"]));
+  const chips = () => [...document.querySelectorAll('[data-slot="combobox-chip-remove"]')].length;
+  for (const name of ["nodes", "many", "one"]) assert.ok(screen.getByRole("combobox", { name }).matches(":disabled,[aria-disabled=true]"), name);
+  assert.equal(chips(), 0, "a locked choice has nothing to take it out with");
+  rerender(wrapped([]));
+  for (const name of ["nodes", "many", "one"]) assert.ok(!screen.getByRole("combobox", { name }).matches(":disabled,[aria-disabled=true]"), name);
+  assert.equal(chips(), 2);
+});
+
+test("Tab completes pool to pool=a without leaving a second empty label", async () => {
+  const form = await renderSection({ node_selection_mode: "auto", nnodes: 1 }, undefined, undefined, undefined, [], true, [{ uuid: "a", state: "online", labels: { pool: "a" } }] as never[]);
+  const user = userEvent.setup({ document: dom.window.document });
+  const box = screen.getByRole("combobox", { name: read("nodes").labels.placement });
+  box.focus();
+  await user.keyboard("pool{ArrowDown}{Tab}");
+  assert.equal(document.activeElement === box, true);
+  await user.tab();
+  assert.deepEqual(form().getFieldValue("node_labels"), { pool: "a" });
 });

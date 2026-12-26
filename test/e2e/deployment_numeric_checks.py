@@ -65,12 +65,12 @@ def dictionary(page, engine, same, report):
 def collapse(page, label):
     # AntD's arrow icon contributes to the header's accessible name. Scope by
     # its exact visible text, then assert the real expanded-state owner.
-    header = page.locator('.ant-collapse-header').filter(has=page.get_by_text(label, exact=True))
+    header = page.locator('button[aria-expanded]').filter(has=page.get_by_text(label, exact=True))
     expect(header).to_have_count(1)
     if header.get_attribute('aria-expanded') != 'true':
         header.click()
     expect(header).to_have_attribute('aria-expanded', 'true')
-    expect(header.locator('..').locator('.ant-collapse-content')).to_be_visible()
+    expect(header.locator('..').locator('[role=region]')).to_be_visible()
 
 
 def tab(page, labels, name):
@@ -103,12 +103,12 @@ def input_contract(page, key, label, value, minimum, maximum, step, placeholder,
         expect(control).to_be_disabled()
     else:
         expect(control).to_be_enabled()
-    row = control.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " ant-form-item ")][1]')
+    row = control.locator('xpath=ancestor::*[@data-form-field][1]')
     if help_text:
-        expect(row.locator('.ant-form-item-extra')).to_have_text(help_text)
+        expect(row.locator('[id$=-description]')).to_have_text(help_text)
     if unit:
         unit_scope = row if row.count() == 1 else control.locator(
-            'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " ant-input-number-group-wrapper ")][1]')
+            'xpath=ancestor::*[@data-slot="input-group"][1]')
         expect(unit_scope.get_by_text(unit, exact=True)).to_have_count(1)
     observed = {'field': key, 'surface': surface, 'label': label.pattern if hasattr(label, 'pattern') else label,
         'value': value, 'min': minimum, 'max': maximum, 'step': step,
@@ -119,7 +119,7 @@ def input_contract(page, key, label, value, minimum, maximum, step, placeholder,
 def slider_contract(page, row, engine, locale, report, surface):
     key = row['key']
     report['last_step'] = 'numeric-inventory-' + surface + '-' + key
-    field = page.locator('.ant-form-item').filter(has=page.locator('label').filter(
+    field = page.locator('[data-form-field]').filter(has=page.locator('label').filter(
         has_text=re.compile('^' + re.escape(row['label'][locale]) + '$'))).filter(visible=True)
     expect(field).to_have_count(1)
     slider = field.get_by_role('slider')
@@ -131,7 +131,7 @@ def slider_contract(page, row, engine, locale, report, surface):
                            ('aria-valuenow', value)):
         expect(slider).to_have_attribute(name, str(expected))
     expect(field.get_by_text(f'{value:.2f}', exact=True)).to_have_count(1)
-    expect(field.locator('.ant-form-item-extra')).to_have_text(row['help'][locale])
+    expect(field.locator('[id$=-description]')).to_have_text(row['help'][locale])
     report.setdefault('numeric_inventory', []).append({'field': key, 'surface': surface,
         'label': row['label'][locale], 'value': value, 'min': row['min'], 'max': row['max'],
         'step': row['step'], 'help': row['help'][locale], 'readout': f'{value:.2f}',
@@ -245,7 +245,7 @@ def complete_set(page, keys, slider_keys, rows, locale, same, report, surface):
     report['last_step'] = 'numeric-inventory-complete-set-' + surface
     actual = page.locator('input[role="spinbutton"]:visible').evaluate_all('es => es.map(e => e.id).sort()')
     same(actual, sorted(keys), report['last_step'])
-    slider_labels = page.get_by_role('slider').filter(visible=True).evaluate_all('es => es.map(e => e.closest(".ant-form-item").querySelector("label").textContent.trim()).sort()')
+    slider_labels = page.get_by_role('slider').filter(visible=True).evaluate_all('es => es.map(e => e.closest("[data-form-field]").querySelector("label").textContent.trim()).sort()')
     same(slider_labels, sorted(rows[key]['label'][locale] for key in slider_keys),
          report['last_step'] + ' complete slider rows')
     report.setdefault('numeric_inventory_surfaces', []).append({'surface': surface,
@@ -422,10 +422,10 @@ def inventory(parent, labels, body, report, mode, evaluation, same):
                   'params': {'key': 'shared_kv_dir'}}])
             report['last_step'] = 'numeric-inventory-kv-disk-field-rejection'
             directory = page.locator('#shared_kv_dir')
-            directory_row = directory.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " ant-form-item ")][1]')
+            directory_row = directory.locator('xpath=ancestor::*[@data-form-field][1]')
             expected_error = common['apiError']['QUICK_PARAM_PATH_INVALID'].replace('{{key}}', 'shared_kv_dir')
             expect(directory).to_have_attribute('aria-invalid', 'true')
-            expect(directory_row.locator('.ant-form-item-explain-error')).to_have_text(expected_error)
+            expect(directory_row.get_by_role('alert')).to_have_text(expected_error)
             rejected_submit_gate(page, labels, 'field')
             report['numeric_kv_directory_rejection'] = {'field': 'shared_kv_dir', 'error': expected_error,
                 'aria_invalid': True, 'submit_enabled': True,
@@ -433,7 +433,7 @@ def inventory(parent, labels, body, report, mode, evaluation, same):
             checked_evaluation(page, lambda: directory.fill('/e2e-kv-cache'),
                 lambda b: b.get('quick_params', {}).get('shared_kv_dir') == '/e2e-kv-cache',
                 evaluation, same, report, 'numeric-inventory-kv-disk-directory')
-            expect(directory_row.locator('.ant-form-item-explain-error')).to_have_count(0)
+            expect(directory_row.get_by_role('alert')).to_have_count(0)
             expect(directory).not_to_have_attribute('aria-invalid', 'true')
             surface_contract(page, engine, 'expert-tiers', rows, locale, labels, common, same, report)
             mode(page, labels, 'quick')
@@ -459,9 +459,9 @@ def inventory(parent, labels, body, report, mode, evaluation, same):
         distributed_control = page.locator('#distributed_nodes')
         expect(distributed_control).to_be_visible()
         expect(distributed_control).to_have_attribute('aria-invalid', 'true')
-        distributed_row = distributed_control.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " ant-form-item ")][1]')
+        distributed_row = distributed_control.locator('xpath=ancestor::*[@data-form-field][1]')
         distributed_error = common['apiError']['DISTRIBUTED_NODE_COUNT'].replace('{{required}}', '2').replace('{{actual}}', '0')
-        expect(distributed_row.locator('.ant-form-item-explain-error')).to_have_text(distributed_error)
+        expect(distributed_row.get_by_role('alert')).to_have_text(distributed_error)
         rejected_submit_gate(page, labels, 'field')
         report['numeric_distributed_rejection'] = {'wire_field': 'node_uuids', 'form_field': 'distributed_nodes',
             'error': distributed_error, 'aria_invalid': True, 'submit_enabled': True,
@@ -484,7 +484,7 @@ def inventory(parent, labels, body, report, mode, evaluation, same):
         expect(quota_card).to_be_disabled()
         expect(quota_card.get_by_text(labels['workbench']['resource']['dgpuUnavailable'], exact=True)).to_be_visible()
         expect(page.locator('#vram_limit_gib').filter(visible=True)).to_have_count(0)
-        expect(page.locator('.ant-select').filter(has=page.locator('#pd_mode')).locator('.ant-select-selection-item')).to_have_text(PD_MODES[engine])
+        expect(page.locator('#pd_mode').locator('[data-slot=select-value]')).to_have_text(PD_MODES[engine])
         # All dictionary fields remain applicable in PD. Reopen the fresh
         # Quick fold after its Expert remount before properties and full set.
         surface_contract(page, engine, 'quick-pd', rows, locale, labels, common, same, report)
@@ -494,7 +494,7 @@ def inventory(parent, labels, body, report, mode, evaluation, same):
         # not a numeric input and is distinct from the role TP/PP controls.
         expect(pd_section.locator('input#pd')).to_have_count(1)
         pd_error = common['apiError']['PD_NODE_REQUIRED'].replace('{{role}}', 'decode')
-        expect(pd_section.locator('.ant-alert-error .ant-alert-message')).to_have_text(pd_error)
+        expect(pd_section.get_by_role('alert')).to_have_text(pd_error)
         rejected_submit_gate(page, labels, 'field')
         report['numeric_pd_rejection'] = {'wire_field': 'placement.pd', 'form_field': 'pd',
             'error': pd_error, 'submit_enabled': True,

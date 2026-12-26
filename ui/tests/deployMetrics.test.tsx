@@ -1,3 +1,5 @@
+import { chooseOption } from "./helpers/zeronSelect.ts";
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -67,11 +69,17 @@ await i18n.use(initReactI18next).init({
   defaultNS: "deploy",
   interpolation: { escapeValue: false },
 });
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal", "NodeFilter", "HTMLInputElement", "HTMLButtonElement", "ShadowRoot"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
+dom.window.HTMLElement.prototype.setPointerCapture = () => {};
+dom.window.HTMLElement.prototype.releasePointerCapture = () => {};
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployFormInstance, useDeployForm, useDeployWatch, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployMetricsField = (
   await import("../src/pages/deploy/DeployMetricsField.tsx")
 ).default;
@@ -144,21 +152,20 @@ test("the catalog's metrics flag arrives as a template parameter, not as argumen
   // in the selection snapshot. The form applies the parameter instead of
   // parsing the catalog arguments itself, and the argument box stays the
   // user's own.
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
-    form = instance;
-    return (
-      <Form
-        form={instance}
-        initialValues={{
+    const instance = useDeployForm({
           template_id: 1,
           template_spec_source: "upstream",
           template_spec_name: "general",
-        }}
+        });
+    form = instance;
+    return (
+      <DeploymentForm
+        form={instance}
       >
         <DeployMetricsField spec={metricSpec} />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -199,14 +206,13 @@ test("metrics starts checked from the catalog and can be turned off then on with
   let payload: Record<string, unknown> = {};
   render(
     <I18nextProvider i18n={i18n}>
-      <Form
-        initialValues={{ enable_metrics: true }}
+      <DeploymentForm form={createDeployForm({ enable_metrics: true })}
         onValuesChange={(_, values) => {
           payload = buildPayload(values, profile).payload;
         }}
       >
         <DeployMetricsField spec={metricSpec} />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
   const toggle = screen.getByRole("switch", { name: "Inference Metrics" });
@@ -228,9 +234,9 @@ test("metrics starts checked from the catalog and can be turned off then on with
 test("a catalog without the metrics flag starts unchecked with an explanation", () => {
   render(
     <I18nextProvider i18n={i18n}>
-      <Form>
+      <DeploymentForm form={createDeployForm()}>
         <DeployMetricsField spec={metricSpec} />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
   assert.equal(
@@ -242,39 +248,21 @@ test("a catalog without the metrics flag starts unchecked with an explanation", 
   assert.ok(screen.getByText(locale.metrics.disabledWarning));
 });
 
-// rc-select opens on the selector's mousedown and portals its dropdown, so
-// the option is found by its dropdown item container.
-async function pickOption(
-  user: ReturnType<typeof userEvent.setup>,
-  select: HTMLElement,
-  label: string,
-) {
-  fireEvent.mouseDown(
-    (select.closest(".ant-select")?.querySelector(".ant-select-selector") ??
-      select) as HTMLElement,
-  );
-  const option = screen
-    .getAllByText(label)
-    .find((element) => element.closest(".ant-select-item-option"));
-  if (!option) throw new Error(`dropdown option not rendered: ${label}`);
-  await user.click(option);
-}
-
 test("metrics left to the engine start at automatic and can still be turned on or off", async () => {
   const user = userEvent.setup();
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Capture() {
-    form = Form.useFormInstance();
+    form = useDeployFormInstance();
     return null;
   }
   for (const compact of [true, false]) {
     const view = render(
       <I18nextProvider i18n={i18n}>
         <EngineDecidesContext.Provider value={["enable_metrics"]}>
-          <Form>
+          <DeploymentForm form={createDeployForm()}>
             <Capture />
             <DeployMetricsField spec={metricSpec} compact={compact} />
-          </Form>
+          </DeploymentForm>
         </EngineDecidesContext.Provider>
       </I18nextProvider>,
     );
@@ -286,15 +274,15 @@ test("metrics left to the engine start at automatic and can still be turned on o
     );
     const select = screen.getByRole("combobox", { name: "Inference Metrics" });
     assert.ok(
-      view.container.querySelector(".ant-select-selection-item")
+      view.container.querySelector("[data-slot=select-value]")
         ?.textContent === locale.workbench.triStateAuto,
     );
     assert.equal(form?.getFieldValue("enable_metrics"), undefined);
-    await pickOption(user, select, locale.workbench.triStateOn);
+    await chooseOption(select, locale.workbench.triStateOn);
     assert.equal(form?.getFieldValue("enable_metrics"), true);
-    await pickOption(user, select, locale.workbench.triStateOff);
+    await chooseOption(select, locale.workbench.triStateOff);
     assert.equal(form?.getFieldValue("enable_metrics"), false);
-    await pickOption(user, select, locale.workbench.triStateAuto);
+    await chooseOption(select, locale.workbench.triStateAuto);
     assert.equal(form?.getFieldValue("enable_metrics"), undefined);
     view.unmount();
   }
@@ -314,18 +302,18 @@ test("a memory share left to the engine shows no number until the deployer sets 
     step: 0.01,
     label: { en: "GPU memory share", "zh-CN": "显存比例" },
   } as never;
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Capture() {
-    form = Form.useFormInstance();
+    form = useDeployFormInstance();
     return null;
   }
   const view = render(
     <I18nextProvider i18n={i18n}>
       <EngineDecidesContext.Provider value={["gpu_memory_utilization"]}>
-        <Form>
+        <DeploymentForm form={createDeployForm()}>
           <Capture />
           <DeployParamField spec={memorySpec} />
-        </Form>
+        </DeploymentForm>
       </EngineDecidesContext.Provider>
     </I18nextProvider>,
   );
@@ -334,10 +322,10 @@ test("a memory share left to the engine shows no number until the deployer sets 
   assert.equal(screen.queryByText("0.88"), null);
   const source = () =>
     screen.getByRole("combobox", { name: locale.workbench.valueSource });
-  await pickOption(user, source(), locale.workbench.specify);
+  await chooseOption(source(), locale.workbench.specify);
   assert.equal(form?.getFieldValue("gpu_memory_utilization"), 0.88);
   assert.ok(screen.getByRole("slider"));
-  await pickOption(user, source(), locale.workbench.triStateAuto);
+  await chooseOption(source(), locale.workbench.triStateAuto);
   assert.equal(form?.getFieldValue("gpu_memory_utilization"), undefined);
   assert.equal(screen.queryByRole("slider"), null);
   view.unmount();
@@ -345,9 +333,9 @@ test("a memory share left to the engine shows no number until the deployer sets 
   // Outside such a launch the slider shows the dictionary default as before.
   render(
     <I18nextProvider i18n={i18n}>
-      <Form>
+      <DeploymentForm form={createDeployForm()}>
         <DeployParamField spec={memorySpec} />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
   assert.ok(screen.getByRole("slider"));
@@ -397,14 +385,14 @@ test("an untouched sglang quick form shows dictionary defaults without changing 
   let payload: Record<string, unknown> = {};
   function PayloadProbe() {
     payload = buildPayload(
-      (Form.useWatch([], { preserve: true }) || {}) as Record<string, unknown>,
+      (useDeployWatch([], { preserve: true }) || {}) as Record<string, unknown>,
       quickProfile,
     ).payload;
     return null;
   }
   render(
     <I18nextProvider i18n={i18n}>
-      <Form>
+      <DeploymentForm form={createDeployForm()}>
         <PayloadProbe />
         <DeployQuickForm
           templates={[]}
@@ -414,7 +402,7 @@ test("an untouched sglang quick form shows dictionary defaults without changing 
           images={[]}
           result={null}
         />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
   const toggle = screen.getByRole("switch", { name: "Inference Metrics" });
@@ -440,14 +428,14 @@ test("an engine dictionary without the metrics param leaves the form untouched",
   let payload: Record<string, unknown> = {};
   function PayloadProbe() {
     payload = buildPayload(
-      (Form.useWatch([], { preserve: true }) || {}) as Record<string, unknown>,
+      (useDeployWatch([], { preserve: true }) || {}) as Record<string, unknown>,
       vllmProfile,
     ).payload;
     return null;
   }
   render(
     <I18nextProvider i18n={i18n}>
-      <Form>
+      <DeploymentForm form={createDeployForm()}>
         <PayloadProbe />
         <DeployQuickForm
           templates={[]}
@@ -457,7 +445,7 @@ test("an engine dictionary without the metrics param leaves the form untouched",
           images={[]}
           result={null}
         />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
   assert.equal(
@@ -470,23 +458,22 @@ test("an engine dictionary without the metrics param leaves the form untouched",
 });
 
 test("the quick form keeps the metrics switch in a card the size of its neighbours", async () => {
-  // The deploy page follows the form through Form.useWatch([]) rather than
+  // The deploy page follows the form through useDeployWatch([]) rather than
   // onValuesChange, so the card has to be observable the same way.
   let payload: Record<string, unknown> = {};
   function PayloadProbe() {
     payload = buildPayload(
-      (Form.useWatch([], { preserve: true }) || {}) as Record<string, unknown>,
+      (useDeployWatch([], { preserve: true }) || {}) as Record<string, unknown>,
       quickProfile,
     ).payload;
     return null;
   }
   render(
     <I18nextProvider i18n={i18n}>
-      <Form
-        initialValues={{
+      <DeploymentForm form={createDeployForm({
           enable_metrics: true,
           tool_call_parser: "qwen3_coder",
-        }}
+        })}
       >
         <PayloadProbe />
         <DeployQuickForm
@@ -497,14 +484,14 @@ test("the quick form keeps the metrics switch in a card the size of its neighbou
           images={[]}
           result={null}
         />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
   const card = screen
     .getByText(locale.workbench.metricsHint)
     .closest(".deploy-feature-card");
   const sibling = screen
-    .getByText("Tool Call Parser")
+    .getByText("Tool Call Parser", { selector: "strong" })
     .closest(".deploy-feature-card");
   assert.ok(card && sibling);
   // The card carries the same markup and state class as the feature cards next
@@ -515,7 +502,7 @@ test("the quick form keeps the metrics switch in a card the size of its neighbou
     card.querySelector(".deploy-feature-heading strong")?.textContent,
     "Inference Metrics",
   );
-  assert.equal(card.querySelector(".ant-alert"), null);
+  assert.equal(card.querySelector("[data-slot=alert]"), null);
   assert.equal(
     screen.queryByText(
       "Expose engine inference metrics for GPUWorks monitoring",
@@ -548,19 +535,20 @@ test("clearing the public model name explains the fallback and remains cleared a
   const model = modelValues as never;
   let payload: Record<string, unknown> = {};
   function IdentityFields({ model }: { model: never }) {
-    const form = Form.useFormInstance();
+    const form = useDeployFormInstance();
     useDeploymentIdentity(form, model);
     return <DeployServedNameField model={model} />;
   }
+  const identityForm = createDeployForm();
   const view = (current: never) => (
     <I18nextProvider i18n={i18n}>
-      <Form
+      <DeploymentForm form={identityForm}
         onValuesChange={(_, values) => {
           payload = buildPayload(values, profile).payload;
         }}
       >
         <IdentityFields model={current} />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>
   );
   const rendered = render(view(model));

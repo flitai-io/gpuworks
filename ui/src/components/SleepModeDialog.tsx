@@ -1,6 +1,9 @@
-import { Checkbox, Modal, Radio, Space, Typography } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 
 /** What the engine does with the requests it is still serving when told to sleep. */
 export type SleepMode = "wait" | "abort";
@@ -26,49 +29,49 @@ export default function SleepModeDialog({ open, level, onConfirm, onCancel, conf
   wakeOnRequest?: boolean;
 }) {
   const { t } = useTranslation("deployments");
+  const { t: tCommon } = useTranslation("common");
+  const id = useId();
   const [mode, setMode] = useState<SleepMode>(defaultSleepMode);
   const [wakes, setWakes] = useState<boolean | undefined>(undefined);
-  // The server's default until the operator chooses, each time the dialog opens.
-  useEffect(() => { if (open) setWakes(undefined); }, [open]);
+  // Finishing requests and the server's default until the operator chooses, each time the dialog opens.
+  useEffect(() => { if (open) { setMode(defaultSleepMode); setWakes(undefined); } }, [open]);
   const chosenWakes = wakes ?? wakeOnRequest;
+  const choices = [
+    { value: "wait", name: t("sleepMode.wait"), detail: t("sleepMode.waitDetail") },
+    { value: "abort", name: t("sleepMode.abort"), detail: t("sleepMode.abortDetail") },
+  ];
   return (
-    <Modal
-      open={open}
-      title={level === 2 ? t("sleepMode.titleDeep") : t("sleepMode.titleQuick")}
-      okText={t("sleepMode.confirm")}
-      cancelText={t("sleepMode.cancel")}
-      confirmLoading={confirming}
-      onOk={() => onConfirm(mode, chosenWakes)}
-      onCancel={onCancel}
-      destroyOnHidden
-    >
-      <Space direction="vertical" size={12} style={{ width: "100%" }}>
-        <Typography.Text type="secondary">{t("sleepMode.intro")}</Typography.Text>
-        <Radio.Group value={mode} onChange={(e) => setMode(e.target.value as SleepMode)}>
-          <Space direction="vertical">
-            <Radio value="wait">
-              <Typography.Text strong>{t("sleepMode.wait")}</Typography.Text>
-              <br />
-              <Typography.Text type="secondary">{t("sleepMode.waitDetail")}</Typography.Text>
-            </Radio>
-            <Radio value="abort">
-              <Typography.Text strong>{t("sleepMode.abort")}</Typography.Text>
-              <br />
-              <Typography.Text type="secondary">{t("sleepMode.abortDetail")}</Typography.Text>
-            </Radio>
-          </Space>
-        </Radio.Group>
-        {wakeOnRequest !== undefined && (
-          <div>
-            <Checkbox checked={chosenWakes} onChange={(e) => setWakes(e.target.checked)}>
-              <Typography.Text strong>{t("sleepMode.wakeOnRequest")}</Typography.Text>
-            </Checkbox>
-            <div>
-              <Typography.Text type="secondary">{chosenWakes ? t("sleepMode.wakeOnRequestOn") : t("sleepMode.wakeOnRequestOff")}</Typography.Text>
-            </div>
-          </div>
-        )}
-      </Space>
-    </Modal>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !confirming) onCancel(); }}>
+      <DialogContent nestedBackdrop size="lg" closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={confirming}>
+        <DialogHeader><DialogTitle>{level === 2 ? t("sleepMode.titleDeep") : t("sleepMode.titleQuick")}</DialogTitle></DialogHeader>
+        <div className="flex flex-col gap-3 text-body">
+          <p id={`${id}-intro`} className="m-0 text-fg-muted">{t("sleepMode.intro")}</p>
+          <RadioGroup disabled={confirming} aria-labelledby={`${id}-intro`} value={mode} onValueChange={(value) => setMode(value as SleepMode)}>
+            {choices.map((choice) => (
+              <label key={choice.value} className="flex cursor-pointer items-start gap-2">
+                <RadioGroupItem disabled={confirming} value={choice.value} className="mt-0.5" aria-labelledby={`${id}-${choice.value}`} aria-describedby={`${id}-${choice.value}-detail`} />
+                <span className="min-w-0">
+                  <span id={`${id}-${choice.value}`} className="block font-medium text-fg-default">{choice.name}</span>
+                  <span id={`${id}-${choice.value}-detail`} className="block text-fg-muted">{choice.detail}</span>
+                </span>
+              </label>
+            ))}
+          </RadioGroup>
+          {wakeOnRequest !== undefined && (
+            <label className="flex cursor-pointer items-start gap-2">
+              <Checkbox className="mt-0.5" disabled={confirming} checked={chosenWakes} onCheckedChange={(checked) => setWakes(checked === true)} aria-labelledby={`${id}-wake`} aria-describedby={`${id}-wake-detail`} />
+              <span className="min-w-0">
+                <span id={`${id}-wake`} className="block font-medium text-fg-default">{t("sleepMode.wakeOnRequest")}</span>
+                <span id={`${id}-wake-detail`} className="block text-fg-muted">{chosenWakes ? t("sleepMode.wakeOnRequestOn") : t("sleepMode.wakeOnRequestOff")}</span>
+              </span>
+            </label>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" disabled={confirming} onClick={onCancel}>{t("sleepMode.cancel")}</Button>
+          <Button loading={confirming} onClick={() => onConfirm(mode, chosenWakes)}>{t("sleepMode.confirm")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -50,8 +50,6 @@ function open(callbacks: { onClose?: () => void; onDone?: () => void } = {}) {
   return calls;
 }
 
-// A button that has just finished loading still carries antd's spinner icon
-// (named "loading") while it animates out, so match the label at the end.
 const label = (name: string) => new RegExp(`^(loading)?${name}$`);
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name: label(name) }));
 const hasButton = (name: string) => screen.queryByRole("button", { name: label(name) }) !== null;

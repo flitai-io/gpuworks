@@ -1,3 +1,4 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import Download04Icon from "@hugeicons/core-free-icons/Download04Icon";
@@ -58,11 +59,11 @@ export default function TemplateExportButton({ model, spec, compact = false }: {
   }
 
   return <>
-    <Button variant={compact ? "link" : "secondary"} leadingIcon={Download} size={compact ? "sm" : "md"} loading={busy && !target} onClick={() => void open()}>
-      {compact || spec ? t("export.action") : t("export.title")}
-    </Button>
+    {compact ? <TableAction icon="download" label={t("export.action")} loading={busy && !target} onClick={() => void open()} /> : <Button variant="secondary" leadingIcon={Download} size="md" loading={busy && !target} onClick={() => void open()}>
+      {spec ? t("export.action") : t("export.title")}
+    </Button>}
     {target && <Dialog open onOpenChange={open => { if (!open && !busy) setTarget(undefined); }}>
-      <DialogContent size="lg" closeButtonLabel={t("online.close")} closeButtonDisabled={busy}>
+      <DialogContent nestedBackdrop size="lg" closeButtonLabel={t("online.close")} closeButtonDisabled={busy}>
         <DialogHeader>
           <DialogTitle>{t("export.title")}</DialogTitle>
           <DialogDescription className="[overflow-wrap:anywhere]">{target.model_id}</DialogDescription>

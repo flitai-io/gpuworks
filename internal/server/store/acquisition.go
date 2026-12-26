@@ -16,6 +16,9 @@ import (
 // literal searched for with ESCAPE '\'.
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
+// likeContains is the LIKE pattern (ESCAPE '\') of a value containing text.
+func likeContains(text string) string { return "%" + likeEscaper.Replace(text) + "%" }
+
 // ResolveImageRef preserves exact catalog identity precedence, then resolves
 // a declared registry source. Lowest ID breaks ambiguous alias ties.
 func (s *Store) ResolveImageRef(ref string) (*Image, error) {
@@ -53,7 +56,7 @@ func (s *Store) ResolveImageRef(ref string) (*Image, error) {
 	// reference the catalog does not know (a template's own image) is asked
 	// about on every launch and replay, and must not cost a decode of the
 	// whole catalog each time.
-	pattern := "%" + likeEscaper.Replace(needle) + "%"
+	pattern := likeContains(needle)
 	var rows []Image
 	if err := s.reader().Where(`registry_sources LIKE ? ESCAPE '\'`, pattern).Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, err

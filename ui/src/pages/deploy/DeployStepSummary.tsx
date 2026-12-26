@@ -1,4 +1,5 @@
-import { Alert, Form, Space, Typography } from "antd";
+import { Alert } from "../../pages/DeploymentControls";
+import { useDeployFormInstance, useDeployWatch } from "../../ui-kit/form/DeployForm";
 import WarningCommandFixes from "./WarningCommandFixes";
 import { useTranslation } from "react-i18next";
 import type { EvaluateResponse } from "../../api";
@@ -27,14 +28,14 @@ export default function DeployStepSummary({
   onReevaluate?: () => void;
 }) {
   const { t } = useTranslation("deploy");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   // A hand-written command owns the launch configuration, so the estimator has
   // nothing to read: say so instead of showing numbers from a configuration
   // the instance will not start with (ADR 0020 decision 6).
   const manualCommand =
-    Form.useWatch("command_mode", { form, preserve: true }) === "manual";
+    useDeployWatch("command_mode", { form, preserve: true }) === "manual";
   const replicas = Number(
-    Form.useWatch("replicas", { form, preserve: true }) || 1,
+    useDeployWatch("replicas", { form, preserve: true }) || 1,
   );
   const warnings = result?.warnings ?? [];
   const fieldErrorCount = result?.errors?.length ?? 0;
@@ -49,23 +50,24 @@ export default function DeployStepSummary({
       : "";
   const registrationModelId = diskRegistrationModelID(result?.plan?.message);
   const conclusion = loading ? (
-    <Typography.Text type="warning">{t("summary.loading")}</Typography.Text>
+    <span className="text-fg-warning">{t("summary.loading")}</span>
   ) : error ? (
     <Alert type="error" showIcon message={error} />
   ) : !result ? (
-    <Typography.Text type="secondary">
+    <span className="text-fg-muted">
       {t("summary.selectModelNode")}
-    </Typography.Text>
+    </span>
   ) : result.skipped ? (
-    <Alert
-      type="info"
-      showIcon
-      message={t("summary.evaluationSkipped")}
-      description={t("summary.weightUnknown")}
-    />
+    <Alert type="info" showIcon message={t("summary.evaluationSkipped")} description={t("summary.weightUnknown")} />
   ) : !result.ok ? (
     planFailure ? (
-      <Alert type="error" showIcon message={planFailure} action={registrationModelId ? <ModelDiskRegistrationLink modelId={registrationModelId} /> : undefined} />
+      <Alert
+        className="deploy-evaluation-error"
+        type="error"
+        showIcon
+        message={planFailure}
+        action={registrationModelId ? <ModelDiskRegistrationLink modelId={registrationModelId} /> : undefined}
+      />
     ) : fieldErrorCount > 0 ? (
       // The errors themselves sit beside their fields; the summary says the
       // draft did not pass, instead of staying blank.
@@ -79,19 +81,22 @@ export default function DeployStepSummary({
     />
   ) : warnings.some((warning) => warning.severity === "error") ? (
     null
-  ) : warnings.some(warning => warning.code !== "POOLING_TASK_CHANGED") ? (
-    <Typography.Text type="warning">{t("summary.risk")}</Typography.Text>
+  ) : warnings.some((warning) => warning.code !== "POOLING_TASK_CHANGED") ? (
+    <span className="text-fg-warning">{t("summary.risk")}</span>
   ) : (
-    <Typography.Text type="success">{t("summary.passed")}</Typography.Text>
+    <span className="text-fg-success">{t("summary.passed")}</span>
   );
   return (
     <div
       className={`deploy-step-summary${result && !result.ok ? " is-risky" : ""}`}
     >
-      <Space direction="vertical" size={5} style={{ width: "100%" }}>
-        <Typography.Text strong>{t("summary.title")}</Typography.Text>
+      <div style={{ width: "100%" }} className="inline-flex flex-col gap-[5px]">
+        <strong>{t("summary.title")}</strong>
         {conclusion}
-        {!loading && <DeployDiagnostics report={failure instanceof APIError ? failure.diagnostics : result?.diagnostics} requestId={failure instanceof APIError ? failure.requestId : result?.request_id} />}
+        {!loading && <DeployDiagnostics
+          report={failure instanceof APIError ? failure.diagnostics : result?.diagnostics}
+          requestId={failure instanceof APIError ? failure.requestId : result?.request_id}
+        />}
         {warnings.map((warning) => {
           if (warning.code === "POOLING_TASK_CHANGED") {
             return <Notice key={warningKey(warning)} role="status" title={warningText(t, warning)} />;
@@ -120,22 +125,17 @@ export default function DeployStepSummary({
           />
         ))}
         {replicas > 1 && result?.plan_scope === "per_replica" && (
-          <Typography.Text type="secondary">
+          <span className="text-fg-muted">
             {t("catalog.perReplicaCapacity")}
-          </Typography.Text>
+          </span>
         )}
         {manualCommand ? (
-          <Alert
-            type="info"
-            showIcon
-            message={t("launchConfig.manualEstimate")}
-            description={t("launchConfig.manualEstimateDetail")}
-          />
+          <Alert type="info" showIcon message={t("launchConfig.manualEstimate")} description={t("launchConfig.manualEstimateDetail")} />
         ) : (
           result?.breakdown &&
           !result.skipped && <VRAMBreakdown breakdown={result.breakdown} />
         )}
-      </Space>
+      </div>
     </div>
   );
 }

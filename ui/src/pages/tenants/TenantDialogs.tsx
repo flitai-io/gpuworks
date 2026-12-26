@@ -84,32 +84,34 @@ export function CreateTenantDialog({ open, onClose, onCreated, onRefused }: {
   const clearError = () => error && setError("");
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }} disablePointerDismissal>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={dialogStyle}>
+      <DialogContent className="flex flex-col" closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={dialogStyle}>
         <DialogHeader>
           <DialogTitle>{t("createDialog.title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
-        <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, submit)} className="flex flex-col gap-4">
-          {error && <Notice tone="danger" title={error} />}
-          <FormField control={form.control} name="slug" label={t("createDialog.slug")} description={t("createDialog.slugHint")}>
-            {(binding) => <Input {...binding} autoComplete="off" spellCheck={false} disabled={saving} onChange={(event) => { binding.onChange(event); clearError(); }} />}
-          </FormField>
-          <FormField control={form.control} name="name" label={t("createDialog.name")}>
-            {(binding) => <Input {...binding} autoComplete="off" disabled={saving} onChange={(event) => { binding.onChange(event); clearError(); }} />}
-          </FormField>
-          <fieldset className="flex flex-col gap-4 border-0 p-0 m-0">
-            <legend className="text-label text-fg-default mb-1">{t("createDialog.admin")}</legend>
-            <p className="m-0 text-body text-fg-muted">{t("createDialog.adminHint")}</p>
-            <FormField control={form.control} name="username" label={t("createDialog.username")}>
+        <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, submit)} className="flex min-h-0 flex-col">
+          <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1 pb-1">
+            {error && <Notice tone="danger" title={error} />}
+            <FormField control={form.control} name="slug" label={t("createDialog.slug")} description={t("createDialog.slugHint")}>
+              {(binding) => <Input {...binding} autoComplete="off" spellCheck={false} disabled={saving} onChange={(event) => { binding.onChange(event); clearError(); }} />}
+            </FormField>
+            <FormField control={form.control} name="name" label={t("createDialog.name")}>
               {(binding) => <Input {...binding} autoComplete="off" disabled={saving} onChange={(event) => { binding.onChange(event); clearError(); }} />}
             </FormField>
-            <FormField control={form.control} name="password" label={t("createDialog.password")} description={t("createDialog.passwordHint")}>
-              {(binding) => <PasswordInput {...binding} autoComplete="new-password" disabled={saving} onChange={(event) => { binding.onChange(event); clearError(); }} />}
-            </FormField>
-            <FormField control={form.control} name="displayName" label={t("createDialog.displayName")}>
-              {(binding) => <Input {...binding} autoComplete="off" disabled={saving} onChange={(event) => { binding.onChange(event); clearError(); }} />}
-            </FormField>
-          </fieldset>
+            <fieldset className="flex flex-col gap-4 border-0 p-0 m-0">
+              <legend className="text-label text-fg-default mb-1">{t("createDialog.admin")}</legend>
+              <p className="m-0 text-body text-fg-muted">{t("createDialog.adminHint")}</p>
+              <FormField control={form.control} name="username" label={t("createDialog.username")}>
+                {(binding) => <Input {...binding} autoComplete="off" disabled={saving} onChange={(event) => { binding.onChange(event); clearError(); }} />}
+              </FormField>
+              <FormField control={form.control} name="password" label={t("createDialog.password")} description={t("createDialog.passwordHint")}>
+                {(binding) => <PasswordInput {...binding} autoComplete="new-password" disabled={saving} onChange={(event) => { binding.onChange(event); clearError(); }} />}
+              </FormField>
+              <FormField control={form.control} name="displayName" label={t("createDialog.displayName")}>
+                {(binding) => <Input {...binding} autoComplete="off" disabled={saving} onChange={(event) => { binding.onChange(event); clearError(); }} />}
+              </FormField>
+            </fieldset>
+          </div>
           <DialogFooter>
             <Button variant="ghost" onClick={close} disabled={saving}>{tCommon("actions.cancel")}</Button>
             <Button type="submit" variant="primary" loading={saving}>{t("createDialog.submit")}</Button>

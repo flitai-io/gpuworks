@@ -125,8 +125,8 @@ test("PD section errors and specific PD field errors render beside their control
   await waitFor(() => {
     assert.ok(pdSection.queryAllByRole("alert").some((alert) => alert.textContent?.includes(message)));
   });
-  const mode = pdSection.getByRole("combobox", { name: deployLocale.pd.mode }).closest(".ant-form-item");
-  const fallback = pdSection.getByRole("combobox", { name: deployLocale.pd.fallback }).closest(".ant-form-item");
+  const mode = pdSection.getByRole("combobox", { name: deployLocale.pd.mode }).closest("[data-form-field]");
+  const fallback = pdSection.getByRole("combobox", { name: deployLocale.pd.fallback }).closest("[data-form-field]");
   assert.ok(mode && fallback);
   await within(mode as HTMLElement).findByText(errorText("PD_SPEC_MODE_MISMATCH", modeParams));
   await within(fallback as HTMLElement).findByText(errorText("PD_FALLBACK_INVALID", fallbackParams));

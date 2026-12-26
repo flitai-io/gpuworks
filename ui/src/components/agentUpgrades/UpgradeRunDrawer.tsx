@@ -7,7 +7,8 @@ import { shortBuild } from "../../buildId";
 import { useAgentUpgradeAction } from "../../agentUpgrades";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
+import { FramedTable } from "../../ui-kit/FramedTable";
 import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import { Notice } from "../../ui-kit/Notice";
@@ -115,7 +116,7 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
       </div>
       <div className="relative" aria-busy={switching || undefined}>
       {switching && rows.length > 0 && <div className="absolute inset-0 z-10 flex items-start justify-center bg-surface-floating/60 pt-10"><Spinner label={t("batchUpgrade.loadingRun")} /></div>}
-      <Table size="sm" className="table-fixed" containerClassName="max-w-full overflow-x-auto" style={{ width: TABLE_WIDTH, minWidth: "100%", tableLayout: "fixed" }}>
+      <FramedTable size="sm" className="table-fixed" style={{ width: TABLE_WIDTH, minWidth: "100%", tableLayout: "fixed" }}>
         <TableHeader>
           <TableRow>
             <TableHead style={{ width: COLUMN_WIDTHS.node }}>{t("batchUpgrade.columns.node")}</TableHead>
@@ -128,7 +129,7 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
         </TableHeader>
         <TableBody>
           {items.loading && rows.length === 0 && <TableRow><TableCell colSpan={6}><Spinner label={t("batchUpgrade.loadingRun")} /></TableCell></TableRow>}
-          {!items.loading && rows.length === 0 && <TableRow><TableCell colSpan={6} className="text-center text-fg-muted">{t("batchUpgrade.noItems")}</TableCell></TableRow>}
+          {!items.loading && rows.length === 0 && <TableRow><TableCell colSpan={6} className="text-center"><span className="text-fg-muted">{t("batchUpgrade.noItems")}</span></TableCell></TableRow>}
           {rows.map((item, index) => <TableRow key={item.node_uuid} index={index} data-row="result">
             <TableCell className="truncate" title={`${item.name || item.node_uuid}\n${item.node_uuid}`}>{item.name || item.node_uuid}</TableCell>
             <TableCell>{version(item.from_version)}</TableCell>
@@ -150,7 +151,7 @@ export default function UpgradeRunDrawer({ runID, isAdmin, onClose, onContinue, 
             <TableCell><span className="whitespace-nowrap">{timeRange(item.started_at, item.finished_at)}</span></TableCell>
           </TableRow>)}
         </TableBody>
-      </Table>
+      </FramedTable>
       </div>
       {(items.data?.total ?? 0) > PAGE_SIZE && <Pager page={page} pageSize={PAGE_SIZE} total={items.data?.total ?? 0} onChange={setPage} />}
     </div>

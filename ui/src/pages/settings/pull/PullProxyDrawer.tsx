@@ -1,11 +1,31 @@
-import { useState } from "react";
-import { Alert, Button, Checkbox, Drawer, Form, Input, Space } from "antd";
+import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { api, type NodeRequirementsMap, type PullProxy, type PullProxyRequest } from "../../../api";
+import { Button } from "../../../components/ui/button";
+import { Checkbox } from "../../../components/ui/checkbox";
+import { Input } from "../../../components/ui/input";
+import { AutoTextarea } from "../../../ui-kit/AutoTextarea";
+import { FormField } from "../../../ui-kit/form/FormField";
+import { Notice } from "../../../ui-kit/Notice";
+import { PasswordInput } from "../../../ui-kit/PasswordInput";
+import { SideDrawer } from "../../../ui-kit/SideDrawer";
 import NodeRequirementsSelect from "./NodeRequirementsSelect";
-import { pullErrorField, pullErrorText } from "./pullFormat";
+import { CheckboxField, showPullError, useSingleRun } from "./pullForm";
 
-const FORM_FIELDS = ["http_proxy", "https_proxy", "no_proxy", "username", "password", "requirements", "note", "control_plane"];
+/** Fields carry the server's own names, so a refusal finds its field. */
+interface ProxyDraft {
+  http_proxy: string;
+  https_proxy: string;
+  no_proxy: string;
+  username: string;
+  password: string;
+  clear_password: boolean;
+  requirements: NodeRequirementsMap;
+  /** null until chosen: a new entry without node requirements also serves the management node. */
+  control_plane: boolean | null;
+  note: string;
+}
+const FORM_FIELDS = ["http_proxy", "https_proxy", "no_proxy", "username", "password", "requirements", "note", "control_plane"] as const;
 
 /**
  * PullProxyDrawer creates or edits one proxy entry. The stored password is
@@ -24,116 +44,106 @@ export default function PullProxyDrawer({
 }) {
   const { t } = useTranslation("settings");
   const { t: tCommon } = useTranslation("common");
-  const [httpProxy, setHTTPProxy] = useState(proxy?.http_proxy ?? "");
-  const [httpsProxy, setHTTPSProxy] = useState(proxy?.https_proxy ?? "");
-  const [noProxy, setNoProxy] = useState(proxy?.no_proxy ?? "");
-  const [username, setUsername] = useState(proxy?.username ?? "");
-  const [password, setPassword] = useState("");
-  const [clearPassword, setClearPassword] = useState(false);
-  const [requirements, setRequirements] = useState<NodeRequirementsMap>(proxy?.node_requirements ?? {});
-  // Untouched, a new entry without node requirements also serves the management node.
-  const [controlTouched, setControlTouched] = useState<boolean | null>(proxy ? proxy.control_plane : null);
-  const [note, setNote] = useState(proxy?.note ?? "");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<{ field: string; text: string } | null>(null);
-
-  const controlPlane = controlTouched ?? Object.keys(requirements).length === 0;
+  const form = useForm<ProxyDraft>({
+    shouldFocusError: false,
+    defaultValues: {
+      http_proxy: proxy?.http_proxy ?? "",
+      https_proxy: proxy?.https_proxy ?? "",
+      no_proxy: proxy?.no_proxy ?? "",
+      username: proxy?.username ?? "",
+      password: "",
+      clear_password: false,
+      requirements: proxy?.node_requirements ?? {},
+      control_plane: proxy ? proxy.control_plane : null,
+      note: proxy?.note ?? "",
+    },
+  });
+  const once = useSingleRun();
+  const saving = form.formState.isSubmitting;
+  const clearPassword = form.watch("clear_password");
+  const servesManagement = (draft: Pick<ProxyDraft, "control_plane" | "requirements">) => draft.control_plane ?? Object.keys(draft.requirements).length === 0;
   const stored = Boolean(proxy?.has_password);
 
-  const save = async () => {
-    setSaving(true);
-    setError(null);
+  const save = () => once(form.handleSubmit(async (draft) => {
     const body: PullProxyRequest = {
-      http_proxy: httpProxy.trim(),
-      https_proxy: httpsProxy.trim(),
-      no_proxy: noProxy.trim(),
-      username: username.trim(),
-      control_plane: controlPlane,
-      note: note.trim(),
-      node_requirements: requirements,
+      http_proxy: draft.http_proxy.trim(),
+      https_proxy: draft.https_proxy.trim(),
+      no_proxy: draft.no_proxy.trim(),
+      username: draft.username.trim(),
+      control_plane: servesManagement(draft),
+      note: draft.note.trim(),
+      node_requirements: draft.requirements,
     };
     // Omitted keeps the stored password; "" removes it.
-    if (clearPassword) body.password = "";
-    else if (password !== "") body.password = password;
+    if (draft.clear_password) body.password = "";
+    else if (draft.password !== "") body.password = draft.password;
     try {
       if (proxy) await api.updatePullProxy(proxy.id, body);
       else await api.createPullProxy(body);
       onSaved();
     } catch (err) {
-      setError({ field: pullErrorField(err), text: pullErrorText(t, tCommon, err) });
-    } finally {
-      setSaving(false);
+      showPullError(form, FORM_FIELDS, t, tCommon, err);
     }
-  };
-  const fieldHelp = (field: string) => (error?.field === field ? error.text : undefined);
-  const fieldStatus = (field: string) => (error?.field === field ? "error" : undefined);
+  }));
 
   return (
-    <Drawer
+    <SideDrawer
       open
       width={560}
+      busy={saving}
       title={proxy ? t("pull.proxies.editTitle") : t("pull.proxies.newTitle")}
       onClose={onClose}
-      maskClosable={!saving}
       footer={
-        <Space style={{ display: "flex", justifyContent: "flex-end" }}>
-          <Button onClick={onClose} disabled={saving}>{t("pull.action.cancel")}</Button>
-          <Button type="primary" loading={saving} onClick={() => void save()}>{t("pull.action.save")}</Button>
-        </Space>
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={saving}>{t("pull.action.cancel")}</Button>
+          <Button loading={saving} onClick={() => void save()}>{t("pull.action.save")}</Button>
+        </>
       }
     >
-      <Form layout="vertical">
-        <Form.Item label={t("pull.proxies.httpProxy")} htmlFor="pull-proxy-http" extra={t("pull.proxies.httpProxyHelp")} validateStatus={fieldStatus("http_proxy")} help={fieldHelp("http_proxy")}>
-          <Input id="pull-proxy-http" autoFocus autoComplete="off" value={httpProxy} placeholder="http://proxy.corp.example:3128" onChange={(event) => setHTTPProxy(event.target.value)} />
-        </Form.Item>
-        <Form.Item label={t("pull.proxies.httpsProxy")} htmlFor="pull-proxy-https" extra={t("pull.proxies.httpsProxyHelp")} validateStatus={fieldStatus("https_proxy")} help={fieldHelp("https_proxy")}>
-          <Input id="pull-proxy-https" autoComplete="off" value={httpsProxy} placeholder="http://proxy.corp.example:3128" onChange={(event) => setHTTPSProxy(event.target.value)} />
-        </Form.Item>
-        <Form.Item label={t("pull.proxies.noProxy")} htmlFor="pull-proxy-no" extra={t("pull.proxies.noProxyHelp")} validateStatus={fieldStatus("no_proxy")} help={fieldHelp("no_proxy")}>
-          <Input id="pull-proxy-no" autoComplete="off" value={noProxy} placeholder="localhost,10.0.0.0/8,.corp" onChange={(event) => setNoProxy(event.target.value)} />
-        </Form.Item>
-        <Form.Item label={t("pull.proxies.username")} htmlFor="pull-proxy-user" validateStatus={fieldStatus("username")} help={fieldHelp("username")}>
-          <Input id="pull-proxy-user" autoComplete="off" value={username} onChange={(event) => setUsername(event.target.value)} />
-        </Form.Item>
-        <Form.Item
+      <form noValidate className="flex flex-col gap-4" onSubmit={(event) => event.preventDefault()}>
+        <FormField control={form.control} name="http_proxy" label={t("pull.proxies.httpProxy")} description={t("pull.proxies.httpProxyHelp")}>
+          {(field) => <Input {...field} autoFocus autoComplete="off" placeholder="http://proxy.corp.example:3128" />}
+        </FormField>
+        <FormField control={form.control} name="https_proxy" label={t("pull.proxies.httpsProxy")} description={t("pull.proxies.httpsProxyHelp")}>
+          {(field) => <Input {...field} autoComplete="off" placeholder="http://proxy.corp.example:3128" />}
+        </FormField>
+        <FormField control={form.control} name="no_proxy" label={t("pull.proxies.noProxy")} description={t("pull.proxies.noProxyHelp")}>
+          {(field) => <Input {...field} autoComplete="off" placeholder="localhost,10.0.0.0/8,.corp" />}
+        </FormField>
+        <FormField control={form.control} name="username" label={t("pull.proxies.username")}>
+          {(field) => <Input {...field} autoComplete="off" />}
+        </FormField>
+        <FormField
+          control={form.control}
+          name="password"
           label={t("pull.proxies.password")}
-          htmlFor="pull-proxy-password"
-          extra={stored ? (clearPassword ? t("pull.proxies.passwordClearedHelp") : t("pull.proxies.passwordKeepHelp")) : undefined}
-          validateStatus={fieldStatus("password")}
-          help={fieldHelp("password")}
+          description={stored ? (clearPassword ? t("pull.proxies.passwordClearedHelp") : t("pull.proxies.passwordKeepHelp")) : undefined}
         >
-          <Input.Password
-            id="pull-proxy-password"
-            autoComplete="new-password"
-            value={password}
-            disabled={clearPassword}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-          {stored && (
+          {({ value: _password, ...field }) => <PasswordInput key={String(clearPassword)} {...field} autoComplete="new-password" disabled={clearPassword} />}
+        </FormField>
+        {/* Outside the field: inside it the box would take the password's name. */}
+        {stored && (
+          <label className="-mt-2 inline-flex w-fit cursor-pointer items-center gap-2 text-body text-fg-default">
             <Checkbox
-              style={{ marginTop: 8 }}
               checked={clearPassword}
-              onChange={(event) => { setClearPassword(event.target.checked); if (event.target.checked) setPassword(""); }}
-            >
-              {t("pull.proxies.clearPassword")}
-            </Checkbox>
+              onCheckedChange={(checked) => { form.setValue("clear_password", checked === true); if (checked) form.setValue("password", ""); }}
+            />
+            {t("pull.proxies.clearPassword")}
+          </label>
+        )}
+        <FormField control={form.control} name="requirements" label={t("pull.rules.nodes")} description={t("pull.proxies.nodesHelp")}>
+          {({ id, ref, value, ...field }) => (
+            <NodeRequirementsSelect ref={ref} id={id} ariaLabel={t("pull.rules.nodes")} value={value}
+              onChange={(next) => form.setValue("requirements", next, { shouldDirty: true, shouldValidate: true })}
+              aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} />
           )}
-        </Form.Item>
-
-        <Form.Item label={t("pull.rules.nodes")} extra={t("pull.proxies.nodesHelp")} validateStatus={fieldStatus("requirements")} help={fieldHelp("requirements")}>
-          <NodeRequirementsSelect ariaLabel={t("pull.rules.nodes")} value={requirements} onChange={setRequirements} />
-        </Form.Item>
-
-        <Form.Item extra={t("pull.proxies.controlPlaneHelp")} validateStatus={fieldStatus("control_plane")} help={fieldHelp("control_plane")}>
-          <Checkbox checked={controlPlane} onChange={(event) => setControlTouched(event.target.checked)}>{t("pull.proxies.controlPlaneLabel")}</Checkbox>
-        </Form.Item>
-
-        <Form.Item label={t("pull.proxies.note")} htmlFor="pull-proxy-note" validateStatus={fieldStatus("note")} help={fieldHelp("note")}>
-          <Input.TextArea id="pull-proxy-note" rows={2} value={note} placeholder={t("pull.proxies.notePlaceholder")} onChange={(event) => setNote(event.target.value)} />
-        </Form.Item>
-
-        {error && !FORM_FIELDS.includes(error.field) && <Alert role="alert" type="error" showIcon message={error.text} />}
-      </Form>
-    </Drawer>
+        </FormField>
+        <CheckboxField control={form.control} name="control_plane" label={t("pull.proxies.controlPlaneLabel")} description={t("pull.proxies.controlPlaneHelp")} checked={servesManagement(form.watch())} />
+        <FormField control={form.control} name="note" label={t("pull.proxies.note")}>
+          {(field) => <AutoTextarea {...field} minRows={2} maxRows={6} placeholder={t("pull.proxies.notePlaceholder")} />}
+        </FormField>
+        {form.formState.errors.root && <Notice tone="danger" title={form.formState.errors.root.message} />}
+      </form>
+    </SideDrawer>
   );
 }

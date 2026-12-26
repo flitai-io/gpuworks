@@ -20,7 +20,6 @@ const userEvent = (await import("@testing-library/user-event")).default;
 const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
 // The toasts these tests read come after several other waits (helpers/stickyToasts.ts).
 const restoreToasts = keepToastsOpen(message);
-const { ConfigProvider } = await import("antd");
 const { MemoryRouter, Route, Routes, useLocation } = await import("react-router-dom");
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
@@ -58,12 +57,10 @@ function Probe() {
 function mountPage() {
   render(
     <I18nextProvider i18n={i18n}><FeedbackHost />
-      <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter initialEntries={["/batches"]}>
           <Routes><Route path="/batches" element={<BatchesPage />} /></Routes>
           <Probe />
         </MemoryRouter>
-      </ConfigProvider>
     </I18nextProvider>,
   );
   return userEvent.setup({ document: dom.window.document });

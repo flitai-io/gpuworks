@@ -8,7 +8,7 @@ import { firstWindow, useInstanceMetricSeries, rateSeries } from "../instanceMet
 import { StageCharts, useInstanceStages } from "./InstanceStagePanel";
 import { RangeHeader, useMetricRange, useMetricWindow } from "./MetricWindow";
 import { HelpTip } from "../ui-kit/HelpTip";
-import { Tabs, TabsList, TabItem, TabPanel } from "./ui/tabs";
+import { Tabs, TabsList, TabItem, TabPanel } from "../ui-kit/Tabs";
 import type { TimeRangeSelection } from "../timeRange";
 import { useTranslation } from "react-i18next";
 

@@ -1,51 +1,42 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import { afterEach, test } from "node:test";
-import { JSDOM } from "jsdom";
 import React from "react";
-import { createInstance } from "i18next";
-import { I18nextProvider, initReactI18next } from "react-i18next";
+import { I18nextProvider } from "react-i18next";
+import { createI18n, dom } from "./helpers/dom.ts";
 import { list } from "./helpers/listPage.ts";
 
-const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
-  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
-}
-Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
-Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) });
-class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
-Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub, configurable: true });
+// The console Switch captures the pointer on press; jsdom has no pointer capture.
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
 
-const settingsLocale = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/settings.json", import.meta.url), "utf8"));
-const i18n = createInstance();
-await i18n.use(initReactI18next).init({
-  lng: "en",
-  fallbackLng: "en",
-  resources: { en: { settings: settingsLocale } },
-  defaultNS: "settings",
-  interpolation: { escapeValue: false },
-});
+const { i18n, locale } = await createI18n(["settings"]);
+const settingsLocale = locale.settings;
 
 const { MemoryRouter, Route, Routes } = await import("react-router-dom");
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEventModule = await import("@testing-library/user-event");
 const userEvent = userEventModule.default ?? userEventModule;
 const apiModule = await import("../src/api.ts");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
 const SettingsPage = (await import("../src/pages/SettingsPage.tsx")).default;
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  message.destroy();
+});
 
 const text = (key: string) => settingsLocale.orphanCleanup[key] as string;
 
-// antd only wires a Form.Item label into the accessible name when the field has
-// a name, so locate the card first and query the switch within it.
 async function findOrphanToggle() {
   const title = await screen.findByText(text("title"));
   const card = title.closest("section") as HTMLElement;
   return within(card).getByRole("switch");
 }
 
-function stubAPI(settingsValue: Record<string, unknown> | Error) {
+function stubAPI(
+  settingsValue: Record<string, unknown> | Error,
+  onPut?: (key: string, value: unknown) => Promise<void> | void,
+) {
   const puts: { key: string; value: unknown }[] = [];
   const original = {
     settings: apiModule.api.settings,
@@ -59,6 +50,7 @@ function stubAPI(settingsValue: Record<string, unknown> | Error) {
   };
   apiModule.api.putSetting = async (key: string, value: unknown) => {
     puts.push({ key, value });
+    await onPut?.(key, value);
   };
   apiModule.api.aiConfigs = async () => list([]);
   return {
@@ -74,6 +66,7 @@ function stubAPI(settingsValue: Record<string, unknown> | Error) {
 function renderPage() {
   return render(
     <I18nextProvider i18n={i18n}>
+      <FeedbackHost />
       <MemoryRouter initialEntries={["/settings#orphan-cleanup"]}>
         <Routes>
           <Route path="*" element={<SettingsPage />} />
@@ -123,5 +116,60 @@ test("reflects an already-enabled setting and keeps it unchecked when loading fa
     assert.equal((toggle as HTMLInputElement).getAttribute("aria-checked"), "false");
   } finally {
     failing.restore();
+  }
+});
+
+test("toggles and saves from the keyboard, blocks duplicate submits while in flight and announces success", async () => {
+  let finishSave!: () => void;
+  const stub = stubAPI(
+    { orphan_cleanup: false },
+    () => new Promise<void>((resolve) => { finishSave = resolve; }),
+  );
+  try {
+    renderPage();
+    const toggle = await findOrphanToggle();
+    assert.equal(toggle.getAttribute("aria-checked"), "false");
+    toggle.focus();
+    await userEvent.keyboard(" ");
+    await waitFor(() => assert.equal(toggle.getAttribute("aria-checked"), "true"));
+
+    const card = toggle.closest("section") as HTMLElement;
+    const saveBtn = within(card).getByRole("button", { name: settingsLocale.common.save as string }) as HTMLButtonElement;
+    saveBtn.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => assert.equal(stub.puts.length, 1));
+    assert.equal(saveBtn.disabled, true);
+    assert.equal(saveBtn.getAttribute("aria-busy"), "true");
+    await userEvent.click(saveBtn);
+    assert.equal(stub.puts.length, 1, "clicking save while in flight does not send a second request");
+
+    finishSave();
+    assert.ok(await screen.findByText(settingsLocale.common.saved as string));
+    await waitFor(() => assert.equal(saveBtn.disabled, false));
+    assert.deepEqual(stub.puts[0], { key: "orphan_cleanup", value: true });
+  } finally {
+    stub.restore();
+  }
+});
+
+test("shows the error toast and keeps the toggle state when saving fails", async () => {
+  const stub = stubAPI(
+    { orphan_cleanup: false },
+    async () => { throw new Error("write failed"); },
+  );
+  try {
+    renderPage();
+    const toggle = await findOrphanToggle();
+    await userEvent.click(toggle);
+    assert.equal(toggle.getAttribute("aria-checked"), "true");
+
+    const card = toggle.closest("section") as HTMLElement;
+    const saveBtn = within(card).getByRole("button", { name: settingsLocale.common.save as string }) as HTMLButtonElement;
+    await userEvent.click(saveBtn);
+    assert.ok(await screen.findByText(i18n.t("error.save", { detail: "write failed" })));
+    await waitFor(() => assert.equal(saveBtn.disabled, false));
+    assert.equal(toggle.getAttribute("aria-checked"), "true");
+  } finally {
+    stub.restore();
   }
 });

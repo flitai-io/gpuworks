@@ -1,11 +1,16 @@
-import { ExclamationCircleFilled, InfoCircleFilled } from "@ant-design/icons";
+import AlertCircleIcon from "@hugeicons/core-free-icons/AlertCircleIcon";
+import InformationCircleIcon from "@hugeicons/core-free-icons/InformationCircleIcon";
 import { Button } from "./ui/button";
+import { createHugeIcon } from "../lib/huge-icon";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { useTranslation } from "react-i18next";
 import type { Node, RuntimeSocketDenial } from "../api";
 import CopyButton, { useCopy } from "./CopyButton";
 import { Notice } from "../ui-kit/Notice";
 import { runtimePluginInstallCommand } from "./RuntimePluginStatus";
+
+const AlertIcon = createHugeIcon(AlertCircleIcon);
+const InfoIcon = createHugeIcon(InformationCircleIcon);
 
 type RuntimeFallbackNode = Pick<Node, "gpu_vendor" | "runtime_fallback_from" | "runtime_fallback_reason" | "runtime_fallback_plugin" | "runtime_fallback_socket">;
 
@@ -76,7 +81,9 @@ export default function RuntimeFallbackNotice({ node }: { node: RuntimeFallbackN
   return (
     <>
       <div className="flex items-start gap-1" role={ready ? "status" : "alert"}>
-        {ready ? <InfoCircleFilled className="mt-[3px] text-fg-info" /> : <ExclamationCircleFilled className="mt-[3px] text-fg-warning" />}
+        {ready
+          ? <InfoIcon size={14} strokeWidth={2} aria-hidden="true" className="mt-[3px] shrink-0 text-fg-info" />
+          : <AlertIcon size={14} strokeWidth={2} aria-hidden="true" className="mt-[3px] shrink-0 text-fg-warning" />}
         <span className={ready ? undefined : "text-fg-warning"}>
           {text}
         </span>

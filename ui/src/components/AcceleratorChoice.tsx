@@ -1,10 +1,10 @@
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { useVendorName } from "../vendorName";
-import { ExclamationCircleFilled, InfoCircleFilled } from "@ant-design/icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type AcceleratorPresence, type Node } from "../api";
 import { message } from "../ui-kit/feedback";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "./ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../ui-kit/Select";
 
 type AcceleratorNode = Pick<Node, "uuid" | "gpu_vendor" | "accelerator_preference" | "accelerator_vendors">;
 
@@ -69,14 +69,14 @@ export default function AcceleratorChoice({ node, onUpdated }: { node: Accelerat
       </Select>
       {switching ? (
         <span className="inline-flex items-start gap-1" role="status">
-          <InfoCircleFilled className="mt-1 text-fg-brand" />
+          <ConsoleIcon.history className="mt-1 text-fg-brand" />
           <span>{t("accelerator.switching", { vendor: vendorName(preference) })}</span>
         </span>
       ) : (
         preference === "auto" &&
         unmanaged.length > 0 && (
           <span className="inline-flex items-start gap-1 text-fg-warning" role="alert">
-            <ExclamationCircleFilled className="mt-1" />
+            <ConsoleIcon.block className="mt-1" />
             <span>{t("accelerator.unmanaged", { cards: unmanaged.map(describe).join(t("accelerator.separator")) })}</span>
           </span>
         )

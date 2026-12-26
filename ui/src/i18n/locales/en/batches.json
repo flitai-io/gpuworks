@@ -1,7 +1,7 @@
 {
   "page": {
     "title": "Batches",
-    "description": "Upload JSONL requests, track batch progress, and download results.",
+    "description": "Upload a JSONL file of requests, run them as a batch, and download the results",
     "loadFailed": "Could not load the batches",
     "detailLoadFailed": "Could not load this batch"
   },
@@ -44,7 +44,8 @@
   },
   "empty": {
     "all": "No batches yet. Create one by uploading a JSONL file of requests.",
-    "filtered": "No batch matches the selected status."
+    "filtered": "No batch matches the selected status.",
+    "noMatch": "No batch matches the search."
   },
   "detail": {
     "title": "Batch {{id}}",
@@ -239,6 +240,7 @@
     "loadFailed": "Could not load batches",
     "loadFailedDescription": "The batch list is unavailable. Please reload.",
     "retry": "Reload",
-    "updateFailed": "Update failed. Showing previous data."
+    "updateFailed": "Update failed. Showing previous data.",
+    "search": "Search batch ID or model"
   }
 }

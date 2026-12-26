@@ -315,7 +315,7 @@ test("Server-declared audio contract drives required state, 1<->2 clip role defa
   const moveUpBtn = screen.getByRole("button", { name: "Move audio cmp.wav up" });
   role1.focus();
   await user.tab();
-  assert.equal(document.activeElement, moveUpBtn, "Tab moves from role combobox to move-up button");
+  assert.ok(document.activeElement === moveUpBtn, "Tab moves from role combobox to move-up button");
   await user.keyboard("{Enter}");
   await user.click(decideBtn);
   await waitFor(() => assert.equal(bodies.length, 3));
@@ -331,7 +331,7 @@ test("Server-declared audio contract drives required state, 1<->2 clip role defa
   const removeCmp = screen.getByRole("button", { name: "Remove audio cmp.wav" });
   role0BeforeRemove.focus();
   await user.tab();
-  assert.equal(document.activeElement, removeCmp, "Tab moves from audio_0 role combobox to remove button");
+  assert.ok(document.activeElement === removeCmp, "Tab moves from audio_0 role combobox to remove button");
   await user.keyboard(" ");
   await waitFor(() => assert.equal(screen.queryByText("cmp.wav"), null));
   assert.equal(revokedURLs.length, revokedBefore + 1);

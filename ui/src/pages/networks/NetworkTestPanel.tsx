@@ -1,9 +1,10 @@
+import { keepChoiceOnEscape } from "../../ui-kit/comboboxKeys";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Button } from "../../components/ui/button";
 import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxItem, ComboboxList, useComboboxAnchor } from "../../components/ui/combobox";
 import { Input } from "../../components/ui/input";
-import { Switch } from "../../components/ui/switch";
+import { Switch } from "../../ui-kit/Switch";
 import { FormField } from "../../ui-kit/form/FormField";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import { Notice } from "../../ui-kit/Notice";
@@ -165,7 +166,7 @@ export default function NetworkTestPanel({ network, onStarted, onChanged }: { ne
             <FormField control={form.control} name="node_uuids" label={t("test.nodes")} required rules={{ validate: value => (value?.length ?? 0) >= 2 || t("test.nodesRequired") }}>
               {field => <Combobox multiple items={[...nodeNames.keys()]} value={field.value ?? []} onValueChange={field.onChange} itemToStringLabel={id => nodeNames.get(id) ?? id}>
                 <ComboboxChips ref={nodeAnchor}>{(field.value ?? []).map(id => <ComboboxChip key={id} removeAriaLabel={`${t("common:actions.remove")} ${nodeNames.get(id) ?? id}`}>{nodeNames.get(id) ?? id}</ComboboxChip>)}
-                  <ComboboxChipsInput ref={field.ref} id={field.id} aria-label={t("test.nodes")} aria-required aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} />
+                  <ComboboxChipsInput onKeyDown={keepChoiceOnEscape} ref={field.ref} id={field.id} aria-label={t("test.nodes")} aria-required aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} />
                 </ComboboxChips>
                 <ComboboxContent anchor={nodeAnchor}><ComboboxList>{(id: string) => <ComboboxItem key={id} value={id}>{nodeNames.get(id) ?? id}</ComboboxItem>}</ComboboxList></ComboboxContent>
               </Combobox>}

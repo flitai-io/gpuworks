@@ -29,6 +29,7 @@ await i18n.use(initReactI18next).init({
 });
 
 const { cleanup, render, screen, waitFor, fireEvent } = await import("@testing-library/react");
+const userEvent = (await import("@testing-library/user-event")).default;
 const SleepModeDialog = (await import("../src/components/SleepModeDialog.tsx")).default;
 const EvictionSuggestionAlert = (await import("../src/pages/deploy/EvictionSuggestion.tsx")).default;
 const { scheduleText } = await import("../src/pages/deploy/deploySchedule.ts");
@@ -38,16 +39,17 @@ type Deployment = import("../src/api").Deployment;
 afterEach(() => cleanup());
 
 const wrap = (node: React.ReactNode) => <I18nextProvider i18n={i18n}>{node}</I18nextProvider>;
+const checked = (control: Element) => control.getAttribute("aria-checked") === "true";
 const named = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 
 test("the sleep mode dialog defaults to finishing in-flight requests and never offers keep", async () => {
   const chosen: string[] = [];
   render(wrap(<SleepModeDialog open level={1} onConfirm={(mode) => chosen.push(mode)} onCancel={() => {}} />));
   await screen.findByText(deploymentsLocale.sleepMode.titleQuick);
-  const wait = screen.getByRole("radio", { name: named(deploymentsLocale.sleepMode.wait) }) as HTMLInputElement;
-  const abort = screen.getByRole("radio", { name: named(deploymentsLocale.sleepMode.abort) }) as HTMLInputElement;
-  assert.equal(wait.checked, true);
-  assert.equal(abort.checked, false);
+  const wait = screen.getByRole("radio", { name: named(deploymentsLocale.sleepMode.wait) });
+  const abort = screen.getByRole("radio", { name: named(deploymentsLocale.sleepMode.abort) });
+  assert.equal(checked(wait), true);
+  assert.equal(checked(abort), false);
   assert.equal(screen.queryByText(/keep/i), null);
   fireEvent.click(screen.getByRole("button", { name: deploymentsLocale.sleepMode.confirm }));
   assert.deepEqual(chosen, ["wait"]);
@@ -60,8 +62,8 @@ test("the sleep mode dialog defaults to finishing in-flight requests and never o
 test("given the server's default, the dialog asks whether a request wakes the sleeper and sends the choice", async () => {
   const chosen: Array<[string, boolean | undefined]> = [];
   const { rerender } = render(wrap(<SleepModeDialog open level={1} wakeOnRequest onConfirm={(mode, wakes) => chosen.push([mode, wakes])} onCancel={() => {}} />));
-  const box = await screen.findByRole("checkbox", { name: named(deploymentsLocale.sleepMode.wakeOnRequest) }) as HTMLInputElement;
-  assert.equal(box.checked, true, "the server's default");
+  const box = await screen.findByRole("checkbox", { name: named(deploymentsLocale.sleepMode.wakeOnRequest) });
+  assert.equal(checked(box), true, "the server's default");
   assert.ok(screen.getByText(deploymentsLocale.sleepMode.wakeOnRequestOn));
   fireEvent.click(screen.getByRole("button", { name: deploymentsLocale.sleepMode.confirm }));
   fireEvent.click(box);
@@ -71,14 +73,14 @@ test("given the server's default, the dialog asks whether a request wakes the sl
   // Opened again, it starts from the server's default.
   rerender(wrap(<SleepModeDialog open={false} level={1} wakeOnRequest onConfirm={(mode, wakes) => chosen.push([mode, wakes])} onCancel={() => {}} />));
   rerender(wrap(<SleepModeDialog open level={1} wakeOnRequest onConfirm={(mode, wakes) => chosen.push([mode, wakes])} onCancel={() => {}} />));
-  await waitFor(() => assert.equal((screen.getByRole("checkbox", { name: named(deploymentsLocale.sleepMode.wakeOnRequest) }) as HTMLInputElement).checked, true));
+  await waitFor(() => assert.equal(checked(screen.getByRole("checkbox", { name: named(deploymentsLocale.sleepMode.wakeOnRequest) })), true));
 });
 
 test("a held default is unchecked, and without a default the dialog leaves the choice to the server", async () => {
   const chosen: Array<[string, boolean | undefined]> = [];
   const { unmount } = render(wrap(<SleepModeDialog open level={1} wakeOnRequest={false} onConfirm={(mode, wakes) => chosen.push([mode, wakes])} onCancel={() => {}} />));
-  const box = await screen.findByRole("checkbox", { name: named(deploymentsLocale.sleepMode.wakeOnRequest) }) as HTMLInputElement;
-  assert.equal(box.checked, false);
+  const box = await screen.findByRole("checkbox", { name: named(deploymentsLocale.sleepMode.wakeOnRequest) });
+  assert.equal(checked(box), false);
   assert.ok(screen.getByText(deploymentsLocale.sleepMode.wakeOnRequestOff));
   unmount();
   render(wrap(<SleepModeDialog open level={1} onConfirm={(mode, wakes) => chosen.push([mode, wakes])} onCancel={() => {}} />));
@@ -86,6 +88,39 @@ test("a held default is unchecked, and without a default the dialog leaves the c
   assert.equal(screen.queryByRole("checkbox"), null);
   fireEvent.click(screen.getByRole("button", { name: deploymentsLocale.sleepMode.confirm }));
   assert.deepEqual(chosen, [["wait", undefined]]);
+});
+
+test("the sleep mode dialog works from the keyboard: arrows pick the mode, Escape leaves it", async () => {
+  const chosen: string[] = [];
+  let cancelled = 0;
+  const user = userEvent.setup({ document: dom.window.document });
+  render(wrap(<SleepModeDialog open level={1} onConfirm={(mode) => chosen.push(mode)} onCancel={() => { cancelled++; }} />));
+  const wait = await screen.findByRole("radio", { name: deploymentsLocale.sleepMode.wait });
+  await user.click(screen.getByText(deploymentsLocale.sleepMode.abortDetail));
+  assert.equal(checked(screen.getByRole("radio", { name: deploymentsLocale.sleepMode.abort })), true, "the explanation is part of the choice");
+  await user.keyboard("{ArrowUp}");
+  await waitFor(() => assert.equal(checked(wait), true));
+  await user.click(screen.getByRole("button", { name: deploymentsLocale.sleepMode.confirm }));
+  assert.deepEqual(chosen, ["wait"]);
+  await user.keyboard("{Escape}");
+  assert.equal(cancelled, 1);
+});
+
+test("each opening starts from finishing requests, and an order under way can be neither changed nor left", async () => {
+  let cancelled = 0;
+  const user = userEvent.setup({ document: dom.window.document });
+  const dialog = (open: boolean, confirming = false) => wrap(<SleepModeDialog open={open} level={1} confirming={confirming} wakeOnRequest onConfirm={() => {}} onCancel={() => { cancelled++; }} />);
+  const { rerender } = render(dialog(true));
+  await user.click(await screen.findByRole("radio", { name: deploymentsLocale.sleepMode.abort }));
+  rerender(dialog(false));
+  await waitFor(() => assert.equal(screen.queryByRole("radio", { name: deploymentsLocale.sleepMode.abort }), null));
+  rerender(dialog(true));
+  await waitFor(() => assert.equal(checked(screen.getByRole("radio", { name: deploymentsLocale.sleepMode.wait })), true));
+  rerender(dialog(true, true));
+  await user.keyboard("{Escape}");
+  assert.equal(cancelled, 0);
+  assert.equal(screen.getByRole("radio", { name: deploymentsLocale.sleepMode.abort }).getAttribute("aria-disabled"), "true");
+  assert.equal((screen.getByRole("button", { name: deploymentsLocale.sleepMode.cancel }) as HTMLButtonElement).disabled, true);
 });
 
 test("the deep sleep title says nothing about disk", async () => {

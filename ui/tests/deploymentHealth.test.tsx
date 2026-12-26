@@ -10,7 +10,7 @@ import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 const closeChannels = trackMessageChannels();
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
 dom.window.HTMLElement.prototype.setPointerCapture = () => {};
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "NodeFilter", "KeyboardEvent", "Document", "AbortController", "AbortSignal", "HTMLInputElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -30,13 +30,14 @@ await i18n.use(initReactI18next).init({
 
 const { cleanup, render, screen, waitFor, fireEvent } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { api } = await import("../src/api.ts");
 const { HealthTag } = await import("../src/components/DeploymentHealth.tsx");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { default: HealthCheckFields } = await import("../src/pages/deploy/HealthCheckFields.tsx");
 const { HealthCheckEditor } = await import("../src/pages/DeploymentHealthEditor.tsx");
 const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
-import type { FormInstance } from "antd";
 import type { Deployment, DeploymentHealth } from "../src/api";
 
 const original = api.setDeploymentHealthCheck;
@@ -56,26 +57,26 @@ function health(over: Partial<DeploymentHealth> = {}): DeploymentHealth {
 // The form shows the server's health_checkable of the evaluation and decides
 // nothing itself: no operation list reaches the component.
 test("the deploy form shows the check on when the server says the draft is checkable and sends only what the operator states", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host({ checkable }: { checkable: boolean | undefined }) {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: "vllm" });
     form = instance;
     return (
-      <Form form={instance} initialValues={{ engine: "vllm" }}>
+      <DeploymentForm form={instance}>
         <HealthCheckFields healthCheckable={checkable} />
-      </Form>
+      </DeploymentForm>
     );
   }
   const view = render(<I18nextProvider i18n={i18n}><Host checkable={true} /></I18nextProvider>);
   const user = userEvent.setup({ document: dom.window.document });
   const box = screen.getByRole("checkbox", { name: "Health check" }) as HTMLInputElement;
   const threshold = screen.getByRole("spinbutton", { name: "Threshold" }) as HTMLInputElement;
-  assert.equal(box.checked, true, "unstated, a checkable draft is checked, as the server will do");
+  assert.equal(box.getAttribute("aria-checked") === "true", true, "unstated, a checkable draft is checked, as the server will do");
   assert.equal(threshold.placeholder, "60");
   assert.equal("health_check" in buildPayload(form!.getFieldsValue(true)).payload, false, "the default is the server's");
 
   await user.click(box);
-  assert.equal(box.checked, false);
+  assert.equal(box.getAttribute("aria-checked") === "true", false);
   assert.equal(buildPayload(form!.getFieldsValue(true)).payload.health_check, false);
   assert.equal(threshold.disabled, true, "no threshold for a check that is off");
 
@@ -89,17 +90,17 @@ test("the deploy form shows the check on when the server says the draft is check
   // Until the next evaluation answers the value is unknown: the box offers
   // nothing, says nothing is wrong and keeps the operator's choice.
   view.rerender(<I18nextProvider i18n={i18n}><Host checkable={undefined} /></I18nextProvider>);
-  assert.equal((screen.getByRole("checkbox", { name: "Health check" }) as HTMLInputElement).disabled, true);
+  assert.equal((screen.getByRole("checkbox", { name: "Health check" }) as HTMLInputElement).getAttribute("aria-disabled") === "true", true);
   assert.equal(screen.queryByText(common.healthCheck.unsupported), null, "unknown is not unsupported");
   assert.equal(form!.getFieldValue("health_check"), true, "an unknown answer keeps the choice");
   view.rerender(<I18nextProvider i18n={i18n}><Host checkable={true} /></I18nextProvider>);
-  assert.equal((screen.getByRole("checkbox", { name: "Health check" }) as HTMLInputElement).checked, true);
+  assert.equal((screen.getByRole("checkbox", { name: "Health check" }) as HTMLInputElement).getAttribute("aria-checked") === "true", true);
 
   // The server says the draft cannot be checked: the box says so and the
   // choice made while it could be is dropped.
   view.rerender(<I18nextProvider i18n={i18n}><Host checkable={false} /></I18nextProvider>);
-  await waitFor(() => assert.equal((screen.getByRole("checkbox", { name: "Health check" }) as HTMLInputElement).checked, false));
-  assert.equal((screen.getByRole("checkbox", { name: "Health check" }) as HTMLInputElement).disabled, true);
+  await waitFor(() => assert.equal((screen.getByRole("checkbox", { name: "Health check" }) as HTMLInputElement).getAttribute("aria-checked") === "true", false));
+  assert.equal((screen.getByRole("checkbox", { name: "Health check" }) as HTMLInputElement).getAttribute("aria-disabled") === "true", true);
   screen.getByText(common.healthCheck.unsupported);
   await waitFor(() => assert.equal("health_check" in buildPayload(form!.getFieldsValue(true)).payload, false));
 });
@@ -157,7 +158,7 @@ test("the detail turns the check off and saves a new threshold, and says why a c
   };
   let changed = 0;
   const dep = { id: 5, health_checkable: true, health: health({ status: "ok", threshold_sec: 60 }) } as unknown as Deployment;
-  const view = render(<I18nextProvider i18n={i18n}><HealthCheckEditor dep={dep} onChanged={() => changed++} /></I18nextProvider>);
+  const view = render(<I18nextProvider i18n={i18n}><FeedbackHost /><HealthCheckEditor dep={dep} onChanged={() => changed++} /></I18nextProvider>);
   const user = userEvent.setup({ document: dom.window.document });
 
   assert.equal((screen.getByRole("spinbutton", { name: "Threshold" }) as HTMLInputElement).value, "60");
@@ -174,7 +175,7 @@ test("the detail turns the check off and saves a new threshold, and says why a c
   await waitFor(() => assert.deepEqual(calls, [[5, true, 20]]));
   await waitFor(() => assert.equal(changed, 1));
   assert.ok(screen.getByRole("spinbutton", { name: "Threshold" }));
-  view.rerender(<I18nextProvider i18n={i18n}><HealthCheckEditor dep={{ ...dep, health: health({ threshold_sec: 20 }) }} onChanged={() => changed++} /></I18nextProvider>);
+  view.rerender(<I18nextProvider i18n={i18n}><FeedbackHost /><HealthCheckEditor dep={{ ...dep, health: health({ threshold_sec: 20 }) }} onChanged={() => changed++} /></I18nextProvider>);
   fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "40" } });
 
   await user.click(screen.getByRole("switch", { name: "Health check" }));
@@ -188,14 +189,14 @@ test("the detail turns the check off and saves a new threshold, and says why a c
 
 test("a deployment that cannot be checked can still turn an old check off, but not on", () => {
   const off = { id: 6, health_checkable: false, health: health({ status: "off" }) } as unknown as Deployment;
-  render(<I18nextProvider i18n={i18n}><HealthCheckEditor dep={off} onChanged={() => {}} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><HealthCheckEditor dep={off} onChanged={() => {}} /></I18nextProvider>);
   const toggle = screen.getByRole("switch", { name: "Health check" });
   assert.ok(screen.getByText("Off").compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.equal(toggle.getAttribute("aria-disabled"), "true");
   assert.equal(screen.queryByRole("spinbutton", { name: "Threshold" }), null);
   cleanup();
   const on = { id: 7, health_checkable: false, health: health({ status: "failed" }) } as unknown as Deployment;
-  render(<I18nextProvider i18n={i18n}><HealthCheckEditor dep={on} onChanged={() => {}} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><HealthCheckEditor dep={on} onChanged={() => {}} /></I18nextProvider>);
   assert.equal(screen.getByRole("switch", { name: "Health check" }).getAttribute("aria-disabled"), null);
 });
 
@@ -208,10 +209,29 @@ test("a deployment the server marks checkable can turn the check on even when it
     return {} as Deployment;
   };
   const off = { id: 8, operations: [], health_checkable: true, health: health({ status: "off" }) } as unknown as Deployment;
-  render(<I18nextProvider i18n={i18n}><HealthCheckEditor dep={off} onChanged={() => {}} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><HealthCheckEditor dep={off} onChanged={() => {}} /></I18nextProvider>);
   const toggle = screen.getByRole("switch", { name: "Health check" });
   assert.equal(toggle.getAttribute("aria-disabled"), null);
   const user = userEvent.setup({ document: dom.window.document });
   await user.click(toggle);
   await waitFor(() => assert.deepEqual(calls, [[8, true, 60]]));
+});
+
+test("health threshold bounds are applied to the deployment payload on blur and Enter", () => {
+  let form!: DeployFormInstance;
+  function Host() {
+    form = useDeployForm({ engine: "vllm" });
+    return <DeploymentForm form={form}><HealthCheckFields healthCheckable /></DeploymentForm>;
+  }
+  render(<I18nextProvider i18n={i18n}><Host /></I18nextProvider>);
+  const input = screen.getByRole("spinbutton", { name: "Threshold" }) as HTMLInputElement;
+  const threshold = () => buildPayload(form.getFieldsValue(true)).payload.health_check_threshold_sec;
+  fireEvent.change(input, { target: { value: "0" } });
+  fireEvent.blur(input);
+  assert.equal(input.value, "1");
+  assert.equal(threshold(), 1);
+  fireEvent.change(input, { target: { value: "601" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  assert.equal(input.value, "600");
+  assert.equal(threshold(), 600);
 });

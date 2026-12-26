@@ -8,8 +8,9 @@ import { after, afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
 const { render, cleanup, screen, waitFor, act } = await import("@testing-library/react");
-const { Form } = await import("antd");
 const { api } = await import("../src/api.ts");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, useDeployWatch, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const Resource = (await import("../src/pages/deploy/DeployResourceStep.tsx")).default;
 const Summary = (await import("../src/pages/deploy/DeployStepSummary.tsx")).default;
 const Submit = (await import("../src/pages/deploy/DeploySubmitBar.tsx")).default;
@@ -25,7 +26,7 @@ const { quick_params, container_overrides, placement_mode, dist_role, ...identit
 const initial = { ...identity, ...quick_params, extra_args: "", node_selection_mode: "auto", units_placement: "manual",
   container_env_rows: Object.entries(container_overrides.env).map(([key, value]) => ({ key, value })) };
 const originalApi = { evaluate: api.evaluate, nodes: api.nodes, nodesPage: api.nodesPage, node: api.node, nodeFacets: api.nodeFacets };
-let form: import("antd").FormInstance;
+let form: DeployFormInstance;
 let evaluation: ReturnType<typeof useEvaluation>;
 const requests: unknown[] = [];
 const unknownRequests: string[] = [];
@@ -33,24 +34,24 @@ const originalFetch = globalThis.fetch;
 afterEach(() => { cleanup(); Object.assign(api, originalApi); globalThis.fetch = originalFetch; });
 after(() => dom.window.close());
 function Host() {
-  const [instance] = Form.useForm();
+  const instance = useDeployForm(initial);
   form = instance;
-  const values = Form.useWatch([], { form: instance, preserve: true }) || {};
+  const values = useDeployWatch([], { form: instance, preserve: true }) || {};
   evaluation = useEvaluation({ form: instance, signal: values,
     buildPayload: () => deployDraftPayload(instance.getFieldsValue(true), [], profile, ["text"]),
     translate: (key, options) => i18n.t(key, options) });
   // Exact DeployPage.tsx parent seam (not an alternative attribution rule).
   const disabled = evaluation.evaluating || !!evaluation.error || !evaluation.result ||
     !instance.getFieldValue("model_id") || !instance.getFieldValue("target_vendor");
-  return <I18nextProvider i18n={i18n}><Form form={instance} initialValues={initial}>
+  return <I18nextProvider i18n={i18n}><DeploymentForm form={instance}>
     <Resource profile={profile} eligibleNodes={evaluation.result?.eligible_nodes} result={evaluation.result} />
     <Summary result={evaluation.result} error={evaluation.error} loading={evaluation.evaluating} onReevaluate={evaluation.reevaluate} />
     <Submit submit={() => { throw new Error("characterization must not submit"); }} submitting={false} disabled={disabled} />
-  </Form></I18nextProvider>;
+  </DeploymentForm></I18nextProvider>;
 }
 function snapshot() {
   const control = document.querySelector<HTMLInputElement>("#distributed_nodes")!;
-  const field = control.closest(".ant-form-item")!;
+  const field = control.closest("[data-form-field]")!;
   const button = screen.getByRole("button", { name: locale.deploy.page.deploy }) as HTMLButtonElement;
   return { visibleControlCount: document.querySelectorAll("#distributed_nodes").length,
     getFieldInstancePresent: form.getFieldInstance("distributed_nodes") !== undefined,
@@ -58,8 +59,8 @@ function snapshot() {
     evaluating: evaluation.evaluating, responseSeq: evaluation.responseSeq,
     ariaInvalid: control.getAttribute("aria-invalid"), ariaDescribedby: control.getAttribute("aria-describedby"),
     ariaRequired: control.getAttribute("aria-required"),
-    fieldErrorText: field.querySelector(".ant-form-item-explain-error")?.textContent ?? null,
-    globalAlertText: document.querySelector(".deploy-step-summary .ant-alert-error .ant-alert-message")?.textContent ?? null,
+    fieldErrorText: field.querySelector("[role=alert]")?.textContent ?? null,
+    globalAlertText: document.querySelector(".deploy-step-summary .deploy-evaluation-error [data-slot=alert-title]")?.textContent ?? null,
     summaryText: document.querySelector('.deploy-step-summary [role="alert"]')?.textContent ?? null,
     submitDisabled: button.disabled, requestCount: requests.length };
 }
@@ -105,11 +106,12 @@ test("a distributed node error reaches its real field, accessible feedback and f
   assert.equal(control.getAttribute("aria-invalid"), "true");
   assert.equal(control.getAttribute("aria-required"), "true");
   const descriptionIds = control.getAttribute("aria-describedby")!.split(/\s+/);
-  assert.ok(descriptionIds.includes("distributed_nodes_help"));
+  const errorID = control.closest("[data-form-field]")!.querySelector("[role=alert]")!.id;
+  assert.ok(descriptionIds.includes(errorID));
   for (const id of descriptionIds) assert.ok(document.getElementById(id), "description ID resolves");
-  assert.ok(document.getElementById("distributed_nodes_help")!.textContent!.includes(expected));
+  assert.ok(document.getElementById(errorID)!.textContent!.includes(expected));
   const select = form.getFieldInstance("distributed_nodes");
-  act(() => select.focus());
+  act(() => select!.querySelector<HTMLElement>('[role="combobox"]')!.focus());
   assert.equal(document.activeElement, control, "Form can focus the real native combobox");
   assert.deepEqual(unknownRequests, []);
 });

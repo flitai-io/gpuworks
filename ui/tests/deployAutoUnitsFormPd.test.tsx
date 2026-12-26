@@ -62,7 +62,7 @@ test("nothing to place a PD draft on is the server's explanation beside the swit
   await chooseTopology("pd");
   const text = errorText("UNIT_PLACEMENT_NONE", placementNone.params);
   await waitFor(() => assert.ok(pool().getByText(text)));
-  assert.ok(pool().getByText(text).closest(".ant-form-item-explain-error"), "rendered as the field's error beside the control");
+  assert.ok(pool().getByText(text).closest("[data-slot=field-error]"), "rendered as the field's error beside the control");
   // A request automatic placement cannot take reads the same way.
   assert.ok(screen.getByText(deployLocale.pd.addUnit.replace("{{role}}", deployLocale.pd.role.decode)));
 });

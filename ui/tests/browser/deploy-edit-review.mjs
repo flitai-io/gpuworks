@@ -13,10 +13,7 @@ try {
 <div id="root"></div><script type="module">
 import { createElement as h } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ConfigProvider } from 'antd';
-import { StyleProvider } from '@ant-design/cssinjs';
 import { consoleLanguageReady } from '/src/i18n';
-import { themeConfig } from '/src/theme/tokens';
 import Modal from '/src/pages/deploy/DeployEditConfirmModal';
 import '/src/app.css';
 import '/src/theme/layers.css';
@@ -30,8 +27,7 @@ const changes = [
   { field: 'quick_params.gpu_memory_utilization', layer: 'restart', from: '0.8', to: '0.9' },
 ];
 const plan = { changes, restart: true, apply_options: ['none'], default_apply: 'none' };
-createRoot(document.getElementById('root')).render(h(StyleProvider, {layer: true},
-  h(ConfigProvider, {theme: themeConfig}, h(Modal, {review: {plan, body: {}}}))));
+createRoot(document.getElementById('root')).render(h(Modal, {review: {plan, body: {}}}));
 </script>`);
   server = await createServer({ root, server: { host: '127.0.0.1', port: 0 } });
   await server.listen();
@@ -64,7 +60,7 @@ createRoot(document.getElementById('root')).render(h(StyleProvider, {layer: true
           range.selectNodeContents(label);
           return range.getClientRects().length;
         });
-        const containers = element.querySelectorAll('.ant-modal-body, .ant-table-content, td, pre, .ant-tag');
+        const containers = element.querySelectorAll('[data-slot=dialog-content], [data-slot=table-container], td, pre, [data-slot=badge]');
         return {
           width: element.clientWidth,
           fieldLines: field.getClientRects().length,

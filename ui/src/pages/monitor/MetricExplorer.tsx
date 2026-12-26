@@ -1,10 +1,12 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Collapse, Select, Space, Typography } from "antd";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "../../components/ui/accordion";
 import { useTranslation } from "react-i18next";
 import { api, monitorSeriesURL, usePolling, type MonitorMetricSource, type MonitorRange, type MonitorSeriesParams } from "../../api";
 import { rangeWindow } from "../../monitorRange";
 import TimeSeriesChart from "../../components/TimeSeriesChart";
 import { MemberCoverageNotice } from "../../components/MemberCoverageNotice";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import MetricPicker, { type MetricGroup } from "./MetricPicker";
 import { explorerSeriesName } from "./monitorSeries";
 
 // The explorer lists the server's metric catalog (GET /api/v1/monitor/metrics)
@@ -13,15 +15,26 @@ import { explorerSeriesName } from "./monitorSeries";
 const SOURCE_ORDER: MonitorMetricSource[] = ["gpu", "dgpu", "node", "network", "engine", "gateway", "kv_disk", "benchmark", "peer_transfer"];
 const DEFAULT_METRIC = "gpuworks_gpu_utilization";
 
+// The unset choice of the "by" list; a list entry needs a value of its own.
+const BY_NONE = "none";
 const BY_OPTIONS: NonNullable<MonitorSeriesParams["by"]>[] = ["node", "deployment", "instance", "gpu"];
 const FN_OPTIONS: NonNullable<MonitorSeriesParams["fn"]>[] = ["avg", "sum", "max", "rate"];
 
 // The panel starts collapsed and its body - the catalog and series requests
 // with it - mounts on first expand: a long range's series is the monitor
-// page's slowest read, and most visits never open the explorer.
+// page's slowest read, and most visits never open the explorer. Collapsed
+// again it stays mounted, with what was chosen in it.
 export default function MetricExplorer({ range }: { range: MonitorRange }) {
   const { t } = useTranslation("monitoring");
-  return <Collapse items={[{ key: "explorer", label: t("metricExplorer.title"), children: <ExplorerBody range={range} /> }]} />;
+  const [opened, setOpened] = useState(false);
+  return (
+    <Accordion className="rounded-xl border border-border" onValueChange={(value: string) => { if (value) setOpened(true); }}>
+      <AccordionItem value="explorer">
+        <AccordionTrigger>{t("metricExplorer.title")}</AccordionTrigger>
+        <AccordionContent>{opened && <ExplorerBody range={range} />}</AccordionContent>
+      </AccordionItem>
+    </Accordion>
+  );
 }
 
 function ExplorerBody({ range }: { range: MonitorRange }) {
@@ -58,78 +71,68 @@ function ExplorerBody({ range }: { range: MonitorRange }) {
   const url = monitorSeriesURL(params);
   const seriesName = useCallback((labels: Record<string, string>, index: number) => explorerSeriesName(t, labels, index), [t]);
 
-  const metricOptions = useMemo(() => {
+  const metricGroups = useMemo<MetricGroup[]>(() => {
     const entries = vocabulary.data?.items ?? [];
     return SOURCE_ORDER.map((source) => ({
       label: t(`metricExplorer.groups.${source}`),
-      options: entries
+      metrics: entries
         .filter((entry) => entry.source === source)
-        .map((entry) => ({ label: entry.series, value: entry.series, title: entry.description })),
-    })).filter((group) => group.options.length > 0);
+        .map((entry) => ({ name: entry.series, description: entry.description })),
+    })).filter((group) => group.metrics.length > 0);
   }, [vocabulary.data, t]);
 
   return (
     <div>
-      <Space wrap size={16} style={{ marginBottom: 12 }}>
+      <div className="mb-3 flex flex-wrap gap-4">
         <Field label={t("metricExplorer.metric")}>
-          <Select
-            aria-label={t("metricExplorer.metric")}
-            style={{ width: 280 }}
-            value={metric}
-            onChange={handleMetricChange}
-            options={metricOptions}
-            showSearch
-            optionFilterProp="label"
-          />
+          <MetricPicker label={t("metricExplorer.metric")} value={metric} onChange={handleMetricChange} groups={metricGroups} loading={vocabulary.loading} />
         </Field>
         <Field label={t("metricExplorer.by")}>
-          <Select
+          <OptionSelect
             aria-label={t("metricExplorer.by")}
-            style={{ width: 160 }}
-            value={by ?? ""}
-            onChange={(value) => setBy((value || undefined) as MonitorSeriesParams["by"])}
+            className="w-40"
+            value={by ?? BY_NONE}
+            onChange={(value) => setBy(value === BY_NONE ? undefined : value as MonitorSeriesParams["by"])}
             options={[
-              { value: "", label: t("metricExplorer.byOptions.none") },
+              { value: BY_NONE, label: t("metricExplorer.byOptions.none") },
               ...BY_OPTIONS.map((value) => ({ value, label: t(`metricExplorer.byOptions.${value}`) })),
             ]}
           />
         </Field>
         <Field label={t("metricExplorer.fn")}>
-          <Select
+          <OptionSelect
             aria-label={t("metricExplorer.fn")}
-            style={{ width: 120 }}
+            className="w-32"
             value={fn}
-            onChange={setFn}
+            onChange={(value) => setFn(value as NonNullable<MonitorSeriesParams["fn"]>)}
             options={FN_OPTIONS.map((value) => ({ value, label: t(`metricExplorer.fnOptions.${value}`) }))}
           />
         </Field>
-      </Space>
+      </div>
       <MemberCoverageNotice coverages={[data]} className="monitor-coverage-notice" />
       <TimeSeriesChart series={series} height={220} seriesName={seriesName} xRange={chartWindow} />
       {quantileFamilies.has(metric) && (
-        <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginTop: 6 }}>
+        <span className="mt-1.5 block text-label text-fg-subtle">
           {t("metricExplorer.quantileFamilyNote")}
-        </Typography.Text>
+        </span>
       )}
       {error && (
-        <Typography.Text type="danger" style={{ display: "block", marginTop: 6 }}>
+        <span role="alert" className="mt-1.5 block text-fg-danger">
           {error.message}
-        </Typography.Text>
+        </span>
       )}
-      <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginTop: 6, wordBreak: "break-all" }}>
+      <span className="mt-1.5 block break-all text-label text-fg-subtle">
         {t("metricExplorer.requestUrl", { url })}
-      </Typography.Text>
+      </span>
     </div>
   );
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Space direction="vertical" size={2}>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {label}
-      </Typography.Text>
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-label text-fg-subtle">{label}</span>
       {children}
-    </Space>
+    </div>
   );
 }

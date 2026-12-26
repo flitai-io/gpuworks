@@ -1,5 +1,5 @@
 import { Alert } from "../pages/DeploymentControls";
-import { Select, SelectContent, SelectTrigger, SelectItem } from "./ui/select";
+import { Select, SelectContent, SelectTrigger, SelectItem } from "../ui-kit/Select";
 import { useMemo, type ComponentProps } from "react";
 import { api, usePolling, type Instance, type MetricPoint, type MetricSeries, type MonitorDeploymentSignals } from "../api";
 import TimeSeriesChart, { autoValueFmt } from "./TimeSeriesChart";

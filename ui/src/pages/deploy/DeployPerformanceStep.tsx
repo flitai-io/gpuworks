@@ -1,14 +1,7 @@
-import {
-  Alert,
-  Col,
-  Collapse,
-  Divider,
-  Form,
-  Row,
-  Space,
-  Switch,
-  Typography,
-} from "antd";
+import { Switch } from "../../ui-kit/Switch";
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "../../components/ui/accordion";
+import { Alert } from "../../pages/DeploymentControls";
+import { useDeployFormInstance, useDeployWatch } from "../../ui-kit/form/DeployForm";
 import type { EngineProfile, Model } from "../../api";
 import DeployParamField from "./DeployParamField";
 import {
@@ -30,7 +23,7 @@ export default function DeployPerformanceStep({
   model?: Model;
 }) {
   const { t } = useTranslation("deploy");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   const specs = visibleParamSpecs(
     profile,
     engine,
@@ -53,18 +46,18 @@ export default function DeployPerformanceStep({
   // its one reader.
   const { memory: memorySpec, disk: diskSpec, companions: diskCompanions } =
     kvTierSpecs(specs);
-  // The tier switches set fields whose Form.Item only mounts once the tier is
+  // The tier switches set fields whose DeployField only mounts once the tier is
   // on, so they must watch the store itself (preserve) or they would never see
   // the value they just wrote and could not be turned on at all. The disk
   // tier's switch is the parameter itself; the memory tier keeps a card
   // position so its edited size survives the tier being off.
   const memoryValue = Number(
-    Form.useWatch(memoryTierKey, { form, preserve: true }) || 0,
+    useDeployWatch(memoryTierKey, { form, preserve: true }) || 0,
   );
   const diskValue = Boolean(
-    Form.useWatch("kv_disk_offload", { form, preserve: true }),
+    useDeployWatch("kv_disk_offload", { form, preserve: true }),
   );
-  const memoryIntent = Form.useWatch(memoryTierEnabledField, {
+  const memoryIntent = useDeployWatch(memoryTierEnabledField, {
     form,
     preserve: true,
   });
@@ -89,50 +82,41 @@ export default function DeployPerformanceStep({
   const regular = specs.filter((spec) => !tierAuxiliary.has(spec.key));
   return (
     <div>
-      <Typography.Title level={4}>{t("performance.title")}</Typography.Title>
-      <Row gutter={16}>
+      <h4 className="mb-2 text-body font-semibold">{t("performance.title")}</h4>
+      <div className="grid grid-cols-24 gap-x-4 gap-y-4">
         {regular.map((spec) => (
-          <Col
-            xs={24}
-            md={
-              spec.control === "segmented" || spec.control === "slider"
-                ? 24
-                : 12
-            }
+          <div
             key={spec.key}
+            className={spec.control === "segmented" || spec.control === "slider" ? "col-span-24" : "col-span-24 md:col-span-12"}
           >
             <DeployParamField spec={spec} />
-          </Col>
+          </div>
         ))}
-      </Row>
+      </div>
       {memorySpec && (
         <>
-          <Divider orientation="left">{t("performance.kvTiers")}</Divider>
+          <h5 className="my-4 flex items-center gap-3 font-medium after:flex-1 after:border-t after:border-border">{t("performance.kvTiers")}</h5>
           <div className="deploy-kv-tier">
-            <Typography.Text strong>{t("performance.gpuTier")}</Typography.Text>
-            <Typography.Text type="secondary">
+            <strong>{t("performance.gpuTier")}</strong>
+            <span className="text-fg-muted">
               {t("performance.gpuTierHelp")}
-            </Typography.Text>
+            </span>
           </div>
           <div className="deploy-kv-tier">
-            <Space style={{ width: "100%", justifyContent: "space-between" }}>
+            <span style={{ width: "100%", justifyContent: "space-between" }} className="inline-flex items-center gap-2">
               <div>
-                <Typography.Text strong>
+                <strong>
                   {t("performance.cpuTier")}
-                </Typography.Text>
+                </strong>
                 <br />
-                <Typography.Text type="secondary">
+                <span className="text-fg-muted">
                   {t("performance.cpuTierHelp")}
-                </Typography.Text>
+                </span>
               </div>
-              <Switch
-                aria-label={t("performance.cpuTier")}
-                checked={memoryDesired}
-                onChange={(checked) =>
+              <Switch label={t("performance.cpuTier")} labelVisibility="sr-only" checked={memoryDesired} onCheckedChange={(checked) =>
                   form.setFieldValue(memoryTierEnabledField, checked)
-                }
-              />
-            </Space>
+                } />
+            </span>
             {memoryDesired && (
               <DeployParamField
                 spec={memorySpec}
@@ -155,42 +139,39 @@ export default function DeployPerformanceStep({
           </div>
           {diskSpec && (
             <div className="deploy-kv-tier">
-              <Space style={{ width: "100%", justifyContent: "space-between" }}>
+              <span style={{ width: "100%", justifyContent: "space-between" }} className="inline-flex items-center gap-2">
                 <div>
-                  <Typography.Text strong>
+                  <strong>
                     {t("performance.diskTier")}
-                  </Typography.Text>
+                  </strong>
                   <br />
-                  <Typography.Text type="secondary">
+                  <span className="text-fg-muted">
                     {!diskEnabled && diskCompositeLabel
                       ? diskCompositeLabel
                       : t(memoryEnabled ? "performance.diskTierHelp" : "workbench.kv.memoryRequired")}
-                  </Typography.Text>
+                  </span>
                 </div>
                 <Switch
-                  aria-label={t("performance.diskTier")}
+                  label={t("performance.diskTier")}
+                  labelVisibility="sr-only"
                   checked={diskValue}
                   disabled={!memoryEnabled}
-                  onChange={(checked) =>
+                  onCheckedChange={(checked) =>
                     form.setFieldValue(
                       "kv_disk_offload",
                       checked ? true : diskComposite ? undefined : false,
                     )
                   }
                 />
-              </Space>
+              </span>
               {diskEnabled && (
-                <Row gutter={16} style={{ marginTop: 12 }}>
+                <div style={{ marginTop: 12 }} className="grid grid-cols-24 gap-x-4 gap-y-4">
                   {diskCompanions.map((spec) => (
-                    <Col
-                      xs={24}
-                      md={spec.control === "path" ? 24 : 12}
-                      key={spec.key}
-                    >
+                    <div key={spec.key} className={spec.control === "path" ? "col-span-24" : "col-span-24 md:col-span-12"}>
                       <DeployParamField spec={spec} />
-                    </Col>
+                    </div>
                   ))}
-                </Row>
+                </div>
               )}
             </div>
           )}
@@ -198,35 +179,29 @@ export default function DeployPerformanceStep({
       )}
       {speculative.length > 0 && (
         <>
-          <Divider orientation="left">{t("performance.speculative")}</Divider>
-          <Row gutter={16}>
+          <h5 className="my-4 flex items-center gap-3 font-medium after:flex-1 after:border-t after:border-border">{t("performance.speculative")}</h5>
+          <div className="grid grid-cols-24 gap-x-4 gap-y-4">
             {speculative.map((spec) => (
-              <Col xs={24} md={12} key={spec.key}>
+              <div key={spec.key} className="min-w-0 col-span-24 md:col-span-12">
                 <DeployParamField spec={spec} />
-              </Col>
+              </div>
             ))}
-          </Row>
+          </div>
         </>
       )}
       {advanced.length > 0 && (
-        <Collapse
-          ghost
-          items={[
-            {
-              key: "advanced",
-              label: t("performance.advanced"),
-              children: (
-                <Row gutter={16}>
+        <Accordion type="multiple"><AccordionItem value="advanced">
+          <AccordionTrigger>{t("performance.advanced")}</AccordionTrigger>
+          <AccordionContent>
+                <div className="grid grid-cols-24 gap-x-4 gap-y-4">
                   {advanced.map((spec) => (
-                    <Col xs={24} md={12} key={spec.key}>
+                    <div key={spec.key} className="min-w-0 col-span-24 md:col-span-12">
                       <DeployParamField spec={spec} />
-                    </Col>
+                    </div>
                   ))}
-                </Row>
-              ),
-            },
-          ]}
-        />
+                </div>
+              </AccordionContent>
+        </AccordionItem></Accordion>
       )}
       {engine === "sglang" && (
         <Alert type="info" showIcon message={t("performance.sglangNotice")} />

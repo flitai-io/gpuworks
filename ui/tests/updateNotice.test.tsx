@@ -82,13 +82,13 @@ test("nothing is shown when everything is current, the catalog needs a newer ser
   apiModule.api.updates = async () => status({ template_catalog: { current: "y", latest: "z", update_available: true, compatible: false } });
   renderNotice();
   await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(screen.queryByRole("button", { name: new RegExp(label) }), null);
+  assert.equal(screen.queryByRole("button", { name: new RegExp(label) }) === null, true);
   cleanup();
   window.localStorage.clear();
   apiModule.api.updates = async () => { throw new Error("forbidden"); };
   renderNotice();
   await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(screen.queryByRole("button", { name: new RegExp(label) }), null);
+  assert.equal(screen.queryByRole("button", { name: new RegExp(label) }) === null, true);
 });
 
 test("a different channel offers a manual version choice without triggering a server update notice", () => {
@@ -112,5 +112,22 @@ test("the notice follows a check made on the settings page", async () => {
   renderNotice();
   await screen.findByRole("button", { name: new RegExp(label) });
   act(() => noticeModule.publishUpdateStatus(status()));
-  await waitFor(() => assert.equal(screen.queryByRole("button", { name: new RegExp(label) }), null));
+  await waitFor(() => assert.equal(screen.queryByRole("button", { name: new RegExp(label) }) === null, true));
+});
+
+test("an update published later appears and can be activated from the keyboard", async () => {
+  apiModule.api.updates = async () => status();
+  renderNotice();
+  const user = userEvent.setup();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(screen.queryByRole("button", { name: new RegExp(label) }) === null, true);
+
+  act(() => noticeModule.publishUpdateStatus(status({
+    server: { current: "a", latest: "b", update_available: true, installable: true, self_upgrade: true },
+  })));
+  const button = await screen.findByRole("button", { name: new RegExp(label) });
+  await user.tab();
+  assert.equal(document.activeElement === button, true);
+  await user.keyboard("{Enter}");
+  assert.equal(screen.getByTestId("where").textContent, "/settings#updates");
 });

@@ -50,7 +50,7 @@ def hold_deploy_create(page, report):
     path = containers.DEPLOYMENTS
     held = []
     pattern = re.compile(re.escape(path) + r"(?:\?|$)")
-    ok = page.locator(".deploy-submit-bar .ant-btn-primary")
+    ok = page.locator(".deploy-submit-bar").get_by_role("button").last
 
     def hold_post(route):
         if route.request.method != "POST" or urlsplit(route.request.url).path != path:
@@ -61,8 +61,8 @@ def hold_deploy_create(page, report):
     page.route(pattern, hold_post)
     ok.click()
     report["last_step"] = "deploy-create-inflight"
-    expect(ok).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    ok.click()
+    expect(ok).to_have_attribute("aria-busy", "true")
+    ok.click(force=True)
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline and not held:
         page.wait_for_timeout(100)
@@ -113,7 +113,7 @@ def configure(page, labels, fixture):
 def assert_draft(page, fixture):
     expect(page.locator(".image-defaults-env-row").get_by_placeholder("VALUE", exact=True)).to_have_value(fixture["override_value"])
     expect(page.locator("#container-overrides-shm")).to_have_value("0.25")
-    expect(page.locator('.ant-select-selection-item[title="HF_HUB_OFFLINE"]')).to_be_visible()
+    expect(page.get_by_text("HF_HUB_OFFLINE", exact=True)).to_be_visible()
     for index, name in enumerate(("ro", "rw")):
         mount = page.locator(".image-defaults-mount-row").nth(index)
         inputs = mount.get_by_role("textbox")
@@ -286,7 +286,7 @@ def test_deployment_container_overrides(page, context, server, artifacts, report
     expect(parent).to_be_visible()
     delete_title = listings["delete"]["title"].replace("{{name}}", fixture["name"])
     # The header Delete button includes the icon's accessible name.
-    remove = parent.locator(".ant-drawer-extra").get_by_role(
+    remove = parent.locator("[data-slot=dialog-header]").get_by_role(
         "button", name=listings["delete"]["button"])
     dep_path = containers.DEPLOYMENTS + f"/{dep_id}"
 
@@ -366,7 +366,7 @@ def _raw_get(server, path, token=""):
 
 
 def _overlay_open(page):
-    return page.locator(".ant-select-dropdown:visible").count()
+    return page.get_by_role("listbox").count()
 
 
 def exercise_menu_popover_13(page, labels, server, token, report):
@@ -390,21 +390,19 @@ def exercise_menu_popover_13(page, labels, server, token, report):
     # trigger that opens nothing.
     vendor.scroll_into_view_if_needed()
     vendor.click()
-    expect(page.locator(".ant-select-dropdown:visible")).to_have_count(1)
-    mouse_open = page.locator("[role='option']").count()
+    expect(page.get_by_role("listbox")).to_have_count(1)
+    mouse_open = page.get_by_role("option").count()
     check(mouse_open > 0, "the vendor overlay opened with no rows to choose")
     page.keyboard.press("Escape")
-    expect(page.locator(".ant-select-dropdown:visible")).to_have_count(0)
-    vendor.focus()
+    expect(page.get_by_role("listbox")).to_have_count(0)
+    expect(vendor).to_be_focused()
     page.keyboard.press("ArrowDown")
-    page.wait_for_timeout(400)
-    keyboard_open = page.locator("[role='option']").count()
+    expect(page.get_by_role("listbox")).to_be_visible()
+    keyboard_open = page.get_by_role("option").count()
     check(keyboard_open > 0, "the vendor overlay did not open from the keyboard")
     page.keyboard.press("Escape")
-    page.wait_for_timeout(300)
-    keyboard_focus = page.evaluate(
-        "() => { const el = document.activeElement;"
-        " return !!el && el.className.indexOf('ant-select-selection-search-input') >= 0; }")
+    expect(vendor).to_be_focused()
+    keyboard_focus = vendor.evaluate("el => el === document.activeElement")
     check(keyboard_focus, "closing the overlay by keyboard did not return focus to its trigger")
 
     # A disabled overlay trigger is a real object on this page: the node picker is disabled until
@@ -412,7 +410,7 @@ def exercise_menu_popover_13(page, labels, server, token, report):
     triggers = page.evaluate(
         "() => [...document.querySelectorAll('[role=combobox]')].map((el) => ({"
         "  label: el.getAttribute('aria-label'),"
-        "  disabled: !!(el.disabled || el.closest('.ant-select-disabled'))}))")
+        "  disabled: !!(el.disabled || el.closest('[aria-disabled=true]'))}))")
     disabled = [row for row in triggers if row["disabled"] and row["label"]]
     check(bool(disabled), "no disabled overlay trigger was present to exercise")
     before = _overlay_open(page)
@@ -428,11 +426,10 @@ def exercise_menu_popover_13(page, labels, server, token, report):
 
     # 13.2 - every row of the open overlay stays inside the viewport, and closing returns focus.
     vendor.click()
-    expect(page.locator(".ant-select-dropdown:visible")).to_have_count(1)
+    expect(page.get_by_role("listbox")).to_have_count(1)
     viewport = page.viewport_size
-    boxes = page.evaluate(
-        "() => [...document.querySelectorAll('.ant-select-dropdown:not(.ant-select-dropdown-hidden)"
-        " [role=option]')].map((el) => { const r = el.getBoundingClientRect();"
+    boxes = page.get_by_role("option").evaluate_all(
+        "rows => rows.map((el) => { const r = el.getBoundingClientRect();"
         " return {top: r.top, bottom: r.bottom, left: r.left, right: r.right}; })")
     check(bool(boxes), "the open overlay had no rows to measure")
     inside = [box for box in boxes
@@ -451,10 +448,8 @@ def exercise_menu_popover_13(page, labels, server, token, report):
                 and box["right"] > trigger_box["x"]]
     check(not covering, "the open overlay covered the trigger that opened it")
     page.keyboard.press("Escape")
-    page.wait_for_timeout(300)
-    mouse_focus = page.evaluate(
-        "() => { const el = document.activeElement;"
-        " return !!el && el.className.indexOf('ant-select-selection-search-input') >= 0; }")
+    expect(vendor).to_be_focused()
+    mouse_focus = vendor.evaluate("el => el === document.activeElement")
     check(mouse_focus, "focus was not returned to the trigger after the overlay closed")
     out["13.2"] = {"rows": len(boxes), "rows_inside_viewport": len(inside),
                    "overlay_covers_trigger": bool(covering),
@@ -526,7 +521,7 @@ def exercise_navigation_tabs_22(page, labels, server, token, report):
     # still refuses to show a blank form, which is what this assertion pins down; the wrong
     # wording is recorded as a product gap rather than asserted as correct.
     page.goto(server.base + "/deploy?edit=1")
-    result = page.locator(".ant-result-title")
+    result = page.locator("[data-slot=empty-title]")
     expect(result).to_be_visible(timeout=30000)
     missing_copy = result.inner_text().strip()
     check(missing_copy in (labels["edit"]["notFound"], labels["edit"]["loadFailed"]),

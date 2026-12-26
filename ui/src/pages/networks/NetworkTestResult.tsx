@@ -1,19 +1,24 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Button, Descriptions, Modal, Space, Table, Tag, Typography } from "antd";
-import { Tabs, TabsList, TabItem, TabPanel } from "../../components/ui/tabs";
+import { Badge, type BadgeStatus } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import ResourceTable from "../../components/resourceTable/ResourceTable";
+import { Facts, type Fact } from "../../ui-kit/Facts";
+import { Tabs, TabsList, TabItem, TabPanel } from "../../ui-kit/Tabs";
 import NetworkPairMatrix, { PairCell, pairBandwidth } from "./NetworkPairMatrix";
 import { useTranslation } from "react-i18next";
 import type { NetworkDetail, NetworkTestPair, NetworkTestRail, NetworkTestRun, NetworkTestStatus } from "../../networkTypes";
 import NetworkTestOverview from "./NetworkTestOverview";
 import { RemoveHCAButton } from "./RDMAEndpoints";
 import { usesRails } from "./networkDisplay";
+import EvidenceTable, { PAIR_DIALOG_STYLE, PortAddress } from "./EvidenceTable";
 import CardTestResult from "./CardTestResult";
 import { isCardKind } from "./cardTest";
 import { failureText as failureTextOf } from "./testFailure";
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
-const statusColor: Record<NetworkTestStatus, string> = { passed: "green", partial: "orange", failed: "red" };
+const statusTone: Record<NetworkTestStatus, BadgeStatus> = { passed: "success", partial: "warning", failed: "danger" };
 
 /** Codes the client knows how to say; anything else shows the server's text. */
 const knownCodes = new Set([
@@ -113,19 +118,22 @@ function PairResults({ network, run, onChanged }: { network: NetworkDetail; run:
         </TabPanel>
         <TabPanel value="issues" className="min-h-[240px] pt-3">
           {found.length === 0 ? <p className="text-fg-muted">{t("test.noProblems")}</p> : (
-            <Table<Problem>
+            <ResourceTable<Problem>
+              embedded
+              tableId="network-test-problems"
               rowKey="key"
-              size="small"
-              pagination={false}
-              dataSource={found}
+              data={found}
               expandable={{ expandedRowRender: problem => <PairList pairs={problem.pairs} renderPair={renderPair} /> }}
               columns={[
-                { title: t("test.problemWhere"), key: "where", render: (_, p) => <span>{p.node}{p.hca && <Typography.Text code className="ml-1.5 whitespace-nowrap">{p.hca}</Typography.Text>}</span> },
-                { title: t("test.problemPairs"), dataIndex: "pairs", render: (pairs: NetworkTestPair[]) => t("test.pairsAffected", { count: pairs.length }) },
-                { title: t("test.problemWhy"), dataIndex: "text" },
+                { key: "where", title: t("test.problemWhere"), width: 170, lines: 3, render: (_, p) => <span>{p.node}{p.hca && <code className="ml-1.5 font-mono">{p.hca}</code>}</span> },
+                { key: "pairs", title: t("test.problemPairs"), width: 100, render: (_, p) => t("test.pairsAffected", { count: p.pairs.length }) },
+                // The whole reason: a tool's own message may run to several lines.
+                { key: "why", title: t("test.problemWhy"), width: 260, lines: 8, render: (_, p) => <span title={p.text}>{p.text}</span> },
                 {
-                  title: t("table.actions"),
                   key: "actions",
+                  role: "actions",
+                  title: t("table.actions"),
+                  width: 100,
                   render: (_, p) => (p.hca && usesRails(network.type)
                     ? <RemoveHCAButton network={network} hca={p.hca} nodeUUID={p.nodeUUID} nodeName={p.node} onChanged={onChanged} label={t("rail.removeShort")} />
                     : null),
@@ -136,7 +144,7 @@ function PairResults({ network, run, onChanged }: { network: NetworkDetail; run:
         </TabPanel>
       </Tabs>
       <PairDetail network={network} run={run} pair={pair} open={open} onClose={() => setOpen(false)}
-        afterClose={() => setPair(null)} onChanged={(d) => { setOpen(false); onChanged(d); }} />
+        onChanged={(d) => { setOpen(false); onChanged(d); }} />
     </div>
   );
 }
@@ -144,28 +152,27 @@ function PairResults({ network, run, onChanged }: { network: NetworkDetail; run:
 function PairList({ pairs, renderPair }: { pairs: NetworkTestPair[]; renderPair: (pair: NetworkTestPair) => ReactNode }) {
   const { t } = useTranslation("networks");
   return (
-    <Table<NetworkTestPair>
+    <ResourceTable<NetworkTestPair>
+      embedded
+      tableId="network-test-pairs"
       rowKey={(p) => `${p.source_uuid}>${p.target_uuid}`}
-      size="small"
-      pagination={pairs.length > 50 ? { defaultPageSize: 50 } : false}
-      dataSource={pairs}
+      data={pairs}
       columns={[
-        { title: t("test.source"), dataIndex: "source_name" },
-        { title: t("test.target"), dataIndex: "target_name" },
-        { title: t("test.result"), key: "result", render: (_, p) => renderPair(p) },
+        { key: "source", title: t("test.source"), width: 200, render: (_, p) => <span title={p.source_name}>{p.source_name}</span> },
+        { key: "target", title: t("test.target"), width: 200, render: (_, p) => <span title={p.target_name}>{p.target_name}</span> },
+        { key: "result", title: t("test.result"), width: 220, render: (_, p) => renderPair(p) },
       ]}
     />
   );
 }
 
 /** One pair: its endpoints, and rail by rail for RDMA, with a way to drop a failing rail. */
-function PairDetail({ network, run, pair, open, onClose, afterClose, onChanged }: {
+function PairDetail({ network, run, pair, open, onClose, onChanged }: {
   network: NetworkDetail;
   run: NetworkTestRun;
   pair: NetworkTestPair | null;
   open: boolean;
   onClose: () => void;
-  afterClose: () => void;
   onChanged: (detail: NetworkDetail) => void;
 }) {
   const { t } = useTranslation("networks");
@@ -173,47 +180,45 @@ function PairDetail({ network, run, pair, open, onClose, afterClose, onChanged }
   const rails = pair.rails ?? [];
   const gbps = pairBandwidth(run, pair);
   const pairFailure = failureText(t, pair);
+  const facts: Fact[] = [{ key: "result", label: t("test.result"), value: <Badge size="sm" status={statusTone[pair.status]}>{t(`test.status.${pair.status}`)}</Badge> }];
+  if (pair.target) facts.push({ key: "target", label: t("test.targetAddress"), value: <code className="font-mono">{pair.target}</code> });
+  if (pair.reachable && pair.rtt_ms_p50 > 0) facts.push({ key: "rtt", label: "RTT", value: t("test.rtt", { p50: pair.rtt_ms_p50.toFixed(2), p99: pair.rtt_ms_p99.toFixed(2) }) });
+  if (run.bandwidth && gbps != null && gbps > 0) facts.push({ key: "bandwidth", label: t(run.kind === "rdma_tool" ? "test.meanBandwidth" : "test.bandwidth"), value: t("test.gbps", { value: gbps.toFixed(1) }) });
+  if (pairFailure) facts.push({ key: "why", label: t("test.problemWhy"), value: pairFailure });
   return (
-    <Modal open={open} title={`${pair.source_name} → ${pair.target_name}`} onCancel={onClose}
-      afterClose={afterClose} footer={null} width={860} destroyOnHidden>
-      <Descriptions column={1} size="small" style={{ marginBottom: 12 }}>
-        <Descriptions.Item label={t("test.result")}><Tag color={statusColor[pair.status]}>{t(`test.status.${pair.status}`)}</Tag></Descriptions.Item>
-        {pair.target && <Descriptions.Item label={t("test.targetAddress")}><Typography.Text code>{pair.target}</Typography.Text></Descriptions.Item>}
-        {pair.reachable && pair.rtt_ms_p50 > 0 && <Descriptions.Item label="RTT">{t("test.rtt", { p50: pair.rtt_ms_p50.toFixed(2), p99: pair.rtt_ms_p99.toFixed(2) })}</Descriptions.Item>}
-        {run.bandwidth && gbps != null && gbps > 0 && <Descriptions.Item label={t(run.kind === "rdma_tool" ? "test.meanBandwidth" : "test.bandwidth")}>{t("test.gbps", { value: gbps.toFixed(1) })}</Descriptions.Item>}
-        {pairFailure && <Descriptions.Item label={t("test.problemWhy")}>{pairFailure}</Descriptions.Item>}
-      </Descriptions>
-      {rails.length > 0 && (
-        <Table<NetworkTestRail>
-          rowKey={(r) => `${r.rail}>${r.target_rail ?? ""}`}
-          size="small"
-          pagination={false}
-          dataSource={rails}
-          scroll={{ x: true }}
-          columns={[
-            { title: t("test.sourceHCA"), key: "source", render: (_, r) => (r.rail ? <Space size={6}><Typography.Text code className="whitespace-nowrap">{r.rail}</Typography.Text><Typography.Text type="secondary">{r.source_ip || "—"}</Typography.Text></Space> : "—") },
-            { title: t("test.targetHCA"), key: "target", render: (_, r) => (r.target_rail ? <Space size={6}><Typography.Text code className="whitespace-nowrap">{r.target_rail}</Typography.Text><Typography.Text type="secondary">{r.target_ip || "—"}</Typography.Text></Space> : "—") },
-            {
-              title: t("test.result"),
-              key: "result",
-              render: (_, r) => (r.passed
-                ? <Tag color="green">{t("test.gbps", { value: r.gbps.toFixed(1) })}</Tag>
-                : <Space size={4} wrap><Tag color="red">{t("test.failed")}</Tag><Typography.Text>{failureText(t, r, railAtFault(pair, r).name)}</Typography.Text></Space>),
-            },
-            {
-              title: t("table.actions"),
-              key: "actions",
-              render: (_, r) => {
-                if (r.passed || !usesRails(network.type)) return null;
-                const at = railAtFault(pair, r);
-                return at.hca ? <RemoveHCAButton network={network} hca={at.hca} nodeUUID={at.uuid} nodeName={at.name} onChanged={onChanged} label={t("rail.removeShort")} /> : null;
-              },
-            },
-          ]}
-        />
-      )}
-      {rails.length > 0 && <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>{t("test.retestHint")}</Typography.Paragraph>}
-      <Space style={{ marginTop: 12, width: "100%", justifyContent: "flex-end" }}><Button onClick={onClose}>{t("actions.close")}</Button></Space>
-    </Modal>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent nestedBackdrop className="flex flex-col" style={PAIR_DIALOG_STYLE} closeButtonLabel={t("actions.close")}>
+        <DialogHeader><DialogTitle>{`${pair.source_name} → ${pair.target_name}`}</DialogTitle></DialogHeader>
+        <div className="min-h-0 overflow-y-auto">
+          <Facts framed={false} className="mb-3" items={facts} />
+          {rails.length > 0 && (
+            <EvidenceTable<NetworkTestRail>
+              rowKey={(r) => `${r.rail}>${r.target_rail ?? ""}`}
+              rows={rails}
+              columns={[
+                { key: "source", title: t("test.sourceHCA"), render: (r) => <PortAddress name={r.rail} ip={r.source_ip} /> },
+                { key: "target", title: t("test.targetHCA"), render: (r) => <PortAddress name={r.target_rail} ip={r.target_ip} /> },
+                {
+                  key: "result", title: t("test.result"), wrap: true,
+                  render: (r) => (r.passed
+                    ? <Badge size="sm" status="success">{t("test.gbps", { value: r.gbps.toFixed(1) })}</Badge>
+                    : <span className="inline-flex flex-wrap items-center gap-1.5"><Badge size="sm" status="danger">{t("test.failed")}</Badge><span>{failureText(t, r, railAtFault(pair, r).name)}</span></span>),
+                },
+                {
+                  key: "actions", title: t("table.actions"),
+                  render: (r) => {
+                    if (r.passed || !usesRails(network.type)) return null;
+                    const at = railAtFault(pair, r);
+                    return at.hca ? <RemoveHCAButton network={network} hca={at.hca} nodeUUID={at.uuid} nodeName={at.name} onChanged={onChanged} label={t("rail.removeShort")} /> : null;
+                  },
+                },
+              ]}
+            />
+          )}
+          {rails.length > 0 && <p className="mt-3 text-body text-fg-muted">{t("test.retestHint")}</p>}
+        </div>
+        <DialogFooter><Button variant="secondary" onClick={onClose}>{t("actions.close")}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

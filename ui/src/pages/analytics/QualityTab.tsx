@@ -1,8 +1,7 @@
 import { useMemo, useState } from "react";
-import { Card, Segmented, Space, Table, Typography } from "antd";
-import type { ColumnsType } from "antd/es/table";
 import { useTranslation } from "react-i18next";
 import { analyticsApi, type QualityAnalytics, type QualityFigures, type QualityRow } from "../../analyticsApi";
+import { Segmented } from "../../ui-kit/Segmented";
 import BackfillNote, { leadingBackfilled } from "./backfill";
 import { SERIES_COLORS, lineOption, stackedBarOption } from "./chartOptions";
 import type { CsvModel } from "./csv";
@@ -10,10 +9,12 @@ import EChart from "./EChart";
 import { useExportModel } from "./exportContext";
 import { DASH, fmtFixed, fmtInt, fmtPct, fmtSeconds, ratio } from "./format";
 import { DeploymentCell } from "./names";
+import Panel, { ChartTitle, Note } from "./Panel";
 import QualityClassTable from "./QualityClassTable";
 import QueryState from "./QueryState";
 import RateBar from "./RateBar";
 import StatCards, { type StatItem } from "./StatCards";
+import StatsTable, { type StatsColumn } from "./StatsTable";
 import type { TabProps } from "./types";
 import { useAnalyticsData } from "./useAnalyticsData";
 import { bucketLabel, spansDays } from "./zoned";
@@ -106,18 +107,18 @@ export default function QualityTab({ from, to, granularity, deployment, tz, relo
     return { ttft, results };
   };
 
-  const columns: ColumnsType<QualityRow> = [
-    { key: "deployment", title: t("quality.table.deployment"), width: 240, sorter: (a, b) => (a.deployment_name || "").localeCompare(b.deployment_name || ""), render: (_, r) => <DeploymentCell t={t} deployment={{ id: r.deployment_id, name: r.deployment_name, served: r.served_name, deleted: r.deployment_deleted }} /> },
-    { key: "requests", title: t("quality.table.requests"), align: "right", defaultSortOrder: "descend", sorter: (a, b) => a.requests - b.requests, render: (_, r) => fmtInt(r.requests) },
-    { key: "success", title: t("quality.table.successRate"), align: "right", sorter: (a, b) => (successRate(a) ?? -1) - (successRate(b) ?? -1), render: (_, r) => <RateBar percent={successRate(r)} color={SERIES_COLORS.ok} /> },
+  const columns: StatsColumn<QualityRow>[] = [
+    { key: "deployment", title: t("quality.table.deployment"), width: 240, compare: (a, b) => (a.deployment_name || "").localeCompare(b.deployment_name || ""), render: (r) => <DeploymentCell t={t} deployment={{ id: r.deployment_id, name: r.deployment_name, served: r.served_name, deleted: r.deployment_deleted }} /> },
+    { key: "requests", title: t("quality.table.requests"), compare: (a, b) => a.requests - b.requests, render: (r) => fmtInt(r.requests) },
+    { key: "success", title: t("quality.table.successRate"), compare: (a, b) => (successRate(a) ?? -1) - (successRate(b) ?? -1), render: (r) => <RateBar percent={successRate(r)} color={SERIES_COLORS.ok} /> },
     ...(["completed", "length", "client_closed", "interrupted"] as const).map((k) => ({
-      key: k, title: t(`quality.outcome.${k}`), align: "right" as const, sorter: (a: QualityRow, b: QualityRow) => a[k] - b[k], render: (_: unknown, r: QualityRow) => fmtInt(r[k]),
+      key: k, title: t(`quality.outcome.${k}`), compare: (a: QualityRow, b: QualityRow) => a[k] - b[k], render: (r: QualityRow) => fmtInt(r[k]),
     })),
-    { key: "error", title: t("quality.outcome.error"), align: "right", sorter: (a, b) => a.error - b.error, render: (_, r) => (r.error ? <span style={{ color: SERIES_COLORS.err }}>{fmtInt(r.error)}</span> : fmtInt(r.error)) },
+    { key: "error", title: t("quality.outcome.error"), compare: (a, b) => a.error - b.error, render: (r) => (r.error ? <span style={{ color: SERIES_COLORS.err }}>{fmtInt(r.error)}</span> : fmtInt(r.error)) },
     ...([["ttft_p50_ms", "ttftP50"], ["ttft_p95_ms", "ttftP95"], ["e2e_p50_ms", "e2eP50"], ["e2e_p95_ms", "e2eP95"]] as const).map(([k, label]) => ({
-      key: k, title: t(`quality.table.${label}`), align: "right" as const, sorter: (a: QualityRow, b: QualityRow) => (a[k] ?? -1) - (b[k] ?? -1), render: (_: unknown, r: QualityRow) => fmtSeconds(r[k]),
+      key: k, title: t(`quality.table.${label}`), compare: (a: QualityRow, b: QualityRow) => (a[k] ?? -1) - (b[k] ?? -1), render: (r: QualityRow) => fmtSeconds(r[k]),
     })),
-    { key: "speed", title: t("quality.table.speed"), align: "right", sorter: (a, b) => (a.output_tokens_per_sec ?? -1) - (b.output_tokens_per_sec ?? -1), render: (_, r) => fmtFixed(r.output_tokens_per_sec, 1) },
+    { key: "speed", title: t("quality.table.speed"), compare: (a, b) => (a.output_tokens_per_sec ?? -1) - (b.output_tokens_per_sec ?? -1), render: (r) => fmtFixed(r.output_tokens_per_sec, 1) },
   ];
 
   return (
@@ -128,55 +129,43 @@ export default function QualityTab({ from, to, granularity, deployment, tz, relo
         return (
           <>
             <StatCards items={cards(d)} />
-            <Card style={{ marginBottom: 16 }}>
-              <Space wrap align="center" style={{ width: "100%", marginBottom: 8 }}>
-                <Typography.Title level={5} style={{ margin: 0 }}>{t("quality.chart.resultsTitle", { granularity: t(`granularityName.${d.range.granularity}`) })}</Typography.Title>
+            <Panel>
+              <ChartTitle extra={<>
                 <Segmented
+                  label={t("quality.chart.resultsAria")}
                   value={mode}
                   onChange={(v) => setMode(v as "all" | "bad")}
                   options={[{ value: "all", label: t("quality.chart.modeAll") }, { value: "bad", label: t("quality.chart.modeBad") }]}
                 />
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t(mode === "bad" ? "quality.chart.metaBad" : "quality.chart.metaAll")}</Typography.Text>
-              </Space>
+                <span className="text-label text-fg-muted">{t(mode === "bad" ? "quality.chart.metaBad" : "quality.chart.metaAll")}</span>
+              </>}>
+                {t("quality.chart.resultsTitle", { granularity: t(`granularityName.${d.range.granularity}`) })}
+              </ChartTitle>
               <EChart option={c.results} height={300} label={t("quality.chart.resultsAria")} />
-            </Card>
-            <Card style={{ marginBottom: 16 }}>
-              <Typography.Title level={5} style={{ marginTop: 0 }}>{t("quality.chart.ttftTitle", { granularity: t(`granularityName.${d.range.granularity}`) })}</Typography.Title>
+            </Panel>
+            <Panel>
+              <ChartTitle>{t("quality.chart.ttftTitle", { granularity: t(`granularityName.${d.range.granularity}`) })}</ChartTitle>
               <EChart option={c.ttft} height={300} label={t("quality.chart.ttftAria")} />
-            </Card>
-            <Card styles={{ body: { padding: 0 } }} title={<Space align="baseline"><span>{t("quality.table.title")}</span><Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>{t("quality.table.hint")}</Typography.Text></Space>}>
-              <Table<QualityRow>
-                rowKey="deployment_id"
-                size="middle"
+            </Panel>
+            <Panel flush title={<><span>{t("quality.table.title")}</span><span className="text-label font-normal text-fg-muted">{t("quality.table.hint")}</span></>}>
+              <StatsTable<QualityRow>
+                label={t("quality.table.title")}
                 columns={columns}
-                dataSource={d.rows}
-                pagination={d.rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false}
-                scroll={{ x: 1300 }}
-                locale={{ emptyText: t("state.noRows") }}
-                summary={() => (
-                  <Table.Summary fixed>
-                    <Table.Summary.Row>
-                      <Table.Summary.Cell index={0}><strong>{t("table.total")}</strong></Table.Summary.Cell>
-                      <Table.Summary.Cell index={1} align="right">{fmtInt(total.requests)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={2} align="right"><RateBar percent={successRate(total)} color={SERIES_COLORS.ok} /></Table.Summary.Cell>
-                      <Table.Summary.Cell index={3} align="right">{fmtInt(total.completed)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={4} align="right">{fmtInt(total.length)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={5} align="right">{fmtInt(total.client_closed)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={6} align="right">{fmtInt(total.interrupted)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={7} align="right">{fmtInt(total.error)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={8} align="right">{fmtSeconds(total.ttft_p50_ms)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={9} align="right">{fmtSeconds(total.ttft_p95_ms)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={10} align="right">{fmtSeconds(total.e2e_p50_ms)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={11} align="right">{fmtSeconds(total.e2e_p95_ms)}</Table.Summary.Cell>
-                      <Table.Summary.Cell index={12} align="right">{fmtFixed(total.output_tokens_per_sec, 1)}</Table.Summary.Cell>
-                    </Table.Summary.Row>
-                  </Table.Summary>
-                )}
+                rows={d.rows}
+                rowKey={(r) => String(r.deployment_id)}
+                sortBy="requests"
+                minWidth={1300}
+                totals={[
+                  t("table.total"), fmtInt(total.requests), <RateBar percent={successRate(total)} color={SERIES_COLORS.ok} />,
+                  fmtInt(total.completed), fmtInt(total.length), fmtInt(total.client_closed), fmtInt(total.interrupted), fmtInt(total.error),
+                  fmtSeconds(total.ttft_p50_ms), fmtSeconds(total.ttft_p95_ms), fmtSeconds(total.e2e_p50_ms), fmtSeconds(total.e2e_p95_ms),
+                  fmtFixed(total.output_tokens_per_sec, 1),
+                ]}
               />
-            </Card>
+            </Panel>
             <QualityClassTable rows={d.classes ?? []} />
             <BackfillNote range={d.range} kind="quality" />
-            <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("quality.foot")} {t("zoneNote", { zone: d.range.time_zone || tz })}</Typography.Paragraph>
+            <Note>{t("quality.foot")} {t("zoneNote", { zone: d.range.time_zone || tz })}</Note>
           </>
         );
       }}

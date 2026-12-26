@@ -100,14 +100,14 @@ export default function ImagePeerSyncDialog({
       if (starting) details.cancel();
       else onCancel();
     }}>
-      <DialogContent size="lg" className="image-typography flex max-h-[calc(100dvh-2rem)] flex-col" nestedBackdrop closeButtonLabel={common("actions.close")} closeButtonDisabled={starting}>
+      <DialogContent size="lg" className="image-typography flex flex-col" nestedBackdrop closeButtonLabel={common("actions.close")} closeButtonDisabled={starting}>
         <DialogHeader className="shrink-0">
           <DialogTitle className="break-words">{t("nodeTable.peerDialog.title", { ref: version?.image_ref ?? "", node: nodeLabel })}</DialogTitle>
           <DialogDescription>{t("nodeTable.peerDialog.description")}</DialogDescription>
         </DialogHeader>
         <div data-slot="dialog-body" className="min-h-0 space-y-4 overflow-y-auto">
           <Field>
-            <FieldLabel htmlFor="peer-sync-source">{t("nodeTable.peerDialog.source")}</FieldLabel>
+            <FieldLabel className="w-fit max-w-full" htmlFor="peer-sync-source">{t("nodeTable.peerDialog.source")}</FieldLabel>
             <OptionSelect id="peer-sync-source" aria-label={t("nodeTable.peerDialog.source")}
               placeholder={t("nodeTable.peerDialog.sourcePlaceholder")} value={source}
               disabled={starting || probe.state === "running"}
@@ -119,7 +119,7 @@ export default function ImagePeerSyncDialog({
               }} />
           </Field>
           <Field>
-            <FieldLabel htmlFor="peer-sync-rate">{t("nodeTable.rateLimit")}</FieldLabel>
+            <FieldLabel className="w-fit max-w-full" htmlFor="peer-sync-rate">{t("nodeTable.rateLimit")}</FieldLabel>
             <div className="flex items-center gap-2">
               <NumberInput id="peer-sync-rate" aria-label={t("nodeTable.rateLimit")} value={rateMiB}
                 min={0} step={10} disabled={starting} onChange={setRateMiB} placeholder={t("nodeTable.unlimited")} />

@@ -7,10 +7,10 @@ import { I18nextProvider } from "react-i18next";
 // The resource detail frame: its title row, tabs that mount on first visit and
 // stay, and the expandable rows of detail tables.
 
-const { i18n } = await createI18n([]);
+const { i18n } = await createI18n(["common", "inferenceTemplates"]);
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Table } = await import("antd");
+const { default: Table } = await import("../src/components/resourceTable/ResourceTable.tsx");
 const { default: DetailDrawer, DetailExtra, detailExpandable } = await import("../src/components/detail/DetailDrawer.tsx");
 afterEach(cleanup);
 const mount = (children: React.ReactNode) => render(<I18nextProvider i18n={i18n}>{children}</I18nextProvider>);
@@ -95,7 +95,7 @@ const extra = [
   { key: "hints", title: "Hints" },
 ];
 function ExpandTable({ rowClick, onRow }: { rowClick?: boolean; onRow?: (id: string) => void }) {
-  return <Table<Row> rowKey="id" dataSource={rows} pagination={false} columns={[{ key: "id", dataIndex: "id", title: "ID" }]}
+  return <Table<Row> rowKey="id" tableId="expand-test" data={rows} pagination={false} columns={[{ key: "id", dataIndex: "id", title: "ID" }]}
     onRow={(row) => ({ onClick: () => onRow?.(row.id) })}
     expandable={detailExpandable((row) => <DetailExtra columns={extra} record={row} />, { expand: "Expand row", collapse: "Collapse row" },
       { rowExpandable: (row) => row.hints.length > 0, rowClick })} />;
@@ -109,9 +109,12 @@ test("only expandable rows get a chevron, which toggles the row's detail without
   assert.ok(screen.getByText("a").closest("tr")?.contains(chevrons[0]));
   const user = userEvent.setup();
   chevrons[0].focus();
+  const right = chevrons[0].querySelector("svg")?.innerHTML;
+  assert.ok(right);
   await user.keyboard("{Enter}");
   const collapse = await screen.findByRole("button", { name: "Collapse row" });
   assert.equal(collapse.getAttribute("aria-expanded"), "true");
+  assert.notEqual(collapse.querySelector("svg")?.innerHTML, right, "expanded chevron points down");
   assert.deepEqual(opened, [], "the chevron does not also click the row");
   const terms = [...document.querySelectorAll(".detail-extra dt")].map((term) => [term.textContent, term.nextElementSibling?.textContent]);
   assert.deepEqual(terms, [["Path", "/models/a"], ["Hints", ""]], "a column without a render shows an empty value");
@@ -138,4 +141,45 @@ test("an absent recovery banner leaves tabs directly in the body and an active b
   view.rerender(<I18nextProvider i18n={i18n}><DetailDrawer open onClose={() => {}} title="GPU server" banner={<Recovery active />} tabs={tabs} /></I18nextProvider>);
   const banner = within(dialog).getByRole("region", { name: "Recovery" });
   assert.ok(banner.compareDocumentPosition(within(dialog).getByRole("tablist")) & Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+for (const language of ["en", "zh"] as const) {
+  test(`detail Escape closes once and returns focus to the opener (${language})`, async () => {
+    const { i18n: locale } = await createI18n([], language);
+    let closes = 0;
+    function Example() {
+      const [open, setOpen] = useState(false);
+      return <><button onClick={() => setOpen(true)}>Inspect resource</button><DetailDrawer open={open} title="Resource"
+        onClose={() => { closes++; setOpen(false); }}><p>Details</p></DetailDrawer></>;
+    }
+    render(<I18nextProvider i18n={locale}><Example /></I18nextProvider>);
+    const user = userEvent.setup();
+    const opener = screen.getByRole("button", { name: "Inspect resource" });
+    await user.click(opener);
+    await screen.findByRole("dialog", { name: "Resource" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => assert.equal(!!screen.queryByRole("dialog"), false));
+    assert.equal(closes, 1);
+    await waitFor(() => assert.equal(document.activeElement === opener, true));
+  });
+}
+
+test("template dependency details open and close from the keyboard and identify the controlled row", async () => {
+  const { SpecModels } = await import("../src/pages/inferenceTemplates/SpecDependencies.tsx");
+  const { DetailList } = await import("../src/components/ui/detail-list.tsx");
+  mount(<DetailList aria-label="Configuration"><SpecModels components={[{
+    name: "Encoder", role: "encoder", mount_path: "/models/encoder", weight_bytes: 4, weights: { sources: [] },
+  }]} /></DetailList>);
+  const user = userEvent.setup();
+  const button = screen.getByRole("button", { name: "Show details" });
+  assert.equal(button.getAttribute("aria-expanded"), "false");
+  button.focus();
+  await user.keyboard(" ");
+  const detail = screen.getByText("/models/encoder").closest("[data-row-detail]");
+  assert.ok(Boolean(detail));
+  assert.equal(detail?.id, button.getAttribute("aria-controls"));
+  assert.equal(button.getAttribute("aria-expanded"), "true");
+  await user.keyboard("{Enter}");
+  assert.equal(Boolean(screen.queryByText("/models/encoder")), false);
+  assert.equal(button.hasAttribute("aria-controls"), false);
 });

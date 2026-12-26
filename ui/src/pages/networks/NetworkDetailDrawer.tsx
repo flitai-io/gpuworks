@@ -1,9 +1,10 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Descriptions, Typography } from "antd";
 import NetworkLabelsDialog from "./NetworkLabelsDialog";
 import NetworkLoadTargets from "./NetworkLoadTargets";
 import { Button } from "../../components/ui/button";
 import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { Facts } from "../../ui-kit/Facts";
 import { Notice } from "../../ui-kit/Notice";
 import { Spinner } from "../../ui-kit/Spinner";
 import { message } from "../../ui-kit/feedback";
@@ -38,7 +39,7 @@ type Props = {
   onChanged: () => void;
 };
 
-// antd's drawer slides out in 0.3 s (motionDurationSlow).
+// Longer than the drawer's slide-out, so its content stays until it is gone.
 const SLIDE_OUT_MS = 400;
 
 /** One network in a drawer over the list: where it applies and which nodes it resolved to, its test, its traffic. */
@@ -146,7 +147,7 @@ function OpenNetworkDetail({ id, open, managementRevision, tab: requested, onTab
       extra={
         current.builtin ? undefined : (
           <span className="inline-flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setFormOpen(true)}>{t("actions.edit")}</Button>
+            <TableAction icon="edit" label={t("actions.edit")} onClick={() => setFormOpen(true)} />
             <ConfirmPopover title={t("actions.confirmDelete", { name: current.name })} onConfirm={remove} confirmText={t("actions.delete")} cancelText={t("actions.cancel")} destructive trigger={<Button size="sm" variant="destructive">{t("actions.delete")}</Button>} />
           </span>
         )
@@ -255,13 +256,13 @@ function NetworkOverview({ detail, description, onDetail, onAttach }: {
       },
     },
     {
-      key: "actions", role: "actions", title: t("table.actions"), width: 124,
+      key: "actions", role: "actions", title: t("table.actions"), width: 100,
       render: (_, node) => {
         const attachment = attachments.get(node.attachment_id);
         if (attachment?.target !== "node") return "—";
         return <span className="inline-flex items-center gap-2">
-          <Button variant="link" size="sm" onClick={() => onAttach(attachment)}>{t("actions.edit")}</Button>
-          <ConfirmPopover title={t("actions.confirmDetach")} onConfirm={() => detach(attachment)} confirmText={t("actions.detach")} cancelText={t("actions.cancel")} destructive trigger={<Button variant="link" size="sm" className="text-fg-danger">{t("actions.detach")}</Button>} />
+          <TableAction icon="edit" label={t("actions.edit")} onClick={() => onAttach(attachment)} />
+          <ConfirmPopover title={t("actions.confirmDetach")} onConfirm={() => detach(attachment)} confirmText={t("actions.detach")} cancelText={t("actions.cancel")} destructive trigger={<TableAction icon="unlink" label={t("actions.detach")} danger />} />
         </span>;
       },
     },
@@ -270,31 +271,31 @@ function NetworkOverview({ detail, description, onDetail, onAttach }: {
     const attachment = attachments.get(node.attachment_id);
     const layer = node.link_layer;
     const showLayer = layer && layer !== acceleratorFabric(detail.type)?.toLowerCase();
-    return <dl className="network-node-details text-body">
+    return <dl className="detail-extra">
       {rails ? (
         <>
           <div>
-            <dt className="text-fg-muted">{t("nodeTable.bootstrap")}</dt>
+            <dt>{t("nodeTable.bootstrap")}</dt>
             <dd><BootstrapCell network={detail} node={node} onChanged={onDetail} /></dd>
           </div>
           <div>
-            <dt className="text-fg-muted">{railAddressTitle(t, detail.type)}</dt>
+            <dt>{railAddressTitle(t, detail.type)}</dt>
             <dd><RailsCell network={detail} node={node} onChanged={onDetail} /></dd>
           </div>
           {showLayer && <div>
-            <dt className="text-fg-muted">{t("node.port.linkLayer")}</dt>
+            <dt>{t("node.port.linkLayer")}</dt>
             <dd>{t(`linkLayer.${layer}`, { defaultValue: layer })}</dd>
           </div>}
         </>
       ) : (
         <div>
-          <dt className="text-fg-muted">{t("nodeTable.endpoint")}</dt>
+          <dt>{t("nodeTable.endpoint")}</dt>
           <dd>{ethernetEndpoint(node)}</dd>
         </div>
       )}
       {attachment && (attachment.interface || attachment.ip || attachment.hcas.length > 0) && (
-        <div className="min-w-0 whitespace-normal">
-          <dt className="text-fg-muted">{t("nodeTable.configuredOverrides")}</dt>
+        <div style={{ gridColumn: "1 / -1" }}>
+          <dt>{t("nodeTable.configuredOverrides")}</dt>
           <dd className="max-h-40 overflow-y-auto">
             {attachment.interface && <div>{t("attach.interface")} · {attachment.interface}</div>}
             {attachment.ip && <div>{rails ? t("nodeTable.bootstrap") : "IP"} · {attachment.ip}</div>}
@@ -307,23 +308,21 @@ function NetworkOverview({ detail, description, onDetail, onAttach }: {
 
   return (
     <>
-      {description && <Typography.Paragraph type="secondary">{description}</Typography.Paragraph>}
+      {description && <p className="mb-4 text-body text-fg-muted">{description}</p>}
       <DetailSection title={t("detail.selector")}>
         {rails ? (
           <>
-            <Descriptions bordered size="small" column={1}>
-              <Descriptions.Item label={t("selector.bootstrapCidr")}>{detail.cidr || t("selector.inferredShort")}</Descriptions.Item>
-            </Descriptions>
-            <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "8px 0 0" }} className="flex items-center gap-1">
+            <Facts items={[{ key: "cidr", label: t("selector.bootstrapCidr"), value: detail.cidr || t("selector.inferredShort") }]} />
+            <p className="mt-2 flex items-center gap-1 text-label text-fg-muted">
               {t(cards ? "detail.acceleratorEditHint" : "detail.rdmaEditHint")}
               <HelpTip content={t(cards ? "detail.acceleratorInferredHelp" : "detail.rdmaInferredHelp")} />
-            </Typography.Paragraph>
+            </p>
           </>
         ) : (
-          <Descriptions bordered size="small" column={1}>
-            <Descriptions.Item label={t("selector.cidr")}>{detail.cidr || "—"}</Descriptions.Item>
-            <Descriptions.Item label={t("selector.interface")}>{detail.interface || "—"}</Descriptions.Item>
-          </Descriptions>
+          <Facts items={[
+            { key: "cidr", label: t("selector.cidr"), value: detail.cidr || "—" },
+            { key: "interface", label: t("selector.interface"), value: detail.interface || "—" },
+          ]} />
         )}
       </DetailSection>
       <NetworkLoadTargets detail={detail} onAttach={onAttach} onDetach={detach} onManageLabels={() => setLabelsOpen(true)}>

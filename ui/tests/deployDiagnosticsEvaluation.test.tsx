@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
@@ -6,9 +7,9 @@ import { createI18n, dom } from "./helpers/dom.ts";
 
 const { i18n, locale } = await createI18n(["deploy"]);
 const { cleanup, render, screen } = await import("@testing-library/react");
-const { Form } = await import("antd");
 const { APIError } = await import("../src/apiError.ts");
 const { api } = await import("../src/api.ts");
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const useDeployEvaluation = (await import("../src/pages/deploy/useDeployEvaluation.ts")).default;
 const Summary = (await import("../src/pages/deploy/DeployStepSummary.tsx")).default;
 const original = api.evaluate;
@@ -20,9 +21,9 @@ const diagnostics = { checks: [{ id: "storage-access:7:3", status: "fail", messa
 } }] };
 
 function Harness() {
-  const [form] = Form.useForm();
+  const form = useDeployForm();
   const evaluation = useDeployEvaluation({ form, signal: 1, buildPayload: () => ({ model_id: 42 }), translate: (key, options) => i18n.t(key, options) });
-  return <Form form={form}><Summary result={evaluation.result} error={evaluation.error} failure={evaluation.failure} loading={evaluation.evaluating} /></Form>;
+  return <DeploymentForm form={form}><Summary result={evaluation.result} error={evaluation.error} failure={evaluation.failure} loading={evaluation.evaluating} /></DeploymentForm>;
 }
 
 for (const transport of ["business-refusal", "http-error"] as const) {
@@ -43,23 +44,23 @@ for (const transport of ["business-refusal", "http-error"] as const) {
 test("Omni incompatibility is a visible error and clears when the image changes", () => {
   const image = "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4";
   const renderSummary = (warnings: { code: string; severity?: "warning" | "error"; params: { image: string } }[], replicas = 1) => (
-    <I18nextProvider i18n={i18n}><Form initialValues={{ replicas }} key={replicas}>
+    <I18nextProvider i18n={i18n}><DeploymentForm form={createDeployForm({ replicas })} key={replicas}>
       <Summary result={{ ok: true, warnings } as Awaited<ReturnType<typeof api.evaluate>>}
         error={null} loading={false} />
-    </Form></I18nextProvider>
+    </DeploymentForm></I18nextProvider>
   );
   const view = render(renderSummary([{ code: "VLLM_OMNI_MISSING", severity: "error", params: { image } }]));
   const missing = i18n.t("warning.VLLM_OMNI_MISSING", { ns: "deploy", image });
-  assert.equal(Boolean(screen.getByText(missing).closest(".ant-alert-error")), true, "expected a red error");
+  assert.equal(Boolean(screen.getByText(missing).closest("[data-status=danger]")), true, "expected a red error");
   assert.equal(screen.queryAllByText(locale.deploy.summary.passed).length, 0);
 
   view.rerender(renderSummary([{ code: "VLLM_OMNI_UNVERIFIED", params: { image } }]));
   const unknown = i18n.t("warning.VLLM_OMNI_UNVERIFIED", { ns: "deploy", image });
-  assert.equal(Boolean(screen.getByText(unknown).closest(".ant-alert-warning")), true);
+  assert.equal(Boolean(screen.getByText(unknown).closest("[data-status=warning]")), true);
 
   // The server owns the tone, including for a code the UI usually sees as a warning.
   view.rerender(renderSummary([{ code: "VLLM_OMNI_UNVERIFIED", severity: "error", params: { image } }], 2));
-  assert.equal(Boolean(screen.getByText(unknown).closest(".ant-alert-error")), true);
+  assert.equal(Boolean(screen.getByText(unknown).closest("[data-status=danger]")), true);
   assert.equal(screen.queryAllByText(i18n.t("catalog.replicaEstimate", { ns: "deploy", count: 2 })).length, 1);
 
   view.rerender(renderSummary([]));

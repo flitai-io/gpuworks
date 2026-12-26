@@ -1,7 +1,10 @@
-import { Alert, Form, Select, Typography } from "antd";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../ui-kit/form/DeployForm";
 import { useTranslation } from "react-i18next";
 import { api, usePolling, type Node, type NodeFilter } from "../api";
+import { apiErrorText } from "../apiError";
 import { useNodeFacets } from "../nodes/useNodeFacets";
+import { MultiSelect } from "../ui-kit/MultiSelect";
+import { Notice } from "../ui-kit/Notice";
 
 function toLabels(values: string[]): Record<string, string> {
   return Object.fromEntries(values.map((value) => {
@@ -27,8 +30,9 @@ export function matchedNames(nodes: Node[], total = nodes.length): string {
  */
 export default function NodePlacementLabels({ scope }: { scope: NodeFilter }) {
   const { t } = useTranslation("nodes");
-  const form = Form.useFormInstance();
-  const labels = Form.useWatch("node_labels", { form, preserve: true }) as Record<string, string> | undefined;
+  const { t: tCommon } = useTranslation("common");
+  const form = useDeployFormInstance();
+  const labels = useDeployWatch("node_labels", { form, preserve: true }) as Record<string, string> | undefined;
   const facets = useNodeFacets(scope);
   const picked = Object.entries(labels ?? {}).map(([key, value]) => `${key}=${value}`);
   const scopeKey = JSON.stringify(scope);
@@ -40,13 +44,23 @@ export default function NodePlacementLabels({ scope }: { scope: NodeFilter }) {
   const options = (facets.data?.labels ?? []).flatMap(({ key, values }) => values.map(({ value }) => `${key}=${value}`));
   const total = matches.data?.total ?? 0;
   return <>
-    <Form.Item name="node_labels" label={t("labels.placement")} extra={t("labels.placementHelp")}
+    <DeployField
+      name="node_labels"
+      label={t("labels.placement")}
+      extra={t("labels.placementHelp")}
       getValueProps={(value: Record<string, string> | undefined) => ({ value: Object.entries(value ?? {}).map(([key, val]) => `${key}=${val}`) })}
-      normalize={toLabels}>
-      <Select mode="tags" allowClear options={options.map((value) => ({ value, label: value }))} placeholder={t("labels.placeholder")} />
-    </Form.Item>
-    {picked.length > 0 && matches.data && (total === 0
-      ? <Alert type="error" showIcon message={t("labels.noMatch")} />
-      : <Typography.Paragraph type="secondary">{t("labels.matches", { count: total, nodes: matchedNames(matches.data.items, total) })}</Typography.Paragraph>)}
+      normalize={values => toLabels(values as string[])}
+    >
+      <MultiSelect
+        allowCreate
+        loading={facets.loading}
+        options={options.map((value) => ({ value, label: value }))}
+        placeholder={t("labels.placeholder")}
+      />
+    </DeployField>
+    {picked.length > 0 && matches.error && <Notice tone="danger" title={apiErrorText(tCommon, matches.error)} />}
+    {picked.length > 0 && !matches.error && matches.data && (total === 0
+      ? <Notice tone="danger" title={t("labels.noMatch")} />
+      : <p className="mb-3 text-body text-fg-muted">{t("labels.matches", { count: total, nodes: matchedNames(matches.data.items, total) })}</p>)}
   </>;
 }

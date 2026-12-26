@@ -10,17 +10,15 @@ test("a replica's instance offers Restart (draining by default) and Remove; rest
   selectInstance("inst-b");
   const panel = screen.getByRole("group", { name: locale.detailLayout.replicaControls });
   fireEvent.click(within(panel).getByRole("button", { name: locale.replica.restart }));
-  let modal = (await screen.findByText(i18n.t("replica.restartNamed", {label: i18n.t("replica.unitLabel", {index: 2})}))).closest(".ant-modal") as HTMLElement;
+  let modal = (await screen.findByText(i18n.t("replica.restartNamed", {label: i18n.t("replica.unitLabel", {index: 2})}))).closest('[role="dialog"]') as HTMLElement;
   const drain = within(modal).getByRole("checkbox", { name: locale.replica.drain }) as HTMLInputElement;
   assert.equal(drain.getAttribute("aria-checked"), "true", "draining is the default");
   fireEvent.click(within(modal).getByRole("button", { name: locale.replica.restart }));
   await waitFor(() => assert.deepEqual(restarts, [{ uuid: "inst-b", drain: true }]));
 
   fireEvent.click(within(panel).getByRole("button", { name: locale.replica.restart }));
-  modal = (await screen.findAllByText(i18n.t("replica.restartNamed", {label: i18n.t("replica.unitLabel", {index: 2})}))).map((el) => el.closest(".ant-modal") as HTMLElement).find((el) => !el.closest(".ant-zoom-leave")) as HTMLElement;
+  modal = await screen.findByRole("dialog", { name: i18n.t("replica.restartNamed", {label: i18n.t("replica.unitLabel", {index: 2})}) });
   await userEvent.click(within(modal).getByRole("checkbox", { name: locale.replica.drain }));
-  // The reopened dialog's OK button keeps antd's loading-icon leave
-  // animation in its name under JSDOM; find it by its text.
   fireEvent.click(within(modal).getByText(locale.replica.restart).closest("button")!);
   await waitFor(() => assert.deepEqual(restarts[1], { uuid: "inst-b", drain: false }));
 });
@@ -34,7 +32,7 @@ test("removing a replica scales down by one naming that instance", async () => {
   selectInstance("inst-a");
   const panel = screen.getByRole("group", { name: locale.detailLayout.replicaControls });
   fireEvent.click(within(panel).getByRole("button", { name: locale.replica.remove }));
-  const confirm = (await screen.findByText(/^Remove replica .*\?/i)).closest(".ant-popover") as HTMLElement;
+  const confirm = (await screen.findByText(/^Remove replica .*\?/i)).closest('[role="dialog"]') as HTMLElement;
   fireEvent.click(within(confirm).getByRole("button", { name: locale.replica.remove }));
   await waitFor(() => assert.deepEqual(scales, [{ id: 1, body: { replicas: 1, remove: ["inst-a"] } }]));
 });

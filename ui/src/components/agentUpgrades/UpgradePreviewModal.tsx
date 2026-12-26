@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Badge, type BadgeProps } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
+import { FramedTable } from "../../ui-kit/FramedTable";
 import { Notice } from "../../ui-kit/Notice";
 import { Pager } from "../../ui-kit/Pager";
 import { Spinner } from "../../ui-kit/Spinner";
@@ -45,8 +46,8 @@ export default function UpgradePreviewModal({ open, preview, loading, busy, erro
   const shown = nodes.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const startLabel = t("batchUpgrade.start", { count: eligible });
   return <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
-    <DialogContent size="lg" closeButtonLabel={t("batchUpgrade.close")} closeButtonDisabled={busy}
-      className="flex max-h-[calc(100dvh-32px)] w-[min(850px,calc(100vw-32px))] max-w-none flex-col gap-4">
+    <DialogContent nestedBackdrop size="lg" closeButtonLabel={t("batchUpgrade.close")} closeButtonDisabled={busy}
+      className="flex w-[min(850px,calc(100vw-32px))] max-w-none flex-col gap-4">
       <DialogHeader>
         <DialogTitle className="flex flex-wrap items-center gap-2 pr-8">
           {preview ? <>{t("batchUpgrade.previewTitle", { version: preview.target_version })}<Badge size="sm" {...kindTone[kind]}>{tc(`buildInfo.kind.${kind}`)}</Badge></> : t("batchUpgrade.selected")}
@@ -60,7 +61,7 @@ export default function UpgradePreviewModal({ open, preview, loading, busy, erro
           {eligible > 0
             ? <Notice tone="warning" title={<>{t(skipped > 0 ? "batchUpgrade.summary" : "batchUpgrade.summaryAll", { eligible, skipped })} {t("batchUpgrade.warning.interrupt")}</>} />
             : <Notice tone="info" title={t("batchUpgrade.noEligible")} />}
-          <Table size="sm" className="table-fixed">
+          <FramedTable size="sm" className="table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead>{t("batchUpgrade.columns.node")}</TableHead>
@@ -98,7 +99,7 @@ export default function UpgradePreviewModal({ open, preview, loading, busy, erro
                 </TableRow>;
               })}
             </TableBody>
-          </Table>
+          </FramedTable>
           {nodes.length > PAGE_SIZE && <Pager page={page} pageSize={PAGE_SIZE} total={nodes.length} onChange={setPage} />}
         </>}
       </div>

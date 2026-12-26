@@ -1,5 +1,8 @@
-import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
-import { Button, Col, Form, Row, Select, Space, Tag, Typography } from "antd";
+import { MultiSelect } from "../../ui-kit/MultiSelect";
+import { Button } from "../../components/ui/button";
+import { Badge } from "../../components/ui/badge";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { useDeployFormInstance, useDeployWatch, DeployField, DeployList } from "../../ui-kit/form/DeployForm";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { EligibleNode, Node, PdRoleName } from "../../api";
@@ -36,9 +39,9 @@ function gpuOptions(node: Node | undefined, tc: TFunction) {
 // PdFollowerRow is one headless rank of a multi-node unit: another node
 // (plus optional GPUs) alongside the unit's own node, in rank order. It has
 // no TP/PP of its own - the unit's role states those. followerRootName is
-// the follower Form.List's own absolute path ([...unitRootName, fieldName,
-// "followers"]), the same "absolute path for Form.useWatch, relative name
-// for Form.Item" split PdUnitRow itself uses.
+// the follower DeployList's own absolute path ([...unitRootName, fieldName,
+// "followers"]), the same "absolute path for useDeployWatch, relative name
+// for DeployField" split PdUnitRow itself uses.
 function PdFollowerRow({
   role,
   unitIndex,
@@ -58,48 +61,47 @@ function PdFollowerRow({
 }) {
   const { t } = useTranslation("deploy");
   const { t: tc } = useTranslation("common");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   const roleLabel = t(`pd.role.${role}`);
-  const nodeUUID = Form.useWatch(
+  const nodeUUID = useDeployWatch(
     [...followerRootName, followerFieldName, "node_uuid"],
     { form, preserve: true },
   ) as string | undefined;
   const node = useNodeLookup([nodeUUID]).get(nodeUUID ?? "");
   const ariaArgs = { role: roleLabel, index: unitIndex + 1, follower: followerIndex + 1 };
   return (
-    <Row gutter={8} align="middle" className="deploy-pd-follower-row" wrap={false}>
-      <Col flex="0 0 auto" style={{ paddingLeft: 24 }}>
-        <Typography.Text type="secondary">+</Typography.Text>
-      </Col>
-      <Col flex="1 1 200px">
-        <Form.Item
-          name={[followerFieldName, "node_uuid"]}
+    <div className="flex items-center gap-2 deploy-pd-follower-row">
+      <div style={{ flex: "0 0 auto",  paddingLeft: 24  }}>
+        <span className="text-fg-muted">+</span>
+      </div>
+      <div style={{ flex: "1 1 200px" }}>
+        <DeployField
+          name={[...followerRootName, followerFieldName, "node_uuid"]}
           noStyle
           rules={[{ required: true, whitespace: true, message: t("pd.unitNodeRequired") }]}
         >
           <PdNodePicker choice={choice} ariaLabel={t("pd.followerNodeAria", ariaArgs)} />
-        </Form.Item>
-      </Col>
-      <Col flex="1 1 200px">
-        <Form.Item name={[followerFieldName, "gpus"]} noStyle>
-          <Select
-            mode="multiple"
-            allowClear
+        </DeployField>
+      </div>
+      <div style={{ flex: "1 1 200px" }}>
+        <DeployField
+          name={[...followerRootName, followerFieldName, "gpus"]}
+          noStyle
+          getValueProps={value => ({ value: Array.isArray(value) ? value.map(String) : [] })}
+          normalize={value => (value as string[]).map(Number)}
+        >
+          <MultiSelect
             placeholder={t("pd.autoGpus")}
             aria-label={t("pd.followerGpuAria", ariaArgs)}
-            style={{ width: "100%" }}
-            options={gpuOptions(node, tc)}
+            options={gpuOptions(node, tc).map(option => ({ ...option, value: String(option.value) }))}
+            clearable
           />
-        </Form.Item>
-      </Col>
-      <Col flex="0 0 auto">
-        <Button
-          aria-label={t("pd.removeFollower", ariaArgs)}
-          icon={<DeleteOutlined />}
-          onClick={onRemove}
-        />
-      </Col>
-    </Row>
+        </DeployField>
+      </div>
+      <div style={{ flex: "0 0 auto" }}>
+        <Button aria-label={t("pd.removeFollower", ariaArgs)} onClick={onRemove} variant="tertiary" iconOnly><ConsoleIcon.delete /></Button>
+      </div>
+    </div>
   );
 }
 
@@ -121,20 +123,21 @@ export function PdAutoUnitRow({
   const { t } = useTranslation("deploy");
   const roleLabel = t(`pd.role.${role}`);
   return (
-    <Row gutter={8} align="middle" className="deploy-pd-unit-row" wrap={false}>
-      <Col flex="1 1 auto">
-        <Typography.Text>{t("pd.autoUnit", { role: roleLabel, index: index + 1 })}</Typography.Text>{" "}
-        <Tag>{t("pd.autoScheduled")}</Tag>
-      </Col>
-      <Col flex="0 0 auto">
+    <div className="flex items-center gap-2 deploy-pd-unit-row">
+      <div style={{ flex: "1 1 auto" }}>
+        <span>{t("pd.autoUnit", { role: roleLabel, index: index + 1 })}</span>{" "}
+        <Badge size="sm">{t("pd.autoScheduled")}</Badge>
+      </div>
+      <div style={{ flex: "0 0 auto" }}>
         <Button
           aria-label={t("pd.removeUnit", { role: roleLabel, index: index + 1 })}
-          icon={<DeleteOutlined />}
           onClick={onRemove}
           disabled={!removable}
-        />
-      </Col>
-    </Row>
+          variant="tertiary"
+          iconOnly
+        ><ConsoleIcon.delete /></Button>
+      </div>
+    </div>
   );
 }
 
@@ -144,10 +147,10 @@ export function PdAutoUnitRow({
 // the role's TP must be set. Shared by the deploy form's PD section
 // (DeployPdSection.tsx, rootName ["pd_roles", role, "units"]) and the
 // deployment detail's PD scale modal (DeploymentPdScaleModal.tsx, rootName
-// ["roles", role, "units"]) - rootName is the enclosing Form.List's own
+// ["roles", role, "units"]) - rootName is the enclosing DeployList's own
 // absolute field path, needed here only to watch the row's picked node (to
-// look up its GPUs), since Form.Item names below are already scoped
-// relative to that Form.List.
+// look up its GPUs), since DeployField names below are already scoped
+// relative to that DeployList.
 export default function PdUnitRow({
   role,
   index,
@@ -175,9 +178,9 @@ export default function PdUnitRow({
 }) {
   const { t } = useTranslation("deploy");
   const { t: tc } = useTranslation("common");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   const roleLabel = t(`pd.role.${role}`);
-  const nodeUUID = Form.useWatch(
+  const nodeUUID = useDeployWatch(
     [...rootName, fieldName, "node_uuid"],
     { form, preserve: true },
   ) as string | undefined;
@@ -187,11 +190,11 @@ export default function PdUnitRow({
   // A new unit of an automatic deployment: named or left to the platform.
   const autoNew = auto && isNew;
   return (
-    <Space direction="vertical" style={{ width: "100%" }} size={4}>
-      <Row gutter={8} align="middle" className="deploy-pd-unit-row" wrap={false}>
-        <Col flex="1 1 200px">
-          <Form.Item
-            name={[fieldName, "node_uuid"]}
+    <div style={{ width: "100%" }} className="inline-flex flex-col gap-[4px]">
+      <div className="flex items-center gap-2 deploy-pd-unit-row">
+        <div style={{ flex: "1 1 200px" }}>
+          <DeployField
+            name={[...rootName, fieldName, "node_uuid"]}
             noStyle
             rules={auto ? undefined : [{ required: true, message: t("pd.unitNodeRequired") }]}
           >
@@ -201,46 +204,50 @@ export default function PdUnitRow({
               placeholder={autoNew ? t("pd.preferNodePlaceholder") : undefined}
               allowClear={autoNew}
             />
-          </Form.Item>
-        </Col>
+          </DeployField>
+        </div>
         {autoNew && (
-          <Col flex="0 0 auto">
-            <Tag color={nodeUUID ? "blue" : "default"}>
+          <div style={{ flex: "0 0 auto" }}>
+            <Badge color={nodeUUID ? "blue" : "gray"} size="sm">
               {nodeUUID ? t("pd.nodeNamed") : t("pd.autoScheduled")}
-            </Tag>
-          </Col>
+            </Badge>
+          </div>
         )}
         {!auto && (
-          <Col flex="1 1 200px">
-            <Form.Item name={[fieldName, "gpus"]} noStyle>
-              <Select
-                mode="multiple"
-                allowClear
+          <div style={{ flex: "1 1 200px" }}>
+            <DeployField
+              name={[...rootName, fieldName, "gpus"]}
+              noStyle
+              getValueProps={value => ({ value: Array.isArray(value) ? value.map(String) : [] })}
+              normalize={value => (value as string[]).map(Number)}
+            >
+              <MultiSelect
                 placeholder={t("pd.autoGpus")}
                 aria-label={t("pd.unitGpuAria", { role: roleLabel, index: index + 1 })}
-                style={{ width: "100%" }}
-                options={gpuOptions(node, tc)}
+                options={gpuOptions(node, tc).map(option => ({ ...option, value: String(option.value) }))}
+                clearable
               />
-            </Form.Item>
-          </Col>
+            </DeployField>
+          </div>
         )}
-        <Col flex="0 0 auto">
+        <div style={{ flex: "0 0 auto" }}>
           <Button
             aria-label={t("pd.removeUnit", { role: roleLabel, index: index + 1 })}
-            icon={<DeleteOutlined />}
             onClick={onRemove}
             disabled={!removable}
-          />
-        </Col>
-      </Row>
+            variant="tertiary"
+            iconOnly
+          ><ConsoleIcon.delete /></Button>
+        </div>
+      </div>
       {!autoNew && (
-      <Form.List name={[fieldName, "followers"]}>
+      <DeployList name={[...rootName, fieldName, "followers"]}>
         {(followerFields, { add: addFollower, remove: removeFollower }) => (
-          <Space direction="vertical" style={{ width: "100%" }} size={4}>
+          <div style={{ width: "100%" }} className="inline-flex flex-col gap-[4px]">
             {followerFields.length > 0 && (
-              <Typography.Text type="warning" style={{ paddingLeft: 24, fontSize: 12 }}>
+              <span style={{ paddingLeft: 24 }} className="text-fg-warning">
                 {t("pd.multiNodeTpHint", { role: roleLabel })}
-              </Typography.Text>
+              </span>
             )}
             {followerFields.map((followerField, followerIndex) => (
               <PdFollowerRow
@@ -254,19 +261,13 @@ export default function PdUnitRow({
                 onRemove={() => removeFollower(followerField.name)}
               />
             ))}
-            <Button
-              type="dashed"
-              size="small"
-              icon={<PlusOutlined />}
-              style={{ marginLeft: 24 }}
-              onClick={() => addFollower({})}
-            >
+            <Button size="sm" style={{ marginLeft: 24 }} onClick={() => addFollower({})} variant="tertiary" dashed leadingIcon={ConsoleIcon.add}>
               {t("pd.addNode", { role: roleLabel, index: index + 1 })}
             </Button>
-          </Space>
+          </div>
         )}
-      </Form.List>
+      </DeployList>
       )}
-    </Space>
+    </div>
   );
 }

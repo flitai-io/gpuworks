@@ -57,6 +57,7 @@ await i18n.use(initReactI18next).init({
 
 const { MemoryRouter, Route, Routes } = await import("react-router-dom");
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
+const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
 const { default: EvaluationsPage } = await import("../src/pages/EvaluationsPage.tsx");
 const { default: EvaluationDetailPage } = await import("../src/pages/evaluations/EvaluationDetailPage.tsx");
@@ -127,7 +128,7 @@ const wrap = (path: string, element: React.ReactElement, route = "/evaluations")
 	</I18nextProvider>,
 );
 
-const rowOf = async (name: string) => (await screen.findByRole("button", { name })).closest("tr") as HTMLElement;
+const rowOf = async (name: string) => (await screen.findByRole("link", { name })).closest("tr") as HTMLElement;
 
 test("the list says where a queued run stands and what it waits for", async () => {
 	stubApi([queued, done]);
@@ -136,7 +137,7 @@ test("the list says where a queued run stands and what it waits for", async () =
 	assert.ok(within(row).getByText("Queued"), "the status is the server's queued label");
 	// Blockers are named as the server listed them; an unnamed run by its id.
 	const text = within(row).getByText("#2 · waiting for holder, #9");
-	fireEvent.focus(text);
+	await userEvent.setup().hover(text);
 	const tip = await screen.findByRole("tooltip");
 	assert.match(tip.textContent || "", /holder \(Same load origin\)/);
 	assert.match(tip.textContent || "", /#9 \(Same target node\)/);
@@ -174,7 +175,7 @@ test("a queued run's detail shows its place, its lifecycle so far, and can be ca
 	// Steps not reached yet are ahead, not "not recorded", while the run is open.
 	assert.deepEqual(steps.slice(1), ["Admitted—", "Started—", "Ended—"]);
 	fireEvent.click(screen.getByRole("button", { name: /Cancel/ }));
-	fireEvent.click(await screen.findByRole("button", { name: /^OK$/ }));
+	fireEvent.click(await screen.findByRole("button", { name: /^Confirm$/ }));
 	await waitFor(() => assert.deepEqual(canceled, [21]));
 });
 
@@ -211,7 +212,7 @@ test("the detail shows a spinner while loading and an error when the run cannot 
 	let release: (run: BenchmarkRun) => void = () => {};
 	stubApi([queued], () => new Promise<BenchmarkRun>((resolve) => { release = resolve; }));
 	wrap("/evaluations/21", <EvaluationDetailPage />, "/evaluations/:id");
-	await waitFor(() => assert.ok(document.querySelector(".ant-spin")));
+	await waitFor(() => assert.ok(Boolean(screen.queryByRole("status"))));
 	assert.equal(screen.queryByRole("list", { name: "Run lifecycle" }), null);
 	release(queued);
 	await screen.findByRole("list", { name: "Run lifecycle" });

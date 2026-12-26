@@ -4,6 +4,7 @@
 // SideDrawer, BatchCreateModal) and then through their remaining public props.
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
+import { readFileSync } from "node:fs";
 import React, { useState } from "react";
 import { dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
@@ -90,7 +91,7 @@ test("dropdown menu opens from its trigger, announces the checked option and clo
   const menu = await screen.findByRole("menu");
   assert.equal(trigger.getAttribute("aria-expanded"), "true");
   const options = within(menu).getAllByRole("menuitemradio");
-  assert.deepEqual(options.map((o) => o.getAttribute("aria-label")), ["English", "Deutsch", "Français"]);
+  assert.deepEqual(options.map((o) => o.textContent), ["English", "Deutsch", "Français"]);
   assert.deepEqual(options.map((o) => o.getAttribute("aria-checked")), ["true", "false", "false"]);
   await user.click(options[1]);
   assert.deepEqual(picks, ["Deutsch"]);
@@ -109,9 +110,9 @@ test("dropdown menu is operable from the keyboard and Escape dismisses it", asyn
   await user.keyboard("{Enter}");
   await screen.findByRole("menu");
   // Opening from the keyboard lands on the first row.
-  await waitFor(() => assert.equal(document.activeElement?.getAttribute("aria-label"), "English"));
+  await waitFor(() => assert.equal(document.activeElement?.textContent, "English"));
   await user.keyboard("{ArrowDown}");
-  await waitFor(() => assert.equal(document.activeElement?.getAttribute("aria-label"), "Deutsch"));
+  await waitFor(() => assert.equal(document.activeElement?.textContent, "Deutsch"));
   await user.keyboard("{Enter}");
   assert.deepEqual(picks, ["Deutsch"]);
   await gone(() => screen.queryByRole("menu"));
@@ -548,4 +549,16 @@ test("a controlled dialog follows its open prop and renders into an ambient port
   await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Done" })); });
   await gone(() => screen.queryByRole("dialog"));
   ambient.remove();
+});
+
+test("the sticky footer rule in layers.css still finds a centred dialog's DialogFooter", async () => {
+  const layers = readFileSync(new URL("../src/theme/layers.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const selector = layers.match(/([^{}]*)\{[^}]*position: sticky;[^}]*\}/)?.[1].trim();
+  assert.ok(selector, "layers.css has the sticky footer rule");
+  for (const className of [undefined, "justify-between", "shrink-0"]) {
+    const { unmount } = render(<Dialog defaultOpen><DialogContent><DialogTitle>Long</DialogTitle><DialogFooter className={className} data-testid="footer"><DialogClose>Save</DialogClose></DialogFooter></DialogContent></Dialog>);
+    const footer = await screen.findByTestId("footer");
+    assert.equal(footer.matches(selector), true, `footer with ${className ?? "no"} class`);
+    unmount();
+  }
 });

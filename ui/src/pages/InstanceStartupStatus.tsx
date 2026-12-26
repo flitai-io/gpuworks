@@ -65,14 +65,14 @@ export default function InstanceStartupStatus({ inst, events }: { inst: Instance
     ...stages.map(({ key, seconds }) => t(`instance.startup.measured.${key}`, { duration: duration(seconds, t) })),
   ].filter(Boolean).join(" · ");
   return (
-    <section aria-label={t("instance.startup.title")} className="mt-2 space-y-1 text-xs text-muted-foreground">
+    <section aria-label={t("instance.startup.title")} className="mt-2 space-y-1 text-xs text-fg-muted">
       {summary && <p className="flex items-center gap-1">{summary}{estimatedSeconds != null && estimate && <HelpTip content={t("instance.startup.estimateHelp", {
         weight: Math.round(estimate.weight_bytes / 1024 ** 2 * 10) / 10,
         rate: estimate.reference_mib_per_sec,
         initialization: duration(estimate.initialization_seconds!, t),
       })} />}</p>}
-      {inst.start_timeout_conflict && validDuration(inst.engine_start_timeout_sec) && <p className="text-amber-700 dark:text-amber-400">{t("instance.startup.conflict", { duration: duration(inst.engine_start_timeout_sec, t) })}</p>}
-      {estimatedSeconds != null && validDuration(inst.engine_start_timeout_sec) && inst.engine_start_timeout_sec > 0 && inst.engine_start_timeout_sec < estimatedSeconds && <p className="text-amber-700 dark:text-amber-400">{t("instance.startup.engineDeadlineShort", { duration: duration(inst.engine_start_timeout_sec, t) })}</p>}
+      {inst.start_timeout_conflict && validDuration(inst.engine_start_timeout_sec) && <p className="text-fg-warning">{t("instance.startup.conflict", { duration: duration(inst.engine_start_timeout_sec, t) })}</p>}
+      {estimatedSeconds != null && validDuration(inst.engine_start_timeout_sec) && inst.engine_start_timeout_sec > 0 && inst.engine_start_timeout_sec < estimatedSeconds && <p className="text-fg-warning">{t("instance.startup.engineDeadlineShort", { duration: duration(inst.engine_start_timeout_sec, t) })}</p>}
       {wait && <p>{wait}</p>}
       {measured && <p className="flex items-center gap-1">{measured}{!!stages.length && <HelpTip content={t("instance.startup.measuredHelp")} />}</p>}
     </section>

@@ -1,5 +1,5 @@
+import { type DeployFormInstance, useDeployWatch } from "../../ui-kit/form/DeployForm";
 import { useEffect, useRef } from "react";
-import { Form, type FormInstance } from "antd";
 import { api } from "../../api";
 
 // useDeployPrefill performs the deploy form's one-time fills: the URL's query
@@ -21,7 +21,7 @@ export default function useDeployPrefill({
   defaultsEngine,
   fromDraft = false,
 }: {
-  form: FormInstance;
+  form: DeployFormInstance;
   queryModelID?: number;
   queryTemplateID?: number;
   querySpecName?: string;
@@ -106,7 +106,7 @@ export default function useDeployPrefill({
   // and lands again whenever the engine is cleared (a dropped template takes
   // its engine with it). The watch only re-runs the check: on the first
   // render it reads undefined before the form's own values.
-  const engine = Form.useWatch("engine", { form, preserve: true }) as
+  const engine = useDeployWatch("engine", { form, preserve: true }) as
     | string
     | undefined;
   useEffect(() => {

@@ -1,9 +1,10 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { manifestGrants, useConsoleActions } from "../../extensions/featureAccess";
 import { Button } from "../../components/ui/button";
 import { PeerTransferDetails } from "../../components/peerTransfer/PeerTransferDetails";
 import { productMessageText } from "../../apiError";
-import ResourceTable, { storedPageSize, type ResourceColumn } from "../../components/resourceTable/ResourceTable";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "../../components/ui/select";
+import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../../ui-kit/Select";
 import { Tooltip } from "../../components/ui/tooltip";
 import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
 import InstanceLaunchValue from "../InstanceLaunchValue";
@@ -189,7 +190,7 @@ export default function ImageNodeTable({
     const at = row.updated_at ? Date.parse(row.updated_at) : NaN;
     return (
       <div className="image-node-extra">
-        <dl className="detail-extra image-node-facts">
+        <dl className="detail-extra">
           <div>
             <dt>{t("nodeTable.column.digest")}</dt>
             <dd>{row.image_digest_id ? <InstanceLaunchValue copy={{ label: t("nodeTable.copyDigest"), text: row.image_digest_id }}>{shortDigest(row.image_digest_id)}</InstanceLaunchValue> : "—"}</dd>
@@ -204,16 +205,16 @@ export default function ImageNodeTable({
               )}
             </dd>
           </div>
-          <div>
+          <div style={{ gridColumn: "1 / -1" }}>
             <dt>UUID</dt>
             <dd><InstanceLaunchValue copy={{ label: t("nodeTable.copyUUID") }}>{row.node_uuid}</InstanceLaunchValue></dd>
           </div>
-          <div className="image-node-message">
+          <div style={{ gridColumn: "1 / -1" }}>
             <dt>{t("nodeTable.column.message")}</dt>
             <dd><span className={row.state === "failed" || row.transfer_error_code ? "text-fg-warning" : undefined}>{displayMessage || "—"}</span></dd>
           </div>
           {row.transfer_id && (!row.source_node_uuid || !canObserveTransfers) && (
-            <div className="image-node-message">
+            <div style={{ gridColumn: "1 / -1" }}>
               <dt>{common("peerTransfer.transferId")}</dt>
               <dd><code>{row.transfer_id}</code></dd>
             </div>
@@ -352,28 +353,28 @@ export default function ImageNodeTable({
     {
       title: t("nodeTable.column.actions"),
       key: "action",
-      className: "image-node-action",
-      width: 104,
+      role: "actions",
+      width: 186,
       render: (_: unknown, row: ImageNode) => {
         if (row.state === "present") return null;
         if (row.state === "pulling" || row.state === "syncing") {
           return (
-            <Button
-              size="sm"
-              variant="tertiary" className="text-fg-danger"
-              onClick={(event) => {
+            <TableAction icon="stop" label={t("nodeTable.cancel")} onClick={(event) => {
                 event.stopPropagation();
                 cancelTransfer(selectedVersion, row.node_uuid);
-              }}
-            >
-              {t("nodeTable.cancel")}
-            </Button>
+              }} />
           );
         }
         const mode = sourceMode(row);
+        const fromURL = isArchiveURL(mode) || mode === archiveURLDialogValue;
+        const local = mode === "local";
+        const peer = mode === "peer";
         return (
-          <Button
-            size="sm" variant="tertiary"
+          <TableAction
+            icon={fromURL || local || peer ? undefined : "download"}
+            // The label names what the click does, not what happened last time: a URL fetch
+            // opens the dialog again, so it stays the URL action even after a failure.
+            label={fromURL ? t("nodeTable.pullFromURL") : peer ? t("nodeTable.peerAction") : local ? t("nodeTable.localAction") : t("nodeTable.pull")}
             onClick={(event) => {
               event.stopPropagation();
               // Failed transfers record the source kind but not the URL.
@@ -382,15 +383,15 @@ export default function ImageNodeTable({
                 row.state === "failed" && /^url(-relay)?$/.test(row.source || "")
                   ? archiveOptions.find((option) => option.archiveUrl)?.archiveUrl
                   : "";
-              if (mode === "local") {
+              if (local) {
                 setPathDialog({ version: selectedVersion, row });
                 return;
               }
-              if (mode === "peer") {
+              if (peer) {
                 setPeerDialog({ version: selectedVersion, row });
                 return;
               }
-              if (isArchiveURL(mode) || mode === archiveURLDialogValue || retriedURL) {
+              if (fromURL || retriedURL) {
                 setDialog({
                   versionId: selectedVersion.id,
                   row,
@@ -400,19 +401,7 @@ export default function ImageNodeTable({
               }
               pullVersion(selectedVersion, row.node_uuid, row.state === "failed");
             }}
-          >
-            {/* The label names what the click does, not what happened last
-                time: a URL fetch opens the dialog again, so it stays the URL
-                action even after a failure. */}
-            {isArchiveURL(mode) ||
-            mode === archiveURLDialogValue
-              ? t("nodeTable.pullFromURL")
-              : mode === "peer"
-                ? t("nodeTable.peerAction")
-                : mode === "local"
-                  ? t("nodeTable.localAction")
-                  : t("nodeTable.pull")}
-          </Button>
+          />
         );
       },
     },
@@ -426,10 +415,9 @@ export default function ImageNodeTable({
           columns={canDistribute ? nodeColumns : nodeColumns.filter(column => column.key !== "action")}
           data={selectedVersion.nodes}
           loading={loading}
-          columnSettings={false}
+          embedded
           expandable={{ expandRowByClick: true, expandedRowRender: renderExtra }}
           pageResetKey={String(selectedVersion.id)}
-          pagination={(selectedVersion.nodes?.length ?? 0) <= storedPageSize(tableId, 20) ? false : undefined}
         />
       </div>
       {canLoadArchive && pathDialog && (

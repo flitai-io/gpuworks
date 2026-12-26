@@ -7,7 +7,9 @@ import { MenuItem } from "../../components/ui/menu-item";
 import { Container, ContainerBody } from "../../components/ui/container";
 import { MetricCard } from "../../components/ui/metric-card";
 import { Notice } from "../../ui-kit/Notice";
-import { ArrowRightOutlined, DatabaseOutlined, InfoCircleOutlined } from "@ant-design/icons";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import InformationCircle from "@hugeicons/core-free-icons/InformationCircleIcon";
+import { createHugeIcon } from "../../lib/huge-icon";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { GPUListResponse, SchedulingCardSummary } from "../../api";
@@ -36,20 +38,20 @@ export type AttentionEntry = { to: string; state?: unknown; title: string; conte
 export function Block({ title, hint, extra, className, children }: { title: string; hint?: string; extra?: ReactNode; className?: string; children: ReactNode }) {
   return <section className="dashboard-block" aria-label={title}>
     <div className="dashboard-block-head"><h2>{title}</h2>{hint && <span className="dashboard-block-hint">{hint}</span>}{extra && <span className="dashboard-block-extra">{extra}</span>}</div>
-    {/* Tray 16, panels 12 (ui-guidelines 10.x); Zeron's defaults are 24 / 16. */}
-    <Container className="rounded-2xl"><div className={className}>{children}</div></Container>
+    <Container><div className={className}>{children}</div></Container>
   </section>;
 }
 export function Panel({ title, tag, to, label, className, children }: { title?: string; tag?: string; to?: string; label?: string; className?: string; children: ReactNode }) {
-  return <ContainerBody className={`dashboard-panel rounded-xl${className ? ` ${className}` : ""}`}>
-    {title && <div className="dashboard-panel-head"><h3>{title}</h3>{tag && <span className="dashboard-overview-count">{tag}</span>}{to && <ModuleArrow to={to} label={label ?? title} />}</div>}
+  return <ContainerBody className={`dashboard-panel${className ? ` ${className}` : ""}`}>
+    {title && <div className="dashboard-panel-head"><h3>{title}</h3>{tag && <span className="dashboard-overview-count" title={tag}>{tag}</span>}{to && <ModuleArrow to={to} label={label ?? title} />}</div>}
     {children}
   </ContainerBody>;
 }
-export function ModuleArrow({ to, label }: { to: string; label: string }) { return <Link to={to} className="dashboard-overview-module-arrow" aria-label={label} title={label}><ArrowRightOutlined /></Link>; }
+const InfoIcon = createHugeIcon(InformationCircle);
+export function ModuleArrow({ to, label }: { to: string; label: string }) { return <Link to={to} className="dashboard-overview-module-arrow" aria-label={label} title={label}><ConsoleIcon.chevronRight size={16} aria-hidden /></Link>; }
 export function EmptyState({ title, detail }: { title: string; detail: string }) { return <div className="dashboard-overview-empty"><strong>{title}</strong><span>{detail}</span></div>; }
 export function Metric({ label, value, exact, hint, tip, className, to }: { label: string; value: ReactNode; exact?: string; hint?: string; tip?: string; className?: string; to?: string }) {
-  return <MetricCard className={`dashboard-overview-metric rounded-none border-0 bg-transparent p-0 shadow-none${className ? ` ${className}` : ""}`} label={label} value={to ? <Link to={to}>{value}</Link> : value} title={exact} footer={hint} labelClassName="text-label text-fg-muted" valueClassName="text-heading-md" leading={tip ? <Tooltip content={tip}><InfoCircleOutlined className="dashboard-overview-metric-tip" tabIndex={0} role="img" aria-label={tip} /></Tooltip> : undefined} />;
+  return <MetricCard className={`dashboard-overview-metric rounded-none border-0 bg-transparent p-0 shadow-none${className ? ` ${className}` : ""}`} label={label} value={to ? <Link to={to}>{value}</Link> : value} title={exact} footer={hint} labelClassName="text-label text-fg-muted" leading={tip ? <Tooltip content={tip}><InfoIcon size={14} className="dashboard-overview-metric-tip" tabIndex={0} role="img" aria-label={tip} /></Tooltip> : undefined} />;
 }
 /** A state count with its dot. Zero stays visible, in grey, so a row keeps its shape. */
 export function StatusCount({ count, label, tone }: { count?: number; label: string; tone?: "success" | "warning" | "danger" | "info" | "neutral" }) {
@@ -109,7 +111,7 @@ export function StorageCapacityRow({ row }: { row: StorageRow }) {
   const { t } = useTranslation("dashboard");
   const used = row.total != null && row.available != null ? Math.max(0, row.total - row.available) : undefined;
   const percent = used != null && row.total ? Math.min(100, used / row.total * 100) : 0;
-  return <div className="dashboard-overview-storage-row"><DatabaseOutlined /><div><Link to={storageDetailPath(row.id)}>{row.name}</Link>{row.problems > 0 && <small>{t("overview.storageProblem", { count: row.problems })}</small>}</div><div className="dashboard-overview-storage-capacity"><span>{used == null ? t("overview.capacityUnknown") : t("overview.usedStorage", { used: gib(used), total: gib(row.total) })}</span>{row.available != null && <span>{t("overview.availableStorage", { size: gib(row.available) })}</span>}</div>{used != null && <i className="dashboard-overview-storage-progress"><b style={{ width: `${percent}%` }} /></i>}</div>;
+  return <div className="dashboard-overview-storage-row"><span className="inline-flex rounded-sm bg-surface-raised p-[7px] text-fg-subtle"><ConsoleIcon.storage size={16} aria-hidden /></span><div><Link to={storageDetailPath(row.id)}>{row.name}</Link>{row.problems > 0 && <small>{t("overview.storageProblem", { count: row.problems })}</small>}</div><div className="dashboard-overview-storage-capacity"><span>{used == null ? t("overview.capacityUnknown") : t("overview.usedStorage", { used: gib(used), total: gib(row.total) })}</span>{row.available != null && <span>{t("overview.availableStorage", { size: gib(row.available) })}</span>}</div>{used != null && <i className="dashboard-overview-storage-progress"><b style={{ width: `${percent}%` }} /></i>}</div>;
 }
 
 // The card states in the scheduling overview's order: the three a working

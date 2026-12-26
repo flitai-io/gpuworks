@@ -28,6 +28,7 @@ await i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
+const { FeedbackHost } = await import("../src/ui-kit/feedback");
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEventModule = await import("@testing-library/user-event");
 const userEvent = userEventModule.default ?? userEventModule;
@@ -77,7 +78,7 @@ function stub(initial: import("../src/api.ts").ServerListen | Error) {
 }
 
 function renderCard() {
-  return render(<I18nextProvider i18n={i18n}><ServerListenCard /></I18nextProvider>);
+  return render(<I18nextProvider i18n={i18n}><FeedbackHost /><ServerListenCard /></I18nextProvider>);
 }
 
 test("shows the console address by default and what the server is bound to", async () => {
@@ -87,10 +88,10 @@ test("shows the console address by default and what the server is bound to", asy
     const input = await screen.findByLabelText(l.console);
     await waitFor(() => assert.equal((input as HTMLInputElement).value, "192.0.2.156:8800"));
     // Advanced addresses stay folded away.
-    assert.equal(screen.queryByLabelText(l.gateway), null);
+    assert.equal(Boolean(screen.queryByRole("textbox", { name: l.gateway })), false);
     assert.ok(screen.getByText("127.0.0.1:8800"));
     assert.equal(screen.getAllByText(l.function.gateway).length, 2);
-    assert.equal(screen.queryByText(l.pending), null);
+    assert.equal(Boolean(screen.queryByText(l.pending)), false);
   } finally {
     s.restore();
   }
@@ -120,6 +121,10 @@ test("requires a console address and shows a rejected save in the reader's words
     renderCard();
     const input = await screen.findByLabelText(l.console);
     await waitFor(() => assert.equal((input as HTMLInputElement).value, "192.0.2.156:8800"));
+    await userEvent.clear(input);
+    await userEvent.type(input, "   ");
+    await userEvent.tab();
+    assert.ok(await screen.findByText(l.consoleRequired));
     await userEvent.clear(input);
     await userEvent.click(screen.getByRole("button", { name: settingsLocale.common.save }));
     await waitFor(() => assert.ok(screen.getByText(l.consoleRequired)));
@@ -187,8 +192,8 @@ test("on a cluster member, shows per-member read-only notice and disables editin
   try {
     renderCard();
     await waitFor(() => assert.ok(screen.getByText(l.perMember)));
-    assert.equal(screen.queryByText(l.noConfig), null);
-    assert.equal(screen.queryByText(l.overridden), null);
+    assert.equal(Boolean(screen.queryByText(l.noConfig)), false);
+    assert.equal(Boolean(screen.queryByText(l.overridden)), false);
     const save = screen.getByRole("button", { name: settingsLocale.common.save });
     assert.equal((save as HTMLButtonElement).disabled, true);
     const input = screen.getByLabelText(l.console);

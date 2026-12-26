@@ -4,7 +4,6 @@ import { Button } from "../components/ui/button";
 import InferenceMetricsPanel from "../components/InferenceMetricsPanel";
 import ReplicaCascade from "./ReplicaCascade";
 import { deploymentReplicaGroups } from "./replicaGroups";
-import { Space, Typography } from "antd";
 import { Alert, Tag } from "../pages/DeploymentControls";
 import { useTranslation } from "react-i18next";
 import type { Deployment, Instance } from "../api";
@@ -133,10 +132,10 @@ export default function DeploymentInstances({ dep, focus, focusStartup, initialV
         />
       )}
       {role && (
-        <Space size={8} style={{ marginBottom: 4 }}>
+        <div className="inline-flex items-center gap-2" style={{ marginBottom: 4 }}>
           <Tag color="geekblue">{t(`detail.pd.roleLabel.${role.role}`)}</Tag>
-          <Typography.Text type="secondary">TP {role.tp} · {role.ready}/{role.desired}</Typography.Text>
-        </Space>
+          <span className="text-fg-muted">TP {role.tp} · {role.ready}/{role.desired}</span>
+        </div>
       )}
       {current ? (
         <InstancePanel

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api";
 import { apiErrorText } from "../../apiError";
-import { Input } from "../../components/ui/input";
 import type { NetworkAttachment, NetworkNode, NetworkNodeFilters } from "../../networkTypes";
 
 export type NetworkSearchTarget = NetworkAttachment | NetworkNode;
@@ -61,11 +60,11 @@ export function useNetworkTargetSearch<T extends NetworkSearchTarget>(networkId:
     visible,
     query,
     searchKey: key,
-    searchBox: <Input type="search" size="sm" className="w-72 max-w-full" aria-label={label} placeholder={label}
-      value={input} onChange={event => {
-        if (event.target.value.trim() !== query) setAnswer(null);
-        setInput(event.target.value);
-      }} />,
+    search: {
+      // Heard at once, so a request typing has overtaken is dropped; the wait for typing to rest is above.
+      label, value: input, instant: true,
+      onChange: (next: string) => { if (next.trim() !== query) setAnswer(null); setInput(next); },
+    },
     loading: Boolean(key && !current),
     error: current?.error ? new Error(apiErrorText(common, current.error)) : undefined,
     onRefresh: current?.error ? () => setAttempt(value => value + 1) : undefined,

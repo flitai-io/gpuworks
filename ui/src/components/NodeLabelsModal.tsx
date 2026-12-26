@@ -36,25 +36,27 @@ export default function NodeLabelsModal({ node, onClose, onSaved }: { node: Node
     finally { setSaving(false); }
   }
   return <Dialog open={!!node} onOpenChange={(open) => { if (!open) onClose(); }}>
-    <DialogContent closeButtonLabel={tCommon("actions.close")} style={DIALOG_STYLE}>
+    <DialogContent nestedBackdrop className="flex flex-col" closeButtonLabel={tCommon("actions.close")} style={DIALOG_STYLE}>
       <DialogHeader>
         <DialogTitle>{t("labels.title")}</DialogTitle>
         <DialogDescription>{t("labels.help")}</DialogDescription>
       </DialogHeader>
-      <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, save)} className="flex flex-col gap-3">
-        {rows.fields.map((row, index) => <div key={row.id} className="flex items-start gap-2">
-          <Controller control={form.control} name={`labels.${index}.key`}
-            rules={{ validate: (value) => value.trim() !== "" || t("labels.keyRequired") }}
-            render={({ field, fieldState }) => <Field name={field.name} invalid={fieldState.invalid} data-form-field={field.name} className="flex-1">
-              <Input {...field} aria-label={t("labels.key")} aria-invalid={fieldState.invalid} placeholder={t("labels.key")} maxLength={128} />
-              {fieldState.error?.message && <FieldError match role="alert">{fieldState.error.message}</FieldError>}
-            </Field>} />
-          <Controller control={form.control} name={`labels.${index}.value`}
-            render={({ field }) => <Input {...field} className="flex-1" aria-label={t("labels.value")} placeholder={t("labels.value")} maxLength={256} />} />
-          <Button type="button" variant="ghost" iconOnly aria-label={t("labels.remove")} onClick={() => rows.remove(index)}><ConsoleIcon.delete size={16} /></Button>
-        </div>)}
-        <div>
-          <Button type="button" variant="tertiary" dashed leadingIcon={ConsoleIcon.add} onClick={() => rows.append({ key: "", value: "" })}>{t("labels.add")}</Button>
+      <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, save)} className="flex min-h-0 flex-col">
+        <div className="-mx-1 flex min-h-0 flex-col gap-3 overflow-y-auto px-1 pb-1">
+          {rows.fields.map((row, index) => <div key={row.id} className="flex items-start gap-2">
+            <Controller control={form.control} name={`labels.${index}.key`}
+              rules={{ validate: (value) => value.trim() !== "" || t("labels.keyRequired") }}
+              render={({ field, fieldState }) => <Field name={field.name} invalid={fieldState.invalid} data-form-field={field.name} className="flex-1">
+                <Input {...field} aria-label={t("labels.key")} aria-required aria-invalid={fieldState.invalid} placeholder={t("labels.key")} maxLength={128} />
+                {fieldState.error?.message && <FieldError match role="alert">{fieldState.error.message}</FieldError>}
+              </Field>} />
+            <Controller control={form.control} name={`labels.${index}.value`}
+              render={({ field }) => <Input {...field} className="flex-1" aria-label={t("labels.value")} placeholder={t("labels.value")} maxLength={256} />} />
+            <Button type="button" variant="ghost" iconOnly aria-label={t("labels.remove")} onClick={() => rows.remove(index)}><ConsoleIcon.delete size={16} /></Button>
+          </div>)}
+          <div>
+            <Button type="button" variant="tertiary" dashed leadingIcon={ConsoleIcon.add} onClick={() => rows.append({ key: "", value: "" })}>{t("labels.add")}</Button>
+          </div>
         </div>
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={onClose}>{t("action.cancel")}</Button>

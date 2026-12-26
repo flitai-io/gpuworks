@@ -16,9 +16,10 @@ export default function NetworkTargetTable<T extends NetworkSearchTarget>({ netw
   const { t } = useTranslation("networks");
   const label = searchLabel ?? t(kind === "nodes" ? "detail.searchNodes" : "detail.searchAttachments");
   const [filters, setFilters] = useState<NetworkNodeFilters>();
-  const { visible, searchKey, query, searchBox, ...status } = useNetworkTargetSearch(networkId, kind, data, label, filters, overrides);
-  return <ResourceTable<T> {...table} {...status} data={visible} pageResetKey={searchKey} toolbar={searchBox}
+  const { visible, searchKey, query, search, ...status } = useNetworkTargetSearch(networkId, kind, data, label, filters, overrides);
+  return <ResourceTable<T> {...table} {...status} data={visible} pageResetKey={searchKey}
+    search={{ ...search, emptyDescription: t(kind === "nodes" ? "detail.noMatchingNodes" : "detail.noMatchingAttachments") }}
     onFiltersChange={kind === "nodes" ? setFilters : undefined}
     filteredEmptyDescription={kind === "nodes" ? t("detail.noMatchingNodes") : undefined}
-    emptyDescription={query ? t(kind === "nodes" ? "detail.noMatchingNodes" : "detail.noMatchingAttachments") : emptyDescription} />;
+    emptyDescription={emptyDescription} />;
 }

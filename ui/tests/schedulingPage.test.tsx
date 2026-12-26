@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 import { smallFleet } from "./helpers/overviewFixtures.ts";
+import { chooseOption } from "./helpers/zeronSelect.ts";
 
 // The scheduling center: the overview's loading / empty / error / success
 // states, the fleet summary, the heatmap with its filters, the node drawer that
@@ -21,6 +22,7 @@ const { MemoryRouter, Route, Routes, useLocation, useNavigate } = await import("
 const { api } = await import("../src/api.ts");
 const { schedulingApi } = await import("../src/schedulingApi.ts");
 const { APIError } = await import("../src/apiError.ts");
+const { FeedbackHost } = await import("../src/ui-kit/feedback");
 const { default: SchedulingPage } = await import("../src/pages/SchedulingPage.tsx");
 type Board = import("../src/schedulingApi.ts").SchedulingBoard;
 type Overview = import("../src/schedulingApi.ts").SchedulingOverview;
@@ -126,6 +128,7 @@ function Probe() {
 function mount(path = "/scheduling") {
   render(
     <I18nextProvider i18n={i18n}>
+      <FeedbackHost />
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/scheduling" element={<SchedulingPage />} />
@@ -148,16 +151,17 @@ after(() => closeChannels());
 const cells = () => [...document.querySelectorAll<HTMLButtonElement>("button.hm-cell")];
 const status = () => screen.getAllByRole("status").map((el) => el.textContent).join(" | ");
 
-/** choose picks an option of an antd select by its label. */
-async function choose(name: string, option: string) {
-  fireEvent.mouseDown(screen.getByRole("combobox", { name }));
-  const found = await waitFor(() => {
-    const el = document.querySelector<HTMLElement>(`.ant-select-item-option[title="${option}"]`);
-    assert.ok(el, `no option ${option}`);
-    return el;
-  });
-  fireEvent.click(found);
+/** pick chooses an option of a searchable field by its label. */
+async function pick(name: string, option: string) {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("combobox", { name }));
+  await user.click(await screen.findByRole("option", { name: option }));
+  // The list of a field that takes several stays open for the next one.
+  if (screen.queryByRole("listbox")) await user.keyboard("{Escape}");
 }
+
+/** arrange picks an option of a plain select by its label. */
+const arrange = (name: string, option: string) => chooseOption(screen.getByRole("combobox", { name }), option);
 
 test("a loading status shows until the overview answers", async () => {
   let release!: () => void;
@@ -211,7 +215,7 @@ test("future plans remain visible alongside both empty deployment queues", async
   mount();
   const plans = await screen.findByRole("region", { name: s.upcoming.title });
   assert.ok(within(plans).getByText(i18n.t("scheduling:upcoming.action.replicas", { count: 3 })));
-  const waitingGroup = screen.getByText(i18n.t("scheduling:queues.currentWaiting")).closest(".ant-card")!;
+  const waitingGroup = screen.getByText(i18n.t("scheduling:queues.currentWaiting")).closest('[data-slot="container"]')!;
   assert.ok(within(waitingGroup).getByText(s.waiting.empty));
   assert.ok(within(waitingGroup).getByText(s.pending.empty));
   assert.ok(!waitingGroup.contains(plans));
@@ -256,25 +260,30 @@ test("filters narrow the heatmap by model, node label and state, and a search ri
   serve();
   const user = mount();
   await screen.findByRole("group", { name: s.heatmap.aria });
-  await choose(s.filters.models, "H100");
+  await pick(s.filters.models, "H100");
   await waitFor(() => assert.equal(cells().length, 3));
   assert.ok(status().includes(i18n.t("scheduling:heatmap.shown", { nodes: 1, cards: 3 })));
   await user.click(screen.getByRole("button", { name: s.filters.reset }));
   await waitFor(() => assert.equal(cells().length, 6));
 
-  await choose(s.filters.label, "zone=a");
+  await pick(s.filters.label, "zone=a");
   await waitFor(() => assert.equal(cells().length, 2));
   await user.click(screen.getByRole("button", { name: s.filters.reset }));
 
-  await choose(s.filters.state, s.filters.stateOptions.offline);
+  await pick(s.filters.state, s.filters.stateOptions.offline);
   await waitFor(() => assert.equal(cells().length, 1));
   await user.click(screen.getByRole("button", { name: s.filters.reset }));
 
-  await user.type(screen.getByRole("textbox", { name: s.filters.search }), "night");
+  await user.type(screen.getByRole("combobox", { name: s.filters.search }), "night");
+  // The suggestion popup hides the status from role queries, but the cards
+  // must already be highlighted before the user dismisses it.
+  assert.deepEqual(cells().filter((cell) => cell.classList.contains("is-hit"))
+    .map((cell) => [cell.dataset.node, cell.dataset.index]), [["node-a", "1"], ["node-c", "1"]]);
+  await user.keyboard("{Escape}");
   await waitFor(() => assert.ok(status().includes(i18n.t("scheduling:heatmap.highlighted", { cards: 2 }))));
   assert.equal(cells().filter((cell) => cell.classList.contains("is-hit")).length, 2);
-  await user.clear(screen.getByRole("textbox", { name: s.filters.search }));
-  await user.type(screen.getByRole("textbox", { name: s.filters.search }), "nothing like it");
+  await user.clear(screen.getByRole("combobox", { name: s.filters.search }));
+  await user.type(screen.getByRole("combobox", { name: s.filters.search }), "nothing like it");
   await waitFor(() => assert.ok(status().includes(s.heatmap.noDeployment)));
 });
 
@@ -282,8 +291,8 @@ test("a filter that matches nothing says so instead of drawing an empty grid", a
   serve();
   const user = mount();
   await screen.findByRole("group", { name: s.heatmap.aria });
-  await choose(s.filters.models, "H100");
-  await choose(s.filters.label, "zone=a");
+  await pick(s.filters.models, "H100");
+  await pick(s.filters.label, "zone=a");
   await screen.findByText(s.heatmap.emptyFiltered);
   assert.equal(screen.queryByRole("group", { name: s.heatmap.aria }), null);
   await user.click(screen.getByRole("button", { name: s.filters.reset }));
@@ -294,7 +303,7 @@ test("grouping by a label and sorting by contention reorder the nodes", async ()
   serve();
   mount();
   await screen.findByRole("group", { name: s.heatmap.aria });
-  await choose(s.filters.groupBy, i18n.t("scheduling:filters.group.label", { key: "zone" }));
+  await arrange(s.filters.groupBy, i18n.t("scheduling:filters.group.label", { key: "zone" }));
   const sections = await waitFor(() => {
     const grid = screen.getByRole("group", { name: s.heatmap.aria });
     const found = within(grid).getAllByRole("region");
@@ -302,7 +311,7 @@ test("grouping by a label and sorting by contention reorder the nodes", async ()
     return found;
   });
   assert.deepEqual(sections.map((el) => el.getAttribute("aria-label")), ["a", "c", s.heatmap.noLabel]);
-  await choose(s.filters.sortBy, s.filters.sort.contention);
+  await arrange(s.filters.sortBy, s.filters.sort.contention);
   const order = () => [...document.querySelectorAll(".hm-node")].map((el) => el.getAttribute("aria-label"));
   await waitFor(() => assert.deepEqual(order(), ["gpu-a", "gpu-c", "gpu-b"]));
 });
@@ -381,7 +390,7 @@ test("a node named in the scheduling history opens its drawer on the page", asyn
   serve();
   const user = mount();
   const tab = await screen.findByRole("tab", { name: s.history.title });
-  const heatmap = screen.getByRole("group", { name: s.heatmap.aria }).closest(".ant-card")!;
+  const heatmap = screen.getByRole("group", { name: s.heatmap.aria }).closest('[data-slot="container"]')!;
   assert.ok(heatmap.nextElementSibling?.contains(tab), "history must be reachable directly below the heatmap");
   await user.click(tab);
   const history = await screen.findByRole("tabpanel", { name: s.history.title });
@@ -509,15 +518,15 @@ test("the sharing stats cover the fleet, are read for the chosen window, and say
   const calls = serve({ sharing: (key) => { if (fail) throw new Error("log unavailable"); return sharing(key); } });
   const user = mount();
   const title = await screen.findByText(s.sharing.title);
-  const card = title.closest(".ant-card") as HTMLElement;
+  const card = title.closest('[data-slot="container"]') as HTMLElement;
   await within(card).findByRole("link", { name: "llama" });
   // The server says these are the fleet's figures: no node-only hint.
-  assert.equal(within(card).queryByRole("img", { name: s.timeline.scopeNode }), null);
+  assert.equal(within(card).queryByRole("button", { name: s.timeline.scopeNode }), null);
   // The first read leaves the window to the server; its answer lists the four
   // windows, 6 hours chosen.
   assert.deepEqual(calls.timeline.at(-1), { sharing: true, window: undefined });
-  const picker = within(card).getByRole("radiogroup", { name: s.timeline.window });
-  assert.deepEqual(within(picker).getAllByRole("radio").map((radio) => (radio as HTMLInputElement).checked), [false, false, true, false]);
+  const picker = within(card).getByRole("tablist", { name: s.timeline.window });
+  assert.deepEqual(within(picker).getAllByRole("tab").map((tab) => tab.getAttribute("aria-selected")), ["false", "false", "true", "false"]);
   assert.ok(within(picker).getByText(i18n.t("scheduling:timeline.minutes", { minutes: 15 })));
   await user.click(within(picker).getByText(i18n.t("scheduling:timeline.hours", { hours: 1 })));
   await waitFor(() => assert.deepEqual(calls.timeline.at(-1), { sharing: true, window: "1h" }));

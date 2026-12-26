@@ -50,7 +50,6 @@
   },
   "page": {
     "title": "Nodes",
-    "description": "View the hardware, health, and interconnect topology of onboarded nodes",
     "resourceBreadcrumb": "Resources",
     "count": "{{filtered}}/{{total}} nodes",
     "search": "Search by name, hostname or ID"

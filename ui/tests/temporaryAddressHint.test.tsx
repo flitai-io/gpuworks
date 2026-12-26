@@ -106,11 +106,6 @@ test("the add-node form warns about the address the node will dial", async () =>
     </I18nextProvider>,
   );
 
-  // fireEvent, not userEvent: antd's Drawer reports pointer-events: none in
-  // jsdom until its animation runs, which userEvent refuses to click through.
-  // What is under test is the hint's presence on input, not pointer plumbing.
-  // The server-address field starts out holding this console's own address, so
-  // that value is what names it.
   const address = screen.getByDisplayValue(window.location.origin);
   fireEvent.change(address, { target: { value: "https://silly-words-here.trycloudflare.com" } });
   assert.ok(screen.getByText(/looks like a Cloudflare quick tunnel address/i));

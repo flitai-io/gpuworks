@@ -6,7 +6,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "HTMLBodyElement", "HTMLInputElement", "HTMLTextAreaElement", "Document", "KeyboardEvent"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "NodeFilter", "MutationObserver", "ShadowRoot", "HTMLBodyElement", "HTMLInputElement", "HTMLTextAreaElement", "Document", "KeyboardEvent"] as const) {
 	Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -84,7 +84,7 @@ test("managed origin uses actual running leaders instead of historical or unrela
 	assert.ok(detailCalls.length > 0);
 	assert.deepEqual([...new Set(detailCalls)], [7], "only the selected deployment is fetched");
 	await user.keyboard("{ArrowDown}{Enter}");
-	assert.ok(screen.getByText("Target node · leader"));
+	assert.equal((screen.getByRole("combobox", { name: locale.wizard.loadOrigin }) as HTMLInputElement).value, "Target node · leader");
 });
 
 test("only awake serving leaders qualify, including replicas and the PD decode role", async () => {
@@ -115,7 +115,7 @@ test("managed origins wait for selected detail and safely fall back after a load
 	assert.equal(screen.queryByText("Target node · leader"), null);
 	reject(new Error("offline"));
 	await screen.findByText(locale.wizard.originLoadFailed);
-	await screen.findAllByText("Server");
+	await screen.findByDisplayValue("Server");
 	assert.equal(screen.queryByText("Target node · leader"), null);
 });
 
@@ -141,7 +141,7 @@ test("an instance update resets an origin that no longer has a running leader", 
 	await user.click(await screen.findByText("Target node · leader"));
 	details = { ...deployment, instances: [instance("leader", { state: "stopped" })] };
 	view.rerender(wizard({ deployments: [{ ...deployment, runtime_state: "stopped" }] }));
-	await screen.findAllByText("Server");
+	await screen.findByDisplayValue("Server");
 	await originChoices();
 	assert.equal(screen.queryByText("Target node · leader"), null);
 });
@@ -152,7 +152,7 @@ test("external targets retain any online benchmark-capable node origin", async (
 	await originChoices();
 	assert.ok(screen.getAllByText("Compute node · unrelated").length);
 	assert.equal(screen.queryByText("Compute node · offline"), null);
-	assert.ok(screen.getByText("Compute node · no-bench").closest(".ant-select-item-option-disabled"));
+	assert.ok(screen.getByText("Compute node · no-bench").closest('[aria-disabled="true"]') !== null);
 	assert.deepEqual(detailCalls, []);
 });
 
@@ -162,11 +162,11 @@ test("a valid rerun node stays selected while missing node metadata loads", asyn
 	const sourceRun = { id: 3, name: "Prior", mode: "grid", target_kind: "instance", deployment_id: 7, load_origin: "leader", dataset: { kind: "random" }, search: {} } as import("../src/api.ts").BenchmarkRun;
 	render(wizard({ preset: { sourceRun }, nodes: [] }));
 	await waitFor(() => assert.ok(resolveNode));
-	const origin = screen.getByRole("combobox", { name: locale.wizard.loadOrigin }).closest(".ant-select")!;
-	assert.match(origin.textContent || "", /leader/);
+	const origin = screen.getByRole("combobox", { name: locale.wizard.loadOrigin }) as HTMLInputElement;
+	assert.match(origin.value, /leader/);
 	resolveNode(node("leader"));
-	await screen.findByText("Target node · leader");
-	assert.match(origin.textContent || "", /Target node · leader/);
+	await screen.findByDisplayValue("Target node · leader");
+	assert.match(origin.value, /Target node · leader/);
 });
 
 test("selected-origin polling makes one detail request per tick and stops when closed", async () => {
@@ -191,8 +191,8 @@ test("selected-origin polling makes one detail request per tick and stops when c
 
 	details = { ...deployment, instances: [instance("leader", { state: "stopped" })] };
 	await act(async () => { refresh(); });
-	const origin = screen.getByRole("combobox", { name: locale.wizard.loadOrigin }).closest(".ant-select")!;
-	await waitFor(() => assert.match(origin.textContent || "", /Server/));
+	const origin = screen.getByRole("combobox", { name: locale.wizard.loadOrigin }) as HTMLInputElement;
+	await waitFor(() => assert.match(origin.value, /Server/));
 	assert.deepEqual(detailCalls, [7, 7], "one selected-target request on the first tick");
 	assert.deepEqual(nodeCalls, ["leader"], "a stopped instance triggers no node lookup");
 
@@ -215,7 +215,7 @@ test("a request priority applies from the server only: a node origin calls the i
 	}));
 	render(wizard());
 	const priority = await screen.findByRole("combobox", { name: locale.wizard.priorityClass });
-	const disabled = () => !!priority.closest(".ant-select")?.classList.contains("ant-select-disabled");
+	const disabled = () => priority.hasAttribute("disabled") || priority.getAttribute("aria-disabled") === "true";
 	await waitFor(() => assert.equal(disabled(), false));
 	screen.getByText(locale.wizard.priorityClassHelp);
 	const user = await originChoices();

@@ -1,9 +1,10 @@
-import { Alert, Empty, Space, Tag, Typography } from "antd";
-import { WarningOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { BoardGPU, BoardNode, BoardOccupant } from "../../schedulingApi";
+import EmptyState from "../../components/EmptyState";
+import { Badge } from "../../components/ui/badge";
 import { formatBytes } from "../../format";
+import { Notice } from "../../ui-kit/Notice";
 
 // Legend explains the three parts of every GPU bar once for the whole board.
 export function Legend() {
@@ -34,20 +35,20 @@ function NodeCard({ node }: { node: BoardNode }) {
   const { t } = useTranslation("scheduling");
   return (
     <section className="scheduling-node" aria-label={node.name}>
-      <Space size={8} align="center">
-        <Typography.Text strong>{node.name}</Typography.Text>
-        <Tag color={node.online ? "green" : "default"}>{t(node.online ? "nodes.online" : "nodes.offline")}</Tag>
-      </Space>
-      {node.gpus.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("nodes.noGpus")} />}
+      <div className="flex items-center gap-2">
+        <strong className="font-semibold">{node.name}</strong>
+        <Badge size="sm" color={node.online ? "green" : "gray"}>{t(node.online ? "nodes.online" : "nodes.offline")}</Badge>
+      </div>
+      {node.gpus.length === 0 && <EmptyState compact description={t("nodes.noGpus")} />}
       {node.gpus.map((gpu) => <GpuRow key={gpu.index} node={node} gpu={gpu} />)}
     </section>
   );
 }
 
-/** The tag colour of a card state; a state the page does not know is plain. */
-const STATE_TAG: Record<string, string | undefined> = {
-  awake: "blue", asleep: "purple", free: "green", held_outside: "orange", unhealthy: "red", offline: "default",
-};
+/** The badge colour of a card state; a state the page does not know is plain. */
+const STATE_COLORS = {
+  awake: "blue", asleep: "purple", free: "green", held_outside: "orange", unhealthy: "red", offline: "gray",
+} as const;
 
 function GpuRow({ node, gpu }: { node: BoardNode; gpu: BoardGPU }) {
   const { t } = useTranslation("scheduling");
@@ -57,14 +58,14 @@ function GpuRow({ node, gpu }: { node: BoardNode; gpu: BoardGPU }) {
   return (
     <div className="scheduling-gpu">
       <div className="scheduling-gpu-head">
-        <Space size={6} align="center">
-          <Typography.Text>{t("nodes.gpuLabel", { index: gpu.index, name: gpu.name })}</Typography.Text>
+        <div className="flex items-center gap-1.5">
+          <span>{t("nodes.gpuLabel", { index: gpu.index, name: gpu.name })}</span>
           {/* The server's state of the card, the one its heatmap cell shows. */}
-          <Tag className={`scheduling-gpu-state is-${gpu.state}`} color={STATE_TAG[gpu.state]}>{t(`states.${gpu.state}`)}</Tag>
-        </Space>
-        <Typography.Text type="secondary" className="scheduling-num">
+          <Badge size="sm" className={`scheduling-gpu-state is-${gpu.state}`} color={STATE_COLORS[gpu.state as keyof typeof STATE_COLORS]}>{t(`states.${gpu.state}`)}</Badge>
+        </div>
+        <span className="scheduling-num text-fg-muted">
           {t("nodes.figures", { awake: size(gpu.awake_bytes), sleeping: size(gpu.sleeping_bytes), free: size(gpu.free_bytes), total: size(gpu.memory_bytes) })}
-        </Typography.Text>
+        </span>
       </div>
       <div
         className="scheduling-bar"
@@ -76,19 +77,12 @@ function GpuRow({ node, gpu }: { node: BoardNode; gpu: BoardGPU }) {
         <span className="is-free" style={{ width: part(gpu.free_bytes) }} />
       </div>
       {gpu.held_outside && (
-        <Alert
-          className="scheduling-held"
-          type="warning"
-          showIcon
-          icon={<WarningOutlined />}
-          message={t("nodes.heldOutside")}
-          description={t("nodes.heldOutsideHint")}
-        />
+        <Notice tone="warning" className="scheduling-held" title={t("nodes.heldOutside")}>{t("nodes.heldOutsideHint")}</Notice>
       )}
       {gpu.occupants.length > 0 && (
-        <Space size={[4, 4]} wrap className="scheduling-occupants">
+        <div className="scheduling-occupants flex flex-wrap gap-1">
           {gpu.occupants.map((occupant) => <OccupantChip key={occupant.instance} occupant={occupant} />)}
-        </Space>
+        </div>
       )}
     </div>
   );
@@ -103,7 +97,7 @@ function OccupantChip({ occupant }: { occupant: BoardOccupant }) {
   const { t: tDeploy } = useTranslation("deployments");
   const asleep = occupant.state === "asleep";
   return (
-    <Tag className={`scheduling-occupant${asleep ? " is-asleep" : ""}`} color={asleep ? "purple" : "blue"}>
+    <Badge size="sm" className={`scheduling-occupant${asleep ? " is-asleep" : ""}`} color={asleep ? "purple" : "blue"}>
       <Link to={`/deployments?deployment=${occupant.deployment_id}`}>{occupant.deployment}</Link>
       <span className="scheduling-level">{t("nodes.occupant.level", { level: tDeploy(`yieldPolicy.policy.name.${occupant.yield_policy ?? "never"}`) })}</span>
       <span className="scheduling-num">
@@ -112,6 +106,6 @@ function OccupantChip({ occupant }: { occupant: BoardOccupant }) {
           ? t("nodes.occupant.asleep", { level: occupant.sleep_level ?? "", residue: formatBytes(occupant.residue_bytes ?? 0) })
           : t("nodes.occupant.awake", { claim: formatBytes(occupant.claim_bytes) })}
       </span>
-    </Tag>
+    </Badge>
   );
 }

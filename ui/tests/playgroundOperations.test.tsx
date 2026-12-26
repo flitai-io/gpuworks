@@ -89,7 +89,7 @@ await i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
-const { MemoryRouter, Route, Routes, useLocation } = await import("react-router-dom");
+const { MemoryRouter, Route, Routes, useLocation, useNavigate } = await import("react-router-dom");
 const { act, cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { default: PlaygroundPage } = await import("../src/pages/playground/PlaygroundPage.tsx");
@@ -102,7 +102,9 @@ const { default: CompletionPage } = await import("../src/pages/playground/Comple
 const { default: ImagePage } = await import("../src/pages/playground/ImagePage.tsx");
 const { default: VideoPage } = await import("../src/pages/playground/VideoPage.tsx");
 const { default: RealtimePage } = await import("../src/pages/playground/RealtimePage.tsx");
+const { default: RequestDrawer } = await import("../src/pages/playground/RequestDrawer.tsx");
 const { default: DecisionPage } = await import("../src/pages/playground/DecisionPage.tsx");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
 const originalFetch = globalThis.fetch;
 
 const asyncVideo = {
@@ -150,6 +152,7 @@ const catalog: PlaygroundCatalog = {
 
 afterEach(() => {
   cleanup();
+  message.destroy();
   dom.window.sessionStorage.clear();
   dom.window.localStorage.clear();
   mediaLists.clear();
@@ -171,6 +174,33 @@ test("Realtime playground opens the declared WebSocket route and sends validated
   assert.ok(await screen.findByText(/session\.created/));
 });
 
+test("Choosing a playground mode adds one history entry, and moving focus adds none", async () => {
+  globalThis.fetch = (async () => jsonResponse({ ...catalog, models: [] })) as typeof fetch;
+  function History() {
+    const { pathname } = useLocation();
+    const navigate = useNavigate();
+    return <><output data-testid="path">{pathname}</output><button onClick={() => navigate(-1)}>History back</button></>;
+  }
+  renderAt(<><PlaygroundPage /><History /></>, "/playground/chat");
+  const user = userEvent.setup();
+  const path = () => screen.getByTestId("path").textContent;
+  const back = async () => {
+    await user.click(screen.getByRole("button", { name: "History back" }));
+    await waitFor(() => assert.equal(path(), "/playground/chat"));
+  };
+
+  await user.click(await screen.findByRole("tab", { name: "Image" }));
+  await waitFor(() => assert.equal(path(), "/playground/image"));
+  await back();
+
+  await user.click(screen.getByRole("tab", { name: "Chat" }));
+  await user.keyboard("{ArrowRight}");
+  assert.equal(path(), "/playground/chat");
+  await user.keyboard("{Enter}");
+  await waitFor(() => assert.notEqual(path(), "/playground/chat"));
+  await back();
+});
+
 test("Playground catalog renders loading, error, retry, and operation-specific empty states", async () => {
   let calls = 0;
   globalThis.fetch = (async () => {
@@ -180,7 +210,7 @@ test("Playground catalog renders loading, error, retry, and operation-specific e
   }) as typeof fetch;
   renderAt(<PlaygroundPage />, "/playground/image");
 
-  assert.ok(document.querySelector(".ant-skeleton"));
+  assert.ok(document.querySelector('[data-slot="skeleton"]'));
   assert.equal((await screen.findByText("catalog offline")).textContent, "catalog offline");
   const retry = screen.getByRole("button", { name: "Retry" });
   retry.focus();
@@ -378,15 +408,51 @@ test("Image sizes come from the operation's declared options and default", async
   const user = userEvent.setup();
   renderAt(<ImagePage catalog={catalog} />, "/playground/image?model=image-canvas-model");
   const size = screen.getByRole("combobox", { name: "Image size" });
-  assert.ok(size.closest(".ant-select")?.textContent?.includes("2048x2048"));
+  assert.ok(size.textContent?.includes("2048x2048"));
   await user.click(size);
-  assert.equal((await screen.findAllByTitle("2720x1536")).length, 1);
-  assert.equal(screen.queryByTitle("512x512"), null);
-  await user.click(screen.getByTitle("2720x1536"));
+  assert.equal((await screen.findAllByRole("option", { name: "2720x1536" })).length, 1);
+  assert.equal(screen.queryByRole("option", { name: "512x512" }), null);
+  await user.click(screen.getByRole("option", { name: "2720x1536" }));
+  await waitFor(() => assert.ok(screen.getByRole("combobox", { name: "Image size" }).textContent?.includes("2720x1536")));
   await user.click(screen.getByRole("button", { name: "Generate Image" }));
   await waitFor(() => assert.equal(bodies[0]?.size, "2720x1536"));
   await user.click(screen.getByText("Image editing"));
-  await waitFor(() => assert.ok(screen.getByRole("combobox", { name: "Image size" }).closest(".ant-select")?.textContent?.includes("2720x1536")));
+  await waitFor(() => assert.ok(screen.getByRole("combobox", { name: "Image size" }).textContent?.includes("2720x1536")));
+});
+
+test("Image generation disables empty prompts, blocks duplicate submit while loading, and reports errors", async () => {
+  let resolveFirst!: (response: Response) => void;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    if (calls === 1) return new Promise<Response>((resolve) => { resolveFirst = resolve; });
+    return jsonResponse({ error: { message: "image backend busy" } }, 503);
+  }) as typeof fetch;
+  const user = userEvent.setup();
+  renderAt(<><FeedbackHost /><ImagePage catalog={catalog} /></>, "/playground/image?model=image-model");
+  const promptBox = screen.getByRole("textbox", { name: "Prompt" });
+  const generate = () => screen.getByRole("button", { name: "Generate Image" }) as HTMLButtonElement;
+
+  await user.clear(promptBox);
+  assert.equal(generate().disabled, true);
+  await user.type(promptBox, "   ");
+  assert.equal(generate().disabled, true);
+  await user.clear(promptBox);
+  await user.type(promptBox, "A red lighthouse");
+  assert.equal(generate().disabled, false);
+
+  await user.click(generate());
+  assert.equal(calls, 1);
+  assert.equal(generate().disabled, true);
+  await user.click(generate());
+  assert.equal(calls, 1, "in-flight submit ignores duplicate click");
+  await act(async () => { resolveFirst(jsonResponse({ data: [{ url: "https://example.com/lighthouse.png" }] })); });
+  await waitFor(() => assert.ok(document.querySelector('img[src="https://example.com/lighthouse.png"]')));
+  assert.equal(generate().disabled, false);
+
+  await user.click(generate());
+  assert.ok(await screen.findByText("image backend busy"));
+  assert.equal(generate().disabled, false);
 });
 
 test("An edit that takes several reference images sends them in the chosen order, up to the server's limit", async () => {
@@ -440,8 +506,6 @@ test("A model declaring both image operations switches from generation to editin
   await waitFor(() => assert.ok(page.container.querySelector('img[src^="data:image/png;base64"]')));
 
   await user.click(screen.getByText("Image editing"));
-  // jsdom never ends antd's loading-icon exit motion, so the previous
-  // generation leaves "loading" in the button's accessible name.
   const edit = await screen.findByRole("button", { name: /Edit Image$/ });
   assert.equal((edit as HTMLButtonElement).disabled, true);
   await user.upload(screen.getByLabelText("Input image"), new File([Uint8Array.from([137, 80, 78, 71])], "source.png", { type: "image/png" }));
@@ -724,9 +788,10 @@ for (const declaresVoice of [false, true]) {
     await act(async () => { resolveVoices(jsonResponse({ voices: ["default", "ryan"], uploaded_voices: [] })); });
     const user = userEvent.setup();
     if (declaresVoice) {
-      assert.ok(screen.getByText("default", { selector: ".ant-select-selection-item" }));
-      await user.click(await screen.findByRole("combobox", { name: "Voice" }));
-      await user.click(screen.getByText("ryan", { selector: ".ant-select-item-option-content" }));
+      const voice = await screen.findByRole("combobox", { name: "Voice" });
+      assert.ok(voice.textContent?.includes("default"));
+      await user.click(voice);
+      await user.click(await screen.findByRole("option", { name: "ryan" }));
     }
     await user.click(screen.getByRole("button", { name: "Generate Speech" }));
     await waitFor(() => assert.ok(view.container.querySelector('audio[src="blob:playground-result"]')));
@@ -751,8 +816,8 @@ test("Switching to a reference-audio model drops the previous model's voice", as
   const view = renderAt(<AudioPage catalog={audioCatalog} />, "/playground/audio?operation=openai.audio.speech&model=switch-voice-model");
   await screen.findByRole("combobox", { name: "Voice" });
   const user = userEvent.setup();
-  await user.click(screen.getAllByRole("combobox").find((element) => !element.getAttribute("aria-label"))!);
-  await user.click(await screen.findByText("switch-reference-model", { selector: ".ant-select-item-option-content" }));
+  await user.click(screen.getByRole("combobox", { name: "Select an Audio Model" }));
+  await user.click(await screen.findByRole("option", { name: "switch-reference-model" }));
   await waitFor(() => assert.ok(screen.getByTestId("location").textContent?.includes("model=switch-reference-model")));
   await user.click(screen.getByRole("button", { name: "Request JSON", exact: true }));
   const draft = JSON.parse((screen.getByRole("textbox", { name: "Raw request body" }) as HTMLTextAreaElement).value);
@@ -787,7 +852,7 @@ test("Reference audio uses template translations and keeps its API input name", 
       const draft = JSON.parse((screen.getByRole("textbox", { name: "原始请求体" }) as HTMLTextAreaElement).value);
       assert.match(String(draft.ref_audio), /^data:audio\/wav;base64,/);
     });
-    await user.click(screen.getByRole("button", { name: "Close", exact: true }));
+    await user.click(screen.getByRole("button", { name: "关闭", exact: true }));
     await user.click(screen.getByRole("button", { name: "生成语音" }));
     await waitFor(() => assert.ok(view.container.querySelector('audio[src="blob:playground-result"]')));
     assert.equal(requests.length, 1);
@@ -973,4 +1038,316 @@ test("Every operation page starts from the text its model declares and the gener
     assert.ok(await screen.findByDisplayValue(text), `${path} starts from ${text}`);
     cleanup();
   }
+});
+
+test("Playground page redirects /playground, switches modes by click and keyboard, and refreshes catalog", async () => {
+  let resolveInitial!: (response: Response) => void;
+  let calls = 0;
+  globalThis.fetch = (async (input) => {
+    const user = me(input);
+    if (user) return user;
+    calls++;
+    if (calls === 1) return new Promise<Response>((resolve) => { resolveInitial = resolve; });
+    if (calls === 2) return jsonResponse({ error: { message: "refresh failed" } }, 503);
+    return jsonResponse({ ...catalog, models: [catalog.models[0], catalog.models[1]] });
+  }) as typeof fetch;
+
+  const user = userEvent.setup();
+  renderAt(<PlaygroundPage />, "/playground");
+  assert.equal(screen.getByTestId("location").textContent, "/playground/chat");
+  const refresh = () => screen.getByRole("button", { name: "Refresh Models" }) as HTMLButtonElement;
+  assert.equal(refresh().disabled, true);
+  assert.equal(refresh().getAttribute("aria-busy"), "true");
+  assert.ok(screen.getByText("0 available models"));
+  assert.ok(document.querySelector('[data-slot="skeleton"]'));
+
+  await act(async () => { resolveInitial(jsonResponse({ ...catalog, models: [catalog.models[0]] })); });
+  await waitFor(() => assert.equal(refresh().disabled, false));
+  assert.ok(screen.getByText("1 available models"));
+  assert.equal(document.querySelector('[data-slot="skeleton"]'), null);
+
+  await user.click(screen.getByRole("tab", { name: "Image" }));
+  assert.equal(screen.getByTestId("location").textContent, "/playground/image");
+  const imageTab = screen.getByRole("tab", { name: "Image" });
+  imageTab.focus();
+  await user.keyboard("{ArrowRight}{Enter}");
+  await waitFor(() => assert.equal(screen.getByTestId("location").textContent, "/playground/video"));
+
+  await user.click(refresh());
+  assert.ok(await screen.findByText("refresh failed"));
+  assert.equal(calls, 2);
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => assert.ok(screen.getByText("2 available models")));
+  assert.equal(screen.queryByText("refresh failed"), null);
+  assert.equal(calls, 3);
+});
+
+test("Playground page matches template query parameters to a catalog model", async () => {
+  const templated: PlaygroundModel = {
+    ...catalog.models[0],
+    id: "matched-template-model",
+    label: "matched-template-model",
+    template_id: 42,
+    template_spec_source: "builtin",
+    template_spec_name: "default",
+  };
+  globalThis.fetch = (async (input) => me(input) ?? jsonResponse({ ...catalog, models: [catalog.models[0], templated] })) as typeof fetch;
+  renderAt(<PlaygroundPage />, "/playground/chat?template_id=42&spec_source=builtin&spec=default");
+  await waitFor(() => assert.equal(screen.getByTestId("location").textContent, "/playground/chat?template_id=42&spec_source=builtin&spec=default&model=matched-template-model"));
+});
+
+test("Realtime playground handles empty state, invalid JSON errors, binary/error events, disconnect, and model switching", async () => {
+  const user = userEvent.setup();
+  const emptyView = renderAt(<RealtimePage catalog={{ ...catalog, models: [] }} />, "/playground/realtime");
+  assert.ok(screen.getByText("No deployed model declares a realtime API"));
+  emptyView.unmount();
+
+  const twoRealtime: PlaygroundCatalog = {
+    ...catalog,
+    models: [
+      model("realtime-model", [{ ...operation("openai.realtime", "/v1/realtime", "realtime", "websocket", "realtime"), request_encodings: ["websocket"] }]),
+      model("realtime-model-2", [{ ...operation("openai.realtime", "/v1/realtime", "realtime", "websocket", "realtime"), request_encodings: ["websocket"] }]),
+    ],
+  };
+  renderAt(<><FeedbackHost /><RealtimePage catalog={twoRealtime} /></>, "/playground/realtime");
+
+  const sendButton = () => screen.getByRole("button", { name: "Send Event" }) as HTMLButtonElement;
+  assert.equal(sendButton().disabled, true);
+  assert.ok(screen.getByText("Disconnected"));
+
+  await user.click(screen.getByRole("combobox", { name: "Select a realtime model" }));
+  await user.click(await screen.findByRole("option", { name: "realtime-model-2" }));
+  await waitFor(() => assert.ok(screen.getByTestId("location").textContent?.includes("model=realtime-model-2")));
+  const outgoing = screen.getByRole("textbox", { name: "Outgoing JSON Event" }) as HTMLTextAreaElement;
+  assert.equal(outgoing.value, '{"type":"session.update","model":"realtime-model-2","session":{}}');
+
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  assert.ok(screen.getByText("Connecting"));
+  assert.equal(sendButton().disabled, true);
+  const socket = WebSocketStub.instances[0];
+  assert.equal(socket.url, "ws://localhost/api/v1/playground/v1/realtime?model=realtime-model-2");
+
+  act(() => { socket.open(); });
+  assert.equal((await screen.findAllByText("Connected")).length, 2);
+  assert.equal(sendButton().disabled, false);
+
+  await user.clear(outgoing);
+  await user.paste("{invalid json");
+  await user.click(sendButton());
+  assert.ok(await screen.findByText(/Invalid JSON:/));
+  assert.deepEqual(socket.sent, []);
+
+  act(() => {
+    socket.onmessage?.({ data: new dom.window.Blob(["bin"]) as unknown as string });
+    socket.onerror?.();
+  });
+  assert.ok(await screen.findByText(/\[binary event\]/));
+  assert.ok(await screen.findByText(/\[connection error\]/));
+
+  await user.click(screen.getByRole("button", { name: "Disconnect" }));
+  assert.equal(sendButton().disabled, true);
+  assert.ok(screen.getByRole("button", { name: "Connect" }));
+  assert.ok(screen.getByText("Disconnected"));
+  assert.equal((await screen.findAllByText(/Disconnected/)).length, 2);
+});
+
+test("RequestDrawer preserves unsaved edits across parent re-renders, resets after cancel, supports presets, OpenAPI skeleton, and submit", async () => {
+  const sent: string[] = [];
+  let openapiCalls = 0;
+  globalThis.fetch = (async (input) => {
+    assert.equal(String(input), "/api/v1/playground/openapi.json?model=chat-model");
+    openapiCalls++;
+    if (openapiCalls === 1) return jsonResponse({ error: "openapi unavailable" }, 503);
+    return jsonResponse({
+      paths: {
+        "/v1/custom": {
+          post: {
+            requestBody: {
+              content: { "application/json": { schema: { $ref: "#/components/schemas/CustomBody" } } },
+            },
+          },
+        },
+      },
+      components: { schemas: { CustomBody: { required: ["model", "extra_field"] } } },
+    });
+  }) as typeof fetch;
+
+  const drawerOp = {
+    ...operation("openai.chat", "/v1/custom", "chat", "json"),
+    discovery: [{ name: "openapi", endpoint: "/openapi.json" }],
+  };
+  function DrawerHarness() {
+    const [tick, setTick] = React.useState(0);
+    return (
+      <>
+        <FeedbackHost />
+        <button type="button" onClick={() => setTick((value) => value + 1)}>Refresh parent {tick}</button>
+        <RequestDrawer
+          operation={drawerOp}
+          model="chat-model"
+          body={{ model: "chat-model", prompt: `v${tick}` }}
+          onSend={(raw) => sent.push(raw)}
+        />
+      </>
+    );
+  }
+
+  const user = userEvent.setup();
+  renderAt(<DrawerHarness />, "/playground/chat");
+
+  await user.click(screen.getByRole("button", { name: "Request JSON" }));
+  const rawBox = () => screen.getByRole("textbox", { name: "Raw request body" }) as HTMLTextAreaElement;
+  assert.deepEqual(JSON.parse(rawBox().value), { model: "chat-model", prompt: "v0" });
+
+  // Load preset before anything is saved notifies the user.
+  await user.click(screen.getByRole("button", { name: "Load preset" }));
+  assert.ok(await screen.findByText("No saved preset"));
+
+  // Editing and re-rendering the parent with a fresh body object keeps the unsaved draft.
+  await user.clear(rawBox());
+  await user.paste('{"model":"chat-model","prompt":"unsaved"}');
+  await user.click(screen.getByRole("button", { name: "Save preset" }));
+  assert.ok(await screen.findByText("Preset saved"));
+
+  // Trigger a parent re-render (outside the modal layer) via Escape cancel vs direct button click.
+  // First verify Escape closes without sending and reopening resets to current body.
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "Full Request JSON" }), null));
+  assert.deepEqual(sent, []);
+
+  // Reopen after parent refresh -> starts from latest body ("v1"), then edit and refresh again -> draft preserved.
+  await user.click(screen.getByRole("button", { name: "Refresh parent 0" }));
+  await user.click(screen.getByRole("button", { name: "Request JSON" }));
+  assert.deepEqual(JSON.parse(rawBox().value), { model: "chat-model", prompt: "v1" });
+
+  // Load saved preset restores it.
+  await user.click(screen.getByRole("button", { name: "Load preset" }));
+  assert.equal(rawBox().value, '{"model":"chat-model","prompt":"unsaved"}');
+
+  // OpenAPI skeleton failure reports error; retry fills required fields resolved via $ref.
+  await user.click(screen.getByRole("button", { name: "OpenAPI skeleton" }));
+  assert.ok(await screen.findByText("openapi unavailable"));
+  await user.click(screen.getByRole("button", { name: "OpenAPI skeleton" }));
+  await waitFor(() => assert.deepEqual(JSON.parse(rawBox().value), { model: "chat-model", prompt: "v1", extra_field: "" }));
+
+  await user.click(screen.getByRole("button", { name: "Send Request" }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "Full Request JSON" }), null));
+  assert.equal(sent.length, 1);
+  assert.deepEqual(JSON.parse(sent[0]), { model: "chat-model", prompt: "v1", extra_field: "" });
+});
+
+test("RequestDrawer keeps unsaved edits when parent rerenders while open", async () => {
+  const drawerOp = operation("openai.chat", "/v1/custom", "chat", "json");
+  let triggerRerender!: () => void;
+  function PollingParent() {
+    const [tick, setTick] = React.useState(0);
+    triggerRerender = () => setTick((value) => value + 1);
+    return (
+      <RequestDrawer
+        operation={drawerOp}
+        model="chat-model"
+        body={{ model: "chat-model", prompt: `poll-${tick}` }}
+        onSend={() => undefined}
+      />
+    );
+  }
+  const user = userEvent.setup();
+  renderAt(<PollingParent />, "/playground/chat");
+  await user.click(screen.getByRole("button", { name: "Request JSON" }));
+  const rawBox = screen.getByRole("textbox", { name: "Raw request body" }) as HTMLTextAreaElement;
+  await user.clear(rawBox);
+  await user.paste('{"model":"chat-model","prompt":"my-draft"}');
+  act(() => { triggerRerender(); });
+  act(() => { triggerRerender(); });
+  assert.equal(rawBox.value, '{"model":"chat-model","prompt":"my-draft"}');
+});
+
+test("Video page handles empty catalog, seconds fallback, model switching, progress, duplicate clicks, and errors", async () => {
+  const emptyView = renderAt(<VideoPage catalog={{ ...catalog, models: [] }} />, "/playground/video");
+  assert.ok(screen.getByText("No deployed model declares video generation"));
+  emptyView.unmount();
+
+  const twoVideo: PlaygroundCatalog = {
+    ...catalog,
+    models: [
+      model("video-model", [{ ...operation("openai.video.generate", "/v1/videos", "video", "video", "async"), async: asyncVideo }]),
+      model("video-model-2", [{ ...operation("openai.video.generate", "/v1/videos", "video", "video", "async"), async: asyncVideo }]),
+    ],
+  };
+  let createCalls = 0;
+  const createBodies: Record<string, unknown>[] = [];
+  let resolveFirstCreate!: (response: Response) => void;
+  globalThis.fetch = (async (input, init) => {
+    const url = String(input);
+    const method = init?.method || "GET";
+    if (url.endsWith("/v1/videos") && method === "POST") {
+      createCalls++;
+      createBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      if (createCalls === 1) return new Promise<Response>((resolve) => { resolveFirstCreate = resolve; });
+      if (createCalls === 2) return jsonResponse({ error: { message: "video backend offline" } }, 503);
+      return jsonResponse({ id: "vid-fail", status: "queued" }, 202);
+    }
+    if (url.includes("/v1/videos/vid-1") && method === "GET") {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+      });
+    }
+    if (url.includes("/v1/videos/vid-1") && method === "DELETE") {
+      return jsonResponse({ error: { message: "cancel rejected" } }, 500);
+    }
+    if (url.includes("/v1/videos/vid-fail") && method === "GET") {
+      return jsonResponse({ id: "vid-fail", status: "failed", progress: 100 });
+    }
+    return jsonResponse({ error: { message: "unexpected request" } }, 500);
+  }) as typeof fetch;
+
+  const user = userEvent.setup();
+  renderAt(<><FeedbackHost /><VideoPage catalog={twoVideo} /></>, "/playground/video");
+  const promptBox = screen.getByRole("textbox", { name: "Prompt" });
+  const secondsInput = screen.getByRole("spinbutton", { name: "seconds" }) as HTMLInputElement;
+  const generate = () => screen.getByRole("button", { name: "Generate Video" }) as HTMLButtonElement;
+
+  await user.clear(promptBox);
+  assert.equal(generate().disabled, true);
+  await user.type(promptBox, "   ");
+  assert.equal(generate().disabled, true);
+  await user.clear(promptBox);
+  await user.type(promptBox, "Ocean waves");
+  assert.equal(generate().disabled, false);
+
+  assert.equal(secondsInput.value, "4");
+  await user.clear(secondsInput);
+  await user.tab();
+  assert.equal(secondsInput.value, "4");
+  await user.clear(secondsInput);
+  await user.type(secondsInput, "12");
+  assert.equal(secondsInput.value, "12");
+
+  await user.click(screen.getByRole("combobox", { name: "Select a video model" }));
+  await user.click(await screen.findByRole("option", { name: "video-model-2" }));
+  await waitFor(() => assert.ok(screen.getByTestId("location").textContent?.includes("model=video-model-2")));
+
+  await user.click(generate());
+  assert.equal(createCalls, 1);
+  assert.equal(generate().disabled, true);
+  await user.click(generate());
+  assert.equal(createCalls, 1, "in-flight generate ignores duplicate click");
+  assert.deepEqual(createBodies[0], { model: "video-model-2", prompt: "Ocean waves", seconds: 12 });
+
+  await act(async () => { resolveFirstCreate(jsonResponse({ id: "vid-1", status: "running", progress: 45 }, 202)); });
+  assert.ok(await screen.findByText("running"));
+  assert.equal(screen.getByRole("progressbar", { name: "Job and Result" }).getAttribute("aria-valuenow"), "45");
+
+  await user.click(screen.getByRole("button", { name: "Cancel Job" }));
+  assert.ok(await screen.findByText("cancel rejected"));
+  await waitFor(() => assert.equal(generate().disabled, false));
+
+  await user.click(generate());
+  assert.ok(await screen.findByText("video backend offline"));
+  await waitFor(() => assert.equal(generate().disabled, false));
+
+  await user.click(generate());
+  assert.ok(await screen.findByText("Video generation ended with status failed"));
+  assert.ok(screen.getByText("failed"));
+  await waitFor(() => assert.equal(generate().disabled, false));
 });

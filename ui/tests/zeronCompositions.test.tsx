@@ -33,7 +33,7 @@ test("drawer dismisses with Escape and returns focus to its opener", async () =>
   await waitFor(() => assert.ok(document.activeElement === opener, "focus returns to the opener"));
 });
 
-test("number input retains null and applies supplied bounds and precision on blur", () => {
+test("number input retains null, clamps overflow and applies precision on blur", () => {
   function Example() {
     const [value, setValue] = useState<number | null>(4);
     return <NumberInput aria-label="Hours" value={value} onChange={setValue} min={1} max={8} precision={0} />;
@@ -47,6 +47,7 @@ test("number input retains null and applies supplied bounds and precision on blu
   assert.equal(input.value, "12");
   fireEvent.blur(input);
   assert.equal(input.value, "8");
+  assert.equal(input.validity.rangeOverflow, false);
   fireEvent.change(input, { target: { value: "2.7" } });
   fireEvent.blur(input);
   assert.equal(input.value, "3");
@@ -131,7 +132,7 @@ test("result keeps its explanatory text and recovery action", () => {
 const { FilterChips } = await import("../src/ui-kit/FilterChips.tsx");
 const { OptionSelect } = await import("../src/ui-kit/OptionSelect.tsx");
 const { Notice } = await import("../src/ui-kit/Notice.tsx");
-const { fromAntd } = await import("../src/ui-kit/antdIcon.tsx");
+const { ConsoleIcon } = await import("../src/ui-kit/consoleIcons.ts");
 
 test("a busy drawer ignores Escape and its close button until the work ends", async () => {
   let closes = 0;
@@ -287,12 +288,10 @@ test("a clearable select chosen by keyboard offers an explicit remove that clear
   assert.ok(screen.getByRole("combobox", { name: "Model" }).textContent?.includes("Any model"));
 });
 
-test("a disabled select disables its remove action and a non-clearable one never offers it", () => {
+test("neither a disabled select nor a non-clearable one offers its remove action", () => {
   mount(<><OptionSelect aria-label="Locked" clearable disabled value="a" onChange={() => assert.fail("no change while disabled")} options={[{ value: "a", label: "alpha" }]} />
     <OptionSelect aria-label="Fixed" value="a" onChange={() => {}} options={[{ value: "a", label: "alpha" }]} /></>);
-  const removes = screen.getAllByRole("button", { name: "Remove" }) as HTMLButtonElement[];
-  assert.equal(removes.length, 1);
-  assert.equal(removes[0].disabled, true);
+  assert.equal(screen.queryAllByRole("button", { name: "Remove" }).length, 0);
 });
 
 test("a danger notice is an alert; info, warning and neutral notices are statuses with their text and action", () => {
@@ -311,22 +310,13 @@ test("a danger notice is an alert; info, warning and neutral notices are statuse
   }
 });
 
-test("an adapted antd icon is hidden from assistive technology, sized by its slot and named after the glyph", () => {
-  function Glyph({ className, style, ...rest }: { className?: string; style?: React.CSSProperties; "aria-hidden"?: boolean }) {
-    return <svg data-testid="glyph" className={className} style={style} {...rest} />;
-  }
-  const Named = Object.assign((props: Parameters<typeof Glyph>[0]) => <Glyph {...props} />, { displayName: "CloudOutlined" });
-  // antd's icons are forwardRef objects: no function name, only an optional displayName.
-  const Anonymous = React.forwardRef<SVGSVGElement, Parameters<typeof Glyph>[0]>((props, _ref) => <Glyph {...props} />);
-  const Adapted = fromAntd(Glyph) as unknown as React.ComponentType<{ size?: number | string; className?: string }>;
-  assert.equal((fromAntd(Glyph) as unknown as { displayName: string }).displayName, "fromAntd(Glyph)");
-  assert.equal((fromAntd(Named) as unknown as { displayName: string }).displayName, "fromAntd(CloudOutlined)");
-  assert.equal((fromAntd(Anonymous) as unknown as { displayName: string }).displayName, "fromAntd(Icon)");
-  mount(<Adapted size={18} className="lead" />);
+test("a decorative console icon is hidden from assistive technology and sized by its slot", () => {
+  mount(<ConsoleIcon.platforms data-testid="glyph" aria-hidden size={18} className="lead" />);
   const svg = screen.getByTestId("glyph");
   assert.equal(svg.getAttribute("aria-hidden"), "true");
-  assert.equal(svg.getAttribute("class"), "lead");
-  assert.equal(svg.style.fontSize, "18px");
+  assert.ok(svg.classList.contains("lead"));
+  assert.equal(svg.getAttribute("width"), "18");
+  assert.equal(svg.getAttribute("height"), "18");
 });
 
 test("compact resource subtitles preserve the accessible title and header actions", async () => {
@@ -335,4 +325,26 @@ test("compact resource subtitles preserve the accessible title and header action
   assert.ok(dialog.contains(screen.getByText("gpu-host.example")));
   assert.ok(dialog.contains(screen.getByRole("button", { name: "Inspect node" })));
   assert.ok(screen.getByRole("heading", { name: "GPU server" }));
+});
+
+test("reselecting an option closes the list without resetting dependent fields", async () => {
+  const changes: string[] = [];
+  const user = userEvent.setup();
+  mount(<OptionSelect aria-label="Model" value="a" onChange={value => changes.push(value)}
+    options={[{ value: "a", label: "alpha" }, { value: "b", label: "beta" }]} />);
+  const trigger = screen.getByRole("combobox", { name: "Model" });
+  await user.click(trigger);
+  await user.click(await screen.findByRole("option", { name: "alpha" }));
+  await waitFor(() => assert.equal(trigger.getAttribute("aria-expanded"), "false"));
+  assert.deepEqual(changes, []);
+  await user.click(trigger);
+  await user.click(await screen.findByRole("option", { name: "beta" }));
+  assert.deepEqual(changes, ["b"]);
+});
+
+test("spinner updates its announced label when loading advances", () => {
+  const view = mount(<Spinner label="Connecting" />);
+  view.rerender(<I18nextProvider i18n={i18n}><Spinner label="Loading records" /></I18nextProvider>);
+  assert.equal(screen.getByRole("status").textContent, "Loading records");
+  assert.equal(screen.queryByText("Connecting"), null);
 });

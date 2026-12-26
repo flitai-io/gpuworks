@@ -3,8 +3,8 @@ import { reportElement as el } from "./reportLanguage";
 // Keep the preview's row order and formatting. Switching columns reveals the
 // original unrounded metrics on the same rows, including offline-only points.
 export function addFullPointColumns(preview: HTMLElement | null, full: HTMLElement, label: string) {
-	const head = preview?.querySelector<HTMLTableRowElement>(".ant-table-thead tr");
-	const body = preview?.querySelector<HTMLTableSectionElement>(".ant-table-tbody");
+	const head = preview?.querySelector<HTMLTableRowElement>("thead tr");
+	const body = preview?.querySelector<HTMLTableSectionElement>("tbody");
 	const original = full.querySelector("table");
 	if (!preview || !head || !body || !original?.tHead || !original.tBodies[0]) return false;
 	preview.id = "all-points";
@@ -16,17 +16,6 @@ export function addFullPointColumns(preview: HTMLElement | null, full: HTMLEleme
 		}
 	};
 	addCells(head, original.tHead.rows[0]);
-	const headerTable = head.closest("table");
-	const bodyTable = body.closest("table");
-	if (bodyTable && headerTable !== bodyTable) {
-		// Ant Design splits a scrolling table into a fixed header and a body.
-		// The full-width columns need a header in the same horizontal scroller.
-		headerTable?.closest(".ant-table-header")?.classList.add("offline-preview-heading");
-		const fullHead = bodyTable.createTHead();
-		fullHead.className = "offline-full-heading";
-		const row = fullHead.insertRow();
-		for (const th of head.querySelectorAll(".full-metric")) row.append(th.cloneNode(true));
-	}
 	for (const source of Array.from(original.tBodies[0].rows)) {
 		const seq = source.dataset.seq;
 		const match = existing.get(seq);

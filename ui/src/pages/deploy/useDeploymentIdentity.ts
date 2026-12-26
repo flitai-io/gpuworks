@@ -1,5 +1,5 @@
+import { type DeployFormInstance } from "../../ui-kit/form/DeployForm";
 import { useEffect, useRef } from "react";
-import type { FormInstance } from "antd";
 import type { Model } from "../../api";
 
 const SUFFIX_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -16,7 +16,7 @@ export function servedNameSuffix(random: () => number = Math.random): string {
 // useDeploymentIdentity proposes the name and served name of a new
 // deployment from its model. Editing an existing deployment disables these suggestions.
 export default function useDeploymentIdentity(
-  form: FormInstance,
+  form: DeployFormInstance,
   model?: Model,
   enabled = true,
 ) {

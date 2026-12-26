@@ -1,16 +1,15 @@
-import {
-  Alert,
-  Button,
-  Col,
-  Collapse,
-  Form,
-  Input,
-  Row,
-  Select,
-  Space,
-  Tooltip,
-  Typography,
-} from "antd";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { Combobox, ComboboxInput, ComboboxContent, ComboboxEmpty, ComboboxList, ComboboxItem } from "../../components/ui/combobox";
+import { keepChoiceOnEscape, selectOnTab } from "../../ui-kit/comboboxKeys";
+import { useDisabled } from "../../ui-kit/DisabledScope";
+import { useState } from "react";
+import { Tooltip } from "../../components/ui/tooltip";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { Input } from "../../components/ui/input";
+import { Alert } from "../../pages/DeploymentControls";
+import { Button } from "../../components/ui/button";
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "../../components/ui/accordion";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
 import { useTranslation } from "react-i18next";
 import type {
   EngineProfile,
@@ -26,7 +25,7 @@ import { warningText } from "./deployWarnings";
 import ContainerOverridesEditor from "./ContainerOverridesEditor";
 import { effectiveShmDefaultBytes } from "./shmDefault";
 
-const { Text } = Typography;
+
 type Props = {
   engines: { data?: EngineProfile[] | null; loading: boolean };
   // The cluster default the start timeout field shows while it is empty.
@@ -65,9 +64,9 @@ export default function DeployImageFields({
 }: Omit<Props, "models" | "onlineNodes">) {
   const { t, i18n } = useTranslation("deploy");
   const language = i18n.resolvedLanguage || i18n.language;
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   // One subscription for both: neither field need be mounted here.
-  const watched = Form.useWatch(
+  const watched = useDeployWatch(
     (values: { engine?: string; command_mode?: string }) => ({
       engine: values.engine,
       commandMode: values.command_mode,
@@ -97,58 +96,45 @@ export default function DeployImageFields({
       ?.find((engine) => engine.name === watchedEngine)
       ?.param_specs?.find((spec) => spec.flag === flag);
   return (
-    <Row gutter={16}>
-      <Col span={12}>
-        <Form.Item label={t("image.selection")} name="image_mode">
-          <Select
-            options={[
+    <div className="grid grid-cols-24 gap-x-4 gap-y-4">
+      <div className="min-w-0 col-span-12">
+        <DeployField label={t("image.selection")} name="image_mode">
+          {fieldProps => <OptionSelect {...fieldProps} options={[
               { value: "auto", label: t("image.mode.auto") },
               { value: "catalog", label: t("image.mode.catalog") },
               { value: "custom", label: t("image.mode.custom") },
-            ]}
-          />
-        </Form.Item>
-      </Col>
+            ]} />}
+        </DeployField>
+      </div>
       {imageMode === "catalog" && (
         <>
-          <Col span={12}>
-            <Form.Item
+          <div className="min-w-0 col-span-12">
+            <DeployField
               label={t("image.series")}
               name="image_series_id"
+              normalize={value => Number(value)}
               rules={[{ required: true, message: t("image.seriesRequired") }]}
             >
-              <Select
-                placeholder={t("image.seriesPlaceholder")}
-                options={inferenceSeries.map((series) => ({
-                  value: series.id,
+              {fieldProps => <OptionSelect {...fieldProps} placeholder={t("image.seriesPlaceholder")} options={inferenceSeries.map((series) => ({
+                  value: String(series.id),
                   label: `${series.name} · ${series.framework || t("image.frameworkUndeclared")}`,
-                }))}
-                loading={imageSeriesLoading}
-              />
-            </Form.Item>
-          </Col>
-          <Col span={12}>
-            <Form.Item
+                }))} aria-busy={imageSeriesLoading}
+                prefix={imageSeriesLoading && <ConsoleIcon.refresh aria-hidden className="size-4 motion-safe:animate-spin" />} />}
+            </DeployField>
+          </div>
+          <div className="min-w-0 col-span-12">
+            <DeployField
               label={t("image.version")}
               name="image_version_id"
               rules={[{ required: true, message: t("image.versionRequired") }]}
             >
-              <Select
-                disabled={!selectedSeriesID}
-                placeholder={t("image.versionPlaceholder")}
-                showSearch
-                optionFilterProp="label"
-                options={catalogVersions.map((image) => ({
-                  value: image.id,
-                  label: `${image.engine_version ? `v${image.engine_version}` : t("image.engineVersionUndeclared")} · ${image.framework || "framework"} ${image.framework_version || "?"} · ${image.arch || "multi"}`,
-                }))}
-              />
-            </Form.Item>
-          </Col>
+              <VersionPicker disabled={!selectedSeriesID} versions={catalogVersions} />
+            </DeployField>
+          </div>
         </>
       )}
-      <Col span={12}>
-        <Form.Item
+      <div className="min-w-0 col-span-12">
+        <DeployField
           label={t("image.customRef")}
           name="image"
           extra={
@@ -156,32 +142,27 @@ export default function DeployImageFields({
           }
         >
           <Input placeholder="registry.example/team/image:v1" />
-        </Form.Item>
-      </Col>
+        </DeployField>
+      </div>
       {imageMode === "catalog" && chosenCatalogImage && (
-        <Col span={24}>
-          <Alert
-            type={compatibilityWarnings.length > 0 ? "warning" : "info"}
-            showIcon
-            message={t("image.manualSelection", {
+        <div className="min-w-0 col-span-24">
+          <Alert type={compatibilityWarnings.length > 0 ? "warning" : "info"} showIcon message={t("image.manualSelection", {
               image: chosenCatalogImage.image_ref,
-            })}
-            description={
+            })} description={
               compatibilityWarnings.length > 0
                 ? compatibilityWarnings
                     .map((warning) => warningText(t, warning))
                     .join("; ")
                 : t("image.compatibilityHelp")
-            }
-          />
-        </Col>
+            } />
+        </div>
       )}
       {(imageMode !== "catalog" || chosenCatalogImage) && (
         <>
-          <Col span={24}>
-            <Space direction="vertical" size={4} style={{ width: "100%" }}>
-              <Text strong>{t("workbench.runtime.title")}</Text>
-              <Text type="secondary">{t("workbench.runtime.description")}</Text>
+          <div className="min-w-0 col-span-24">
+            <div style={{ width: "100%" }} className="inline-flex flex-col gap-[4px]">
+              <strong>{t("workbench.runtime.title")}</strong>
+              <span className="mb-3 text-fg-muted">{t("workbench.runtime.description")}</span>
               <ContainerOverridesEditor
                 shmDefaultBytes={effectiveShmDefaultBytes(
                   engines.data?.find((engine) => engine.name === watchedEngine)
@@ -190,25 +171,21 @@ export default function DeployImageFields({
                 )}
                 startTimeoutDefaultSec={startTimeoutDefaultSec}
               />
-            </Space>
-          </Col>
-          <Col span={24}>
-            <Collapse
-              items={[
-                {
-                  key: "runspec",
-                  label: t("catalog.launchOverrides"),
-                  children: (
+            </div>
+          </div>
+          <div className="min-w-0 col-span-24">
+            <Accordion type="multiple"><AccordionItem value="runspec">
+          <AccordionTrigger>{t("catalog.launchOverrides")}</AccordionTrigger>
+          <AccordionContent>
                     <>
-                      <Row gutter={12}>
-                        <Col span={8}>
-                          <Form.Item
+                      <div className="grid grid-cols-24 gap-x-3 gap-y-4">
+                        <div className="min-w-0 col-span-8">
+                          <DeployField
                             label={t("image.commandMode")}
                             name="command_mode"
                             extra={t("image.commandModeHelp")}
                           >
-                            <Select
-                              options={[
+                            {fieldProps => <OptionSelect {...fieldProps} options={[
                                 {
                                   value: "engine",
                                   label: t("image.commandModeOption.engine"),
@@ -223,34 +200,27 @@ export default function DeployImageFields({
                                   value: "manual",
                                   label: t("image.commandModeOption.manual"),
                                 },
-                              ]}
-                            />
-                          </Form.Item>
-                        </Col>
-                        <Col span={8}>
-                          <Form.Item
+                              ]} />}
+                          </DeployField>
+                        </div>
+                        <div className="min-w-0 col-span-8">
+                          <DeployField
                             label={t("image.modelMount")}
                             name="container_model_mount_path"
                           >
-                            <Input
-                              placeholder={t("image.modelMountPlaceholder")}
-                            />
-                          </Form.Item>
-                        </Col>
+                            <Input placeholder={t("image.modelMountPlaceholder")} />
+                          </DeployField>
+                        </div>
                         {runtimeSeries &&
                         (runtimeSeries.common_args?.length ||
                           runtimeSeries.common_env?.length) ? (
-                          <Col span={24}>
-                            <Space
-                              direction="vertical"
-                              size={4}
-                              style={{ width: "100%" }}
-                            >
+                          <div className="min-w-0 col-span-24">
+                            <div style={{ width: "100%" }} className="inline-flex flex-col gap-[4px]">
                               {!!runtimeSeries.common_args?.length && (
-                                <Space wrap>
-                                  <Text type="secondary">
+                                <span className="inline-flex items-center flex-wrap gap-2">
+                                  <span className="text-fg-muted">
                                     {t("image.commonArgs")}
-                                  </Text>
+                                  </span>
                                   {runtimeSeries.common_args.map((item) => {
                                     const spec = commonArgSpec(item.flag);
                                     const label =
@@ -267,14 +237,11 @@ export default function DeployImageFields({
                                     return (
                                       <Tooltip
                                         key={`${item.flag}:${item.value || ""}`}
-                                        title={title || undefined}
+                                        content={title}
                                       >
-                                        <Button
-                                          size="small"
-                                          onClick={() =>
+                                        <Button size="sm" onClick={() =>
                                             addCommonArg(item.flag, item.value)
-                                          }
-                                        >
+                                          } variant="tertiary">
                                           {[label, item.value]
                                             .filter(Boolean)
                                             .join(" ")}
@@ -282,44 +249,40 @@ export default function DeployImageFields({
                                       </Tooltip>
                                     );
                                   })}
-                                </Space>
+                                </span>
                               )}
                               {!!runtimeSeries.common_env?.length && (
-                                <Space wrap>
-                                  <Text type="secondary">
+                                <span className="inline-flex items-center flex-wrap gap-2">
+                                  <span className="text-fg-muted">
                                     {t("image.commonEnv")}
-                                  </Text>
+                                  </span>
                                   {runtimeSeries.common_env.map((item) => (
-                                    <Button
-                                      key={`${item.key}:${item.value || ""}`}
-                                      size="small"
-                                      onClick={() =>
+                                    <Button key={`${item.key}:${item.value || ""}`} size="sm" onClick={() =>
                                         addCommonEnv(item.key, item.value)
-                                      }
-                                    >
+                                      } variant="tertiary">
                                       {item.key}
                                       {item.value ? `=${item.value}` : ""}
                                     </Button>
                                   ))}
-                                </Space>
+                                </span>
                               )}
-                            </Space>
-                          </Col>
+                            </div>
+                          </div>
                         ) : null}
-                        <Col span={12}>
-                          <Form.Item
+                        <div className="min-w-0 col-span-12">
+                          <DeployField
                             label={t("image.entrypointOverride")}
                             name="container_entrypoint"
                           >
                             <Input placeholder={t("image.inheritImage")} />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
+                          </DeployField>
+                        </div>
+                        <div className="min-w-0 col-span-12">
                           {/* A manual command is a multi-line script; a
                               single-line input bound to it would drop its
                               newlines on the first keystroke, so in manual
                               mode this control is unbound and read-only. */}
-                          <Form.Item
+                          <DeployField
                             key={commandMode === "manual" ? "manual" : "argv"}
                             label={t("image.cmdOverride")}
                             name={
@@ -333,39 +296,93 @@ export default function DeployImageFields({
                                 : undefined
                             }
                           >
-                            <Input
-                              disabled={commandMode === "manual"}
-                              aria-label={t("image.cmdOverride")}
-                              placeholder={t(
+                            <Input disabled={commandMode === "manual"} aria-label={t("image.cmdOverride")} placeholder={t(
                                 commandMode === "manual"
                                   ? "image.cmdOverrideManual"
                                   : "image.inheritImage",
-                              )}
-                            />
-                          </Form.Item>
-                        </Col>
-                      </Row>
-                      <Text type="secondary">
+                              )} />
+                          </DeployField>
+                        </div>
+                      </div>
+                      <span className="text-fg-muted">
                         {t("catalog.launchOverridesHelp")}
-                      </Text>
+                      </span>
                     </>
-                  ),
-                },
-              ]}
-            />
-          </Col>
+                  </AccordionContent>
+        </AccordionItem></Accordion>
+          </div>
         </>
       )}
       {imageMode === "custom" && selectedImage && (
-        <Col span={24}>
+        <div className="min-w-0 col-span-24">
           <Alert
             type="warning"
             showIcon
             message={t("image.customImage", { image: selectedImage })}
             description={t("image.customImageDescription")}
           />
-        </Col>
+        </div>
       )}
-    </Row>
+    </div>
   );
+}
+
+function VersionPicker({ versions, disabled, value, onChange, ...input }: {
+  versions: ImageCatalogEntry[];
+  disabled: boolean;
+  value?: number;
+  onChange?: (value?: number) => void;
+  id?: string;
+}) {
+  const { t } = useTranslation("deploy");
+  const locked = useDisabled(disabled);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  if (locked && (open || query)) {
+    setOpen(false);
+    setQuery("");
+  }
+  const options = versions.map(image => ({
+    value: image.id,
+    label: `${image.engine_version ? `v${image.engine_version}` : t("image.engineVersionUndeclared")} · ${image.framework || "framework"} ${image.framework_version || "?"} · ${image.arch || "multi"}`,
+  }));
+  const label = (id: number) => options.find(option => option.value === id)?.label ?? String(id);
+  const matches = options.filter(option => option.label.toLowerCase().includes(query.toLowerCase()));
+  return <Combobox<number>
+    autoHighlight
+    value={value ?? null}
+    items={matches.map(option => option.value)}
+    filter={null}
+    inputValue={query}
+    onInputValueChange={(text, details) => {
+      if (details.reason === "input-change") setQuery(text);
+    }}
+    open={open}
+    onOpenChange={next => {
+      setOpen(next && !locked);
+      if (!next) setQuery("");
+    }}
+    disabled={locked}
+    onValueChange={next => { if (next != null) onChange?.(next); }}
+    itemToStringLabel={label}
+  >
+    <ComboboxInput
+      {...input}
+      disabled={locked}
+      placeholder={value == null ? t("image.versionPlaceholder") : label(value)}
+      triggerAriaLabel={t("common:picker.open")}
+      onKeyDown={event => {
+        if (event.key === "Tab") return selectOnTab(event);
+        keepChoiceOnEscape(event);
+        if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229 || !matches.length)) {
+          event.preventBaseUIHandler();
+          event.preventDefault();
+        }
+      }}
+    />
+    <ComboboxContent>
+      <ComboboxEmpty>{t("common:dataTable.empty")}</ComboboxEmpty>
+      <ComboboxList>{(id: number) => <ComboboxItem key={id} value={id}>{label(id)}</ComboboxItem>}</ComboboxList>
+    </ComboboxContent>
+  </Combobox>;
 }

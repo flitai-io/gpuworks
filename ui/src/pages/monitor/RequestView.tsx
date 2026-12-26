@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Button, Select, Space, Switch, Typography } from "antd";
+import { Button } from "../../components/ui/button";
+import { Switch } from "../../ui-kit/Switch";
 import { useTranslation } from "react-i18next";
 import { api, usePolling, type MonitorRange, type MonitorReplica } from "../../api";
 import type { MonitorLookupDeployment, MonitorRequest, MonitorRequests } from "../../monitorRequestsApi";
 import { colors } from "../../theme/tokens";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
 import RequestDetailDrawer from "./RequestDetailDrawer";
 import RequestHistory from "./RequestHistory";
+import RetryNotice from "./RetryNotice";
 import RequestRow, { LEGEND_ORDER, SEGMENT_STYLE, segmentLabel } from "./RequestRow";
 
+// The unset choice of the key and replica filters; a list entry needs a value of its own.
+const ALL = "all";
 // Rows shown before "show all", and the most "show all" lists.
 const DEFAULT_ROWS = 20;
 const MAX_ROWS = 200;
@@ -50,7 +55,7 @@ export default function RequestView({
   const replicas = useMemo(() => replicaLabels(replicaList), [replicaList]);
   const replicaOptions = useMemo(
     () => [
-      { value: "", label: t("requests.allReplicas") },
+      { value: ALL, label: t("requests.allReplicas") },
       ...[...replicas.entries()].map(([uuid, r]) => ({ value: uuid, label: t("requests.replica", { n: r.n, node: r.node }) })),
     ],
     [replicas, t],
@@ -71,37 +76,33 @@ export default function RequestView({
 
   const keyOptions = useMemo(
     () => [
-      { value: 0, label: t("requests.allKeys") },
-      ...[...keys.entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => ({ value: id, label: name || `#${id}` })),
+      { value: ALL, label: t("requests.allKeys") },
+      ...[...keys.entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => ({ value: String(id), label: name || `#${id}` })),
     ],
     [keys, t],
   );
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
-        <Space size={6}>
+      <div className="mb-2 flex flex-wrap justify-end gap-1.5">
           {replicas.size > 1 && (
-            <Select
-              size="small"
+            <OptionSelect
+              size="sm"
               aria-label={t("requests.replicaFilter")}
-              value={instance}
-              onChange={setInstance}
+              className="w-52"
+              value={instance || ALL}
+              onChange={(next) => setInstance(next === ALL ? "" : next)}
               options={replicaOptions}
-              style={{ minWidth: 120 }}
-              popupMatchSelectWidth={false}
             />
           )}
-          <Select
-            size="small"
+          <OptionSelect
+            size="sm"
             aria-label={t("requests.keyFilter")}
-            value={key}
-            onChange={setKey}
+            className="w-44"
+            value={key ? String(key) : ALL}
+            onChange={(next) => setKey(next === ALL ? 0 : Number(next))}
             options={keyOptions}
-            style={{ minWidth: 140 }}
-            popupMatchSelectWidth={false}
           />
-        </Space>
       </div>
       {view === "live" ? (
         <LiveRequests deploymentId={deploymentId} apiKey={key} instance={instance} replicas={replicas} onRows={learnKeys} />
@@ -127,7 +128,6 @@ function LiveRequests({
   onRows: (r: MonitorRequest[]) => void;
 }) {
   const { t } = useTranslation("monitoring");
-  const { t: tCommon } = useTranslation("common");
   const [paused, setPaused] = useState(false);
   const [all, setAll] = useState(false);
   const limit = all ? MAX_ROWS : DEFAULT_ROWS;
@@ -145,27 +145,18 @@ function LiveRequests({
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-        <Space size={14} wrap aria-label={t("requests.counts")}>
+        <div role="group" className="flex flex-wrap gap-3.5" aria-label={t("requests.counts")}>
           <Count color={SEGMENT_STYLE.waiting} label={t("requests.phase.waiting")} n={counts?.waiting} />
           <Count color={SEGMENT_STYLE.thinking} label={t("requests.phase.thinking")} n={counts?.thinking} />
           <Count color={SEGMENT_STYLE.answering} label={t("requests.phase.answering")} n={counts?.answering} />
-        </Space>
-        <Space size={8}>
-          <Switch size="small" checked={!paused} onChange={(on) => setPaused(!on)} aria-label={t("requests.autoRefresh")} />
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {paused ? t("requests.paused") : t("requests.refreshing")}
-          </Typography.Text>
-        </Space>
+        </div>
+        <div className="flex items-center gap-2">
+          <Switch label={t("requests.autoRefresh")} labelVisibility="sr-only" checked={!paused} onCheckedChange={(on) => setPaused(!on)} />
+          <span className="text-label text-fg-subtle">{paused ? t("requests.paused") : t("requests.refreshing")}</span>
+        </div>
       </div>
       {error && (
-        <Alert
-          type="error"
-          showIcon
-          message={t("requests.loadFailed")}
-          description={error.message}
-          action={<Button size="small" onClick={() => refetch()}>{tCommon("actions.retry")}</Button>}
-          style={{ marginBottom: 8 }}
-        />
+        <RetryNotice className="mb-2" title={t("requests.loadFailed")} reason={error.message} onRetry={() => void refetch()} />
       )}
       {loading && !data && <Placeholder text={t("requests.loading")} />}
       {data && data.requests.length === 0 && <Placeholder text={apiKey || instance ? t("requests.liveEmptyFiltered") : t("requests.liveEmpty")} />}
@@ -173,12 +164,12 @@ function LiveRequests({
         <>
           <RequestList requests={data.requests} label={t("requests.live")} replicas={replicas} />
           {inFlight > data.requests.length && !all && (
-            <Button size="small" type="link" onClick={() => setAll(true)}>
+            <Button size="sm" variant="link" className="mt-1" onClick={() => setAll(true)}>
               {t("requests.showAll", { count: Math.min(inFlight, MAX_ROWS) })}
             </Button>
           )}
           {all && (
-            <Button size="small" type="link" onClick={() => setAll(false)}>
+            <Button size="sm" variant="link" className="mt-1" onClick={() => setAll(false)}>
               {t("requests.showFewer", { count: DEFAULT_ROWS })}
             </Button>
           )}
@@ -234,9 +225,7 @@ export function RequestList({
 
 export function Placeholder({ text }: { text: string }) {
   return (
-    <Typography.Text type="secondary" style={{ display: "flex", minHeight: 96, alignItems: "center", justifyContent: "center", textAlign: "center" }}>
-      {text}
-    </Typography.Text>
+    <span className="flex min-h-24 items-center justify-center text-center text-fg-subtle">{text}</span>
   );
 }
 

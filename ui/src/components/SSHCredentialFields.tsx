@@ -39,7 +39,7 @@ export default function SSHCredentialFields<T extends FieldValues & SSHSecretVal
   return (
     <>
       <Field>
-        <FieldLabel id={modeLabel}>{t("ssh.auth.label")}</FieldLabel>
+        <FieldLabel className="w-fit max-w-full" id={modeLabel}>{t("ssh.auth.label")}</FieldLabel>
         <RadioGroup aria-labelledby={modeLabel} value={authMode} onValueChange={(mode) => onAuthModeChange(mode as SSHAuthMode)}
           className="w-auto flex-row flex-wrap">
           {AUTH_MODES.map((mode, index) => <RadioItem key={mode.value} index={index} value={mode.value} label={t(mode.label)} />)}
@@ -86,7 +86,7 @@ export function PlatformKeyAuthorization() {
   }
   return (
     <Field>
-      <FieldLabel>{t("ssh.platformKey.authorizeLabel")}</FieldLabel>
+      <FieldLabel className="w-fit max-w-full">{t("ssh.platformKey.authorizeLabel")}</FieldLabel>
       <div className="flex items-start gap-1 rounded-lg bg-emphasis px-3 py-2">
         <code className="min-w-0 flex-1 break-all font-mono text-label">{key.authorize_command}</code>
         <CopyButton text={key.authorize_command} label={t("add.copyCommand")} size="small" />

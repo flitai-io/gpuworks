@@ -20,7 +20,7 @@ export default function ServerAgentNotice({ summary, dismiss }: { summary: Agent
     !!align && nodes("fleet.fact.align", { count: align }),
     !!check && nodes("fleet.fact.check", { count: check }),
   ].filter(Boolean).join(" · ");
-  return <Notice tone="default" title={title} action={<>
+  return <Notice tone={check ? "warning" : "info"} title={title} action={<>
     <Button asChild variant="link" size="sm"><a href={group ? `/nodes?agent_upgrade=${group}` : "/nodes"} onClick={dismiss}>{t("updates.viewNodes")}</a></Button>
     <Button variant="ghost" size="sm" onClick={dismiss}>{common("actions.close")}</Button>
   </>}>

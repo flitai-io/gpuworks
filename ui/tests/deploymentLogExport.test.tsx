@@ -1,5 +1,6 @@
 // Export logs on a deployment's instances: a menu chooses the time, the server
 // collects it, and the archive is downloaded when it is ready.
+import { openDateTimeRange, rangeInputs } from "./helpers/dateTimeRange.ts";
 import { afterEach, beforeEach } from "node:test";
 import { assert, test, screen, waitFor, within, fireEvent, userEvent, listPage, locale, stub, instance, deployment, openDetail, selectInstance, dom, APIError } from "./helpers/deploymentLifecycle.tsx";
 import type { TimeRangeValue } from "../src/components/TimeRangePicker.tsx";
@@ -108,9 +109,9 @@ async function openCustom() {
   const panel = await screen.findByRole("dialog", { name: "Custom time (7 days at most)" });
   const go = within(panel).getByRole("button", { name: text.start }) as HTMLButtonElement;
   assert.equal(go.disabled, true);
-  const inputs = ["Start date", "End date"].map((name) => within(panel).getByPlaceholderText(name) as HTMLInputElement);
+  const inputs = rangeInputs(await openDateTimeRange(text.custom));
   const user = userEvent.setup({ document });
-  await user.click(inputs[0]);
+  await user.clear(inputs[0]);
   return { panel, go, inputs, user };
 }
 
@@ -120,12 +121,15 @@ test("any other time is chosen in a panel, which exports it", async () => {
   // The calendar belongs to the panel: outside it, choosing a day would close
   // the panel. A day alone counts whole, and the ones to come have no logs.
   const choose = (offset: number) => {
-    fireEvent.click(within(panel).getByTitle(day(offset)));
-    fireEvent.click(within(panel).getByRole("button", { name: "OK" }));
+    const button = panel.querySelector<HTMLButtonElement>(`button[data-day="${day(offset)}"]`);
+    assert.ok(button);
+    assert.equal(button.disabled, offset > 0);
+    fireEvent.click(button);
   };
   choose(1);
   assert.equal(go.disabled, true);
   choose(0);
+  fireEvent.keyDown(inputs[1], { key: "Enter" });
   await waitFor(() => assert.equal(go.disabled, false));
   assert.deepEqual(started, []);
   fireEvent.click(go);
@@ -137,6 +141,7 @@ test("any other time is chosen in a panel, which exports it", async () => {
 test("typed times count once Enter confirms them, unless they are longer than a collection holds", async () => {
   const { go, inputs, user } = await openCustom();
   await user.type(inputs[0], `${day(-9)} 03:00:00{Enter}`);
+  await user.clear(inputs[1]);
   await user.type(inputs[1], `${day(-1)} 04:30:00{Enter}`);
   assert.equal(go.disabled, true);
   await user.clear(inputs[1]);

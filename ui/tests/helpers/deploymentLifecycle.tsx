@@ -38,6 +38,7 @@ await i18n.use(initReactI18next).init({
   lng: "en",
   fallbackLng: "en",
   resources: { en: {
+    dateRange: JSON.parse(fs.readFileSync(new URL("../../src/i18n/locales/en/dateRange.json", import.meta.url), "utf8")),
     deployments: JSON.parse(fs.readFileSync(new URL("../../src/i18n/locales/en/deployments.json", import.meta.url), "utf8")),
     common: JSON.parse(fs.readFileSync(new URL("../../src/i18n/locales/en/common.json", import.meta.url), "utf8")),
     deploy: JSON.parse(fs.readFileSync(new URL("../../src/i18n/locales/en/deploy.json", import.meta.url), "utf8")),
@@ -153,18 +154,6 @@ function multiNodeDeployment(overrides: Record<string, unknown> = {}) {
   });
 }
 
-// chooseOption opens a select and picks an option, waiting for it: a node
-// picker's options arrive from a server search after it opens.
-async function chooseOption(select: HTMLElement, label: string) {
-  const selector = select.closest(".ant-select")!.querySelector(".ant-select-selector") as HTMLElement;
-  fireEvent.mouseDown(selector);
-  let option: Element | undefined;
-  await waitFor(() => {
-    const dropdowns = document.querySelectorAll(".ant-select-dropdown");
-    option = [...dropdowns[dropdowns.length - 1].querySelectorAll(".ant-select-item-option")].find((el) => el.textContent === label);
-    if (!option) throw new Error(`option ${label} not offered`);
-  });
-  fireEvent.click(option!);
-}
+export { chooseOption } from "./zeronSelect.ts";
 
-export { assert, test, React, I18nextProvider, MemoryRouter, render, screen, waitFor, within, cleanup, fireEvent, userEvent, list, listPage, cursorPage, dom, i18n, locale, Events, scrolled, api, APIError, DeploymentsPage, selectInstance, stub, stubFleet, resetStubs, instance, deployment, openDetail, drawer, multiNodeDeployment, replicaNodes, chooseOption };
+export { assert, test, React, I18nextProvider, MemoryRouter, render, screen, waitFor, within, cleanup, fireEvent, userEvent, list, listPage, cursorPage, dom, i18n, locale, Events, scrolled, api, APIError, DeploymentsPage, selectInstance, stub, stubFleet, resetStubs, instance, deployment, openDetail, drawer, multiNodeDeployment, replicaNodes };

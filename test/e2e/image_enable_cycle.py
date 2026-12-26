@@ -59,14 +59,14 @@ def test_image_enable_cycle(page, server, artifacts, report, locale):
             button(page, name).click()
         check(read.value.status == 200, "browser detail read failed")
         # The drawer's accessible name is the series name alone; the engine and framework moved
-        # to the subtitle line under the title (ImageDetailDrawer.tsx:131-132), which is why the
-        # header's own text still carries "<series>\n<engine> · <framework>".
+        # to the subtitle line under the title, which is checked next to it.
         dialog_name = name
         dialog = page.get_by_role("dialog", name=dialog_name, exact=True)
         expect(dialog).to_be_in_viewport(ratio=1)
+        expect(dialog.locator('[data-slot="dialog-header"]')).to_contain_text("vllm · cuda")
         if not shell_checked["done"]:
             evidence = assert_drawer_shell(
-                page, dialog, f"{name}\nvllm · cuda",
+                page, dialog, name,
                 version_switch(dialog, 0),
                 page.get_by_role("dialog", name=text["import"]["title"]["custom"], exact=True))
             evidence["accessible_name"] = dialog_name

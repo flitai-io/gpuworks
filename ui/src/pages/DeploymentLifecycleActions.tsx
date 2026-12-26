@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { DropdownContent, DropdownMenu, DropdownTrigger } from "../components/ui/dropdown";
-import { MenuItem } from "../components/ui/menu-item";
+import { TableMenuItem } from "../components/resourceTable/TableAction";
 import { useIcon } from "../lib/icon-context";
-import { Modal, Radio, Space, Tag, Typography, message } from "antd";
+import { message } from "../ui-kit/feedback";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { RadioGroup, RadioItem } from "../components/ui/radio-group";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { useTranslation } from "react-i18next";
 import { api, type Deployment } from "../api";
@@ -51,7 +54,7 @@ export default function DeploymentDetailActions({ dep, actions, onChanged, delet
 
   return (
     <div className="deployment-detail-actions">
-      {dep.restart_requested_at && <Tag color="processing">{t("detail.restart.rolling")}</Tag>}
+      {dep.restart_requested_at && <Badge status="info" size="sm">{t("detail.restart.rolling")}</Badge>}
       {actions.primary.map(action => <span key={action.key} title={action.hint}>
         <Button variant="tertiary" size="sm" disabled={action.disabled} loading={action.loading} onClick={action.onClick}>{action.label}</Button>
       </span>)}
@@ -65,15 +68,23 @@ export default function DeploymentDetailActions({ dep, actions, onChanged, delet
       <DropdownMenu>
         <DropdownTrigger render={<Button className="ms-auto" variant="tertiary" size="sm" trailingIcon={chevron}>{t("detailLayout.more")}</Button>} />
         <DropdownContent align="end">
-          {actions.menu.map((action, index) => <MenuItem key={action.key} index={index} label={action.label}
-            leading={action.icon} title={action.hint} className={action.disabled && action.hint ? "pointer-events-auto" : undefined} disabled={action.disabled} onSelect={action.onClick} />)}
+          {actions.menu.map((action, index) => <TableMenuItem hint={action.hint} key={action.key} index={index} label={action.label}
+            leading={<span aria-hidden="true" className="inline-flex shrink-0">{action.icon}</span>} disabled={action.disabled} onSelect={action.onClick} />)}
         </DropdownContent>
       </DropdownMenu>
       <RestartConfirm open={confirm === "restart"} deploymentID={dep.id} onClose={() => setConfirm(null)} onChanged={onChanged} />
-      <Modal open={confirm === "stop"} title={t("detail.stopConfirm")} okText={t("detail.stop")} cancelText={t("detail.cancel")}
-        okButtonProps={{ danger: true, loading: busy }} cancelButtonProps={{ disabled: busy }}
-        onCancel={() => { if (!busy) setConfirm(null); }}
-        onOk={async () => { await order("stop"); setConfirm(null); }} />
+      <Dialog open={confirm === "stop"} disablePointerDismissal={busy} onOpenChange={(open, event) => {
+        if (!open && busy) event.cancel();
+        else if (!open) setConfirm(null);
+      }}>
+        <DialogContent nestedBackdrop closeButtonLabel={t("common:actions.close")} closeButtonDisabled={busy}>
+          <DialogHeader><DialogTitle>{t("detail.stopConfirm")}</DialogTitle></DialogHeader>
+          <DialogFooter>
+            <Button variant="tertiary" disabled={busy} onClick={() => setConfirm(null)}>{t("detail.cancel")}</Button>
+            <Button variant="destructive" loading={busy} onClick={async () => { await order("stop"); setConfirm(null); }}>{t("detail.stop")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -98,15 +109,13 @@ function RestartConfirm({ open, deploymentID, onClose, onChanged }: { open: bool
         onChanged();
       }}
     >
-      <Radio.Group value={strategy} onChange={(e) => setStrategy(e.target.value)}>
-        <Space direction="vertical">
-          <Radio value="rolling">{t("detail.restart.strategyRolling")}</Radio>
-          <Radio value="all">{t("detail.restart.strategyAll")}</Radio>
-        </Space>
-      </Radio.Group>
-      <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>
+      <RadioGroup aria-label={t("detail.restart.confirmTitle")} value={strategy} onValueChange={value => setStrategy(value as "rolling" | "all")}>
+        <RadioItem index={0} value="rolling" label={t("detail.restart.strategyRolling")} />
+        <RadioItem index={1} value="all" label={t("detail.restart.strategyAll")} />
+      </RadioGroup>
+      <p className="text-fg-muted" style={{ marginTop: 12 }}>
         {t(strategy === "rolling" ? "detail.restart.rollingDescription" : "detail.restart.confirmDescription")}
-      </Typography.Paragraph>
+      </p>
     </ConfirmOrderModal>
   );
 }

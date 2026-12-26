@@ -16,7 +16,7 @@ DEPLOYMENTS = "/api/v1/deployments"
 def hold_deploy_create(page, report):
     held = []
     pattern = re.compile(re.escape(DEPLOYMENTS) + r"(?:\?|$)")
-    ok = page.locator(".deploy-submit-bar .ant-btn-primary")
+    ok = page.locator(".deploy-submit-bar").get_by_role("button")
 
     def hold_post(route):
         if route.request.method != "POST" or urlsplit(route.request.url).path != DEPLOYMENTS:
@@ -27,7 +27,7 @@ def hold_deploy_create(page, report):
     page.route(pattern, hold_post)
     ok.click()
     report["last_step"] = "deploy-create-inflight"
-    expect(ok).to_have_class(re.compile(r"\bant-btn-loading\b"))
+    expect(ok).to_have_attribute("aria-busy", "true")
     ok.click()
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline and not held:

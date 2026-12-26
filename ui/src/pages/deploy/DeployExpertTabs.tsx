@@ -1,4 +1,6 @@
-import { Tag, Tabs, Typography } from "antd";
+import { useState } from "react";
+import { Badge } from "../../components/ui/badge";
+import { Tabs, TabsList, TabItem, TabPanel } from "../../ui-kit/Tabs";
 import type {
   EngineProfile,
   EvaluateResponse,
@@ -15,8 +17,7 @@ import DeployModelStep from "./DeployModelStep";
 import DeployPerformanceStep from "./DeployPerformanceStep";
 import DeployResourceStep from "./DeployResourceStep";
 
-// The expert view's tab set. Everything it renders is passed in from the page;
-// the component holds no state of its own.
+// Mount on first visit and keep local editor state across tab changes.
 export default function DeployExpertTabs({
   initialTab,
   engineProfile,
@@ -62,101 +63,98 @@ export default function DeployExpertTabs({
   evaluating?: boolean;
 }) {
   const { t } = useTranslation("deploy");
+  const [visited, setVisited] = useState<string[]>([initialTab ?? "model"]);
   return (
     <section className="deploy-expert-card">
       <div className="deploy-expert-heading">
         <div>
-          <Typography.Title level={4}>{t("expert.allParams")}</Typography.Title>
-          <Typography.Text type="secondary">
+          <h4 className="mb-2 text-body font-semibold">{t("expert.allParams")}</h4>
+          <span className="text-fg-muted">
             {t("expert.dictionaryDescription")}
-          </Typography.Text>
+          </span>
         </div>
-        <Tag color="blue">
+        <Badge color="blue" size="sm">
           {t("expert.paramCount", {
             count: engineProfile?.param_specs?.length || 0,
           })}
-        </Tag>
+        </Badge>
       </div>
-      <Tabs
-        defaultActiveKey={initialTab}
-        items={[
-          {
-            key: "model",
-            label: t("page.step.model"),
-            children: (
-              <DeployModelStep
-                profile={engineProfile}
-                engine={selectedEngine}
-                model={selectedModel}
-              />
-            ),
-          },
-          {
-            key: "performance",
-            label: t("page.step.performance"),
-            children: (
-              <DeployPerformanceStep
-                profile={engineProfile}
-                engine={selectedEngine}
-                model={selectedModel}
-              />
-            ),
-          },
-          {
-            key: "resource",
-            label: t("page.step.resource"),
-            children: (
-              <DeployResourceStep
-                profile={engineProfile}
-                eligibleNodes={evalResult?.eligible_nodes}
-                selectedNode={selectedNode}
-                capability={selectedPartitionCapability}
-                preflight={
-                  evalResult?.preflight as PreflightSummary | undefined
+      <Tabs defaultValue={initialTab ?? "model"} variant="underline"
+        onValueChange={tab => setVisited(previous => previous.includes(tab) ? previous : [...previous, tab])}>
+        <TabsList>
+          <TabItem value="model" label={t("page.step.model")} />
+          <TabItem value="performance" label={t("page.step.performance")} />
+          <TabItem value="resource" label={t("page.step.resource")} />
+          <TabItem value="runtime" label={t("page.step.runtime")} />
+        </TabsList>
+        <TabPanel value="model" keepMounted>
+          {visited.includes("model") && (
+            <DeployModelStep
+              profile={engineProfile}
+              engine={selectedEngine}
+              model={selectedModel}
+            />
+          )}
+        </TabPanel>
+        <TabPanel value="performance" keepMounted>
+          {visited.includes("performance") && (
+            <DeployPerformanceStep
+              profile={engineProfile}
+              engine={selectedEngine}
+              model={selectedModel}
+            />
+          )}
+        </TabPanel>
+        <TabPanel value="resource" keepMounted>
+          {visited.includes("resource") && (
+            <DeployResourceStep
+              profile={engineProfile}
+              eligibleNodes={evalResult?.eligible_nodes}
+              selectedNode={selectedNode}
+              capability={selectedPartitionCapability}
+              preflight={
+                evalResult?.preflight as PreflightSummary | undefined
+              }
+              result={evalResult}
+              evaluating={evaluating}
+            />
+          )}
+        </TabPanel>
+        <TabPanel value="runtime" keepMounted>
+          {visited.includes("runtime") && (
+            <>
+              <h4 className="mb-2 text-body font-semibold">
+                {t("page.step.runtime")}
+              </h4>
+              <DeployImageFields
+                engines={engines}
+                startTimeoutDefaultSec={startTimeoutDefaultSec}
+                templateShmBytes={templateShmBytes}
+                imageMode={
+                  (imageMode as "auto" | "catalog" | "custom") || "auto"
                 }
-                result={evalResult}
-                evaluating={evaluating}
+                inferenceSeries={inferenceSeries}
+                imageSeriesLoading={imageSeriesLoading}
+                selectedSeriesID={selectedSeriesID}
+                catalogVersions={images.filter(
+                  (image) =>
+                    image.series_id === selectedSeriesID &&
+                    image.effective_enabled !== false &&
+                    !image.deprecated,
+                )}
+                selectedImage={selectedImage}
+                autoResolutionText={autoResolutionText}
+                selectedModel={selectedModel}
+                chosenCatalogImage={images.find(
+                  (image) => image.id === selectedVersionID,
+                )}
+                runtimeSeries={runtimeSeries}
+                compatibilityWarnings={evalResult?.warnings ?? []}
               />
-            ),
-          },
-          {
-            key: "runtime",
-            label: t("page.step.runtime"),
-            children: (
-              <>
-                <Typography.Title level={4}>
-                  {t("page.step.runtime")}
-                </Typography.Title>
-                <DeployImageFields
-                  engines={engines}
-                  startTimeoutDefaultSec={startTimeoutDefaultSec}
-                  templateShmBytes={templateShmBytes}
-                  imageMode={
-                    (imageMode as "auto" | "catalog" | "custom") || "auto"
-                  }
-                  inferenceSeries={inferenceSeries}
-                  imageSeriesLoading={imageSeriesLoading}
-                  selectedSeriesID={selectedSeriesID}
-                  catalogVersions={images.filter(
-                    (image) =>
-                      image.series_id === selectedSeriesID &&
-                      image.effective_enabled !== false &&
-                      !image.deprecated,
-                  )}
-                  selectedImage={selectedImage}
-                  autoResolutionText={autoResolutionText}
-                  selectedModel={selectedModel}
-                  chosenCatalogImage={images.find(
-                    (image) => image.id === selectedVersionID,
-                  )}
-                  runtimeSeries={runtimeSeries}
-                  compatibilityWarnings={evalResult?.warnings ?? []}
-                />
-              </>
-            ),
-          },
-        ]}
-      />
+            </>
+          )}
+        </TabPanel>
+      </Tabs>
     </section>
   );
 }

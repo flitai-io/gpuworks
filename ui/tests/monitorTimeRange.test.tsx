@@ -7,7 +7,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
+for (const name of ["window", "AbortController", "AbortSignal", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -19,7 +19,7 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({
   lng: "en",
   fallbackLng: "en",
-  resources: { en: { monitoring: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/monitoring.json", import.meta.url), "utf8")) } },
+  resources: { en: Object.fromEntries(["monitoring", "dateRange"].map((name) => [name, JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/en/${name}.json`, import.meta.url), "utf8"))])) },
   defaultNS: "monitoring",
   interpolation: { escapeValue: false },
 });
@@ -27,9 +27,9 @@ await i18n.use(initReactI18next).init({
 const { MemoryRouter, Routes, Route, useLocation } = await import("react-router-dom");
 const { cleanup, render, screen } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { TimeRangeProvider, default: TimeRangeControl, PickedRangeNote, useTimeRange, outsidePickable } = await import("../src/pages/monitor/TimeRangeContext.tsx");
+const { TimeRangeProvider, default: TimeRangeControl, PickedRangeNote, useTimeRange, pickableBounds } = await import("../src/pages/monitor/TimeRangeContext.tsx");
 const { rangeParams, rangeBounds, pickedBounds, customRange } = await import("../src/monitorRange.ts");
-const dayjs = (await import("dayjs")).default;
+const { fillDateTimeRange, openDateTimeRange, rangeInputs, rangeTrigger } = await import("./helpers/dateTimeRange.ts");
 
 afterEach(() => cleanup());
 
@@ -108,8 +108,8 @@ test("toggling follow writes follow=0 to the URL and back to follow=1", async ()
 test("a picked range is read from from/to, never follows, and says what stays current", () => {
   renderApp("/monitor?from=1800000000000&to=1800003600000&follow=1");
   assert.equal(screen.getByTestId("value").textContent, "1800000000000~1800003600000:off");
-  const toggle = screen.getByRole("switch", { name: "Follow latest" }) as HTMLButtonElement;
-  assert.equal(toggle.disabled, true);
+  const toggle = screen.getByRole("switch", { name: "Follow latest" });
+  assert.equal(toggle.getAttribute("aria-disabled"), "true");
   assert.ok(screen.getByText(/services, replicas and health are current/));
   assert.ok(screen.getByText("Custom"));
 });
@@ -130,12 +130,26 @@ test("a malformed from/to falls back to the preset", () => {
   assert.equal(screen.queryByText(/services, replicas and health are current/), null, "a preset needs no note");
 });
 
-test("the picker refuses the future and days before raw samples are kept", () => {
-  const now = dayjs("2026-10-22T12:00:00Z");
-  assert.equal(outsidePickable(now.add(1, "day"), now), true);
-  assert.equal(outsidePickable(now.subtract(31, "day"), now), true);
-  assert.equal(outsidePickable(now.subtract(29, "day"), now), false);
-  assert.equal(outsidePickable(now, now), false);
+const local = (ms: number) => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace("T", " "); };
+
+test("the picker takes the first day raw samples are kept until now", () => {
+  const now = new Date(2026, 9, 22, 12, 0).getTime();
+  assert.deepEqual(pickableBounds(now), { min: new Date(2026, 8, 22).getTime(), max: now });
+});
+
+test("the picker opens at the preset in view, and an applied range lands in the URL and can be changed again", async () => {
+  renderApp("/monitor?range=6h");
+  const label = "Pick a time range";
+  assert.equal((await rangeTrigger(label)).textContent, "Choose start and end", "a preset is not a picked range");
+  const [from, to] = rangeInputs(await openDateTimeRange(label)).map((input) => new Date(input.value.replace(" ", "T")).getTime());
+  assert.equal(to - from, 6 * 3_600_000);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }));
+  assert.equal(seenLocation, "/monitor?range=6h", "cancelling keeps the preset");
+  const minute = Math.floor(Date.now() / 60_000) * 60_000;
+  const [start, end] = [minute - 5 * 3_600_000, minute - 3_600_000];
+  await fillDateTimeRange(label, local(start), local(end));
+  assert.equal(seenLocation, `/monitor?from=${start}&to=${end}`);
+  assert.equal((await rangeTrigger(label)).textContent, `${local(start)} – ${local(end)}`);
 });
 
 test("a range becomes the API's parameters and its window", () => {
@@ -164,4 +178,22 @@ test("follow can be enabled and disabled with the keyboard", async () => {
   await userEvent.setup().keyboard(" ");
   assert.equal(toggle.getAttribute("aria-checked"), "false");
   assert.equal(seenLocation, "/monitor?follow=0");
+});
+
+test("the presets move with the arrow keys, and a switch a past range disables says why on focus", async () => {
+  renderApp("/monitor?range=1h");
+  const user = userEvent.setup();
+  screen.getByRole("tab", { name: "1h" }).focus();
+  await user.keyboard("{ArrowRight}{Enter}");
+  assert.equal(seenLocation, "/monitor?range=6h");
+  cleanup();
+  renderApp("/monitor?from=1800000000000&to=1800003600000");
+  assert.equal(screen.getByRole("tab", { selected: true }).textContent, "Custom");
+  const toggle = screen.getByRole("switch", { name: "Follow latest" });
+  // The keyboard reaches what holds the switch, never the switch itself.
+  for (let i = 0; i < 12 && (document.activeElement === document.body || !document.activeElement?.contains(toggle)); i += 1) await user.tab();
+  assert.equal(document.activeElement !== document.body && document.activeElement?.contains(toggle), true, "Tab stops at the disabled switch");
+  assert.equal((await screen.findByRole("tooltip")).textContent, "A past range does not refresh");
+  await user.click(toggle);
+  assert.equal(seenLocation, "/monitor?from=1800000000000&to=1800003600000");
 });

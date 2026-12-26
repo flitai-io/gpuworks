@@ -1,23 +1,18 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import {
-  Button,
-  Form,
-  InputNumber,
-  Space,
-  Switch,
-  Typography,
-  message,
-} from "antd";
 import { useTranslation } from "react-i18next";
 import { HelpTip } from "../ui-kit/HelpTip";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
+import { NumberInput } from "../ui-kit/NumberInput";
+import { message } from "../ui-kit/feedback";
 import { api, unreadableSetting } from "../api";
 import { defaultTerminalSettings, type TerminalSettings } from "../terminal";
+import { Button } from "@/components/ui/button";
 import { NavMenu } from "@/components/ui/nav-menu";
 import { NavItem, NavItemContent, NavItemLabel, NavItemTrailing, NavItemTrigger } from "@/components/ui/nav-item";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from "@/components/ui/select";
-import { TabItem, Tabs, TabsList } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from "@/ui-kit/Select";
+import { Switch } from "@/ui-kit/Switch";
+import { TabItem, Tabs, TabsList } from "@/ui-kit/Tabs";
 import AccessAddressCard from "./settings/AccessAddressCard";
 import ServerListenCard from "./settings/ServerListenCard";
 import PlatformSSHKeyCard from "./settings/PlatformSSHKeyCard";
@@ -44,7 +39,6 @@ import { FeatureSlot, useExtensionAvailability, useViewerIsAdmin } from "../exte
 import SettingsSection from "./settings/SettingsSection";
 import TemplateRepositoryCard from "./settings/TemplateRepositoryCard";
 
-const { Text } = Typography;
 const LockedIcon = ConsoleIcon.locked;
 
 export { externalHost };
@@ -347,13 +341,59 @@ function extensionTerms(t: (key: string) => string, entry: { searchKeys?: string
   return [...(entry.searchKeys ?? []).map((key) => t(key)), ...(entry.keywords ?? [])];
 }
 
+type TerminalDraft = {
+  enabled: boolean;
+  idle_timeout_min: number | null;
+  grace_sec: number | null;
+  max_per_node: number | null;
+  max_global: number | null;
+};
+
+function TerminalNumberField({ label, help, value, min, max, onChange }: {
+  label: string;
+  help: string;
+  value: number | null;
+  min: number;
+  max: number;
+  onChange: (v: number | null) => void;
+}) {
+  const id = useId();
+  const cleared = useRef(false);
+  const settle = () => {
+    if (cleared.current) onChange(min);
+    else if (value != null && (value < min || value > max)) onChange(Math.min(max, Math.max(min, value)));
+    cleared.current = false;
+  };
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="inline-flex items-center gap-1">
+        <label htmlFor={id} className="text-body font-medium text-fg-default">{label}</label>
+        <HelpTip content={help} />
+      </div>
+      <NumberInput
+        id={id}
+        min={min}
+        max={max}
+        value={value}
+        onChange={(next) => { cleared.current = next == null; onChange(next); }}
+        onBlur={settle}
+        onKeyDown={(event) => { if (event.key === "Enter") settle(); }}
+        className="w-40"
+      />
+    </div>
+  );
+}
+
 function TerminalCard() {
   const { t } = useTranslation("settings");
-  const [cfg, setCfg] = useState<TerminalSettings>(defaultTerminalSettings);
+  const [cfg, setCfg] = useState<TerminalDraft>(defaultTerminalSettings);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   useEffect(() => {
+    let cancelled = false;
     api.settings()
       .then((settings) => {
+        if (cancelled) return;
         // Only a stored policy object is laid over the defaults: a marker, a
         // string or an array would add keys the server refuses on save.
         const value: unknown = settings?.terminal;
@@ -361,38 +401,75 @@ function TerminalCard() {
         setCfg((current) => ({ ...current, ...(value as Partial<TerminalSettings>) }));
       })
       .catch(() => {});
+    return () => { cancelled = true; };
   }, []);
   const save = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await api.putSetting("terminal", cfg);
       message.success(t("terminal.saved"));
     } catch (e) {
-      message.error(t("error.save", { detail: (e as Error).message }));
+      message.error(t("error.save", { detail: (e as { message?: string })?.message ?? String(e) }));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
-  const labelWithHelp = (label: string, help: string) => <span className="inline-flex items-center gap-1">{label}<HelpTip content={help} /></span>;
-  const field = (label: string, help: string, value: number, min: number, max: number, set: (v: number) => void) => (
-    <Form.Item label={labelWithHelp(label, help)} style={{ marginBottom: 12 }}>
-      <InputNumber min={min} max={max} value={value} onChange={(v) => set(Number(v ?? min))} style={{ width: 160 }} />
-    </Form.Item>
-  );
   return (
-    <SettingsSection title={t("terminal.title")} extra={<Button type="primary" loading={saving} onClick={save}>{t("common.save")}</Button>}>
-      <Space direction="vertical" size={4} style={{ width: "100%", maxWidth: 720 }}>
-        <Text type="secondary">{t("terminal.description")} <Text strong>{t("terminal.privacy")}</Text> <HelpTip content={t("terminal.auditHelp")} /></Text>
-        <Form layout="vertical" style={{ marginTop: 8 }}>
-          <Form.Item label={labelWithHelp(t("terminal.enabled"), t("terminal.enabledHelp"))} style={{ marginBottom: 12 }}>
-            <Switch checked={cfg.enabled} onChange={(enabled) => setCfg((c) => ({ ...c, enabled }))} />
-          </Form.Item>
-          {field(t("terminal.idle"), t("terminal.idleHelp"), cfg.idle_timeout_min, 1, 1440, (v) => setCfg((c) => ({ ...c, idle_timeout_min: v })))}
-          {field(t("terminal.grace"), t("terminal.graceHelp"), cfg.grace_sec, 1, 120, (v) => setCfg((c) => ({ ...c, grace_sec: v })))}
-          {field(t("terminal.nodeLimit"), t("terminal.nodeLimitHelp"), cfg.max_per_node, 1, 64, (v) => setCfg((c) => ({ ...c, max_per_node: v })))}
-          {field(t("terminal.globalLimit"), t("terminal.globalLimitHelp"), cfg.max_global, 1, 512, (v) => setCfg((c) => ({ ...c, max_global: v })))}
-        </Form>
-      </Space>
+    <SettingsSection title={t("terminal.title")} extra={<Button variant="primary" loading={saving} onClick={() => void save()}>{t("common.save")}</Button>}>
+      <div className="flex w-full max-w-[720px] flex-col gap-3">
+        <p className="m-0 text-body text-fg-muted">
+          {t("terminal.description")}{" "}
+          <strong className="font-semibold text-fg-default">{t("terminal.privacy")}</strong>{" "}
+          <HelpTip content={t("terminal.auditHelp")} />
+        </p>
+        <div className="flex flex-col gap-3">
+          <div className="inline-flex items-center gap-1.5">
+            <Switch
+              id="terminal-enabled"
+              label={t("terminal.enabled")}
+              className="w-fit p-0"
+              checked={cfg.enabled}
+              onCheckedChange={(enabled) => setCfg((c) => ({ ...c, enabled }))}
+            />
+            <HelpTip content={t("terminal.enabledHelp")} />
+          </div>
+          <TerminalNumberField
+            label={t("terminal.idle")}
+            help={t("terminal.idleHelp")}
+            value={cfg.idle_timeout_min}
+            min={1}
+            max={1440}
+            onChange={(v) => setCfg((c) => ({ ...c, idle_timeout_min: v }))}
+          />
+          <TerminalNumberField
+            label={t("terminal.grace")}
+            help={t("terminal.graceHelp")}
+            value={cfg.grace_sec}
+            min={1}
+            max={120}
+            onChange={(v) => setCfg((c) => ({ ...c, grace_sec: v }))}
+          />
+          <TerminalNumberField
+            label={t("terminal.nodeLimit")}
+            help={t("terminal.nodeLimitHelp")}
+            value={cfg.max_per_node}
+            min={1}
+            max={64}
+            onChange={(v) => setCfg((c) => ({ ...c, max_per_node: v }))}
+          />
+          <TerminalNumberField
+            label={t("terminal.globalLimit")}
+            help={t("terminal.globalLimitHelp")}
+            value={cfg.max_global}
+            min={1}
+            max={512}
+            onChange={(v) => setCfg((c) => ({ ...c, max_global: v }))}
+          />
+        </div>
+      </div>
     </SettingsSection>
   );
 }
@@ -401,34 +478,42 @@ function OrphanCleanupCard() {
   const { t } = useTranslation("settings");
   const [enabled, setEnabled] = useState(false);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   useEffect(() => {
+    let cancelled = false;
     api.settings()
       .then((settings) => {
-        setEnabled(settings?.orphan_cleanup === true);
+        if (!cancelled) setEnabled(settings?.orphan_cleanup === true);
       })
       .catch(() => {});
+    return () => { cancelled = true; };
   }, []);
   const save = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await api.putSetting("orphan_cleanup", enabled);
       message.success(t("common.saved"));
     } catch (e) {
-      message.error(t("error.save", { detail: (e as Error).message }));
+      message.error(t("error.save", { detail: (e as { message?: string })?.message ?? String(e) }));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
   return (
-    <SettingsSection title={t("orphanCleanup.title")} extra={<Button type="primary" loading={saving} onClick={save}>{t("common.save")}</Button>}>
-      <Space direction="vertical" size={4} style={{ width: "100%", maxWidth: 720 }}>
-        <Text type="secondary">{t("orphanCleanup.description")}</Text>
-        <Form layout="vertical" style={{ marginTop: 8 }}>
-          <Form.Item label={t("orphanCleanup.enabled")} style={{ marginBottom: 0 }}>
-            <Switch checked={enabled} onChange={setEnabled} />
-          </Form.Item>
-        </Form>
-      </Space>
+    <SettingsSection title={t("orphanCleanup.title")} extra={<Button variant="primary" loading={saving} onClick={() => void save()}>{t("common.save")}</Button>}>
+      <div className="flex w-full max-w-[720px] flex-col gap-3">
+        <p className="m-0 text-body text-fg-muted">{t("orphanCleanup.description")}</p>
+        <Switch
+          id="orphan-cleanup-enabled"
+          label={t("orphanCleanup.enabled")}
+          className="w-fit p-0"
+          checked={enabled}
+          onCheckedChange={setEnabled}
+        />
+      </div>
     </SettingsSection>
   );
 }

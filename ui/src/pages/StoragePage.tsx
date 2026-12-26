@@ -1,11 +1,13 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useState } from "react";
-import { Alert, Button, Card, Space, Tooltip, Typography } from "antd";
-import { EditOutlined, PlusOutlined, ProfileOutlined, SettingOutlined } from "@ant-design/icons";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Button } from "../components/ui/button";
 import PageHeader from "../components/PageHeader";
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
 import { useIsAdmin } from "../components/useIsAdmin";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
+import { Notice } from "../ui-kit/Notice";
 import { api, usePolling, type List, type Node } from "../api";
 import { storageTypeInfo, type Storage } from "../storageTypes";
 import { storageTypeLabel } from "../storageDisplay";
@@ -29,18 +31,19 @@ function Location({ storage }: { storage: Storage }) {
   const nfs = storageTypeInfo(storage.type).nfs;
   if (nfs) {
     return (
-      <Space direction="vertical" size={0}>
-        <Typography.Text code>{storage.export}</Typography.Text>
-        {storage.path && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("list.mountedAt", { path: storage.path })}</Typography.Text>}
-      </Space>
+      <div className="flex flex-col">
+        <code className="font-mono">{storage.export}</code>
+        {storage.path && <span className="text-label text-fg-muted">{t("list.mountedAt", { path: storage.path })}</span>}
+      </div>
     );
   }
-  return storage.path ? <Typography.Text code>{storage.path}</Typography.Text> : <Typography.Text type="secondary">—</Typography.Text>;
+  return storage.path ? <code className="font-mono">{storage.path}</code> : <span className="text-fg-muted">—</span>;
 }
 
 /** The storages of this gpuworks, one line each; everything about one opens in a drawer over the list (?storage=). */
 export default function StoragePage() {
   const { t } = useTranslation("storage");
+  const { t: tCommon } = useTranslation("common");
   const isAdmin = useIsAdmin();
   const detail = useDetailParam("storage");
   const storages = usePolling<List<Storage>>(api.storages, 15000);
@@ -61,7 +64,7 @@ export default function StoragePage() {
       title: t("list.column.name"),
       width: 220,
       sortValue: (s) => s.name,
-      render: (_, s) => <Space size={4}><Link to={storageDetailPath(s.id)}>{s.name}</Link>{s.nodes.on_shared_fs > 0 && <WarningMark summary={t("sharedFS.someNodes", { count: s.nodes.on_shared_fs })} />}<StorageTags storage={s} /></Space>,
+      render: (_, s) => <span className="inline-flex flex-wrap items-center gap-1"><Link to={storageDetailPath(s.id)}>{s.name}</Link>{s.nodes.on_shared_fs > 0 && <WarningMark summary={t("sharedFS.someNodes", { count: s.nodes.on_shared_fs })} />}<StorageTags storage={s} /></span>,
     },
     {
       key: "type",
@@ -82,8 +85,8 @@ export default function StoragePage() {
       ellipsis: false,
       sortValue: (s) => (storageTypeInfo(s.type).shared ? s.available_bytes : undefined),
       render: (_, s) => (storageTypeInfo(s.type).shared
-        ? (s.total_bytes ? <StorageCapacity compact total={s.total_bytes} available={s.available_bytes} label={t("list.capacityAria", { name: s.name })} /> : <Typography.Text type="secondary">{t("capacity.unknown")}</Typography.Text>)
-        : <Typography.Text type="secondary">{t("capacity.perNode")}</Typography.Text>),
+        ? (s.total_bytes ? <StorageCapacity compact total={s.total_bytes} available={s.available_bytes} label={t("list.capacityAria", { name: s.name })} /> : <span className="text-fg-muted">{t("capacity.unknown")}</span>)
+        : <span className="text-fg-muted">{t("capacity.perNode")}</span>),
     },
     { key: "model_count", title: t("list.column.models"), width: 100, sortValue: (s) => s.model_count, render: (_, s) => s.model_count },
     { key: "deployments", title: t("list.column.deployments"), width: 100, sortValue: (s) => s.deployment_ids.length, render: (_, s) => s.deployment_ids.length },
@@ -91,39 +94,51 @@ export default function StoragePage() {
       key: "actions",
       role: "actions",
       title: t("list.column.actions"),
-      width: 110,
+      width: 132,
       render: (_, s) => (
-        <Space size={2}>
-          <Tooltip title={t("actions.detail")}><Button type="text" size="small" icon={<ProfileOutlined />} aria-label={t("actions.detail")} onClick={() => detail.open(s.id)} /></Tooltip>
-          {isAdmin && <Tooltip title={t("actions.edit")}><Button type="text" size="small" icon={<EditOutlined />} aria-label={t("actions.edit")} onClick={() => setEditing(s)} /></Tooltip>}
-          {isAdmin && <StorageDeleteButton link storage={s} loading={runner.busy === `delete-${s.id}`} onConfirm={() => void runner.run(`delete-${s.id}`, () => api.deleteStorage(s.id), t("actions.deleted", { name: s.name }))} />}
-        </Space>
+        <span className="inline-flex items-center gap-0.5">
+          <TableAction icon="manifest" label={t("actions.detail")} onClick={() => detail.open(s.id)} />
+          {isAdmin && <TableAction icon="edit" label={t("actions.edit")} onClick={() => setEditing(s)} />}
+          {isAdmin && <StorageDeleteButton link storage={s} loading={runner.busy === `delete-${s.id}`} onConfirm={() => runner.run(`delete-${s.id}`, () => api.deleteStorage(s.id), t("actions.deleted", { name: s.name }))} />}
+        </span>
       ),
     },
   ];
-  const addButton = isAdmin ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>{t("page.add")}</Button> : undefined;
+  const addButton = isAdmin ? <Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => setAdding(true)}>{t("page.add")}</Button> : undefined;
   return (
     <div className="resource-page">
       <PageHeader
         title={t("page.title")}
-        description={t("page.description")}
-        extra={<Space>{addButton}<Button icon={<SettingOutlined />} onClick={() => setSettingsOpen(true)}>{t("page.settings")}</Button></Space>}
+        extra={
+          <div className="flex items-center gap-2">
+            {addButton}
+            <Button variant="secondary" leadingIcon={ConsoleIcon.settings} onClick={() => setSettingsOpen(true)}>{t("page.settings")}</Button>
+          </div>
+        }
       />
-      {runner.error && <Alert type="error" showIcon closable onClose={runner.clearError} message={t("actions.failed")} description={runner.error} style={{ marginBottom: 12 }} />}
-      <Card>
-        <ResourceTable<Storage>
-          tableId="storages"
-          rowKey="id"
-          columns={columns}
-          data={storages.data?.items ?? []}
-          loading={storages.loading && !storages.data}
-          error={storages.error}
-          onRefresh={() => void storages.refetch()}
-          updatedAt={storages.updatedAt}
-          emptyDescription={t("page.empty")}
-          emptyAction={addButton}
-        />
-      </Card>
+      {runner.error && (
+        <Notice
+          className="mb-3"
+          tone="danger"
+          title={t("actions.failed")}
+          action={<Button variant="ghost" size="sm" iconOnly aria-label={tCommon("actions.close")} onClick={runner.clearError}><ConsoleIcon.close size={14} aria-hidden /></Button>}
+        >
+          {runner.error}
+        </Notice>
+      )}
+      <ResourceTable<Storage>
+        tableId="storages"
+        rowKey="id"
+        columns={columns}
+        data={storages.data?.items ?? []}
+        loading={storages.loading && !storages.data}
+        error={storages.error}
+        search={{ label: t("page.search"), emptyDescription: t("page.noMatch"), text: (s) => [s.name, storageTypeLabel(t, s.type), s.path, s.export] }}
+        onRefresh={() => void storages.refetch()}
+        updatedAt={storages.updatedAt}
+        emptyDescription={t("page.empty")}
+        emptyAction={addButton}
+      />
       <StorageSettingsModal open={settingsOpen} isAdmin={isAdmin} onClose={() => setSettingsOpen(false)} />
       <StorageFormModal
         open={adding || !!editing}

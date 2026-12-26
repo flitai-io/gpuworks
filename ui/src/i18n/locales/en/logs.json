@@ -2,7 +2,6 @@
   "breadcrumb": {
     "platform": "Platform"
   },
-  "description": "Search container and infrastructure logs by keyword, instance, level, and time",
   "histogram": {
     "caption": "Log volume over the selected time range; click a bar to narrow to that period",
     "legend": {

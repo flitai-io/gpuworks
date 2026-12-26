@@ -244,7 +244,8 @@ class ServerSocket {
     ServerSocket.all.push(this);
     queueMicrotask(() => { if (!this.closed) { this.readyState = ServerSocket.OPEN; this.onopen?.(); } });
   }
-  send() {}
+  sent: (Uint8Array | string)[] = [];
+  send(data: Uint8Array | string) { this.sent.push(data); }
   close() { this.closed = true; this.readyState = 3; }
   // The server's exit message, then its normal close.
   exit(message: Record<string, unknown>) {
@@ -385,3 +386,106 @@ for (const language of ["en", "zh"] as const) {
     assert.equal(screen.getAllByRole("button", { name: view.reconnect }).length, 1);
   });
 }
+
+test("a preflight failure offers Reconnect in the bar, and clicking it retries and opens a new session", async () => {
+  const { i18n, locale } = await createI18n(["nodes", "common"], "en");
+  const view = locale.nodes.terminalView;
+  ServerSocket.all = [];
+  let preflightCalls = 0;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/terminal/settings")) {
+      preflightCalls++;
+      if (preflightCalls === 1) {
+        return new Response(JSON.stringify({ ...allowedPreflight, can_open: false, reason: "node is not connected" }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify(allowedPreflight), {
+        status: 200, headers: { "Content-Type": "application/json" },
+      });
+    }
+    assert.equal(url, "/api/v1/auth/me", "unexpected fixture API");
+    return new Response(JSON.stringify({ username: "admin", role: "admin" }), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    });
+  };
+  globalThis.WebSocket = ServerSocket as unknown as typeof WebSocket;
+
+  render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" /></I18nextProvider>);
+  const alert = await screen.findByRole("alert");
+  assert.equal(alert.textContent, "node is not connected");
+  assert.equal(ServerSocket.all.length, 0);
+  const reconnect = screen.getByRole("button", { name: view.reconnect });
+  assert.equal(alert.contains(reconnect), false, "preflight error keeps Reconnect in the bar");
+
+  await userEvent.click(reconnect);
+  await screen.findByText(view.status.open, { exact: true });
+  assert.equal(preflightCalls, 2);
+  assert.equal(ServerSocket.all.length, 1);
+  assert.equal(screen.queryByRole("alert"), null);
+});
+
+test("reconnecting from the bar after a shell exit clears previous session info and opens a new socket", async () => {
+  const { i18n, locale } = await createI18n(["nodes", "common"], "en");
+  const view = locale.nodes.terminalView;
+  admitTerminal();
+  render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" /></I18nextProvider>);
+  await screen.findByText(view.status.open, { exact: true });
+  ServerSocket.all[0].onmessage?.({
+    data: JSON.stringify({ type: "info", user: "root", uid: 0, shell: "/bin/bash", cwd: "/root" }),
+  });
+  await screen.findByText("root (uid 0)");
+  assert.ok(screen.getByText("/bin/bash"));
+
+  ServerSocket.all[0].exit({ type: "exit", code: 0 });
+  await screen.findByText(view.status.exited, { exact: true });
+  const reconnect = screen.getByRole("button", { name: view.reconnect });
+  await userEvent.click(reconnect);
+  await screen.findByText(view.status.open, { exact: true });
+  assert.equal(ServerSocket.all.length, 2);
+  assert.equal(screen.queryByText("root (uid 0)"), null);
+  assert.equal(screen.queryByText("/bin/bash"), null);
+});
+
+for (const language of ["en", "zh"] as const) {
+  test(`${language}: the focused terminal sends keyboard and pasted UTF-8 bytes and reports rows and columns after refit`, async (t) => {
+    const { i18n, locale } = await createI18n(["nodes", "common"], language);
+    const original = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver")!;
+    t.after(() => { Object.defineProperty(globalThis, "ResizeObserver", original); });
+    let refit!: () => void;
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: class {
+      constructor(private callback: () => void) {}
+      observe(element: Element) { if (element.classList.contains("node-terminal-surface")) refit = this.callback; }
+      unobserve() {}
+      disconnect() {}
+    } });
+    admitTerminal();
+    const user = userEvent.setup({ document: dom.window.document });
+    render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" /></I18nextProvider>);
+    await screen.findByText(locale.nodes.terminalView.status.open, { exact: true });
+    const socket = ServerSocket.all[0];
+    const url = new URL(socket.url);
+    const bytes = () => socket.sent.filter(data => data instanceof Uint8Array).map(data => new TextDecoder().decode(data)).join("");
+    await user.keyboard("x");
+    assert.equal(bytes(), "x");
+    await user.paste("节点\nnext");
+    assert.equal(bytes(), "x节点\rnext");
+    refit();
+    await waitFor(() => {
+      const events = socket.sent.filter(data => typeof data === "string").map(data => JSON.parse(data));
+      assert.deepEqual(events.filter(event => event.type === "resize"), [
+        { type: "resize", rows: Number(url.searchParams.get("rows")), cols: Number(url.searchParams.get("cols")) },
+      ]);
+    });
+  });
+}
+
+test("the terminal loading status uses dark surface foreground tokens even in light mode", async () => {
+  const { MemoryRouter } = await import("react-router-dom");
+  const { default: TerminalPage } = await import("../src/pages/TerminalPage");
+  const { i18n } = await createI18n(["nodes", "common"], "en");
+  globalThis.fetch = async () => Response.json({ hostname: "host" });
+  render(<I18nextProvider i18n={i18n}><MemoryRouter><TerminalPage /></MemoryRouter></I18nextProvider>);
+  assert.ok(screen.getByRole("status").closest(".dark"));
+});

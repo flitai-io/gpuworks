@@ -131,7 +131,7 @@ test("hovering a dot says whose request it is, where it runs and how long it has
   assert.match(tip.textContent ?? "", /nothing new for 10 s/);
   // The tooltip is drawn outside the card, whose body would clip it, fixed
   // in the viewport; the plot stays a short strip.
-  assert.equal(tip.closest(".ant-card") === null, true);
+  assert.equal(tip.closest('[data-slot="card"]') === null, true);
   assert.equal(tip.parentElement === document.body, true);
   assert.equal(container.contains(tip), false);
   assert.equal(tip.style.position === "" || tip.style.position === "fixed", true);

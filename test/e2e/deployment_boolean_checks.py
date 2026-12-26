@@ -21,8 +21,7 @@ def _select_label(labels, position):
 
 
 def _selected(control, text):
-    selector = control.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-select-selector ')][1]")
-    expect(selector.locator('.ant-select-selection-item')).to_have_text(text)
+    expect(control).to_have_text(text)
 
 
 def _probe(page, labels, body, report, control, key, position, surface, launch):

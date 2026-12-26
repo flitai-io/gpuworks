@@ -52,6 +52,10 @@ Two distinct exit conditions apply:
 - `ui_antd_import_files`, `ui/antd-inventory.json`, `ui_test_ant_selectors`, `ui_untested_shared_files`, and `ee_ui_internal_imports` together mechanically protect component-kit isolation.
 - Removing `antd` or upgrading/replacing base primitives behind `ui-kit/` remains bounded to wrapper components and remaining unmigrated pages.
 
+## Amendments
+
+- 2026-12-24: the code part of exit condition 1 is done. `antd`, `@ant-design/*`, the React 19 compatibility patch and the temporary adapters are deleted; `ui_antd_*`, `ui_test_ant_selectors`, `ui_source_ant_names` and `e2e_ant_names` are all 0, and `ui_raw_color` and `ui_raw_radius` are enforced. The text above about coexistence stays as the background of its time; the rule now is that `antd` must not return, and both the build (`vite.config.ts`) and the architecture check fail on it. Charts still use ECharts and move to Zeron charts when the pages that draw them are redesigned.
+
 <!-- translation-source-sha256: bb21d67b5a8aa5e684be243a85416d835f0561df3d9714a84a22883bc5d7df8d # ADR 0158: Frontend UI Component Kit Isolation Invariants (Zeron / `ui-kit` and Legacy `antd`) and Exit Conditions -->
 
 <!-- translation-source-sha256: ac4911611bdd339476439608a47945726ff28c2c963d2b02bc8ce1675bad4b01 ## Background -->
@@ -64,4 +68,6 @@ Two distinct exit conditions apply:
 
 <!-- translation-source-sha256: e1362d464d39547a376fe5e387b24d2b44e7717e81240ae1f25fafad59950b82 ## Rejected Alternatives -->
 
-<!-- translation-source-sha256: 4d818b3480adc84bc100a3eef8fd7f73ec996e085b55537e91ad9ae21638a192 ## Consequences -->
+<!-- translation-source-sha256: 1ffcbacfcba63a81fe335db32345d424a664ebd082dc2f98f99dbb8f6d9bba33 ## Consequences -->
+
+<!-- translation-source-sha256: 1da3260f38a5159e741a9286fee0b2a8db6194c3d37629ee7816903cbf9786b5 ## Amendments -->

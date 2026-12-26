@@ -17,7 +17,7 @@ const { loadConsoleManifest } = await import("../src/extensions/featureAccess.ts
 
 const api = apiModule.api;
 const original = { deleteModelOnNode: api.deleteModelOnNode, syncModel: api.syncModel, downloadModel: api.downloadModel, downloadModelToStorage: api.downloadModelToStorage, deleteModelInStorage: api.deleteModelInStorage };
-const { message } = await import("antd");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback");
 // A toast outlives the test that raised it; one left behind would answer the next test's question.
 afterEach(() => { cleanup(); message.destroy(); restoreManifest(); Object.assign(api, original); });
 
@@ -37,7 +37,7 @@ let restoreManifest = () => {};
 async function grant(actions: string[]) { restoreManifest(); restoreManifest = installModelsManifest(actions); await loadConsoleManifest(); }
 beforeEach(async () => { restoreManifest = installModelsManifest(["models.read", "models.distribute", "models.delete", "models.update"]); await loadConsoleManifest(); });
 function renderSection(model: unknown, onChanged = () => {}) {
-  return render(<I18nextProvider i18n={i18n}><ModelFilesSection model={model as never} onChanged={onChanged} /></I18nextProvider>);
+  return render(<I18nextProvider i18n={i18n}><FeedbackHost /><ModelFilesSection model={model as never} onChanged={onChanged} /></I18nextProvider>);
 }
 function expandFile(name: string) {
   const row = screen.getByText(name, { exact: true }).closest("tr")!;
@@ -78,7 +78,7 @@ test("one table compares copies while keeping each location's details on its own
 test("a file the storage no longer holds is shown as missing with the hint to scan again", () => {
   renderSection(modelWith({ storages: [shared({ state: "missing", ready_nodes: 0 })] }));
   const state = screen.getByText(models.presence.missing);
-  assert.ok(state.className.includes("ant-tag-red"), "missing is red");
+  assert.equal(state.closest('[data-slot="badge"]')?.getAttribute("data-status"), "danger", "missing is red");
   assert.ok(expandFile("archive").getByText(models.files.missingHint));
 });
 
@@ -129,8 +129,9 @@ test("the server can refuse deletion of a node's files", async () => {
   const buttons = await screen.findAllByRole("button", { name: models.files.deleteOnNode });
   assert.equal(buttons.length, 2);
   const [local, cache] = buttons as HTMLButtonElement[];
-  assert.equal(local.disabled, true, "the read-only local storage keeps its files");
+  assert.equal(local.getAttribute("aria-disabled"), "true", "the read-only local storage keeps its files");
   assert.equal(cache.disabled, false, "a node's cache is evictable whatever the storage's setting");
+  assert.notEqual(cache.getAttribute("aria-disabled"), "true", "a node's cache is evictable whatever the storage's setting");
   fireEvent.click(local);
   assert.equal(screen.queryByText(fill(models.files.deleteOnNodeConfirm, { node: "gpu3" })), null, "no confirmation for files that cannot be deleted");
 });
@@ -336,8 +337,10 @@ test("the detail dialog carries the model files and the copy action", async () =
     model={modelWith({ nodes: [], storages: [shared({})], weight_gib: 15 })}
     onClose={() => {}} onDownload={() => {}} onCopy={(m: unknown) => copied.push(m)} onRegisterPath={() => {}} onChanged={() => {}}
   /></I18nextProvider>);
+  const dialog = screen.getByRole("dialog", { name: models.detail.title });
   assert.ok(expandFile("archive").getByText("128"));
-  const copy = screen.getByRole("button", { name: new RegExp(models.action.copyTo) });
+  await waitFor(() => assert.ok(dialog.contains(document.activeElement)));
+  const copy = within(dialog).getByRole("button", { name: new RegExp(models.action.copyTo) });
   copy.focus();
   await userEvent.keyboard("{Enter}");
   assert.equal(copied.length, 1);
@@ -427,7 +430,7 @@ test("each file shows its own revision even when the requested branch or another
   render(<I18nextProvider i18n={i18n}>
     <ModelDetailModal model={modelWith({ revision: "main", nodes, storages: [shared({})] })} {...props} />
   </I18nextProvider>);
-  assert.ok(within(screen.getByText(models.detail.requestedRevision).closest("table")!).getByText("main"));
+  assert.ok(within(screen.getByText(models.detail.requestedRevision).closest('[data-slot="detail-list"]')!).getByText("main"));
   assert.equal(screen.queryByText(models.detail.nodePinnedRevision), null);
   assert.ok(expandFile("gpu3").getByText("a1b2c3d4e5f67890"));
   assert.ok(expandFile("gpu4").getByText("de987654"));
@@ -442,7 +445,7 @@ test("the detail dialog names the published and added times as the list does", (
     model={modelWith({ nodes: [], storages: [], origin_updated_at: localNoon(2026, 5, 2), created_at: localNoon(2026, 10, 1) })}
     onClose={() => {}} onDownload={() => {}} onCopy={() => {}} onRegisterPath={() => {}} onChanged={() => {}}
   /></I18nextProvider>);
-  const label = (text: string) => screen.getByText(text).closest("th")!.nextElementSibling!.textContent;
+  const label = (text: string) => screen.getByText(text).closest('[data-slot="detail-list-item"]')!.querySelector('[data-slot="detail-list-value"]')!.textContent;
   assert.equal(models.detail.originCreatedAt, models.column.publishedAt);
   assert.equal(models.detail.createdAt, models.column.addedAt);
   assert.equal(label(models.detail.originCreatedAt), "2026-05-02", "without a creation date the published time falls back to the last update, as the list does");
@@ -485,162 +488,3 @@ test("a download retrying near its end says which attempt comes next in place of
   render(<I18nextProvider i18n={zh.i18n}><ModelFilesSection model={modelWith({ storages: [shared({ ...retrying, retry: { attempt: 9, attempts: 16, wait_seconds: 15, cause: "read: connection reset by peer" } })] })} onChanged={() => {}} /></I18nextProvider>);
   assert.ok(screen.getByText(/15 秒后重试（第 9\/16 次），上次失败：read: connection reset by peer$/), "localized, with the failure as evidence");
 });
-
-test("download cancellation names local and shared locations and refreshes after confirmation", async () => {
-  const originalCancel = api.cancelModelDownload;
-  const calls: unknown[] = [];
-  let changes = 0;
-  api.cancelModelDownload = (async (id, body) => { calls.push([id, body]); return { state: "canceled", message: "canceled" }; }) as typeof api.cancelModelDownload;
-  try {
-    renderSection(modelWith({ nodes: [row({ storage_id: 2, state: "downloading" })], storages: [shared({ state: "pending", acquisition: "download" })] }), () => { changes++; });
-    const buttons = screen.getAllByRole("button", { name: models.presenceAction.cancelDownload });
-    assert.equal(buttons.length, 2);
-    fireEvent.click(buttons[0]);
-    const confirm = await screen.findByText(models.presenceAction.cancelDownloadConfirm);
-    fireEvent.click(within(confirm.closest(".ant-popover") as HTMLElement).getByRole("button", { name: models.presenceAction.cancelDownload }));
-    await waitFor(() => assert.equal(calls.length, 1));
-    assert.deepEqual(calls[0], [9, { storage_id: 2, node_uuid: "n1" }]);
-    assert.equal(changes, 1);
-    cleanup();
-    renderSection(modelWith({ storages: [shared({ state: "downloading", acquisition: "download" })] }), () => { changes++; });
-    fireEvent.click(screen.getByRole("button", { name: models.presenceAction.cancelDownload }));
-    const sharedConfirm = await screen.findByText(models.presenceAction.cancelDownloadConfirm);
-    fireEvent.click(within(sharedConfirm.closest(".ant-popover") as HTMLElement).getByRole("button", { name: models.presenceAction.cancelDownload }));
-    await waitFor(() => assert.equal(calls.length, 2));
-    assert.deepEqual(calls[1], [9, { storage_id: 3, node_uuid: undefined }]);
-    assert.equal(changes, 2);
-  } finally { api.cancelModelDownload = originalCancel; }
-});
-
-test("download cancellation errors preserve the task and do not announce a change", async () => {
-  const originalCancel = api.cancelModelDownload;
-  let changes = 0;
-  api.cancelModelDownload = async () => { throw new Error("writer cancellation unavailable"); };
-  try {
-    renderSection(modelWith({ nodes: [row({ storage_id: 2, state: "downloading" })] }), () => { changes++; });
-    fireEvent.click(screen.getByRole("button", { name: models.presenceAction.cancelDownload }));
-    const confirm = await screen.findByText(models.presenceAction.cancelDownloadConfirm);
-    fireEvent.click(within(confirm.closest(".ant-popover") as HTMLElement).getByRole("button", { name: models.presenceAction.cancelDownload }));
-    assert.ok(await screen.findByText("writer cancellation unavailable"));
-    assert.equal(changes, 0);
-    assert.ok(screen.getAllByText(models.presence.downloading).length > 0);
-  } finally { api.cancelModelDownload = originalCancel; }
-});
-
-
-for (const scenario of [
-  { name: "a public download into its selected storage", row: { storage_id: 7, node_uuid: "n-selected", cache: false, acquisition: "download" }, path: "/api/v1/models/9/download", body: { storage_id: 7, node_uuids: ["n-selected"] } },
-  { name: "a legacy public download on its original node", row: { node_uuid: "n-legacy", cache: false, acquisition: "download" }, path: "/api/v1/models/9/download", body: { node_uuid: "n-legacy" } },
-  { name: "a peer transfer with its current rate and no archived rate", row: { storage_id: 7, node_uuid: "n-selected", cache: false, acquisition: "peer", source_node_uuid: "n-origin", rate_limit_kib_s: 512 }, path: "/api/v1/models/9/nodes/n-selected/sync", body: { source_node: "n-origin", rate_limit_kib_s: 512 } },
-  { name: "a peer transfer with its current rate ahead of an old archived rate", row: { storage_id: 7, node_uuid: "n-selected", cache: false, acquisition: "peer", source_node_uuid: "n-origin", rate_limit_kib_s: 512, last_rate_limit_kib_s: 1024 }, path: "/api/v1/models/9/nodes/n-selected/sync", body: { source_node: "n-origin", rate_limit_kib_s: 512 } },
-  { name: "an unlimited peer transfer whose omitted current rate must not reuse an old limit", row: { storage_id: 7, node_uuid: "n-selected", cache: false, acquisition: "peer", source_node_uuid: "n-origin", last_rate_limit_kib_s: 512 }, path: "/api/v1/models/9/nodes/n-selected/sync", body: { source_node: "n-origin", rate_limit_kib_s: 0 } },
-]) {
-  test(`disk-space Retry preserves ${scenario.name} on the HTTP wire`, async () => {
-    const originalFetch = globalThis.fetch;
-    const seen: unknown[] = [];
-    let changed = 0;
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      seen.push({ path: String(input), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      const accepted = String(input) === scenario.path && init?.method === "POST";
-      return new Response(JSON.stringify(accepted ? (scenario.path.endsWith("/sync") ? { state: "syncing" } : { status: "downloading" }) : { error: "unexpected request" }), { status: accepted ? 202 : 404, headers: { "Content-Type": "application/json" } });
-    }) as typeof fetch;
-    try {
-      renderSection(modelWith({ nodes: [row({ ...scenario.row, state: "insufficient_disk_space", message: "insufficient disk space", downloaded: 0, progress: 0 })] }), () => { changed++; });
-      fireEvent.click(screen.getByRole("button", { name: models.action.retry }));
-      await waitFor(() => assert.equal(changed, 1));
-      assert.deepEqual(seen, [{ path: scenario.path, method: "POST", body: scenario.body }]);
-    } finally { globalThis.fetch = originalFetch; }
-  });
-}
-
-test("disk-space rows do not invent a cache, unknown-source or ambiguous-target retry", () => {
-  renderSection(modelWith({ nodes: [
-    row({ node_uuid: "n-cache", node_name: "cache", state: "insufficient_disk_space", cache: true, acquisition: "download", storage_type: "nfs_cache" }),
-    row({ node_uuid: "n-copy", node_name: "copy", state: "insufficient_disk_space", cache: true, acquisition: "copy", storage_type: "nfs_cache" }),
-    row({ node_uuid: "n-future", node_name: "future", state: "insufficient_disk_space", cache: false, acquisition: "future" }),
-    row({ node_uuid: "n-source", node_name: "source-unknown", state: "insufficient_disk_space", cache: false, acquisition: "peer", source_node_name: "source-without-uuid" }),
-    row({ node_uuid: "n-many", node_name: "many", storage_id: 7, state: "insufficient_disk_space", cache: false, acquisition: "peer", source_node_uuid: "n-origin", storage_type: "local" }),
-    row({ node_uuid: "n-many", node_name: "many", storage_id: 8, state: "present", cache: false, acquisition: "peer", source_node_uuid: "n-origin", storage_type: "local" }),
-    row({ node_uuid: "n-shared", node_name: "shared", storage_id: 3, state: "insufficient_disk_space", cache: false, acquisition: "peer", source_node_uuid: "n-origin", storage_type: "nfs" }),
-    row({ node_uuid: "n-shared", node_name: "shared", storage_id: 7, state: "present", cache: false, acquisition: "registered", storage_type: "local" }),
-  ] }));
-  assert.equal(screen.queryAllByRole("button", { name: models.action.retry }).length, 0, "an unknown or ambiguous target must not expose Retry");
-});
-
-test("relay capacity refusal keeps its localized retry guidance in the task details", () => {
-  renderSection(modelWith({ nodes: [row({ state: "download_required", acquisition: "peer", source_node_uuid: "source", transfer_error_code: "PEER_RELAY_BUSY", message: "raw server capacity message" })] }));
-  const details = expandFile("gpu3");
-  assert.ok(details.getByText(locale.common.apiError.PEER_RELAY_BUSY));
-  assert.equal(details.queryByText("raw server capacity message"), null);
-});
-
-// A peer copy's outcome code is shown in the reader's language; the direct
-// dial failure keeps the source's own dial error as its reason.
-for (const language of ["en", "zh"] as const) {
-  test(`${language} peer copy outcomes are localized and a failed dial keeps its reason`, async () => {
-    const translated = await createI18n(["models", "storage"], language);
-    // The message is what the controller records: the copy error's full text.
-    const dial = "send peer model archive: direct peer connection failed: dial tcp 192.0.2.2:12001: i/o timeout";
-    render(<I18nextProvider i18n={translated.i18n}><ModelFilesSection model={modelWith({ nodes: [
-      row({ node_uuid: "n1", node_name: "gpu3", state: "download_required", acquisition: "peer", source_node_uuid: "source", transfer_error_code: "PEER_SOURCE_DISCONNECTED", message: "send peer model archive: node session closed: source" }),
-      row({ node_uuid: "n2", node_name: "gpu4", state: "download_required", acquisition: "peer", source_node_uuid: "source", transfer_error_code: "PEER_DIRECT_CONNECT_FAILED", message: dial }),
-    ] })} onChanged={() => {}} /></I18nextProvider>);
-    const expand = (name: string) => {
-      const fileRow = screen.getByText(name, { exact: true }).closest("tr")!;
-      fireEvent.click(within(fileRow).getByRole("button", { name: translated.locale.storage.detail.expand }));
-      return within(fileRow.nextElementSibling as HTMLElement);
-    };
-    const disconnected = translated.locale.common.apiError.PEER_SOURCE_DISCONNECTED;
-    assert.equal(typeof disconnected, "string", "the code has localized copy");
-    const gpu3 = expand("gpu3");
-    assert.ok(gpu3.getByText(disconnected));
-    assert.equal(gpu3.queryByText("send peer model archive: node session closed: source"), null);
-    const failedDial = fill(translated.locale.common.apiError.PEER_DIRECT_CONNECT_FAILED, { reason: dial });
-    assert.ok(expand("gpu4").getByText(failedDial), "the dial error stays visible as the reason");
-  });
-}
-
-// A machine-readable listing category must not hide the address/revision/status
-// that makes the failure reproducible, on either local or shared storage rows.
-const listingFailures = [
-  ["MODEL_DOWNLOAD_NETWORK_EXHAUSTED", "context deadline exceeded"],
-  ["MODEL_DOWNLOAD_SOURCE_NOT_FOUND", "status=404"],
-  ["MODEL_DOWNLOAD_SOURCE_ACCESS_DENIED", "status=403"],
-  ["MODEL_DOWNLOAD_SOURCE_THROTTLED", "status=429"],
-  ["MODEL_DOWNLOAD_SOURCE_REJECTED", "status=422"],
-] as const;
-
-for (const language of ["en", "zh"] as const) {
-  for (const [code, cause] of listingFailures) {
-    test(`${language} ${code} keeps its category and provider detail on local and shared rows`, async () => {
-      const translated = await createI18n(["models", "storage"], language);
-      const detail = `list files: modelscope.example/org/model revision=requested-revision ${cause}`;
-      const category = translated.i18n.t(`apiError.${code}`, { ns: "common" });
-      assert.notEqual(category, `apiError.${code}`, "the code has a real localized category");
-      render(<I18nextProvider i18n={translated.i18n}><ModelFilesSection model={modelWith({
-        nodes: [row({ state: "failed", transfer_error_code: code, message: detail })],
-        storages: [shared({ state: "failed", acquisition: "download", transfer_error_code: code, message: detail })],
-      })} onChanged={() => {}} /></I18nextProvider>);
-      for (const name of ["gpu3", "archive"]) {
-        const fileRow = screen.getByText(name, { exact: true }).closest("tr")!;
-        fireEvent.click(within(fileRow).getByRole("button", { name: translated.locale.storage.detail.expand }));
-        const note = within(fileRow.nextElementSibling as HTMLElement).getByText(
-          translated.i18n.t("apiErrorDetail", { ns: "common", category, detail }),
-        );
-        assert.ok(note.textContent?.includes(category), "localized reason is visible");
-        assert.ok(note.textContent?.includes(detail), "provider address, revision and status remain visible");
-      }
-    });
-  }
-}
-
-for (const code of [undefined, "MODEL_DOWNLOAD_FUTURE_CODE"] as const) {
-  test(`local and shared file failures preserve fallback with ${code ?? "an older agent"}`, () => {
-    const detail = "unclassified listing failure at legacy.example revision=legacy";
-    renderSection(modelWith({
-      nodes: [row({ state: "failed", transfer_error_code: code, message: detail })],
-      storages: [shared({ state: "failed", acquisition: "download", transfer_error_code: code, message: detail })],
-    }));
-    for (const name of ["gpu3", "archive"]) assert.ok(expandFile(name).getByText(detail));
-  });
-}

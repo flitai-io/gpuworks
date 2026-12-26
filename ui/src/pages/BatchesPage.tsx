@@ -3,9 +3,8 @@ import { Button } from "../components/ui/button";
 import { Tooltip } from "../components/ui/tooltip";
 import { Spinner } from "../ui-kit/Spinner";
 import { Notice } from "../ui-kit/Notice";
-import { fromAntd } from "../ui-kit/antdIcon";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { message } from "../ui-kit/feedback";
-import { PlusOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { useEvents } from "../api";
@@ -34,6 +33,7 @@ export default function BatchesPage({ pollMs = BATCH_POLL_MS }: { pollMs?: numbe
   const isAdmin = useIsAdmin();
   const [searchParams, setSearchParams] = useSearchParams();
   const [status, setStatus] = useState<string[]>([]);
+  const [search, setSearch] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [apiOpen, setApiOpen] = useState(false);
   const detailID = searchParams.get("detail");
@@ -46,7 +46,7 @@ export default function BatchesPage({ pollMs = BATCH_POLL_MS }: { pollMs?: numbe
   }, []);
 
   const list = usePagedList(batchApi.list, {
-    filters: { state: status },
+    filters: { q: search, state: status },
     pageSize: storedPageSize(TABLE_ID, 20),
   });
   const rows = list.data?.items ?? [];
@@ -111,8 +111,8 @@ export default function BatchesPage({ pollMs = BATCH_POLL_MS }: { pollMs?: numbe
 
   const openCreate = () => { setApiOpen(false); closeDetail(); setCreateOpen(true); };
   const openAPI = () => { closeDetail(); setCreateOpen(false); setApiOpen(true); };
-  const filtering = status.length > 0;
-  const createAction = <Button variant="primary" leadingIcon={fromAntd(PlusOutlined)} disabled={!isAdmin} onClick={openCreate}>{t("action.create")}</Button>;
+  const filtering = status.length > 0 || search !== "";
+  const createAction = <Button variant="primary" leadingIcon={ConsoleIcon.add} disabled={!isAdmin} onClick={openCreate}>{t("action.create")}</Button>;
   // Only a non-admin gets a reason; an admin hovering the button sees no empty bubble.
   const createButton = isAdmin ? createAction : (
     <Tooltip content={t("action.createAdminOnly")}><span>{createAction}</span></Tooltip>
@@ -121,26 +121,25 @@ export default function BatchesPage({ pollMs = BATCH_POLL_MS }: { pollMs?: numbe
   return (
     <>
       <PageHeader title={t("page.title")} description={t("page.description")} extra={<><Button variant="secondary" onClick={openAPI}>{t("api.action")}</Button>{createButton}</>} />
-      <div className="batch-list-panel">
       <ResourceTable<Batch>
-        tableId={TABLE_ID}
-        rowKey="id"
-        columns={columns}
-        data={rows}
-        loading={list.loading}
-        loadingRows={6}
-        error={!list.loading && !list.data ? list.error : null}
-        errorContent={<div className="batch-list-error"><Notice tone="danger" role="alert" title={t("list.loadFailed")} action={<Button variant="secondary" onClick={() => void list.refetch()}>{t("list.retry")}</Button>}>{t("list.loadFailedDescription")}</Notice></div>}
-        toolbarExtra={list.loading ? <Spinner label={t(list.data ? "list.updating" : "list.loading")} /> : list.data && list.error ? <span className="inline-flex items-center gap-2" role="status"><span className="text-fg-warning">{t("list.updateFailed")}</span><Button variant="ghost" size="sm" onClick={() => void list.refetch()}>{t("list.retry")}</Button></span> : undefined}
-        onRefresh={() => void list.refetch()}
-        updatedAt={list.updatedAt}
-        pagination={list.pagination}
-        onFiltersChange={(next) => setStatus(next.status ?? [])}
-        emptyDescription={t(filtering ? "empty.filtered" : "empty.all")}
-        emptyAction={filtering || !isAdmin ? undefined : <Button variant="primary" onClick={openCreate}>{t("action.create")}</Button>}
-        onRow={(batch) => ({ className: "batch-row", onClick: () => openDetail(batch.id) })}
+      tableId={TABLE_ID}
+      rowKey="id"
+      columns={columns}
+      data={rows}
+      loading={list.loading}
+      loadingRows={6}
+      error={!list.loading && !list.data ? list.error : null}
+      errorContent={<div className="batch-list-error"><Notice tone="danger" role="alert" title={t("list.loadFailed")} action={<Button variant="secondary" onClick={() => void list.refetch()}>{t("list.retry")}</Button>}>{t("list.loadFailedDescription")}</Notice></div>}
+      toolbarExtra={list.loading ? <Spinner label={t(list.data ? "list.updating" : "list.loading")} /> : list.data && list.error ? <span className="inline-flex items-center gap-2" role="status"><span className="text-fg-warning">{t("list.updateFailed")}</span><Button variant="ghost" size="sm" onClick={() => void list.refetch()}>{t("list.retry")}</Button></span> : undefined}
+      onRefresh={() => void list.refetch()}
+      updatedAt={list.updatedAt}
+      pagination={list.pagination}
+      search={{ label: t("list.search"), value: search, onChange: setSearch, emptyDescription: t("empty.noMatch") }}
+      onFiltersChange={(next) => setStatus(next.status ?? [])}
+      emptyDescription={t(filtering ? "empty.filtered" : "empty.all")}
+      emptyAction={filtering || !isAdmin ? undefined : <Button variant="primary" onClick={openCreate}>{t("action.create")}</Button>}
+      onRow={(batch) => ({ className: "batch-row", onClick: () => openDetail(batch.id) })}
       />
-      </div>
       <BatchAPIUsage open={apiOpen && !detailID && !createOpen} onClose={() => setApiOpen(false)} />
       <BatchDetailDrawer id={detailID} canManage={isAdmin} pollMs={pollMs} onClose={closeDetail} onChanged={refresh} />
       <BatchCreateModal open={createOpen} onClose={() => setCreateOpen(false)} onCreated={created} />

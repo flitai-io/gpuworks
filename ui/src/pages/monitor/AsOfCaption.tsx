@@ -1,7 +1,5 @@
-import { Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { formatTimeSec } from "../../i18n/datetime";
-import { colors } from "../../theme/tokens";
 
 // Shared "data as of ..." caption for both monitor pages. as_of <= 0 means
 // the server has no sample at all yet (a brand new deployment, or a fixture
@@ -12,9 +10,9 @@ import { colors } from "../../theme/tokens";
 export default function AsOfCaption({ asOf, stale }: { asOf: number; stale: boolean }) {
   const { t } = useTranslation("monitoring");
   return (
-    <Typography.Text style={{ display: "block", marginBottom: 8, fontSize: 12, color: stale ? colors.warningText : colors.muted }}>
+    <span className={`mb-2 block text-label ${stale ? "text-fg-warning" : "text-fg-subtle"}`}>
       {asOf > 0 ? t("overview.asOf", { time: formatTimeSec(asOf) }) : t("overview.noSamples")}
       {stale && ` ${t("overview.stale")}`}
-    </Typography.Text>
+    </span>
   );
 }

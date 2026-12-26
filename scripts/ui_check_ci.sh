@@ -3,12 +3,20 @@
 # repository root: build the server with the UI from internal/server/webui/dist,
 # start a disposable experience environment, and walk it with
 # ui/tests/browser/ui-check.mjs. A successful walk is followed by the resource
-# detail and network table geometry checks in tests/browser/detail-spacing.mjs.
+# detail and network table geometry checks in tests/browser/detail-spacing.mjs,
+# and by the main operations (create, edit, delete) in test/e2e/ui_flows.py.
+# With a comparison, a change to the shared components also gets a report per
+# component from tests/browser/component-gallery.mjs.
 # On a merge request only the pages the change
 # touches are walked (scripts/ui_antd_inventory.mjs --affected); a change to a
 # shared file walks them all. With UI_CHECK_COMPARE=1 the target branch's UI is
 # built too and served against the same environment, so the report shows the
 # states that look different for a person to confirm.
+#
+# A local run leaves the checkout alone: it copies the working tree, uncommitted
+# files included, to a temporary directory and builds and tests there. The report
+# goes to a new temporary directory, or to UI_CHECK_OUT. CI works in its own
+# checkout and writes ui-check-report/ there.
 #
 #   scripts/ui_check_ci.sh                 # every page, no comparison
 #   UI_CHECK_BASE_REF=origin/master scripts/ui_check_ci.sh
@@ -18,15 +26,39 @@
 # existing Chromium for both browser test runners.
 set -euo pipefail
 
-root=$(cd "$(dirname "$0")/.." && pwd)
-cd "$root"
-out=${UI_CHECK_OUT:-$root/ui-check-report}
+# Git questions go to repo; everything that writes uses root, a copy of it locally.
+repo=$(cd "$(dirname "$0")/.." && pwd)
+root=$repo
+# Reading the repository must not refresh its index either.
+export GIT_OPTIONAL_LOCKS=0
 work=$(mktemp -d)
 port=${UI_CHECK_PORT:-8899}
 compare_port=$((port + 1))
 pids=()
-cleanup() { for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null || true; done; rm -f "$root/ui/node_modules/.ui-check-preview.mjs"; git -C "$root" worktree remove --force "$work/base" 2>/dev/null || true; rm -rf "$work"; }
+cleanup() { for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null || true; done; rm -f "$root/ui/node_modules/.ui-check-preview.mjs"; rm -rf "$work"; }
 trap cleanup EXIT
+
+if [ -n "${CI:-}" ]; then
+  out=${UI_CHECK_OUT:-$root/ui-check-report}
+else
+  out=${UI_CHECK_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/gpuworks-ui-check-report.XXXXXX")}
+  root=$work/repo
+  mkdir "$root"
+  echo "ui-check: copying the working tree; the checkout itself is not written to"
+  # Tracked and new files as they are now, less the deleted ones; then the
+  # ignored build outputs worth reusing. Times are kept for the check below.
+  (cd "$repo" && git ls-files -coz --exclude-standard | while IFS= read -r -d '' file; do
+    if [ -e "$file" ] || [ -L "$file" ]; then printf '%s\0' "$file"; fi
+  done | tar --null -T - -cf -) | tar -xpf - -C "$root"
+  for dir in internal/server/webui/dist internal/server/agentbin/dl ui/node_modules; do
+    if [ -d "$repo/$dir" ]; then mkdir -p "$root/$dir"; cp -pPR "$repo/$dir/." "$root/$dir/"; fi
+  done
+  (cd "$root/ui" && node ensure-deps.mjs)
+fi
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+cd "$root"
+echo "ui-check: report directory: $out"
 
 # CI brings the UI built from this commit (the core-ui artifact). Locally,
 # rebuild when the sources are newer than the build, or the check would walk
@@ -58,7 +90,8 @@ TemplateCatalogLayout.test_detail_spec_selection_and_wide_markdown_table"
 
 routes_arg=()
 if [ -n "${UI_CHECK_BASE_REF:-}" ]; then
-  node scripts/ui_antd_inventory.mjs --base "$UI_CHECK_BASE_REF" --affected > "$work/affected.json"
+  # It resolves the changed files against the current directory.
+  (cd "$repo" && node scripts/ui_antd_inventory.mjs --base "$UI_CHECK_BASE_REF" --affected) > "$work/affected.json"
   echo "ui-check: pages to walk: $(cat "$work/affected.json")"
   if [ "$(cat "$work/affected.json")" = "[]" ]; then
     echo "ui-check: no affected pages; running the detail-spacing checks only"
@@ -91,7 +124,9 @@ curl -fsS -o /dev/null "http://127.0.0.1:$port/" || { echo "ui-check: the experi
 compare_arg=()
 if [ "${UI_CHECK_COMPARE:-0}" = "1" ] && [ -n "${UI_CHECK_BASE_REF:-}" ]; then
   echo "ui-check: building the UI of $UI_CHECK_BASE_REF for comparison"
-  git worktree add --detach -q "$work/base" "$UI_CHECK_BASE_REF"
+  # An export, not a git worktree: that would be registered in the shared .git.
+  mkdir "$work/base"
+  git -C "$repo" archive "$UI_CHECK_BASE_REF" | tar -xf - -C "$work/base"
   # The offline benchmark report is built first (ui/package.json "build"); the
   # console imports it from node_modules/.cache, here the shared install's, which
   # every build of this checkout rebuilds before use.
@@ -125,11 +160,19 @@ status=0
 node tests/browser/ui-check.mjs --base "http://127.0.0.1:$port" --password-file "$work/pw" \
   --widths "${UI_CHECK_WIDTHS:-1440,1024}" --locales "${UI_CHECK_LOCALES:-zh,en}" \
   --out "$out" ${routes_arg[@]+"${routes_arg[@]}"} ${compare_arg[@]+"${compare_arg[@]}"} || status=$?
-git -C "$root" worktree remove --force "$work/base" 2>/dev/null || true
+# The base checkout still stands here: draw its components beside this one's.
+if [ "$status" -eq 0 ] && [ -f "$work/base-dist/index.html" ] && ! git -C "$repo" diff --quiet "$UI_CHECK_BASE_REF" -- ui/src/components/ui ui/src/ui-kit ui/src/theme ui/src/app.css ui/src/styles.css ui/tests/browser/gallery; then
+  echo "ui-check: comparing the shared components"
+  node tests/browser/component-gallery.mjs --base-src "$work/base/ui/src" --out "$out/components" || status=$?
+fi
 if [ "$status" -eq 0 ] && [ ! -s "$out/results.json" ]; then echo "ui-check: the checker produced no results; failing" >&2; status=2; fi
 if [ "$status" -eq 0 ]; then
   echo "ui-check: checking resource detail spacing and network tables"
   node tests/browser/detail-spacing.mjs "$out/detail-spacing" > "$work/detail-spacing.log" 2>&1 || { status=$?; tail -30 "$work/detail-spacing.log" >&2; }
 fi
 if [ "$status" -eq 0 ] && [ ! -s "$out/detail-spacing/measurements.json" ]; then echo "ui-check: the detail-spacing checker produced no measurements; failing" >&2; status=2; fi
+if [ "$status" -eq 0 ]; then
+  echo "ui-check: walking the main operations"
+  "${UI_BROWSER_PYTHON:-python3}" -B "$root/test/e2e/ui_flows.py" --server-bin "$work/gpuworks" --out "$out/flows" || status=$?
+fi
 exit "$status"

@@ -1,6 +1,7 @@
 import { createHugeIcon } from "@/lib/huge-icon";
 import Activity01 from "@hugeicons/core-free-icons/Activity01Icon";
 import AiMagic from "@hugeicons/core-free-icons/AiMagicIcon";
+import Calendar03 from "@hugeicons/core-free-icons/Calendar03Icon";
 import ChartHistogram from "@hugeicons/core-free-icons/ChartHistogramIcon";
 import ChartLineData01 from "@hugeicons/core-free-icons/ChartLineData01Icon";
 import Cloud from "@hugeicons/core-free-icons/CloudIcon";
@@ -23,12 +24,17 @@ import Settings01 from "@hugeicons/core-free-icons/Settings01Icon";
 import ShipWheel from "@hugeicons/core-free-icons/ShipWheelIcon";
 import SidebarLeft01 from "@hugeicons/core-free-icons/SidebarLeft01Icon";
 import TestTube01 from "@hugeicons/core-free-icons/TestTube01Icon";
+import Moon01 from "@hugeicons/core-free-icons/Moon01Icon";
 import TimeSchedule from "@hugeicons/core-free-icons/TimeScheduleIcon";
 import ConnectIcon from "@hugeicons/core-free-icons/ConnectIcon";
 import Filter from "@hugeicons/core-free-icons/FilterIcon";
 import Cancel01 from "@hugeicons/core-free-icons/Cancel01Icon";
 import Refresh01 from "@hugeicons/core-free-icons/Refresh01Icon";
+import Search01 from "@hugeicons/core-free-icons/Search01Icon";
 import ArrowDown01 from "@hugeicons/core-free-icons/ArrowDown01Icon";
+import ArrowUp01 from "@hugeicons/core-free-icons/ArrowUp01Icon";
+import Play from "@hugeicons/core-free-icons/PlayIcon";
+import Stop from "@hugeicons/core-free-icons/StopIcon";
 import ArrowRight01 from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import User from "@hugeicons/core-free-icons/UserIcon";
 import Building03 from "@hugeicons/core-free-icons/Building03Icon";
@@ -63,6 +69,7 @@ import ArrowShrink01 from "@hugeicons/core-free-icons/ArrowShrink01Icon";
 export const ConsoleIcon = {
   dashboard: createHugeIcon(DashboardSquare01),
   monitor: createHugeIcon(Activity01),
+  sleep: createHugeIcon(Moon01),
   scheduling: createHugeIcon(TimeSchedule),
   analytics: createHugeIcon(ChartHistogram),
   logs: createHugeIcon(Note01),
@@ -91,6 +98,10 @@ export const ConsoleIcon = {
   filter: createHugeIcon(Filter),
   close: createHugeIcon(Cancel01),
   refresh: createHugeIcon(Refresh01),
+  search: createHugeIcon(Search01),
+  up: createHugeIcon(ArrowUp01),
+  start: createHugeIcon(Play),
+  stop: createHugeIcon(Stop),
   chevronDown: createHugeIcon(ArrowDown01),
   chevronRight: createHugeIcon(ArrowRight01),
   account: createHugeIcon(User),
@@ -112,6 +123,7 @@ export const ConsoleIcon = {
   check: createHugeIcon(Tick02),
   decision: createHugeIcon(GitBranch),
   locked: createHugeIcon(Locked),
+  calendar: createHugeIcon(Calendar03),
   download: createHugeIcon(Download01),
   fullscreen: createHugeIcon(ArrowExpand01),
   exitFullscreen: createHugeIcon(ArrowShrink01),

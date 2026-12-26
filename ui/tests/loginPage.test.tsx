@@ -556,3 +556,100 @@ test("the zh page names the tenant in Chinese", async () => {
     await i18n.changeLanguage("en");
   }
 });
+
+test("empty or whitespace credentials are rejected before calling the server and focus the first invalid field", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  const requests: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    requests.push(String(input));
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+  render(page());
+  const user = userEvent.setup();
+  const submit = await screen.findByRole("button", { name: "Sign in" });
+  await user.click(submit);
+  assert.ok(await screen.findByText(locale("auth").usernameRequired));
+  assert.ok(screen.getByText(locale("auth").passwordRequired));
+  assert.equal(document.activeElement, screen.getByLabelText("Username"));
+  assert.equal(requests.length, 0);
+
+  await user.type(screen.getByLabelText("Username"), "   ");
+  await user.type(screen.getByLabelText("Password"), "   ");
+  await user.click(submit);
+  assert.ok(await screen.findByText(locale("auth").usernameRequired));
+  assert.ok(screen.getByText(locale("auth").passwordRequired));
+  assert.equal(requests.length, 0);
+});
+
+test("a sign-in in flight marks the submit button busy and ignores duplicate submissions", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  let requests = 0;
+  let finish!: (res: Response) => void;
+  globalThis.fetch = (async () => {
+    requests++;
+    return new Promise<Response>((resolve) => { finish = resolve; });
+  }) as typeof fetch;
+  let signedIn = 0;
+  render(page(() => { signedIn++; }));
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Username"), "admin");
+  await user.type(screen.getByLabelText("Password"), "password");
+  const submit = screen.getByRole("button", { name: "Sign in" }) as HTMLButtonElement;
+  await user.click(submit);
+  await waitFor(() => assert.equal(requests, 1));
+  assert.equal(submit.getAttribute("aria-busy"), "true");
+  assert.equal(submit.disabled, true);
+  await user.click(submit);
+  screen.getByLabelText("Password").focus();
+  await user.keyboard("{Enter}");
+  assert.equal(requests, 1);
+  finish(new Response("{}", { status: 200 }));
+  await waitFor(() => assert.equal(signedIn, 1));
+});
+
+test("editing either field clears a sign-in error, and a server 500 shows the general failure", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  globalThis.fetch = async () => new Response("", { status: 500 });
+  render(page());
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Username"), "admin");
+  await user.type(screen.getByLabelText("Password"), "password{Enter}");
+  assert.equal((await screen.findByRole("alert")).textContent, locale("auth").failed);
+
+  await user.type(screen.getByLabelText("Username"), "2");
+  assert.equal(screen.queryByRole("alert"), null);
+});
+
+test("autofill attributes, password visibility toggle, and password non-leakage into DOM attributes", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  render(page());
+  const user = userEvent.setup();
+  const username = (await screen.findByLabelText("Username")) as HTMLInputElement;
+  const password = screen.getByLabelText("Password") as HTMLInputElement;
+  assert.equal(username.getAttribute("autocomplete"), "username");
+  assert.equal(password.getAttribute("autocomplete"), "current-password");
+  assert.equal(password.type, "password");
+  assert.equal(password.getAttribute("spellcheck"), "false");
+  assert.equal(password.getAttribute("autocapitalize"), "off");
+  assert.equal(password.getAttribute("autocorrect"), "off");
+
+  const secret = "S3cr3t!Pass#99";
+  await user.type(password, secret);
+  assert.equal(document.body.innerHTML.includes(secret), false, "password must not appear in serialized DOM");
+  for (const el of document.body.querySelectorAll("*")) {
+    for (const attr of Array.from(el.attributes)) {
+      assert.equal(attr.value.includes(secret), false, `password leaked into attribute ${attr.name}`);
+    }
+  }
+
+  const show = screen.getByRole("button", { name: locale("common").actions.showPassword });
+  assert.equal(show.getAttribute("aria-pressed"), "false");
+  await user.click(show);
+  assert.equal(password.type, "text");
+  assert.equal(password.value, secret);
+  const hide = screen.getByRole("button", { name: locale("common").actions.hidePassword });
+  assert.equal(hide.getAttribute("aria-pressed"), "true");
+  hide.focus();
+  await user.keyboard("{Enter}");
+  assert.equal(password.type, "password");
+});

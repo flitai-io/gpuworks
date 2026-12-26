@@ -6,6 +6,10 @@ import { I18nextProvider } from "react-i18next";
 import { installPullFake } from "./helpers/pullFake.ts";
 import { APIError } from "../src/apiError.ts";
 
+// jsdom lacks the pointer capture used by the console switch.
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
+
 const { i18n, locale } = await createI18n(["settings", "nodes"]);
 const { cleanup, render, screen, waitFor, within, fireEvent } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
@@ -74,7 +78,9 @@ function setupHTTP(groups: Parameters<typeof installPullFake>[1] = { groups: GRO
   render(<I18nextProvider i18n={i18n}><SyncGroups /></I18nextProvider>);
   return { requests, user: userEvent.setup({ document: dom.window.document }) };
 }
-const rows = () => within(screen.getByRole("region", { name: text.tableLabel })).getAllByRole("row").slice(1);
+const rows = () => // The empty state is a body row of one cell, not a group.
+  within(screen.getByRole("region", { name: text.tableLabel })).getAllByRole("row").slice(1)
+  .filter((row) => row.querySelectorAll("td").length > 1);
 const rowText = (row: HTMLElement) => row.textContent ?? "";
 
 test("the seeded group is an ordinary one, and the rate limit shows in MB/s", async () => {
@@ -84,7 +90,7 @@ test("the seeded group is an ordinary one, and the rate limit shows in MB/s", as
   assert.ok(seeded.includes("default-all-nodes"), seeded);
   assert.ok(seeded.includes(locale.settings.pull.rules.allNodes) && seeded.includes(text.unlimited));
   assert.ok(seeded.includes("6"), "all six nodes of the fleet");
-  assert.equal(document.querySelectorAll(".ant-tag").length, 2, "no tag beyond the two selector tags: nothing marks a group as special");
+  assert.equal(document.querySelectorAll('[data-slot="badge"]').length, 2, "no tag beyond the two selector tags: nothing marks a group as special");
   assert.ok(siteB.includes("Site B") && siteB.includes("site=idc-b") && siteB.includes("200 MB/s"), siteB);
   assert.ok(screen.getByText(text.rules), "the union / no-group semantics are explained");
 });
@@ -94,7 +100,7 @@ test("loading, empty and failed states", async () => {
   fakes.push(fake);
   fake.failNext("syncGroups", new Error("down"));
   render(<I18nextProvider i18n={i18n}><SyncGroups /></I18nextProvider>);
-  assert.ok(document.querySelector(".ant-spin-spinning"));
+  assert.ok(within(screen.getByRole("region", { name: text.tableLabel })).getByRole("status"));
   const user = userEvent.setup({ document: dom.window.document });
   await screen.findByText(fill("pull.loadFailed", { ns: "settings", detail: "down" }));
   await user.click(screen.getByRole("button", { name: action.retry }));
@@ -110,6 +116,7 @@ test("a new group converts the MB/s the form speaks into the KiB/s the API store
   const combobox = within(drawer).getByRole("combobox", { name: text.selector });
   await user.type(combobox, "gpuworks.ai/provider=runpod");
   fireEvent.keyDown(combobox, { key: "Enter", keyCode: 13, which: 13 });
+  await user.keyboard("{Escape}");
   await within(drawer).findByText(fill("pull.selector.matches", { ns: "settings", count: 1, total: 6 }));
   const value = within(drawer).getByLabelText(text.rateValue) as HTMLInputElement;
   assert.equal(value.disabled, true, "no limit until the switch is on");
@@ -300,7 +307,7 @@ test("group IDs distinguish duplicate legacy rows and their delete confirmations
   assert.ok(within(rows()[1]).getByText("#12"));
   await user.click(screen.getByRole("button", { name: fill(text.deleteGroup, { name: "same", id: 12 }) }));
   await screen.findByText(fill(text.deleteConfirm, { name: "same", id: 12 }));
-  const popover = document.querySelector(".ant-popconfirm:not(.ant-popover-hidden)") as HTMLElement;
+  const popover = await screen.findByRole("dialog");
   await user.click(within(popover).getByRole("button", { name: action.delete }));
   await waitFor(() => assert.equal(rows().length, 1));
   assert.deepEqual(fake.calls.find((call) => call.method === "deleteSyncGroup")?.args, [12]);
@@ -335,7 +342,7 @@ test("deleting asks first, says how to get every node copying again, and then re
   await user.click(screen.getByRole("button", { name: action.cancel }));
   assert.equal(fake.calls.filter((call) => call.method === "deleteSyncGroup").length, 0);
   await user.click(screen.getByRole("button", { name: fill(text.deleteGroup, { name: "default-all-nodes", id: 1 }) }));
-  const popover = document.querySelector(".ant-popconfirm:not(.ant-popover-hidden)") as HTMLElement;
+  const popover = await screen.findByRole("dialog");
   await user.click(within(popover).getByRole("button", { name: action.delete }));
   await waitFor(() => assert.equal(rows().length, 1));
   assert.deepEqual(fake.calls.find((call) => call.method === "deleteSyncGroup")?.args, [1]);
@@ -354,4 +361,37 @@ test("Escape closes the drawer and Enter in the name field saves", async () => {
   drawer = await screen.findByRole("dialog");
   await user.type(within(drawer).getByLabelText(text.name), "Lab{Enter}");
   await waitFor(() => assert.equal(fake.calls.filter((call) => call.method === "createSyncGroup").length, 1));
+});
+
+test("a label called target reaches the sync group request", async () => {
+  const { fake, user } = setup();
+  await waitFor(() => assert.equal(rows().length, 2));
+  await user.click(screen.getByRole("button", { name: new RegExp(text.new) }));
+  const drawer = await screen.findByRole("dialog");
+  await user.type(within(drawer).getByLabelText(text.name), "Prod");
+  await user.type(within(drawer).getByRole("combobox", { name: text.selector }), "target=prod{Enter}{Escape}");
+  await user.click(within(drawer).getByRole("button", { name: saveName }));
+  await waitFor(() => assert.deepEqual(fake.calls.find((call) => call.method === "createSyncGroup")?.args[0], {
+    name: "Prod", node_requirements: { target: ["prod"] }, rate_limit_kib_s: 0,
+  }));
+});
+
+test("correct a missing rate and keep typing across wheel events", async () => {
+  const { fake, user } = setup();
+  await waitFor(() => assert.equal(rows().length, 2));
+  await user.click(screen.getByRole("button", { name: new RegExp(text.new) }));
+  const drawer = await screen.findByRole("dialog");
+  await user.type(within(drawer).getByLabelText(text.name), "Limited");
+  await user.click(within(drawer).getByRole("switch", { name: text.rateLimit }));
+  const rate = within(drawer).getByRole("spinbutton");
+  await user.type(rate, "{Enter}");
+  await within(drawer).findByText(text.rateRequired);
+  assert.ok(document.activeElement === rate);
+  await user.keyboard("1");
+  fireEvent.wheel(rate, { deltaY: 20 });
+  assert.ok(document.activeElement === rate);
+  await user.keyboard("00{Enter}");
+  await waitFor(() => assert.deepEqual(fake.calls.find((call) => call.method === "createSyncGroup")?.args[0], {
+    name: "Limited", node_requirements: {}, rate_limit_kib_s: 102400,
+  }));
 });

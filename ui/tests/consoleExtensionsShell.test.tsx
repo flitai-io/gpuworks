@@ -36,7 +36,6 @@ const common = locale.common;
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter } = await import("react-router-dom");
-const { ConfigProvider } = await import("antd");
 const { default: App } = await import("../src/App.tsx");
 const registry = await import("../src/extensions/index.ts");
 const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
@@ -122,9 +121,7 @@ after(() => closeChannels());
 async function mountApp(path: string) {
   render(
     <I18nextProvider i18n={i18n}>
-      <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter initialEntries={[path]}><App /></MemoryRouter>
-      </ConfigProvider>
     </I18nextProvider>,
   );
   await screen.findByRole("complementary", { name: common.header.navigation });

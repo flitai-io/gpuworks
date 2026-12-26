@@ -213,7 +213,7 @@ def run_case(args, report, secrets):
             assert browser_run.value.json() == run, 'Page GET differs from independent API read'
             expect(page.get_by_role('heading', name=title, exact=True)).to_be_visible()
             expect(page.locator('canvas')).to_have_count(2)
-            page.locator(f'.ant-table-row[data-row-key="{selected_seq}"]').first.click()
+            page.locator(f'[data-slot=table-row][data-row-key="{selected_seq}"]').first.click()
             metrics = check_curve_metric_layout(page)
             metrics.get_by_text('TTFT', exact=True).click()
             expect(metrics.get_by_role('radio', name='TTFT', exact=True)).to_be_checked()
@@ -236,7 +236,7 @@ def run_case(args, report, secrets):
             root = page.locator('.benchmark-report-export')
             page.evaluate('window.scrollTo(0, 0)')
             page.mouse.move(0, 0)
-            for table in root.locator('.ant-table-body, .ant-table-content').all():
+            for table in root.locator('[data-slot=data-table-scroll-area]').all():
                 assert table.evaluate('(el) => el.scrollWidth <= el.clientWidth + 1'), 'Export clips selected table columns'
             bounds = root.evaluate('''el => {
                 const r=el.getBoundingClientRect();
@@ -323,7 +323,7 @@ def run_case(args, report, secrets):
                 seq = next((p['seq'] for p in payload['pareto'] if p['seq'] != selected_seq), selected_seq)
                 html.locator(f'#all-points tr[data-seq="{seq}"] td').first.click()
                 expect(html.locator(f'#all-points tr[data-seq="{seq}"]')).to_have_attribute('data-offline-selected','')
-                expect(html.locator('[data-report-pareto] .ant-descriptions-item-content').first).to_contain_text(f'#{seq}')
+                expect(html.locator('[data-report-pareto] [data-slot=detail-list-value]').first).to_contain_text(f'#{seq}')
             assert not external_requests, 'Chart interaction attempted an external request'
             assert not page_errors, f'Browser errors: {page_errors}'
             report['checks'] = {'html_pixel_difference': html_difference, 'png_pixel_difference': png_difference,

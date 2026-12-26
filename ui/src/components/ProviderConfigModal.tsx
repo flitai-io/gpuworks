@@ -24,8 +24,8 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Field, FieldLabel } from "./ui/field";
 import { Input } from "./ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "./ui/select";
-import { TabItem, Tabs, TabsList } from "./ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../ui-kit/Select";
+import { TabItem, Tabs, TabsList } from "../ui-kit/Tabs";
 
 /** What the vendors' form holds: the name, and the credential fields the chosen kind's schema declares. */
 interface FormValues {
@@ -221,7 +221,7 @@ export default function ProviderConfigModal({
   return (
     <>
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }} disablePointerDismissal>
-      <DialogContent size="lg" closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} className="flex max-h-[calc(100dvh-32px)] flex-col gap-4">
+      <DialogContent size="lg" closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} className="flex flex-col gap-4">
         <DialogHeader>
           <DialogTitle>{t("config.title", { operation: t(provider ? "config.edit" : "config.add"), provider: providerLabel })}</DialogTitle>
         </DialogHeader>
@@ -233,12 +233,12 @@ export default function ProviderConfigModal({
             <>
               {provider ? (
                 <Field>
-                  <FieldLabel htmlFor={kindId}>{t("config.type")}</FieldLabel>
+                  <FieldLabel className="w-fit max-w-full" htmlFor={kindId}>{t("config.type")}</FieldLabel>
                   <Input id={kindId} value={kindLabel(provider.kind)} disabled readOnly />
                 </Field>
               ) : group && (
                 <Field>
-                  <FieldLabel htmlFor={clusterChosen ? undefined : kindId}>{t("config.type")}</FieldLabel>
+                  <FieldLabel className="w-fit max-w-full" htmlFor={clusterChosen ? undefined : kindId}>{t("config.type")}</FieldLabel>
                   {/* The platform type first, as tabs; picking one moves to its first platform. */}
                   {/* On a tray, so the types not chosen read as choices too. */}
                   <Tabs
@@ -267,8 +267,8 @@ export default function ProviderConfigModal({
               {/* What adding this platform leads to: each resource it connects, and how that resource becomes compute nodes. */}
               {!provider && connects.length > 0 && (
                 <div className="flex min-w-0 flex-col gap-1.5">
-                  <span id={connectsId} className="px-1.5 text-body font-medium text-fg-muted">{t("config.connects")}</span>
-                  <ul aria-labelledby={connectsId} className="m-0 flex list-none flex-col gap-1.5 px-1.5 py-0 text-label text-fg-subtle">
+                  <span id={connectsId} className="text-body font-medium text-fg-default">{t("config.connects")}</span>
+                  <ul aria-labelledby={connectsId} className="m-0 flex list-none flex-col gap-1.5 p-0 text-label text-fg-subtle">
                     {connects.map((resource) => (
                       <li key={resource.type} className="flex items-baseline gap-2">
                         <span className="flex-none"><PlatformResourceBadge resource={resource} /></span>
@@ -286,7 +286,7 @@ export default function ProviderConfigModal({
               <FormField control={form.control} name="name" label={t("config.name")} required rules={{ validate: (value) => value.trim() !== "" || t("config.nameRequired") }}>
                 {(binding) => <Input {...binding} disabled={locked} placeholder={t("config.namePlaceholder", { kind: selectedKind ? kindLabel(selectedKind.kind) : "provider" })} />}
               </FormField>
-              {(selectedKind?.credential_fields ?? []).length > 0 && <h3 className="m-0 px-1.5 pt-1 text-body font-semibold text-fg-default">{t("config.credentials")}</h3>}
+              {(selectedKind?.credential_fields ?? []).length > 0 && <h3 className="m-0 pt-1 text-body font-semibold text-fg-default">{t("config.credentials")}</h3>}
               {(selectedKind?.credential_fields ?? []).map((field) => (
                 <CredentialFieldInput key={`${kind}:${field.extra ? "extra" : "base"}:${field.name}`} control={form.control} field={field} editing={editing} disabled={locked} />
               ))}
@@ -320,7 +320,7 @@ export default function ProviderConfigModal({
   );
 }
 
-const HINT = "m-0 px-1.5 text-label text-fg-subtle";
+const HINT = "m-0 text-label text-fg-subtle";
 
 /** One credential field of the kind's schema: its label, placeholder and whether it is a secret are the server's. */
 function CredentialFieldInput({ control, field, editing, disabled }: { control: Control<FormValues>; field: ProviderCredentialField; editing: boolean; disabled: boolean }) {

@@ -15,7 +15,7 @@ def text_inventory(page, logs, report):
     report['last_step'] = 'logs-text-inventory'
     fields = (
         page.get_by_placeholder(logs['search']['placeholder'], exact=True),
-        page.locator('.ant-select-auto-complete input[role="combobox"]'),
+        page.get_by_placeholder(logs['search']['instancePlaceholder'], exact=True),
         page.get_by_role('combobox', name=logs['search']['nodePlaceholder'], exact=True),
     )
     for field, placeholder in zip(fields, (
@@ -24,11 +24,7 @@ def text_inventory(page, logs, report):
         expect(field).to_be_visible(timeout=12000)
         expect(field).to_be_enabled()
         expect(field).to_have_value('')
-        if field is fields[0]:
-            expect(field).to_have_attribute('placeholder', placeholder)
-        else:
-            wrapper = field.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " ant-select ")][1]')
-            expect(wrapper.locator('.ant-select-selection-placeholder')).to_have_text(placeholder)
+        expect(field).to_have_attribute('placeholder', placeholder)
         check(field.get_attribute('readonly') is None, 'log text control is read-only')
         check(field.get_attribute('required') is None, 'log text control is required')
         check(field.get_attribute('maxlength') is None, 'log text control has an undeclared maximum')
@@ -61,21 +57,20 @@ def option_inventory(page, logs, report):
     for label, labels, selected in cases:
         control = page.get_by_role('combobox', name=label, exact=True)
         expect(control).to_be_enabled()
-        wrapper = control.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " ant-select ")][1]')
         if selected is not None:
-            expect(wrapper.locator('.ant-select-selection-item')).to_have_text(selected)
+            expect(control).to_have_text(selected)
         else:
-            expect(wrapper.locator('.ant-select-selection-placeholder')).to_have_text(label)
-            expect(wrapper.locator('.ant-select-selection-item')).to_have_count(0)
+            expect(control).to_have_text(label)
+            expect(control).to_have_attribute('data-placeholder', '')
         control.press('ArrowDown')
-        expect(control).to_have_attribute('aria-expanded', 'true')
-        options = page.locator('.ant-select-dropdown:visible .ant-select-item-option')
+        expect(page.get_by_role('listbox')).to_be_visible()
+        options = page.get_by_role('option')
         expect(options).to_have_count(len(labels), timeout=12000)
         for index, value in enumerate(labels):
-            expect(options.nth(index)).to_have_attribute('title', value)
+            expect(options.nth(index)).to_have_accessible_name(value)
             expect(options.nth(index)).to_have_text(value)
-            expect(options.nth(index)).not_to_have_class(re.compile(r'\bant-select-item-option-disabled\b'))
-        control.press('Escape')
+            expect(options.nth(index)).to_be_enabled()
+        page.keyboard.press('Escape')
         expect(control).to_have_attribute('aria-expanded', 'false')
         expect(control).to_be_focused()
         observed.append({'name': label, 'default': selected, 'choices': labels, 'disabled': False})
@@ -86,7 +81,7 @@ def exercise_text_inputs(page, context, server, logs, report, selected, target, 
     """Independently isolate normalization and real clipboard diagnostics."""
     query = selected['q']
     search = page.get_by_placeholder(logs['search']['placeholder'], exact=True)
-    instance = page.locator('.ant-select-auto-complete input[role="combobox"]')
+    instance = page.get_by_placeholder(logs['search']['instancePlaceholder'], exact=True)
     node = page.get_by_role('combobox', name=logs['search']['nodePlaceholder'], exact=True)
     without_query = {key: value for key, value in selected.items() if key != 'q'}
     family = report.get('check_family', 'all')

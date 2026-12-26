@@ -25,8 +25,6 @@ const Page = require('./src/pages/InferenceTemplatesPage').default;
 const DetailPage = require('./src/pages/InferenceTemplateDetailPage').default;
 const {SideDrawer} = require('./src/ui-kit/SideDrawer');
 const MonitorPage = require('./src/pages/monitor/MonitorPage').default;
-const {ConfigProvider} = require('antd');
-const {themeConfig} = require('./src/theme/tokens');
 api.monitorOverview = async () => require('./tests/fixtures/monitor-overview.json');
 api.monitorDistributions = async () => ({from_ms:0,to_ms:0,token_buckets:[0,2,4],ttft_bounds_ms:[100],input_output:[],uncached_ttft:[],coverage:{total:0,with_usage:0,with_cache:0}});
 api.monitorMetrics = async () => ({items:[]});
@@ -58,10 +56,10 @@ const locale = new URLSearchParams(location.search).get('locale') || 'en';
 const catalogPath = '/inference-templates';
 function fixturePage() {
   if (drawer) return h(SideDrawer,{open:true,onClose(){},title:'Geometry drawer'},'Drawer body');
-  if (monitor) return h(ConfigProvider,{theme:themeConfig},h(MonitorPage));
+  if (monitor) return h(MonitorPage);
   return h(Routes,null,
     h(Route,{path:catalogPath, element:h(Page)}),
-    h(Route,{path:catalogPath+'/*', element:h(ConfigProvider,{theme:themeConfig},h(DetailPage))}));
+    h(Route,{path:catalogPath+'/*', element:h(DetailPage)}));
 }
 i18n.init({lng:locale,defaultNS:'inferenceTemplates',interpolation:{escapeValue:false},resources:{en:{
  monitoring:require('./src/i18n/locales/en/monitoring.json'),inferenceTemplates:require('./src/i18n/locales/en/inferenceTemplates.json'),common:require('./src/i18n/locales/en/common.json')
@@ -263,7 +261,7 @@ class TemplateCatalogLayout(unittest.TestCase):
                 const host = document.createElement('table');
                 host.innerHTML = `<tbody><tr>
                   <td data-slot="table-cell"><a href="/nodes">Node</a><a href="/nodes" aria-disabled="true" class="text-fg-muted">Disabled</a><a href="/nodes" data-slot="button" class="text-fg-on-primary-action">Button</a><span>Plain</span></td>
-                  <td class="ant-table-cell"><a href="/gpus">GPU</a><a class="ant-btn text-fg-danger" href="/delete">Action</a></td>
+                  <td data-slot="table-cell"><a href="/gpus">GPU</a><a role="button" class="text-fg-danger" href="/delete">Action</a></td>
                 </tr></tbody>`;
                 document.body.append(host);
                 const probe = document.createElement('span'); host.append(probe);

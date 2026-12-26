@@ -285,7 +285,7 @@ test("empty selection cannot open a preview and history remains available withou
   const state = backend(); mount(true, undefined, []);
   const button = screen.getByRole("button", { name: k.selected }) as HTMLButtonElement;
   assert.equal(button.disabled, true);
-  assert.equal(document.querySelector(".ant-card"), null);
+  assert.equal(document.querySelector('[data-slot="card"]'), null);
   assert.equal(screen.queryByText(k.empty), null);
   fireEvent.click(button);
   assert.equal(state.previews.length, 0);

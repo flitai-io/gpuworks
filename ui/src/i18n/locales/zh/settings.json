@@ -1,4 +1,7 @@
 {
+  "rowBusy": "正在处理操作，请稍候",
+  "firstRow": "已在第一行",
+  "lastRow": "已在最后一行",
   "accessAddress": {
     "title": "访问地址",
     "url": "访问地址",

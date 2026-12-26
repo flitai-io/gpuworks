@@ -1,9 +1,9 @@
+import { DetailList } from "../../components/ui/detail-list";
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { InferenceSpec } from "../../api";
-import { DetailList } from "../../components/ui/detail-list";
-import { Button } from "../../components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { FramedTable, RowExpandButton } from "../../ui-kit/FramedTable";
 import { formatBytes } from "../../format";
 import { DetailField } from "./SpecFacts";
 
@@ -15,11 +15,11 @@ function DependencyRow({ label, summary, children }: { label: string; summary: s
     <DetailField label={label}>
       <div className="flex flex-wrap items-center justify-end gap-x-2">
         <span className="min-w-0">{summary}</span>
-        <Button size="xs" variant="link" aria-expanded={expanded} aria-controls={expanded ? id : undefined}
-          onClick={() => setExpanded(!expanded)}>{t(expanded ? "facts.hideDetails" : "facts.showDetails")}</Button>
+        <RowExpandButton expanded={expanded} controls={expanded ? id : undefined}
+          onToggle={() => setExpanded(!expanded)} label={t(expanded ? "facts.hideDetails" : "facts.showDetails")} />
       </div>
     </DetailField>
-    {expanded && <div role="group" id={id} className="grid min-w-0 gap-3">{children}</div>}
+    {expanded && <div role="group" id={id} data-row-detail="" className="relative grid min-w-0 gap-3">{children}</div>}
   </>;
 }
 
@@ -29,7 +29,7 @@ export function SpecAssets({ assets }: { assets: InferenceSpec["assets"] }) {
   if (!assets?.length) return null;
   return <section aria-labelledby={headingId} className="grid min-w-0 gap-2">
     <h5 id={headingId} className="m-0 text-base font-semibold">{t("facts.assets")}</h5>
-    <Table aria-labelledby={headingId} size="sm" variant="bordered" className="min-w-[32rem] table-fixed">
+    <FramedTable aria-labelledby={headingId} size="sm" className="min-w-[32rem] table-fixed">
       <TableHeader><TableRow>
         <TableHead scope="col">{t("facts.file")}</TableHead>
         <TableHead scope="col" className="w-24">{t("facts.size")}</TableHead>
@@ -42,7 +42,7 @@ export function SpecAssets({ assets }: { assets: InferenceSpec["assets"] }) {
         <TableCell className="whitespace-normal [overflow-wrap:anywhere]"><code>{asset.sha256}</code></TableCell>
         <TableCell className="whitespace-normal [overflow-wrap:anywhere]">{asset.unpack_to ? <code>{asset.unpack_to}</code> : "—"}</TableCell>
       </TableRow>)}</TableBody>
-    </Table>
+    </FramedTable>
   </section>;
 }
 

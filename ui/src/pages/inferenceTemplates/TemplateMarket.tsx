@@ -1,3 +1,4 @@
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -8,7 +9,7 @@ import { PAGE_SIZE_OPTIONS, loadColumnPrefs } from "../../components/resourceTab
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
-import { Input } from "../../components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group";
 import { FilterChips } from "../../ui-kit/FilterChips";
 import { Notice } from "../../ui-kit/Notice";
 import { formatTimeSec } from "../../i18n/datetime";
@@ -271,13 +272,16 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
           <Checkbox checked={!!query.compatible_only} onCheckedChange={value => apply({ compatible_only: value || undefined })} />
           {t("catalog.compatible")}
         </label>
-        <Input className="template-search w-[280px] max-w-full" aria-label={t("catalog.search")} placeholder={t("catalog.searchHint")}
-          value={draft} onChange={event => {
-            const q = event.target.value;
-            setDraft(q);
-            window.clearTimeout(timer.current);
-            if (q !== (query.q ?? "")) timer.current = window.setTimeout(() => apply({ q }), 300);
-          }} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) apply({}); }} />
+        <InputGroup className="w-72 max-w-full" role="search">
+          <InputGroupAddon><ConsoleIcon.search size={16} aria-hidden /></InputGroupAddon>
+          <InputGroupInput aria-label={t("catalog.search")} placeholder={t("catalog.searchHint")}
+            value={draft} onChange={event => {
+              const q = event.target.value;
+              setDraft(q);
+              window.clearTimeout(timer.current);
+              if (q !== (query.q ?? "")) timer.current = window.setTimeout(() => apply({ q }), 300);
+            }} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) apply({}); }} />
+        </InputGroup>
       </>}
       toolbarExtra={options && <span className="text-label text-fg-muted">
         {t("views.lastVerified")} {options.last_verified_at ? formatTimeSec(options.last_verified_at) : t("market.unknown")}

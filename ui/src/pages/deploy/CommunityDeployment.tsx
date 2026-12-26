@@ -5,7 +5,7 @@ import { api, type CommunityCopy, type CommunityCheck, type CommunityEvaluation,
 import { APIError, apiErrorText } from "../../apiError";
 import { Button } from "../../components/ui/button";
 import { DetailList } from "../../components/ui/detail-list";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "../../components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../../ui-kit/Select";
 import { Input } from "../../components/ui/input";
 import { Notice } from "../../ui-kit/Notice";
 import { CopyIdentity, Risks } from "../inferenceTemplates/CommunityReview";

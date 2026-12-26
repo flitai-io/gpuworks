@@ -13,9 +13,10 @@ const apiModule = await import("../src/api.ts");
 const { RegisterPathModal } = await import("../src/pages/ModelsPageParts.tsx");
 const { FeedbackHost, message: feedback } = await import("../src/ui-kit/feedback");
 const { APIError } = await import("../src/apiError.ts");
-const { message } = await import("antd");
 const { RegisterModal } = await import("../src/pages/models/RegisterModelModal.tsx");
 const { default: RegisterStorageModelModal } = await import("../src/pages/storage/RegisterStorageModelModal.tsx");
+const { chooseOption } = await import("./helpers/zeronSelect.ts");
+const { pickNodes } = await import("./helpers/nodePicker.ts");
 
 const api = apiModule.api;
 const original = { importStorage: api.importStorage, storages: api.storages, registerModelPath: api.registerModelPath, registerLocalModel: api.registerLocalModel, previewLocalModel: api.previewLocalModel, imageVersions: api.imageVersions, nodesPage: api.nodesPage, nodes: api.nodes };
@@ -31,8 +32,7 @@ const nodes = [{ uuid: "n1", hostname: "gpu3", gpu_count: 8, state: "online" }] 
 const model = { id: 9, source: "modelscope", source_id: "Qwen/Qwen3-8B", name: "Qwen3-8B" } as never;
 
 async function fillPath(path = "/models/qwen") {
-  fireEvent.mouseDown(screen.getAllByRole("combobox").at(-1)!); // the node select has only a placeholder
-  fireEvent.click(await screen.findByText(/gpu3/));
+  await pickNodes(screen.getByRole("combobox", { name: models.detail.node }), /gpu3/);
   fireEvent.change(screen.getByPlaceholderText("/models/Qwen/Qwen3-8B"), { target: { value: path } });
 }
 function renderPath() {
@@ -48,8 +48,7 @@ async function registerLocal(storages: unknown[]) {
   const bodies: unknown[] = [];
   api.registerLocalModel = (async (body: unknown) => { bodies.push(body); return {}; }) as never;
   render(<I18nextProvider i18n={i18n}><FeedbackHost /><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: models.column.source }));
-  fireEvent.click(await screen.findByText(models.register.localPath));
+  await chooseOption(screen.getByRole("combobox", { name: models.column.source }), models.register.localPath);
   return bodies;
 }
 
@@ -132,7 +131,7 @@ test("manual storage registration shows the refusal and can retry the same direc
 
 for (const entry of ["local preview", "register path", "storage import"]) {
   test(`${entry} hides force after a blocking finding or an agent upgrade error`, async (context) => {
-    const toast = context.mock.method(message, "error", () => {});
+    const toast = context.mock.method(feedback, "error", () => {});
     let error = refusal();
     let action: string;
     if (entry === "local preview") {

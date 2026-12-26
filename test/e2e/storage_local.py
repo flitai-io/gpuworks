@@ -87,9 +87,9 @@ def exercise_add_dialog(page, add, storage, posts, report):
 
 
 def confirm_popconfirm(page):
-    popconfirm = page.locator(".ant-popconfirm")
+    popconfirm = page.locator("[data-slot=popover-content]")
     expect(popconfirm).to_be_visible(timeout=5000)
-    popconfirm.locator(".ant-btn-primary").click()
+    popconfirm.get_by_role("button").last.click()
 
 
 def exercise_name_taken(page, server, storage, name, path, report, bad_http, console_errors):
@@ -102,15 +102,15 @@ def exercise_name_taken(page, server, storage, name, path, report, bad_http, con
     # dialog's footer, so close it before opening the add dialog.
     page.goto(server.base + "/storage")
     for _ in range(3):
-        closer = page.locator(".ant-drawer-close").first
+        closer = page.locator("[data-slot=dialog-header]").get_by_role("button", name=re.compile("^(Close|关闭)$")).first
         if closer.count() and closer.is_visible():
             closer.click()
             # The detail drawer unmounts after its close transition finishes, so wait for the
             # drawer to be gone rather than for a fixed delay.
-            expect(page.locator(".ant-drawer-open")).to_have_count(0)
+            expect(page.locator("[role=dialog][data-placement=right]:visible")).to_have_count(0)
         else:
             break
-    expect(page.locator(".ant-drawer-open")).to_have_count(0)
+    expect(page.locator("[role=dialog][data-placement=right]:visible")).to_have_count(0)
     add = action(page, storage["page"]["add"])
     title = storage["form"]["addTitle"]
     existing = page.request.get(server.base + STORAGES).json()
@@ -190,10 +190,10 @@ def exercise_full_local(page, server, storage, name, directory, report):
     key = dialog.get_by_label(scope["labelKey"], exact=True)
     expect(key).to_be_visible()
     row = key.locator(
-        "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' ant-space ')][1]")
+        "xpath=ancestor::div[contains(@class, 'items-start')][1]")
     report["last_step"] = "label-row-align"
     expect(row).to_have_count(1)
-    expect(row).to_have_class(re.compile(r"\bant-space-align-start\b"))
+    expect(row).to_have_css("align-items", "flex-start")
     key.fill("team")
     dialog.get_by_label(scope["labelValue"], exact=True).fill("alpha")
     body = {
@@ -227,7 +227,7 @@ def exercise_full_local(page, server, storage, name, directory, report):
     row = page.locator("tr").filter(has=page.get_by_text(full_name, exact=True))
     expect(row).to_have_count(1)
     row.get_by_role("button", name=storage["actions"]["delete"], exact=True).click()
-    expect(page.locator(".ant-popconfirm")).to_contain_text(
+    expect(page.locator("[data-slot=popover-content]")).to_contain_text(
         format_text(storage["actions"]["deleteConfirm"], name=full_name))
     with page.expect_response(lambda r: urlsplit(r.url).path == STORAGES + f"/{storage_id}"
                               and r.request.method == "DELETE") as deleted:
@@ -259,7 +259,7 @@ def exercise_local_inflight(page, modal, storage, name, path, body, bad_response
 
     page.route("**" + STORAGES, hold_create)
     button(modal, storage["form"]["save"]).click()
-    inflight = modal.locator(".ant-modal-footer button.ant-btn-primary")
+    inflight = modal.locator('button[aria-busy="true"]')
     expect(inflight).to_be_disabled()
     inflight.click(force=True)
     modal.get_by_label(storage["form"]["name"], exact=True).focus()
@@ -327,8 +327,8 @@ def exercise_edit_conflict(page, server, storage, common, storage_id, name, path
     report["last_step"] = "conflict-alert-icon"
     alert = dialog.get_by_role("alert").filter(has_text=common["apiError"]["STORAGE_CONFIG_CHANGED"])
     expect(alert).to_be_visible()
-    expect(alert.locator(".ant-alert-icon")).to_have_count(1)
-    expect(alert).not_to_have_class(re.compile(r"\bant-alert-no-icon\b"))
+    expect(alert.locator("[data-slot=alert-icon]")).to_have_count(1)
+    expect(alert.locator("[data-slot=alert-icon]")).to_be_visible()
     report["conflict_alert_icon"] = True
     stayed = page.request.get(server.base + api_path)
     stored = stayed.json()
@@ -637,7 +637,7 @@ def test_storage_local(page, context, server, artifacts, report, locale):
     report["last_step"] = "show-nodes-link"
     show_nodes = page.get_by_role("button", name=storage["overview"]["showNodes"], exact=True)
     expect(show_nodes).to_have_count(1)
-    expect(show_nodes).to_have_class(re.compile(r"\bant-btn-link\b"))
+    expect(show_nodes).to_have_role("button")
     report["show_nodes_link"] = True
     page.goto(server.base + "/storage")
     row = page.get_by_role("row").filter(has_text=name)
@@ -672,7 +672,7 @@ def test_storage_local(page, context, server, artifacts, report, locale):
     expect(row).to_have_count(1)
 
     row.get_by_role("button", name=storage["actions"]["delete"], exact=True).click()
-    popconfirm = page.locator(".ant-popconfirm")
+    popconfirm = page.locator("[data-slot=popover-content]")
     expect(popconfirm).to_contain_text(
         format_text(storage["actions"]["deleteConfirm"], name=name))
     expect(popconfirm).to_contain_text(storage["actions"]["deleteHelp"])

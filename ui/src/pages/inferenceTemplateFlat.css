@@ -30,10 +30,6 @@
   background: #fff;
 }
 
-.template-filter-bar .ant-input-search {
-  width: min(360px, 40vw);
-}
-
 .template-organization-section {
   margin-top: 18px;
 }
@@ -122,10 +118,6 @@
 @media (max-width: 900px) {
   .template-model-catalog-row {
     grid-template-columns: 1fr;
-  }
-
-  .template-filter-bar .ant-input-search {
-    width: 100%;
   }
 }
 

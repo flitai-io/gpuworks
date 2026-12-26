@@ -8,7 +8,7 @@ import { useKubeDefaults } from "../../kubeClusters";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "../../components/ui/accordion";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
-import { Switch } from "../../components/ui/switch";
+import { Switch } from "../../ui-kit/Switch";
 import { message } from "../../ui-kit/feedback";
 import { FormField } from "../../ui-kit/form/FormField";
 import { formSubmit } from "../../ui-kit/form/submit";
@@ -236,9 +236,9 @@ export function useKubeClusterForm({ open, onCreated, onEdited, onClose, prefill
       {prefill && (
         // A field like the others: its label above, what it does said once below.
         <div className="flex min-w-0 flex-col gap-1.5" data-form-field="pools">
-          <span className="px-1.5 text-body font-medium text-fg-muted">{t("drawer.pools")}<span aria-hidden="true"> *</span></span>
+          <span className="text-body font-medium text-fg-default">{t("drawer.pools")}<span aria-hidden="true"> *</span></span>
           <KubePoolPicker pools={prefill.pools} selected={poolIds} onChange={setPoolIds} disabled={saving} label={t("drawer.pools")} />
-          <span className="px-1.5 text-label text-fg-subtle">{t("pools.autoJoin")}</span>
+          <span className="text-label text-fg-subtle">{t("pools.autoJoin")}</span>
         </div>
       )}
       {!prefill && <FormField control={form.control} name="node_selector" label={t("drawer.nodeSelector")}

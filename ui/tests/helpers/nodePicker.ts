@@ -43,7 +43,9 @@ export async function findNodeOption(box: HTMLElement, name: string | RegExp): P
   const { waitFor } = await rtl();
   await openNodePicker(box);
   return waitFor(() => {
-    const option = nodeOption(name);
+    // Another picker may still be closing: only this one's own list counts.
+    const list = document.getElementById(box.getAttribute("aria-controls") ?? "");
+    const option = nodeOptions().find((row) => Boolean(list?.contains(row)) && matches(row, name));
     assert.ok(option, `node ${String(name)} offered`);
     return option;
   });

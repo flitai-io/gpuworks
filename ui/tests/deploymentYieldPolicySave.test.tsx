@@ -2,27 +2,28 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import * as shapes from "./helpers/deploymentCapabilities.ts";
 import {
-  APIError, api, yieldPolicyApi, message, choosePolicy, cleanup, defaults, deployment, f, fireEvent, i18n, mount, openEditor, p, saveButton, screen, serverAnswer, spin, state, stub, summaryOf, summaryText, userEvent, waitFor, withPolicy, within, y,
+  APIError, api, yieldPolicyApi, message, choosePolicy, chosen, cleanup, defaults, deployment, f, fireEvent, i18n, mount, offeredPolicies, openEditor, p, radio, saveButton, screen, serverAnswer, spin, state, stub, summaryOf, summaryText, userEvent, waitFor, withPolicy, within, y,
   type Editor, type YieldPolicyRequest,
 } from "./helpers/yieldPolicyHarness.tsx";
+import { chooseOption, openSelect } from "./helpers/zeronSelect.ts";
 
 // What the yield policy editor saves and how it answers: the request as literal
 // JSON, success, the idle-neighbours warning, a save in flight, the bounds, the
 // server's refusals, the deployments that cannot yield or sleep, a read-only
 // user and the keyboard.
 
-const radioOf = (editor: Editor, name: string) => editor.getByRole("radio", { name }) as HTMLInputElement;
-
 test("saving shows success, reloads the deployment, restarts the editor from what is saved and updates the summary", async () => {
   stub();
   const user = mount();
+  // The modal hides the background region from role queries while editing.
+  const summary = screen.getByRole("region", { name: p.title });
   const editor = await openEditor(user);
   await choosePolicy(user, editor, "timeslice");
   await user.click(saveButton(editor));
   await waitFor(() => assert.equal(state.sent.length, 1));
   await waitFor(() => assert.equal(state.changed, 1));
   assert.ok((await screen.findAllByText(y.saved)).length > 0);
-  await waitFor(() => assert.ok((screen.getByRole("region", { name: p.title }).textContent ?? "").includes(summaryOf("Yield on a turn · idle 30 s / up to 2 min per turn"))));
+  await waitFor(() => assert.ok((summary.textContent ?? "").includes(summaryOf("Yield on a turn · idle 30 s / up to 2 min per turn"))));
   const again = within(await screen.findByRole("region", { name: y.title }));
   await again.findByRole("combobox", { name: y.policyLabel });
   assert.equal(spin(again, f.max_serve_sec)?.value, "120");
@@ -44,8 +45,7 @@ test("what is saved is the policy with the parameters that apply, as literal JSO
       fireEvent.change(spin(editor, f.max_serve_sec) as HTMLInputElement, { target: { value: "30" } });
       fireEvent.change(spin(editor, f.unfinished_wait_sec) as HTMLInputElement, { target: { value: "600" } });
       fireEvent.change(spin(editor, f.hold_max_sec) as HTMLInputElement, { target: { value: "10" } });
-      await user.click(editor.getByRole("combobox", { name: f.sleep_level }));
-      await user.click(await screen.findByText(y.sleepLevel.l1));
+      await chooseOption(editor.getByRole("combobox", { name: f.sleep_level }), y.sleepLevel.l1);
     }, { policy: "timeslice", idle_sec: 30, sleep_level: "l1", max_serve_sec: 30, unfinished: "wait", unfinished_wait_sec: 600, hold_max_sec: 10 }],
     ["abort leaves the wait time out", async (user, editor) => {
       await choosePolicy(user, editor, "timeslice");
@@ -125,8 +125,9 @@ test("a save in flight locks the form and shows it is working", async () => {
   await choosePolicy(user, editor, "idle");
   await user.click(saveButton(editor));
   await waitFor(() => assert.equal(state.sent.length, 1));
-  assert.ok(saveButton(editor).className.includes("ant-btn-loading") || saveButton(editor).disabled);
+  assert.ok(saveButton(editor).disabled);
   assert.equal(spin(editor, f.idle_sec)?.disabled, true);
+  for (const name of [y.policyLabel, f.sleep_level]) assert.equal((editor.getByRole("combobox", { name }) as HTMLButtonElement).disabled, true, name);
   assert.equal((editor.getByRole("button", { name: y.restoreDefaults }) as HTMLButtonElement).disabled, true);
   assert.equal(state.changed, 0, "nothing is saved yet");
   finish();
@@ -169,6 +170,20 @@ test("a value out of its bounds or a cleared one is flagged and cannot be saved"
   await choosePolicy(user, editor, "idle");
   assert.equal(spin(editor, f.max_serve_sec), null);
   assert.equal(saveButton(editor).disabled, false);
+});
+
+test("a value out of its bounds stays as typed when the field is left, still flagged", async () => {
+  stub();
+  const user = mount(withPolicy(defaults.timeslice));
+  const editor = await openEditor(user);
+  const idle = spin(editor, f.idle_sec) as HTMLInputElement;
+  await user.click(idle);
+  await user.keyboard("{Control>}a{/Control}14");
+  await user.tab();
+  assert.ok(document.activeElement !== idle);
+  assert.equal(idle.value, "14");
+  assert.equal(idle.getAttribute("aria-invalid"), "true");
+  assert.equal(editor.getByRole("alert").textContent, i18n.t("deployments:yieldPolicy.error.out_of_range", { field: f.idle_sec, minimum: 15, maximum: 120 }));
 });
 
 test("the idle time may not exceed the longest serving time, and the range says what the cap is now", async () => {
@@ -229,6 +244,7 @@ test("the server's refusals are shown in the user's language and nothing is mark
   for (const [error, detail] of refusals) {
     yieldPolicyApi.set = async () => { throw error; };
     const user = mount();
+    const summary = screen.getByRole("region", { name: p.title });
     const editor = await openEditor(user);
     await choosePolicy(user, editor, "idle");
     await user.click(saveButton(editor));
@@ -237,7 +253,7 @@ test("the server's refusals are shown in the user's language and nothing is mark
     assert.equal(state.changed, 0, error.code);
     // The form stays as it was, ready to be corrected.
     assert.equal(spin(editor, f.idle_sec)?.value, "60");
-    assert.ok((await summaryText()).includes(summaryOf("Never yield automatically")), "the summary still shows what is saved");
+    assert.ok((summary.textContent ?? "").includes(summaryOf("Never yield automatically")), "the summary still shows what is saved");
     // Changing anything clears the refusal.
     fireEvent.change(spin(editor, f.hold_max_sec) as HTMLInputElement, { target: { value: "999" } });
     assert.ok(screen.queryByText(i18n.t("deployments:yieldPolicy.saveFailed", { detail })) === null, error.code);
@@ -261,11 +277,9 @@ test("a deployment that cannot sleep says so and offers only the way back to nev
   const editor = await openEditor(user);
   editor.getByText(y.notSleepable);
   assert.equal(spin(editor, f.max_serve_sec)?.value, "120", "what it kept is shown");
-  await user.click(editor.getByRole("combobox", { name: y.policyLabel }));
-  const option = (policy: keyof typeof y.policy.name) => screen.getByText(`${y.policy.name[policy]} - ${y.policy.description[policy]}`).closest(".ant-select-item") as HTMLElement;
-  for (const policy of ["idle", "timeslice", "anytime"] as const) assert.ok(option(policy).className.includes("ant-select-item-option-disabled"), policy);
-  assert.ok(!option("never").className.includes("ant-select-item-option-disabled"));
-  await user.click(option("never"));
+  assert.deepEqual(await offeredPolicies(editor), { never: true, idle: false, timeslice: false, anytime: false });
+  await user.keyboard("{Escape}");
+  await choosePolicy(user, editor, "never");
   await user.click(saveButton(editor));
   await waitFor(() => assert.deepEqual(state.sent, [[1, { policy: "never" }]]));
 });
@@ -276,11 +290,7 @@ test("a multi-node or PD deployment can only never yield automatically", async (
     const user = mount(deployment(shape));
     const editor = await openEditor(user);
     editor.getByText(y.singleNodeOnly);
-    await user.click(editor.getByRole("combobox", { name: y.policyLabel }));
-    for (const policy of ["idle", "timeslice", "anytime"] as const) {
-      const option = screen.getByText(`${y.policy.name[policy]} - ${y.policy.description[policy]}`).closest(".ant-select-item") as HTMLElement;
-      assert.ok(option.className.includes("ant-select-item-option-disabled"), policy);
-    }
+    assert.deepEqual(await offeredPolicies(editor), { never: true, idle: false, timeslice: false, anytime: false });
     cleanup();
   }
   // A single-node deployment that can sleep has no such notice.
@@ -303,19 +313,13 @@ test("the server's eligibility decides, whatever the deployment's own fields say
   }));
   const editor = await openEditor(user);
   editor.getByText(i18n.t("common:apiError.SLEEP_ENGINE_UNSUPPORTED", { engine: "tgi" }));
-  await user.click(editor.getByRole("combobox", { name: y.policyLabel }));
-  for (const policy of ["idle", "timeslice", "anytime"] as const) {
-    const option = screen.getByText(`${y.policy.name[policy]} - ${y.policy.description[policy]}`).closest(".ant-select-item") as HTMLElement;
-    assert.ok(option.className.includes("ant-select-item-option-disabled"), policy);
-  }
+  assert.deepEqual(await offeredPolicies(editor), { never: true, idle: false, timeslice: false, anytime: false });
   cleanup();
   // Eligible by the server's word: every policy is offered, no notice.
   const user2 = mount(deployment({ yield_policy_eligible: { ok: true } }));
   const editor2 = await openEditor(user2);
   assert.equal(editor2.queryByText(y.notSleepable), null);
-  await user2.click(editor2.getByRole("combobox", { name: y.policyLabel }));
-  const idle = screen.getByText(`${y.policy.name.idle} - ${y.policy.description.idle}`).closest(".ant-select-item") as HTMLElement;
-  assert.ok(!idle.className.includes("ant-select-item-option-disabled"));
+  assert.deepEqual(await offeredPolicies(editor2), { never: true, idle: true, timeslice: true, anytime: true });
 });
 
 test("a read-only user sees the yield policy but cannot edit it", async () => {
@@ -333,27 +337,20 @@ test("the editor is operable from the keyboard: the select, the radios, restore 
   const policy = editor.getByRole("combobox", { name: y.policyLabel });
   policy.focus();
   assert.equal(document.activeElement, policy);
-  // The select reads key codes (which jsdom does not fill in for typed keys), so its keys are sent as events.
-  const press = (name: "ArrowDown" | "Enter") => fireEvent.keyDown(policy, { key: name, code: name, keyCode: name === "Enter" ? 13 : 40, which: name === "Enter" ? 13 : 40 });
-  // ArrowDown opens the list on the current policy, each further one moves on, Enter picks.
-  const pick = async (steps: number) => {
-    press("ArrowDown");
-    await screen.findAllByRole("option", { hidden: true });
-    for (let i = 0; i < steps; i += 1) press("ArrowDown");
-    press("Enter");
-  };
-  await pick(1);
+  // ArrowDown opens the list on the current policy, the next one moves on, Enter picks.
+  await openSelect(policy);
+  await user.keyboard("{ArrowDown}{Enter}");
   await waitFor(() => assert.equal(spin(editor, f.idle_sec)?.value, "60"));
   await choosePolicy(user, editor, "timeslice");
   assert.equal(spin(editor, f.max_serve_sec)?.value, "120");
 
   // Arrow keys walk the unfinished-request choices.
-  radioOf(editor, y.unfinished.wait).focus();
+  radio(editor, y.unfinished.wait).focus();
   await user.keyboard("{ArrowUp}");
-  assert.equal(radioOf(editor, y.unfinished.abort).checked, true);
+  assert.equal(chosen(editor, y.unfinished.abort), true);
   assert.equal(spin(editor, f.unfinished_wait_sec), null);
   await user.keyboard("{ArrowDown}");
-  assert.equal(radioOf(editor, y.unfinished.wait).checked, true);
+  assert.equal(chosen(editor, y.unfinished.wait), true);
 
   // The number field takes typed digits; restore defaults and save are reached and pressed with the keyboard.
   const hold = spin(editor, f.hold_max_sec) as HTMLInputElement;

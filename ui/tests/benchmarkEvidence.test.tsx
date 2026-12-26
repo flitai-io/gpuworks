@@ -59,6 +59,7 @@ async function show(e?: BenchmarkPointEvidence) {
 test("the section starts collapsed, opens from the keyboard, and a report capture shows it without interaction", async () => {
   const view = render(panel(evidence()));
   const header = screen.getByRole("button", { name: /Request and session evidence/ });
+  assert.equal(Boolean(header.closest(".flex-1")), true);
   assert.equal(header.getAttribute("aria-expanded"), "false");
   assert.equal(screen.queryByText("97.5%"), null);
   assert.equal(screen.queryByText("First turns"), null);
@@ -83,7 +84,7 @@ test("the report distinguishes request success from complete sessions and explai
   assert.ok(screen.getByText("97.5%"));
   assert.ok(screen.getByText("75%"));
   assert.ok(screen.getByText("3 / 4"));
-  assert.ok(screen.getByText("12"));
+  assert.ok(screen.getByText("12", { selector: '[data-slot="detail-list-value"]' }));
   const first = screen.getAllByText("First turns")[0].closest("tr")!;
   const follow = screen.getAllByText("Follow-up turns")[0].closest("tr")!;
   assert.ok(within(first).getByText("54,000 / 56,000 ms · n=3"));
@@ -108,7 +109,8 @@ test("cache coverage and weighted usage are separate and an unreported group sta
   assert.ok(within(firstCache).getByText("Unknown"));
   assert.ok(screen.getByText("Natural finish"));
   assert.ok(screen.getByText("220"));
-  assert.ok(screen.getByText(/Local counts are estimates/));
+  await userEvent.setup().hover(within(screen.getByText("Planned and observed tokens", { selector: "h3" })).getByRole("button"));
+  assert.ok(await screen.findByText(/Local counts are estimates/));
 });
 
 test("legacy and future evidence versions cannot manufacture a zero completion rate", async () => {
@@ -170,4 +172,36 @@ test("the configured tokenizer and the one that was loaded are shown apart; evid
   await show(older);
   assert.equal(described("Tokenizer configured"), "engine:artifact://tokenizer-1f2e.json");
   assert.equal(described("Tokenizer loaded"), "Unknown");
+});
+
+test("session page and disclosure survive closing the evidence section", async () => {
+  const data = evidence();
+  const sample = data.sessions![0];
+  data.sessions = Array.from({ length: 45 }, (_, i) => ({ ...sample, session_id: `session-${i + 1}` }));
+  const user = userEvent.setup();
+  await show(data);
+  await user.click(screen.getByRole("button", { name: /Session records/ }));
+  await user.click(screen.getByRole("button", { name: "3" }));
+  assert.ok(screen.getByText("session-21"));
+  const outer = screen.getByRole("button", { name: /Request and session evidence/ });
+  await user.click(outer);
+  await user.click(outer);
+  assert.equal(screen.getByRole("button", { name: /Session records/ }).getAttribute("aria-expanded"), "true");
+  assert.ok(screen.getByRole("cell", { name: "session-21" }));
+});
+
+test("measurement notes are available on demand and retained in captured reports", async () => {
+  const user = userEvent.setup();
+  const notes = [/P50 \/ P99 with valid sample count/, /Token distributions cover successful requests/];
+  await show(evidence());
+  for (const [index, name] of ["Request group", "Planned and observed tokens"].entries()) {
+    assert.equal(Boolean(screen.queryByText(notes[index])), false);
+    const tip = within(screen.getAllByText(name, { selector: index ? "h3" : "th" })[0]).getByRole("button");
+    await user.hover(tip);
+    await screen.findByText(notes[index]);
+    await user.unhover(tip);
+  }
+  cleanup();
+  render(panel(evidence(), true));
+  for (const note of notes) assert.ok(screen.getByText(note));
 });

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import { Card, Tooltip, Typography } from "antd";
-import { InfoCircleOutlined } from "@ant-design/icons";
+import { HelpTip } from "../../ui-kit/HelpTip";
 
 export interface StatItem {
   key: string;
@@ -18,21 +17,17 @@ export interface StatItem {
 // StatCards is the row of summary figures above a tab's chart.
 export default function StatCards({ items }: { items: StatItem[] }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, marginBottom: 16 }}>
+    <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">
       {items.map((item) => (
-        <Card key={item.key} size="small" data-stat={item.key}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
-            {item.dot && <span aria-hidden="true" style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: item.dot }} />}
-            <Typography.Text type="secondary">{item.title}</Typography.Text>
-            {item.tip && (
-              <Tooltip title={item.tip}>
-                <InfoCircleOutlined tabIndex={0} role="img" aria-label={item.tip} style={{ color: "#9ca3af" }} />
-              </Tooltip>
-            )}
+        <div key={item.key} data-stat={item.key} className="rounded-xl border border-border bg-surface-floating p-3">
+          <div className="flex items-center gap-1.5 whitespace-nowrap">
+            {item.dot && <span aria-hidden="true" className="inline-block size-2 rounded-xs" style={{ background: item.dot }} />}
+            <span className="text-fg-muted">{item.title}</span>
+            {item.tip && <HelpTip content={item.tip} label={item.tip} />}
           </div>
-          <div title={item.exact} style={{ fontSize: 24, fontWeight: 600, lineHeight: 1.4, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{item.value}</div>
-          {item.sub != null && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{item.sub}</Typography.Text>}
-        </Card>
+          <div title={item.exact} className="text-2xl leading-snug font-semibold whitespace-nowrap text-fg-default tabular-nums">{item.value}</div>
+          {item.sub != null && <span className="text-label text-fg-muted">{item.sub}</span>}
+        </div>
       ))}
     </div>
   );

@@ -1,7 +1,7 @@
+import { useDeployFormInstance, useDeployWatch } from "../../ui-kit/form/DeployForm";
 // KV cache offload tier picker: GPU-resident vs. host-memory vs.
 // host-memory+disk, the memory capacity field, the disk tier's companion
 // parameters, and one card per KV offload backend the server lists.
-import { Form } from "antd";
 import { useTranslation } from "react-i18next";
 import type { EngineParamSpec, KVBackendProfile } from "../../api";
 import DeployParamField from "./DeployParamField";
@@ -27,15 +27,15 @@ export default function DeployKvOffloadSection({
   backends = [],
 }: Props) {
   const { t } = useTranslation("deploy");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   const kvMemoryValue = Number(
-    Form.useWatch(kvMemorySpec?.key || "__missing_kv_memory", {
+    useDeployWatch(kvMemorySpec?.key || "__missing_kv_memory", {
       form,
       preserve: true,
     }) || 0,
   );
   const kvDiskValue = Boolean(
-    Form.useWatch(kvDiskSpec?.key || "__missing_kv_disk", {
+    useDeployWatch(kvDiskSpec?.key || "__missing_kv_disk", {
       form,
       preserve: true,
     }),
@@ -45,7 +45,7 @@ export default function DeployKvOffloadSection({
   // One watch reads both draft-only positions: the memory card's and the
   // selected KV offload backend, which replaces the engine's own tiers.
   const { kvMemoryIntent, backendValue } =
-    Form.useWatch(
+    useDeployWatch(
       (values: Record<string, unknown>) => ({
         kvMemoryIntent: values[memoryTierEnabledField],
         backendValue: values[kvBackendKey],

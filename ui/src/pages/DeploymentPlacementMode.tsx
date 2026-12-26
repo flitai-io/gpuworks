@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Space, Tag, Typography, message } from "antd";
+import { message } from "../ui-kit/feedback";
+import { Tag } from "../pages/DeploymentControls";
 import { Button } from "../components/ui/button";
 import { useTranslation } from "react-i18next";
 import { api, type Deployment, type UnitsPlacementMode } from "../api";
@@ -19,8 +20,8 @@ export default function PlacementModeControl({ dep, onChanged }: { dep: Deployme
   const next: UnitsPlacementMode = mode === "auto" ? "manual" : "auto";
   return (
     <>
-      <Space direction="vertical" size={4}>
-        <Space size={4} wrap>
+      <div className="inline-flex flex-col gap-1">
+        <div className="inline-flex items-center gap-1 flex-wrap">
           <PlacementTag mode={mode} />
           {mode === "auto" && dep.placement_strategy && (
             <Tag>{t(`detail.placement.strategy.${dep.placement_strategy}`, { defaultValue: dep.placement_strategy })}</Tag>
@@ -28,9 +29,9 @@ export default function PlacementModeControl({ dep, onChanged }: { dep: Deployme
           <Button variant="tertiary" size="sm" onClick={() => setTarget(next)}>
             {t(next === "auto" ? "unitsPlacement.toAuto" : "unitsPlacement.toManual")}
           </Button>
-        </Space>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t(`unitsPlacement.${mode}Hint`)}</Typography.Text>
-      </Space>
+        </div>
+        <span className="text-fg-muted" style={{ fontSize: 12 }}>{t(`unitsPlacement.${mode}Hint`)}</span>
+      </div>
       <ConfirmOrderModal
         open={target != null}
         title={t(next === "auto" ? "unitsPlacement.confirmTitleAuto" : "unitsPlacement.confirmTitleManual")}
@@ -43,9 +44,9 @@ export default function PlacementModeControl({ dep, onChanged }: { dep: Deployme
           onChanged();
         }}
       >
-        <Typography.Paragraph>
+        <p>
           {t(next === "auto" ? "unitsPlacement.confirmAuto" : "unitsPlacement.confirmManual")}
-        </Typography.Paragraph>
+        </p>
       </ConfirmOrderModal>
     </>
   );

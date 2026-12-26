@@ -1,6 +1,6 @@
 "use client";
-import { createContext, forwardRef, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type CSSProperties, type ReactNode, } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type CSSProperties, type ReactNode, } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { useDirection } from "@base-ui/react/direction-provider";
 import { cn } from "@/lib/utils";
@@ -48,6 +48,7 @@ export interface SidebarContextValue {
     closeMobile: () => void;
 }
 const SidebarContext = createContext<SidebarContextValue | null>(null);
+const SidebarTriggerScope = createContext<string | undefined>(undefined);
 function subscribeToSidebarBreakpoint(listener: () => void) {
     const media = window.matchMedia(SIDEBAR_MOBILE_QUERY);
     media.addEventListener("change", listener);
@@ -72,6 +73,7 @@ function isEditableTarget(target: EventTarget | null) {
     return tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT" || target.isContentEditable;
 }
 const SidebarProvider = ({ children, defaultOpen = true, open: openProp, onOpenChange, defaultMobileOpen = false, mobileOpen: mobileOpenProp, onMobileOpenChange, persistenceKey, keyboardShortcut, breakpointBehavior = "drawer", }: SidebarProviderProps) => {
+    const triggerScope = useId();
     const [internalOpen, setInternalOpen] = useState(defaultOpen);
     const [internalMobileOpen, setInternalMobileOpen] = useState(defaultMobileOpen);
     const [compactOpen, setCompactOpen] = useState(false);
@@ -94,10 +96,21 @@ const SidebarProvider = ({ children, defaultOpen = true, open: openProp, onOpenC
             setCompactOpen(nextOpen);
             return;
         }
-        if (openProp === undefined)
+        if (openProp === undefined) {
             setInternalOpen(nextOpen);
+            // Persist explicit desktop changes only. Mount effects can replay before
+            // the stored preference has been applied.
+            if (persistenceKey) {
+                try {
+                    window.localStorage.setItem(persistenceKey, nextOpen ? "open" : "closed");
+                }
+                catch {
+                    // Storage is optional.
+                }
+            }
+        }
         onOpenChange?.(nextOpen);
-    }, [compactCollapse, onOpenChange, openProp]);
+    }, [compactCollapse, onOpenChange, openProp, persistenceKey]);
     useEffect(() => {
         if (!compactCollapse)
             setCompactOpen(false);
@@ -150,16 +163,6 @@ const SidebarProvider = ({ children, defaultOpen = true, open: openProp, onOpenC
         }
     }, [openProp, persistenceKey]);
     useEffect(() => {
-        if (!persistenceKey || openProp !== undefined)
-            return;
-        try {
-            window.localStorage.setItem(persistenceKey, preferredOpen ? "open" : "closed");
-        }
-        catch {
-            // Best-effort persistence only.
-        }
-    }, [openProp, persistenceKey, preferredOpen]);
-    useEffect(() => {
         if (!mobileOpen || (breakpointBehavior === "drawer" && isMobile))
             return;
         setMobileOpen(false);
@@ -208,7 +211,9 @@ const SidebarProvider = ({ children, defaultOpen = true, open: openProp, onOpenC
         toggle,
         closeMobile,
     }), [breakpointBehavior, closeMobile, isBreakpointCollapsed, isMobile, mobileOpen, open, setActiveTrigger, setMobileOpen, setOpen, state, toggle]);
-    return <SidebarContext.Provider value={value}>{children}</SidebarContext.Provider>;
+    return (<SidebarContext.Provider value={value}>
+      <SidebarTriggerScope.Provider value={triggerScope}>{children}</SidebarTriggerScope.Provider>
+    </SidebarContext.Provider>);
 };
 SidebarProvider.displayName = "SidebarProvider";
 export interface SidebarProps extends ComponentPropsWithoutRef<"div"> {
@@ -237,6 +242,27 @@ const Sidebar = forwardRef<HTMLDivElement, SidebarProps>(({ variant = "sidebar",
         ? collapsedWidth
         : width;
     const offcanvas = visualState === "collapsed" && collapsible === "offcanvas";
+    const triggerScope = useContext(SidebarTriggerScope);
+    const desktopPanel = useRef<HTMLElement>(null);
+    useLayoutEffect(() => {
+        const panel = desktopPanel.current;
+        if (!offcanvas || !panel)
+            return;
+        const doc = panel.ownerDocument;
+        const active = doc.activeElement;
+        if (!active || !panel.contains(active))
+            return;
+        // A floating opener may only mount in the commit that hides the panel.
+        for (const trigger of doc.querySelectorAll<HTMLElement>("[data-sidebar-trigger]")) {
+            if (trigger.dataset.sidebarTrigger !== triggerScope || trigger.closest("[inert]"))
+                continue;
+            trigger.focus({ preventScroll: true });
+            if (doc.activeElement === trigger)
+                return;
+        }
+        if (active instanceof HTMLElement)
+            active.blur();
+    }, [offcanvas, triggerScope]);
     const physicalLeft = (side === "start") === (dir !== "rtl");
     const offcanvasX = physicalLeft ? "-100%" : "100%";
     const sidebarTransition = reduceMotion
@@ -248,7 +274,7 @@ const Sidebar = forwardRef<HTMLDivElement, SidebarProps>(({ variant = "sidebar",
         "--sidebar-width-collapsed": collapsedWidth,
         "--sidebar-width-mobile": mobileWidth,
     } as CSSProperties;
-    const renderPanel = (mobile: boolean) => (<aside data-slot="sidebar-panel" aria-label={resolvedAriaLabel} className={cn("flex h-full min-h-0 flex-col overflow-hidden", !mobile && variant === "sidebar" && cn("border-border-subtle", side === "start" ? "border-e-hairline" : "border-s-hairline"), !mobile && variant === "floating" && cn("m-2 h-[calc(100%-1rem)] border border-border-subtle", "rounded-xl"), !mobile && variant === "floating" && shadowClasses("raised"))}>
+    const renderPanel = (mobile: boolean) => (<aside data-slot="sidebar-panel" ref={mobile ? undefined : desktopPanel} inert={!mobile && offcanvas ? true : undefined} aria-label={resolvedAriaLabel} className={cn("flex h-full min-h-0 flex-col overflow-hidden", !mobile && variant === "sidebar" && cn("border-border-subtle", side === "start" ? "border-e-hairline" : "border-s-hairline"), !mobile && variant === "floating" && cn("m-2 h-[calc(100%-1rem)] border border-border-subtle", "rounded-xl"), !mobile && variant === "floating" && shadowClasses("raised"))}>
         {mobile ? children : <SurfaceProvider role={surface}>{children}</SurfaceProvider>}
       </aside>);
     if (isMobile && breakpointBehavior === "drawer") {
@@ -283,6 +309,7 @@ export interface SidebarTriggerProps extends Omit<ComponentPropsWithoutRef<typeo
 }
 const SidebarTrigger = forwardRef<HTMLButtonElement, SidebarTriggerProps>(({ icon, collapsedIcon, label = "Toggle sidebar", className, onClick, size, ...props }, forwardedRef) => {
     const { breakpointBehavior, isMobile, mobileOpen, state, toggle, setActiveTrigger } = useSidebar();
+    const triggerScope = useContext(SidebarTriggerScope);
     const MenuIcon = useIcon("menu");
     const CollapseIcon = useIcon("layout-align-right");
     const ExpandIcon = useIcon("layout-align-left");
@@ -291,7 +318,7 @@ const SidebarTrigger = forwardRef<HTMLButtonElement, SidebarTriggerProps>(({ ico
     const showCollapsedIcon = collapsed && icon == null && collapsedIcon != null;
     const resolvedSize = size ?? (collapsed ? "xl" : "lg");
     const Icon = compactDrawer ? MenuIcon : state === "collapsed" ? ExpandIcon : CollapseIcon;
-    return (<Button ref={forwardedRef} variant="ghost" iconOnly size={resolvedSize} className={cn(showCollapsedIcon && "group/sidebar-expand", className)} aria-label={label} onClick={(event) => {
+    return (<Button ref={forwardedRef} data-sidebar-trigger={compactDrawer ? undefined : triggerScope} variant="ghost" iconOnly size={resolvedSize} className={cn(showCollapsedIcon && "group/sidebar-expand", className)} aria-label={label} onClick={(event) => {
             onClick?.(event);
             if (event.defaultPrevented)
                 return;
@@ -334,6 +361,7 @@ const SidebarFloatingTrigger = forwardRef<HTMLButtonElement, SidebarFloatingTrig
     const [open, setOpen] = useState(false);
     const MenuIcon = useIcon("menu");
     const ExpandIcon = useIcon("layout-align-left");
+    const triggerScope = useContext(SidebarTriggerScope);
     const supportsBreakpointCollapse = breakpointBehavior === "collapse" && collapsedBehavior === "offcanvas";
     const visible = state === "collapsed" && collapsedBehavior === "offcanvas" && (!isMobile || supportsBreakpointCollapse);
     const opensMenuOnClick = isBreakpointCollapsed || clickBehavior === "menu";
@@ -345,7 +373,7 @@ const SidebarFloatingTrigger = forwardRef<HTMLButtonElement, SidebarFloatingTrig
     if (!visible && !supportsBreakpointCollapse)
         return null;
     return (<Popover trigger="hover" open={open} onOpenChange={setOpen}>
-        <PopoverTrigger render={<Button ref={forwardedRef} variant="tertiary" iconOnly size="sm" aria-label={opensMenuOnClick ? menuLabel : label} active={open} className={cn(!visible && "hidden", supportsBreakpointCollapse && state !== "collapsed" && "max-xl:inline-flex", className)} onClick={(event) => {
+        <PopoverTrigger render={<Button ref={forwardedRef} data-sidebar-trigger={triggerScope} variant="tertiary" iconOnly size="sm" aria-label={opensMenuOnClick ? menuLabel : label} active={open} className={cn(!visible && "hidden", supportsBreakpointCollapse && state !== "collapsed" && "max-xl:inline-flex", className)} onClick={(event) => {
                 onClick?.(event);
                 if (event.defaultPrevented)
                     return;

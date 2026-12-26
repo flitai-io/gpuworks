@@ -26,6 +26,7 @@ await i18n.use(initReactI18next).init({
 });
 
 const { cleanup, render, screen } = await import("@testing-library/react");
+const userEvent = (await import("@testing-library/user-event")).default;
 const { kvDiskKernelShortfall, parseKernelRelease } = await import("../src/kernelSupport.ts");
 const KVDiskKernelWarning = (await import("../src/components/KVDiskKernelWarning.tsx")).default;
 
@@ -95,9 +96,8 @@ test("a 4.18 kernel is marked with a warning that names the required and current
   const expected = warningText("5.14", "4.18.0-553.69.1.13.gc220c6303994.el8.x86_64");
   assert.match(expected, /5\.14/);
   assert.match(expected, /4\.18\.0-553/);
-  const icon = screen.getByLabelText(expected);
-  assert.equal(icon.getAttribute("role"), "img");
-  assert.equal(icon.style.color, "rgb(250, 136, 1)", "the mark is the warning colour (colors.warning), as on the storage page");
+  const mark = screen.getByRole("img", { name: expected });
+  assert.ok(mark.classList.contains("text-fg-warning"), "the mark is the warning colour");
   assert.ok(container.querySelector("svg"), "the warning renders an icon, not bare text");
 });
 
@@ -115,4 +115,12 @@ test("a node that reported no kernel carries no warning", () => {
   cleanup();
   const missing = renderWarning(undefined);
   assert.equal(missing.container.querySelector("svg"), null);
+});
+
+test("the reason opens from the keyboard as well as on hover", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  renderWarning("4.18.0-553.el8.x86_64");
+  await user.tab();
+  assert.ok(document.activeElement === screen.getByRole("img"));
+  assert.equal((await screen.findByRole("tooltip")).textContent, warningText("5.14", "4.18.0-553.el8.x86_64"));
 });

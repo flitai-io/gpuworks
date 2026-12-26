@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { chatCatalog, controllableSSE, dom, locale, originalFetch, renderChat, sendPrompt, serveStreams, testStore } from "./helpers/playgroundChat.tsx";
+import { chatCatalog, controllableSSE, dom, i18n, locale, originalFetch, renderChat, sendPrompt, serveStreams, testStore } from "./helpers/playgroundChat.tsx";
 import { openConversationDB } from "../src/pages/playground/conversations/db.ts";
 import { newColumn, newConversation } from "../src/pages/playground/conversations/model.ts";
 import { streamLimit } from "../src/pages/playground/streamLimit.ts";
 
-const { cleanup, fireEvent, screen, waitFor, within } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, screen, waitFor, within } = await import("@testing-library/react");
 const chat = locale.playground.chat as Record<string, string>;
 const pane = locale.playground.pane as Record<string, string>;
 const list = locale.playground.conversations as Record<string, string>;
@@ -26,15 +26,10 @@ const sidebar = () => screen.getByRole("complementary", { name: list.list });
 const grid = () => within(document.querySelector<HTMLElement>(".playground-chat-grid")!);
 const copyButtons = () => screen.queryAllByRole("button", { name: pane.copyReply });
 
-async function chooseModel(label: string, column: string) {
-  const combobox = screen.getByRole("combobox", { name: column });
-  fireEvent.mouseDown(combobox.closest(".ant-select")!.querySelector(".ant-select-selector") as HTMLElement);
-  let option: Element | undefined;
-  await waitFor(() => {
-    option = [...document.querySelectorAll(".ant-select-dropdown .ant-select-item-option")].find((element) => element.textContent === label);
-    assert.ok(option, `option ${label}`);
-  });
-  fireEvent.click(option!);
+async function chooseModel(user: Awaited<ReturnType<typeof renderChat>>, label: string, column: string) {
+  await user.click(screen.getByRole("combobox", { name: column }));
+  await user.click(await screen.findByRole("option", { name: label }));
+  await waitFor(() => assert.equal(screen.getByRole("combobox", { name: column }).getAttribute("aria-expanded"), "false"));
 }
 
 test("translation chat sends the selected operation defaults and keeps each turn's languages", async () => {
@@ -236,7 +231,7 @@ test("removing a compare column with history asks first", async () => {
   streams.forEach((stream) => stream.end());
   await user.click(screen.getByRole("button", { name: chat.removeColumn }));
   await screen.findByText(fill(chat.removeColumnConfirm, { number: 3 }));
-  const confirm = screen.getAllByRole("button", { name: chat.removeColumn }).find((button) => button.closest(".ant-popover"));
+  const confirm = screen.getAllByRole("button", { name: chat.removeColumn }).find((button) => button.closest('[data-slot="popover-content"]'));
   await user.click(confirm!);
   await waitFor(() => assert.equal(screen.getAllByRole("combobox").length, 2));
 });
@@ -249,7 +244,7 @@ test("switching the model keeps the conversation and marks where the new model t
   streams[0].push("answer from the first");
   streams[0].end();
   await screen.findByText("answer from the first");
-  await chooseModel("other-model", pane.model);
+  await chooseModel(user, "other-model", pane.model);
   const marker = fill(pane.modelSwitched, { model: "other-model" });
   await screen.findByText(marker);
   await sendPrompt(user, "two");
@@ -268,7 +263,7 @@ test("a deployment link opens its model in the empty conversation, or in a new o
   serveStreams([stream]);
   const { store } = testStore();
   const first = await renderChat(twoModels, { store, path: "/playground/chat?model=other-model" });
-  assert.equal(screen.getByRole("combobox", { name: pane.model }).closest(".ant-select")!.textContent, "other-model");
+  assert.equal(screen.getByRole("combobox", { name: pane.model }).textContent, "other-model");
   await sendPrompt(first, "on other");
   stream.end();
   await waitFor(() => assert.equal(store.current()!.columns[0].messages[1].streaming, false));
@@ -297,4 +292,235 @@ test("without browser storage the list says conversations are not kept", async (
   const { store } = testStore({ openDB: () => Promise.reject(new Error("blocked")) });
   await renderChat(chatCatalog(), { store });
   assert.ok(within(sidebar()).getByText(list.notStored));
+});
+
+test("Enter sends, Shift+Enter keeps a newline, and IME composition Enter does not send", async () => {
+  const stream = controllableSSE();
+  const bodies = serveStreams([stream]);
+  const user = await renderChat();
+  const input = screen.getByRole("textbox", { name: chat.inputAria }) as HTMLTextAreaElement;
+  await user.type(input, "line 1{Shift>}{Enter}{/Shift}line 2");
+  assert.equal(bodies.length, 0);
+  assert.equal(input.value, "line 1\nline 2");
+
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+  assert.equal(bodies.length, 0);
+  assert.equal(input.value, "line 1\nline 2");
+
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => assert.equal(bodies.length, 1));
+  assert.deepEqual(bodies[0].messages, [{ role: "user", content: "line 1\nline 2" }]);
+  assert.equal(input.value, "");
+  stream.end();
+});
+
+test("cancelling column removal keeps history, empty columns remove directly, and column bounds disable buttons", async () => {
+  const streams = Array.from({ length: 3 }, () => controllableSSE());
+  serveStreams(streams);
+  const user = await renderChat();
+  await user.click(screen.getByText(chat.compare));
+  const addButton = () => screen.getByRole("button", { name: chat.addColumn }) as HTMLButtonElement;
+  const removeButton = () => screen.getByRole("button", { name: chat.removeColumn }) as HTMLButtonElement;
+  assert.equal(removeButton().disabled, true);
+  assert.equal(addButton().disabled, false);
+
+  await user.click(addButton());
+  assert.equal(screen.getAllByRole("combobox").length, 3);
+  assert.equal(addButton().disabled, true);
+  assert.equal(removeButton().disabled, false);
+
+  // Empty 3rd column removes immediately without confirmation.
+  await user.click(removeButton());
+  assert.equal(screen.getAllByRole("combobox").length, 2);
+  assert.equal(removeButton().disabled, true);
+
+  // With history in the 3rd column, cancelling keeps the column intact.
+  await user.click(addButton());
+  await sendPrompt(user, "keep third");
+  streams.forEach((stream) => stream.end());
+  await user.click(removeButton());
+  await screen.findByText(fill(chat.removeColumnConfirm, { number: 3 }));
+  await user.click(screen.getByRole("button", { name: list.cancel }));
+  await waitFor(() => assert.equal(screen.queryByText(fill(chat.removeColumnConfirm, { number: 3 })), null));
+  assert.equal(screen.getAllByRole("combobox").length, 3);
+});
+
+test("limit alert can be dismissed, invalid parameters report an error, and Clear empties the conversation", async () => {
+  const stream = controllableSSE();
+  const bodies = serveStreams([stream]);
+  const { store } = testStore({ limit: () => ({ ...streamLimit("h2"), limit: 1 }) });
+  const user = await renderChat(chatCatalog(), { store });
+  await sendPrompt(user, "first");
+  stream.push("first reply");
+  await screen.findByText("first reply");
+
+  await user.click(within(sidebar()).getByRole("button", { name: new RegExp(list.new) }));
+  await sendPrompt(user, "blocked");
+  await screen.findByText(fill(chat.limitTitle, { limit: 1 }));
+  await user.click(screen.getByRole("button", { name: locale.common.actions.close }));
+  assert.equal(screen.queryByText(fill(chat.limitTitle, { limit: 1 })), null);
+  stream.end();
+  await waitFor(() => assert.equal(store.getState().running, 0));
+
+  // Invalid extra JSON refuses send and surfaces the error message.
+  const col = store.current()!.columns[0];
+  act(() => store.setParameters(col.id, { ...col.parameters, extraJSON: "[]" }));
+  fireEvent.keyDown(screen.getByRole("textbox", { name: chat.inputAria }), { key: "Enter" });
+  await screen.findByText("Extra parameters must be a JSON object");
+  assert.equal(bodies.length, 1);
+
+  // Clear empties the conversation with messages.
+  await user.click(within(sidebar()).getByRole("button", { name: /^first/ }));
+  await screen.findByText("first reply");
+  await user.click(screen.getByRole("button", { name: new RegExp(`${chat.clear}$`) }));
+  await waitFor(() => assert.equal(grid().queryByText("first reply"), null));
+});
+
+test("renaming supports Escape cancel, ignores IME Enter, preserves draft during updates, commits on blur, and ignores blank titles", async () => {
+  const stream = controllableSSE();
+  serveStreams([stream]);
+  const user = await renderChat();
+  await sendPrompt(user, "original title");
+  stream.push("part 1");
+  await screen.findByText("part 1");
+
+  // Escape cancels renaming without changing the title.
+  await user.click(within(sidebar()).getByRole("button", { name: fill(list.more, { title: "original title" }) }));
+  await user.click(await screen.findByRole("menuitem", { name: new RegExp(list.rename) }));
+  const firstInput = within(sidebar()).getByRole("textbox", { name: list.titleAria }) as HTMLInputElement;
+  await user.clear(firstInput);
+  await user.type(firstInput, "Discarded");
+  await user.keyboard("{Escape}");
+  assert.equal(within(sidebar()).queryByRole("textbox", { name: list.titleAria }), null);
+  assert.ok(within(sidebar()).getByRole("button", { name: /^original title/ }));
+
+  // Streaming chunks (new conversation object references) keep the unsaved draft,
+  // IME Enter does not commit, and blurring commits the edit.
+  await user.click(within(sidebar()).getByRole("button", { name: fill(list.more, { title: "original title" }) }));
+  await user.click(await screen.findByRole("menuitem", { name: new RegExp(list.rename) }));
+  const secondInput = within(sidebar()).getByRole("textbox", { name: list.titleAria }) as HTMLInputElement;
+  await user.clear(secondInput);
+  await user.type(secondInput, "Draft title");
+  stream.push(" part 2");
+  await screen.findByText("part 1 part 2");
+  assert.equal(secondInput.value, "Draft title");
+  fireEvent.keyDown(secondInput, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(secondInput, { key: "Enter", keyCode: 229 });
+  assert.ok(within(sidebar()).getByRole("textbox", { name: list.titleAria }), "IME Enter does not submit");
+  fireEvent.blur(secondInput);
+  await within(sidebar()).findByRole("button", { name: /^Draft title/ });
+
+  // Submitting a blank/whitespace title keeps the previous title.
+  await user.click(within(sidebar()).getByRole("button", { name: fill(list.more, { title: "Draft title" }) }));
+  await user.click(await screen.findByRole("menuitem", { name: new RegExp(list.rename) }));
+  const thirdInput = within(sidebar()).getByRole("textbox", { name: list.titleAria });
+  await user.clear(thirdInput);
+  await user.type(thirdInput, "   {Enter}");
+  assert.equal(within(sidebar()).queryByRole("textbox", { name: list.titleAria }), null);
+  assert.ok(within(sidebar()).getByRole("button", { name: /^Draft title/ }));
+
+  stream.end();
+});
+
+test("cancelling conversation deletion keeps it, and collapsed sidebar can start a new conversation", async () => {
+  const stream = controllableSSE();
+  serveStreams([stream]);
+  const user = await renderChat();
+  await sendPrompt(user, "keep me");
+  stream.push("saved reply");
+  stream.end();
+  await screen.findByText("saved reply");
+
+  // Cancel via button keeps the conversation.
+  await user.click(within(sidebar()).getByRole("button", { name: fill(list.more, { title: "keep me" }) }));
+  await user.click(await screen.findByRole("menuitem", { name: new RegExp(list.delete) }));
+  const dialog = await screen.findByRole("dialog", { name: list.deleteTitle });
+  assert.ok(within(dialog).getByText(fill(list.deleteContent, { title: "keep me" })));
+  await user.click(within(dialog).getByRole("button", { name: list.cancel }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: list.deleteTitle }), null));
+  assert.ok(within(sidebar()).getByRole("button", { name: /^keep me/ }));
+
+  // Cancel via Escape also keeps the conversation.
+  await user.click(within(sidebar()).getByRole("button", { name: fill(list.more, { title: "keep me" }) }));
+  await user.click(await screen.findByRole("menuitem", { name: new RegExp(list.delete) }));
+  await screen.findByRole("dialog", { name: list.deleteTitle });
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: list.deleteTitle }), null));
+  assert.ok(within(sidebar()).getByRole("button", { name: /^keep me/ }));
+
+  // Collapsed sidebar still allows starting a new empty conversation.
+  await user.click(within(sidebar()).getByRole("button", { name: list.collapse }));
+  await user.click(within(sidebar()).getByRole("button", { name: list.new }));
+  assert.equal(grid().queryByText("saved reply"), null);
+});
+
+for (const action of ["Enter", "Tab"]) {
+  test(`typing on the model button searches without aborting, ${action} commits the match`, async () => {
+    const stream = controllableSSE();
+    serveStreams([stream]);
+    const user = await renderChat(twoModels);
+    await sendPrompt(user, "continue");
+    const trigger = screen.getByRole("combobox", { name: pane.model });
+    trigger.focus();
+    await user.keyboard("o");
+    assert.equal(trigger.textContent, "chat-model");
+    const search = await screen.findByLabelText(locale.common.resourceTable.searchOptions);
+    assert.equal((search as HTMLInputElement).value, "o");
+    await waitFor(() => assert.ok(document.activeElement === search, "the search field has the focus"));
+    await user.keyboard("ther");
+    stream.push("still generating");
+    await screen.findByText("still generating");
+    stream.end();
+    await user.keyboard(`{${action}}`);
+    await waitFor(() => assert.equal(trigger.getAttribute("aria-expanded"), "false"));
+    assert.equal(trigger.textContent, "other-model");
+  });
+}
+
+test("selecting the current model leaves the response running", async () => {
+  const stream = controllableSSE();
+  serveStreams([stream]);
+  const user = await renderChat(twoModels);
+  await sendPrompt(user, "go");
+  await chooseModel(user, "chat-model", pane.model);
+  stream.push("uninterrupted");
+  stream.end();
+  await screen.findByText("uninterrupted");
+});
+
+test("model choices expose their full labels and an unmatched search keeps the catalog available", async () => {
+  serveStreams([]);
+  const { createI18n } = await import("./helpers/dom.ts");
+  const { locale: labels } = await createI18n(["deployments"]);
+  i18n.addResourceBundle("en", "deployments", labels.deployments);
+  const name = "model-".repeat(25) + "v1";
+  const user = await renderChat(chatCatalog({ models: [{ ...base, label: name }] }));
+  const trigger = screen.getByRole("combobox", { name: pane.model });
+  assert.equal(trigger.title, name);
+  await user.click(trigger);
+  assert.equal((await screen.findByRole("option", { name })).title, name);
+  const search = screen.getByLabelText(locale.common.resourceTable.searchOptions);
+  await waitFor(() => assert.ok(document.activeElement === search, "the search field has the focus"));
+  await user.keyboard("absent");
+  await waitFor(() => assert.equal(screen.queryAllByRole("option").length, 0));
+  assert.equal(screen.queryByText(pane.noModels) === null, true);
+  assert.ok(screen.getByText(labels.deployments.detailLayout.noMatches));
+});
+
+test("Escape cancels the keyboard mode change without reopening it", async () => {
+  const stream = controllableSSE();
+  serveStreams([stream]);
+  const user = await renderChat();
+  await sendPrompt(user, "stay single");
+  stream.end();
+  const single = screen.getByRole("tab", { name: chat.single });
+  single.focus();
+  await user.keyboard("{ArrowRight}");
+  await screen.findByText(chat.toCompareConfirm);
+  await waitFor(() => assert.equal(document.activeElement === screen.getByRole("button", { name: list.cancel }), true));
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(document.activeElement === single, true));
+  assert.equal(screen.queryByText(chat.toCompareConfirm) === null, true);
+  assert.equal(single.getAttribute("aria-selected"), "true");
 });

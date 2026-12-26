@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from "react";
-import { Alert, Button, Card, Col, Row, Skeleton } from "antd";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import EmptyState from "../../components/EmptyState";
@@ -7,7 +6,10 @@ import PageHeader from "../../components/PageHeader";
 import type { MonitorService, MonitorSignal } from "../../api";
 import AsOfCaption from "./AsOfCaption";
 import ClusterTokensChart from "./ClusterTokensChart";
+import LoadingLines from "./LoadingLines";
 import MetricExplorer from "./MetricExplorer";
+import Panel from "./Panel";
+import RetryNotice from "./RetryNotice";
 import ServiceTable from "./ServiceTable";
 import SignalTile from "./SignalTile";
 import { formatLatency, latencyUnit } from "./signalFormat";
@@ -91,7 +93,6 @@ export default function MonitorPage() {
 
 function MonitorPageContent() {
   const { t } = useTranslation("monitoring");
-  const { t: tCommon } = useTranslation("common");
   const { range } = useTimeRange();
   const { data, error, loading, refetch } = useMonitorOverview(range);
   const distributions = useMonitorDistributions(range);
@@ -120,7 +121,7 @@ function MonitorPageContent() {
 
   return (
     <div>
-      <PageHeader title={t("overview.title")} description={t("overview.description")} toolbar={
+      <PageHeader title={t("overview.title")} toolbar={
           <>
             <RequestLookup />
             <TimeRangeControl />
@@ -129,18 +130,9 @@ function MonitorPageContent() {
       />
 
       <MemberCoverageNotice coverages={[data, distributions.data]} className="monitor-coverage-notice" />
-      {error && (
-        <Alert
-          type="error"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message={t("overview.loadFailed")}
-          description={error.message}
-          action={<Button size="small" onClick={() => refetch()}>{tCommon("actions.retry")}</Button>}
-        />
-      )}
+      {error && <RetryNotice className="mb-4" title={t("overview.loadFailed")} reason={error.message} onRetry={() => void refetch()} />}
 
-      {loading && !data && <Skeleton active paragraph={{ rows: 6 }} />}
+      {loading && !data && <LoadingLines rows={6} />}
 
       {!loading && !error && data && data.services.length === 0 && <EmptyState kind="deployments" description={t("overview.empty")} />}
 
@@ -171,28 +163,24 @@ function MonitorPageContent() {
             onRefresh={refetch} loading={loading && !data} />
           </div>
 
-          <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
-            <Col xs={24} xl={10}>
-              <Card style={{ height: "100%" }} title={<InfoTitle title={t("overview.inputOutput")} help={t("overview.help.inputOutput")} />}>
-                <DistributionState state={distributions} height={DISTRIBUTION_HEIGHT}>
-                  {(dist) => <InputOutputHeatmap dist={dist} height={DISTRIBUTION_HEIGHT} />}
-                </DistributionState>
-              </Card>
-            </Col>
-            <Col xs={24} xl={14}>
-              <Card style={{ height: "100%" }} title={t("overview.clusterTokens")}>
-                <ClusterTokensChart
-                  prompt={layoutData.cluster_tokens.prompt}
-                  generation={layoutData.cluster_tokens.generation}
-                  events={layoutData.events}
-                  group="monitor-overview"
-                  xRange={chartWindow}
-                />
-              </Card>
-            </Col>
-          </Row>
+          <div className="mt-4 grid grid-cols-1 gap-4 min-[1200px]:grid-cols-[minmax(0,10fr)_minmax(0,14fr)]">
+            <Panel title={<InfoTitle title={t("overview.inputOutput")} help={t("overview.help.inputOutput")} />}>
+              <DistributionState state={distributions} height={DISTRIBUTION_HEIGHT}>
+                {(dist) => <InputOutputHeatmap dist={dist} height={DISTRIBUTION_HEIGHT} />}
+              </DistributionState>
+            </Panel>
+            <Panel title={t("overview.clusterTokens")}>
+              <ClusterTokensChart
+                prompt={layoutData.cluster_tokens.prompt}
+                generation={layoutData.cluster_tokens.generation}
+                events={layoutData.events}
+                group="monitor-overview"
+                xRange={chartWindow}
+              />
+            </Panel>
+          </div>
 
-          <div style={{ marginTop: 16 }}>
+          <div className="mt-4">
             <MetricExplorer range={range} />
           </div>
         </div>

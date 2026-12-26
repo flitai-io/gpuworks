@@ -6,5 +6,4 @@
 }
 
 .benchmark-report-export [data-report-exclude] { display: none !important; }
-.benchmark-report-export .ant-collapse-content-active { height: auto !important; opacity: 1 !important; }
-.benchmark-report-export .ant-table-sticky-scroll { display: none !important; }
+.benchmark-report-export [role="region"][data-open] > .overflow-hidden { height: auto !important; }

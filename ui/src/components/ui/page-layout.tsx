@@ -17,8 +17,8 @@ const pageLayoutVariants = cva([
     "[&:has(>_[data-slot=page-sidebar])]:grid-cols-[auto_minmax(0,1fr)]",
     "[&:has(>_[data-slot=page-sidebar])]:grid-rows-[minmax(0,1fr)]",
     "[&:has(>_[data-slot=page-sidebar])]:gap-0",
-    "[&:has(>_[data-slot=page-sidebar])>_[data-slot=page-content]]:rounded-l-none",
-    "[&:has(>_[data-slot=page-sidebar])>_[data-slot=page-content]]:border-l-0",
+    "lg:[&:has(>_[data-slot=page-sidebar])>_[data-slot=page-content]]:rounded-l-none",
+    "lg:[&:has(>_[data-slot=page-sidebar])>_[data-slot=page-content]]:border-l-0",
     "max-lg:[&:has(>_[data-slot=page-sidebar])]:grid-cols-1",
     "max-lg:[&:has(>_[data-slot=page-sidebar])>_[data-slot=page-content]]:rounded-t-none",
     "max-lg:[&:has(>_[data-slot=page-sidebar])>_[data-slot=page-content]]:border-t-0",
@@ -51,7 +51,10 @@ export interface PageHeaderContentProps extends ComponentPropsWithoutRef<"div"> 
     /** Optional decorative icon rendered before the header content. */
     icon?: IconComponent;
 }
-export type PageTitleProps = ComponentPropsWithoutRef<"h1">;
+export interface PageTitleProps extends ComponentPropsWithoutRef<"h1"> {
+    /** Visual scale of the page title. Defaults to compact workspace heading. */
+    size?: "compact" | "heading";
+}
 export type PageDescriptionProps = ComponentPropsWithoutRef<"p">;
 export type PageActionsProps = ComponentPropsWithoutRef<"div">;
 export interface PageSidebarProps extends ComponentPropsWithoutRef<"aside"> {
@@ -100,7 +103,9 @@ const PageHeaderContent = forwardRef<HTMLDivElement, PageHeaderContentProps>(({ 
       {children}
     </div>));
 PageHeaderContent.displayName = "PageHeaderContent";
-const PageTitle = forwardRef<HTMLHeadingElement, PageTitleProps>(({ className, ...props }, ref) => (<h1 ref={ref} data-slot="page-title" className={cn(className ? "text-heading" : "text-body font-medium", "text-fg-default", className)} {...props}/>));
+const PageTitle = forwardRef<HTMLHeadingElement, PageTitleProps>(({ size = "compact", className, ...props }, ref) => (<h1 ref={ref} data-slot="page-title" className={cn(size === "heading"
+        ? "text-heading font-semibold tracking-tight"
+        : "text-body font-medium", "text-fg-default", className)} {...props}/>));
 PageTitle.displayName = "PageTitle";
 const PageDescription = forwardRef<HTMLParagraphElement, PageDescriptionProps>(({ className, ...props }, ref) => (<p ref={ref} data-slot="page-description" className={cn("mt-2 max-w-prose text-body text-fg-muted", className)} {...props}/>));
 PageDescription.displayName = "PageDescription";

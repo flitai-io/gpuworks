@@ -5,15 +5,16 @@ import { createI18n, dom } from "./helpers/dom.ts";
 import { nfsStorage } from "./helpers/storageFixtures.ts";
 import { I18nextProvider } from "react-i18next";
 
-const { i18n, locale } = await createI18n(["storage"]);
+const { i18n, locale } = await createI18n(["storage", "models"]);
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { api } = await import("../src/api.ts");
+const { FeedbackHost, message: feedback } = await import("../src/ui-kit/feedback");
 const { default: StorageScanModal, importItem } = await import("../src/pages/storage/StorageScanModal.tsx");
 
 const s = locale.storage;
 const originals = { scan: api.scanStorage, import: api.importStorage };
-afterEach(() => { cleanup(); api.scanStorage = originals.scan; api.importStorage = originals.import; });
+afterEach(() => { cleanup(); feedback.destroy(); api.scanStorage = originals.scan; api.importStorage = originals.import; });
 
 const candidate = (rel: string, extra: Record<string, unknown> = {}) => ({
   rel_path: rel, size_bytes: 15 * 1024 ** 3, files: 12, source: "modelscope", source_id: rel, basis: "modelscope", imported: false, ...extra,
@@ -35,13 +36,16 @@ function renderModal(storage = nfsStorage()) {
   const calls = { closed: 0, imported: 0 };
   const view = render(
     <I18nextProvider i18n={i18n}>
+      <FeedbackHost />
       <StorageScanModal storage={storage} onClose={() => { calls.closed += 1; }} onImported={() => { calls.imported += 1; }} />
     </I18nextProvider>,
   );
   return { calls, view, user: userEvent.setup({ document: dom.window.document }) };
 }
 const row = (path: string) => screen.getAllByText(path).map((el) => el.closest("tr")).find(Boolean) as HTMLElement;
-const checkbox = (path: string) => within(row(path)).getByRole("checkbox") as HTMLInputElement;
+const checkbox = (path: string) => within(row(path)).getByRole("checkbox");
+const isChecked = (el: HTMLElement) => el.getAttribute("aria-checked") === "true";
+const isDisabled = (el: HTMLElement) => el.getAttribute("aria-disabled") === "true" || el.hasAttribute("data-disabled") || (el as HTMLInputElement).disabled === true;
 // A button that was loading keeps a "loading" icon in its accessible name for a moment, so match the label at the end.
 const btn = (label: string) => screen.getByRole("button", { name: new RegExp(`${label}$`) }) as HTMLButtonElement;
 const importButton = () => screen.getByRole("button", { name: /^Import selected/ }) as HTMLButtonElement;
@@ -69,11 +73,14 @@ test("new complete directories are ticked by default; unfinished and imported on
   api.scanStorage = (async () => firstPage) as never;
   renderModal();
   await screen.findByText("Qwen/Qwen3-8B");
-  assert.equal(checkbox("Qwen/Qwen3-8B").checked, true);
-  assert.equal(checkbox("Qwen/Qwen3-14B").checked, true);
-  assert.equal(checkbox("acme/half-done").checked, false, "a possibly unfinished download needs a deliberate tick");
-  assert.equal(checkbox("acme/already").checked, false);
-  assert.equal(checkbox("acme/already").disabled, true, "an imported directory cannot be imported again");
+  assert.equal(isChecked(checkbox("Qwen/Qwen3-8B")), true);
+  assert.equal(isChecked(checkbox("Qwen/Qwen3-14B")), true);
+  assert.equal(isChecked(checkbox("acme/half-done")), false, "a possibly unfinished download needs a deliberate tick");
+  assert.equal(isChecked(checkbox("acme/already")), false);
+  assert.equal(isDisabled(checkbox("acme/already")), true, "an imported directory cannot be imported again");
+  checkbox("acme/already").focus();
+  await userEvent.setup().keyboard(" ");
+  assert.equal(isChecked(checkbox("acme/already")), false);
   assert.equal(importButton().textContent?.includes("(2)"), true);
 });
 
@@ -81,20 +88,20 @@ test("select all, untick one by keyboard, tick an unfinished one, and only-new h
   api.scanStorage = (async () => firstPage) as never;
   const { user } = renderModal();
   await screen.findByText("Qwen/Qwen3-8B");
-  const all = screen.getByRole("checkbox", { name: s.scan.selectAll.replace("{{count}}", "2") }) as HTMLInputElement;
-  assert.equal(all.checked, true);
+  const all = screen.getByRole("checkbox", { name: s.scan.selectAll.replace("{{count}}", "2") });
+  assert.equal(isChecked(all), true);
   await user.click(all);
-  assert.equal(checkbox("Qwen/Qwen3-8B").checked, false);
+  assert.equal(isChecked(checkbox("Qwen/Qwen3-8B")), false);
   assert.equal(importButton().disabled, true, "nothing ticked, nothing to import");
   await user.click(all);
-  assert.equal(checkbox("Qwen/Qwen3-14B").checked, true);
+  assert.equal(isChecked(checkbox("Qwen/Qwen3-14B")), true);
 
   const target = checkbox("Qwen/Qwen3-14B");
   target.focus();
   await user.keyboard(" ");
-  assert.equal(checkbox("Qwen/Qwen3-14B").checked, false, "space toggles the focused row");
+  assert.equal(isChecked(checkbox("Qwen/Qwen3-14B")), false, "space toggles the focused row");
   await user.click(checkbox("acme/half-done"));
-  assert.equal(checkbox("acme/half-done").checked, true);
+  assert.equal(isChecked(checkbox("acme/half-done")), true);
 
   await user.click(screen.getByRole("switch", { name: s.scan.onlyNew }));
   assert.equal(screen.queryByText("acme/already"), null);
@@ -112,9 +119,18 @@ test("skipped directories are listed with their reasons", async () => {
 
 test("continue scanning asks for the next cursor and appends without duplicates", async () => {
   const calls: unknown[] = [];
+  let resume!: () => void;
+  const paths: string[] = [];
+  api.importStorage = async (_, items) => {
+    paths.push(...items.map(item => item.rel_path));
+    return new Promise(() => {});
+  };
+  const requests: unknown[] = [];
   api.scanStorage = (async (id: number, body: { cursor?: string }) => {
+    requests.push([id, body]);
     calls.push([id, body.cursor]);
     if (!body.cursor) return firstPage;
+    await new Promise<void>(resolve => { resume = resolve; });
     return { node_uuid: "n1", candidates: [candidate("Qwen/Qwen3-14B"), candidate("meta/Llama-3-8B")], skipped: [], complete: true };
   }) as never;
   const { user } = renderModal();
@@ -122,13 +138,23 @@ test("continue scanning asks for the next cursor and appends without duplicates"
   const more = btn(s.scan.continue);
   assert.equal(more.disabled, false);
   await user.click(more);
+  await user.click(checkbox("Qwen/Qwen3-14B"));
+  resume();
   assert.ok(await screen.findByText("meta/Llama-3-8B"));
   assert.equal(screen.getAllByText("Qwen/Qwen3-14B").length, 1);
-  assert.equal(checkbox("meta/Llama-3-8B").checked, true, "newly found directories are ticked too");
+  assert.equal(isChecked(checkbox("meta/Llama-3-8B")), true, "newly found directories are ticked too");
   assert.equal((btn(s.scan.continue)).disabled, true, "no cursor left");
   assert.ok(screen.getByText(s.scan.complete));
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1], [2, "cursor-2"]);
+  assert.deepEqual(requests, [
+    [2, { cursor: undefined, limit: 200 }],
+    [2, { cursor: "cursor-2", limit: 200 }],
+  ]);
+  await user.click(importButton());
+  assert.deepEqual(paths, ["Qwen/Qwen3-8B", "meta/Llama-3-8B"]);
+  await user.click(btn(locale.models.register.manualDirectory));
+  assert.ok(screen.getAllByRole("dialog", { hidden: true }).length >= 2);
 });
 
 test("importing sends the ticked directories with their binding, then shows what was created and what failed", async () => {
@@ -153,7 +179,7 @@ test("importing sends the ticked directories with their binding, then shows what
   assert.ok(screen.getByText(/invalid config.json/));
   assert.equal(calls.imported, 1);
   assert.ok(within(row("Qwen/Qwen3-8B")).getByText(s.scan.status.imported), "the imported row flips to imported");
-  assert.equal(checkbox("Qwen/Qwen3-14B").checked, true, "a failed one stays ticked for another try");
+  assert.equal(isChecked(checkbox("Qwen/Qwen3-14B")), true, "a failed one stays ticked for another try");
 });
 
 test("a scan error is shown with a retry that works", async () => {
@@ -180,7 +206,7 @@ test("an empty storage says nothing was found", async () => {
 
 for (const language of ["en", "zh"] as const) {
   test(`import path conflicts use the ${language} locale with the owning model and storage`, async () => {
-    const localized = await createI18n(["storage"], language);
+    const localized = await createI18n(["storage", "models"], language);
     api.scanStorage = (async () => ({ node_uuid: "n1", candidates: [candidate("org/model")], skipped: [], complete: true })) as never;
     api.importStorage = (async () => ({
       imported: [],
@@ -199,7 +225,7 @@ for (const language of ["en", "zh"] as const) {
     assert.ok(await screen.findByText(expected));
     assert.equal(screen.queryByText("Legacy fallback"), null);
     assert.equal(screen.queryByText("English fallback"), null);
-    assert.equal(checkbox("org/model").checked, true, "conflicting directories stay selected for retry");
+    assert.equal(isChecked(checkbox("org/model")), true, "conflicting directories stay selected for retry");
   });
 }
 
@@ -210,6 +236,15 @@ test("an import error with an unknown product code uses its fallback", async () 
   await screen.findByText("org/model");
   await user.click(importButton());
   assert.ok(await screen.findByText("Future import refusal"));
+});
+
+test("a scan can jump straight to a middle page", async () => {
+  api.scanStorage = (async () => ({ ...firstPage, candidates: Array.from({ length: 200 }, (_, i) => candidate("model-" + i)) })) as never;
+  const { user } = renderModal();
+  await screen.findByText("model-0");
+  await user.click(screen.getByRole("button", { name: "3" }));
+  assert.ok(screen.getByText("model-100"));
+  assert.ok(!screen.queryByText("model-50"));
 });
 
 test("importItem leaves out fields the scan did not report", () => {
@@ -237,7 +272,7 @@ test("read limits explain an unfinished metadata parsing instead of missing or c
   })) as never;
   const { user } = renderModal();
   await screen.findByText("org/gguf");
-  assert.equal(checkbox("org/gguf").checked, false);
+  assert.equal(isChecked(checkbox("org/gguf")), false);
   await user.hover(within(row("org/gguf")).getByText(s.scan.metadataWarning));
   assert.ok(await screen.findByText(s.scan.metadataIssue.metadata_read_limit));
   await user.click(screen.getByText(s.scan.skipped.replace("{{count}}", "1")));
@@ -254,7 +289,7 @@ test("unverified custom components explain why a pipeline is unfinished", async 
   })) as never;
   const { user } = renderModal();
   await screen.findByText("org/pipeline");
-  assert.equal(checkbox("org/pipeline").checked, false);
+  assert.equal(isChecked(checkbox("org/pipeline")), false);
   await user.hover(within(row("org/pipeline")).getByText(s.scan.metadataWarning));
   assert.ok(await screen.findByText(s.scan.metadataIssue.unverified_component));
 });

@@ -1,0 +1,13 @@
+{
+  "choose": "Choose start and end",
+  "start": "Start",
+  "end": "End",
+  "apply": "Apply",
+  "cancel": "Cancel",
+  "clear": "Clear",
+  "invalidValue": "Enter a valid time.",
+  "endNotAfterStart": "The end must be after the start.",
+  "tooEarly": "Not before {{time}}.",
+  "tooLong": "Choose at most {{days}} calendar days.",
+  "tooLate": "Not after {{time}}."
+}

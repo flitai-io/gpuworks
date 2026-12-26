@@ -1,10 +1,13 @@
-import { cloneElement, useEffect, useMemo, useState, type ReactElement } from "react";
-import { Breadcrumb, Button, Select, Space, Tag, Tooltip, Typography, message } from "antd";
-import { FileOutlined, FolderOutlined, FolderAddOutlined, LinkOutlined, UploadOutlined } from "@ant-design/icons";
-import { Button as ActionButton } from "../../components/ui/button";
+import { Fragment, cloneElement, useEffect, useMemo, useState, type CSSProperties, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
+import { Badge } from "../../components/ui/badge";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "../../components/ui/breadcrumb";
+import { Button } from "../../components/ui/button";
+import { Tooltip } from "../../components/ui/tooltip";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { DisabledReason } from "../../ui-kit/DisabledReason";
+import { message } from "../../ui-kit/feedback";
 import { api } from "../../api";
-import EmptyState from "../../components/EmptyState";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
 import { formatBytes } from "../../format";
 import { formatTime } from "../../i18n/datetime";
@@ -12,8 +15,10 @@ import { storageErrorText, storageStateLabel } from "../../storageDisplay";
 import {
   joinStorageRel, storageRelParent, storageTypeInfo, type Storage, type StorageDirectoryModelAction, type StorageFileItem, type StorageModelFile,
 } from "../../storageTypes";
-import StorageBrowseActions, { WithReason } from "./StorageBrowseActions";
+import { FileIcon, FolderAddIcon, FolderIcon, LinkIcon } from "../models/icons";
+import { PlaceSelect } from "../models/PlaceSelect";
 import { RegisterModal } from "../models/RegisterModelModal";
+import StorageBrowseActions from "./StorageBrowseActions";
 import StorageFileActions from "./StorageFileActions";
 import StorageNameDialog from "./StorageNameDialog";
 import StorageUploadDialog from "./StorageUploadDialog";
@@ -29,7 +34,9 @@ interface Listing {
   modelAction?: StorageDirectoryModelAction;
 }
 
-type Dialog = { kind: "upload" } | { kind: "mkdir" } | { kind: "register"; node: string; path: string; storageId: number } | { kind: "rename"; item: StorageFileItem } | null;
+type DialogState = { kind: "upload" } | { kind: "mkdir" } | { kind: "register"; node: string; path: string; storageId: number } | { kind: "rename"; item: StorageFileItem } | null;
+
+const EMPTY_ITEMS: StorageFileItem[] = [];
 
 /**
  * Browse a storage's files (ADR 0053): a local storage on the node chosen
@@ -43,6 +50,11 @@ export default function StorageBrowseTab({ storage, files, onManage }: { storage
   const { t } = useTranslation("storage");
   const shared = storageTypeInfo(storage.type).shared;
   const nodeChoices = useMemo(() => (shared ? [] : storage.nodes.all ?? []), [shared, storage.nodes.all]);
+  const nodeOptions = useMemo(() => nodeChoices.map((n) => ({
+    value: n.node_uuid,
+    label: n.state === "ready" ? n.node_name : t("browse.nodeState", { node: n.node_name, state: storageStateLabel(t, n.state) }),
+    disabled: n.state !== "ready",
+  })), [nodeChoices, t]);
   const readyNodes = nodeChoices.filter((n) => n.state === "ready");
   const [node, setNode] = useState<string | undefined>(() => (readyNodes.length === 1 ? readyNodes[0].node_uuid : undefined));
   const [dir, setDir] = useState("");
@@ -51,7 +63,7 @@ export default function StorageBrowseTab({ storage, files, onManage }: { storage
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [reload, setReload] = useState(0);
-  const [dialog, setDialog] = useState<Dialog>(null);
+  const [dialog, setDialog] = useState<DialogState>(null);
   const ready = shared || !!node;
   const key = `${node ?? ""}|${dir}`;
 
@@ -109,39 +121,26 @@ export default function StorageBrowseTab({ storage, files, onManage }: { storage
   };
 
   const nodeSelect = !shared && (
-    <Select
-      aria-label={t("browse.nodeLabel")}
+    <PlaceSelect
+      label={t("browse.nodeLabel")}
       placeholder={t("browse.chooseNode")}
       value={node}
       onChange={chooseNode}
-      style={{ minWidth: 220 }}
-      options={nodeChoices.map((n) => ({
-        value: n.node_uuid,
-        label: n.state === "ready" ? n.node_name : t("browse.nodeState", { node: n.node_name, state: storageStateLabel(t, n.state) }),
-        disabled: n.state !== "ready",
-      }))}
+      className="min-w-[220px]"
+      options={nodeOptions}
     />
   );
-
-  if (!ready) {
-    return (
-      <Space direction="vertical" size={12} style={{ width: "100%" }}>
-        {nodeSelect}
-        <EmptyState description={t("browse.chooseNodeHint")} />
-      </Space>
-    );
-  }
 
   const { file_id: fileID, register_path: registerPath } = current?.modelAction ?? {};
   const registered = fileID === undefined ? undefined : files?.find((file) => file.id === fileID);
   let modelAction;
   if (current && (shared || (fileID !== undefined && !registered))) {
-    modelAction = <ActionButton variant="secondary" size="sm" onClick={onManage}>{t("browse.manageFiles")}</ActionButton>;
+    modelAction = <Button variant="secondary" size="sm" onClick={onManage}>{t("browse.manageFiles")}</Button>;
   } else if (registered && files) {
     modelAction = <StorageFileActions storage={storage} file={registered} files={files} onChanged={onManage} />;
   } else if (current?.node && registerPath) {
     const register = { kind: "register" as const, node: current.node, path: registerPath, storageId: storage.id };
-    modelAction = <ActionButton variant="secondary" size="sm" onClick={() => setDialog(register)}>{t("browse.registerDirectory")}</ActionButton>;
+    modelAction = <Button variant="secondary" size="sm" onClick={() => setDialog(register)}>{t("browse.registerDirectory")}</Button>;
   }
   const dirReason = current ? dirReadonlyReason(storage, dir, current.writable) : null;
   const dirReasonText = dirReason ? t(`browse.readonly.${dirReason}`) : null;
@@ -156,17 +155,17 @@ export default function StorageBrowseTab({ storage, files, onManage }: { storage
       render: (_, item) => {
         if (item.dir && !item.symlink) {
           return (
-            <Button type="link" size="small" icon={<FolderOutlined />} style={{ paddingInline: 0 }} aria-label={t("browse.open", { name: item.name })} onClick={() => setDir(item.path)}>
+            <Button variant="link" size="sm" leadingIcon={FolderIcon} aria-label={t("browse.open", { name: item.name })} onClick={() => setDir(item.path)}>
               {item.name}
             </Button>
           );
         }
         return (
-          <Space size={6}>
-            {item.symlink ? <LinkOutlined /> : <FileOutlined />}
-            <Typography.Text>{item.name}</Typography.Text>
-            {item.symlink && <Tooltip title={t("browse.symlinkHint")}><Tag>{t("browse.symlink")}</Tag></Tooltip>}
-          </Space>
+          <span className="inline-flex items-center gap-1.5">
+            {item.symlink ? <LinkIcon size={15} className="shrink-0 text-fg-muted" aria-hidden /> : <FileIcon size={15} className="shrink-0 text-fg-muted" aria-hidden />}
+            <span>{item.name}</span>
+            {item.symlink && <Tooltip content={t("browse.symlinkHint")}><Badge size="sm" tabIndex={0}>{t("browse.symlink")}</Badge></Tooltip>}
+          </span>
         );
       },
     },
@@ -178,65 +177,73 @@ export default function StorageBrowseTab({ storage, files, onManage }: { storage
       key: "actions",
       role: "actions",
       title: t("browse.column.actions"),
-      width: 150,
+      width: 164,
       render: (_, item) => (
         <StorageBrowseActions storage={storage} node={node} item={item} onRename={(target) => setDialog({ kind: "rename", item: target })} onDelete={remove} />
       ),
     },
   ];
 
-  const uploadButton = <Button type="primary" icon={<UploadOutlined />} onClick={() => setDialog({ kind: "upload" })}>{t("browse.upload")}</Button>;
-  const mkdirButton = <Button icon={<FolderAddOutlined />} onClick={() => setDialog({ kind: "mkdir" })}>{t("browse.mkdir")}</Button>;
+  const uploadButton = <Button variant="primary" size="sm" leadingIcon={ConsoleIcon.upload} onClick={() => setDialog({ kind: "upload" })}>{t("browse.upload")}</Button>;
+  const mkdirButton = <Button variant="secondary" size="sm" leadingIcon={FolderAddIcon} onClick={() => setDialog({ kind: "mkdir" })}>{t("browse.mkdir")}</Button>;
   // Until the directory is listed nothing says whether it is writable.
-  const gate = (button: ReactElement<{ disabled?: boolean }>) => (!current ? cloneElement(button, { disabled: true }) : <WithReason reason={dirReasonText}>{button}</WithReason>);
+  const gate = (button: ReactElement<{ disabled?: boolean; style?: CSSProperties; "aria-describedby"?: string }>) => (!current ? cloneElement(button, { disabled: true }) : <DisabledReason reason={dirReasonText}>{button}</DisabledReason>);
+  const steps = pathSteps(dir);
 
   return (
-    <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      <nav aria-label={t("browse.location")}>
-        <Breadcrumb
-          items={[
-            { title: dir ? <Button type="link" size="small" style={{ padding: 0, height: "auto" }} onClick={() => setDir("")}>{storage.name}</Button> : <span aria-current="page">{storage.name}</span> },
-            ...pathSteps(dir).map((step, index, all) => ({
-              title: index === all.length - 1
-                ? <span aria-current="page">{step.name}</span>
-                : <Button type="link" size="small" style={{ padding: 0, height: "auto" }} onClick={() => setDir(step.path)}>{step.name}</Button>,
-            })),
-          ]}
-        />
-      </nav>
-      {/* The columns add up to the drawer's width: no settings gear, no sideways scroll. */}
+    <div className="flex w-full flex-col gap-3">
+      {ready && (
+        <Breadcrumb aria-label={t("browse.location")}>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              {dir ? <Button variant="link" size="sm" onClick={() => setDir("")}>{storage.name}</Button> : <BreadcrumbPage>{storage.name}</BreadcrumbPage>}
+            </BreadcrumbItem>
+            {steps.map((step, index, all) => (
+              <Fragment key={step.path}>
+                <BreadcrumbSeparator />
+                <BreadcrumbItem>
+                  {index === all.length - 1
+                    ? <BreadcrumbPage>{step.name}</BreadcrumbPage>
+                    : <Button variant="link" size="sm" onClick={() => setDir(step.path)}>{step.name}</Button>}
+                </BreadcrumbItem>
+              </Fragment>
+            ))}
+          </BreadcrumbList>
+        </Breadcrumb>
+      )}
+      {/* Keep the node selector mounted in the same slot when a local storage picks its first node so Select finishes closing and keeps focus. */}
       <ResourceTable<StorageFileItem>
         tableId="storage-browse"
-        columnSettings={false}
+        embedded
         rowKey="path"
         columns={columns}
-        data={current?.items ?? []}
-        loading={loading && !current}
-        error={error}
-        onRefresh={refresh}
-        pagination={false}
-        emptyDescription={t("browse.empty")}
         toolbar={
-          <Space wrap size={8}>
+          <div className="flex flex-wrap items-center gap-2">
             {nodeSelect}
-            {modelAction}
-            {gate(uploadButton)}
-            {gate(mkdirButton)}
-            {dirReasonText && <Typography.Text type="secondary">{dirReasonText}</Typography.Text>}
-            {readerName && <Typography.Text type="secondary">{t("browse.readBy", { node: readerName })}</Typography.Text>}
-          </Space>
+            {ready && modelAction}
+            {ready && gate(uploadButton)}
+            {ready && gate(mkdirButton)}
+            {ready && dirReasonText && <span className="text-label text-fg-muted">{dirReasonText}</span>}
+            {ready && readerName && <span className="text-label text-fg-muted">{t("browse.readBy", { node: readerName })}</span>}
+          </div>
         }
+        onRefresh={ready ? refresh : undefined}
+        error={ready ? error : null}
+        data={ready && current ? current.items : EMPTY_ITEMS}
+        loading={ready && loading && !current}
+        pagination={false}
+        emptyDescription={t(ready ? "browse.empty" : "browse.chooseNodeHint")}
       />
-      {current?.next && (
-        <Space>
-          <Button loading={loadingMore} onClick={() => void loadMore()}>{t("browse.loadMore")}</Button>
-          <Typography.Text type="secondary">{t("browse.loaded", { count: current.items.length })}</Typography.Text>
-        </Space>
+      {ready && current?.next && (
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" size="sm" loading={loadingMore} onClick={() => void loadMore()}>{t("browse.loadMore")}</Button>
+          <span className="text-label text-fg-muted">{t("browse.loaded", { count: current.items.length })}</span>
+        </div>
       )}
       {/* A read-only place already says where one can write, next to its disabled buttons. */}
-      {!dirReasonText && <Typography.Text type="secondary">{t("browse.writableAreas")}</Typography.Text>}
-      {dialog?.kind === "register" && <RegisterModal open localDirectory={dialog} onClose={() => setDialog(null)} onDone={() => { setDialog(null); onManage(); }} />}
-      {dialog?.kind === "upload" && (
+      {ready && !dirReasonText && <span className="text-label text-fg-muted">{t("browse.writableAreas")}</span>}
+      {ready && dialog?.kind === "register" && <RegisterModal open localDirectory={dialog} onClose={() => setDialog(null)} onDone={() => { setDialog(null); onManage(); }} />}
+      {ready && dialog?.kind === "upload" && (
         <StorageUploadDialog
           storageId={storage.id}
           node={shared ? undefined : node}
@@ -245,7 +252,7 @@ export default function StorageBrowseTab({ storage, files, onManage }: { storage
           onUploaded={() => { setDialog(null); refresh(); }}
         />
       )}
-      {dialog?.kind === "mkdir" && (
+      {ready && dialog?.kind === "mkdir" && (
         <StorageNameDialog
           title={t("browse.mkdirTitle", { path: dir ? `/${dir}` : "/" })}
           okText={t("browse.mkdirOk")}
@@ -258,7 +265,7 @@ export default function StorageBrowseTab({ storage, files, onManage }: { storage
           }}
         />
       )}
-      {dialog?.kind === "rename" && (
+      {ready && dialog?.kind === "rename" && (
         <StorageNameDialog
           title={t("browse.renameTitle", { name: dialog.item.name })}
           okText={t("browse.renameOk")}
@@ -272,6 +279,6 @@ export default function StorageBrowseTab({ storage, files, onManage }: { storage
           }}
         />
       )}
-    </Space>
+    </div>
   );
 }

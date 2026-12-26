@@ -8,7 +8,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/monitor/d/102" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "NodeFilter", "ShadowRoot"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -58,7 +58,7 @@ await i18n.use(initReactI18next).init({
 });
 
 const { MemoryRouter, Route, Routes, Link } = await import("react-router-dom");
-const { cleanup, render, screen, waitFor, act } = await import("@testing-library/react");
+const { cleanup, render, screen, waitFor, act, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
@@ -236,7 +236,7 @@ test("the alignment card renders server_errors, in_flight and - with a persisten
   assert.ok(screen.getByText(/Server errors: 8/));
   assert.ok(screen.getByText(/In flight: 3/));
   const lost = screen.getByText("6 request(s) were lost between the proxy and the engine");
-  assert.ok(lost.className.includes("ant-typography-danger"), "lost sentence renders in the danger colour");
+  assert.ok(lost.className.includes("text-fg-danger"), "lost sentence renders in the danger colour");
 });
 
 test("the alignment card shows in_flight but no red lost sentence when the discrepancy is not persistent, even with lost > 0", async () => {
@@ -245,7 +245,7 @@ test("the alignment card shows in_flight but no red lost sentence when the discr
   await waitFor(() => assert.ok(screen.getByText("Request accounting (last 5 min)")));
   assert.ok(screen.getByText(/In flight: 3/));
   assert.equal(screen.queryByText(/were lost between the proxy/), null);
-  assert.equal(document.querySelector(".ant-typography-danger"), null, "no red text at all");
+  assert.equal(document.querySelector(".text-fg-danger"), null, "no red text at all");
 });
 
 test("in_flight renders as 0 rather than disappearing when nothing is in flight", async () => {
@@ -259,9 +259,9 @@ test("every chart and card title carries an info icon whose tooltip defines the 
   renderPage();
   await waitFor(() => assert.ok(screen.getByRole("heading", { name: "Qwen2.5-7B-Instruct" })));
   for (const title of ["End-to-end latency breakdown", "Health", "Request accounting (last 5 min)", "TTFT and end-to-end", "TPOT (per output token)", "Input × output", "Uncached input × TTFT", "Concurrency", "KV Cache", "Throughput", "Stage duration (p95)", "Preemptions/s", "Replicas"]) {
-    assert.ok(screen.getByRole("img", { name: `About ${title}` }), `info icon for ${title}`);
+    assert.ok(screen.getByRole("button", { name: `About ${title}` }), `info icon for ${title}`);
   }
-  await userEvent.setup().hover(screen.getByRole("img", { name: "About Stage duration (p95)" }));
+  await userEvent.setup().hover(screen.getByRole("button", { name: "About Stage duration (p95)" }));
   await waitFor(() => assert.ok(screen.getByText(/queue = wait from a request entering the engine until prefill starts/)));
   assert.ok(screen.getByText(/decode = time generating the whole output after the first token/));
 });
@@ -270,11 +270,11 @@ test("focusing an info icon (keyboard) shows its help text too, and the icon car
   api.monitorDeployment = async () => deployment;
   renderPage();
   await waitFor(() => assert.ok(screen.getByRole("heading", { name: "Qwen2.5-7B-Instruct" })));
-  const icon = screen.getByRole("img", { name: "About Request accounting (last 5 min)" });
-  assert.ok(icon.getAttribute("title")?.includes("more requests are missing than could have been in flight at any point in the window"));
-  assert.equal(screen.queryByText(/more requests are missing than could have been in flight/, { selector: ".ant-tooltip-inner" }), null);
+  const icon = screen.getByRole("button", { name: "About Request accounting (last 5 min)" });
+  assert.ok(icon.closest("[title]")?.getAttribute("title")?.includes("more requests are missing than could have been in flight at any point in the window"));
+  assert.equal(screen.queryByRole("tooltip"), null);
   icon.focus();
-  await waitFor(() => assert.ok(screen.getByText(/more requests are missing than could have been in flight/, { selector: ".ant-tooltip-inner" })));
+  await waitFor(() => assert.ok(within(screen.getByRole("tooltip")).getByText(/more requests are missing than could have been in flight/)));
 });
 
 test("ReplicaTable renders mem_bw_pct per GPU for every replica that reports it", async () => {
@@ -441,10 +441,10 @@ test("the tabs below the breakdown switch between the overview and the request l
   await waitFor(() => assert.ok(screen.getByRole("heading", { name: "Qwen2.5-7B-Instruct" })));
   // The overview tab holds the charts, the replicas and the logs.
   assert.ok(screen.getByRole("tab", { name: "Overview", selected: true }));
-  assert.ok(screen.getByRole("img", { name: "About Replicas" }));
+  assert.ok(screen.getByRole("button", { name: "About Replicas" }));
   await userEvent.setup().click(screen.getByRole("tab", { name: "In flight" }));
   await waitFor(() => assert.ok(screen.getByText("No requests in flight")));
-  assert.equal(screen.queryByRole("img", { name: "About Replicas" }), null);
+  assert.equal(screen.queryByRole("button", { name: "About Replicas" }), null);
   // The breakdown and the health card stay above the tabs.
   assert.ok(screen.getByText("End-to-end latency breakdown"));
   assert.ok(screen.getByText("Health"));
@@ -486,7 +486,7 @@ test("keeps replicas visible without a loading mask when follow is enabled durin
   assert.equal(calls, 2);
   assert.ok(screen.getByRole("heading", { name: "Qwen2.5-7B-Instruct" }));
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)); });
-  assert.equal(container.querySelector(".ant-spin-spinning"), null);
+  assert.equal(container.querySelector('[data-slot="skeleton"]'), null);
 });
 
 test("switching deployment ignores a pending old response and clears old metrics", async () => {
@@ -502,7 +502,7 @@ test("switching deployment ignores a pending old response and clears old metrics
   await userEvent.setup().click(screen.getByRole("switch", { name: "Follow latest" }));
   await userEvent.setup().click(screen.getByRole("link", { name: "Next deployment" }));
   assert.equal(screen.queryByRole("heading", { name: "Qwen2.5-7B-Instruct" }), null);
-  assert.ok(container.querySelector(".ant-skeleton"));
+  assert.ok(container.querySelector('[data-slot="skeleton"]'));
   await act(async () => oldResolve(deployment));
   assert.equal(screen.queryByRole("heading", { name: "Qwen2.5-7B-Instruct" }), null);
   await act(async () => nextResolve({ ...deployment, deployment: { ...deployment.deployment, id: 103, name: "Next service" } }));

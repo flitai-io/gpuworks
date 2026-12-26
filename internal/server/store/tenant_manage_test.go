@@ -32,7 +32,7 @@ func TestTenantPageReadsTenantsInCreationOrder(t *testing.T) {
 	}
 	page := func(offset, limit int) string {
 		t.Helper()
-		rows, total, err := s.TenantPage(ctx, offset, limit)
+		rows, total, err := s.TenantPage(ctx, "", offset, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,8 +51,22 @@ func TestTenantPageReadsTenantsInCreationOrder(t *testing.T) {
 	if got := page(4, 2); got != "[] of 4" {
 		t.Fatalf("a page past the end = %s", got)
 	}
+	// A search finds a part of the name or slug, a wildcard being only itself.
+	for search, want := range map[string]string{"ACM": "acme", "et": "beta", "mm": "gamma", "%": "", "_": "", "m": "acme gamma"} {
+		rows, total, err := s.TenantPage(ctx, search, 0, 50)
+		var slugs []string
+		for _, r := range rows {
+			slugs = append(slugs, r.Slug)
+		}
+		if got := strings.Join(slugs, " "); err != nil || got != want || int(total) != len(rows) {
+			t.Errorf("search %q = %q of %d, %v, want %q", search, got, total, err, want)
+		}
+	}
+	if rows, total, err := s.TenantPage(ctx, "m", 1, 1); err != nil || total != 2 || len(rows) != 1 || rows[0].Slug != "gamma" {
+		t.Errorf("the second match = %+v of %d, %v", rows, total, err)
+	}
 	for _, limit := range []int{0, MaxTenantReadBatch + 1} {
-		if _, _, err := s.TenantPage(ctx, 0, limit); !errors.Is(err, ErrTenantReadBatch) {
+		if _, _, err := s.TenantPage(ctx, "", 0, limit); !errors.Is(err, ErrTenantReadBatch) {
 			t.Errorf("a page of %d = %v, want ErrTenantReadBatch", limit, err)
 		}
 	}

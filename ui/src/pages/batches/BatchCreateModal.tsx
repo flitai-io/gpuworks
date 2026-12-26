@@ -262,7 +262,7 @@ export default function BatchCreateModal({ open, onClose, onCreated }: {
   const close = () => { if (!submitting) { reset(); onClose(); } };
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) close(); }} disablePointerDismissal>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={submitting} style={{ width: "min(520px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }} className="flex max-h-[calc(100dvh-32px)] flex-col">
+      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={submitting} style={{ width: "min(520px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }} className="flex flex-col">
         <DialogHeader><DialogTitle>{t("create.title")}</DialogTitle></DialogHeader>
         <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, submit)} className="flex min-h-0 flex-col gap-4">
           <div className="min-h-0 overflow-auto">{body}</div>

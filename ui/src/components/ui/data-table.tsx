@@ -1,5 +1,5 @@
 "use client";
-import { type Column, type ColumnDef, type ColumnFiltersState, type ColumnOrderState, type ColumnPinningState, flexRender, getCoreRowModel, getFacetedRowModel, getFacetedUniqueValues, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, type PaginationState, type Row, type RowSelectionState, type SortingState, type Table as TanstackTable, type TableOptions, type TableState, useReactTable, type VisibilityState, } from "@tanstack/react-table";
+import { type Column, type ColumnFiltersState, type ColumnOrderState, type ColumnPinningState, flexRender, getCoreRowModel, getFacetedRowModel, getFacetedUniqueValues, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, type PaginationState, type Row, type RowSelectionState, type SortingState, type Table as TanstackTable, type TableOptions, type TableState, useReactTable, type VisibilityState, } from "@tanstack/react-table";
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,7 +57,6 @@ declare module "@tanstack/react-table" {
     }
 }
 export type UseDataTableProps<TData> = Omit<TableOptions<TData>, "getCoreRowModel" | "getFacetedRowModel" | "getFacetedUniqueValues" | "getFilteredRowModel" | "getPaginationRowModel" | "getSortedRowModel" | "onColumnFiltersChange" | "onColumnOrderChange" | "onColumnPinningChange" | "onColumnVisibilityChange" | "onPaginationChange" | "onRowSelectionChange" | "onSortingChange" | "state"> & {
-    columns: ColumnDef<TData, unknown>[];
     initialState?: TableOptions<TData>["initialState"];
     /** Optionally controls one or more table-state slices from the caller. */
     state?: Partial<TableState>;
@@ -297,6 +296,12 @@ const initialHorizontalScrollEdges: HorizontalScrollEdges = {
     canScrollLeft: false,
     canScrollRight: false,
 };
+// Pinned cells cover the row. Recreate its selection above Table's hover highlight.
+const pinnedCellBackground = [
+    "group-data-[state=selected]/row:[--pinned-selection:linear-gradient(var(--selection),var(--selection))]",
+    "group-[.is-active]/row:[--pinned-hover:linear-gradient(var(--hover),var(--hover))]",
+    "[background-image:var(--pinned-selection,none),var(--pinned-hover,none)]",
+];
 function isInteractiveRowTarget(target: EventTarget | null) {
     return (target instanceof Element &&
         Boolean(target.closest("a,button,input,select,textarea,[role=button],[role=checkbox],[role=link]")));
@@ -309,6 +314,7 @@ function DataTable<TData>({ activeRowId, actionBar, children, className, density
     const isFilteredEmpty = table.getState().columnFilters.length > 0 &&
         table.getPreFilteredRowModel().rows.length > 0;
     const visibleColumns = table.getVisibleLeafColumns();
+    const primarySort = table.getState().sorting[0];
     const bodyEntries = getDataTableBodyEntries(table, grouping);
     const hasActionBar = Boolean(!isLoading && actionBar && table.getFilteredSelectedRowModel().rows.length > 0);
     const resolvedLoadingRowCount = loadingRowCount ?? table.getState().pagination.pageSize;
@@ -352,7 +358,9 @@ function DataTable<TData>({ activeRowId, actionBar, children, className, density
           <Table ref={tableElementRef}>
             <TableHeader className={stickyHeader ? "sticky top-0 z-raised" : undefined} style={stickyHeader ? { backgroundColor: pinnedBackgroundColor ?? "var(--surface-floating)" } : undefined}>
               {table.getHeaderGroups().map((headerGroup) => (<TableRow key={headerGroup.id}>
-                  {headerGroup.headers.map((header) => (<TableHead className="h-control-md align-middle whitespace-nowrap [&>[data-slot=checkbox]]:block" colSpan={header.colSpan} key={header.id} style={getCommonPinningStyles(header.column, {
+                  {headerGroup.headers.map((header) => (<TableHead aria-sort={!header.isPlaceholder && primarySort?.id === header.column.id
+                    ? primarySort.desc ? "descending" : "ascending"
+                    : undefined} className="h-control-md align-middle whitespace-nowrap [&>[data-slot=checkbox]]:block" colSpan={header.colSpan} key={header.id} style={getCommonPinningStyles(header.column, {
                     backgroundColor: pinnedBackgroundColor,
                     showLeftShadow: scrollEdges.canScrollLeft,
                     showRightShadow: scrollEdges.canScrollRight,
@@ -396,6 +404,7 @@ function DataTable<TData>({ activeRowId, actionBar, children, className, density
                 }
                 const { row } = entry;
                 const isActive = row.id === activeRowId;
+                const isSelected = row.getIsSelected() || isActive;
                 const activateRow = () => onRowActivate?.(row);
                 const previousEntry = bodyEntries[rowIndex - 1];
                 const header = renderRowHeader?.({ row, table, previousRow: previousEntry?.kind === "row" ? previousEntry.row : undefined });
@@ -406,10 +415,8 @@ function DataTable<TData>({ activeRowId, actionBar, children, className, density
                               {header}
                             </TableCell>
                           </TableRow>)}
-                        <TableRow aria-expanded={renderExpandedRow && row.getCanExpand() ? row.getIsExpanded() : undefined} aria-selected={isActive || undefined} className={cn("data-[state=selected]:bg-selection", onRowActivate &&
-                        "cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-focus-ring")} data-state={row.getIsSelected() || isActive
-                        ? "selected"
-                        : undefined} index={rowIndex} data-row-id={row.id} onClick={(event) => {
+                        <TableRow aria-expanded={renderExpandedRow && row.getCanExpand() ? row.getIsExpanded() : undefined} aria-selected={isSelected || undefined} className={cn("data-[state=selected]:bg-selection", onRowActivate &&
+                        "cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-focus-ring")} data-state={isSelected ? "selected" : undefined} index={rowIndex} data-row-id={row.id} onClick={(event) => {
                         if (isInteractiveRowTarget(event.target))
                             return;
                         activateRow();
@@ -421,12 +428,8 @@ function DataTable<TData>({ activeRowId, actionBar, children, className, density
                         event.preventDefault();
                         activateRow();
                     }} tabIndex={onRowActivate ? 0 : undefined}>
-                          {row.getVisibleCells().map((cell) => (<TableCell className={cn("align-middle whitespace-nowrap [&>[data-slot=checkbox]]:block", density === "compact" && "py-1", cell.column.getIsPinned() &&
-                            "group-[.is-active]/row:[background-image:linear-gradient(var(--hover),var(--hover))]")} key={cell.id} style={getCommonPinningStyles(cell.column, {
+                          {row.getVisibleCells().map((cell) => (<TableCell className={cn("align-middle whitespace-nowrap [&>[data-slot=checkbox]]:block", density === "compact" && "py-1", cell.column.getIsPinned() && pinnedCellBackground)} key={cell.id} style={getCommonPinningStyles(cell.column, {
                             backgroundColor: pinnedBackgroundColor,
-                            backgroundImage: row.getIsSelected() || isActive
-                                ? "linear-gradient(var(--selection), var(--selection))"
-                                : undefined,
                             showLeftShadow: scrollEdges.canScrollLeft,
                             showRightShadow: scrollEdges.canScrollRight,
                         })}>
@@ -471,6 +474,10 @@ function DataTable<TData>({ activeRowId, actionBar, children, className, density
     </div>);
 }
 export type DataTableControlLabels = {
+    reset?: string;
+    resetFilters?: string;
+    clearFilters?: string;
+    pinned?: string;
     ascending?: string;
     descending?: string;
     resetSorting?: string;
@@ -517,45 +524,47 @@ function DataTableColumnHeader<TData, TValue>({ className, column, label, labels
             <MenuItem checked={sorted === "desc"} icon={ChevronDown} index={1} label={labels?.descending ?? "Descending"} onSelect={() => column.toggleSorting(true)}/>
             {sorted && (<MenuItem icon={X} index={2} label={labels?.resetSorting ?? "Reset sorting"} onSelect={() => column.clearSorting()}/>)}
           </>)}
-        {canSort && canHide && <DropdownSeparator />}
+        {canSort && canHide && <DropdownSeparator className="bg-border"/>}
         {canHide && (<MenuItem icon={EyeOff} index={3} label={labels?.hideColumn ?? "Hide column"} onSelect={() => column.toggleVisibility(false)}/>)}
       </DropdownContent>
     </DropdownMenu>);
 }
 export type DataTableToolbarProps<TData> = React.ComponentProps<"div"> & {
+    /** Overrides reset, facet and view-option labels. */
+    labels?: DataTableControlLabels;
     /** Whether to render the column-visibility control beside toolbar actions. */
     showViewOptions?: boolean;
     table: TanstackTable<TData>;
 };
-function DataTableToolbar<TData>({ children, className, showViewOptions = true, table, ...props }: DataTableToolbarProps<TData>) {
+function DataTableToolbar<TData>({ children, className, labels, showViewOptions = true, table, ...props }: DataTableToolbarProps<TData>) {
     const CircleX = useIcon("circle-x");
     const isFiltered = table.getState().columnFilters.length > 0;
-    const columns = React.useMemo(() => table
-        .getAllColumns()
-        .filter((column) => column.getCanFilter() && column.columnDef.meta?.variant), [table]);
+    // The table instance survives column replacements and option changes.
+    const columns = table.getAllLeafColumns().filter((column) => column.getCanFilter() && column.columnDef.meta?.variant);
     return (<div aria-orientation="horizontal" className={cn("flex w-full flex-wrap items-center justify-between gap-2 overflow-visible p-1", className)} role="toolbar" {...props}>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-        {columns.map((column) => (<DataTableToolbarFilter column={column} key={column.id}/>))}
-        {isFiltered && (<Button aria-label="Reset filters" className="border-dashed" leadingIcon={CircleX} onClick={() => table.resetColumnFilters()} size="md" variant="tertiary">
-            Reset
+        {columns.map((column) => (<DataTableToolbarFilter column={column} key={column.id} labels={labels}/>))}
+        {isFiltered && (<Button aria-label={labels?.resetFilters ?? labels?.reset ?? "Reset filters"} leadingIcon={CircleX} onClick={() => table.resetColumnFilters()} size="md" variant="tertiary">
+            {labels?.reset ?? "Reset"}
           </Button>)}
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {children}
-        {showViewOptions && <DataTableViewOptions table={table}/>}
+        {showViewOptions && <DataTableViewOptions table={table} labels={labels}/>}
       </div>
     </div>);
 }
 type DataTableToolbarFilterProps<TData> = {
     column: Column<TData>;
+    labels?: DataTableControlLabels;
 };
-function DataTableToolbarFilter<TData>({ column, }: DataTableToolbarFilterProps<TData>) {
+function DataTableToolbarFilter<TData>({ column, labels, }: DataTableToolbarFilterProps<TData>) {
     const meta = column.columnDef.meta;
     const variant = meta?.variant;
     if (!variant)
         return null;
     if (variant === "select" || variant === "multiSelect") {
-        return (<DataTableFacetedFilter column={column} icon={meta?.filterIcon} multiple={variant === "multiSelect"} options={meta?.options ?? []} title={meta?.label ?? column.id}/>);
+        return (<DataTableFacetedFilter column={column} icon={meta?.filterIcon} labels={labels} multiple={variant === "multiSelect"} options={meta?.options ?? []} title={meta?.label ?? column.id}/>);
     }
     if (variant === "number") {
         const filterValue = column.getFilterValue();
@@ -633,7 +642,7 @@ function DataTableFacetedFilter<TData, TValue>({ column, disabled = false, icon:
         <div className="px-2 py-1.5 text-label text-fg-muted">
           {title}
         </div>
-        <div className="-mx-1 my-1 h-px"/>
+        <div className="-mx-1 my-1 h-px bg-border"/>
         <CheckboxGroup aria-label={title} checkedIndices={checkedIndices} className="w-full">
           {options.map((option, index) => (<CheckboxItem checked={selectedValues.has(option.value)} icon={option.icon} index={index} key={option.value} label={option.label} onToggle={() => toggleOption(option)} trailing={option.count ??
                 column.getFacetedUniqueValues().get(option.value) ??
@@ -663,7 +672,8 @@ function DataTablePagination<TData>({ className, disabled = false, labels: provi
     const hasSelectionCheckbox = table
         .getAllLeafColumns()
         .some((column) => column.id === "select");
-    // Base UI can restore the initial value if a temporary option disappears mid-selection.
+    // Removing a temporary option mid-selection can make Base UI restore the
+    // initial page size. Retain every displayed size until the popup closes.
     const [openPageSizeOptions, setOpenPageSizeOptions] = React.useState<number[] | null>(null);
     const pageSizeOptions = openPageSizeOptions ?? providedPageSizeOptions;
     const resolvedPageSizeOptions = pageSizeOptions.includes(pageSize)
@@ -686,15 +696,15 @@ function DataTablePagination<TData>({ className, disabled = false, labels: provi
         <div className="flex min-w-20 flex-1 items-center gap-2 whitespace-nowrap sm:flex-none">
           <span className="min-w-0 truncate text-label text-fg-default" title={labels.rowsPerPage}>{labels.rowsPerPage}</span>
           <Select disabled={disabled} itemDensity="compact" onOpenChange={(open) => setOpenPageSizeOptions(open ? resolvedPageSizeOptions : null)} onValueChange={(value) => {
-                const size = Number(value);
-                if (Number.isInteger(size) && size > 0)
-                    table.setPageSize(size);
-            }} size="sm" value={`${pageSize}`}>
+            const size = Number(value);
+            if (Number.isInteger(size) && size > 0)
+                table.setPageSize(size);
+        }} size="sm" value={`${pageSize}`}>
             <SelectTrigger aria-label={labels.rowsPerPage} className="min-w-18 w-18 shrink-0 px-2 text-label" placeholder={`${pageSize}`}/>
             <SelectContent>
-            {resolvedPageSizeOptions.map((option) => (<SelectItem key={option} value={`${option}`}>
-                {option}
-              </SelectItem>))}
+              {resolvedPageSizeOptions.map((option) => (<SelectItem key={option} value={`${option}`}>
+                  {option}
+                </SelectItem>))}
             </SelectContent>
           </Select>
         </div>
@@ -733,7 +743,7 @@ function DataTableViewOptions<TData>({ className, table, labels, }: DataTableVie
     const columnItems: SortableCollectionItem[] = columns.map((column) => ({
         id: column.id,
         title: column.columnDef.meta?.label ?? column.id,
-        description: column.getIsPinned() ? "Pinned" : undefined,
+        description: column.getIsPinned() ? labels?.pinned ?? "Pinned" : undefined,
         draggable: !column.getIsPinned(),
         removable: false,
     }));
@@ -764,9 +774,8 @@ function DataTableViewOptions<TData>({ className, table, labels, }: DataTableVie
       </PopoverContent>
     </Popover>);
 }
-function getCommonPinningStyles<TData, TValue>(column: Column<TData, TValue>, { backgroundColor = "var(--surface-floating)", backgroundImage, showLeftShadow = false, showRightShadow = false, }: {
+function getCommonPinningStyles<TData, TValue>(column: Column<TData, TValue>, { backgroundColor = "var(--surface-floating)", showLeftShadow = false, showRightShadow = false, }: {
     backgroundColor?: string;
-    backgroundImage?: string;
     showLeftShadow?: boolean;
     showRightShadow?: boolean;
 } = {}): React.CSSProperties {
@@ -775,7 +784,6 @@ function getCommonPinningStyles<TData, TValue>(column: Column<TData, TValue>, { 
     const isFirstRightPinnedColumn = isPinned === "right" && column.getIsFirstColumn("right");
     return {
         backgroundColor: isPinned ? backgroundColor : undefined,
-        backgroundImage: isPinned ? backgroundImage : undefined,
         boxShadow: isLastLeftPinnedColumn && showLeftShadow
             ? "-4px 0 4px -4px var(--border) inset"
             : isFirstRightPinnedColumn && showRightShadow

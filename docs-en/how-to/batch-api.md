@@ -7,7 +7,7 @@ This guide explains how to hand a large set of inference requests to the platfor
 **Prerequisites**:
 
 - A running deployment whose served model name you know. A batch routes by the `model` in each request line, exactly as a direct gateway call does; you can also choose one model when creating the batch so that all requests go to it, see [Choosing the Model](#指定模型).
-- An inference token (starting with `gw-`), created on the **Inference tokens** card of the **API Tokens** page; the plaintext is shown only once. The `/v1` routes require it by default, including when the server has no inference token at all; only after an administrator turns on "Accept /v1 inference requests without a token" under **Settings → Security** does `/v1` accept requests without one, see [Gateway Authentication](../reference/openai-gateway.md#认证).
+- An inference token (starting with `gw-`), created on the **Inference tokens** tab of the **API Tokens** page; the plaintext is shown only once. The `/v1` routes require it by default, including when the server has no inference token at all; only after an administrator turns on "Accept /v1 inference requests without a token" under **Settings → Security** does `/v1` accept requests without one, see [Gateway Authentication](../reference/openai-gateway.md#认证).
 - Creating or cancelling a batch in the console requires an administrator (the create button is disabled for other roles); other users can view their own batches in the console.
 - For the interface specification (object fields, error codes, limits), see [Complete REST API Routes](../reference/api.md#batches批处理任务).
 
@@ -336,7 +336,7 @@ How a batch interacts with a yield-anytime deployment:
 | Reading a file on a cluster answers 503 `BATCH_FILE_MEMBER_UNAVAILABLE`, or a batch stays at `input_file_not_on_member` | No member that holds the file answers (server log `batch file is held by no reachable member` lists the members tried); it continues once they are back |
 | 401 `invalid_api_key` | Check `Authorization: Bearer <key>` |
 
-<!-- translation-source-sha256: 248f051c840f74f3ebda3b4ee3b7b64b7c5ccb60147d5e3e9816fc22afbd3e30 # Run Batches: the Batch API and the Console -->
+<!-- translation-source-sha256: ea12c5e4bd0ae1fdcdfc4fc1643bb653d17f43e933448eb232fc157adf126ce0 # Run Batches: the Batch API and the Console -->
 
 <!-- translation-source-sha256: ae60ee657c399a3a92091dbc9642fc8a81a4ad27ed52fdefb2b35c86ba9e6da3 ## What a Batch Does -->
 

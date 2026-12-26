@@ -48,6 +48,31 @@ test("copy keeps the copy icon and offers selectable text when the browser refus
   await waitFor(() => assert.ok(!screen.queryByRole("dialog")));
 });
 
+for (const language of ["en", "zh"] as const) {
+  test(`manual copy closes with Escape and reopens with current text (${language})`, async () => {
+    const { i18n: locale } = await createI18n([], language);
+    const user = (await import("@testing-library/user-event")).default.setup();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("denied"); } } });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: () => false });
+    let value = "first full value";
+    render(<I18nextProvider i18n={locale}><CopyButton text={() => value} label="Copy value" /></I18nextProvider>);
+    const opener = screen.getByRole("button", { name: "Copy value" });
+    await user.click(opener);
+    const input = await screen.findByRole("textbox", { name: locale.t("copy.manualTitle") }) as HTMLTextAreaElement;
+    await waitFor(() => assert.equal(document.activeElement === input, true));
+    assert.equal(input.value, value);
+    assert.equal(input.readOnly, true);
+    assert.equal(input.selectionEnd - input.selectionStart, value.length);
+    await user.keyboard("{Escape}");
+    await waitFor(() => assert.equal(!!screen.queryByRole("dialog"), false));
+    value = "second full value";
+    await user.click(opener);
+    assert.equal((await screen.findByRole("textbox") as HTMLTextAreaElement).value, value);
+    await user.click(screen.getByRole("button", { name: locale.t("copy.done") }));
+    await waitFor(() => assert.equal(!!screen.queryByRole("dialog"), false));
+  });
+}
+
 for (const label of ["Copy", 0]) {
   test(`copy keeps the label "${label}" beside the leading icon`, async () => {
     const button = renderCopyButton(async () => {}, label);

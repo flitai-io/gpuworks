@@ -34,7 +34,7 @@ await i18n.use(initReactI18next).init({
 });
 
 const { MemoryRouter } = await import("react-router-dom");
-const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const { api } = await import("../src/api.ts");
 const { default: InstancePanel } = await import("../src/pages/InstancePanel.tsx");
 const { lastWakeSeconds } = await import("../src/pages/instanceWake.ts");
@@ -162,8 +162,11 @@ test("launch facts keeps loading and transport error states distinct", async () 
   renderPanel();
   fireEvent.click(screen.getByRole("button", { name: i18n.t("instance.launchFacts.title"), expanded: false }));
   assert.ok(screen.getByLabelText("Loading launch facts"));
+  assert.ok(screen.getByRole("status", { name: "Loading launch facts" }));
+  assert.ok(screen.getAllByRole("status").some(status => status.textContent === "Loading launch facts"));
   resolve?.(response({}, 503));
   await waitFor(() => assert.ok(screen.getByText("Launch facts could not be loaded.")));
+  assert.equal(Boolean(screen.queryByText("Loading launch facts")), false);
   assert.ok(screen.getByRole("button", { name: "Retry" }));
 });
 
@@ -188,10 +191,12 @@ test("launch facts renders unknown reasons and current relation from the server 
   fireEvent.click(screen.getByRole("button", { name: i18n.t("instance.launchFacts.title"), expanded: false }));
   await waitFor(() => assert.ok(screen.getByText("Observation relation:")));
   assert.ok(screen.getByText("Current"));
-  screen.getByText("Observed image").click();
-  await waitFor(() => assert.ok(screen.getByText("This layer has not been collected.")));
-  screen.getByText("Observed process").click();
-  await waitFor(() => assert.ok(screen.getByText("The process was not proven to be local to this runtime.")));
+  fireEvent.click(screen.getByRole("button", { name: /Observed image/ }));
+  const image = await screen.findByRole("region", { name: /Observed image/ });
+  assert.ok(within(image).getByText("This layer has not been collected."));
+  fireEvent.click(screen.getByRole("button", { name: /Observed process/ }));
+  const process = await screen.findByRole("region", { name: /Observed process/ });
+  assert.ok(within(process).getByText("The process was not proven to be local to this runtime."));
 });
 
 test("a multi-node rank shows the compute network it started on", async () => {

@@ -96,7 +96,7 @@ test("checked rows are deleted after a confirmation that names their count, and 
   const confirm = await screen.findByRole("dialog", { name: tt("models:batch.confirmSelected", { count: 3 }) });
   // Escape leaves without deleting anything; the selection stays.
   await user.keyboard("{Escape}");
-  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog") === null, true));
   assert.equal(sent.length, 0);
   assert.ok(confirm);
 
@@ -126,7 +126,7 @@ test("checked rows are deleted after a confirmation that names their count, and 
   answers.push({ status: 200, body: result({ total: 1, deleted: 1, items: [{ id: 44, name: "model-44", status: "deleted", deleted_deployments: [{ id: 9, name: "shell" }] }] }) });
   await user.click(within(results).getByRole("button", { name: tt("models:batch.deleteWithStopped", { count: 1 }) }));
   await waitFor(() => assert.deepEqual(sent.at(-1), { ids: [44], delete_stopped_deployments: true }));
-  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: batch.resultTitle }), null));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: batch.resultTitle }) === null, true));
   await screen.findByText(tt("models:batch.summary", { deleted: 1, notFound: 0, failed: 0 }));
 });
 
@@ -226,6 +226,6 @@ test("while the deletion is under way the confirmation cannot send it again", as
   await act(async () => { confirmButton.click(); });
   assert.equal(sent.length, 1, "a second click sends nothing");
   await act(async () => { answer(); });
-  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog") === null, true));
   assert.equal(sent.length, 1);
 });

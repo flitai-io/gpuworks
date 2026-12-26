@@ -52,15 +52,15 @@ function ClusterUpgradeScreen({ reload }: { reload: () => void }) {
   const stateText = KNOWN_STATES.has(state) ? t(`states.${state}`) : state;
   return (
     <main className="auth-page" role="status" aria-live="polite">
-      <div className="w-full max-w-[520px] rounded-lg bg-surface p-8 shadow-sm">
+      <div className="w-full max-w-[520px] rounded-lg bg-surface-floating p-8 shadow-sm">
         <h1 className="m-0 text-xl font-semibold">{t("title")}</h1>
-        <p className="mb-0 mt-2 text-secondary">{t("body")}</p>
+        <p className="mb-0 mt-2 text-fg-muted">{t("body")}</p>
         <dl className="mb-0 mt-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
-          <dt className="text-secondary">{t("state")}</dt>
+          <dt className="text-fg-muted">{t("state")}</dt>
           <dd className="m-0">{stateText}</dd>
-          <dt className="text-secondary">{t("schema")}</dt>
+          <dt className="text-fg-muted">{t("schema")}</dt>
           <dd className="m-0 tabular-nums">{progress ? t("count", { done: progress.schema.applied, total: progress.schema.known }) : "—"}</dd>
-          <dt className="text-secondary">{t("members")}</dt>
+          <dt className="text-fg-muted">{t("members")}</dt>
           <dd className="m-0 tabular-nums">{progress ? t("count", { done: progress.members.on_target, total: progress.members.total }) : "—"}</dd>
         </dl>
       </div>

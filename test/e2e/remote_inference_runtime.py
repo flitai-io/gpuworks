@@ -50,7 +50,7 @@ def run_inference(r):
     r.evidence('fixture', {'guard_prefix': guard_prefix, 'existing_key_count': len(original),
         'reason': 'owned guard preserves auth while UI target is revoked; existing remote keys never deleted'})
 
-    page.goto(r.base + '/apikeys')
+    page.goto(r.base + '/apikeys?tab=inference')
     expect(page.get_by_role('heading', name=k['title'], exact=True)).to_be_visible()
     mutations = []
     def record(request):
@@ -127,9 +127,9 @@ def run_inference(r):
         'path': '/v1/chat/completions', 'nonstream': generated, 'stream': streamed,
         'last_used': used['last_used']})
 
-    deletion = button(row, k['actions']['delete'])
+    deletion = button(row, k['actions']['revoke'])
     deletion.click()
-    popup = page.get_by_role('tooltip').filter(has_text=k['delete']['confirm'].replace('{{name}}', name))
+    popup = page.get_by_role('dialog').filter(has_text=k['revoke']['confirm'].replace('{{name}}', name))
     expect(popup).to_be_in_viewport(ratio=1)
     button(popup, k['actions']['cancel']).click()
     expect(popup).not_to_be_visible()
@@ -140,7 +140,7 @@ def run_inference(r):
     delete_path = KEY_PATH + '/' + prefix
     with page.expect_response(lambda response: urlsplit(response.url).path == delete_path
             and response.request.method == 'DELETE') as deleted:
-        button(popup, k['actions']['delete']).click()
+        button(popup, k['actions']['revoke']).click()
     assert deleted.value.status == 200 and deleted.value.json() == {'status': 'deleted'}
     assert deleted.value.request.post_data is None and not urlsplit(deleted.value.url).query
     expect(row).to_have_count(0)

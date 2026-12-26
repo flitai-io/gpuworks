@@ -1,3 +1,4 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import DetailSection from "../../components/detail/DetailSection";
@@ -34,7 +35,7 @@ export default function NetworkLoadTargets({ detail, onAttach, onDetach, onManag
     <div id={panelID}>
       {showUnresolved && unresolved.length > 0 && <div className="mt-3">
         <NetworkTargetTable<NetworkAttachment> networkId={detail.id} kind="attachments" data={unresolved}
-          tableId="network-unresolved-attachments" rowKey="id" columnSettings={false}
+          tableId="network-unresolved-attachments" rowKey="id" embedded
           columns={[
             { key: "target", title: t("detail.attachTarget"), role: "name", width: 230, render: (_, a) => {
               const target = a.node_name || a.node_uuid || t("detail.unnamedAttachment", { id: a.id });
@@ -42,10 +43,10 @@ export default function NetworkLoadTargets({ detail, onAttach, onDetach, onManag
               return <div className="whitespace-normal break-all"><span>{target}</span>{override && <div className="text-fg-muted">{t("detail.overrides", { value: override })}</div>}</div>;
             } },
             { key: "time", title: t("detail.attachedTime"), width: 160, render: (_, a) => formatTime(a.created_at) },
-            { key: "actions", role: "actions", width: 140, render: (_, a) => <div className="inline-flex gap-2">
-              <Button size="sm" variant="link" onClick={() => onAttach(a)}>{t("actions.edit")}</Button>
+            { key: "actions", role: "actions", width: 100, render: (_, a) => <div className="inline-flex gap-2">
+              <TableAction icon="edit" label={t("actions.edit")} onClick={() => onAttach(a)} />
               <ConfirmPopover destructive title={t("actions.confirmDetach")} confirmText={t("actions.detach")} cancelText={t("actions.cancel")}
-                onConfirm={() => onDetach(a)} trigger={<Button size="sm" variant="link" className="text-fg-danger">{t("actions.detach")}</Button>} />
+                onConfirm={() => onDetach(a)} trigger={<TableAction icon="unlink" label={t("actions.detach")} danger />} />
             </div> },
           ]} />
       </div>}

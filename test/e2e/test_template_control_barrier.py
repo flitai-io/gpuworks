@@ -87,9 +87,9 @@ class Expect:
     def __init__(self, button):
         self.button = button
 
-    def to_have_class(self, pattern):
-        actual = 'ant-btn ant-btn-loading' if self.button.loading else 'ant-btn'
-        if not pattern.search(actual):
+    def to_have_attribute(self, name, expected):
+        actual = 'true' if self.button.loading else None
+        if name != 'aria-busy' or actual != expected:
             raise AssertionError('loading not observable')
 
 

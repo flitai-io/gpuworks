@@ -1,5 +1,9 @@
-import { Button, Input, Select } from "antd";
 import { useTranslation } from "react-i18next";
+import { Button } from "../../components/ui/button";
+import { SuggestInput } from "../../ui-kit/SuggestInput";
+import { MultiSelect } from "../../ui-kit/MultiSelect";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import SearchSelect from "../../ui-kit/SearchSelect";
 import { NO_FILTERS, type Filters, type GroupBy, type OverviewModel, type SortBy, type StateFilter } from "./overviewModel";
 
 const STATES: Exclude<StateFilter, "">[] = ["free", "sleepers", "held", "offline"];
@@ -31,51 +35,50 @@ export default function OverviewFilters({ model, view, onChange }: { model: Over
   return (
     <div className="resource-table-toolbar hm-filters" role="search" aria-label={t("filters.title")}>
       <div className="resource-table-toolbar-left hm-filter-fields">
-        <Input
-          allowClear
+        <SuggestInput
+          clearable
+          className="hm-search-input"
           aria-label={t("filters.search")}
           placeholder={t("filters.searchPlaceholder")}
           value={view.filters.search}
-          onChange={(event) => set({ search: event.target.value })}
-          className="hm-search-input"
+          options={model.deployments.map(({ name }) => ({ value: name }))}
+          onChange={(search) => set({ search })}
         />
-        <Select<string[]> className="hm-filter-select"
-          mode="multiple"
-          allowClear
-          maxTagCount="responsive"
-          popupMatchSelectWidth={280}
-          aria-label={t("filters.models")}
-          placeholder={t("filters.modelsPlaceholder")}
-          value={view.filters.models}
-          options={model.models.map((name) => ({ value: name, label: name }))}
-          onChange={(models) => set({ models })}
-        />
-        <Select<string> className="hm-filter-select"
-          allowClear
-          showSearch
-          popupMatchSelectWidth={280}
+        <div className="hm-filter-select hm-filter-models relative">
+          <MultiSelect
+            aria-label={t("filters.models")}
+            placeholder={t("filters.modelsPlaceholder")}
+            value={view.filters.models}
+            options={model.models.map((name) => ({ value: name, label: name }))}
+            onChange={(models) => set({ models })}
+          />
+        </div>
+        <SearchSelect
+          clearable
+          className="hm-filter-select"
+          popupClassName="min-w-[280px]"
           aria-label={t("filters.label")}
           placeholder={t("filters.labelPlaceholder")}
           value={view.filters.label || undefined}
           options={labelOptions}
           onChange={(label) => set({ label: label ?? "" })}
-          notFoundContent={t("filters.noLabels")}
+          emptyText={t("filters.noLabels")}
         />
-        <Select<StateFilter> className="hm-filter-select"
-          allowClear
-          popupMatchSelectWidth={false}
+        <SearchSelect
+          clearable
+          className="hm-filter-select"
+          popupClassName="w-max"
           aria-label={t("filters.state")}
           placeholder={t("filters.statePlaceholder")}
           value={view.filters.state || undefined}
           options={STATES.map((state) => ({ value: state, label: t(`filters.stateOptions.${state}`) }))}
-          onChange={(state) => set({ state: state ?? "" })}
+          onChange={(state) => set({ state: (state ?? "") as StateFilter })}
         />
-        {!isDefault(view) && <Button type="link" onClick={() => onChange(DEFAULT_VIEW)}>{t("filters.reset")}</Button>}
+        {!isDefault(view) && <Button variant="link" onClick={() => onChange(DEFAULT_VIEW)}>{t("filters.reset")}</Button>}
       </div>
       <div className="resource-table-toolbar-right hm-view-options flex gap-1">
-        <Select<GroupBy>
+        <OptionSelect
           variant="borderless"
-          popupMatchSelectWidth={false}
           aria-label={t("filters.groupBy")}
           value={view.groupBy}
           options={[
@@ -83,15 +86,14 @@ export default function OverviewFilters({ model, view, onChange }: { model: Over
             { value: "model", label: t("filters.group.model") },
             ...model.labels.map(({ key }) => ({ value: `label:${key}` as GroupBy, label: t("filters.group.label", { key }) })),
           ]}
-          onChange={(groupBy) => onChange({ ...view, groupBy })}
+          onChange={(groupBy) => onChange({ ...view, groupBy: groupBy as GroupBy })}
         />
-        <Select<SortBy>
+        <OptionSelect
           variant="borderless"
-          popupMatchSelectWidth={false}
           aria-label={t("filters.sortBy")}
           value={view.sortBy}
           options={SORTS.map((sort) => ({ value: sort, label: t(`filters.sort.${sort}`) }))}
-          onChange={(sortBy) => onChange({ ...view, sortBy })}
+          onChange={(sortBy) => onChange({ ...view, sortBy: sortBy as SortBy })}
         />
       </div>
     </div>

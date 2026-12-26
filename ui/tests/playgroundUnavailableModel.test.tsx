@@ -19,11 +19,10 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-async function chooseOther() {
-  const selector = screen.getByRole("combobox", { name: pane.model }).closest(".ant-select")!;
-  fireEvent.mouseDown(selector.querySelector(".ant-select-selector")!);
-  await waitFor(() => assert.ok(document.querySelector('[title="other-model"]')));
-  fireEvent.click(document.querySelector('.ant-select-dropdown [title="other-model"]')!);
+async function chooseOther(user: Awaited<ReturnType<typeof renderChat>>) {
+  await user.click(screen.getByRole("combobox", { name: pane.model }));
+  await user.click(await screen.findByRole("option", { name: "other-model" }));
+  await waitFor(() => assert.equal(screen.getByRole("combobox", { name: pane.model }).getAttribute("aria-expanded"), "false"));
 }
 
 test("catalog removal marks the selected model unavailable, preserves input, and recovers after selection", async () => {
@@ -36,13 +35,13 @@ test("catalog removal marks the selected model unavailable, preserves input, and
   user.view.rerender(chatTree(chatCatalog({ models: [other] }), store));
   assert.ok(screen.queryByText(unavailable), "deleted model must be visibly unavailable");
   assert.ok(screen.getByText(instruction));
-  assert.match(screen.getByRole("combobox", { name: pane.model }).closest(".ant-select")!.textContent!, /unavailable/i);
+  assert.match(screen.getByRole("combobox", { name: pane.model }).textContent!, /unavailable/i);
   assert.equal((screen.getByRole("button", { name: new RegExp(chat.send) }) as HTMLButtonElement).disabled, true);
   fireEvent.keyDown(input, { key: "Enter" });
   assert.equal(bodies.length, 0);
   assert.equal((input as HTMLTextAreaElement).value, "keep this question");
   assert.equal(store.current()!.columns[0].model, "chat-model");
-  await chooseOther();
+  await chooseOther(user);
   assert.equal(screen.queryByText(unavailable), null);
   fireEvent.keyDown(input, { key: "Enter" });
   await waitFor(() => assert.equal(bodies.length, 1));
@@ -68,12 +67,12 @@ test("a persisted conversation keeps its history and deleted model until the use
   const conversation = newConversation(1, "single", [newColumn("chat-model", { enabled: {}, values: {}, systemPrompt: "", extraJSON: "" })], Date.now());
   conversation.columns[0].messages = [{ id: "question", role: "user", content: "saved question" }, { id: "reply", role: "assistant", content: "saved answer", model: "chat-model" }];
   await (await openConversationDB(idb)).put(conversation);
-  await renderChat(chatCatalog({ models: [other] }), { store });
+  const user = await renderChat(chatCatalog({ models: [other] }), { store });
   assert.ok(screen.queryByText(unavailable), "deleted model must be visibly unavailable");
   assert.ok(screen.getByText("saved question"));
   assert.ok(screen.getByText("saved answer"));
   assert.equal(store.current()!.columns[0].model, "chat-model");
-  await chooseOther();
+  await chooseOther(user);
   assert.ok(screen.getByText("saved answer"));
   assert.equal(store.current()!.columns[0].model, "other-model");
 });

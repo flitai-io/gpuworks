@@ -171,7 +171,6 @@ test("saving reports a gpuworks-agent service that belongs to another server", a
   wrap(<NodeSSHAccess node={sshNode} onUpdated={() => {}} />);
   fireEvent.click(screen.getByRole("button", { name: nodes.ssh.edit }));
   await waitFor(() => assert.ok(screen.getByText(key.authorize_command)));
-  // antd toasts from earlier tests stay mounted, so compare counts.
   const savedBefore = screen.queryAllByText(nodes.ssh.message.saved).length;
   fireEvent.click(screen.getByRole("button", { name: nodes.ssh.save }));
   await waitFor(() => assert.equal(puts.length, 1));
@@ -241,7 +240,7 @@ test("the settings card shows the key, imports one and regenerates after confirm
   fireEvent.click(screen.getByRole("button", { name: settings.sshKey.rotate }));
   assert.equal(rotations.length, 0, "regenerating waits for the confirmation");
   await waitFor(() => assert.ok(screen.getByText(settings.sshKey.rotateWarning)));
-  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  fireEvent.click(screen.getByRole("button", { name: common.actions.confirm }));
   await waitFor(() => assert.equal(rotations.length, 1));
   await waitFor(() => assert.ok(screen.getByText("SHA256:rotated")));
 });

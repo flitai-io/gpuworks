@@ -290,7 +290,7 @@ def persisted_count(report, document, expected):
 def success(page, report, text):
     if active(report, 'notice'):
         report['last_step'] = 'replica-notice-success'
-        notice = page.locator('.ant-message-success').filter(has_text=text)
+        notice = page.get_by_role('status').filter(has_text=text)
         expect(notice).to_have_count(1)
         expect(notice.get_by_text(text, exact=True)).to_be_visible()
         report.setdefault('replica_success_notices', []).append(text)

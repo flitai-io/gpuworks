@@ -234,7 +234,7 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
       </DialogContent>}
     </Dialog>
     {result && <Dialog open onOpenChange={(next) => { if (!next) setResult(null); }}>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} style={{ width: "min(640px, calc(100vw - 32px))" }} className="flex max-h-[calc(100dvh-32px)] flex-col gap-4">
+      <DialogContent closeButtonLabel={tCommon("actions.close")} style={{ width: "min(640px, calc(100vw - 32px))" }} className="flex flex-col gap-4">
         <DialogHeader><DialogTitle>{t(`batch.${result.action}.result`)}</DialogTitle></DialogHeader>
         <Notice tone="warning" title={summary(result.items)} />
         <ul className="m-0 flex min-h-0 list-none flex-col gap-3 overflow-y-auto p-0" aria-label={t("batch.failedList")}>

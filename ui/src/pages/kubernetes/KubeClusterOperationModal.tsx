@@ -5,7 +5,8 @@ import { apiErrorText } from "../../apiError";
 import { Badge, type BadgeStatus } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { FramedTable } from "../../ui-kit/FramedTable";
 import { Notice } from "../../ui-kit/Notice";
 import KubeRolloutStatus from "./KubeRolloutStatus";
 
@@ -88,7 +89,7 @@ export default function KubeClusterOperationModal({ cluster, op, onClose, onDone
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !running) onClose(); }} disablePointerDismissal>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={running} style={{ width: "min(760px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }} className="flex max-h-[calc(100dvh-32px)] flex-col gap-4">
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={running} style={{ width: "min(760px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }} className="flex flex-col gap-4">
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto">
           <p>
@@ -113,7 +114,7 @@ export default function KubeClusterOperationModal({ cluster, op, onClose, onDone
           {rows.length > 0 && (
             <div className="flex min-w-0 flex-col gap-2">
               <strong className="font-semibold text-fg-default">{t(stage === "done" ? "operation.resultTitle" : "operation.planTitle")}</strong>
-              <Table variant="bordered" size="sm">
+              <FramedTable size="sm">
                 <TableHeader>
                   <TableRow>
                     <TableHead style={{ width: 170 }}>{t("operation.column.kind")}</TableHead>
@@ -135,7 +136,7 @@ export default function KubeClusterOperationModal({ cluster, op, onClose, onDone
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
+              </FramedTable>
             </div>
           )}
           {/* Once applied, how the agents come up on each node. */}

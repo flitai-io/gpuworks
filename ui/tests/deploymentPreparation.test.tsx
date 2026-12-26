@@ -8,6 +8,7 @@ import { MemoryRouter } from "react-router-dom";
 const { render, screen, cleanup, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { DeploymentPreparation } = await import("../src/pages/DeploymentPreparation.tsx");
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { api } = await import("../src/api.ts");
 const { i18n, locale } = await createI18n(["deployments", "models"]);
 const labels = locale.deployments.preparation;
@@ -108,6 +109,7 @@ test("retry sends exact model/node/storage and waits for acknowledgement", async
     await waitFor(() => assert.equal(changed, 1));
 });
 test("failed retry preserves the failed row and permits a new attempt", async () => {
+    render(<I18nextProvider i18n={i18n}><FeedbackHost /></I18nextProvider>);
     let changed = 0;
     api.retryModelCache = async () => { throw new Error("previous copy still running"); };
     show([row({ state: "failed", transfer_id: "intent", message: "copy failed", preparation: { phase: "waiting", reason: "MODEL_PREPARATION_FAILED", total_known: false, idle_seconds: 0, retryable: true } })], () => { changed++; });

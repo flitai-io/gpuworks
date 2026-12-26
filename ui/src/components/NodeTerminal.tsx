@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { ReloadOutlined } from "@ant-design/icons";
 import { terminalOptions } from "../theme/terminalTheme";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -16,10 +15,8 @@ import { apiErrorText, productMessageText } from "../apiError";
 import { terminalPreflightReason } from "../terminalMessages";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { Notice } from "../ui-kit/Notice";
-import { fromAntd } from "../ui-kit/antdIcon";
-
-const ReloadIcon = fromAntd(ReloadOutlined);
 
 // This module is loaded lazily so xterm (~250 KB) stays out of the main bundle;
 // only operators who actually open a terminal download it.
@@ -190,7 +187,7 @@ export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_
   const label = hostname || nodeUUID;
   const closed = status.kind === "exited" || status.kind === "error";
   const reconnect = (
-    <Button size="sm" variant="tertiary" leadingIcon={ReloadIcon} onClick={() => { setInfo(null); setStatus({ kind: "connecting" }); setAttempt((n) => n + 1); }}>
+    <Button size="sm" variant="tertiary" leadingIcon={ConsoleIcon.refresh} onClick={() => { setInfo(null); setStatus({ kind: "connecting" }); setAttempt((n) => n + 1); }}>
       {t("terminalView.reconnect")}
     </Button>
   );
@@ -199,7 +196,7 @@ export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_
     <div className="node-terminal" style={{ background: terminalOptions.theme.background }}>
       <div className="node-terminal-bar">
         <span className="inline-flex flex-wrap items-center gap-2">
-          <span className="font-semibold" style={{ color: "#e6edf5" }}>
+          <span className="font-semibold" style={{ color: terminalOptions.theme.foreground }}>
             {t(target === "container" ? "terminalView.container" : "terminalView.host")} · {label}
           </span>
           {status.kind === "connecting" && <Badge status="info">{t("terminalView.status.connecting")}</Badge>}

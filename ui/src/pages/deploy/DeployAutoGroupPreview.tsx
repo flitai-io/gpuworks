@@ -1,5 +1,6 @@
+import { Badge } from "../../components/ui/badge";
+import { Alert } from "../../pages/DeploymentControls";
 import type { ReactNode } from "react";
-import { Alert, Tag, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { EvaluateResponse, Node } from "../../api";
 import { productMessageText } from "../../apiError";
@@ -25,7 +26,7 @@ export default function AutoGroupPreview({
   const placementError = result?.errors?.find((error) => error.field === "placement_mode" || error.field.startsWith("placement."));
   let body: ReactNode;
   if (loading) {
-    body = <Typography.Text type="secondary">{t("workbench.node.evaluating")}</Typography.Text>;
+    body = <span className="text-fg-muted">{t("workbench.node.evaluating")}</span>;
   } else if (ranks.length > 0) {
     body = (
       <div className="deploy-multi-node-list" data-testid="auto-group-preview">
@@ -33,9 +34,9 @@ export default function AutoGroupPreview({
           const node = knownNodes?.get(rank.node_uuid);
           return (
             <div className="deploy-node-item" key={`${rank.node_uuid}-${index}`}>
-              <Tag color={rank.role === "follower" ? "default" : "blue"}>
+              <Badge color={rank.role === "follower" ? "gray" : "blue"} size="sm">
                 {rank.role === "follower" ? "Worker" : "Master"}
-              </Tag>
+              </Badge>
               <strong>{rank.node_name || (node ? nodeDisplayName(node) : rank.node_uuid.slice(0, 8))}</strong>
               <span>{result?.parallelism?.gpus_per_node ?? node?.gpu_count ?? "—"} GPU</span>
             </div>
@@ -61,9 +62,9 @@ export default function AutoGroupPreview({
       <div className="deploy-node-card-head">
         <strong>{t("workbench.node.previewTitle")}</strong>
         {result?.preflight && !loading && (
-          <Tag color={result.preflight.ok ? "success" : "error"}>
+          <Badge status={result.preflight.ok ? "success" : "danger"} size="sm">
             {result.preflight.ok ? t("workbench.node.preflightPassed") : t("workbench.node.preflightFailed")}
-          </Tag>
+          </Badge>
         )}
       </div>
       {body}

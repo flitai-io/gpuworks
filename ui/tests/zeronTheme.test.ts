@@ -29,7 +29,7 @@ test("unavailable storage and invalid preferences retain the public light theme"
   assert.equal(initialize({ "gpuworks.themePreview": "1", "gpuworks.theme": "invalid" }).dataset.theme, "light");
 });
 
-// The Zeron CLI writes the CSS variables into app.css; antd and the charts read
+// The Zeron CLI writes the CSS variables into app.css; charts read
 // the same values from zeron.generated.ts. Both come from one pinned Zeron
 // commit, so they must agree, and the CSS must stay within the browser floor.
 const css = readFileSync(new URL("../src/app.css", import.meta.url), "utf8");
@@ -50,9 +50,13 @@ test("app.css and the TS tokens carry the same values in both modes", () => {
 test("app.css uses no light-dark(): the console supports Chrome 121 and Firefox 123", () => {
   assert.equal(css.includes("light-dark("), false);
 });
-test("dark preview also sets the class Zeron's dark variant keys off", () => {
-  const values = { "gpuworks.themePreview": "1", "gpuworks.theme": "dark" };
-  const documentElement = { dataset: {} as Record<string, string>, style: {} as Record<string, string>, classList: { added: [] as string[], toggle(name: string, on: boolean) { if (on) this.added.push(name); } } };
-  runInNewContext(boot!, { document: { documentElement }, localStorage: { getItem: (key: string) => (values as Record<string, string>)[key] ?? null } });
-  assert.deepEqual(documentElement.classList.added, ["dark"]);
+test("the root carries exactly one theme class, so the operating system never decides", () => {
+  for (const [values, expected] of [
+    [{ "gpuworks.themePreview": "1", "gpuworks.theme": "dark" }, ["dark"]],
+    [{}, ["light"]],
+  ] as const) {
+    const documentElement = { dataset: {} as Record<string, string>, style: {} as Record<string, string>, classList: { added: [] as string[], toggle(name: string, on: boolean) { if (on) this.added.push(name); } } };
+    runInNewContext(boot!, { document: { documentElement }, localStorage: { getItem: (key: string) => (values as Record<string, string>)[key] ?? null } });
+    assert.deepEqual(documentElement.classList.added, [...expected]);
+  }
 });

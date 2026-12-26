@@ -11,7 +11,9 @@ import { createI18n, dom } from "./helpers/dom.ts";
 
 const { i18n, locale } = await createI18n(["deploy"], "en");
 const { cleanup, render, screen, waitFor, act } = await import("@testing-library/react");
-const { Form, Input, message } = await import("antd");
+const { useDeployForm, DeployField, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
+const { Input } = await import("../src/components/ui/input.tsx");
+const { message, FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { default: useDeploySubmit } = await import("../src/pages/deploy/useDeploySubmit.ts");
 const { default: DeploySubmitBar } = await import("../src/pages/deploy/DeploySubmitBar.tsx");
 const { api } = await import("../src/api.ts");
@@ -32,14 +34,14 @@ function mount(values: Record<string, unknown>, result: EvaluateResponse) {
   let pending: Promise<void> | undefined;
   api.createDeployment = (async (body: Record<string, unknown>) => { requests.push(body); return { id: 1 }; }) as never;
   function Harness() {
-    const [form] = Form.useForm();
+    const form = useDeployForm({ ...base, ...values });
     const { submit, submitting } = useDeploySubmit({ form, nodes: [], evalErr: null, evaluating: false, evalResult: result, onCreated: () => {} });
-    return <Form form={form} initialValues={{ ...base, ...values }}>
-      <Form.Item name="name"><Input /></Form.Item>
+    return <DeploymentForm form={form}>
+      <DeployField name="name"><Input /></DeployField>
       <DeploySubmitBar submitting={submitting} disabled={false} submit={() => { pending = submit(); }} />
-    </Form>;
+    </DeploymentForm>;
   }
-  render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><Harness /></I18nextProvider>);
   const click = async () => {
     await act(async () => {
       screen.getByRole("button", { name: locale.deploy.page.deploy as string }).click();

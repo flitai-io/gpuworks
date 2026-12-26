@@ -236,7 +236,7 @@ def main():
         # Chinese copy, so ask for it explicitly.
         context = browser.new_context(locale="zh-CN", viewport={"width": 1440, "height": 960})
         page = context.new_page()
-        drawer = page.locator(".ant-drawer")
+        drawer = page.locator("[role=dialog][data-placement=right]")
 
         def shot(name, note):
             page.screenshot(path=os.path.join(SHOTS, name))
@@ -262,15 +262,15 @@ def main():
             drawer.get_by_text(MODE_SATURATION).first.click()
             # Button-style radios hide the input; the styled label is what a user
             # (and therefore a click) targets.
-            external = drawer.locator("label.ant-radio-button-wrapper", has_text="外部端点")
+            external = drawer.get_by_role("radio", name="外部端点", exact=True)
             external.wait_for(state="visible", timeout=15000)
             external.click()
-            page.wait_for_selector(".ant-drawer input#base_url", state="visible", timeout=15000)
-            drawer.locator("input#base_url").fill(ENDPOINT)
+            drawer.locator("input[name=base_url]").wait_for(state="visible", timeout=15000)
+            drawer.locator("input[name=base_url]").fill(ENDPOINT)
             drawer.get_by_role("button", name=PROBE).click()
-            drawer.locator(".ant-select-selection-item").first.wait_for(timeout=20000)
+            drawer.locator("[data-slot=select-trigger]:not([data-placeholder])").first.wait_for(timeout=20000)
             drawer.get_by_role("button", name="下一步").click()
-            page.wait_for_selector(".ant-drawer input#concurrency", state="visible", timeout=15000)
+            drawer.locator("input[name=concurrency]").wait_for(state="visible", timeout=15000)
 
         def start_run():
             drawer.get_by_role("button", name=START).click()
@@ -289,7 +289,7 @@ def main():
 
         open_wizard()
         drawer.get_by_role("button", name=START).click()
-        dialog = page.locator(".ant-modal-confirm")
+        dialog = page.locator("[role=dialog][data-placement=center]")
         dialog.wait_for(state="visible", timeout=20000)
         # Let the entrance transition finish so the screenshot shows the dialog
         # at rest rather than mid-mount.
@@ -307,7 +307,7 @@ def main():
         dialog.wait_for(state="detached", timeout=20000)
         page.wait_for_url(re.compile(r".*/evaluations/\d+$"), timeout=30000)
         second = page.url.rsplit("/", 1)[-1]
-        page.locator(".ant-alert-warning").first.wait_for(timeout=15000)
+        page.locator("[data-slot=alert][data-status=warning]").first.wait_for(timeout=15000)
         detail = page.inner_text("body")
         assert "GPU 与节点资源" in detail, detail[:800]
         shot("admission-conflict-warning.png", "放行后创建成功，Run 详情页带有冲突放行警告")
@@ -325,7 +325,7 @@ def main():
         with page.expect_request(lambda request: request.method == "POST" and request.url.endswith("/api/v1/benchmarks")) as refused:
             drawer.get_by_role("button", name=START).click()
         assert "conflict_policy" not in (refused.value.post_data_json or {}), refused.value.post_data
-        dialog = page.locator(".ant-modal-confirm")
+        dialog = page.locator("[role=dialog][data-placement=center]")
         dialog.wait_for(state="visible", timeout=20000)
         page.wait_for_timeout(800)
         text = dialog.inner_text()
@@ -357,7 +357,7 @@ def main():
         wait_ms = run_field(token, third, "queue_wait_ms")
         assert isinstance(wait_ms, int) and wait_ms > 0, wait_ms
         page.goto(BASE + f"/evaluations/{third}", wait_until="domcontentloaded")
-        lifecycle = page.locator(".ant-card", has_text="运行经过")
+        lifecycle = page.locator("[data-slot=card]", has_text="运行经过")
         observed = lifecycle.get_by_text(re.compile(r"^排队 \S.*$")).first
         observed.wait_for(timeout=15000)
         assert "观测" not in observed.inner_text(), observed.inner_text()

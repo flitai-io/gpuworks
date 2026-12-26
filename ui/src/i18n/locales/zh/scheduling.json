@@ -1,7 +1,6 @@
 {
   "page": {
     "title": "调度分析",
-    "description": "查看哪些部署在等待 GPU、哪些实例占用 GPU，以及近期发生的调度事件",
     "loading": "正在加载调度分析…",
     "loadFailed": "无法加载调度分析",
     "refreshFailed": "刷新失败：{{detail}}",

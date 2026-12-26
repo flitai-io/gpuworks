@@ -7,7 +7,8 @@ import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["settings"]);
-const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
+const { FeedbackHost } = await import("../src/ui-kit/feedback");
+const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter, Route, Routes } = await import("react-router-dom");
 const apiModule = await import("../src/api.ts");
@@ -43,7 +44,7 @@ function ShellBrand() {
 
 function renderCard() {
   const user = userEvent.setup();
-  render(<I18nextProvider i18n={i18n}><BrandingCard /><ShellBrand /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><BrandingCard /><ShellBrand /></I18nextProvider>);
   return user;
 }
 const saveButton = () => screen.getByRole("button", { name: locale.settings.common.save }) as HTMLButtonElement;
@@ -62,9 +63,13 @@ test("an admin sets a product name and header title; the shell follows the save"
   await waitFor(() => assert.equal(saveButton().disabled, false));
   // A fresh deployment has no top bar title: the logo stands alone.
   assert.equal(screen.getByRole("status", { name: "shell" }).textContent, "GPUWorks|");
-  await user.type(productInput(), "Acme AI");
+  await user.type(productInput(), "Old");
+  await user.click(screen.getByRole("button", { name: locale.common.picker.clear }));
+  await user.keyboard("Acme AI");
   const title = screen.getByPlaceholderText(b.consoleTitlePlaceholder);
-  await user.type(title, "Acme 算力平台");
+  await user.type(title, "Old");
+  await user.click(screen.getAllByRole("button", { name: locale.common.picker.clear })[1]);
+  await user.keyboard("Acme 算力平台");
   await user.type(screen.getByPlaceholderText(locale.common.branding.defaultLoginDescription), "first{Enter}second");
   assert.equal(api.updates.length, 0, "typing alone does not save");
   await user.click(saveButton());
@@ -76,7 +81,7 @@ test("an admin sets a product name and header title; the shell follows the save"
 test("a stored logo shows in the preview and restoring the default clears it", async () => {
   const logo = "data:image/png;base64,AA==";
   const api = stub({ load: async () => ({ ...EMPTY, product_name: "Acme", logo }) });
-  const { container } = render(<I18nextProvider i18n={i18n}><BrandingCard /></I18nextProvider>);
+  const { container } = render(<I18nextProvider i18n={i18n}><FeedbackHost /><BrandingCard /></I18nextProvider>);
   const user = userEvent.setup();
   await waitFor(() => assert.equal(container.querySelector(".branding-logo-preview img")?.getAttribute("src"), logo));
   assert.equal(productInput().value, "Acme");
@@ -102,7 +107,7 @@ test("a load failure offers a retry and a refused save keeps the draft", async (
   let fail = true;
   const api = stub({ load: async () => { if (fail) throw new Error("offline"); return EMPTY; } });
   const user = renderCard();
-  const alert = (await screen.findByText("offline")).closest(".ant-alert") as HTMLElement;
+  const alert = (await screen.findByText("offline")).closest('[data-slot="alert"]') as HTMLElement;
   assert.ok(alert, "the failure shows as an alert");
   assert.equal(saveButton().disabled, true, "nothing to save before the branding is known");
   fail = false;
@@ -120,13 +125,13 @@ test("choosing an image opens the crop dialog; a non-image is refused", async ()
   Object.assign(URL, { createObjectURL: () => "blob:test/logo", revokeObjectURL: () => {} });
   stub();
   const user = userEvent.setup({ applyAccept: false });
-  const { container } = render(<I18nextProvider i18n={i18n}><BrandingCard /></I18nextProvider>);
+  const { container } = render(<I18nextProvider i18n={i18n}><FeedbackHost /><BrandingCard /></I18nextProvider>);
   await waitFor(() => assert.equal(saveButton().disabled, false));
   // The upload control replaces its input after every pick; query it afresh.
   const input = () => container.querySelector("input[type=file]") as HTMLInputElement;
   await user.upload(input(), new File(["<html>"], "page.html", { type: "text/html" }));
   assert.ok(await screen.findByText(b.logoError.notImage));
-  assert.equal(screen.queryByText(b.crop.title), null);
+  assert.equal(Boolean(screen.queryByText(b.crop.title)), false);
   await user.upload(input(), new File([new Uint8Array(4)], "logo.png", { type: "image/png" }));
   assert.ok(await screen.findByText(b.crop.title));
   assert.equal(screen.getByAltText(b.crop.image).getAttribute("src"), "blob:test/logo");
@@ -245,7 +250,7 @@ test("the settings page opens on General, lists its categories in groups and swi
   try {
     const user = userEvent.setup();
     render(
-      <I18nextProvider i18n={i18n}>
+      <I18nextProvider i18n={i18n}><FeedbackHost />
         <MemoryRouter initialEntries={["/settings"]}>
           <Routes><Route path="*" element={<settingsPage.default />} /></Routes>
         </MemoryRouter>
@@ -293,7 +298,7 @@ test("the settings search finds a card by its title, a field or another word, an
   try {
     const user = userEvent.setup();
     render(
-      <I18nextProvider i18n={i18n}>
+      <I18nextProvider i18n={i18n}><FeedbackHost />
         <MemoryRouter initialEntries={["/settings"]}>
           <Routes><Route path="*" element={<settingsPage.default />} /><Route path="/where" element={null} /></Routes>
         </MemoryRouter>
@@ -313,4 +318,20 @@ test("the settings search finds a card by its title, a field or another word, an
   } finally {
     apiModule.api.settings = restoreSettings;
   }
+});
+
+test("dropping a PNG on upload opens the crop dialog and keeps the draft", async () => {
+  Object.assign(URL, { createObjectURL: () => "blob:test/dropped", revokeObjectURL: () => {} });
+  stub();
+  const user = userEvent.setup();
+  render(<I18nextProvider i18n={i18n}><BrandingCard /></I18nextProvider>);
+  await waitFor(() => assert.equal(saveButton().disabled, false));
+  await user.type(screen.getByLabelText(b.productName), "Draft");
+  const button = screen.getByRole("button", { name: b.uploadLogo });
+  const dataTransfer = { types: ["Files"], files: [new File(["png"], "logo.png", { type: "image/png" })] };
+  assert.equal(fireEvent.dragOver(button, { dataTransfer }), false);
+  assert.equal(fireEvent.drop(button, { dataTransfer }), false);
+  assert.ok(await screen.findByText(b.crop.title));
+  await user.click(screen.getByRole("button", { name: locale.settings.common.cancel }));
+  assert.equal((screen.getByLabelText(b.productName) as HTMLInputElement).value, "Draft");
 });

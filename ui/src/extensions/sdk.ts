@@ -46,13 +46,13 @@ export { confirm, message } from "../ui-kit/feedback";
 export { Button } from "../components/ui/button";
 export { Badge } from "../components/ui/badge";
 export { Input } from "../components/ui/input";
-export { Switch } from "../components/ui/switch";
+export { Switch } from "../ui-kit/Switch";
 export { Checkbox } from "../components/ui/checkbox";
 export { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger } from "../components/ui/combobox";
 export { Textarea } from "../components/ui/textarea";
 export { Tooltip } from "../components/ui/tooltip";
-export { TabItem, TabPanel, Tabs, TabsList } from "../components/ui/tabs";
-export { Select, SelectContent, SelectItem, SelectTrigger } from "../components/ui/select";
+export { TabItem, TabPanel, Tabs, TabsList } from "../ui-kit/Tabs";
+export { Select, SelectContent, SelectItem, SelectTrigger } from "../ui-kit/Select";
 // The console's pager for a list that is not a table (total, page n of m, first / previous / next / last).
 export { Pager } from "../ui-kit/Pager";
 export { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";

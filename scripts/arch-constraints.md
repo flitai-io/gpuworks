@@ -35,9 +35,9 @@
 - 需要额外前置条件才能测的键（如 `ui_bundle_gzip_kb` 需要先构建 UI），在 `measure()` 里返回
   `EXTERNAL`，预算循环只打印并跳过，由专门脚本测量。
 
-文案长度、免责短语、`common` namespace 的 key 数、覆盖层导入和逐文件 antd 检查由 `./scripts/check_ui_architecture.sh` 执行。
+文案长度、免责短语、`common` namespace 的 key 数、覆盖层导入、写死的颜色、逐文件 antd 检查和样式检查（Zeron 托管文件、CSS 变量）由 `./scripts/check_ui_architecture.sh` 执行。
 GitLab 的 `core-ui`、GitHub 的 `ui` 和本地 `make ui` 共用这个入口。`./scripts/check_architecture.sh`
-在有 Node 时也调用它；无 Node 时打印提示，由 UI 构建执行这五项检查。前四项预算仍由架构脚本对比基线。
+在有 Node 时也调用它；无 Node 时打印提示，由 UI 构建执行这些检查。其中的预算仍由架构脚本对比基线。
 
 初值取 2026-09-09 `refactor/refactor-2` 分支上的实测结果，不是计划正文里的人工估算值。
 
@@ -123,7 +123,7 @@ grep -rnE "'vllm'|\"vllm\"|'sglang'|\"sglang\"" ui/src --include='*.ts' --includ
 
 ### ui_antd_import_files（迁移基线 349，2026-11-09）
 
-意图：antd 与 Zeron 并存期间，引用 antd 的源文件数只降不升（迁移收尾清单见 `docs/dev/ui.md`）。计数单位是**文件**，
+意图：antd 已全部移除，引用 antd 的源文件数为 0，不得再增加（`docs/dev/ui.md`）。计数单位是**文件**，
 含 re-export、动态 import 与 `antd/es/...`、`antd/locale/...` 子路径。
 
 ```sh
@@ -131,7 +131,7 @@ grep -rlE "['\"]antd(/[^'\"]*)?['\"]" ui/src --include='*.ts' --include='*.tsx' 
   | grep -v '\.test\.' | grep -c .
 ```
 
-排除：`*.test.*`；控制台覆盖层 `ui/src/extensions/<id>/`（见 ee_ui_internal_imports）。降到 0 时脚本额外提示加 `ui_raw_color` / `ui_raw_radius` 规则。
+排除：`*.test.*`；控制台覆盖层 `ui/src/extensions/<id>/`（见 ee_ui_internal_imports）。
 
 文件数只能拦"新文件引入 antd"，拦不住已有文件里继续加 antd 用法；逐文件的棘轮由下面的
 `ui/antd-inventory.json` 负责。
@@ -229,6 +229,82 @@ node scripts/ui_overlay_imports.mjs | grep -c .   # 脚本逐条列出 file:line
 范围），这只在覆盖层从不提交时成立，所以脚本的「console overlays」一节硬性要求 `git ls-files 'ui/src/extensions/*/*'`
 为空。
 
+### ui_raw_color（初值 356，2026-12-23）
+
+意图：界面颜色只从主题取，换主题或升级 Zeron 时一处改动就能到达每个页面。新代码用 token
+（`var(--fg-muted)`、`bg-surface-raised`），已有的写死颜色只减不增。
+
+```sh
+node scripts/ui_style_audit.mjs colors          # 总数
+node scripts/ui_style_audit.mjs colors --list   # 逐文件
+```
+
+计入：`ui/src` 下 `*.ts(x)`、`*.css` 里的 `#hex` 和带数值的 `rgb()`、`hsl()`、`oklch()` 等，注释不计。
+排除：定义颜色的地方（`app.css`、`theme/`、Zeron 托管的 `components/ui/` 与 `lib/`）、厂商标志
+`components/VendorLogo.tsx`、测试和覆盖层 `extensions/<id>/`。盲区（归 review）：`white`、`red` 等颜色名，拼接出来的值。
+
+### ui_raw_radius（初值 45，2026-12-24）
+
+意图：圆角只从主题取（`var(--radius-md)`、`rounded-lg`），已有的写死圆角只减不增。
+
+```sh
+node scripts/ui_style_audit.mjs radii          # 总数
+node scripts/ui_style_audit.mjs radii --list   # 逐文件
+```
+
+计入：`ui/src` 下 CSS 的 `border-radius`、代码里的 `borderRadius` 和 `rounded-[…]` 中写成长度的值，注释不计。
+排除：与 `ui_raw_color` 相同的文件；直角、圆形、胶囊形，以及图例和细条 1–2px 的端头，它们是形状，不是主题圆角。
+
+### ui_old_tables（初值 44，2026-12-23）
+
+意图：控制台的表格只有一种外观和一套配套（搜索、筛选、排序、列设置、翻页器），都来自 `ResourceTable`。
+页面手写的 `<table>` 只减不增。
+
+```sh
+node scripts/ui_style_audit.mjs oldtables          # 总数
+node scripts/ui_style_audit.mjs oldtables --list   # 逐文件
+```
+
+排除：Zeron 托管的 `components/ui/`、测试和覆盖层 `extensions/<id>/`。已经用 `ResourceTable` 的列表缺搜索框或翻页器、
+页面直接用 Zeron 基础 `Table`，由同一脚本的 `tables` 模式报错，没有预算。
+
+### ui_source_ant_names / e2e_ant_names（初值 11 / 544，2026-12-23；现为 0 / 0）
+
+意图：替换 antd 组件后，按 `ant-` 类名查找元素的代码不会报错，只会找不到元素：产品代码里是功能悄悄失效
+（评测报告导出、表单定位），浏览器用例里是用例失败或者不再检查原来的内容。两项都只减不增，换完时为 0；
+新用例按角色、名称或 `data-testid` 查找。
+
+计量：`ui_source_ant_names` 是 `ui/src` 的 `*.ts(x)` 中含 `ant-` 类名的非注释行，排除测试和覆盖层；
+`e2e_ant_names` 是 `test/e2e` 的 `*.py`、`*.mjs` 中的非注释行。`ui/tests` 由 `ui_test_ant_selectors` 统计。
+
+### ui_files_over_600_lines（初值 1，2026-12-23）
+
+意图：`CLAUDE.md` 规定单文件超过 600 行触发拆分，`files_over_600` 不统计前端。本项统计 `ui/src` 的 `*.ts(x)`，
+排除测试、Zeron 托管的 `components/ui/` 和覆盖层。现存 1 个：`pages/DeploymentsPage.tsx`。
+
+### ui_antd_sites / ui_antd_css_rules（初值 3789 / 171，2026-12-23；现为 0 / 0）
+
+意图：替换 antd 期间，使用总处数和覆盖 antd 的旧样式只减不增。快照检查按文件比较，刷新快照就能通过；
+总数写进预算后，刷新快照也不能让总量回升。计量口径见下文 antd 快照检查。
+
+```sh
+node scripts/ui_antd_inventory.mjs --count sites
+node scripts/ui_antd_inventory.mjs --count antRules
+```
+
+初值 3789 含 44 处带类型参数的写法（`<Table<Row>`、`<Select<string>`）。脚本以前没有统计它们，快照里相应的数字变大是补计，不是新增用法。
+
+### 样式检查（硬检查，非预算行）
+
+`check_ui_architecture.sh` 最后运行，只用 Node 内置模块，不联网：
+
+- `node scripts/ui_style_audit.mjs managed`：Zeron 托管文件的哈希与 `ui/.zeron/install-state.json` 记录的一致，手改即 FAIL。
+  `scripts/zeron-registry.sh check` 另外核对固定版本的 CLI 与源码，需要联网。
+- `node scripts/ui_style_audit.mjs vars`：没有后备值的 `var(--x)` 必须在 `ui/src` 里有定义；antd、Tailwind 与 Base UI
+  自己写的变量在脚本里逐类列出。未定义的变量不报错，只是颜色、边框或间距不生效。
+
+不存在的 Tailwind 类名（如 `text-heading-md`）由 `ui/tests/themeClassNames.test.ts` 交给 Tailwind 判断，需要 `ui/node_modules`。
+
 ### ui_untested_shared_files（基线 0，2026-11-11）
 
 意图：每个页面都会复用的 UI 构件各有自己的单元测试，改它的人改得到对应测试，新加的构件不会没有测试就进来。范围：
@@ -261,7 +337,7 @@ grep -rqE "['\"](\.\./)+<去掉 ui/ 与扩展名的路径>(\.tsx?)?['\"]|ui/<同
 
 - 范围：`ui/src` 下 `*.ts(x)`、`*.js(x)`、`*.css`；排除 Zeron 托管代码 `src/components/ui/`、`src/lib/`、
   `src/hooks/use-*`，以及 `*.test.*` 与 `src/i18n/`。
-- 使用点 sites = JSX `<Name` / `<Name.Sub` + 静态调用 `name.fn(`（`message.success(`、`Modal.confirm(`、
+- 使用点 sites = JSX `<Name` / `<Name.Sub` / `<Name<类型>` + 静态调用 `name.fn(`（`message.success(`、`Modal.confirm(`、
   `Form.useForm(`），按 import 的本地别名匹配；`const { Text } = Typography` 解构出的名字记到 `Typography`。
 - 只识别行首注释（`//`、`/* */`、`{/* */}`），行尾注释里的 `<Name` 会被计入；作为值传递
   （`component={Table}`）、仅用于类型位置的名字不计 sites，但计入 imports/types，新增照样被拦。

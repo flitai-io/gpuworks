@@ -36,12 +36,12 @@ export default function MFAModal({ open, onClose, onChanged }: { open: boolean; 
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }} disablePointerDismissal>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} style={{ width: "min(480px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }}>
+      <DialogContent className="flex flex-col" closeButtonLabel={tCommon("actions.close")} style={{ width: "min(480px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }}>
         <DialogHeader>
           <DialogTitle>{t("mfa.title")}</DialogTitle>
           <DialogDescription>{t("mfa.description")}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-3">
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
           {error && (
             <Notice tone="danger" title={t("mfa.loadFailed")} action={<Button variant="tertiary" size="sm" onClick={reload}>{tCommon("actions.retry")}</Button>}>
               {error}

@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import React from "react";
@@ -8,7 +9,7 @@ const en = await createI18n(["deploy"], "en");
 const zh = await createI18n(["deploy"], "zh");
 const { cleanup, render, screen } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { Form } = await import("antd");
+const { DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { default: DeployAdvancedSection } = await import("../src/pages/deploy/DeployAdvancedSection.tsx");
 
 afterEach(() => cleanup());
@@ -16,9 +17,9 @@ afterEach(() => cleanup());
 const mount = (i18n: typeof en.i18n) =>
   render(
     <I18nextProvider i18n={i18n}>
-      <Form>
+      <DeploymentForm form={createDeployForm()}>
         <DeployAdvancedSection advancedSpecs={[]} manualCommand={false} templateArgs={[]} />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
 

@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Popconfirm, Space, Table, Tag, Typography, message } from "antd";
-import type { ColumnsType } from "antd/es/table";
-import { ArrowDownOutlined, ArrowUpOutlined, PlusOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { api, usePolling, type PullSourceRule } from "../../../api";
+import type { ResourceColumn } from "../../../components/resourceTable/ResourceTable";
+import { Badge } from "../../../components/ui/badge";
+import { Button } from "../../../components/ui/button";
+import { ConsoleIcon } from "../../../ui-kit/consoleIcons";
+import { message } from "../../../ui-kit/feedback";
+import { EntryActions, OrderCell, PullList, RequirementTags, WRAP_CELL } from "./PullList";
 import PullRuleDrawer from "./PullRuleDrawer";
-import { hostOf, moved, pullErrorText, requirementChips } from "./pullFormat";
+import { hostOf, moved, pullErrorText } from "./pullFormat";
 import { HelpTip } from "../../../ui-kit/HelpTip";
 
 /**
@@ -61,152 +64,105 @@ export default function PullSourceRules() {
     }
   };
 
-  const columns: ColumnsType<PullSourceRule> = [
+  const columns: ResourceColumn<PullSourceRule>[] = [
     {
-      title: t("pull.rules.order"),
-      key: "order",
-      width: 120,
+      key: "order", title: t("pull.rules.order"), width: 120,
       render: (_: unknown, rule, index) => (
-        <Space size={4}>
-          <span>{index + 1}</span>
-          <Button
-            size="small"
-            type="text"
-            aria-label={t("pull.rules.moveUp", { match: rule.match })}
-            icon={<ArrowUpOutlined aria-hidden />}
-            disabled={ordering || index === 0}
-            onClick={() => void reorder(index, -1)}
-          />
-          <Button
-            size="small"
-            type="text"
-            aria-label={t("pull.rules.moveDown", { match: rule.match })}
-            icon={<ArrowDownOutlined aria-hidden />}
-            disabled={ordering || index === rules.length - 1}
-            onClick={() => void reorder(index, 1)}
-          />
-        </Space>
+        <OrderCell
+          position={index + 1}
+          first={index === 0}
+          last={index === rules.length - 1}
+          busy={ordering}
+          upLabel={t("pull.rules.moveUp", { match: rule.match })}
+          downLabel={t("pull.rules.moveDown", { match: rule.match })}
+          onMove={(delta) => void reorder(index, delta)}
+        />
       ),
     },
     {
-      title: t("pull.rules.type"),
-      dataIndex: "kind",
-      render: (kind: PullSourceRule["kind"]) => <Tag color={kind === "url" ? "geekblue" : undefined}>{kind === "url" ? t("pull.rules.kindUrl") : t("pull.rules.kindImage")}</Tag>,
+      key: "kind", title: t("pull.rules.type"), width: 120,
+      render: (kind: PullSourceRule["kind"]) => <Badge size="sm" color={kind === "url" ? "indigo" : "gray"}>{kind === "url" ? t("pull.rules.kindUrl") : t("pull.rules.kindImage")}</Badge>,
     },
     {
-      title: t("pull.rules.match"),
-      dataIndex: "match",
+      key: "match", title: t("pull.rules.match"), width: 220, className: WRAP_CELL,
       render: (match: string, rule) => (
-        <Space direction="vertical" size={0}>
-          <Typography.Text code>{match}</Typography.Text>
-          {rule.kind === "url" && rule.control_plane && <Tag>{t("pull.rules.controlPlaneMark")}</Tag>}
-          {rule.note && <Typography.Text type="secondary">{rule.note}</Typography.Text>}
-        </Space>
+        <span className="flex flex-col items-start gap-0.5">
+          <code className="font-mono text-body">{match}</code>
+          {rule.kind === "url" && rule.control_plane && <Badge size="sm">{t("pull.rules.controlPlaneMark")}</Badge>}
+          {rule.note && <span className="text-fg-muted">{rule.note}</span>}
+        </span>
       ),
     },
     {
-      title: t("pull.rules.endpoints"),
-      dataIndex: "endpoints",
+      key: "endpoints", title: t("pull.rules.endpoints"), width: 280, className: WRAP_CELL,
       render: (endpoints: string[]) =>
-        endpoints.length === 0 ? (
-          <Typography.Text type="secondary">{t("pull.rules.noEndpoints")}</Typography.Text>
-        ) : (
-          <ol style={{ margin: 0, paddingInlineStart: 20 }}>
-            {endpoints.map((endpoint) => (
-              <li key={endpoint}><Typography.Text code>{endpoint}</Typography.Text></li>
-            ))}
+        endpoints.length === 0 ? <span className="text-fg-muted">{t("pull.rules.noEndpoints")}</span> : (
+          <ol className="list-decimal pl-5">
+            {endpoints.map((endpoint) => <li key={endpoint}><code className="font-mono text-body">{endpoint}</code></li>)}
           </ol>
         ),
     },
     {
-      title: t("pull.rules.upstream"),
-      dataIndex: "allow_upstream",
-      render: (allow: boolean) => (allow ? <Tag>{t("pull.rules.upstreamAllowed")}</Tag> : <Tag color="orange">{t("pull.rules.upstreamOff")}</Tag>),
+      key: "allow_upstream", title: t("pull.rules.upstream"), width: 130,
+      render: (allow: boolean) => (allow ? <Badge size="sm">{t("pull.rules.upstreamAllowed")}</Badge> : <Badge size="sm" color="orange">{t("pull.rules.upstreamOff")}</Badge>),
     },
     {
-      title: t("pull.rules.nodes"),
-      key: "nodes",
-      render: (_: unknown, rule) => {
-        const chips = requirementChips(rule.node_requirements);
-        return (
-          <Space direction="vertical" size={4}>
-            <Space size={[4, 4]} wrap>
-              {chips.length === 0 ? <Tag>{t("pull.rules.allNodes")}</Tag> : chips.map((chip) => <Tag key={chip}>{chip}</Tag>)}
-            </Space>
-            <Typography.Text type="secondary">{t("pull.rules.matchedNodes", { count: rule.matched_nodes })}</Typography.Text>
-          </Space>
-        );
-      },
+      key: "nodes", title: t("pull.rules.nodes"), width: 200, className: WRAP_CELL,
+      render: (_: unknown, rule) => (
+        <span className="flex flex-col gap-1">
+          <RequirementTags requirements={rule.node_requirements} all={t("pull.rules.allNodes")} />
+          <span className="text-fg-muted">{t("pull.rules.matchedNodes", { count: rule.matched_nodes })}</span>
+        </span>
+      ),
     },
     {
-      title: t("pull.rules.credentials"),
-      key: "credentials",
+      key: "credentials", title: t("pull.rules.credentials"), width: 240, className: WRAP_CELL,
       render: (_: unknown, rule) => {
         const hosts = [...new Set(rule.endpoints.map(hostOf).filter(Boolean))];
-        if (!loginHosts || hosts.length === 0) return <Typography.Text type="secondary">—</Typography.Text>;
+        if (!loginHosts || hosts.length === 0) return <span className="text-fg-muted">—</span>;
         return (
-          <Space direction="vertical" size={2}>
+          <span className="flex flex-col gap-0.5">
             {hosts.map((host) => (
               <span key={host}>
-                <Typography.Text type="secondary">{host}: </Typography.Text>
-                {loginHosts.has(host) ? <Tag color="blue">{t("pull.rules.credentialsSet")}</Tag> : <Tag>{t("pull.rules.credentialsNone")}</Tag>}
+                <span className="text-fg-muted">{host}: </span>
+                {loginHosts.has(host) ? <Badge size="sm" color="blue">{t("pull.rules.credentialsSet")}</Badge> : <Badge size="sm">{t("pull.rules.credentialsNone")}</Badge>}
               </span>
             ))}
-          </Space>
+          </span>
         );
       },
     },
     {
-      title: t("pull.rules.actions"),
-      key: "actions",
-      fixed: "right",
-      width: 140,
+      key: "actions", role: "actions", title: t("pull.rules.actions"), width: 100,
       render: (_: unknown, rule) => (
-        <Space size={4}>
-          <Button size="small" type="link" onClick={() => setEditing(rule)}>{t("pull.action.edit")}</Button>
-          <Popconfirm
-            title={t("pull.rules.deleteConfirm")}
-            description={t("pull.rules.deleteConfirmBody")}
-            okText={t("pull.action.delete")}
-            cancelText={t("pull.action.cancel")}
-            okButtonProps={{ danger: true }}
-            onConfirm={() => remove(rule)}
-          >
-            <Button size="small" type="link" danger aria-label={t("pull.rules.deleteRule", { match: rule.match })}>{t("pull.action.delete")}</Button>
-          </Popconfirm>
-        </Space>
+        <EntryActions
+          onEdit={() => setEditing(rule)}
+          deleteLabel={t("pull.rules.deleteRule", { match: rule.match })}
+          confirmTitle={t("pull.rules.deleteConfirm")}
+          confirmBody={t("pull.rules.deleteConfirmBody")}
+          onDelete={() => remove(rule)}
+        />
       ),
     },
   ];
 
   return (
-    <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>{t("pull.rules.intro")} <HelpTip content={t("pull.rules.introHelp")} /></Typography.Paragraph>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <Typography.Text type="secondary">{t("pull.rules.orderHint")}</Typography.Text>
-        <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => setEditing("new")}>{t("pull.rules.new")}</Button>
+    <div className="flex flex-col gap-3">
+      <p className="text-body text-fg-muted">{t("pull.rules.intro")} <HelpTip content={t("pull.rules.introHelp")} /></p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-body text-fg-muted">{t("pull.rules.orderHint")}</span>
+        <Button leadingIcon={ConsoleIcon.add} onClick={() => setEditing("new")}>{t("pull.rules.new")}</Button>
       </div>
-      {rulesQuery.error && (
-        <Alert
-          type="error"
-          showIcon
-          message={t("pull.loadFailed", { detail: rulesQuery.error.message })}
-          action={<Button size="small" onClick={() => void rulesQuery.refetch()}>{t("pull.action.retry")}</Button>}
-        />
-      )}
-      {actionError && <Alert type="error" showIcon role="alert" message={actionError} closable onClose={() => setActionError("")} />}
-      <div role="region" aria-label={t("pull.rules.tableLabel")}>
-      <Table<PullSourceRule>
-        rowKey="id"
-        size="small"
-        pagination={false}
-        loading={rulesQuery.loading && !rulesQuery.data}
+      <PullList<PullSourceRule>
+        tableId="pull-source-rules"
+        label={t("pull.rules.tableLabel")}
+        empty={t("pull.rules.empty")}
         columns={columns}
-        dataSource={rules}
-        scroll={{ x: "max-content" }}
-        locale={{ emptyText: rulesQuery.error ? " " : t("pull.rules.empty") }}
+        data={rules}
+        query={rulesQuery}
+        actionError={actionError}
+        onDismissError={() => setActionError("")}
       />
-      </div>
       {editing && (
         <PullRuleDrawer
           rule={editing === "new" ? null : editing}
@@ -218,6 +174,6 @@ export default function PullSourceRules() {
           }}
         />
       )}
-    </Space>
+    </div>
   );
 }

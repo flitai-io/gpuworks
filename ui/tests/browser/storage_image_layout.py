@@ -15,8 +15,6 @@ UI = Path(__file__).resolve().parents[2]
 FIXTURE = r'''
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { ConfigProvider, theme } from 'antd';
-import { StyleProvider } from '@ant-design/cssinjs';
 import { MemoryRouter } from 'react-router-dom';
 import { I18nextProvider } from 'react-i18next';
 import { createInstance } from 'i18next';
@@ -25,7 +23,6 @@ import StorageNodesTab from '/src/pages/storage/StorageNodesTab';
 import ImageNodeTable from '/src/pages/images/ImageNodeTable';
 import ImageDetailDrawer from '/src/pages/images/ImageDetailDrawer';
 import { SessionUserContext } from '/src/components/sessionUser';
-import { themeConfig } from '/src/theme/tokens';
 import '/src/app.css';
 import '/src/theme/layers.css';
 import '/src/components/detail/detailDrawer.css';
@@ -76,13 +73,13 @@ const nodeProps = {selectedVersion:version, inspecting:null, availablePeer:()=>f
   pullVersion:noop, probeImage:async()=>{}, syncFromPeer:async()=>{}, pullFromURL:async()=>{}, importFromPath:async()=>{},
   inspectVersion:noop, cancelTransfer:noop, removeFromNode:noop, repullVersion:noop};
 i18n.init({lng:query.get('lang') || 'zh',fallbackLng:'zh',interpolation:{escapeValue:false},resources:{zh:{storage:zhStorage,images:zhImages,common:zhCommon},en:{images:enImages,common:enCommon}}}).then(()=>createRoot(document.getElementById('root')).render(
- <StyleProvider layer><ConfigProvider button={{autoInsertSpace:false}} theme={{algorithm:query.has('dark')?theme.darkAlgorithm:theme.defaultAlgorithm,...themeConfig}}><I18nextProvider i18n={i18n}><MemoryRouter>
+ <I18nextProvider i18n={i18n}><MemoryRouter>
  <SessionUserContext.Provider value={{id:1,username:'layout',role:'admin'}}>
  {pulling ? <ImageDetailDrawer {...nodeProps} detail={{id:1,name:'SGLang · CANN',engine:'sglang',framework:'cann',source:'official'}}
    onClose={noop} detailVersions={[version]} nodesLoading={false} versionColumns={[]} setSelectedVersion={noop} inspection={null} nodeName={id=>id}
    deleteSeries={noop} deleteVersion={noop}/> : <DetailDrawer open title={image?'Mock image':'Mock storage'} onClose={noop}>
  {image?<ImageNodeTable {...nodeProps}/>:<StorageNodesTab storage={storage} files={[]}/>}
- </DetailDrawer>}</SessionUserContext.Provider></MemoryRouter></I18nextProvider></ConfigProvider></StyleProvider>));
+ </DetailDrawer>}</SessionUserContext.Provider></MemoryRouter></I18nextProvider>));
 '''
 
 class StorageImageLayout(unittest.TestCase):

@@ -1,6 +1,9 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useMemo, useState } from "react";
-import { Button, Input, Select, Space, Tag, Typography } from "antd";
 import { useTranslation } from "react-i18next";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
 import type { Storage } from "../../storageTypes";
 import type { Node } from "../../api";
 import { nodeDisplayName } from "../../nodeDisplay";
@@ -52,33 +55,55 @@ export default function StorageCacheDraftTable({ values, nodes, storage, onChang
   const defaultBytes = (values.cacheMaxGiB ?? 0) * 1024 ** 3;
   const limitText = (value: number) => value === 0 ? t("cachePolicy.unlimited") : Number.isFinite(value) ? formatBytes(value) : t("form.error.cacheLimit");
   const columns: ResourceColumn<Node>[] = [
-    { key: "node", role: "name", title: t("nodes.column.node"), width: 180, render: (_, node) => <Space direction="vertical" size={0}>{nodeDisplayName(node)}{!applies(node) && <Tag>{t("cacheDraft.inactive")}</Tag>}</Space> },
+    { key: "node", role: "name", title: t("nodes.column.node"), width: 180, render: (_, node) => <div className="flex flex-col items-start gap-0.5"><span>{nodeDisplayName(node)}</span>{!applies(node) && <Badge size="sm">{t("cacheDraft.inactive")}</Badge>}</div> },
     { key: "path", title: t("form.cachePath"), width: 220, render: (_, node) => overrides.get(node.uuid)?.cache_path || values.cachePath || t("cacheDraft.defaultDirectory") },
-    { key: "capacity", title: t("cacheDraft.available"), width: 150, render: (_, node) => {
-      const path = overrides.get(node.uuid)?.cache_path || values.cachePath;
-      const usage = node.state === "online" && path ? node.path_usage?.find((item) => item.path === path) : undefined;
-      return usage ? formatBytes(usage.available_bytes) : t(node.state === "online" ? "cacheDraft.unverified" : "cacheDraft.offline");
-    } },
-    { key: "limit", title: t("cachePolicy.limit"), width: 210, render: (_, node) => {
-      const value = overrides.get(node.uuid)?.cache_max_bytes;
-      return value == null ? t("cacheDraft.defaultLimit", { value: limitText(defaultBytes) }) : limitText(value);
-    } },
-    { key: "actions", role: "actions", width: 110, render: (_, node) => <Button type="link" onClick={() => setEditing([draft(node.uuid)])}>{t("cacheDraft.configure")}</Button> },
+    {
+      key: "capacity",
+      title: t("cacheDraft.available"),
+      width: 150,
+      render: (_, node) => {
+        const path = overrides.get(node.uuid)?.cache_path || values.cachePath;
+        const usage = node.state === "online" && path ? node.path_usage?.find((item) => item.path === path) : undefined;
+        return usage ? formatBytes(usage.available_bytes) : t(node.state === "online" ? "cacheDraft.unverified" : "cacheDraft.offline");
+      },
+    },
+    {
+      key: "limit",
+      title: t("cachePolicy.limit"),
+      width: 210,
+      render: (_, node) => {
+        const value = overrides.get(node.uuid)?.cache_max_bytes;
+        return value == null ? t("cacheDraft.defaultLimit", { value: limitText(defaultBytes) }) : limitText(value);
+      },
+    },
+    { key: "actions", role: "actions", width: 110, render: (_, node) => <TableAction icon="settings" label={t("cacheDraft.configure")} onClick={() => setEditing([draft(node.uuid)])} /> },
   ];
-  return <Space direction="vertical" style={{ width: "100%" }}>
-    <Typography.Text type="secondary">{t("cacheDraft.summary", { count: all.length, own: values.nodes.filter((n) => n.cache_max_bytes != null).length })}</Typography.Text>
-    <Space wrap>
-      <Button disabled={!selected.length} onClick={() => setEditing(selected.map(draft))}>{t("cacheDraft.batch")}</Button>
-      <Button disabled={!selected.length} onClick={() => apply(selected.map((uuid) => ({ ...draft(uuid), cache_max_bytes: undefined })))}>{t("cacheDraft.restoreLimit")}</Button>
-      <Typography.Text>{t("cacheDraft.selected", { count: selected.length })}</Typography.Text>
-      <Button type="link" disabled={!filtered.length} onClick={() => setSelected(filtered.map((n) => n.uuid))}>{t("cacheDraft.selectFiltered", { count: filtered.length })}</Button>
-      <Button type="link" disabled={!selected.length} onClick={() => setSelected([])}>{t("cacheDraft.clearSelection")}</Button>
-    </Space>
-    <ResourceTable<Node> tableId="storage-cache-draft" rowKey="uuid" columns={columns} data={filtered} rowSelection={{ selectedRowKeys: selected, preserveSelectedRowKeys: true, onChange: (keys) => setSelected(keys.map(String)) }} emptyDescription={t("cacheDraft.empty")} toolbar={<Space wrap>
-      <Input.Search allowClear aria-label={t("nodes.search")} placeholder={t("nodes.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
-      <Select aria-label={t("cacheDraft.policyFilter")} value={policy} onChange={setPolicy} options={["all", "inherit", "custom", "inactive"].map((value) => ({ value, label: t(`cacheDraft.filter.${value}`) }))} />
-      <Select aria-label={t("cacheDraft.onlineFilter")} value={online} onChange={setOnline} options={["all", "online", "offline"].map((value) => ({ value, label: t(`cacheDraft.filter.${value}`) }))} />
-    </Space>} />
-    {editing && <StorageCacheDraftEditor rows={editing} defaultBytes={defaultBytes} defaultPath={values.cachePath} storage={storage} onClose={() => setEditing(null)} onApply={apply} />}
-  </Space>;
+  return (
+    <div className="flex w-full flex-col gap-3">
+      <span className="text-label text-fg-muted">{t("cacheDraft.summary", { count: all.length, own: values.nodes.filter((n) => n.cache_max_bytes != null).length })}</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="secondary" size="sm" disabled={!selected.length} onClick={() => setEditing(selected.map(draft))}>{t("cacheDraft.batch")}</Button>
+        <Button type="button" variant="secondary" size="sm" disabled={!selected.length} onClick={() => apply(selected.map((uuid) => ({ ...draft(uuid), cache_max_bytes: undefined })))}>{t("cacheDraft.restoreLimit")}</Button>
+        <span className="text-body text-fg-default">{t("cacheDraft.selected", { count: selected.length })}</span>
+        <Button type="button" variant="link" size="sm" disabled={!filtered.length} onClick={() => setSelected(filtered.map((n) => n.uuid))}>{t("cacheDraft.selectFiltered", { count: filtered.length })}</Button>
+        <Button type="button" variant="link" size="sm" disabled={!selected.length} onClick={() => setSelected([])}>{t("cacheDraft.clearSelection")}</Button>
+      </div>
+      <ResourceTable<Node>
+        tableId="storage-cache-draft"
+        rowKey="uuid"
+        columns={columns}
+        data={filtered}
+        rowSelection={{ selectedRowKeys: selected, preserveSelectedRowKeys: true, onChange: (keys) => setSelected(keys.map(String)) }}
+        emptyDescription={t("cacheDraft.empty")}
+        search={{ label: t("nodes.search"), value: search, onChange: setSearch, instant: true, emptyDescription: t("cacheDraft.empty") }}
+        toolbar={
+          <div className="flex flex-wrap items-center gap-2">
+            <OptionSelect aria-label={t("cacheDraft.policyFilter")} value={policy} onChange={setPolicy} options={["all", "inherit", "custom", "inactive"].map((value) => ({ value, label: t(`cacheDraft.filter.${value}`) }))} />
+            <OptionSelect aria-label={t("cacheDraft.onlineFilter")} value={online} onChange={setOnline} options={["all", "online", "offline"].map((value) => ({ value, label: t(`cacheDraft.filter.${value}`) }))} />
+          </div>
+        }
+      />
+      {editing && <StorageCacheDraftEditor rows={editing} defaultBytes={defaultBytes} defaultPath={values.cachePath} storage={storage} onClose={() => setEditing(null)} onApply={apply} />}
+    </div>
+  );
 }

@@ -1,17 +1,12 @@
-import { PlusOutlined } from "@ant-design/icons";
-import {
-  Alert,
-  Button,
-  Col,
-  Form,
-  Input,
-  InputNumber,
-  Row,
-  Select,
-  Space,
-  Tag,
-  Typography,
-} from "antd";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { Button } from "../../components/ui/button";
+import { Badge } from "../../components/ui/badge";
+import { Alert } from "../../pages/DeploymentControls";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { Input } from "../../components/ui/input";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import CopyButton from "../../components/CopyButton";
+import { useDeployFormInstance, useDeployWatch, DeployField, DeployList } from "../../ui-kit/form/DeployForm";
 import type { TFunction } from "i18next";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
@@ -52,32 +47,24 @@ function PdRoleSection({
     <div className="deploy-node-card">
       <div className="deploy-node-card-head">
         <strong>{roleLabel}</strong>
-        <Space size={8}>
+        <span className="inline-flex items-center gap-[8px]">
           <span>{t("pd.tp")}</span>
-          <Form.Item
+          <DeployField
             name={["pd_roles", role, "tp"]}
             noStyle
             rules={[{ required: true, message: t("pd.tpRequired") }]}
           >
-            <InputNumber
-              {...degreeInputProps(profile, "tp")}
-              size="small"
-              aria-label={t("pd.tpAria", { role: roleLabel })}
-            />
-          </Form.Item>
+            <NumberInput {...degreeInputProps(profile, "tp")} size="sm" aria-label={t("pd.tpAria", { role: roleLabel })} />
+          </DeployField>
           <span>{t("pd.pp")}</span>
-          <Form.Item name={["pd_roles", role, "pp"]} noStyle>
-            <InputNumber
-              {...degreeInputProps(profile, "pp")}
-              size="small"
-              aria-label={t("pd.ppAria", { role: roleLabel })}
-            />
-          </Form.Item>
-        </Space>
+          <DeployField name={["pd_roles", role, "pp"]} noStyle>
+            <NumberInput {...degreeInputProps(profile, "pp")} size="sm" aria-label={t("pd.ppAria", { role: roleLabel })} />
+          </DeployField>
+        </span>
       </div>
-      <Form.List name={["pd_roles", role, "units"]}>
+      <DeployList name={["pd_roles", role, "units"]}>
         {(fields, { add, remove }) => (
-          <Space direction="vertical" style={{ width: "100%" }} size={6}>
+          <div style={{ width: "100%" }} className="inline-flex flex-col gap-[6px]">
             {fields.map((field, index) =>
               auto ? (
                 <PdAutoUnitRow
@@ -100,18 +87,12 @@ function PdRoleSection({
                 />
               ),
             )}
-            <Button
-              type="dashed"
-              size="small"
-              icon={<PlusOutlined />}
-              disabled={maxUnits != null && fields.length >= maxUnits}
-              onClick={() => add({})}
-            >
+            <Button size="sm" disabled={maxUnits != null && fields.length >= maxUnits} onClick={() => add({})} variant="tertiary" dashed leadingIcon={ConsoleIcon.add}>
               {t("pd.addUnit", { role: roleLabel })}
             </Button>
-          </Space>
+          </div>
         )}
-      </Form.List>
+      </DeployList>
     </div>
   );
 }
@@ -134,9 +115,9 @@ function PdUnitPreview({
       className="deploy-node-item"
       style={{ alignItems: "flex-start", marginLeft: indent ? 20 : 0 }}
     >
-      <Tag color={unit.fits ? "green" : "red"}>
+      <Badge status={unit.fits ? "success" : "danger"} size="sm">
         {unit.fits ? t("pd.unitFits") : t("pd.unitDoesNotFit")}
-      </Tag>
+      </Badge>
       <strong>{unit.node_name || unit.node_uuid}</strong>
       <span>
         {(unit.gpus || []).length
@@ -144,26 +125,21 @@ function PdUnitPreview({
           : t("pd.gpusAutomatic")}
       </span>
       {unit.address && (
-        <Typography.Text type="secondary">{unit.address}</Typography.Text>
+        <span className="text-fg-muted">{unit.address}</span>
       )}
       {!unit.fits && unit.reason && (
-        <Typography.Text type="danger">
+        <span className="text-fg-danger">
           {scheduleText(t, unit.reason)}
-        </Typography.Text>
+        </span>
       )}
       {command.command && (
-        <Typography.Paragraph
-          copyable={{ text: command.script }}
-          code
-          style={{
-            fontSize: 12,
+        <code style={{
             whiteSpace: "pre-wrap",
             wordBreak: "break-all",
             margin: 0,
-          }}
-        >
+          }}>
           {command.command}
-        </Typography.Paragraph>
+         <CopyButton text={command.script} label={t("common:copy.code")} size="xs" /></code>
       )}
     </div>
   );
@@ -191,24 +167,24 @@ function PdPreview({
         <strong>{auto ? t("pd.previewAutoTitle") : t("pd.previewTitle")}</strong>
       </div>
       {loading ? (
-        <Typography.Text type="secondary">
+        <span className="text-fg-muted">
           {t("catalog.evaluationPending")}
-        </Typography.Text>
+        </span>
       ) : pd.roles.map((role) => (
         <div key={role.role} style={{ marginBottom: 12 }}>
-          <Typography.Text strong>
+          <strong>
             {t(`pd.role.${role.role}`)} · TP {role.tp}
             {role.pp && role.pp > 1 ? ` · PP ${role.pp}` : ""}
-          </Typography.Text>
-          <Space direction="vertical" style={{ width: "100%" }} size={6}>
+          </strong>
+          <div style={{ width: "100%" }} className="inline-flex flex-col gap-[6px]">
             {role.units.map((unit, index) => (
               <div key={`${role.role}-${unit.node_uuid || index}`}>
                 <PdUnitPreview t={t} unit={unit} />
                 {(unit.followers || []).length > 0 && (
-                  <Space direction="vertical" size={4} style={{ width: "100%", marginTop: 4 }}>
-                    <Typography.Text type="secondary" style={{ marginLeft: 20, fontSize: 12 }}>
+                  <div style={{ width: "100%", marginTop: 4 }} className="inline-flex flex-col gap-[4px]">
+                    <span style={{ marginLeft: 20, fontSize: 12 }} className="text-fg-muted">
                       {t("pd.followersLabel")}
-                    </Typography.Text>
+                    </span>
                     {unit.followers!.map((follower, followerIndex) => (
                       <PdUnitPreview
                         key={`${role.role}-${unit.node_uuid || index}-follower-${follower.node_uuid || followerIndex}`}
@@ -217,11 +193,11 @@ function PdPreview({
                         indent
                       />
                     ))}
-                  </Space>
+                  </div>
                 )}
               </div>
             ))}
-          </Space>
+          </div>
         </div>
       ))}
     </div>
@@ -251,15 +227,16 @@ export default function DeployPdSection({
   auto?: boolean;
 }) {
   const { t } = useTranslation("deploy");
-  const form = Form.useFormInstance();
-  const vendor = Form.useWatch("target_vendor", { form, preserve: true }) as
+  const form = useDeployFormInstance();
+  const vendor = useDeployWatch("target_vendor", { form, preserve: true }) as
     | string
     | undefined;
   const modes = pdModesForVendor(profile, vendor);
-  const pdMode = Form.useWatch("pd_mode", form);
+  const errors = useDeployWatch(() => form.getFieldError("pd"), form);
+  const pdMode = useDeployWatch("pd_mode", form);
   const mode = pdModeOf(profile, pdMode);
-  const fallback = Form.useWatch("pd_fallback", form);
-  const kvLoadFailure = Form.useWatch("pd_kv_load_failure", form);
+  const fallback = useDeployWatch("pd_fallback", form);
+  const kvLoadFailure = useDeployWatch("pd_kv_load_failure", form);
   // The policies a mode allows are the mode's own: a pick another mode
   // allowed falls back to this mode's default, and a policy the mode's
   // engine does not have is not sent at all.
@@ -282,58 +259,37 @@ export default function DeployPdSection({
   return (
     <div className="deploy-node-card" data-testid="pd-section">
       {modes.length === 0 ? (
-        <Alert
-          type="warning"
-          showIcon
-          message={
+        <Alert type="warning" showIcon message={
             pdModesForEngine(profile).length
               ? t("workbench.node.pdVendorUnsupported", {
                   vendor: vendorName(vendor, t),
                 })
               : t("pd.engineUnsupported")
-          }
-        />
+          } />
       ) : (
         <>
-          <Form.Item
+          <DeployField
             label={t("pd.mode")}
             name="pd_mode"
             rules={[{ required: true, message: t("pd.modeRequired") }]}
           >
-            <Select
-              options={modes.map((item) => ({ value: item.name, label: item.name }))}
-            />
-          </Form.Item>
+            {fieldProps => <OptionSelect {...fieldProps} options={modes.map((item) => ({ value: item.name, label: item.name }))} />}
+          </DeployField>
           {mode?.first_request_compiles && (
-            <Alert
-              type="info"
-              showIcon
-              message={t("pd.firstRequestCompiles")}
-              style={{ marginBottom: 12 }}
-            />
+            <Alert type="info" showIcon message={t("pd.firstRequestCompiles")} style={{ marginBottom: 12 }} />
           )}
           {/* The field errors the server attributes to "placement.pd" (e.g.
               PD_GPU_OVERLAP) land here: this section is the control they are
               attributed beside, with no single input of its own. */}
-          <Form.Item name="pd" hidden>
+          <DeployField name="pd" hidden>
             <Input />
-          </Form.Item>
-          <Form.Item noStyle shouldUpdate={() => true}>
-            {() => {
-              const errors = form.getFieldError("pd");
-              return errors.length ? (
-                <Alert
-                  type="error"
-                  showIcon
-                  message={errors[0]}
-                  style={{ marginBottom: 12 }}
-                />
-              ) : null;
-            }}
-          </Form.Item>
-          <Row gutter={16}>
+          </DeployField>
+          {errors.length ? (
+                <Alert type="error" showIcon message={errors[0]} style={{ marginBottom: 12 }} />
+              ) : null}
+          <div className="grid grid-cols-24 gap-x-4 gap-y-4">
             {PD_ROLE_ORDER.map((role) => (
-              <Col xs={24} md={12} key={role}>
+              <div key={role} className="min-w-0 col-span-24 md:col-span-12">
                 <PdRoleSection
                   role={role}
                   eligibleNodes={eligibleNodes}
@@ -341,41 +297,37 @@ export default function DeployPdSection({
                   auto={auto}
                   profile={profile}
                 />
-              </Col>
+              </div>
             ))}
-          </Row>
-          <Row gutter={16} style={{ marginTop: 12 }}>
-            <Col xs={24} md={12}>
-              <Form.Item
+          </div>
+          <div style={{ marginTop: 12 }} className="grid grid-cols-24 gap-x-4 gap-y-4">
+            <div className="min-w-0 col-span-24 md:col-span-12">
+              <DeployField
                 label={t("pd.fallback")}
                 name="pd_fallback"
                 extra={t("pd.fallbackHelp")}
               >
-                <Select
-                  options={(mode?.fallbacks ?? []).map((value) => ({
+                {fieldProps => <OptionSelect {...fieldProps} options={(mode?.fallbacks ?? []).map((value) => ({
                     value,
                     label: t(`pd.fallbackOption.${value}`, { defaultValue: value }),
-                  }))}
-                />
-              </Form.Item>
-            </Col>
+                  }))} />}
+              </DeployField>
+            </div>
             {(mode?.kv_load_failures ?? []).length > 0 && (
-              <Col xs={24} md={12}>
-                <Form.Item
+              <div className="min-w-0 col-span-24 md:col-span-12">
+                <DeployField
                   label={t("pd.kvLoadFailure")}
                   name="pd_kv_load_failure"
                   extra={t("pd.kvLoadFailureHelp")}
                 >
-                  <Select
-                    options={mode!.kv_load_failures.map((value) => ({
+                  {fieldProps => <OptionSelect {...fieldProps} options={mode!.kv_load_failures.map((value) => ({
                       value,
                       label: t(`pd.kvLoadFailureOption.${value}`, { defaultValue: value }),
-                    }))}
-                  />
-                </Form.Item>
-              </Col>
+                    }))} />}
+                </DeployField>
+              </div>
             )}
-          </Row>
+          </div>
           <PdPreview result={result} loading={loading} auto={auto} />
         </>
       )}

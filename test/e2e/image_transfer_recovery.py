@@ -19,7 +19,7 @@ import time
 from playwright.sync_api import expect
 from dialog_checks import (
     assert_dialog_shell, assert_nested_dismissals, cancel_button, close_button, escape, mask)
-from image_catalog_helpers import button, cleanup, imported_series, observe, open_custom, read_detail, strings
+from image_catalog_helpers import button, expand_node, cleanup, imported_series, observe, open_custom, read_detail, strings
 from image_runtime_runner import run
 from platform_token_read_revoke import check
 
@@ -235,7 +235,7 @@ def test_url_failure_retry(page, server, fixture, artifacts, report, locale):
     check("503" in failed["node"]["message"] and failed["node"]["source"] == "url", "real download rejection reason lost")
     expect(row.get_by_text(text["state"]["failed"], exact=True)).to_be_visible(timeout=30000)
     # The failure reason is the expanded node detail, not a cell of the node row.
-    expand = row.get_by_role("button", expanded=False)
+    expand = expand_node(row, locale)
     if expand.count():
         expand.click()
     expect(page.get_by_role("dialog", name=name, exact=True).get_by_text(failed["node"]["message"], exact=True)).to_be_visible()
@@ -319,7 +319,7 @@ def test_url_cancel_retry(page, server, fixture, artifacts, report, locale):
     refused_row = read_state(page, series, version, fixture.node_uuid, "failed")
     check("503" in refused_row["node"]["message"] and refused_row["node"]["source"] == "url", "503 reason lost")
     expect(row.get_by_text(text["state"]["failed"], exact=True)).to_be_visible(timeout=30000)
-    expand = row.get_by_role("button", expanded=False)
+    expand = expand_node(row, locale)
     if expand.count():
         expand.click()
     expect(page.get_by_role("dialog", name=name, exact=True).get_by_text(

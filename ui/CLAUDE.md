@@ -1,27 +1,24 @@
 # UI development
 
-- New pages use Zeron components and project compositions in `src/ui-kit/`.
+- Zeron is the only component library: use its components and the project compositions in `src/ui-kit/`. antd was removed on 2026-12-24; never add it or `.ant-*` rules back (build and architecture check fail).
 - Use Zeron semantic token variables for colors; do not add literal colors.
 - Use token variables for radii; do not add literal radius values.
-- Do not add new antd imports. Lower `ui_antd_import_files` after migrating a page.
 - Compose page structure from PageHeader, ResourceTable and DetailDrawer.
 - Preserve routes, API contracts, permissions and business behavior.
 - All UI text belongs in `src/i18n/locales/{zh,en}`; use `i18n/glossary.json`.
 - Text follows docs/dev/ui.md "Copy on the page": one helper line per field or block; formulas, caveats, data sources and method notes go into `ui-kit/HelpTip` or the docs, never as extra grey lines. Do not add small text to explain a value.
 - A notice says what is wrong in the user's words and carries its fix and its action on the page; causes go into the `HelpTip`. A chart's colours and lines are named by its legend, never by a sentence. Check new text against docs/dev/ui.md "Reviewing copy" before proposing it.
 - Run TypeScript, ESLint, i18n, build and related tests; `scripts/ui_check_ci.sh` checks the pages in a browser.
-- After migrating a page: `node scripts/ui_antd_inventory.mjs --write` and lower `ui_antd_import_files`.
-- Page frame, titles and radii follow docs/dev/ui.md "Page look"; after swapping components, screenshot every touched page at 1440 and 1024 and compare. If unsure, stop and ask the user.
+- Page frame, titles and radii follow docs/dev/ui.md "Page look"; after changing components, screenshot every touched page at 1440, 1280 and 1024 and check the spacing of the whole page. A list page has one frame: the table's own. If unsure, stop and ask the user.
 - Install Zeron components only with `scripts/zeron-registry.sh add <names>`; run its `check` after.
-- Prefer Zeron components, charts included (docs/dev/ui.md "Choosing a component"); ask before composing one Zeron lacks.
+- Prefer Zeron components (docs/dev/ui.md "Choosing a component"); ask before composing one Zeron lacks. Existing charts stay on ECharts until their page is redesigned; do not swap one on its own.
 - Change a shared building block (ui-kit, app shell, PageHeader, ResourceTable, DetailDrawer) and its `tests/<name>.test.tsx` in the same commit; a new one comes with its test (`ui_untested_shared_files`).
-- antd and Zeron coexist while pages migrate; check docs/dev/ui.md before assuming a component exists.
 
 See [UI development](../docs/dev/ui.md) for sources, directories and verification.
 
 ## Semantic charts and code typography
 
-- Applies to every chart, SVG, capacity bar and timeline, including legacy antd/ECharts views. Status outcomes use `colors.success` / `colors.warning` / `colors.danger` and their CSS equivalents. Never use `chart-N` or ordinal aliases for success/failure: categorical palette order can change independently.
+- Applies to every chart, SVG, capacity bar and timeline, ECharts included. Status outcomes use `colors.success` / `colors.warning` / `colors.danger` and their CSS equivalents. Never use `chart-N` or ordinal aliases for success/failure: categorical palette order can change independently.
 - Queueing, sleeping, idle capacity, external occupancy and selection do not by themselves indicate a warning. Preserve explicit threshold/failure warnings. Models, deployments, memory composition and ordinary metric series remain categorical; keep labels and legends.
 - Shared code typography lives in `src/theme/layers.css`: Zeron `--font-size-body` (14px at the default root, matching body text), `--line-height-code`, monospace. Plain `pre` is covered, so newly added command blocks do not inherit a drawer's 16px default. Do not alter the HTML root size to fix local text.
 - Log text uses the same 14px body size on a fixed dark surface. Platform events use information blue, warning/error use their semantic foreground tokens; source ANSI colours remain source-defined. Shared log styles live beside the terminal theme.

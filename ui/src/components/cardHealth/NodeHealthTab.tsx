@@ -1,7 +1,9 @@
-import { Alert, Skeleton, Space, Tooltip, Typography } from "antd";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CardHealthCard, CardHealthChecks } from "../../api";
+import { Notice } from "../../ui-kit/Notice";
+import { Skeleton } from "../ui/skeleton";
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import CheckCell from "./CheckCell";
 import CheckDetail from "./CheckDetail";
 import HealthRecords from "./HealthRecords";
@@ -14,7 +16,13 @@ type Selection = { card: CardHealthCard; check: string };
 /** Display the server's availability explanation without inferring capability. */
 export function HealthBanner({ data }: { data: CardHealthChecks }) {
   const { t } = useTranslation("nodes");
-  return data.notice ? <Alert type={data.notice.level} showIcon message={t(`cardHealth.banner.${data.notice.code}`, { defaultValue: t("cardHealth.banner.unavailable") })} /> : null;
+  return data.notice ? (
+    <Notice
+      tone={data.notice.level}
+      role="alert"
+      title={t(`cardHealth.banner.${data.notice.code}`, { defaultValue: t("cardHealth.banner.unavailable") })}
+    />
+  ) : null;
 }
 
 // NodeHealthTab is the node's health checks: a table of cards by checks on
@@ -40,26 +48,38 @@ export default function NodeHealthTab({ nodeUUID }: { nodeUUID: string }) {
   };
 
   return (
-    <Space direction="vertical" size={16} style={{ width: "100%" }}>
-      {checks.error && <Alert type="error" showIcon message={checks.error} />}
-      {!data && !checks.error && <Skeleton active />}
+    <div className="flex w-full flex-col gap-4">
+      {checks.error && <Notice tone="danger" title={checks.error} />}
+      {!data && !checks.error && (
+        <div aria-busy="true" className="flex flex-col gap-3">
+          <Skeleton className="h-4 w-2/5" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-3/5" />
+        </div>
+      )}
       {data && (
         <>
           <HealthBanner data={data} />
           <MemorySinceNote scope={data} />
           {data.cards.length > 0 && (
             <>
-              <Typography.Text type="secondary">
+              <span className="text-fg-muted">
                 {t("cardHealth.summary", { cards: data.cards.length, fail: data.summary.fail ?? 0, warn: data.summary.warn ?? 0, skip: data.summary.skip ?? 0 })}
-              </Typography.Text>
-              <div style={{ overflowX: "auto" }}>
-                <table className="card-health-table" style={{ borderCollapse: "separate", borderSpacing: 4 }}>
+              </span>
+              <div className="overflow-x-auto">
+                <table className="card-health-table border-separate border-spacing-1">
                   <thead>
                     <tr>
                       <th />
                       {data.checks.map((c) => (
-                        <th key={c.id} scope="col" style={{ fontWeight: 500, fontSize: 12, padding: "0 4px", whiteSpace: "nowrap" }}>
-                          <Tooltip title={`${checkHelp(t, c.id)} · ${periodText(t, c.period_seconds)}`}>{checkName(t, c.id)}</Tooltip>
+                        <th key={c.id} scope="col" className="whitespace-nowrap px-1 text-label font-medium">
+                          <Popover trigger="hover">
+                            <PopoverTrigger className="cursor-help">{checkName(t, c.id)}</PopoverTrigger>
+                            <PopoverContent side="top" className="max-w-xs text-label" aria-label={checkName(t, c.id)}>
+                              {`${checkHelp(t, c.id)} · ${periodText(t, c.period_seconds)}`}
+                            </PopoverContent>
+                          </Popover>
                         </th>
                       ))}
                     </tr>
@@ -67,12 +87,12 @@ export default function NodeHealthTab({ nodeUUID }: { nodeUUID: string }) {
                   <tbody>
                     {data.cards.map((card) => (
                       <tr key={card.ident}>
-                        <th scope="row" style={{ textAlign: "left", fontWeight: 400, whiteSpace: "nowrap", paddingRight: 8 }}>
+                        <th scope="row" className="whitespace-nowrap pr-2 text-left font-normal">
                           {label(card)}
-                          {card.name ? <Typography.Text type="secondary"> {card.name}</Typography.Text> : null}
+                          {card.name ? <span className="text-fg-muted"> {card.name}</span> : null}
                         </th>
                         {card.cells.map((cell) => (
-                          <td key={cell.check} style={{ textAlign: "center" }}>
+                          <td key={cell.check} className="text-center">
                             <CheckCell
                               cell={cell}
                               selected={selected?.card.ident === card.ident && selected.check === cell.check}
@@ -100,7 +120,7 @@ export default function NodeHealthTab({ nodeUUID }: { nodeUUID: string }) {
           )}
         </>
       )}
-      {records.error && <Alert type="error" showIcon message={records.error} />}
+      {records.error && <Notice tone="danger" title={records.error} />}
       <HealthRecords
         data={records.data}
         page={page}
@@ -108,6 +128,6 @@ export default function NodeHealthTab({ nodeUUID }: { nodeUUID: string }) {
         filter={selected ? t("cardHealth.records.filteredBy", { card: label(selected.card), check: checkName(t, selected.check) }) : undefined}
         onClearFilter={() => select(undefined)}
       />
-    </Space>
+    </div>
   );
 }

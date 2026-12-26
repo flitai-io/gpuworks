@@ -207,7 +207,7 @@ def test_deployment_sleep_wake(page, context, server, artifacts, report, locale,
     check(slept.value.status == 200, f"sleep HTTP {slept.value.status}")
     check(urlsplit(slept.value.url).query == "level=1&mode=wait",
           f"unexpected sleep order: {slept.value.url}")
-    expect(page.locator(".ant-message").get_by_text(
+    expect(page.get_by_role("status").get_by_text(
         sleep["sleep"]["quickStarted"], exact=True)).to_be_visible()
     asleep_doc = wait_api(page, server, dep_id,
                           lambda d: instance_state(d).get("asleep") is True
@@ -233,7 +233,7 @@ def test_deployment_sleep_wake(page, context, server, artifacts, report, locale,
         button(drawer, sleep["sleep"]["wake"]).click()
     check(woke.value.status == 200, f"wake HTTP {woke.value.status}")
     check(urlsplit(woke.value.url).query == "", f"unexpected wake order: {woke.value.url}")
-    expect(page.locator(".ant-message").get_by_text(
+    expect(page.get_by_role("status").get_by_text(
         sleep["sleep"]["wakeStarted"], exact=True)).to_be_visible()
     awake_doc = wait_api(page, server, dep_id,
                          lambda d: instance_state(d).get("asleep") is False
@@ -256,7 +256,7 @@ def test_deployment_sleep_wake(page, context, server, artifacts, report, locale,
     check(slept_deep.value.status == 200, f"deep sleep HTTP {slept_deep.value.status}")
     check(urlsplit(slept_deep.value.url).query == "level=2&mode=wait",
           f"unexpected deep sleep order: {slept_deep.value.url}")
-    expect(page.locator(".ant-message").get_by_text(
+    expect(page.get_by_role("status").get_by_text(
         sleep["sleep"]["deepStarted"], exact=True)).to_be_visible()
     deep_doc = wait_api(page, server, dep_id,
                         lambda d: instance_state(d).get("asleep") is True

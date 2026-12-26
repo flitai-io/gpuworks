@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
-import { createI18n } from "./helpers/dom.ts";
+import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const closeChannels = trackMessageChannels();
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
 const { i18n, locale } = await createI18n(["settings"]);
+const { FeedbackHost } = await import("../src/ui-kit/feedback");
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
@@ -46,7 +49,7 @@ function setup(load: View | Error = { value, limits, server_time_zone: "Asia/Sha
   api.dataRetention = async () => { if (load instanceof Error) throw load; return structuredClone(load); };
   api.dataRetentionStatus = async () => status;
   api.putDataRetention = async (v) => { puts.push(v); return { value: v, limits, server_time_zone: "Asia/Shanghai" }; };
-  render(<I18nextProvider i18n={i18n}><DataRetentionCard /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><DataRetentionCard /></I18nextProvider>);
   return { puts, user: userEvent.setup() };
 }
 
@@ -58,7 +61,7 @@ test("shortened lists only the values a draft lowers", () => {
 test("a load error is shown instead of the form", async () => {
   setup(new Error("server unreachable"));
   assert.ok(await screen.findByText(/server unreachable/));
-  assert.equal(screen.queryByRole("spinbutton"), null);
+  assert.equal(Boolean(screen.queryByRole("spinbutton")), false);
 });
 
 test("what each store holds is shown beside its retention, with the bounds the server sent", async () => {
@@ -109,10 +112,6 @@ test("shortening asks first, names what shrinks, and cancelling saves nothing", 
   assert.ok(within(dialog).getByText(new RegExp(d.fields.logs_hours)));
   await user.click(within(dialog).getAllByRole("button", { name: locale.settings.common.cancel }).at(-1)!);
   assert.equal(puts.length, 0);
-  // antd keeps the cancelled dialog in the page through its exit animation,
-  // which never ends under jsdom, with pointer-events: none. Its buttons are
-  // there before the second save opens a dialog, so waiting for any confirm
-  // button could click the closing one (GWKS-964): wait for the new dialog.
   const closing = new Set(screen.queryAllByRole("dialog", { hidden: true }));
   await user.click(screen.getByRole("button", { name: locale.settings.common.save }));
   const reopened = await waitFor(() => {
@@ -134,3 +133,20 @@ test("reset puts the saved values back", async () => {
   await user.click(screen.getByRole("button", { name: d.reset }));
   assert.equal((screen.getByLabelText(d.fields.request_log_days) as HTMLInputElement).value, "7");
 });
+
+for (const action of ["Enter", "Tab"]) {
+  test(`the time zone picker keeps the selection on Escape and saves a keyboard choice with ${action}`, async () => {
+    const { puts, user } = setup();
+    const picker = await screen.findByRole("combobox", { name: d.groups.zone.title });
+    const save = screen.getByRole("button", { name: locale.settings.common.save }) as HTMLButtonElement;
+    picker.focus();
+    await user.keyboard("{Escape}");
+    assert.equal(save.disabled, true);
+    await user.keyboard("UTC");
+    assert.equal((picker as HTMLInputElement).value, "UTC");
+    await user.keyboard(`{${action}}`);
+    await user.click(save);
+    await waitFor(() => assert.equal(puts.length, 1));
+    assert.deepEqual(puts[0], { ...value, time_zone: "UTC" });
+  });
+}

@@ -8,7 +8,7 @@ import type { BenchmarkRun, ListQuery } from "../src/api";
 import { benchmarkRunsPage } from "./helpers/listPage.ts";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "HTMLBodyElement", "HTMLInputElement", "Document", "KeyboardEvent"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "NodeFilter", "MutationObserver", "ShadowRoot", "HTMLBodyElement", "HTMLInputElement", "Document", "KeyboardEvent"] as const) {
 	Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -54,8 +54,9 @@ const meta: BenchmarkMeta = {
 };
 const deployment = { id: 7, name: "Test service", node_uuid: "node-1", model_id: 1, served_name: "served", engine: "vllm", desired_state: "active", runtime_state: "running", sleepable: false, replicas: 1, template_deviated: false, created_at: "2026-10-21T00:00:00Z", operations: [{ type: "openai.chat", endpoint: "/v1/chat/completions", renderer: "chat" }] } satisfies import("../src/api.ts").DeploymentListItem;
 
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 function wizard(preset?: WizardPreset, open = true) {
-	return <I18nextProvider i18n={i18n}><BenchmarkWizard open={open} meta={meta} deployments={[deployment]} nodes={[]} preset={preset} onClose={() => {}} onCreated={() => {}} /></I18nextProvider>;
+	return <I18nextProvider i18n={i18n}><FeedbackHost /><BenchmarkWizard open={open} meta={meta} deployments={[deployment]} nodes={[]} preset={preset} onClose={() => {}} onCreated={() => {}} /></I18nextProvider>;
 }
 let restoreFetch = () => {};
 beforeEach(() => { mock.method(api, "deployment", async () => ({ ...deployment, instances: [{ uuid: "leader-1", deployment_id: deployment.id, node_uuid: "node-1", state: "running", sleep_level: 0, node_rank: 0, api_port: 8000 }] })); });
@@ -126,7 +127,7 @@ test("a node-origin external rerun probes from that node without management-host
 	const loadNode = { uuid: "load-node", name: "Bench node", hostname: "bench-node", state: "online", caps: ["bench"] } as import("../src/api.ts").Node;
 	render(<I18nextProvider i18n={i18n}><BenchmarkWizard open meta={meta} deployments={[]} nodes={[loadNode]} preset={{ sourceRun: { ...sourceRun, load_origin: "load-node" } }} onClose={() => {}} onCreated={() => {}} /></I18nextProvider>);
 	const user = userEvent.setup({ document: dom.window.document });
-	await screen.findByText("Compute node · Bench node");
+	await screen.findByDisplayValue("Compute node · Bench node");
 	await user.click(screen.getByRole("button", { name: new RegExp(`${locale.wizard.probe}$`) }));
 	await screen.findByText(locale.wizard.v1Removed);
 	assert.equal(screen.queryByRole("checkbox", { name: /bench\.internal/ }), null);
@@ -160,7 +161,7 @@ for (const mode of ["saturation", "sla", "grid"] as const) {
 		await user.keyboard("{Enter}");
 		assert.equal(screen.queryAllByRole("textbox", { name: locale.wizard.name }).length, 1);
 		await user.click(screen.getByRole("combobox", { name: locale.wizard.service }));
-		await user.click(screen.getByText("Test service", { selector: ".ant-select-item-option-content" }));
+		await user.click(screen.getByRole("option", { name: "Test service" }));
 		await user.click(screen.getByRole("button", { name: locale.wizard.next }));
 		await screen.findByText(i18n.t("wizard.currentQuestion", { question: label }));
 		const concurrency = screen.getByRole("textbox", { name: mode === "grid" ? locale.wizard.concurrencyList : locale.wizard.initialConcurrency }) as HTMLInputElement;
@@ -205,5 +206,51 @@ test("rerun still restores the previous target and run name", () => {
 	const sourceRun = { id: 23, name: "Prior run", mode: "sla", target_kind: "instance", deployment_id: 7, dataset: { kind: "random" }, search: { concurrency: 2, isl: [1024], osl: [128] } } as import("../src/api.ts").BenchmarkRun;
 	render(wizard({ sourceRun }));
 	assert.equal((screen.getByRole("textbox", { name: locale.wizard.name }) as HTMLInputElement).value, "Prior run - Rerun");
-	assert.equal(screen.queryAllByText("Test service").length, 1);
+	assert.equal(screen.queryAllByDisplayValue("Test service").length, 1);
+});
+
+test("comparison keeps spaced run names in separate legend badges keyed to the plotted lines", async () => {
+	const { default: EvaluationComparePage } = await import("../src/pages/evaluations/EvaluationComparePage.tsx");
+	mock.method(api, "benchmark", async (id: number) => ({
+		id, name: `Model A - Run ${id}`, mode: "grid", points: [{ concurrency: 1, p50_tpot: 12, output_tput: 30 }],
+	}));
+	render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/evaluations/compare?ids=1,2"]}><EvaluationComparePage /></MemoryRouter></I18nextProvider>);
+	const chart = await screen.findByRole("img", { name: locale.compare.multiParetoAria });
+	const legend = chart.nextElementSibling!;
+	assert.deepEqual(Array.from(legend.querySelectorAll('[data-slot="badge-label"]'), label => label.textContent), ["Model A - Run 1", "Model A - Run 2"]);
+	assert.deepEqual(Array.from(legend.querySelectorAll<HTMLElement>('[data-slot="badge-marker"]'), dot => dot.style.backgroundColor),
+		Array.from(chart.querySelectorAll("polyline"), line => {
+			const style = document.createElement("span").style;
+			style.backgroundColor = line.getAttribute("stroke")!;
+			return style.backgroundColor;
+		}));
+});
+
+test("probing another external endpoint updates the hidden repository default", async () => {
+	const { calls } = externalServerFixture();
+	const user = userEvent.setup({ document: dom.window.document });
+	mock.method(api, "benchmarkModels", async ({ url }: { url: string }) => ({ models: [url.endsWith("8000") ? "repo/A" : "repo/B"], normalized_url: url }));
+	render(<I18nextProvider i18n={i18n}><BenchmarkWizard open meta={{ ...meta, tokenizer_schemes: { huggingface: "hf" } }}
+		deployments={[]} nodes={[]} preset={{ mode: "grid" }} onClose={() => {}} onCreated={() => {}} /></I18nextProvider>);
+	await user.click(screen.getByRole("radio", { name: locale.wizard.externalEndpoint }));
+	const url = screen.getByRole("textbox", { name: locale.wizard.baseUrl });
+	await user.type(url, "http://bench.internal:8000");
+	await user.click(await screen.findByRole("checkbox", { name: /bench\.internal/ }));
+	const probe = await screen.findByRole("button", { name: new RegExp(`${locale.wizard.probe}$`) });
+	await user.click(probe);
+	const model = screen.getByRole("combobox", { name: locale.wizard.model }) as HTMLInputElement;
+	await waitFor(() => assert.equal(model.value, "repo/A"));
+	await user.clear(url);
+	await user.type(url, "http://bench.internal:9000");
+	await user.click(probe);
+	await waitFor(() => assert.equal(model.value, "repo/B"));
+	await user.click(screen.getByRole("button", { name: locale.wizard.next }));
+	await user.click(screen.getByText(locale.wizard.advanced));
+	assert.equal(screen.getByRole("radio", { name: locale.wizard.tokenizerAuto }).getAttribute("aria-checked"), "true");
+	await user.click(screen.getByRole("radio", { name: "Hugging Face" }));
+	await user.click(screen.getByRole("button", { name: locale.wizard.start }));
+	await waitFor(() => assert.ok(calls.some(call => call.path === "/api/v1/benchmarks")));
+	const body = calls.find(call => call.path === "/api/v1/benchmarks")?.body;
+	assert.equal(body?.model, "repo/B");
+	assert.equal(body?.tokenizer_ref, "hf://repo/B");
 });

@@ -1,11 +1,25 @@
-import { DownloadOutlined, EyeOutlined, FullscreenExitOutlined, FullscreenOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Drawer, Modal, Segmented, Space, Tag, Tooltip, Typography } from "antd";
+import Download04Icon from "@hugeicons/core-free-icons/Download04Icon";
+import MaximizeScreenIcon from "@hugeicons/core-free-icons/MaximizeScreenIcon";
+import MinimizeScreenIcon from "@hugeicons/core-free-icons/MinimizeScreenIcon";
 import { createContext, forwardRef, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
+import { useOptionalAssistant } from "../../assistant/AssistantContext";
 import CopyButton from "../../components/CopyButton";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Tooltip } from "../../components/ui/tooltip";
 import { useIsAdmin } from "../../components/useIsAdmin";
+import { createHugeIcon } from "../../lib/huge-icon";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { Notice } from "../../ui-kit/Notice";
+import { Segmented } from "../../ui-kit/Segmented";
 import { blockedTarget, buildPreviewDocument, linkToOpen, parsePreviewMessage, PREVIEW_SANDBOX } from "./previewSandbox";
+
+const DownloadIcon = createHugeIcon(Download04Icon);
+const FullscreenIcon = createHugeIcon(MaximizeScreenIcon);
+const ExitFullscreenIcon = createHugeIcon(MinimizeScreenIcon);
 
 /** What the drawer shows: one block of one reply, kept current while it streams. */
 interface PreviewState {
@@ -60,8 +74,17 @@ export function PreviewAction({ previewKey, language, code, complete }: { previe
   useEffect(() => () => detach?.(previewKey), [detach, previewKey]);
   if (!preview) return null;
   return (
-    <Tooltip title={t("preview.open")}>
-      <Button size="small" type="text" icon={<EyeOutlined />} aria-label={t("preview.open")} onClick={() => preview.open({ key: previewKey, language, code, complete })} />
+    <Tooltip content={t("preview.open")}>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        iconOnly
+        aria-label={t("preview.open")}
+        onClick={() => preview.open({ key: previewKey, language, code, complete })}
+      >
+        <ConsoleIcon.show />
+      </Button>
     </Tooltip>
   );
 }
@@ -74,13 +97,17 @@ function hash(text: string): string {
 
 function HtmlPreviewDrawer({ state, allowNetwork, onClose }: { state: PreviewState; allowNetwork: boolean; onClose: () => void }) {
   const { t } = useTranslation("playground");
+  const { t: tCommon } = useTranslation("common");
+  const assistantOpen = useOptionalAssistant()?.open;
   const isAdmin = useIsAdmin();
-  const [modal, modalHolder] = Modal.useModal();
   const [view, setView] = useState<"preview" | "source">("preview");
   const [fullscreen, setFullscreen] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [blocked, setBlocked] = useState<string[]>([]);
   const [navigated, setNavigated] = useState(false);
+  const [linkConfirm, setLinkConfirm] = useState<{ open: boolean; url: string }>({ open: false, url: "" });
+  const openLinkRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const sourceRef = useRef<HTMLPreElement>(null);
   // Rendering half a document reruns its scripts and replays its animations
@@ -110,18 +137,12 @@ function HtmlPreviewDrawer({ state, allowNetwork, onClose }: { state: PreviewSta
           window.open(url, "_blank", "noopener,noreferrer");
           return;
         }
-        modal.confirm({
-          title: t("preview.openLinkTitle"),
-          content: <Typography.Text code style={{ wordBreak: "break-all" }}>{url}</Typography.Text>,
-          okText: t("preview.openLink"),
-          cancelText: t("preview.cancel"),
-          onOk: () => { window.open(url, "_blank", "noopener,noreferrer"); },
-        });
+        setLinkConfirm((current) => current.open ? current : { open: true, url });
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [allowNetwork, modal, t]);
+  }, [allowNetwork]);
 
   // A script can navigate the frame itself (location = ...), which neither the
   // sandbox nor CSP stops. Under the restrictive policy, put the preview back.
@@ -145,49 +166,128 @@ function HtmlPreviewDrawer({ state, allowNetwork, onClose }: { state: PreviewSta
     setTimeout(() => URL.revokeObjectURL(url), 0);
   };
 
+  const drawerTitle = t(state.language === "svg" ? "preview.titleSvg" : "preview.title");
+  const closeLinkConfirm = () => setLinkConfirm((current) => ({ ...current, open: false }));
+
   return (
-    <Drawer
-      open
-      title={t(state.language === "svg" ? "preview.titleSvg" : "preview.title")}
-      placement="right"
-      width={fullscreen ? "100%" : "min(960px, 100vw)"}
-      onClose={onClose}
-      className="playground-preview-drawer"
-      extra={(
-        <Space size={4} wrap>
-          <Segmented
-            size="small"
-            value={view}
-            onChange={(value) => setView(value as "preview" | "source")}
-            options={[{ value: "preview", label: t("preview.preview") }, { value: "source", label: t("preview.source") }]}
-          />
-          <Tooltip title={t("preview.reload")}><Button size="small" type="text" icon={<ReloadOutlined />} aria-label={t("preview.reload")} disabled={!srcdoc} onClick={reload} /></Tooltip>
-          <CopyButton size="small" label={t("preview.copySource")} text={state.code} />
-          <Tooltip title={t("preview.download")}><Button size="small" type="text" icon={<DownloadOutlined />} aria-label={t("preview.download")} onClick={download} /></Tooltip>
-          <Tooltip title={fullscreen ? t("preview.exitFullscreen") : t("preview.fullscreen")}>
-            <Button size="small" type="text" icon={fullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />} aria-label={fullscreen ? t("preview.exitFullscreen") : t("preview.fullscreen")} onClick={() => setFullscreen((value) => !value)} />
-          </Tooltip>
-        </Space>
-      )}
-    >
-      {modalHolder}
-      <div className="playground-preview-body">
-        <Typography.Text type="secondary" className="playground-preview-note">{allowNetwork ? t("preview.noteOpen") : t("preview.noteRestricted")}</Typography.Text>
-        {blocked.length > 0 && (
-          <Alert
-            type="warning"
-            showIcon
-            message={t("preview.blocked", { targets: blocked.join(", ") })}
-            description={isAdmin ? <Link to="/settings#security">{t("preview.openSettings")}</Link> : t("preview.askAdmin")}
-          />
-        )}
-        {navigated && <Alert type="info" showIcon message={t("preview.navigated")} />}
-        {!state.complete && <Space size={6}><Tag color="processing">{t("preview.generating")}</Tag><Typography.Text type="secondary">{t("preview.waiting")}</Typography.Text></Space>}
-        {showFrame
-          ? <PreviewFrame key={`${nonce}-${hash(srcdoc)}`} ref={frameRef} srcdoc={srcdoc} title={t("preview.frameTitle")} onNavigate={onNavigate} />
-          : <pre ref={sourceRef} className="playground-preview-source">{state.code}</pre>}
-      </div>
-    </Drawer>
+    <Dialog open modal={false} disablePointerDismissal onOpenChange={(next, details) => {
+      if (next) return;
+      // Interacting with the chat must leave the preview open.
+      if (details.reason === "focus-out" || details.reason === "outside-press") {
+        details.cancel();
+        return;
+      }
+      // Non-modal dialogs also receive Escape from outside their own panel.
+      const target = details.event.target;
+      if (details.reason === "escape-key" && !(target instanceof Node && drawerRef.current?.contains(target))) {
+        details.cancel();
+        details.allowPropagation();
+        return;
+      }
+      onClose();
+    }}>
+      <DialogContent
+        ref={drawerRef}
+        placement="right"
+        backdropClassName="hidden"
+        showCloseButton={false}
+        className="side-drawer playground-preview-drawer rounded-none flex flex-col overflow-hidden"
+        style={{
+          width: fullscreen ? "100%" : "960px",
+          maxWidth: fullscreen ? (assistantOpen ? "var(--side-drawer-max-width, 100vw)" : "100vw") : "var(--side-drawer-max-width, calc(100vw - 32px))",
+          zIndex: assistantOpen ? "calc(var(--layer-popover) - 1)" : undefined,
+        }}
+      >
+        <DialogHeader data-slot="dialog-header" className="shrink-0 flex-row items-start gap-3 pr-0">
+          <DialogTitle className="min-w-0 flex-1 break-words">{drawerTitle}</DialogTitle>
+          <div className="flex flex-wrap items-center gap-1">
+            <Segmented
+              label={drawerTitle}
+              value={view}
+              onChange={(value) => setView(value as "preview" | "source")}
+              options={[{ value: "preview", label: t("preview.preview") }, { value: "source", label: t("preview.source") }]}
+            />
+            <Tooltip content={t("preview.reload")}>
+              {srcdoc ? (
+                <Button type="button" size="sm" variant="ghost" iconOnly aria-label={t("preview.reload")} onClick={reload}>
+                  <ConsoleIcon.refresh />
+                </Button>
+              ) : (
+                <span tabIndex={0} className="inline-flex">
+                  <Button type="button" size="sm" variant="ghost" iconOnly aria-label={t("preview.reload")} disabled>
+                    <ConsoleIcon.refresh />
+                  </Button>
+                </span>
+              )}
+            </Tooltip>
+            <CopyButton size="small" label={t("preview.copySource")} text={state.code} />
+            <Tooltip content={t("preview.download")}>
+              <Button type="button" size="sm" variant="ghost" iconOnly aria-label={t("preview.download")} onClick={download}>
+                <DownloadIcon />
+              </Button>
+            </Tooltip>
+            <Tooltip content={fullscreen ? t("preview.exitFullscreen") : t("preview.fullscreen")}>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                iconOnly
+                aria-label={fullscreen ? t("preview.exitFullscreen") : t("preview.fullscreen")}
+                aria-pressed={fullscreen}
+                onClick={() => setFullscreen((value) => !value)}
+              >
+                {fullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}
+              </Button>
+            </Tooltip>
+          </div>
+          <DialogClose aria-label={tCommon("actions.close")}
+            render={<Button variant="ghost" iconOnly size="sm" className="shrink-0 -mr-2"><ConsoleIcon.close size={16} /></Button>} />
+        </DialogHeader>
+        <div className="min-h-0 min-w-0 flex-1 overflow-auto detail-body">
+          <div className="playground-preview-body h-full">
+            <p className="m-0 text-label text-fg-muted playground-preview-note">{allowNetwork ? t("preview.noteOpen") : t("preview.noteRestricted")}</p>
+            {blocked.length > 0 && (
+              <Notice tone="warning" title={t("preview.blocked", { targets: blocked.join(", ") })}>
+                {isAdmin
+                  ? <Link to="/settings#security" className="text-fg-brand underline underline-offset-2">{t("preview.openSettings")}</Link>
+                  : t("preview.askAdmin")}
+              </Notice>
+            )}
+            {navigated && <Notice tone="info" title={t("preview.navigated")} />}
+            {!state.complete && (
+              <div className="flex items-center gap-1.5">
+                <Badge status="info" size="sm">{t("preview.generating")}</Badge>
+                <span className="text-fg-muted">{t("preview.waiting")}</span>
+              </div>
+            )}
+            {showFrame
+              ? <PreviewFrame key={`${nonce}-${hash(srcdoc)}`} ref={frameRef} srcdoc={srcdoc} title={t("preview.frameTitle")} onNavigate={onNavigate} />
+              : <pre ref={sourceRef} className="playground-preview-source">{state.code}</pre>}
+          </div>
+        </div>
+        <Dialog open={linkConfirm.open} onOpenChange={(open) => { if (!open) closeLinkConfirm(); }} disablePointerDismissal>
+          <DialogContent initialFocus={openLinkRef} nestedBackdrop closeButtonLabel={tCommon("actions.close")}>
+            <DialogHeader><DialogTitle>{t("preview.openLinkTitle")}</DialogTitle></DialogHeader>
+            <code className="break-all rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 text-label text-fg-default">{linkConfirm.url}</code>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={closeLinkConfirm}>{t("preview.cancel")}</Button>
+              <Button
+                ref={openLinkRef}
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  const url = linkConfirm.url;
+                  closeLinkConfirm();
+                  if (url) window.open(url, "_blank", "noopener,noreferrer");
+                }}
+              >
+                {t("preview.openLink")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </DialogContent>
+    </Dialog>
   );
 }
 

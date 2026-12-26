@@ -5,9 +5,10 @@ import { JSDOM } from "jsdom";
 import React from "react";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
+import { chooseOption } from "./helpers/zeronSelect.ts";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLTextAreaElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLTextAreaElement", "SVGElement", "Element", "Node", "MutationObserver", "NodeFilter", "ShadowRoot"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -40,7 +41,7 @@ await i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
-const { cleanup, render, screen, waitFor, fireEvent } = await import("@testing-library/react");
+const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { apiErrorText, APIError } = await import("../src/apiError.ts");
 const { default: MetricExplorer } = await import("../src/pages/monitor/MetricExplorer.tsx");
@@ -100,16 +101,13 @@ test("the collapsed explorer sends no request until it is opened", async () => {
   assert.ok(requested.some((url) => url.includes("/api/v1/monitor/metrics")));
 });
 
-// The metric list is long enough that antd's Select virtualizes its
-// dropdown (only a windowed subset of options actually exists in the DOM at
-// once); typing the exact name into the search box (showSearch,
-// optionFilterProp="label") filters the list down to that one match instead
-// of depending on where it happens to scroll to.
+const metricOption = { selector: "[data-slot=combobox-item], [data-slot=combobox-item] *" };
+
+// Typing the exact name filters the list down to that one match.
 async function chooseMetric(name: string) {
   const combo = screen.getByRole("combobox", { name: "Metric" });
-  fireEvent.mouseDown(combo);
   await userEvent.setup().type(combo, name);
-  const option = await screen.findByText(name, { selector: ".ant-select-item-option-content" });
+  const option = await screen.findByText(name, metricOption);
   await userEvent.setup().click(option);
 }
 
@@ -186,12 +184,10 @@ test("the metric list includes the phase-2 server-emitted names: engine histogra
     "gpuworks_node_net_rx_bytes_per_sec",
     "gpuworks_node_net_tx_bytes_per_sec",
   ]) {
-    fireEvent.mouseDown(combo);
-    // The list is long enough to virtualize; filter down to the exact
-    // match instead of depending on scroll position.
+    // Filter down to the exact match.
     await user.clear(combo);
     await user.type(combo, name);
-    assert.ok(await screen.findByText(name, { selector: ".ant-select-item-option-content" }), `missing metric option ${name}`);
+    assert.ok(await screen.findByText(name, metricOption), `missing metric option ${name}`);
   }
 });
 
@@ -216,7 +212,7 @@ test("selecting a quantile-family histogram metric defaults the aggregation to m
   globalThis.fetch = seriesFetch(EMPTY_SERIES);
   await renderExplorer();
   const fnValueText = () =>
-    screen.getByRole("combobox", { name: "Aggregation" }).closest(".ant-select")?.querySelector(".ant-select-selection-item")?.textContent;
+    screen.getByRole("combobox", { name: "Aggregation" }).textContent;
   assert.equal(fnValueText(), "avg", "the initial (non-histogram) metric keeps the plain avg default");
 
   await chooseMetric("gpuworks_infer_ttft_seconds");
@@ -247,7 +243,7 @@ test("metric groups and options come from the server's catalog", async () => {
   await renderExplorer();
   const combo = screen.getByRole("combobox", { name: "Metric" });
   const user = userEvent.setup();
-  // The list virtualizes; filter to one series at a time and check the
+  // Filter to one series at a time and check the
   // group it is listed under.
   for (const [series, group] of [
     ["gpuworks_gpu_utilization", "GPU"],
@@ -259,11 +255,10 @@ test("metric groups and options come from the server's catalog", async () => {
     ["gpuworks_kv_disk_used_bytes", "KV cache disk"],
     ["gpuworks_bench_output_tput", "Benchmark"],
   ]) {
-    fireEvent.mouseDown(combo);
     await user.clear(combo);
     await user.type(combo, series);
-    assert.ok(await screen.findByText(series, { selector: ".ant-select-item-option-content" }), `missing ${series}`);
-    assert.ok(screen.getByText(group, { selector: ".ant-select-item-group" }), `${series} is not under ${group}`);
+    assert.ok(await screen.findByText(series, metricOption), `missing ${series}`);
+    assert.ok(screen.getByText(group, { selector: "[data-slot=combobox-label]" }), `${series} is not under ${group}`);
   }
   await user.clear(combo);
   await chooseMetric("gpuworks_node_rdma_events_per_sec");
@@ -277,8 +272,9 @@ test("an empty catalog leaves the explorer without metric options rather than in
     return new Response(body, { status: 200, headers: { "Content-Type": "application/json" } });
   }) as typeof fetch;
   await renderExplorer();
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Metric" }));
-  await waitFor(() => assert.equal(document.querySelectorAll(".ant-select-item-option").length, 0));
+  await userEvent.setup().click(screen.getByRole("combobox", { name: "Metric" }));
+  await waitFor(() => assert.equal(screen.getByRole("combobox", { name: "Metric" }).getAttribute("aria-expanded"), "true"));
+  assert.equal(screen.queryAllByRole("option").length, 0);
 });
 
 test("explorer series name their node or deployment, a deleted one marked deleted", async () => {
@@ -311,4 +307,48 @@ test("a single sample is drawn on the selected range's window", async () => {
   assert.equal(option.xAxis[0].max - option.xAxis[0].min, hour);
   assert.equal(option.series[0].showSymbol, true);
   assert.equal(option.series[0].data.length, 1);
+});
+
+test("leaving the metric search without choosing keeps the metric, and typing replaces the shown name", async () => {
+  globalThis.fetch = seriesFetch(EMPTY_SERIES);
+  await renderExplorer();
+  const user = userEvent.setup();
+  const combo = screen.getByRole("combobox", { name: "Metric" }) as HTMLInputElement;
+  await waitFor(() => assert.equal(combo.value, "gpuworks_gpu_utilization"));
+  await user.type(combo, "RDMA_events");
+  assert.equal(combo.value, "RDMA_events", "a click selects the shown name, so typing starts a search");
+  await waitFor(() => assert.deepEqual(screen.getAllByRole("option").map((option) => option.textContent), ["gpuworks_node_rdma_events_per_sec"]));
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(combo.value, "gpuworks_gpu_utilization"));
+  await user.clear(combo);
+  await user.tab();
+  await waitFor(() => assert.equal(combo.value, "gpuworks_gpu_utilization"));
+  assert.ok(screen.getByText(/metric=gpuworks_gpu_utilization/));
+});
+
+test("the group-by choice reaches the request, can be taken back, and survives collapsing the panel", async () => {
+  globalThis.fetch = seriesFetch(EMPTY_SERIES);
+  await renderExplorer();
+  const by = () => screen.getByRole("combobox", { name: "Group by" });
+  assert.equal(screen.queryByText(/[?&]by=/) === null, true);
+  await chooseOption(by(), "Node");
+  await waitFor(() => assert.ok(screen.getByText(/[?&]by=node/)));
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Metric explorer"));
+  await user.click(screen.getByText("Metric explorer"));
+  await waitFor(() => assert.equal(by().textContent, "Node"));
+  await chooseOption(by(), "(none)");
+  await waitFor(() => assert.equal(screen.queryByText(/[?&]by=/) === null, true));
+});
+
+test("Tab selects the matching metric across groups", async () => {
+  globalThis.fetch = seriesFetch(EMPTY_SERIES);
+  await renderExplorer();
+  const user = userEvent.setup();
+  const combo = screen.getByRole("combobox", { name: "Metric" }) as HTMLInputElement;
+  await user.type(combo, "RDMA_events");
+  await screen.findByRole("option", { name: "gpuworks_node_rdma_events_per_sec" });
+  await user.tab();
+  await waitFor(() => assert.equal(combo.value, "gpuworks_node_rdma_events_per_sec"));
+  assert.ok(await screen.findByText(/metric=gpuworks_node_rdma_events_per_sec/));
 });

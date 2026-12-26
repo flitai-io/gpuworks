@@ -12,7 +12,7 @@ STORAGES = "/api/v1/storages"
 
 def _item(control):
     return control.locator(
-        "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]")
+        "..")
 
 
 def exercise_storage_required(page, dialog, storage, directory):
@@ -36,10 +36,10 @@ def exercise_storage_required(page, dialog, storage, directory):
             return False
 
     def located(item, message, control, other):
-        expect(item).to_have_class(re.compile(r"ant-form-item-has-error"))
+        expect(item.locator("[aria-invalid=true]")).to_have_count(1)
         expect(item.get_by_text(message, exact=True)).to_be_visible()
         expect(control).to_be_visible()
-        expect(other).not_to_have_class(re.compile(r"ant-form-item-has-error"))
+        expect(other.locator("[aria-invalid=true]")).to_have_count(0)
 
     path.fill(directory)
     name.fill("")
@@ -79,9 +79,9 @@ def exercise_storage_name_contract(page, dialog, t, events):
     save = button(dialog, t['form']['save'])
     error = t['form']['error']['name']
     name_item = name_input.locator(
-        'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " ant-form-item ")][1]')
+        '..')
     path_item = path_input.locator(
-        'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " ant-form-item ")][1]')
+        '..')
     path_input.fill('/tmp/e2e-name-contract')
     rows = []
 
@@ -90,8 +90,7 @@ def exercise_storage_name_contract(page, dialog, t, events):
         # disabled/probe paths, so the item's own error class is the signal.
         name_input.fill(value)
         name_input.blur()
-        rejected = name_item.get_attribute('class') or ''
-        return 'error' in rejected
+        return name_input.get_attribute('aria-invalid') == 'true'
 
     # 2.3 - the bounds are 1 and 63 characters: 63 accepted, 64 refused, and the
     # single character case accepted.
@@ -118,7 +117,7 @@ def exercise_storage_name_contract(page, dialog, t, events):
         rows.append({'value': raw, 'accepted': ok})
 
     check(events == [], 'rejected names sent a mutation')
-    expect(path_item).not_to_have_class(re.compile(r'ant-form-item-has-error'))
+    expect(path_item.locator("[aria-invalid=true]")).to_have_count(0)
     name_input.fill('')
     return rows
 

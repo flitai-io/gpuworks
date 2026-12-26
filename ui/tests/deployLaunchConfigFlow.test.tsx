@@ -1,3 +1,4 @@
+import { openSelect } from "./helpers/zeronSelect.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -84,11 +85,17 @@ await i18n.use(initReactI18next).init({
   defaultNS: "common",
   interpolation: { escapeValue: false },
 });
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal", "NodeFilter", "HTMLInputElement", "HTMLButtonElement", "ShadowRoot"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
+dom.window.HTMLElement.prototype.setPointerCapture = () => {};
+dom.window.HTMLElement.prototype.releasePointerCapture = () => {};
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, useDeployWatch, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployMovedFlagsNotice = (
   await import("../src/pages/deploy/DeployMovedFlagsNotice.tsx")
 ).default;
@@ -209,15 +216,15 @@ afterEach(cleanup);
 function quickForm(
   initialValues: Record<string, unknown>,
   extra?: React.ReactNode,
-  capture?: (form: FormInstance) => void,
+  capture?: (form: DeployFormInstance) => void,
   result: unknown = null,
   profile: unknown = quickProfile,
 ) {
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm(initialValues);
     capture?.(instance);
     return (
-      <Form form={instance} initialValues={initialValues}>
+      <DeploymentForm form={instance}>
         <DeployQuickForm
           templates={[]}
           nodes={[]}
@@ -228,7 +235,7 @@ function quickForm(
           result={result as never}
         />
         {extra}
-      </Form>
+      </DeploymentForm>
     );
   }
   return render(
@@ -347,32 +354,20 @@ const cardFor = (title: string) =>
     .map((element) => element.closest("button.deploy-choice-card"))
     .find(Boolean) as HTMLButtonElement;
 
-// The boolean feature cards carry a small select. cardPosition reads the short
-// name the closed control shows; pickCardPosition opens the card's select and
-// picks an option. rc-select toggles on the selector's mousedown, the dropdown
-// is portalled to the body, and the closed control shows the selected
-// position's name too — so the open lands on .ant-select-selector and the
-// option is located by its dropdown item container, not by text alone.
 function cardPosition(cardLabel: string): string | undefined {
   const card = screen
     .getByText(cardLabel)
     .closest(".deploy-feature-card") as HTMLElement | null;
   return (
-    card?.querySelector(".ant-select-selection-item")?.textContent ?? undefined
+    card?.querySelector("[data-slot=select-value]")?.textContent ?? undefined
   );
 }
 function dropdownOption(optionLabel: string): HTMLElement {
   const option = screen
     .getAllByText(optionLabel)
-    .find((element) => element.closest(".ant-select-item-option"));
+    .find((element) => element.closest("[role=option]"));
   if (!option) throw new Error(`dropdown option not rendered: ${optionLabel}`);
-  return option as HTMLElement;
-}
-function openSelect(selectRoot: HTMLElement) {
-  fireEvent.mouseDown(
-    (selectRoot.querySelector(".ant-select-selector") ??
-      selectRoot) as HTMLElement,
-  );
+  return option.closest<HTMLElement>('[role="option"]')!;
 }
 async function pickCardPosition(
   user: ReturnType<typeof userEvent.setup>,
@@ -382,7 +377,7 @@ async function pickCardPosition(
   const card = screen
     .getByText(cardLabel)
     .closest(".deploy-feature-card") as HTMLElement;
-  openSelect(card.querySelector(".ant-select") as HTMLElement);
+  await openSelect(card.querySelector("[role=combobox]") as HTMLElement);
   await user.click(dropdownOption(optionLabel));
 }
 
@@ -392,7 +387,7 @@ after(() => {
 });
 
 test("the KV Offload cards turn the tiers on and submit them", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   quickForm(
     { engine: "vllm", command_mode: "engine" },
     undefined,
@@ -585,21 +580,20 @@ test("Expert speculative controls project the real engine dictionary into the de
     await t.test(tc.engine, async () => {
       const profile = engineProfiles.find((item) => item.name === tc.engine);
       assert.ok(profile, `missing ${tc.engine} from the real /engines fixture`);
-      let form: FormInstance | undefined;
+      let form: DeployFormInstance | undefined;
       function Host() {
-        const [instance] = Form.useForm();
+        const instance = useDeployForm({ engine: tc.engine, command_mode: "engine" });
         form = instance;
         return (
-          <Form
+          <DeploymentForm
             form={instance}
-            initialValues={{ engine: tc.engine, command_mode: "engine" }}
           >
             <DeployPerformanceStep
               profile={profile as never}
               engine={tc.engine}
               model={model}
             />
-          </Form>
+          </DeploymentForm>
         );
       }
       render(
@@ -611,8 +605,8 @@ test("Expert speculative controls project the real engine dictionary into the de
 
       const algorithmItem = screen
         .getByText("Speculative Decoding Algorithm")
-        .closest(".ant-form-item") as HTMLElement;
-      openSelect(algorithmItem.querySelector(".ant-select") as HTMLElement);
+        .closest("[data-form-field]") as HTMLElement;
+      await user.click(algorithmItem.querySelector("input[role=combobox]")!);
       await user.click(dropdownOption(tc.algorithmLabel));
       await user.type(
         dom.window.document.getElementById(
@@ -657,7 +651,7 @@ test("Expert speculative controls project the real engine dictionary into the de
 });
 
 test("switching engine profiles filters the request while retaining the shared draft", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   const vllmProfile = {
     name: "vllm",
     sleep: { supported: true },
@@ -671,17 +665,16 @@ test("switching engine profiles filters the request while retaining the shared d
     param_specs: [enforceEagerSpec],
   } as never;
   function Host() {
-    const [instance] = Form.useForm();
-    form = instance;
-    const engine = Form.useWatch("engine", { form: instance }) || "vllm";
-    return (
-      <Form
-        form={instance}
-        initialValues={{
+    const instance = useDeployForm({
           engine: "vllm",
           command_mode: "engine",
           enable_prefix_caching: false,
-        }}
+        });
+    form = instance;
+    const engine = useDeployWatch("engine", { form: instance }) || "vllm";
+    return (
+      <DeploymentForm
+        form={instance}
       >
         <button
           type="button"
@@ -706,7 +699,7 @@ test("switching engine profiles filters the request while retaining the shared d
           preflighting={false}
           runPreflight={() => {}}
         />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -752,15 +745,14 @@ test("switching engine profiles filters the request while retaining the shared d
 });
 
 test("Quick and Expert share one KV draft across disable and restore", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: "vllm", command_mode: "engine" });
     const [expert, setExpert] = React.useState(false);
     form = instance;
     return (
-      <Form
+      <DeploymentForm
         form={instance}
-        initialValues={{ engine: "vllm", command_mode: "engine" }}
       >
         <button type="button" onClick={() => setExpert((value) => !value)}>
           {expert ? "Show Quick" : "Show Expert"}
@@ -785,7 +777,7 @@ test("Quick and Expert share one KV draft across disable and restore", async () 
             runPreflight={() => {}}
           />
         )}
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -873,7 +865,7 @@ test("Quick and Expert share one KV draft across disable and restore", async () 
 test("dictionary defaults render without mutating the draft and reach evaluation", async () => {
   // The shared request projection sends displayed defaults because the engine
   // launch assembler does not infer them from the dictionary.
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   quickForm(
     { engine: "vllm", command_mode: "engine" },
     undefined,
@@ -1002,7 +994,7 @@ test("a boolean without a dictionary default stays auto and submits nothing unti
     quick_form_keys: ["enable_prefix_caching"],
     param_specs: [engineDecidedSpec],
   } as never;
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   quickForm(
     { engine: "vllm", command_mode: "engine" },
     undefined,
@@ -1129,14 +1121,14 @@ test("an advanced engine-decided boolean renders three positions and writes the 
     group: "performance",
     label: { en: "Chunked prefill", zh: "分块预填充" },
   } as never;
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm();
     form = instance;
     return (
-      <Form form={instance}>
+      <DeploymentForm form={instance}>
         <DeployParamField spec={advancedSpec} />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -1148,11 +1140,11 @@ test("an advanced engine-decided boolean renders three positions and writes the 
   const fieldItem = () =>
     screen
       .getByText("Chunked prefill")
-      .closest(".ant-form-item") as HTMLElement;
+      .closest("[data-form-field]") as HTMLElement;
   const shown = () =>
-    fieldItem().querySelector(".ant-select-selection-item")?.textContent;
+    fieldItem().querySelector("[data-slot=select-value]")?.textContent;
   const pick = async (optionLabel: string) => {
-    openSelect(fieldItem().querySelector(".ant-select") as HTMLElement);
+    await openSelect(fieldItem().querySelector("[role=combobox]") as HTMLElement);
     await user.click(dropdownOption(optionLabel));
   };
   // Auto is the selected position and the form holds no value for the key:
@@ -1172,7 +1164,7 @@ test("an advanced engine-decided boolean renders three positions and writes the 
 });
 
 test("a dictionary flag the server moved out of extra_args shows up in its field and leaves the box", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   const moved = [
     {
       key: "max_model_len",
@@ -1253,7 +1245,7 @@ test("the same moved report from a later evaluation is applied again", async () 
   // evaluation. Treating it as "already seen" would leave the token in the box
   // while its field already holds the value — two representations of one
   // setting, which is the thing ADR 0020 removes.
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   const moved = [
     {
       key: "max_model_len",
@@ -1263,16 +1255,15 @@ test("the same moved report from a later evaluation is applied again", async () 
     },
   ] as never;
   function Host({ seq }: { seq: number }) {
-    const [instance] = Form.useForm();
-    form = instance;
-    return (
-      <Form
-        form={instance}
-        initialValues={{
+    const instance = useDeployForm({
           engine: "vllm",
           command_mode: "engine",
           extra_args: "--max-model-len 8192 --foo",
-        }}
+        });
+    form = instance;
+    return (
+      <DeploymentForm
+        form={instance}
       >
         <DeployQuickForm
           templates={[]}
@@ -1287,7 +1278,7 @@ test("the same moved report from a later evaluation is applied again", async () 
           runPreflight={() => {}}
         />
         <DeployMovedFlagsNotice moved={moved} responseSeq={seq} />
-      </Form>
+      </DeploymentForm>
     );
   }
   const view = (seq: number) => (
@@ -1339,7 +1330,7 @@ test("the same moved report from a later evaluation is applied again", async () 
 });
 
 test("a selected template's parameters are applied once, its residual arguments stay read-only, and a later edit survives", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   const response = {
     form_values: { kv_cache_dtype: "fp8", max_num_seqs: 16, extra_args: "" },
     template_residual_args: ["--no-enable-flashinfer-autotune"],
@@ -1368,7 +1359,7 @@ test("a selected template's parameters are applied once, its residual arguments 
   })) as HTMLInputElement;
   await waitFor(() => assert.equal(sequences.value, "16"));
   assert.ok(
-    screen.getByTitle("fp8"),
+    screen.getByText("fp8", { selector: '[data-slot="select-value"]' }),
     "the precision the template asked for is on screen",
   );
 
@@ -1467,17 +1458,16 @@ test("a selected template's parameters are applied once, its residual arguments 
 });
 
 test("a launch configuration conflict is reported on the field the two sources disagree about", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: "vllm", max_model_len: 4096 });
     form = instance;
     return (
-      <Form
+      <DeploymentForm
         form={instance}
-        initialValues={{ engine: "vllm", max_model_len: 4096 }}
       >
         <DeployParamField spec={maxModelLenSpec} />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -1524,7 +1514,7 @@ test("a launch configuration conflict is reported on the field the two sources d
       "both values are named, so the user can tell which one to drop",
     ),
   );
-  const field = screen.getByText("Maximum context").closest(".ant-form-item");
+  const field = screen.getByText("Maximum context").closest("[data-form-field]");
   assert.ok(
     field?.textContent?.includes(expected),
     "the message sits next to the field it is about",
@@ -1549,7 +1539,7 @@ test("a launch configuration conflict is reported on the field the two sources d
 });
 
 test("a manual command greys out the dictionary fields and withdraws the estimate", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   quickForm(
     { engine: "vllm", command_mode: "engine" },
     <DeployStepSummary

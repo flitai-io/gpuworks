@@ -92,7 +92,7 @@ def visible_label(label):
 
 
 def confirm_button(modal):
-    return modal.locator(".ant-modal-footer .ant-btn-primary")
+    return modal.get_by_role("button").filter(has=modal.page.locator("[data-slot=button-label]")).last
 
 
 def capture_inflight(page, method, path, control, report, step):
@@ -113,7 +113,7 @@ def capture_inflight(page, method, path, control, report, step):
         if method == "PUT":
             expect(control).to_be_disabled()
         else:
-            expect(control).to_have_class(re.compile(r"\bant-btn-loading\b"))
+            expect(control).to_have_attribute("aria-busy", "true")
         control.evaluate("button => button.click()")
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline and not held:
@@ -211,7 +211,7 @@ def scale(page, server, token, report, data, labels, common, drawer, requests, a
     survivor = next(i for i in fixture.current(two) if i["uuid"] != original["uuid"])
     panel = select_instance(drawer, labels, target)
     button(panel, labels["replica"]["remove"]).click()
-    pop = page.locator(".ant-popconfirm")
+    pop = page.locator("[data-slot=popover-content]")
     expect(pop.get_by_text(labels["replica"]["removeNamed"].replace("{{label}}", replica_name(labels, target)), exact=True)).to_be_visible()
     button(pop, labels["detail"]["cancel"]).click()
     expect(pop).not_to_be_visible()
@@ -223,7 +223,7 @@ def scale(page, server, token, report, data, labels, common, drawer, requests, a
     button(panel, labels["replica"]["remove"]).click()
     with page.expect_response(lambda r: urlsplit(r.url).path == f"/api/v1/deployments/{dep}/replicas"
                               and r.request.method == "PUT") as response:
-        button(page.locator(".ant-popconfirm"), labels["replica"]["remove"]).click()
+        button(page.locator("[data-slot=popover-content]"), labels["replica"]["remove"]).click()
     check(response.value.status == 200, f"remove HTTP {response.value.status}")
     checks.success(page, report, labels["replica"]["removed"])
     expected.append({"method": "PUT", "path": f"/api/v1/deployments/{dep}/replicas", "query": "",

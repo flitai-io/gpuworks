@@ -20,7 +20,6 @@
 .template-data-table [data-slot="table-cell"] { overflow: hidden; text-overflow: ellipsis; }
 .template-task-filter { padding-block: 6px; }
 .template-filter-band { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 8px 12px; }
-.template-filter-band .template-search { width: min(280px, 35cqw); }
 .template-loading { display: grid; min-height: 360px; place-items: center; }
 .template-organization-browser { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-width: 0; border-top: 1px solid var(--border); }
 .template-organization-sidebar { min-width: 0; padding-right: 12px; background: var(--surface-floating); border-right: 1px solid var(--border); }
@@ -87,7 +86,6 @@
   .template-organization-sidebar nav > button { width: 220px; flex: 0 0 220px; }
   .template-organization-main { padding-left: 0; }
   .template-filter-band { flex-wrap: wrap; }
-  .template-filter-band .template-search { width: min(280px, 70cqw); }
 }
 
 .template-organization-logo { object-fit: contain; }

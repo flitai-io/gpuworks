@@ -2,7 +2,8 @@ import { useTranslation } from "react-i18next";
 import type { CheckResult } from "../api";
 import { productMessageText, type APIErrorTranslator } from "../apiError";
 import { CheckStatusBadge } from "../checkStatus";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { FramedTable } from "../ui-kit/FramedTable";
 
 /** What a person reads of one onboarding check: the text of its code in
  * this language (the English fallback when the code is unknown), or, for a
@@ -64,7 +65,7 @@ export default function OnboardingChecks({ checks, labels }: {
 }) {
   const { t } = useTranslation("common");
   return (
-    <Table size="sm">
+    <FramedTable size="sm">
       <TableHeader>
         <TableRow>
           <TableHead style={{ width: 150 }}>{labels.item}</TableHead>
@@ -81,6 +82,6 @@ export default function OnboardingChecks({ checks, labels }: {
           </TableRow>
         ))}
       </TableBody>
-    </Table>
+    </FramedTable>
   );
 }

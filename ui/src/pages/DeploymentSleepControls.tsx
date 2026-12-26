@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { Space, Typography, message } from "antd";
+import { message } from "../ui-kit/feedback";
 import { Alert, Tag } from "../pages/DeploymentControls";
 import { Button } from "../components/ui/button";
-import { message as feedback } from "../ui-kit/feedback";
 import { useTranslation } from "react-i18next";
 import { api, type Deployment, type SleepHold, type SleepOrderResult, type WakeOptions, type WakeResult } from "../api";
 import { APIError, apiErrorText } from "../apiError";
@@ -54,7 +53,7 @@ export default function SleepControls({ dep, onDone }: { dep: Deployment; onDone
   // ordered sends an order and reports whether the server took it. A taken
   // order hides the failures recorded before it; a refused one leaves the
   // last failure shown.
-  const ordered = async (send: () => Promise<unknown>, failKey: string, quiet: () => boolean = () => false): Promise<boolean> => {
+  const ordered = async (send: () => Promise<unknown>, failKey: string, quiet: () => boolean = () => false, onRefused?: (reason: string) => void): Promise<boolean> => {
     let baseline = 0;
     const refused = await run(async () => {
       const before = await api.deploymentEvents(dep.id, { limit: 1 }).then((page) => page.items, () => []);
@@ -62,6 +61,7 @@ export default function SleepControls({ dep, onDone }: { dep: Deployment; onDone
       await send();
     });
     if (refused !== null) {
+      onRefused?.(refused);
       if (!quiet()) message.error(t(failKey, { detail: refused }));
       return false;
     }
@@ -80,7 +80,7 @@ export default function SleepControls({ dep, onDone }: { dep: Deployment; onDone
       // The replicas still waking were held back and the rest sleep: say
       // how many of each, and why, in the words of a sleep of one of them.
       const first = heldBack[0];
-      feedback.warning(t("sleep.heldBack", {
+      message.warning(t("sleep.heldBack", {
         slept: replicaCount(instances, result?.instances ?? []),
         held: replicaCount(instances, heldBack.map((h) => h.instance)),
         reason: apiErrorText(tCommon, new APIError(first.code, first.params, first.message, 200)),
@@ -127,19 +127,23 @@ export default function SleepControls({ dep, onDone }: { dep: Deployment; onDone
   // yield it first puts the awake occupants of the needed cards to sleep.
   const doWaitWake = async (how: Pick<WakeOptions, "wait" | "yield">) => {
     let result: WakeResult | undefined;
-    if (!(await ordered(async () => { result = await api.wakeDeployment(dep.id, how); }, "sleep.wakeFailed"))) return;
+    let failure = "";
+    if (!(await ordered(async () => { result = await api.wakeDeployment(dep.id, how); }, "sleep.wakeFailed", () => false, reason => { failure = reason; }))) {
+      if (how.yield) throw new Error(failure);
+      return;
+    }
     setRefusal(null);
     setWakeRefused(false);
     const yielded = result?.yielded ?? [];
     const held = result?.yielded_held ?? [];
     const wakeable = yielded.filter((name) => !held.includes(name));
     message.success(
-      yielded.length > 0
+      <span className="block whitespace-normal [overflow-wrap:anywhere]">{yielded.length > 0
         ? [
           wakeable.length > 0 ? t("sleep.yieldStarted", { names: wakeable.join(", ") }) : "",
           held.length > 0 ? t("sleep.yieldStartedHeld", { names: held.join(", ") }) : "",
         ].filter(Boolean).join(" ")
-        : result?.status === "waiting" ? t("sleep.waitStarted") : t("sleep.wakeStarted"),
+        : result?.status === "waiting" ? t("sleep.waitStarted") : t("sleep.wakeStarted")}</span>,
     );
   };
 
@@ -167,9 +171,9 @@ export default function SleepControls({ dep, onDone }: { dep: Deployment; onDone
       {legacySummary && all && <Tag color="orange">{t("sleep.sleeping", { level: summary.level, name: levelName(summary.level) })}</Tag>}
       {legacySummary && summary.asleep > 0 && !all && <Tag color="orange">{t("sleep.partial", { asleep: summary.asleep, total: summary.total })}</Tag>}
       {dep.sleep_hold && (
-        <Typography.Text type="secondary">
+        <span className="text-fg-muted">
           {t(holdHint[dep.sleep_hold])}
-        </Typography.Text>
+        </span>
       )}
       {(held || summary.asleep > 0) && (
         <div className="deployment-sleep-buttons">
@@ -209,7 +213,7 @@ export default function SleepControls({ dep, onDone }: { dep: Deployment; onDone
         />
       )}
       {dep.wake_waiting_since && <WakeWaitingBanner since={dep.wake_waiting_since} limitSec={dep.wake_wait_limit_sec} busy={cancelling.busy} onCancel={() => void cancelWaiting()} />}
-      {refusal && <WakeRefusalAlert refusal={refusal} limitSec={dep.wake_wait_limit_sec} busy={busy} onWait={() => void doWaitWake({ wait: true })} onYield={() => void doWaitWake({ yield: true })} />}
+      {refusal && <WakeRefusalAlert refusal={refusal} limitSec={dep.wake_wait_limit_sec} busy={busy} onWait={() => void doWaitWake({ wait: true })} onYield={() => doWaitWake({ yield: true })} />}
       <SleepModeDialog
         open={pendingLevel !== null}
         level={pendingLevel ?? 1}
@@ -258,7 +262,7 @@ export function RoleSleepActions({ dep, onDone }: { dep: Deployment; onDone: () 
         if (summary.total === 0) return null;
         const roleName = t(`detail.pd.role.${role}`, { defaultValue: role });
         return (
-          <Space key={role} size={4}>
+          <div className="inline-flex items-center gap-1" key={role}>
             {summary.asleep > 0 && <Tag color="orange">{t("sleep.role.summary", { role: roleName, asleep: summary.asleep, total: summary.total })}</Tag>}
             {summary.asleep > 0 ? (
               <Button variant="tertiary" size="sm" loading={busy === role} onClick={() => void order(role, () => api.wakeDeployment(dep.id, { role }), t("sleep.wakeStarted"), "sleep.wakeFailed")}>
@@ -269,7 +273,7 @@ export function RoleSleepActions({ dep, onDone }: { dep: Deployment; onDone: () 
                 {t("sleep.role.sleep", { role: roleName })}
               </Button>
             )}
-          </Space>
+          </div>
         );
       })}
       <SleepModeDialog

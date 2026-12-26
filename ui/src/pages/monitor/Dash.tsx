@@ -1,11 +1,10 @@
 import type { ReactNode } from "react";
-import { Typography } from "antd";
 
 // Shared "not collected"/null placeholder for table cells across the monitor
 // pages: a muted dash, never a fabricated 0 (wire contract: "Null means not
 // collected... the UI renders a muted dash, never 0").
 export default function Dash() {
-  return <Typography.Text type="secondary">—</Typography.Text>;
+  return <span className="text-fg-subtle">—</span>;
 }
 
 // renderNumber renders one side of a pair of independently-nullable numbers

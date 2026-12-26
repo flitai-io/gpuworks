@@ -1,3 +1,4 @@
+import { chooseOption } from "./helpers/zeronSelect.ts";
 import { createI18n, dom } from "./helpers/dom.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -20,9 +21,16 @@ register(pathToFileURL(new URL("./deploySleepableCssHook.mjs", import.meta.url).
 // already left displayed values out of its requests; a draft under a manual
 // command serializes the whole form, and that is where the -1 leaked.
 
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 const { act, cleanup, fireEvent, render, renderHook, screen, waitFor } = await import("@testing-library/react");
 const { MemoryRouter } = await import("react-router-dom");
-const { Form, Input, InputNumber } = await import("antd");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, useDeployWatch, DeployField, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
+const { Input } = await import("../src/components/ui/input.tsx");
+const { NumberInput } = await import("../src/ui-kit/NumberInput.tsx");
 const { api } = await import("../src/api.ts");
 const useEvaluation = (await import("../src/pages/deploy/useDeployEvaluation.ts")).default;
 const DeployImageRow = (await import("../src/pages/deploy/DeployImageRow.tsx")).default;
@@ -118,14 +126,13 @@ async function openOnVLLM() {
     </MemoryRouter>,
   );
   const vendor = await screen.findByRole("combobox", { name: new RegExp(deployLocale.basic.targetVendor) });
-  fireEvent.mouseDown(vendor);
-  fireEvent.click(await screen.findByTitle(locale.vendor.nvidia));
+  await chooseOption(vendor, locale.vendor.nvidia);
   // The vLLM answer lands its dictionary default: the context shows automatic.
   // That is three debounced evaluations and the page's re-renders in sequence,
   // about 5 s on an idle machine and the longest single wait in this file; a
   // runner starved by concurrent pipelines outlasted the default 30 s here
   // (the context input still empty), so this one wait gets a wider budget.
-  await waitFor(() => assert.equal(contextInput().value, automatic), { timeout: 120_000 });
+  await waitFor(() => assert.equal(contextInput().value || (contextInput().getAttribute("aria-valuetext") && contextInput().placeholder), automatic), { timeout: 120_000 });
 }
 
 test("an SGLang template chosen while editing the command does not inherit vLLM's automatic context", async () => {
@@ -172,11 +179,11 @@ test("choosing SGLang after explicitly returning to automatic leaves context to 
 
 // The same feedback loop without the page around it, switching the engine
 // with and without a manual command.
-let form: import("antd").FormInstance;
+let form: DeployFormInstance;
 const profileOf = (engine: string) => profiles.find((profile) => profile.name === engine)!;
 function Host({ imagePicker = false }: { imagePicker?: boolean }) {
-  [form] = Form.useForm();
-  const values = Form.useWatch([], { form, preserve: true }) || {};
+  form = useDeployForm({ engine: "vllm" });
+  const values = useDeployWatch([], { form, preserve: true }) || {};
   const engine = String(values.engine || "vllm");
   const spec = profileOf(engine).param_specs!.find((item) => item.key === "max_model_len")!;
   const evaluation = useEvaluation({
@@ -185,22 +192,22 @@ function Host({ imagePicker = false }: { imagePicker?: boolean }) {
     translate: (key, options) => i18n.t(key, options),
   });
   return (
-    <Form form={form} initialValues={{ engine: "vllm" }} onValuesChange={(changed) => evaluation.noteDraftChanged(changed)}>
+    <DeploymentForm form={form} onValuesChange={(changed) => evaluation.noteDraftChanged(changed)}>
       <DeployParamField key={engine} spec={spec} />
       {imagePicker && <DeployImageRow evaluated images={[
         { image_ref: "vllm/vllm-openai:v0.19.0", engine: "vllm" },
         { image_ref: "lmsysorg/sglang:v0.5.21", engine: "sglang" },
       ] as never} />}
-      <Form.Item name="extra_args" label="Extra arguments"><Input /></Form.Item>
-      <Form.Item name="tp" label="Tensor parallel"><InputNumber /></Form.Item>
+      <DeployField name="extra_args" label="Extra arguments"><Input /></DeployField>
+      <DeployField name="tp" label="Tensor parallel"><NumberInput /></DeployField>
       <output data-testid="pending">{String(evaluation.evaluating)}</output>
-    </Form>
+    </DeploymentForm>
   );
 }
 const settled = () => waitFor(() => assert.equal(screen.getByTestId("pending").textContent, "false"));
 async function openHost() {
   render(<I18nextProvider i18n={i18n}><Host /></I18nextProvider>);
-  await waitFor(() => assert.equal(contextInput().value, automatic));
+  await waitFor(() => assert.equal(contextInput().value || (contextInput().getAttribute("aria-valuetext") && contextInput().placeholder), automatic));
   await settled();
 }
 const switchTo = (engine: string, manual: boolean) => act(() => {
@@ -209,7 +216,7 @@ const switchTo = (engine: string, manual: boolean) => act(() => {
 
 test("selecting a registered SGLang image resets automatic context but retains a fixed length", async () => {
   render(<I18nextProvider i18n={i18n}><Host imagePicker /></I18nextProvider>);
-  await waitFor(() => assert.equal(contextInput().value, automatic));
+  await waitFor(() => assert.equal(contextInput().value || (contextInput().getAttribute("aria-valuetext") && contextInput().placeholder), automatic));
   await settled();
   fireEvent.change(contextInput(), { target: { value: "8192" } });
   fireEvent.blur(contextInput());
@@ -226,7 +233,7 @@ test("selecting a registered SGLang image resets automatic context but retains a
   assert.equal((buildPayload(form.getFieldsValue(true), profileOf("sglang")).payload.quick_params as Record<string, unknown> | undefined)?.max_model_len, undefined);
 
   fireEvent.change(image(), { target: { value: "vllm/vllm-openai:v0.19.0" } });
-  await waitFor(() => assert.equal(contextInput().value, automatic));
+  await waitFor(() => assert.equal(contextInput().value || (contextInput().getAttribute("aria-valuetext") && contextInput().placeholder), automatic));
   fireEvent.change(contextInput(), { target: { value: "16384" } });
   fireEvent.blur(contextInput());
   await waitFor(() => assert.equal(requests.at(-1)?.quick_params?.max_model_len, 16384));
@@ -246,7 +253,7 @@ test("clearing an edited context then switching engines does not resurrect vLLM 
   await settled();
   fireEvent.change(contextInput(), { target: { value: "" } });
   fireEvent.blur(contextInput());
-  await waitFor(() => assert.equal(contextInput().value, automatic));
+  await waitFor(() => assert.equal(contextInput().value || (contextInput().getAttribute("aria-valuetext") && contextInput().placeholder), automatic));
   await settled();
   const start = requests.length;
   switchTo("sglang", false);
@@ -298,7 +305,7 @@ test("an engine switch right after an answer lands, before the next request, dro
   // request has stated the key yet, so only the answer says it is a
   // dictionary parameter.
   render(<I18nextProvider i18n={i18n}><Host /></I18nextProvider>);
-  await waitFor(() => assert.equal(contextInput().value, automatic));
+  await waitFor(() => assert.equal(contextInput().value || (contextInput().getAttribute("aria-valuetext") && contextInput().placeholder), automatic));
   const start = requests.length;
   switchTo("sglang", false);
   await waitFor(() => assert.equal(requests.at(-1)?.engine, "sglang"));

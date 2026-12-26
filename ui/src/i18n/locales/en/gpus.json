@@ -1,7 +1,6 @@
 {
   "page": {
     "title": "GPU Devices",
-    "description": "Cluster accelerator resources, allocation states, and live load",
     "resourceBreadcrumb": "Resources",
     "physicalCount": "{{count}} physical GPUs"
   },
@@ -44,10 +43,11 @@
     "smClockHelp": "Current core clock (SM or AI Core) and maximum when reported. Thermal throttling or hardware slowdown means the card runs degraded: check cooling and power. Power cap is normal under full load."
   },
   "filter": {
-    "searchAria": "Search GPUs",
-    "searchPlaceholder": "Search node, model, UUID, or BDF"
+    "searchPlaceholder": "Search node, model, UUID, or BDF",
+    "searchDGPU": "Search deployment, instance, node, or GPU model"
   },
   "action": {
+    "noIdentifier": "The GPU UUID or device index is missing",
     "refresh": "Refresh",
     "details": "Details",
     "openNode": "Open node",
@@ -105,6 +105,8 @@
   },
   "empty": {
     "physical": "No GPU devices",
+    "physicalFiltered": "No GPU matches the search or filters",
+    "dgpuFiltered": "No dGPU slice matches the search",
     "dgpu": "No dGPU slices"
   },
   "health": {

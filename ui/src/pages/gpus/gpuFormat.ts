@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+import type { Badge } from "../../components/ui/badge";
 import type { PhysicalGPU } from "../../api";
 import { cardOrdinal } from "../../nodes/cardIdentity";
 
@@ -32,3 +34,11 @@ export function fmtPower(current?: number, limit?: number) {
 export function optionalPercent(value?: number) { return value == null ? "-" : `${value.toFixed(0)}%`; }
 export function dash(value?: string) { return value || "-"; }
 export function shortID(value: string) { return value.length > 16 ? `${value.slice(0, 12)}...` : value; }
+
+export const allocationBadgeProps: Record<PhysicalGPU["allocation_state"], Pick<ComponentProps<typeof Badge>, "status" | "color">> = {
+  available: { status: "success" },
+  partial: { status: "info" },
+  allocated: { color: "amber" },
+  unknown: { status: "neutral" },
+  unusable: { status: "danger" },
+};

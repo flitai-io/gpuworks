@@ -1,6 +1,15 @@
+import CopyButton from "../../components/CopyButton";
+import { message } from "../../ui-kit/feedback";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { PasswordInput } from "../../ui-kit/PasswordInput";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { Notice } from "../../ui-kit/Notice";
+import { Facts } from "../../ui-kit/Facts";
+import { Switch } from "../../ui-kit/Switch";
+import { Input } from "../../components/ui/input";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Descriptions, Form, Input, InputNumber, Space, Switch, Tag, Typography, message } from "antd";
-import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api";
@@ -12,7 +21,6 @@ import type { TelemetryExport, TelemetryExportTest, TelemetryExportUpdate } from
 import { HelpTip } from "../../ui-kit/HelpTip";
 import SettingsSection from "./SettingsSection";
 
-const { Text, Paragraph } = Typography;
 
 /** TELEMETRY_ANCHOR is the fragment links to this card use (/settings#telemetry). */
 export const TELEMETRY_ANCHOR = "telemetry";
@@ -133,37 +141,39 @@ export default function TelemetryCard() {
 
   const status = current?.status;
   const editable = isAdmin && !!draft;
-  let state = <Tag>{t("telemetry.state.off")}</Tag>;
-  if (status?.setting_error) state = <Tag color="error">{t("telemetry.state.broken")}</Tag>;
-  else if (status?.active && status.last_error && (status.last_export_at ?? 0) < (status.last_error_at ?? 0)) state = <Tag color="warning">{t("telemetry.state.failing")}</Tag>;
-  else if (status?.active) state = <Tag color="success">{t("telemetry.state.on")}</Tag>;
+  let state = <Badge>{t("telemetry.state.off")}</Badge>;
+  if (status?.setting_error) state = <Badge status="danger">{t("telemetry.state.broken")}</Badge>;
+  else if (status?.active && status.last_error && (status.last_export_at ?? 0) < (status.last_error_at ?? 0)) state = <Badge status="warning">{t("telemetry.state.failing")}</Badge>;
+  else if (status?.active) state = <Badge status="success">{t("telemetry.state.on")}</Badge>;
 
   return (
     <div id={TELEMETRY_ANCHOR}>
       <SettingsSection
         title={t("telemetry.title")}
         extra={
-          <Space>
+          <div className="flex items-center gap-2">
             {current && state}
-            <Button type="primary" loading={saving} disabled={!editable} onClick={() => void save()}>
+            <Button loading={saving} disabled={!editable} onClick={() => void save()}>
               {t("common.save")}
             </Button>
-          </Space>
+          </div>
         }
       >
-        <Space direction="vertical" size={8} style={{ width: "100%", maxWidth: 820 }}>
-          <Text type="secondary">{t("telemetry.description")} <HelpTip content={t("telemetry.descriptionHelp")} /></Text>
+        <div className="flex flex-col gap-2" style={{ width: "100%", maxWidth: 820 }}>
+          <span className="text-fg-muted">{t("telemetry.description")} <HelpTip content={t("telemetry.descriptionHelp")} /></span>
           {loadError && (
-            <Alert type="error" showIcon message={loadError} action={<Button size="small" onClick={() => void load()}>{tCommon("actions.retry")}</Button>} />
+            <Notice tone="danger" title={loadError} action={<Button variant="secondary" size="sm" onClick={() => void load()}>{tCommon("actions.retry")}</Button>} />
           )}
-          {!isAdmin && <Alert type="info" showIcon message={t("telemetry.adminOnly")} />}
-          {status?.setting_error && <Alert type="error" showIcon message={t("telemetry.settingError")} description={status.setting_error} />}
+          {!isAdmin && <Notice tone="info" title={t("telemetry.adminOnly")} />}
+          {status?.setting_error && <Notice tone="danger" title={t("telemetry.settingError")}>{status.setting_error}</Notice>}
           {draft && (
-            <Form layout="vertical" style={{ marginTop: 8 }}>
-              <Form.Item label={t("telemetry.enabled")} style={{ marginBottom: 12 }}>
-                <Switch checked={draft.enabled} disabled={!editable} onChange={(enabled) => edit({ enabled })} aria-label={t("telemetry.enabled")} />
-              </Form.Item>
-              <Form.Item label={t("telemetry.endpoint")} extra={t("telemetry.endpointHelp")} style={{ marginBottom: 12 }}>
+            <div className="mt-2 flex flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-body">{t("telemetry.enabled")}</span>
+                <Switch className="w-fit p-0" checked={draft.enabled} disabled={!editable} onCheckedChange={(enabled) => edit({ enabled })} labelVisibility="sr-only" label={t("telemetry.enabled")} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-body">{t("telemetry.endpoint")}</span>
                 <Input
                   value={draft.endpoint}
                   disabled={!editable}
@@ -171,12 +181,14 @@ export default function TelemetryCard() {
                   aria-label={t("telemetry.endpoint")}
                   onChange={(e) => edit({ endpoint: e.target.value })}
                 />
-              </Form.Item>
+                <span className="text-label text-fg-muted">{t("telemetry.endpointHelp")}</span>
+              </div>
               <OutboundHostAccess access={outboundAccess} />
-              <Form.Item label={t("telemetry.headers")} extra={t("telemetry.headersHelp")} style={{ marginBottom: 12 }}>
-                <Space direction="vertical" size={6} style={{ width: "100%" }}>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-body">{t("telemetry.headers")}</span>
+                <div className="flex flex-col gap-1.5" style={{ width: "100%" }}>
                   {draft.headers.map((h, i) => (
-                    <Space.Compact key={h.key} style={{ width: "100%" }}>
+                    <div className="flex items-center gap-2" key={h.key} style={{ width: "100%" }}>
                       <Input
                         value={h.name}
                         disabled={!editable}
@@ -185,46 +197,52 @@ export default function TelemetryCard() {
                         style={{ width: "35%" }}
                         onChange={(e) => editHeader(h.key, { name: e.target.value })}
                       />
-                      <Input.Password
-                        value={h.value}
-                        disabled={!editable}
-                        placeholder={h.stored ? t("telemetry.headerKept") : t("telemetry.headerValue")}
-                        aria-label={t("telemetry.headerValueOf", { n: i + 1 })}
-                        visibilityToggle={!h.stored || h.value !== ""}
-                        onChange={(e) => editHeader(h.key, { value: e.target.value })}
-                      />
+                      <div onMouseDown={(event) => {
+                        if ((event.target as Element).closest("button")) event.preventDefault();
+                      }} className={h.stored && !h.value ? "min-w-0 flex-1 [&_button]:hidden" : "min-w-0 flex-1"}>
+                        <PasswordInput autoComplete="new-password"
+                          disabled={!editable}
+                          placeholder={h.stored ? t("telemetry.headerKept") : t("telemetry.headerValue")}
+                          aria-label={t("telemetry.headerValueOf", { n: i + 1 })}
+                          onChange={(e) => editHeader(h.key, { value: e.target.value })}
+                        />
+                      </div>
                       <Button
-                        icon={<DeleteOutlined />}
+                        variant="secondary" iconOnly
                         disabled={!editable}
                         aria-label={t("telemetry.removeHeader", { n: i + 1 })}
                         onClick={() => edit({ headers: draft.headers.filter((x) => x.key !== h.key) })}
-                      />
-                    </Space.Compact>
+                      ><ConsoleIcon.delete /></Button>
+                    </div>
                   ))}
                   <Button
-                    size="small"
-                    icon={<PlusOutlined />}
+                    size="sm"
+                    variant="secondary" leadingIcon={ConsoleIcon.add}
                     disabled={!editable}
                     onClick={() => edit({ headers: [...draft.headers, { key: nextKey++, name: "", value: "", stored: false }] })}
                   >
                     {t("telemetry.addHeader")}
                   </Button>
-                </Space>
-              </Form.Item>
-              <Form.Item label={t("telemetry.sampleRatio")} extra={t("telemetry.sampleRatioHelp")} style={{ marginBottom: 12 }}>
-                <InputNumber
+                </div>
+                <span className="text-label text-fg-muted">{t("telemetry.headersHelp")}</span>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-body">{t("telemetry.sampleRatio")}</span>
+                <NumberInput
                   min={0}
                   max={100}
                   step={1}
                   value={draft.percent}
                   disabled={!editable}
-                  suffix="%"
+                  unit="%"
                   aria-label={t("telemetry.sampleRatio")}
                   style={{ width: 140 }}
                   onChange={(v) => edit({ percent: v == null ? 100 : Math.min(100, Math.max(0, v)) })}
                 />
-              </Form.Item>
-              <Form.Item label={t("telemetry.traceLink")} extra={t("telemetry.traceLinkHelp")} style={{ marginBottom: 12 }}>
+                <span className="text-label text-fg-muted">{t("telemetry.sampleRatioHelp")}</span>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-body">{t("telemetry.traceLink")}</span>
                 <Input
                   value={draft.traceLink}
                   disabled={!editable}
@@ -232,53 +250,46 @@ export default function TelemetryCard() {
                   aria-label={t("telemetry.traceLink")}
                   onChange={(e) => edit({ traceLink: e.target.value })}
                 />
-              </Form.Item>
-              <Space wrap>
-                <Button loading={testing} disabled={!editable || draft.endpoint.trim() === ""} onClick={() => void runTest()}>
+                <span className="text-label text-fg-muted">{t("telemetry.traceLinkHelp")}</span>
+              </div>
+              <div className="flex items-center flex-wrap gap-2">
+                <Button variant="secondary" loading={testing} disabled={!editable || draft.endpoint.trim() === ""} onClick={() => void runTest()}>
                   {t("telemetry.test")}
                 </Button>
-                <Text type="secondary" style={{ fontSize: 12 }}>
+                <span className="text-fg-muted" style={{ fontSize: 12 }}>
                   {t("telemetry.testHelp")}
-                </Text>
-              </Space>
+                </span>
+              </div>
               {test && (
-                <Alert
-                  style={{ marginTop: 8 }}
-                  type={test.ok ? "success" : "error"}
-                  showIcon
-                  message={test.ok ? t("telemetry.testOK") : t("telemetry.testFailed")}
-                  description={
+                <Notice className="mt-2" tone={test.ok ? "success" : "danger"} title={test.ok ? t("telemetry.testOK") : t("telemetry.testFailed")}>
+                  {
                     test.ok ? (
                       <span>
-                        {t("telemetry.testTrace")} <Text code copyable>{test.trace_id}</Text>
+                        {t("telemetry.testTrace")} <code>{test.trace_id}</code><CopyButton size="small" text={test.trace_id} label={tCommon("copy.named", { name: t("monitoring:requests.drawer.traceId") })} />
                       </span>
                     ) : (
                       test.error
                     )
                   }
-                />
+                </Notice>
               )}
-            </Form>
+            </div>
           )}
           {status && (
-            <Descriptions size="small" column={1} bordered style={{ marginTop: 8 }} title={<Text strong>{t("telemetry.status")}</Text>}>
-              <Descriptions.Item label={t("telemetry.sendingTo")}>{status.active ? <Text code>{status.traces_url}</Text> : t("telemetry.notSending")}</Descriptions.Item>
-              <Descriptions.Item label={t("telemetry.counts")}>
-                {t("telemetry.countsText", { exported: status.exported, dropped: status.dropped, failed: status.failed, queued: status.queued })}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("telemetry.lastExport")}>{when(status.last_export_at)}</Descriptions.Item>
-              <Descriptions.Item label={t("telemetry.lastError")}>
-                {status.last_error ? (
-                  <Paragraph style={{ margin: 0 }}>
-                    <Text type="secondary">{when(status.last_error_at)}</Text> {status.last_error}
-                  </Paragraph>
+            <Facts columns={1} className="mt-2" title={t("telemetry.status")} items={[
+          { key: "sendingTo", label: t("telemetry.sendingTo"), value: <>{status.active ? <code>{status.traces_url}</code> : t("telemetry.notSending")}</> },
+          { key: "counts", label: t("telemetry.counts"), value: <>{t("telemetry.countsText", { exported: status.exported, dropped: status.dropped, failed: status.failed, queued: status.queued })}</> },
+          { key: "lastExport", label: t("telemetry.lastExport"), value: <>{when(status.last_export_at)}</> },
+          { key: "lastError", label: t("telemetry.lastError"), value: <>{status.last_error ? (
+                  <p style={{ margin: 0 }}>
+                    <span className="text-fg-muted">{when(status.last_error_at)}</span> {status.last_error}
+                  </p>
                 ) : (
                   "—"
-                )}
-              </Descriptions.Item>
-            </Descriptions>
+                )}</> },
+        ]} />
           )}
-        </Space>
+        </div>
       </SettingsSection>
     </div>
   );

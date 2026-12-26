@@ -1,4 +1,7 @@
-import { Button, Popconfirm, Space, Tag, Typography, message } from "antd";
+import { Button } from "../../components/ui/button";
+import { Badge } from "../../components/ui/badge";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { message } from "../../ui-kit/feedback";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type CardScheduling, type GPU, type Node } from "../../api";
@@ -15,9 +18,9 @@ export function CardSchedulingTag({ gpu }: { gpu: Pick<GPU, "scheduling_stopped"
   const { t: tCommon } = useTranslation("common");
   if (gpu.scheduling_stopped || gpu.scheduling_hold) {
     const hold = !gpu.scheduling_stopped && gpu.scheduling_hold ? gpu.scheduling_hold : undefined;
-    return <Tag color="orange" title={hold && productMessageText(tCommon, hold)}>{t(hold ? "cardScheduling.heldTag" : "cardScheduling.stoppedTag")}</Tag>;
+    return <Badge status="warning" title={hold && productMessageText(tCommon, hold)}>{t(hold ? "cardScheduling.heldTag" : "cardScheduling.stoppedTag")}</Badge>;
   }
-  if (gpu.scheduling_allowed && !gpu.runtime_refusal) return <Tag color="blue">{t("cardScheduling.allowedTag")}</Tag>;
+  if (gpu.scheduling_allowed && !gpu.runtime_refusal) return <Badge status="info">{t("cardScheduling.allowedTag")}</Badge>;
   return null;
 }
 
@@ -55,23 +58,22 @@ export function CardSchedulingControl({ node, gpu, onUpdated }: { node: Node; gp
         ? gpuRuntimeRefusalText(tCommon, gpu.runtime_refusal)
         : t(`cardScheduling.state.${state}`);
   return (
-    <Space size={8} wrap>
-      <Typography.Text>{text}</Typography.Text>
+    <div className="flex flex-wrap items-center gap-2">
+      <span>{text}</span>
       {actions.includes("stopped") && (
-        <Button size="small" loading={busy === "stopped"} onClick={() => set("stopped")}>
+        <Button size="sm" variant="secondary" loading={busy === "stopped"} onClick={() => set("stopped")}>
           {t("cardScheduling.stop")}
         </Button>
       )}
       {actions.includes("schedulable") &&
         (gpu.scheduling_stopped ? (
-          <Button size="small" loading={busy === "schedulable"} onClick={() => set("schedulable")}>
+          <Button size="sm" variant="secondary" loading={busy === "schedulable"} onClick={() => set("schedulable")}>
             {t("cardScheduling.resume")}
           </Button>
         ) : (
-          <Popconfirm title={t(heldOutside ? "cardScheduling.allowConfirmHeldOutside" : "cardScheduling.allowConfirm")} okText={t("cardScheduling.resume")} onConfirm={() => set("schedulable")}>
-            <Button size="small" loading={busy === "schedulable"}>{t("cardScheduling.resume")}</Button>
-          </Popconfirm>
+          <ConfirmPopover trigger={<Button size="sm" variant="secondary" loading={busy === "schedulable"}>{t("cardScheduling.resume")}</Button>}
+            title={t(heldOutside ? "cardScheduling.allowConfirmHeldOutside" : "cardScheduling.allowConfirm")} confirmText={t("cardScheduling.resume")} onConfirm={() => set("schedulable")} />
         ))}
-    </Space>
+    </div>
   );
 }

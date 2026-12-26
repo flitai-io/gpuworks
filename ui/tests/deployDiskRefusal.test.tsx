@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
@@ -5,6 +6,7 @@ import { I18nextProvider } from "react-i18next";
 import { createI18n, dom } from "./helpers/dom.ts";
 import type { EvaluateResponse, ScheduleMessageLike } from "../src/api.ts";
 const { cleanup, render, screen } = await import("@testing-library/react");
+const { DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { nodeRefusals } = await import("../src/pages/deploy/deployPlacementRefusal.ts");
 const View = (await import("../src/pages/deploy/DeployNodeRefusals.tsx")).default;
 afterEach(cleanup);
@@ -21,10 +23,9 @@ function result(message: ScheduleMessageLike = reason): EvaluateResponse {
 
 test("a manually selected node exposes the same existing-model action", async () => {
   const { i18n } = await createI18n(["deploy"]);
-  const { Form } = await import("antd");
-  const Summary = (await import("../src/pages/deploy/DeployStepSummary.tsx")).default;
+    const Summary = (await import("../src/pages/deploy/DeployStepSummary.tsx")).default;
   const evaluation = { ok: false, plan: { ok: false, message: reason } } as never;
-  render(<I18nextProvider i18n={i18n}><Form><Summary result={evaluation} error={null} loading={false} /></Form></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><DeploymentForm form={createDeployForm()}><Summary result={evaluation} error={null} loading={false} /></DeploymentForm></I18nextProvider>);
   assert.equal(screen.getByRole("link").getAttribute("href"), "/models?detail=42");
   assert.ok(screen.getByRole("alert").textContent?.includes("/srv/weights/qwen3"));
 });

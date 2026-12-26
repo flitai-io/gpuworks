@@ -1,19 +1,25 @@
+import Loading01Icon from "@hugeicons/core-free-icons/Loading01Icon";
+import Mic01Icon from "@hugeicons/core-free-icons/Mic01Icon";
+import SentIcon from "@hugeicons/core-free-icons/SentIcon";
 import { supportsChatInput, unsupportedChatInput } from "./inputModalities";
 import { historyMessages } from "./conversations/history";
 import { userContent } from "./api";
-import {
-  AudioOutlined,
-  CloseOutlined,
-  DeleteOutlined,
-  FileImageOutlined,
-  LoadingOutlined,
-  PlusOutlined,
-  SendOutlined,
-} from "@ant-design/icons";
-import { Alert, Button, Checkbox, Input, Popconfirm, Segmented, Skeleton, Space, Tag, Tooltip, Typography, message } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api as platformAPI } from "../../api";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Popover, PopoverContent, PopoverFooter, PopoverTitle } from "../../components/ui/popover";
+import { Skeleton } from "../../components/ui/skeleton";
+import { Tooltip } from "../../components/ui/tooltip";
+import { createHugeIcon } from "../../lib/huge-icon";
+import { AutoTextarea } from "../../ui-kit/AutoTextarea";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { message } from "../../ui-kit/feedback";
+import { Notice } from "../../ui-kit/Notice";
+import { Segmented } from "../../ui-kit/Segmented";
 import { usePlaygroundPriorityClasses } from "./priorityClasses";
 import ChatPane from "./ChatPane";
 import ConversationSidebar from "./ConversationSidebar";
@@ -28,9 +34,13 @@ import { HTTP1_STREAM_LIMIT, MULTIPLEXED_STREAM_LIMIT } from "./streamLimit";
 import type { Attachment, PlaygroundCatalog } from "./types";
 import { useTranslation } from "react-i18next";
 
+const LoadingIcon = createHugeIcon(Loading01Icon);
+const MicIcon = createHugeIcon(Mic01Icon);
+const SendIcon = createHugeIcon(SentIcon);
 
 export default function ChatPage({ catalog, onCatalogChanged }: { catalog: PlaygroundCatalog; onCatalogChanged: () => void }) {
   const { t } = useTranslation("playground");
+  const { t: tCommon } = useTranslation("common");
   const [store, state] = useConversations();
   const priorityClasses = usePlaygroundPriorityClasses();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -43,6 +53,7 @@ export default function ChatPage({ catalog, onCatalogChanged }: { catalog: Playg
   const [follow, setFollow] = useState(true);
   const stopFollowing = useCallback(() => setFollow(false), []);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const modeRef = useRef<HTMLDivElement | null>(null);
   const handledModel = useRef<string>(undefined);
   const queryModel = searchParams.get("model") || undefined;
   const streamOptions = useMemo(() => catalog.stream_options || [], [catalog.stream_options]);
@@ -147,7 +158,19 @@ export default function ChatPage({ catalog, onCatalogChanged }: { catalog: Playg
   };
 
   if (state.status !== "ready" || !current) {
-    return <div className="playground-chat-page"><Skeleton active paragraph={{ rows: 6 }} /></div>;
+    return (
+      <div className="playground-chat-page" aria-busy="true">
+        <div className="flex w-full flex-col gap-3 p-4">
+          <Skeleton className="h-5 w-1/3" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      </div>
+    );
   }
   const compare = current.mode === "compare";
   const selectedModels = current.columns.map((column) => column.model).filter(Boolean);
@@ -168,46 +191,130 @@ export default function ChatPage({ catalog, onCatalogChanged }: { catalog: Playg
         />
         <div className="playground-chat-main">
           <div className="playground-chat-controls">
-            <Space size={12} wrap>
-              <Popconfirm
-                open={!!pendingMode}
-                title={t(pendingMode === "compare" ? "chat.toCompareConfirm" : "chat.toSingleConfirm")}
-                okText={t("chat.newConversation")}
-                cancelText={t("conversations.cancel")}
-                onConfirm={() => { if (pendingMode) store.setMode(pendingMode); setPendingMode(undefined); }}
-                onCancel={() => setPendingMode(undefined)}
-              >
+            <div className="flex flex-wrap items-center gap-3">
+              <div ref={modeRef} className="inline-flex">
                 <Segmented
+                  label={t("page.chat")}
                   value={current.mode}
                   onChange={(value) => switchMode(value as ConversationMode)}
                   options={[{ label: t("chat.single"), value: "single" }, { label: t("chat.compare"), value: "compare" }]}
                 />
-              </Popconfirm>
+              </div>
+              <Popover open={!!pendingMode} onOpenChange={(open) => { if (!open) setPendingMode(undefined); }}>
+                <PopoverContent anchor={modeRef} finalFocus={() => modeRef.current?.querySelector<HTMLElement>('[aria-selected="true"]') ?? false}>
+                  <PopoverTitle>{t(pendingMode === "compare" ? "chat.toCompareConfirm" : "chat.toSingleConfirm")}</PopoverTitle>
+                  <PopoverFooter>
+                    <Button type="button" variant="ghost" onClick={() => setPendingMode(undefined)}>
+                      {t("conversations.cancel")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      onClick={() => { if (pendingMode) store.setMode(pendingMode); setPendingMode(undefined); }}
+                    >
+                      {t("chat.newConversation")}
+                    </Button>
+                  </PopoverFooter>
+                </PopoverContent>
+              </Popover>
               {compare && (
-                <Space size={4}>
-                  <Typography.Text type="secondary">{t("chat.columns")}</Typography.Text>
-                  <Tooltip title={columns >= MAX_COLUMNS ? t("chat.maxColumns") : t("chat.addColumn")}><Button icon={<PlusOutlined />} disabled={columns >= MAX_COLUMNS} onClick={() => store.addColumn()} aria-label={t("chat.addColumn")} /></Tooltip>
-                  <Popconfirm
-                    title={t("chat.removeColumnConfirm", { number: columns })}
-                    disabled={columns <= 2 || !lastColumn.messages.length}
-                    okText={t("chat.removeColumn")}
-                    okButtonProps={{ danger: true }}
-                    cancelText={t("conversations.cancel")}
-                    onConfirm={() => store.removeColumn()}
-                  >
-                    <Tooltip title={columns <= 2 ? t("chat.minColumns") : t("chat.removeColumn")}>
-                      <Button icon={<CloseOutlined />} disabled={columns <= 2} onClick={() => { if (!lastColumn.messages.length) store.removeColumn(); }} aria-label={t("chat.removeColumn")} />
+                <div className="flex items-center gap-1">
+                  <span className="text-body text-fg-muted">{t("chat.columns")}</span>
+                  {columns >= MAX_COLUMNS ? (
+                    <Tooltip content={t("chat.maxColumns")}>
+                      <span tabIndex={0} className="inline-flex">
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          size="sm"
+                          iconOnly
+                          disabled
+                          aria-label={t("chat.addColumn")}
+                        >
+                          <ConsoleIcon.add />
+                        </Button>
+                      </span>
                     </Tooltip>
-                  </Popconfirm>
-                </Space>
+                  ) : (
+                    <Tooltip content={t("chat.addColumn")}>
+                      <Button
+                        type="button"
+                        variant="tertiary"
+                        size="sm"
+                        iconOnly
+                        onClick={() => store.addColumn()}
+                        aria-label={t("chat.addColumn")}
+                      >
+                        <ConsoleIcon.add />
+                      </Button>
+                    </Tooltip>
+                  )}
+                  {columns <= 2 ? (
+                    <Tooltip content={t("chat.minColumns")}>
+                      <span tabIndex={0} className="inline-flex">
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          size="sm"
+                          iconOnly
+                          disabled
+                          aria-label={t("chat.removeColumn")}
+                        >
+                          <ConsoleIcon.close />
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  ) : lastColumn.messages.length > 0 ? (
+                    <Tooltip content={t("chat.removeColumn")}>
+                      <span className="inline-flex">
+                        <ConfirmPopover
+                          destructive
+                          title={t("chat.removeColumnConfirm", { number: columns })}
+                          confirmText={t("chat.removeColumn")}
+                          cancelText={t("conversations.cancel")}
+                          onConfirm={() => store.removeColumn()}
+                          trigger={
+                            <Button
+                              type="button"
+                              variant="tertiary"
+                              size="sm"
+                              iconOnly
+                              aria-label={t("chat.removeColumn")}
+                            >
+                              <ConsoleIcon.close />
+                            </Button>
+                          }
+                        />
+                      </span>
+                    </Tooltip>
+                  ) : (
+                    <Tooltip content={t("chat.removeColumn")}>
+                      <Button
+                        type="button"
+                        variant="tertiary"
+                        size="sm"
+                        iconOnly
+                        onClick={() => store.removeColumn()}
+                        aria-label={t("chat.removeColumn")}
+                      >
+                        <ConsoleIcon.close />
+                      </Button>
+                    </Tooltip>
+                  )}
+                </div>
               )}
-            </Space>
-            <Space size={12}>
-              <Checkbox checked={follow} onChange={(event) => setFollow(event.target.checked)}>{t("chat.followLatest")}</Checkbox>
-              <Tooltip title={t("chat.clearTitle")}>
-                <Button icon={<DeleteOutlined />} onClick={() => store.clear()}>{t("chat.clear")}</Button>
+            </div>
+            <div className="flex items-center gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-body text-fg-default">
+                <Checkbox checked={follow} onCheckedChange={(checked) => setFollow(checked === true)} />
+                <span>{t("chat.followLatest")}</span>
+              </label>
+              <Tooltip content={t("chat.clearTitle")}>
+                <Button type="button" variant="tertiary" size="sm" leadingIcon={ConsoleIcon.delete} onClick={() => store.clear()}>
+                  {t("chat.clear")}
+                </Button>
               </Tooltip>
-            </Space>
+            </div>
           </div>
           <div className={`playground-chat-grid columns-${columns}`}>
             {current.columns.map((column, index) => (
@@ -227,66 +334,98 @@ export default function ChatPage({ catalog, onCatalogChanged }: { catalog: Playg
             ))}
           </div>
           {duplicateModels && (
-            <Alert
+            <Notice
               className="playground-limit-alert"
-              type="warning"
-              showIcon
-              message={t("chat.sharedModelTitle")}
-              description={t("chat.sharedModelDescription")}
-            />
+              tone="warning"
+              title={t("chat.sharedModelTitle")}
+            >
+              {t("chat.sharedModelDescription")}
+            </Notice>
           )}
           {limited && (
-            <Alert
+            <Notice
               className="playground-limit-alert"
-              type="warning"
-              showIcon
-              closable
-              onClose={() => setLimited(undefined)}
-              message={t("chat.limitTitle", { limit: limited.limit })}
-              description={state.limit.multiplexed ? t("chat.limitWait") : t("chat.limitHttp1", { limit: HTTP1_STREAM_LIMIT, multiplexed: MULTIPLEXED_STREAM_LIMIT })}
-            />
+              tone="warning"
+              role="alert"
+              title={t("chat.limitTitle", { limit: limited.limit })}
+              action={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  aria-label={tCommon("actions.close")}
+                  onClick={() => setLimited(undefined)}
+                >
+                  <ConsoleIcon.close />
+                </Button>
+              }
+            >
+              {state.limit.multiplexed ? t("chat.limitWait") : t("chat.limitHttp1", { limit: HTTP1_STREAM_LIMIT, multiplexed: MULTIPLEXED_STREAM_LIMIT })}
+            </Notice>
           )}
           <div className="playground-composer">
             {!!attachments.length && (
-              <div className="playground-attachments">
+              <div className="playground-attachments flex flex-wrap gap-1.5">
                 {attachments.map((attachment) => (
-                  <Tag key={attachment.id} closable onClose={() => setAttachments((items) => items.filter((item) => item.id !== attachment.id))}>
-                    {attachment.type === "image" ? t("chat.image") : t("chat.audio")} · {attachment.name}
-                  </Tag>
+                  <Badge key={attachment.id} color="gray" size="sm">
+                    <span className="inline-flex items-center gap-1">
+                      <span>{attachment.type === "image" ? t("chat.image") : t("chat.audio")} · {attachment.name}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        iconOnly
+                        className="size-4"
+                        aria-label={tCommon("actions.close")}
+                        onClick={() => setAttachments((items) => items.filter((item) => item.id !== attachment.id))}
+                      >
+                        <ConsoleIcon.close />
+                      </Button>
+                    </span>
+                  </Badge>
                 ))}
               </div>
             )}
-            <Input.TextArea
+            <AutoTextarea
               id="playground-chat-input"
               name="playground-chat-input"
               aria-label={t("chat.inputAria")}
-              ref={(node) => { inputRef.current = node?.resizableTextArea?.textArea || null; }}
-              autoSize={{ minRows: 2, maxRows: 6 }}
+              ref={inputRef}
+              variant="ghost"
+              className="border-0 bg-transparent px-1 py-1 shadow-none hover:bg-transparent focus-visible:border-transparent focus-visible:ring-0"
+              minRows={2}
+              maxRows={6}
               value={prompt}
               placeholder={compare ? t("chat.comparePlaceholder", { count: columns }) : t("chat.placeholder")}
               onChange={(event) => setPrompt(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                   event.preventDefault();
                   submit();
                 }
               }}
             />
             <div className="playground-composer-actions">
-              <Space size={2}>
-                <FilePicker disabled={!supportsInput("image")} disabledReason={disabledInputReason("image")} accept="image/*" title={t("chat.addImage")} icon={<FileImageOutlined />} onFiles={(files) => addFiles(files, "image")} />
-                <FilePicker disabled={!supportsInput("audio")} disabledReason={disabledInputReason("audio")} accept="audio/*" title={t("chat.addAudio")} icon={<AudioOutlined />} onFiles={(files) => addFiles(files, "audio")} />
-              </Space>
-              <Space size={10}>
+              <div className="flex items-center gap-0.5">
+                <FilePicker disabled={!supportsInput("image")} disabledReason={disabledInputReason("image")} accept="image/*" title={t("chat.addImage")} icon={<ConsoleIcon.imageAdd />} onFiles={(files) => addFiles(files, "image")} />
+                <FilePicker disabled={!supportsInput("audio")} disabledReason={disabledInputReason("audio")} accept="audio/*" title={t("chat.addAudio")} icon={<MicIcon />} onFiles={(files) => addFiles(files, "audio")} />
+              </div>
+              <div className="flex items-center gap-2.5">
                 {!!state.running && (
-                  <Tag className="playground-generating-count" color={state.running >= state.limit.limit ? "warning" : "processing"} icon={<LoadingOutlined />}>
+                  <Badge
+                    className="playground-generating-count"
+                    status={state.running >= state.limit.limit ? "warning" : "info"}
+                    size="sm"
+                    leadingIcon={<LoadingIcon className="motion-safe:animate-spin" />}
+                  >
                     {t("chat.generatingCount", { running: state.running, limit: state.limit.limit })}
-                  </Tag>
+                  </Badge>
                 )}
-                <Button type="primary" icon={<SendOutlined />} disabled={!modelsAvailable || (!prompt.trim() && !attachments.length)} onClick={submit}>
+                <Button type="button" variant="primary" size="sm" leadingIcon={SendIcon} disabled={!modelsAvailable || (!prompt.trim() && !attachments.length)} onClick={submit}>
                   {t("chat.send")}
                 </Button>
-              </Space>
+              </div>
             </div>
           </div>
         </div>
@@ -306,11 +445,21 @@ function FilePicker({ accept, title, icon, onFiles, disabled, disabledReason }: 
   const ref = useRef<HTMLInputElement>(null);
   return <>
     <input ref={ref} className="playground-hidden-input" type="file" disabled={disabled} accept={accept} multiple onChange={(event) => { onFiles(event.target.files); event.target.value = ""; }} />
-    <Tooltip title={disabled ? disabledReason : title} trigger={["hover", "focus"]}>
-      <span tabIndex={disabled ? 0 : undefined} role={disabled ? "group" : undefined} aria-label={disabled ? disabledReason : undefined}>
-        <Button type="text" disabled={disabled} icon={icon} onClick={() => ref.current?.click()} aria-label={title} />
-      </span>
-    </Tooltip>
+    {disabled ? (
+      <Tooltip content={disabledReason ?? title}>
+        <span tabIndex={0} role="group" aria-label={disabledReason} className="inline-flex">
+          <Button type="button" variant="ghost" size="sm" iconOnly disabled aria-label={title}>
+            {icon}
+          </Button>
+        </span>
+      </Tooltip>
+    ) : (
+      <Tooltip content={title}>
+        <Button type="button" variant="ghost" size="sm" iconOnly onClick={() => ref.current?.click()} aria-label={title}>
+          {icon}
+        </Button>
+      </Tooltip>
+    )}
   </>;
 }
 

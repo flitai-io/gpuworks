@@ -1,4 +1,4 @@
-import { Button as ZeronButton } from "../components/ui/button";
+import { Button } from "../components/ui/button";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { createHugeIcon } from "../lib/huge-icon";
 import GridViewIcon from "@hugeicons/core-free-icons/GridViewIcon";
@@ -6,24 +6,20 @@ import ListViewIcon from "@hugeicons/core-free-icons/ListViewIcon";
 import OnlineCatalog from "./models/discovery/OnlineCatalog";
 import type { Provider } from "./models/discovery/hubs";
 import { useSearchParams } from "react-router-dom";
-import { Tabs, TabsList, TabItem } from "../components/ui/tabs";
+import { Tabs, TabsList, TabItem } from "../ui-kit/Tabs";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Card, Dropdown, Input, Modal, Pagination, Select, Space, Tooltip, Typography, message } from "antd";
+import { Tooltip } from "../components/ui/tooltip";
+import { TaskDialog } from "./models/TaskDialog";
+import { message } from "../ui-kit/feedback";
+import { Notice } from "../ui-kit/Notice";
+import { OptionSelect } from "../ui-kit/OptionSelect";
 import { FilterChips } from "../ui-kit/FilterChips";
-import {
-  CloudDownloadOutlined,
-  CopyOutlined,
-  DeleteOutlined,
-  FolderAddOutlined,
-  MoreOutlined,
-  SearchOutlined,
-} from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { api, useEvents, useEventPayload, usePolling, type Model, type ModelCore, type ModelListItem, type ModelPage, type ModelPresenceSummary as PresenceCounts } from "../api";
 import { usePagedList } from "../pagedList";
-import AIAssistant from "../components/AIAssistant";
-import ResourceTable, { storedPageSize, type ResourceColumn, type ServerSort } from "../components/resourceTable/ResourceTable";
-import { PAGE_SIZE_OPTIONS, saveStoredPageSize } from "../components/resourceTable/columnPrefs";
+import { SearchField } from "../ui-kit/SearchField";
+import ResourceTable, { SEARCH_SETTLE_MS, storedPageSize, type ResourceColumn, type ServerSort } from "../components/resourceTable/ResourceTable";
+import { saveStoredPageSize } from "../components/resourceTable/columnPrefs";
 import CellTags from "../components/resourceTable/CellTags";
 import EmptyState from "../components/EmptyState";
 import PageHeader from "../components/PageHeader";
@@ -41,6 +37,8 @@ import {
 import { ModelCopyModal } from "./models/ModelCopyModal";
 import ModelInUseDialog, { modelReferences, type ModelReference } from "./models/ModelInUseDialog";
 import ModelBatchDelete from "./models/ModelBatchDelete";
+import ModelGridPager from "./models/ModelGridPager";
+import ModelRowActions from "./models/ModelRowActions";
 import { manifestGrants, useConsoleActions } from "../extensions/featureAccess";
 import { useOptionalAssistant } from "../assistant/AssistantContext";
 import { APIError } from "../apiError";
@@ -75,18 +73,11 @@ function Models() {
   const assistant = useOptionalAssistant();
   const canAsk = actions.has("ai.ask") && !!assistant;
   const { t } = useTranslation("models");
-  const { t: tCommon } = useTranslation("common");
   const [searchParams, setSearchParams] = useSearchParams();
-  const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [source, setSource] = useState("all");
   const [modelOperation, setModelOperation] = useState<"all" | OperationType>("all");
   const [sort, setSort] = useState<ServerSort | null>(null);
-  // The search follows typing, settled for a moment before the server is asked.
-  useEffect(() => {
-    const timer = setTimeout(() => setSearch(query.trim()), 300);
-    return () => clearTimeout(timer);
-  }, [query]);
   // The server pages, searches, filters and sorts; a row carries the presence
   // summary, and GET /models/{id} the per-location detail.
   const { data, refetch, refresh, loading, error, pagination } = usePagedList(api.modelsPage, {
@@ -175,12 +166,14 @@ function Models() {
   function openManual(source: string, id: string, offline: boolean, revision?: string) {
     if (!canCreate) return;
     setManualSeed({source, id, offline, revision});
+    setRegisterRound((round) => round + 1);
     setRegisterOpen(true);
   }
   const [registerOpen, setRegisterOpen] = useState(false);
+  // Each opening starts a fresh form. Closing keeps the instance, so the dialog can return focus.
+  const [registerRound, setRegisterRound] = useState(0);
   const [downloadFor, setDownloadFor] = useState<Model | null>(null);
   const [pathFor, setPathFor] = useState<Model | null>(null);
-  const [deleting, setDeleting] = useState<ModelCore | null>(null);
   const [focusFiles, setFocusFiles] = useState(false);
   const [copyFor, setCopyFor] = useState<Model | null>(null);
   const [view, setView] = useState<"grid" | "list">(() => localStorage.getItem("gpuworks-model-view") === "list" ? "list" : "grid");
@@ -207,8 +200,10 @@ function Models() {
   // register-path dialogs choose among locations, so they open on the full model.
   const withModel = (row: ModelCore, open: (model: Model) => void) => {
     if (!canDistribute) return;
-    api.model(row.id).then(open).catch((e: Error) => message.error(e.message));
+    return api.model(row.id).then(open).catch((e: Error) => { message.error(e.message); });
   };
+  const [deleteTarget, askDelete] = useState<ModelCore | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const rows = useMemo(() => (data?.items ?? []).map((m) => livePresence.page === data && livePresence.values[m.id]
     ? { ...m, presence: livePresence.values[m.id] } : m), [data, livePresence]);
@@ -239,7 +234,7 @@ function Models() {
       setPathFor(null);
     }
     if (!canDelete) {
-      setDeleting(null);
+      askDelete(null);
       setInUse(null);
     }
   }, [canCreate, canDistribute, canDelete]);
@@ -261,9 +256,9 @@ function Models() {
       title: t("column.name"),
       width: 240,
       serverSort: true,
-      render: (_: unknown, model: ModelListItem) => <span className="model-name-cell"><ModelLogo model={model} size="small" /><Button type="link" className="model-name-link" onClick={() => openDetail(model)}>{model.name || model.source_id || "—"}</Button></span>,
+      render: (_: unknown, model: ModelListItem) => <span className="model-name-cell"><ModelLogo model={model} size="small" /><Button variant="link" size="sm" className="model-name-link" onClick={() => openDetail(model)}>{model.name || model.source_id || "—"}</Button></span>,
     },
-    { key: "source", title: t("column.source"), width: 130, serverSort: true, render: (_: unknown, model: ModelListItem) => <ModelSourceTag source={model.source} badge /> },
+    { key: "source", title: t("column.source"), width: 130, serverSort: true, render: (_: unknown, model: ModelListItem) => <ModelSourceTag source={model.source} /> },
     {
       key: "presence",
       title: t("column.nodePresence"),
@@ -278,7 +273,7 @@ function Models() {
       title: t("column.publishedAt"),
       width: 140,
       serverSort: true,
-      render: (_: unknown, model: ModelListItem) => <Tooltip title={<>{t("detail.originCreatedAt")}: {modelDate(modelPublishedAt(model))}<br />{t("detail.originUpdatedAt")}: {modelDate(model.origin_updated_at)}</>}><span>{modelDate(modelPublishedAt(model))}</span></Tooltip>,
+      render: (_: unknown, model: ModelListItem) => <Tooltip content={<>{t("detail.originCreatedAt")}: {modelDate(modelPublishedAt(model))}<br />{t("detail.originUpdatedAt")}: {modelDate(model.origin_updated_at)}</>}><span>{modelDate(modelPublishedAt(model))}</span></Tooltip>,
     },
     { key: "created_at", title: t("column.addedAt"), width: 140, serverSort: true, render: (_: unknown, model: ModelListItem) => modelDate(model.created_at) },
     {
@@ -302,41 +297,8 @@ function Models() {
       title: t("column.actions"),
       width: 150,
       render: (_: unknown, m: ModelListItem) => (
-        <Space size={2} className="model-row-actions">
-          {canDistribute && m.source !== "local" && (
-            <Tooltip title={t("action.downloadFromSource")}>
-              <Button type="text" size="small" icon={<CloudDownloadOutlined />} onClick={() => withModel(m, setDownloadFor)} aria-label={t("action.downloadToNode")} />
-            </Tooltip>
-          )}
-          {canDistribute && <Tooltip title={t("action.copyTo")}>
-            <Button type="text" size="small" icon={<CopyOutlined />} onClick={() => withModel(m, setCopyFor)} aria-label={t("action.copyTo")} />
-          </Tooltip>}
-          {canAsk && <AIAssistant
-            task="model.fit"
-            subject={{ kind: "model", id: m.id, label: m.name || m.source_id }}
-            buttonText=""
-            buttonType="link"
-            buttonSize="small"
-          />}
-          {(canDistribute || canDelete) && <Dropdown
-            trigger={["click"]}
-            menu={{
-              items: [
-                canDistribute ? { key: "path", icon: <FolderAddOutlined />, label: t("action.registerExistingPath") } : null,
-                canDistribute && canDelete ? { type: "divider" } : null,
-                canDelete ? { key: "delete", icon: <DeleteOutlined />, danger: true, label: t("action.deleteModel") } : null,
-              ],
-              onClick: ({ key }) => {
-                if (key === "path") withModel(m, setPathFor);
-                if (canDelete && key === "delete") setDeleting(m);
-              },
-            }}
-          >
-            <Tooltip title={t("action.more")}>
-              <Button type="text" size="small" icon={<MoreOutlined />} aria-label={t("action.more")} />
-            </Tooltip>
-          </Dropdown>}
-        </Space>
+        <ModelRowActions model={m} canAsk={canAsk} canDelete={canDelete} canDistribute={canDistribute} onDownload={() => withModel(m, setDownloadFor)} onCopy={() => withModel(m, setCopyFor)}
+          onRegisterPath={() => void withModel(m, setPathFor)} onDelete={() => askDelete(m)} />
       ),
     });
   }
@@ -349,28 +311,19 @@ function Models() {
     </div>
   );
   const refreshButton = (
-    <ZeronButton variant="tertiary" iconOnly loading={loading}
+    <Button variant="tertiary" iconOnly className="[&_svg]:size-4!" loading={loading}
       aria-label={t("action.refresh")} title={t("action.refresh")}
       onClick={refetch}>
       <ConsoleIcon.refresh aria-hidden />
-    </ZeronButton>
+    </Button>
   );
   // Search and source sit above the rows, where every list keeps them; the
   // card view has the same bar without the column settings.
+  const listSearch = { label: t("filter.searchPlaceholder"), value: search, onChange: setSearch, emptyDescription: t("empty.filtered") };
   const filterBar = (
     <>
-      <div className="model-resource-filters" role="search" aria-label={t("filter.aria")}>
-        <Input
-          id="model-search"
-          name="model-search"
-          allowClear
-          prefix={<SearchOutlined />}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("filter.searchPlaceholder")}
-          aria-label={t("filter.searchAria")}
-        />
-        <Select
+      <div className="w-fit min-w-[100px]">
+        <OptionSelect
           value={source}
           onChange={setSource}
           aria-label={t("filter.sourceAria")}
@@ -384,7 +337,7 @@ function Models() {
         />
       </div>
       {filtering && data && (
-        <Typography.Text type="secondary" className="model-filter-result">{t("summary.filteredCount", { count: data.total })}</Typography.Text>
+        <span className="model-filter-result text-fg-muted">{t("summary.filteredCount", { count: data.total })}</span>
       )}
     </>
   );
@@ -393,8 +346,7 @@ function Models() {
     <div>
       <PageHeader
         title={t("page.title")}
-        description={t("page.description")}
-        extra={canCreate && <ZeronButton variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => openManual(browsing ? hub : "", browsing ? onlineModelId : "", offline)}>{t("action.register")}</ZeronButton>}
+        extra={canCreate && <Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => openManual(browsing ? hub : "", browsing ? onlineModelId : "", offline)}>{t("action.register")}</Button>}
       />
       <div className="repository-tab-row">
         <Tabs variant="underline" value={browsing ? "online" : "registered"} onValueChange={v => setOnlineTab(v === "online")}>
@@ -408,12 +360,12 @@ function Models() {
           onManual={openManual} onQuery={setOnlineModelId} />
       </section>}
       <section hidden={browsing}>
-      <Card className="model-resource-card mt-3">
-        <div className="flex items-start justify-between gap-4 px-4 pt-4">
+      <div className="model-resource-card mt-3">
+        <div className="flex items-start justify-between gap-4">
           <FilterChips label={t("filter.operationAria")} value={modelOperation} onChange={setModelOperation}
             items={modelOperationOptions.map((option) => ({ value: option.value, label: t(option.labelKey) }))} />
           <Tabs variant="segment" value={view} onValueChange={changeView} className="shrink-0">
-            <TabsList aria-label={t("view.aria")}>
+            <TabsList aria-label={t("view.aria")} className="mx-0">
               {registeredViews.map(({ value, labelKey, icon }) => (
                 <TabItem key={value} value={value} icon={icon} label=""
                   aria-label={t(labelKey)} title={t(labelKey)}
@@ -423,11 +375,11 @@ function Models() {
           </Tabs>
         </div>
         {error ? (
-          <Alert type="error" showIcon message={t("error.loadFailed")} description={error.message} action={<Button onClick={refetch}>{t("action.retry")}</Button>} />
+          <div className="pt-4"><Notice tone="danger" title={t("error.loadFailed")} action={<Button variant="secondary" size="sm" onClick={refetch}>{t("action.retry")}</Button>}>{error.message}</Notice></div>
         ) : view === "grid" ? (
           <div className="model-grid-region" aria-live="polite">
             <div className="resource-table-toolbar">
-              <div className="resource-table-toolbar-left">{filterBar}</div>
+              <div className="resource-table-toolbar-left"><SearchField label={listSearch.label} value={search} onChange={setSearch} settle={SEARCH_SETTLE_MS} />{filterBar}</div>
               <div className="resource-table-toolbar-right">{refreshButton}</div>
             </div>
             {rows.length > 0 ? (
@@ -449,28 +401,22 @@ function Models() {
                     />
                   ))}
                 </div>
-                <Pagination
-                  className="model-grid-pagination"
-                  {...pagination}
-                  pageSizeOptions={PAGE_SIZE_OPTIONS}
-                  onChange={(page, size) => {
-                    // The views share one page size, remembered as the table's.
-                    if (size !== pagination.pageSize) saveStoredPageSize(MODEL_TABLE_ID, size);
-                    pagination.onChange(page, size);
-                  }}
-                  showTotal={(total) => tCommon("resourceTable.total", { count: total })}
-                />
+                <ModelGridPager {...pagination} onChange={(page, size) => {
+                  // The views share one page size, remembered as the table's.
+                  if (size !== pagination.pageSize) saveStoredPageSize(MODEL_TABLE_ID, size);
+                  pagination.onChange(page, size);
+                }} />
               </>
             ) : loading && !data ? null : (
               <EmptyState
                 kind="models"
                 description={t(filtering ? "empty.filtered" : "empty.all")}
-                action={filtering || !canCreate ? undefined : <ZeronButton variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => openManual("", "", offline)}>{t("action.register")}</ZeronButton>}
+                action={filtering || !canCreate ? undefined : <Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => openManual("", "", offline)}>{t("action.register")}</Button>}
               />
             )}
           </div>
         ) : (
-          <ResourceTable<ModelListItem>
+          <div className="pt-4"><ResourceTable<ModelListItem>
             tableId={MODEL_TABLE_ID}
             rowKey="id"
             columns={columns}
@@ -480,6 +426,7 @@ function Models() {
             pagination={pagination}
             sort={sort}
             onSortChange={setSort}
+            search={listSearch}
             toolbar={filterBar}
             toolbarExtra={<>
               {canDelete && <ModelBatchDelete selectedIDs={selectedIDs} pageRows={rows.length} total={data?.total ?? 0} limit={data?.batch_delete_limit ?? 0} filterSelectable={data?.batch_delete_filter_selectable ?? false}
@@ -499,10 +446,10 @@ function Models() {
             } : undefined}
             emptyDescription={t(filtering ? "empty.filtered" : "empty.all")}
             emptyKind="models"
-            emptyAction={filtering || !canCreate ? undefined : <ZeronButton variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => openManual("", "", offline)}>{t("action.register")}</ZeronButton>}
-          />
+            emptyAction={filtering || !canCreate ? undefined : <Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => openManual("", "", offline)}>{t("action.register")}</Button>}
+          /></div>
         )}
-      </Card>
+      </div>
       </section>
         <ModelDetailModal
           model={openID ? detail.data : null}
@@ -517,7 +464,7 @@ function Models() {
           }}
         />
         {canCreate && <RegisterModal
-          key={String(registerOpen)}
+          key={registerRound}
           manualSeed={manualSeed}
 			open={registerOpen}
 			onClose={() => setRegisterOpen(false)}
@@ -542,17 +489,16 @@ function Models() {
 					refetch();
 				}}
 			/>}
-        {canDelete && <Modal
-          open={!!deleting}
-          title={t("delete.confirm", { name: deleting?.name || deleting?.source_id || "" })}
-          okText={t("action.delete")}
-          cancelText={t("action.cancel")}
-          okButtonProps={{ danger: true }}
-          onOk={() => deleting && removeModel(deleting).finally(() => setDeleting(null))}
-          onCancel={() => setDeleting(null)}
-        >
-          {t("delete.listDescription")}
-        </Modal>}
+        {canDelete && deleteTarget && <TaskDialog open danger busy={deleting}
+          title={t("delete.confirm", { name: deleteTarget.name || deleteTarget.source_id || "" })}
+          okText={t("action.delete")} cancelText={t("action.cancel")} onClose={() => askDelete(null)}
+          onOk={async () => {
+            if (deleting) return;
+            setDeleting(true);
+            await removeModel(deleteTarget);
+            setDeleting(false);
+            askDelete(null);
+          }}>{t("delete.listDescription")}</TaskDialog>}
         {canDelete && inUse && <ModelInUseDialog name={inUse.model.name || inUse.model.source_id} deployments={inUse.deployments} deletable={inUse.deletable}
           onDeleteWith={() => removeModel(inUse.model, true)} onClose={() => setInUse(null)} />}
         {canDistribute && <RegisterPathModal
