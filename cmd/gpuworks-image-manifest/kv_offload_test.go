@@ -24,6 +24,7 @@ func TestGenerateCarriesKVOffloadDeclarations(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]manifest.KVOffload{
+		"cann9.3-910b-vllm0.34.0rc1-r2":   {MemoryTier: "supported"},
 		"cann9.3-910b-vllm0.35.0.dev1-r1": {MemoryTier: "supported"},
 		"dtk26.04-vllm0.21.0-r4":          {MemoryTier: "unsupported", DiskTier: "unsupported"},
 		"dtk26.04-vllm0.18.1-r2":          {MemoryTier: "supported", DiskTier: "unsupported", NeedsHMAOff: true},

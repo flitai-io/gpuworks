@@ -37,6 +37,7 @@ class TestCannVllmAscendFixes(unittest.TestCase):
         expected = [
             FIX_DIR / "README.md",
             FIX_DIR / "sitecustomize_general_v4.py",
+            FIX_DIR / "hybrid_native_kv_offload.py",
             FIX_DIR / "install_vllm_ascend_fixes.py",
             QLI_DIR / "ascendc_qli_v8_v032.patch",
             QLI_DIR / "ascendc_qli_v8_v034.patch",
@@ -121,6 +122,7 @@ class TestCannVllmAscendFixes(unittest.TestCase):
     def test_python_scripts_compile_cleanly(self):
         py_files = [
             FIX_DIR / "sitecustomize_general_v4.py",
+            FIX_DIR / "hybrid_native_kv_offload.py",
             FIX_DIR / "install_vllm_ascend_fixes.py",
             TESTS_DIR / "test_ascendc_kernels_correctness.py",
         ]

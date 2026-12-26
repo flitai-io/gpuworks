@@ -37,6 +37,56 @@ class TestQwen4Ascend910B4V034DFlash2Asset(unittest.TestCase):
         copy_pos = src.index('HERE / "qsa_metadata_ascend.py"')
         self.assertLess(anchor_pos, copy_pos)
 
+    def test_native_kv_offload_patch_is_idempotent(self):
+        import tempfile
+        import native_kv_offload_patch
+
+        sample = (
+            "    bytes_per_physical_block = sum(size for _, size in selected)\n"
+            "    factor = unpadded_page_size_bytes // bytes_per_physical_block\n"
+            "    return tuple()\n\n"
+            "                if isinstance(layer_spec, AttentionSpec):\n"
+            "                    if isinstance(layer_cache, torch.Tensor):\n"
+            "                        page_size_bytes = layer_spec.page_size_bytes\n"
+            "                        element_size = layer_cache.element_size()\n"
+            "                        block_stride_bytes = (\n"
+            "                            layer_cache.stride(0) * element_size\n"
+            "                            if layer_is_packed.get(layer_name, False)\n"
+            "                            else page_size_bytes\n"
+            "                        )\n"
+            "                        raw = torch.empty(0, dtype=torch.int8, device=layer_cache.device).set_(\n"
+            "                            layer_cache.untyped_storage()\n"
+            "                        )\n"
+            "                        view = torch.as_strided(\n"
+            "                            raw,\n"
+            "                            (num_blocks, page_size_bytes),\n"
+            "                            (block_stride_bytes, 1),\n"
+            "                            layer_cache.storage_offset() * element_size,\n"
+            "                        )\n"
+            "                        add_view(\n"
+            "                            layer_name,\n"
+            "                            view,\n"
+            "                            layer_spec.unpadded_page_size_bytes,\n"
+            "                            mappings.get(layer_name),\n"
+            "                        )\n\n"
+            "    def __init__(\n"
+            "        self,\n"
+            "        vllm_config: VllmConfig,\n"
+            "        role: KVConnectorRole,\n"
+            "        kv_cache_config: KVCacheConfig,\n"
+            "    ) -> None:\n"
+            "        super().__init__(vllm_config, role, kv_cache_config)\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "offloading_connector.py"
+            p.write_text(sample, encoding="utf-8")
+            self.assertTrue(native_kv_offload_patch.apply_patch(p))
+            patched = p.read_text(encoding="utf-8")
+            self.assertIn(native_kv_offload_patch.MARKER, patched)
+            self.assertIn("_gw_hybrid_native_kv_offload_patched = True", patched)
+            self.assertFalse(native_kv_offload_patch.apply_patch(p))
+            self.assertEqual(p.read_text(encoding="utf-8"), patched)
+
 
 if __name__ == "__main__":
     unittest.main()
