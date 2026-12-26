@@ -1,7 +1,7 @@
 {
   "schema_version": 10,
-  "catalog_version": "2026-12-25.18b61cad",
-  "sha256": "950952bae4530af8adeee6ab1a8bff481a254790fb0f3016306eace9f2f4d0b4",
+  "catalog_version": "2026-12-26.3fab6c0f",
+  "sha256": "fdbc1c4dd5adf446707b34999ff8d15491ce7a129c878a24b9237bc408bd32c0",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -859,7 +859,10 @@
           ],
           "registry_digest": "sha256:f5bf9e886f999fa87d2d1e404f53ca20e2b1989461aeb7c51f78ea4fd9271e10",
           "auto_select": "manual",
-          "notes": "基于 cann9.3-910b-vllm0.34.0rc1-r1（上游 quay.io/ascend/vllm-ascend:v0.34.0rc1， CANN 9.3.0，vLLM 0.34.0，不含 mooncake）多架构（amd64 与 arm64）追加 992 KiB 单层： 合入 ascendc_qli_v8_v034.patch（修复 QLI v8 mode=2 空首块 MTE2-\u003eMTE1 竞态与跨 gS1 位图槽位竞态、 128 块快速 PA DMA 与双层位图跳过）、ascendc_fqlim_v1.patch 与通用 Python V5 运行时钩子， 已以相同多架构摘要同步至华为 SWR 与 quay.io 公网仓库； 需较新 910B 驱动（实测 26.2.RC1），标记为 manual_only 以免覆盖存量 CANN 9.1/9.2 机队的自动选档， 由 deepseek-ai/deepseek-v4.1-flash-1214 与 meta-models/muse-glimmer-1.5-30b 昇腾 910B 模板固定引用。 真机证据：2026-12-25 在 Ascend 910B4 上通过 QLI v8 18/18 FP32 参照测试、FQLIM v1 87/87 上游 pytest 与 400/400 次 mode=2 竞态回归（G=32/64，q=16/259，k=32768）；r1 基线于 2026-12-15 在 8 × Ascend 910B3（64 GiB，aarch64，驱动 26.2.RC1，CANN 9.3.0.P257）验证 DeepSeek-V4.1-Flash-1214 W4A8 （DP8+EP8+DSpark K=5+1M 上下文）：64/256 并发持续输出 4,034.5 / 8,507.9 tok/s，GSM8K-100 98/100，4K-285K NIAH 100%。\nmodel: 910b"
+          "notes": "基于 cann9.3-910b-vllm0.34.0rc1-r1（上游 quay.io/ascend/vllm-ascend:v0.34.0rc1， CANN 9.3.0，vLLM 0.34.0，不含 mooncake）多架构（amd64 与 arm64）追加 992 KiB 单层： 合入 ascendc_qli_v8_v034.patch（修复 QLI v8 mode=2 空首块 MTE2-\u003eMTE1 竞态与跨 gS1 位图槽位竞态、 128 块快速 PA DMA 与双层位图跳过）、ascendc_fqlim_v1.patch 与通用 Python V5 运行时钩子， 已以相同多架构摘要同步至华为 SWR 与 quay.io 公网仓库； 需较新 910B 驱动（实测 26.2.RC1），标记为 manual_only 以免覆盖存量 CANN 9.1/9.2 机队的自动选档， 由 deepseek-ai/deepseek-v4.1-flash-1214、qwen/qwen4-35b-a3b 与 meta-models/muse-glimmer-1.5-30b 昇腾 910B 模板固定引用。 真机证据：2026-12-25 在 Ascend 910B4 上通过 QLI v8 18/18 FP32 参照测试、FQLIM v1 87/87 上游 pytest 与 400/400 次 mode=2 竞态回归（G=32/64，q=16/259，k=32768）；2026-12-26 在 1 × Ascend 910B4 （32 GiB，aarch64，内核 4.19.90-89.46.v2401.ky10.aarch64，CANN 9.3.0）验证 Qwen4-35B-A3B W4A8 + DFlash2-TP1（72,557 HBM L1 tokens）启用原生 Host DRAM 内存层 KV 卸载（--kv-offloading-backend native --kv-offloading-size 64，扩展 68.71 GB / 2,766,165 Host DRAM L2 tokens，38× HBM L1，配合模板混合 QSA 卸载补丁）：连续灌入 4 份独立 ~31.5K 文档全量驱逐 HBM 后重载 10 次，312,960 外部前缀缓存命中 token， 三针召回 10/10 且 100% 贪心逐 token 严格一致，30.7K 重载 TTFT 由 4.564 s 降至 0.284 s（16.06×， H2D 19.63 GB/s，D2H 18.47 GB/s），解码 136.1 tok/s（DFlash2 接受率 78.1%）；r1 基线于 2026-12-15 在 8 × Ascend 910B3（64 GiB，aarch64，驱动 26.2.RC1，CANN 9.3.0.P257）验证 DeepSeek-V4.1-Flash-1214 W4A8 （DP8+EP8+DSpark K=5+1M 上下文）：64/256 并发持续输出 4,034.5 / 8,507.9 tok/s，GSM8K-100 98/100，4K-285K NIAH 100%。\nmodel: 910b",
+          "kv_offload": {
+            "memory_tier": "supported"
+          }
         },
         {
           "name": "cann9.3-910b-vllm0.35.0.dev1-r1",

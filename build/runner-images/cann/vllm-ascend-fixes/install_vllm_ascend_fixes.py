@@ -58,8 +58,12 @@ def install_python_hook(site_packages: Path, dry_run: bool = False) -> dict:
     src = FIX_DIR / "sitecustomize_general_v4.py"
     if not src.is_file():
         raise FileNotFoundError(f"Missing {src}")
+    helper_src = FIX_DIR / "hybrid_native_kv_offload.py"
+    if not helper_src.is_file():
+        raise FileNotFoundError(f"Missing {helper_src}")
 
     mod_dst = site_packages / "gpuworks_vllm_ascend_general_v4.py"
+    helper_dst = site_packages / "gpuworks_vllm_ascend_hybrid_native_kv_offload.py"
     pth_dst = site_packages / PTH_FILENAME
 
     existing_pth = pth_dst.read_text(encoding="utf-8") if pth_dst.is_file() else ""
@@ -68,12 +72,15 @@ def install_python_hook(site_packages: Path, dry_run: bool = False) -> dict:
     if not dry_run:
         site_packages.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, mod_dst)
+        shutil.copy2(helper_src, helper_dst)
         if wrote_pth:
             pth_dst.write_text(PTH_LINE, encoding="utf-8")
 
     return {
         "module": str(mod_dst),
         "module_sha256": sha256_file(src),
+        "helper_module": str(helper_dst),
+        "helper_module_sha256": sha256_file(helper_src),
         "pth": str(pth_dst),
         "pth_updated": wrote_pth,
     }
