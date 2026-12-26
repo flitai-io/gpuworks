@@ -43,7 +43,7 @@ func bothAwake(t *testing.T, claim int64) (*residencyAdapter, *recordedCodes, *s
 	auto.log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	for id, yield := range map[uint]string{dep.ID: yieldpolicy.TimeSlice, batch.ID: yieldpolicy.Anytime} {
 		p, _ := yieldpolicy.Parse(yield, yieldpolicy.Overrides{})
-		if err := st.SetDeploymentYieldPolicy(id, p); err != nil {
+		if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), id, p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -211,12 +211,12 @@ func TestATicksLookSeesWhatWasWrittenSinceTheLastOne(t *testing.T) {
 	report(t, st, "batch-1", 0)
 	look(1, "batch awake")
 	never, _ := yieldpolicy.Parse(yieldpolicy.Never, yieldpolicy.Overrides{})
-	if err := st.SetDeploymentYieldPolicy(batch.ID, never); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), batch.ID, never); err != nil {
 		t.Fatal(err)
 	}
 	look(0, "batch no longer shares cards")
 	anytime, _ := yieldpolicy.Parse(yieldpolicy.Anytime, yieldpolicy.Overrides{})
-	if err := st.SetDeploymentYieldPolicy(batch.ID, anytime); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), batch.ID, anytime); err != nil {
 		t.Fatal(err)
 	}
 	look(1, "batch shares cards again")

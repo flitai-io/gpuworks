@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"strings"
 
@@ -58,7 +59,21 @@ func DecryptAIKey(box *auth.Secretbox, value string) (string, error) {
 // CreateAIConfig stores an LLM endpoint config. If it's the first or marked
 // default, it becomes the default (unsetting others).
 func (s *Store) CreateAIConfig(c *AIConfig) (*AIConfig, error) {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	return s.createAIConfig(context.Background(), nil, c)
+}
+
+// CreateAIConfigAudited stores an LLM endpoint config and records its audit
+// event in the same transaction, never recording its API key or proxy URL.
+func (s *Store) CreateAIConfigAudited(ctx context.Context, a Audit, c *AIConfig) (*AIConfig, error) {
+	return s.createAIConfig(ctx, &a, c)
+}
+
+func (s *Store) createAIConfig(ctx context.Context, a *Audit, c *AIConfig) (*AIConfig, error) {
+	var by Audit
+	if a != nil {
+		by = *a
+	}
+	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		var count int64
 		if err := tx.Model(&AIConfig{}).Count(&count).Error; err != nil {
 			return err
@@ -71,12 +86,22 @@ func (s *Store) CreateAIConfig(c *AIConfig) (*AIConfig, error) {
 				return err
 			}
 		}
-		return tx.Create(c).Error
+		if err := tx.Create(c).Error; err != nil {
+			return err
+		}
+		rec.afterCommit(func() {
+			if s.Bus != nil {
+				s.Bus.PublishChange("ai", uintKey(c.ID), "created")
+			}
+		})
+		if a == nil {
+			return nil
+		}
+		return rec.ok(AIConfigAuditObject(c))
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.Bus.PublishChange("ai", uintKey(c.ID), "created")
 	return c, nil
 }
 
@@ -152,11 +177,25 @@ type AIConfigPatch struct {
 // because a second default is the only way to move the assistant elsewhere and
 // removing a service is the way to stop using the assistant.
 func (s *Store) UpdateAIConfig(id uint, patch AIConfigPatch) (*AIConfig, error) {
+	return s.updateAIConfig(context.Background(), nil, id, patch)
+}
+
+// UpdateAIConfigAudited applies patch in an audited transaction, marking a
+// unchanged when every patched field already matches the stored row.
+func (s *Store) UpdateAIConfigAudited(ctx context.Context, a Audit, id uint, patch AIConfigPatch) (*AIConfig, error) {
+	return s.updateAIConfig(ctx, &a, id, patch)
+}
+
+func (s *Store) updateAIConfig(ctx context.Context, a *Audit, id uint, patch AIConfigPatch) (*AIConfig, error) {
 	var out AIConfig
 	if id == 0 {
 		return nil, ErrNotFound
 	}
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	var by Audit
+	if a != nil {
+		by = *a
+	}
+	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		if err := tx.First(&out, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
 		} else if err != nil {
@@ -167,31 +206,31 @@ func (s *Store) UpdateAIConfig(id uint, patch AIConfigPatch) (*AIConfig, error) 
 			return ErrAIDefaultRequired
 		}
 		updates := map[string]any{}
-		if patch.Name != nil {
+		if patch.Name != nil && *patch.Name != out.Name {
 			updates["name"] = *patch.Name
 		}
-		if patch.Preset != nil {
+		if patch.Preset != nil && *patch.Preset != out.Preset {
 			updates["preset"] = *patch.Preset
 		}
-		if patch.BaseURL != nil {
+		if patch.BaseURL != nil && *patch.BaseURL != out.BaseURL {
 			updates["base_url"] = *patch.BaseURL
 		}
 		if patch.APIKey != nil {
 			updates["api_key"] = *patch.APIKey
 		}
-		if patch.Model != nil {
+		if patch.Model != nil && *patch.Model != out.Model {
 			updates["model"] = *patch.Model
 		}
-		if patch.ProxyMode != nil {
+		if patch.ProxyMode != nil && *patch.ProxyMode != out.ProxyMode {
 			updates["proxy_mode"] = *patch.ProxyMode
 		}
-		if patch.ProxyURL != nil {
+		if patch.ProxyURL != nil && (*patch.ProxyURL != "" || out.ProxyURL != "") {
 			updates["proxy_url"] = *patch.ProxyURL
 		}
-		if patch.ImageInput != nil {
+		if patch.ImageInput != nil && *patch.ImageInput != out.ImageInput {
 			updates["image_input"] = *patch.ImageInput
 		}
-		if patch.IsDefault != nil {
+		if patch.IsDefault != nil && *patch.IsDefault != out.IsDefault {
 			if *patch.IsDefault {
 				if err := tx.Model(&AIConfig{}).Where("is_default = ? AND id <> ?", true, id).Update("is_default", false).Error; err != nil {
 					return err
@@ -199,17 +238,31 @@ func (s *Store) UpdateAIConfig(id uint, patch AIConfigPatch) (*AIConfig, error) 
 			}
 			updates["is_default"] = *patch.IsDefault
 		}
-		if len(updates) > 0 {
-			if err := tx.Model(&AIConfig{}).Where("id = ?", id).Updates(updates).Error; err != nil {
-				return err
+		if len(updates) == 0 {
+			if a != nil {
+				rec.unchanged()
 			}
+			return nil
 		}
-		return tx.First(&out, id).Error
+		if err := tx.Model(&AIConfig{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+			return err
+		}
+		if err := tx.First(&out, id).Error; err != nil {
+			return err
+		}
+		rec.afterCommit(func() {
+			if s.Bus != nil {
+				s.Bus.PublishChange("ai", uintKey(id), "updated")
+			}
+		})
+		if a == nil {
+			return nil
+		}
+		return rec.ok(AIConfigAuditObject(&out))
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.Bus.PublishChange("ai", uintKey(id), "updated")
 	return &out, nil
 }
 
@@ -223,11 +276,25 @@ func (s *Store) UpdateAIConfig(id uint, patch AIConfigPatch) (*AIConfig, error) 
 // back so the console can say which service the assistant moved to instead of
 // letting the privacy notice change host unannounced.
 func (s *Store) DeleteAIConfig(id uint) (uint, error) {
+	return s.deleteAIConfig(context.Background(), nil, id)
+}
+
+// DeleteAIConfigAudited removes a config and records its audit event in the
+// same transaction.
+func (s *Store) DeleteAIConfigAudited(ctx context.Context, a Audit, id uint) (uint, error) {
+	return s.deleteAIConfig(ctx, &a, id)
+}
+
+func (s *Store) deleteAIConfig(ctx context.Context, a *Audit, id uint) (uint, error) {
 	var promoted uint
 	if id == 0 {
 		return 0, ErrNotFound
 	}
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	var by Audit
+	if a != nil {
+		by = *a
+	}
+	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		var row AIConfig
 		if err := tx.First(&row, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
@@ -241,31 +308,35 @@ func (s *Store) DeleteAIConfig(id uint) (uint, error) {
 		if deleted.RowsAffected == 0 {
 			return ErrNotFound
 		}
-		if !row.IsDefault {
+		if row.IsDefault {
+			var survivor AIConfig
+			err := tx.Order("id desc").First(&survivor).Error
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			if err == nil {
+				if err := tx.Model(&AIConfig{}).Where("id = ?", survivor.ID).Update("is_default", true).Error; err != nil {
+					return err
+				}
+				promoted = survivor.ID
+			}
+		}
+		rec.afterCommit(func() {
+			if s.Bus == nil {
+				return
+			}
+			s.Bus.PublishChange("ai", uintKey(id), "deleted")
+			if promoted != 0 {
+				s.Bus.PublishChange("ai", uintKey(promoted), "updated")
+			}
+		})
+		if a == nil {
 			return nil
 		}
-		var survivor AIConfig
-		err := tx.Order("id desc").First(&survivor).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			// The last service is gone: nothing is configured, which is a
-			// state the product supports.
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if err := tx.Model(&AIConfig{}).Where("id = ?", survivor.ID).Update("is_default", true).Error; err != nil {
-			return err
-		}
-		promoted = survivor.ID
-		return nil
+		return rec.ok(AIConfigAuditObject(&row))
 	})
 	if err != nil {
 		return 0, err
-	}
-	s.Bus.PublishChange("ai", uintKey(id), "deleted")
-	if promoted != 0 {
-		s.Bus.PublishChange("ai", uintKey(promoted), "updated")
 	}
 	return promoted, nil
 }

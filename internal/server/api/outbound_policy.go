@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -8,13 +9,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // OutboundPolicyManager is separate from the runtime permission reader: callers
 // that supply read-only policies need not gain configuration-writing authority.
 type OutboundPolicyManager interface {
 	OutboundPolicy() (dto.ServerOutboundPolicy, error)
-	UpdateOutboundPolicy(dto.ServerOutboundPolicyUpdate) (dto.ServerOutboundPolicy, error)
+	UpdateOutboundPolicy(ctx context.Context, by store.Audit, update dto.ServerOutboundPolicyUpdate) (dto.ServerOutboundPolicy, error)
 }
 
 func (a *apiHandlers) getServerOutboundPolicy(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +50,7 @@ func (a *apiHandlers) putServerOutboundPolicy(w http.ResponseWriter, r *http.Req
 		writeProductError(w, http.StatusConflict, ErrorServerOutboundPolicyReadOnly, "the server was started without an editable configuration file", nil)
 		return
 	}
-	policy, err := manager.UpdateOutboundPolicy(update)
+	policy, err := manager.UpdateOutboundPolicy(r.Context(), a.audit(r), update)
 	if err != nil {
 		writeOutboundPolicyError(w, err, false)
 		return

@@ -84,7 +84,7 @@ func TestDeploymentRunsThroughRealAppAndFakeDriver(t *testing.T) {
 	if instances[0].ContainerID == "" || instances[0].DirectAddr == "" {
 		t.Fatalf("running instance missing runtime details: %+v", instances[0])
 	}
-	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("deploy", 0)
+	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "deploy", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

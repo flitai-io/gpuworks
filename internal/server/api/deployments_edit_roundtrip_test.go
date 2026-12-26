@@ -189,7 +189,7 @@ func TestLegacyPriorityDraftFollowsChangedNodeRequirement(t *testing.T) {
 	vendorNode(t, st, "new-ascend", "ascend", "cann", "910B4", 1, "192.0.2.73")
 	// Restore the old deployment's requirements, which did not record a vendor.
 	reqs := nodelabel.Requirements{nodelabel.KeyNode: {"auto-big"}}
-	if err := st.SetDeploymentRequirements(dep.ID, reqs, store.PlacementSpread); err != nil {
+	if err := st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, reqs, store.PlacementSpread); err != nil {
 		t.Fatal(err)
 	}
 	status, answer := putRequirements(t, h, dep.ID, `{"node_requirements":{"gpuworks.ai/node":["new-ascend"]}}`)
@@ -221,7 +221,7 @@ func TestLegacyStalePriorityCorrectionIsLive(t *testing.T) {
 	if err := st.SetDeploymentSleep(id, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentRequirements(id, nodelabel.Requirements{nodelabel.KeyNode: {"npu-node"}}, store.PlacementSpread); err != nil {
+	if err := st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), id, nodelabel.Requirements{nodelabel.KeyNode: {"npu-node"}}, store.PlacementSpread); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", id).Updates(map[string]any{
@@ -244,7 +244,7 @@ func TestLegacyConflictingDraftEnforcesPriorityEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(reqs, nodelabel.KeyVendor)
-	if err := st.SetDeploymentRequirements(id, reqs, store.PlacementSpread); err != nil {
+	if err := st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), id, reqs, store.PlacementSpread); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", id).Updates(map[string]any{

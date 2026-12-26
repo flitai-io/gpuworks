@@ -79,7 +79,7 @@ flowchart TD
 
 | 厂商 | dGPU | 成熟度 | 需要满足的条件 | 语义与已知边界 |
 |---|---|---|---|---|
-| NVIDIA | 支持 | stable | x86_64、glibc ≥ 2.17，宿主机驱动提供 `libcuda.so.1` 与 `libnvidia-ml.so.1` | 显存是硬上限；不提供算力上限（HAMi 的限流管不住 vLLM，见[语义](dgpu.md)） |
+| NVIDIA | 支持 | stable | amd64、arm64，glibc ≥ 2.17，宿主机驱动提供 `libcuda.so.1` 与 `libnvidia-ml.so.1` | 显存是硬上限；不提供算力上限（HAMi 的限流管不住 vLLM，见[语义](dgpu.md)） |
 | 昇腾 | 支持 | experimental | 宿主机的 device-share 权限满足要求；推理镜像需 glibc ≥ 2.33 | 在自有环境的 910B4 上，Docker 通过了平台 dGPU 推理与超配拒绝验证，nerdctl 只通过了节点级 dGPU 行为探针；云租机（矩阵中的 Gitee 环境）无权限执行 device-share，只能证明探测和整卡对话，不能当作 dGPU 通过；`aicore-quota` 不能据此承诺 20/80 吞吐比例 |
 | PPU | 支持 | experimental | HGGC 13.x、x86_64，Docker 或 Kubernetes 运行时 | 20/80 配置在繁忙时表现为加权 QoS（对端空闲时会借用余量），不是硬 SM 分区 |
 | 海光（DTK） | 支持 | experimental | Z100 / K100_AI / BW、x86_64，Docker 或 runveil/udocker；需原生 helper、宿主库和逐卡行为探针 | 原生 vdev，每实例一张卡；CU 随显存比例分配，不支持独立算力配额；仅报告 K100 或其他未适配型号时仍只支持整卡 |
@@ -172,11 +172,11 @@ flowchart TD
   （`PUT /api/v1/deployments/{id}/replicas`）按副本列出各自的节点，扩到多个多机副本。可以休眠。
 - RDMA 参数网络强制走 IB 传输：容器看不到 verbs 设备时启动直接失败，而不是静默退回 TCP（退回 TCP
   会让吞吐腰斩，这是设计成"大声失败"的原因，见 [ADR 0030](../adr/0030-network-objects.md)）。
-- **厂商边界**：参数网络分四种类型——主机以太网、主机 RDMA（NVIDIA、AMD、PPU、海光与昆仑芯，NCCL/RCCL/UCX/BKCL）、加速器 RDMA（昇腾 RoCE）和加速器 HCCS（昇腾 A3/910C 灵衢）。
+- **厂商边界**：参数网络分五种类型——主机以太网、主机 RDMA（NVIDIA、AMD、PPU、海光与昆仑芯，NCCL/RCCL/UCX/BKCL）、加速器 RDMA（昇腾 RoCE）、加速器 HCCS（昇腾 A3/910C 灵衢）和加速器 UB（同一 SuperPod 内的 1DMESH 直连）。
   - **NVIDIA**：主机以太网或主机 RDMA 参数网络均已验证。
   - **AMD（ROCm）**：支持 vLLM 多机与 PP（走 vLLM `mp` 后端，RCCL 沿用 `NCCL_*` 网络变量）；已在两台 MI325X 上实测 `PP=2` 与跨机 `TP=2`，其余卡型与 RDMA 组合以[支持矩阵](../reference/support-matrix.md)为准。
   - **PPU / 海光**：平台已开放多机推理能力并走主机以太网或主机 RDMA 参数网络；实际组合与镜像要求以[支持矩阵](../reference/support-matrix.md)和部署评估为准。
-  - **昇腾**：多机必须共用一个加速器 RDMA 或加速器 HCCS 网络（`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`）。
+  - **昇腾**：多机必须共用一个加速器 RDMA、HCCS 或 UB 网络（`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`）。
   - **昆仑芯**：支持整卡多机，跨机 TP 需主机 RDMA 参数网络与宿主机 XDR 设备（见[昆仑 P800 部署](../how-to/kunlun-p800.md)）。
   - 主机 RDMA 参数网络不能用在 runveil（`udocker` driver）节点上（`COMPUTE_NETWORK_RUNTIME`）；Apple、沐曦、天数智芯、摩尔线程暂不开放多机推理。
 - 一个 rank 所在节点离线会让整组失败并重建，跨机越多故障面越大。节点离线超过部署的重调度等待时间（默认 10 分钟）后，平台会只换掉失联的 rank、不消耗重试次数，见[节点失联重调度](../how-to/node-failover.md)。
@@ -223,27 +223,30 @@ flowchart TD
 
 **各厂商的支持边界**（依据：`internal/server/pdmode` 与 [ADR 0028](../adr/0028-pd-disaggregated-deployment.md)）：
 
+模式名按「引擎-厂商-连接器-传输方式」排列。跨厂商模式省略厂商，由启动配置选择传输协议的模式省略传输方式。旧部署和已导出的模板可以继续使用旧名称。
+
 | PD 模式 | 引擎 / 厂商 | KV 传输 | 验证状态 |
 |---|---|---|---|
-| `vllm-nixl` | vLLM / NVIDIA、AMD | UCX（走参数网络） | 已验证：NVIDIA 同机、跨机以太、角色内跨机；AMD MI300X 以太网 UCX TCP（AMD RDMA 路径未经真机验证） |
-| `vllm-ascend-mooncake` | vLLM / 昇腾 | NPU 自带 RoCE 口（HCCL） | 已验证：两台 910B4 跨机；P、D 的 NPU 必须在 NPU 网络上互通 |
-| `vllm-mooncake` | vLLM 0.21 / 海光 | Mooncake 传输引擎（走参数网络，RDMA 或 TCP） | 已验证：海光 K100 同机两卡、TP 1，含 GDN 混合模型（需 r4 镜像）；跨机与 RDMA 未验证 |
-| `sglang-mooncake` | SGLang / 海光 | Mooncake RDMA（走主机 RDMA 参数网络） | **未验证** |
-| `sglang-nixl` | SGLang / NVIDIA | UCX（走参数网络） | 已验证：SGLang 0.5.21，两台 L20 跨机以太，prefill TP 2 跨两台（角色内跨机）、decode TP 1 |
-| `sglang-ppu-ipc` | SGLang / PPU | 同机卡间 IPC（Mooncake NVLink 传输） | 已验证：PPU ZW810E 同机两卡、TP 1；P、D 必须在同一节点 |
-| `sglang-ppu-mooncake` | SGLang / PPU | Mooncake RDMA（走主机 RDMA 参数网络） | 已验证：PPU ZW810E 经 RoCE 网卡，TP 1；节点须加载 `alixpu_peermem` |
-| `vllm-ppu-mooncake` | vLLM / PPU | Mooncake RDMA（走主机 RDMA 参数网络） | 已验证：PPU ZW810E 经 RoCE 网卡，TP 1；节点须加载 `alixpu_peermem` |
+| `vllm-nixl-ucx` | vLLM / NVIDIA、AMD | UCX（走参数网络） | 已验证：NVIDIA 同机、跨机以太、角色内跨机；AMD MI300X 以太网 UCX TCP（AMD RDMA 路径未经真机验证） |
+| `vllm-ascend-mooncake-hccl` | vLLM / 昇腾 | NPU 自带 RoCE 口（HCCL） | **已验证**：两台 910B4 跨机；P、D 的 NPU 必须在 NPU 网络上互通 |
+| `vllm-mooncake` | vLLM 0.21 / 海光、vLLM 0.28.1 / 摩尔线程 | Mooncake 传输引擎（走参数网络，RDMA 或 TCP） | **已验证**：海光 K100 同机两卡、TP 1，含 GDN 混合模型（需 r4 镜像）；跨机与 RDMA 未验证 |
+| `sglang-hygon-mooncake-rdma` | SGLang / 海光 | Mooncake RDMA（走主机 RDMA 参数网络） | **未验证** |
+| `sglang-nvidia-nixl-ucx` | SGLang / NVIDIA | UCX（走参数网络） | **已验证**：SGLang 0.5.21，两台 L20 跨机以太，prefill TP 2 跨两台（角色内跨机）、decode TP 1 |
+| `sglang-nvidia-mooncake-rdma` | SGLang / NVIDIA | Mooncake RDMA（走主机 RDMA 参数网络） | **未验证**：待跨机实测，需手动配置 |
+| `sglang-ppu-mooncake-ipc` | SGLang / PPU | Mooncake IPC（同机卡间） | **已验证**：PPU ZW810E 同机两卡、TP 1；P、D 必须在同一节点 |
+| `sglang-ppu-mooncake-rdma` | SGLang / PPU | Mooncake RDMA（走主机 RDMA 参数网络） | **已验证**：PPU ZW810E 经 RoCE 网卡，TP 1；节点须加载 `alixpu_peermem` |
+| `vllm-ppu-mooncake-rdma` | vLLM / PPU | Mooncake RDMA（走主机 RDMA 参数网络） | **已验证**：PPU ZW810E 经 RoCE 网卡，TP 1；节点须加载 `alixpu_peermem` |
 
-`sglang-ppu-ipc` 只在一台主机的卡之间传 KV，放置到多个节点会被拒绝（`PD_SAME_NODE_REQUIRED`）；
+`sglang-ppu-mooncake-ipc` 只在一台主机的卡之间传 KV，放置到多个节点会被拒绝（`PD_SAME_NODE_REQUIRED`）；
 它需要带 PD 补丁的 PPU SGLang 镜像（`hggc13.0-sglang0.5.13-r3` 起），并关闭重叠调度。
-`sglang-ppu-mooncake`、`vllm-ppu-mooncake` 经 RoCE 网卡传 KV，可以跨机：节点必须在主机 RDMA 参数网络上（单机也一样，
+`sglang-ppu-mooncake-rdma`、`vllm-ppu-mooncake-rdma` 经 RoCE 网卡传 KV，可以跨机：节点必须在主机 RDMA 参数网络上（单机也一样，
 否则拒绝 `PD_NETWORK_RDMA_REQUIRED`），并加载 PPU 的 peer memory 模块 `alixpu_peermem`，让网卡能注册卡的显存。
 没加载的节点在节点详情「健康检查」的 **GPUDirect RDMA** 一列显示警告并给出修复命令，诊断报告同样列出；
 手动选到这样的节点会被拒绝（`PD_PEER_MEMORY_MISSING`），自动放置跳过它们，一个都不剩时返回 `PD_PEER_MEMORY_NONE`。
 海光只有 vLLM 0.21 的镜像带 Mooncake，0.18.1 的镜像不能用于 PD。
-`sglang-mooncake` 在海光上经 RDMA 网卡传 KV，节点必须在主机 RDMA 参数网络上（单机也一样，否则拒绝 `PD_NETWORK_RDMA_REQUIRED`）。
-TP 规则按模式不同：`vllm-nixl` 要求 decode TP ≥ prefill TP，`vllm-ascend-mooncake` 要求
-prefill TP ≥ decode TP，其余模式平台不比较 TP，由引擎配对（SGLang 按注意力 TP 配对）；`sglang-mooncake` 另要求 decode 的 PP 等于 prefill 的 PP 或为 1。
+`sglang-hygon-mooncake-rdma` 在海光上经 RDMA 网卡传 KV，节点必须在主机 RDMA 参数网络上（单机也一样，否则拒绝 `PD_NETWORK_RDMA_REQUIRED`）。
+TP 规则按模式不同：`vllm-nixl-ucx` 要求 decode TP ≥ prefill TP，`vllm-ascend-mooncake-hccl` 要求
+prefill TP ≥ decode TP，其余模式平台不比较 TP，由引擎配对（SGLang 按注意力 TP 配对）；`sglang-hygon-mooncake-rdma` 和 `sglang-nvidia-mooncake-rdma` 另要求 decode 的 PP 等于 prefill 的 PP 或为 1。
 
 **代价与限制**：
 
@@ -255,8 +258,8 @@ prefill TP ≥ decode TP，其余模式平台不比较 TP，由引擎配对（SG
 - KV Offload 只在 prefill 上生效；不能在自定义参数里写 `--kv-transfer-config` 或
   `--kv-offloading-size`。
 - 与 sleep、dGPU 叠加时评估会给"未验证"警告（`PD_UNVERIFIED_COMBINATION`）。
-- `sglang-nixl`、`sglang-mooncake`、`sglang-ppu-ipc`、`sglang-ppu-mooncake` 的 decode 不能独立计算 prefill，所以没有降级、也不能把 prefill 缩到 0；
-  `vllm-ppu-mooncake` 也只支持返回 503（降级未验证）；其余模式默认
+- `sglang-nvidia-nixl-ucx`、`sglang-hygon-mooncake-rdma`、`sglang-nvidia-mooncake-rdma`、`sglang-ppu-mooncake-ipc`、`sglang-ppu-mooncake-rdma` 的 decode 不能独立计算 prefill，所以没有降级、也不能把 prefill 缩到 0；
+  `vllm-ppu-mooncake-rdma` 也只支持返回 503（降级未验证）；其余模式默认
   在 prefill 不可用时降级到 decode 本地完成（`fallback: decode`），也可设为直接返回 503。
 - 已知缺陷：引擎进程在实例就绪后退出时，平台暂时不会发现，PD 下表现为网关持续降级。
 

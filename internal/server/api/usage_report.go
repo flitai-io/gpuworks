@@ -22,7 +22,7 @@ type UsageReport interface {
 	Counters() *usagereport.Counters
 	Status() dto.UsageReportStatus
 	// SetEnabled saves usage_report in server.yaml and applies it at once.
-	SetEnabled(on bool) error
+	SetEnabled(ctx context.Context, by store.Audit, on bool) error
 	// Preview is the next report exactly as it would be sent.
 	Preview(ctx context.Context) ([]byte, error)
 }
@@ -36,7 +36,7 @@ type UsageReport interface {
 // tenant child table (ADR 0099 decision 1).
 type Notices interface {
 	List(tenant store.TenantID, userID uint) (dto.NoticeList, error)
-	MarkRead(tenant store.TenantID, userID uint, ids []string) error
+	MarkRead(a store.Audit, tenant store.TenantID, userID uint, ids []string) error
 	// Refresh fetches the publisher's notices in the background unless they
 	// were fetched recently; it returns at once. Update checks call it, so
 	// notices are fetched exactly when the channel is.
@@ -74,7 +74,7 @@ func (a *apiHandlers) putUsageReportEnabled(w http.ResponseWriter, r *http.Reque
 		writeProductError(w, http.StatusConflict, ErrorUsageReportReadOnly, "the server was started without server.yaml", nil)
 		return
 	}
-	if err := a.d.UsageReport.SetEnabled(*req.Enabled); err != nil {
+	if err := a.d.UsageReport.SetEnabled(r.Context(), a.audit(r), *req.Enabled); err != nil {
 		writeServerSettingsError(w, err)
 		return
 	}
@@ -135,11 +135,12 @@ func (a *apiHandlers) postNoticesRead(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if a.d.Notices == nil {
+		MarkAuditUnchanged(r.Context())
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	claims, _ := a.claimsFromRequest(r)
-	if err := a.d.Notices.MarkRead(requestTenant(r), claims.UserID, req.IDs); err != nil {
+	if err := a.d.Notices.MarkRead(a.audit(r), requestTenant(r), claims.UserID, req.IDs); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

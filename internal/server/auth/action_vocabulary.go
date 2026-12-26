@@ -123,6 +123,7 @@ const (
 	ActionPluginsManage
 
 	ActionAuditVerify
+	ActionAuditRetentionSet
 )
 
 var actionVocabulary = [...]actionDef{
@@ -208,4 +209,5 @@ var actionVocabulary = [...]actionDef{
 	ActionPluginsRead:           {"plugins.read", ScopePlatform, LevelAdmin},
 	ActionPluginsManage:         {"plugins.manage", ScopePlatform, LevelAdmin},
 	ActionAuditVerify:           {"audit.verify", ScopePlatform, LevelAdmin},
+	ActionAuditRetentionSet:     {"audit.retention_set", ScopePlatform, LevelAdmin},
 }

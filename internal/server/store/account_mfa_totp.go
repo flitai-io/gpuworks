@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"time"
@@ -78,7 +79,7 @@ func (t *TenantStore) BeginTOTPEnrollment(id uint, now time.Time) (*TOTPEnrollme
 // not issued to this account or expired, ErrMFACodeInvalid for a wrong code,
 // ErrMFAAlreadyEnrolled when the account got a TOTP factor since. The code
 // counts as used.
-func (t *TenantStore) EnableTOTP(id uint, token, code string, now time.Time) error {
+func (t *TenantStore) EnableTOTP(a Audit, id uint, token, code string, now time.Time) error {
 	box := t.s.secretbox
 	if box == nil {
 		return ErrMFAUnavailable
@@ -99,7 +100,7 @@ func (t *TenantStore) EnableTOTP(id uint, token, code string, now time.Time) err
 	if err != nil {
 		return err
 	}
-	return t.db().Transaction(func(tx *gorm.DB) error {
+	return t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		var u User
 		if err := t.users(tx).First(&u, id).Error; err != nil {
 			return sessionLookupError(err)
@@ -114,7 +115,10 @@ func (t *TenantStore) EnableTOTP(id uint, token, code string, now time.Time) err
 		if err := t.mark(tx).Create(&f).Error; err != nil {
 			return err
 		}
-		return t.mark(tx).Create(&TOTPFactor{FactorID: f.ID, TenantID: t.id, Secret: sealed, LastStep: step}).Error
+		if err := t.mark(tx).Create(&TOTPFactor{FactorID: f.ID, TenantID: t.id, Secret: sealed, LastStep: step}).Error; err != nil {
+			return err
+		}
+		return rec.ok(UserAuditObject(&u))
 	})
 }
 

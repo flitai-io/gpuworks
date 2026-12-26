@@ -122,7 +122,7 @@ func (a *apiHandlers) addProvider(w http.ResponseWriter, r *http.Request) {
 	if !validateName(w, req.Name) {
 		return
 	}
-	p, err := a.d.Providers.Add(r.Context(), req.Kind, req.Name, provider.Credentials{
+	p, err := a.d.Providers.AddAudited(r.Context(), a.audit(r), req.Kind, req.Name, provider.Credentials{
 		Endpoint: req.Endpoint, APIKey: req.APIKey, PublicKey: req.PublicKey, PrivateKey: req.PrivateKey, Extra: req.Extra,
 	})
 	if err != nil {
@@ -157,7 +157,7 @@ func (a *apiHandlers) updateProvider(w http.ResponseWriter, r *http.Request) {
 	if !validateName(w, req.Name) {
 		return
 	}
-	updated, err := a.d.Providers.Update(r.Context(), id, firstNonEmpty(strings.TrimSpace(req.Name), p.Name), provider.Credentials{
+	updated, err := a.d.Providers.UpdateAudited(r.Context(), a.audit(r), id, firstNonEmpty(strings.TrimSpace(req.Name), p.Name), provider.Credentials{
 		Endpoint: req.Endpoint, APIKey: req.APIKey, PublicKey: req.PublicKey, PrivateKey: req.PrivateKey, Extra: req.Extra,
 	})
 	if err != nil {
@@ -173,7 +173,7 @@ func (a *apiHandlers) syncProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := parseUint(chi.URLParam(r, "id"))
-	insts, err := a.d.Providers.Sync(r.Context(), id)
+	insts, err := a.d.Providers.SyncAudited(r.Context(), a.audit(r), id)
 	if err != nil {
 		writeErr(w, statusProviderFailed, err)
 		return
@@ -222,6 +222,7 @@ func (a *apiHandlers) providerInstances(w http.ResponseWriter, r *http.Request) 
 		GPUCount       int                      `json:"gpu_count"`
 		Power          string                   `json:"power"`
 		PricePerHr     float64                  `json:"price_per_hr"`
+		PriceCurrency  string                   `json:"price_currency,omitempty"`
 		Region         string                   `json:"region"`
 		PublicIP       string                   `json:"public_ip"`
 		SSHPort        int                      `json:"ssh_port"`
@@ -241,7 +242,7 @@ func (a *apiHandlers) providerInstances(w http.ResponseWriter, r *http.Request) 
 		}
 		out = append(out, instanceDTO{
 			ExternalID: p.ExternalID, Name: p.Name, GPUModel: p.GPUModel, GPUCount: p.GPUCount,
-			Power: p.Power, PricePerHr: p.PricePerHr, Region: p.Region, PublicIP: p.PublicIP,
+			Power: p.Power, PricePerHr: p.PricePerHr, PriceCurrency: caps.BillingCurrency, Region: p.Region, PublicIP: p.PublicIP,
 			SSHPort: p.SSHPort, SSHUser: p.SSHUser, SSHConnections: connections, Kind: p.Kind, NodeID: p.NodeID,
 			Actions: provider.InstanceActions(caps, p.Power, p.NodeID, p.ManagedCluster, p.HPCClusterID),
 		})
@@ -261,11 +262,13 @@ func (a *apiHandlers) createProviderInstance(w http.ResponseWriter, r *http.Requ
 	if !validateName(w, req.Name) || !a.nodeEnrollmentOpen(w) {
 		return
 	}
-	inst, err := a.d.Providers.CreateInstance(r.Context(), parseUint(chi.URLParam(r, "id")), req)
+	id := parseUint(chi.URLParam(r, "id"))
+	inst, err := a.d.Providers.CreateInstance(r.Context(), id, req)
 	if err != nil {
 		writeProviderOpErr(w, err)
 		return
 	}
+	a.appendProviderAudit(r, id)
 	writeJSON(w, http.StatusCreated, inst)
 }
 
@@ -274,7 +277,7 @@ func (a *apiHandlers) deleteProviderInstance(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusServiceUnavailable, unavailable(errNoProviders))
 		return
 	}
-	err := a.d.Providers.DeleteInstance(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "externalID"))
+	err := a.d.Providers.DeleteInstanceAudited(r.Context(), a.audit(r), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "externalID"))
 	if err != nil {
 		writeProviderOpErr(w, err)
 		return
@@ -303,11 +306,13 @@ func (a *apiHandlers) powerProviderInstance(w http.ResponseWriter, r *http.Reque
 		writeProductError(w, http.StatusBadRequest, ErrorProviderActionInvalid, "action must be on or off", nil)
 		return
 	}
-	err := a.d.Providers.Power(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "externalID"), on)
+	id := parseUint(chi.URLParam(r, "id"))
+	err := a.d.Providers.Power(r.Context(), id, chi.URLParam(r, "externalID"), on)
 	if err != nil {
 		writeProviderOpErr(w, err)
 		return
 	}
+	a.appendProviderAudit(r, id)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "accepted"})
 }
 
@@ -320,11 +325,13 @@ func (a *apiHandlers) resizeProviderInstance(w http.ResponseWriter, r *http.Requ
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	err := a.d.Providers.ResizeInstance(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "externalID"), req)
+	id := parseUint(chi.URLParam(r, "id"))
+	err := a.d.Providers.ResizeInstance(r.Context(), id, chi.URLParam(r, "externalID"), req)
 	if err != nil {
 		writeProviderOpErr(w, err)
 		return
 	}
+	a.appendProviderAudit(r, id)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "accepted"})
 }
 
@@ -383,10 +390,13 @@ func (a *apiHandlers) getSettings(w http.ResponseWriter, r *http.Request) {
 	// The telemetry export setting holds encrypted header values; it is read
 	// through its own route only.
 	delete(out, store.SettingTelemetryExport.String())
+	delete(out, store.SettingTemplateRepository.String())
 	// Branding carries an inline logo; it is read through /branding only.
 	delete(out, store.SettingBranding.String())
 	// Data retention has its bounds and status beside it on its own route.
 	delete(out, store.SettingDataRetention.String())
+	// Audit retention is managed through Host.AuditRetention / SetAuditRetention only.
+	delete(out, store.SettingAuditRetentionDays.String())
 	// Access address is validated and converged through its own route only.
 	delete(out, store.SettingAccessAddress.String())
 	// The business settings a cluster keeps here instead of server.yaml that
@@ -412,6 +422,10 @@ var serverFileSettingRoutes = map[store.SettingKey]string{
 
 func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 	key := chi.URLParam(r, "key")
+	if key == store.SettingTemplateRepository.String() {
+		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "use the template repository settings endpoint", map[string]any{"setting": key, "route": "/api/v1/server/template-repository"})
+		return
+	}
 	if store.IsInternalSchedulingSetting(store.SettingKey(key)) {
 		writeErr(w, http.StatusForbidden, store.ErrInternalSchedulingSetting)
 		return
@@ -441,6 +455,10 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 	}
 	if key == store.SettingDataRetention.String() {
 		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "data_retention is set through PUT /api/v1/data-retention", map[string]any{"setting": key, "route": "/api/v1/data-retention"})
+		return
+	}
+	if key == store.SettingAuditRetentionDays.String() {
+		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "audit_retention_days is managed through the audit retention endpoint", map[string]any{"setting": key, "route": "/api/v1/audit-events/retention"})
 		return
 	}
 	if key == store.SettingAccessAddress.String() {
@@ -529,11 +547,11 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 	// The generic settings route carries an arbitrary key from the URL path.
 	// This is the one boundary where an untyped key legitimately enters the
 	// store; every in-process caller names a store.Setting* constant instead.
-	if err := setSettingWithWriteRetry(r.Context(), a.d.Store.RuntimeBackend(), func(ctx context.Context) error {
-		if handled, err := a.saveAuthOrSessionSetting(ctx, store.SettingKey(key), body); handled {
+	if err := setSettingWithWriteRetry(r.Context(), a.d.Store.RuntimeBackend(), a.audit(r), func(ctx context.Context, by store.Audit) error {
+		if handled, err := a.saveAuthOrSessionSetting(ctx, by, store.SettingKey(key), body); handled {
 			return err
 		}
-		return a.d.Store.SetBusinessSetting(ctx, store.SettingKey(key), string(body))
+		return a.d.Store.SetBusinessSetting(ctx, by, store.SettingKey(key), string(body))
 	}, settingsWriteRetryBudget); err != nil {
 		var settingsErr *ServerSettingsError
 		if errors.As(err, &settingsErr) {

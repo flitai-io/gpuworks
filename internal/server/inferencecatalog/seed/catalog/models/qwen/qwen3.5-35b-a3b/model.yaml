@@ -183,9 +183,9 @@ specs:
   display_name_en: V100 (Volta) · FP8 · 1CatRT
   scenario: balanced
   engine: callable
-  image: quay.io/gpuworks/gpuworks-runner:cuda12.8-v100-onecat2.0.0-r1
+  image: quay.io/gpuworks/gpuworks-runner:cuda12.8-v100-onecat2.0.0-r1@sha256:52c0048899e626c9bff480b053b7dec56f7af215a6bc4ad1cb07a5bb1a978383
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda12.8-v100-onecat2.0.0-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda12.8-v100-onecat2.0.0-r1@sha256:52c0048899e626c9bff480b053b7dec56f7af215a6bc4ad1cb07a5bb1a978383
   weights:
     quantization: fp8
     sources:

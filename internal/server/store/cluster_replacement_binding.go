@@ -41,8 +41,19 @@ func toClusterMembers(in []ClusterLiveMember) []cluster.Member {
 // (ADR 0137 decision 22). Binding rules are validated inside the same
 // transaction that creates the invitation.
 func (s *Store) IssueClusterInvitationWithReplacement(ctx context.Context, clusterID string, issuedBy uint, validFor time.Duration, origin, replacesKey string, liveMembers []ClusterLiveMember) (ClusterInvitation, string, error) {
+	return s.issueClusterInvitationWithReplacement(ctx, nil, clusterID, issuedBy, validFor, origin, replacesKey, liveMembers)
+}
+
+// IssueClusterInvitationWithReplacementAudited is
+// IssueClusterInvitationWithReplacement recording the invitation in the same
+// transaction.
+func (s *Store) IssueClusterInvitationWithReplacementAudited(ctx context.Context, a Audit, clusterID string, issuedBy uint, validFor time.Duration, origin, replacesKey string, liveMembers []ClusterLiveMember) (ClusterInvitation, string, error) {
+	return s.issueClusterInvitationWithReplacement(ctx, &a, clusterID, issuedBy, validFor, origin, replacesKey, liveMembers)
+}
+
+func (s *Store) issueClusterInvitationWithReplacement(ctx context.Context, a *Audit, clusterID string, issuedBy uint, validFor time.Duration, origin, replacesKey string, liveMembers []ClusterLiveMember) (ClusterInvitation, string, error) {
 	if replacesKey == "" {
-		return s.IssueClusterInvitationWithOrigin(ctx, clusterID, issuedBy, validFor, origin)
+		return s.issueClusterInvitationWithOrigin(ctx, a, clusterID, issuedBy, validFor, origin)
 	}
 	if !validClusterDigest(replacesKey, 32) {
 		return ClusterInvitation{}, "", replacementBindingRefused(replacementReasonTargetNotMember, replacesKey)
@@ -62,7 +73,11 @@ func (s *Store) IssueClusterInvitationWithReplacement(ctx context.Context, clust
 		return ClusterInvitation{}, "", errors.New("generate cluster invitation")
 	}
 	var invitation ClusterInvitation
-	err := s.clusterWriteTransaction(ctx, func(tx *gorm.DB) error {
+	var by Audit
+	if a != nil {
+		by = *a
+	}
+	err := s.auditedTx(ctx, by, s.clusterWriteTransaction, func(tx *gorm.DB, rec *auditTx) error {
 		if err := requireClusterIdentity(tx, clusterID); err != nil {
 			return err
 		}
@@ -88,7 +103,13 @@ func (s *Store) IssueClusterInvitationWithReplacement(ctx context.Context, clust
 			CreatedAt:                  now,
 			ExpiresAt:                  now.Add(validFor),
 		}
-		return tx.Create(&invitation).Error
+		if err := tx.Create(&invitation).Error; err != nil {
+			return err
+		}
+		if a == nil {
+			return nil
+		}
+		return rec.ok(ClusterInvitationAuditObject(invitation.TokenHash))
 	})
 	if err != nil {
 		return ClusterInvitation{}, "", err
@@ -106,6 +127,17 @@ var ErrClusterLiveMembersUnavailable = errors.New("live cluster membership is te
 // all Decision 22 binding rules (including same_address and same_member) inside
 // the same transaction so any refusal rolls back without consuming the token.
 func (s *Store) ClaimClusterInvitationWithReplacement(ctx context.Context, clusterID, token, keyFingerprint, address, origin string, liveMembers []ClusterLiveMember, liveErr error) (ClusterAdmission, error) {
+	return s.claimClusterInvitationWithReplacement(ctx, nil, clusterID, token, keyFingerprint, address, origin, liveMembers, liveErr)
+}
+
+// ClaimClusterInvitationWithReplacementAudited is
+// ClaimClusterInvitationWithReplacement recording the admission in the same
+// transaction with the invitation's non-secret reference as CredentialRef.
+func (s *Store) ClaimClusterInvitationWithReplacementAudited(ctx context.Context, a Audit, clusterID, token, keyFingerprint, address, origin string, liveMembers []ClusterLiveMember, liveErr error) (ClusterAdmission, error) {
+	return s.claimClusterInvitationWithReplacement(ctx, &a, clusterID, token, keyFingerprint, address, origin, liveMembers, liveErr)
+}
+
+func (s *Store) claimClusterInvitationWithReplacement(ctx context.Context, a *Audit, clusterID, token, keyFingerprint, address, origin string, liveMembers []ClusterLiveMember, liveErr error) (ClusterAdmission, error) {
 	if !validClusterDigest(token, 32) || !validClusterDigest(keyFingerprint, 32) {
 		return ClusterAdmission{}, ErrClusterInvitationRejected
 	}
@@ -121,7 +153,14 @@ func (s *Store) ClaimClusterInvitationWithReplacement(ctx context.Context, clust
 		return ClusterAdmission{}, err
 	}
 	var admission ClusterAdmission
-	err = s.membershipWriteTransaction(ctx, func(tx *gorm.DB) error {
+	var by Audit
+	if a != nil {
+		by = *a
+		by.ActorName = address
+	}
+	err = s.auditedTx(ctx, by, func(ctx context.Context, fn func(*gorm.DB) error) error {
+		return s.membershipWriteTransaction(ctx, fn)
+	}, func(tx *gorm.DB, rec *auditTx) error {
 		if err := requireClusterIdentity(tx, clusterID); err != nil {
 			return err
 		}
@@ -163,7 +202,14 @@ func (s *Store) ClaimClusterInvitationWithReplacement(ctx context.Context, clust
 		if err := tx.Create(&admission).Error; err != nil {
 			return err
 		}
-		return advanceClusterAuthorization(tx)
+		if err := advanceClusterAuthorization(tx); err != nil {
+			return err
+		}
+		if a == nil {
+			return nil
+		}
+		rec.audit.CredentialRef = ClusterInvitationRef(invitation.TokenHash)
+		return rec.ok(ClusterMemberAuditObject(keyFingerprint, address))
 	})
 	if err != nil {
 		return ClusterAdmission{}, err
@@ -278,7 +324,7 @@ func (s *Store) ClusterAdmissionReplacesKey(ctx context.Context, clusterID, keyF
 		return "", nil
 	}
 	var replaces string
-	err := s.membershipTransaction(ctx, func(tx *gorm.DB) error {
+	err := s.clusterReadTransaction(ctx, func(tx *gorm.DB) error {
 		var admissions []ClusterAdmission
 		if err := tx.Where("key_fingerprint = ?", keyFingerprint).Limit(1).Find(&admissions).Error; err != nil {
 			return err

@@ -2,6 +2,7 @@ package store
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,7 +12,6 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/store/pstate"
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
@@ -60,7 +60,7 @@ type nodeDeletion struct {
 	nodes       []Node
 	deployments map[uint]deletedDeployment
 	removals    []InstanceEvent
-	leftWith    []string
+	leftWith    []Instance
 }
 
 // deleteNodesTx removes the nodes uuids in tx and clears the records that
@@ -135,9 +135,7 @@ func deleteNodesTx(tx *gorm.DB, uuids []string, opt nodeDeleteOptions) (nodeDele
 		return out, err
 	}
 	out.removals = removed
-	for _, inst := range leaving {
-		out.leftWith = append(out.leftWith, inst.UUID)
-	}
+	out.leftWith = leaving
 	if err := deleteNodeRows(tx, doomed); err != nil {
 		return out, err
 	}
@@ -183,8 +181,8 @@ func nodeRefusals(tx *gorm.DB, ids []uint, opt nodeDeleteOptions) (map[uint]erro
 	for _, r := range running {
 		instances[r.NodeID] = r.N
 	}
-	var pending []uint
-	if err := nodeRowsOf(tx.Model(&ModelFile{}), ids).Distinct("node_id").Where("state = ?", proto.MFDeleting).Pluck("node_id", &pending).Error; err != nil {
+	pending, err := pendingModelRemovalNodes(tx, ids)
+	if err != nil {
 		return nil, nil, err
 	}
 	for _, id := range ids {
@@ -312,15 +310,39 @@ func (s *Store) DeleteNodes(uuids []string) ([]NodeDeleteResult, error) {
 // deleteNodes runs deleteNodesTx in one transaction and announces what it
 // deleted once that commits.
 func (s *Store) deleteNodes(uuids []string, opt nodeDeleteOptions) ([]NodeDeleteResult, error) {
+	return s.deleteNodesAudited(context.Background(), nil, uuids, opt)
+}
+
+func (s *Store) deleteNodesAudited(ctx context.Context, audit *Audit, uuids []string, opt nodeDeleteOptions) ([]NodeDeleteResult, error) {
 	var gone nodeDeletion
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB, rec *auditTx) error {
 		var err error
 		gone, err = deleteNodesTx(tx, uuids, opt)
-		return err
-	}); err != nil {
+		if err != nil {
+			return err
+		}
+		if rec != nil && len(gone.nodes) > 0 {
+			objs := make([]AuditObject, len(gone.nodes))
+			for i := range gone.nodes {
+				objs[i] = NodeAuditObject(&gone.nodes[i])
+			}
+			rec.afterCommit(func() { s.publishNodeDeletion(gone) })
+			return rec.ok(objs...)
+		}
+		return nil
+	}
+	var err error
+	if audit != nil {
+		err = s.auditedTx(ctx, *audit, txOn(s.db), write)
+	} else {
+		err = s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
+		if err == nil {
+			s.publishNodeDeletion(gone)
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
-	s.publishNodeDeletion(gone)
 	return gone.results, nil
 }
 
@@ -339,7 +361,7 @@ func (s *Store) publishNodeDeletion(gone nodeDeletion) {
 	// other: what is cached by the instance generation (the gateway's
 	// routes, wake leases) is stale without them (GWKS-599).
 	for _, inst := range gone.leftWith {
-		s.Bus.PublishChange("instance", inst, "deleted")
+		s.publishOwned(inst.TenantID, "instance", inst.UUID, "deleted")
 	}
 	for _, n := range gone.nodes {
 		s.clearCrossSourceConflictNode(n.ID)

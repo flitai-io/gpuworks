@@ -203,12 +203,12 @@ func (a *apiHandlers) onlineSelection(w http.ResponseWriter, r *http.Request, re
 		return nil
 	}
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, catalogInvalid(err))
+		writeErr(w, http.StatusBadRequest, inferencecatalog.DocumentInvalid(err))
 		return nil
 	}
 	rows, err := inferencecatalog.ToFlatStoreModels(catalog)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, catalogInvalid(err))
+		writeErr(w, http.StatusBadRequest, inferencecatalog.DocumentInvalid(err))
 		return nil
 	}
 	return &onlineSpec{publication: &snapshot.publication, rows: rows, files: tree}
@@ -245,22 +245,11 @@ func (a *apiHandlers) importOnlineTemplate(w http.ResponseWriter, r *http.Reques
 	if selected == nil {
 		return
 	}
-	rows, publication := selected.rows, selected.publication
-	channel := chi.URLParam(r, "channel")
-	err := a.updateCatalog(func(change *catalogChange) error {
-		if err := change.put(selected.files); err != nil {
-			return err
-		}
-		change.attach(rows)
-		return a.d.Store.ImportOnlineInferenceSpec(rows, req.Overwrite, channel, publication.Version)
-	})
+	spec := inferencecatalog.OnlineSpec{Rows: selected.rows, Files: selected.files, Channel: chi.URLParam(r, "channel"), Version: selected.publication.Version}
+	templateID, err := a.auditedTemplateLibrary(r).ImportOnline(spec, req.Overwrite)
 	if err != nil {
-		if errors.Is(err, store.ErrInferenceCatalogConflict) {
-			writeProductError(w, http.StatusConflict, ErrorOnlineSpecConflict, "a user spec with this name already exists", nil)
-		} else {
-			writeErr(w, http.StatusInternalServerError, err)
-		}
+		writeTemplateLibraryErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.OnlineTemplateImported{Channel: channel, TemplateID: rows[0].ID, SpecName: req.SpecName, Version: publication.Version})
+	writeJSON(w, http.StatusOK, dto.OnlineTemplateImported{Channel: spec.Channel, TemplateID: templateID, SpecName: req.SpecName, Version: spec.Version})
 }

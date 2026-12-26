@@ -1,3 +1,4 @@
+import { useConsoleActions } from "../../extensions/featureAccess";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
@@ -13,24 +14,24 @@ import { OutboundHostAccess, useOutboundHostAccess } from "../../components/Outb
 import ArchiveURLResolveAlert from "./ArchiveURLResolveAlert";
 import { bytes } from "./ImagePageHelpers";
 
-export function ArchiveAddressField({ id, name, url, onChange, onResolve, loading, disabled = false, variant = "secondary" }: {
+export function ArchiveAddressField({ id, name, url, onChange, onResolve, loading, disabled = false, readOnly = false, variant = "secondary" }: {
   id: string; name: string; url: string; onChange: (value: string) => void;
-  onResolve: () => void; loading: boolean; disabled?: boolean; variant?: "primary" | "secondary";
+  onResolve: () => void; loading: boolean; disabled?: boolean; readOnly?: boolean; variant?: "primary" | "secondary";
 }) {
   const { t } = useTranslation("images");
   return (
     <Field>
       <FieldLabel htmlFor={id}>{t("import.url.label")}</FieldLabel>
       <div className="flex items-center gap-2">
-        <Input id={id} name={name} value={url} disabled={disabled}
+        <Input id={id} name={name} value={url} disabled={disabled} readOnly={readOnly}
           placeholder="https://containerimages.example/runner.tar"
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={(event) => {
+          onChange={readOnly ? undefined : (event) => onChange(event.target.value)}
+          onKeyDown={readOnly ? undefined : (event) => {
             if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
             event.preventDefault();
             if (!loading) onResolve();
           }} />
-        <Button type="button" variant={variant} disabled={disabled} loading={loading} onClick={onResolve}>{t("import.url.resolve")}</Button>
+        {!readOnly && <Button type="button" variant={variant} disabled={disabled} loading={loading} onClick={onResolve}>{t("import.url.resolve")}</Button>}
       </div>
     </Field>
   );
@@ -82,7 +83,8 @@ type Props = {
 export default function ImageArchiveURLImport({ versions, onMatched, onPrefill, onInvalidate, setBusy, showTitle = true }: Props) {
   const { t } = useTranslation("images");
   const [url, setUrl] = useState("");
-  const access = useOutboundHostAccess([url]);
+  const { actions } = useConsoleActions();
+  const access = useOutboundHostAccess([url], actions.has("server.configure"));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [preview, setPreview] = useState<ImageArchivePreview | null>(null);

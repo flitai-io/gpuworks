@@ -812,11 +812,11 @@ Metering facts: token usage and a new `card_time_hourly` (per tenant, owning acc
 
 ## ADR 0104
 
-Audit events are appended in the same transaction as each core management write (actor, tenant, action, object, result, code, request_id), with a contract test for every write route; refusals and effects outside the database are recorded on a best-effort basis; inference requests are not audited; retained 180 days by default; events are linked in one hash chain per installation that can be verified and exported (ADR 0071 decision 19); read per tenant, across tenants by platform administrators, and extensions record only their own actions
+Audit events are appended in the same transaction as each core management write (actor, tenant, action, object, result, code, request_id), with a contract test for every write route; refusals and effects outside the database are recorded on a best-effort basis; inference requests are not audited; retained 180 days by default and bounded by a size limit to be set from measurements, with a warning near it and deletion from the oldest row, with anchors, once it is reached, so the history can be shorter than the configured days, and longer history archived outside the database; events are linked in one hash chain per installation that can be verified and exported (ADR 0071 decision 19); read per tenant, across tenants by platform administrators, and extensions record only their own actions; audit storage is replaceable in code, with the main database as the only implementation today
 
 [Decision record](0104-audit-events.md) · 2026-12-02
 
-**Status** Proposed
+**Status** Accepted (2026-12-23), not implemented (amended 2026-12-20: core audit substrate activated on demand by compiled modules via `app.AuditStoreUser`; zero-value community builds stay inert with no switch or product surface; corrected 2026-12-22 after review and with the product owner's decisions; amended 2026-12-23: replaceable storage, the tenant of an event, sign-in refusals)
 
 ## ADR 0105
 
@@ -936,7 +936,7 @@ Data written on only one member of a control-plane cluster is handled by class: 
 
 [Decision record](0120-member-local-data-in-a-cluster.md) · 2026-12-04
 
-**Status** Accepted (2026-12-05); decision 6.5 added (2026-12-09, GWKS-804); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files, step 5 and step 6's log, metric and request record reads of decision 4.2 implemented (GWKS-797), step 8 implemented (GWKS-804), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; the answer of product owner's decision 1 on the console API amended to 500 (product owner, 2026-12-11, amendment 2026-12-11); supplements 0095 and 0103 (the 0103 addendum confirmed by 0103's owner on 2026-12-09)
+**Status** Accepted (2026-12-05); decision 6.5 added (2026-12-09, GWKS-804); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files, step 5 and step 6's log, metric and request record reads of decision 4.2 implemented (GWKS-797), step 8 implemented (GWKS-804), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; the answer of product owner's decision 1 on the console API amended to 500 (product owner, 2026-12-11, amendment 2026-12-11); decision 8 item 3 amended: only an unplanned leader change is announced, with its reason, and the takeover time and reason are shown in Settings (product owner, 2026-12-22, amendment 2026-12-22); supplements 0095 and 0103 (the 0103 addendum confirmed by 0103's owner on 2026-12-09)
 
 ## ADR 0121
 
@@ -1004,7 +1004,7 @@ Deployments gain the typed column `launch_config_changed_at`, written by edits w
 
 ## ADR 0129
 
-Container options a deployment writes itself cannot take host access by default: judged by author, only the deployment's own `container_overrides.docker_args` and `extra_mounts[].host_path`; the template layer (`templates.manage`, a platform administrator) and options the platform adds are only warned about; `docker_args` refuses a closed set modelled on the Pod Security Baseline (`--privileged`, `--pid`, `--ipc`/`--uts`/`--userns`/`--cgroupns` taking the host or another container, `--cap-add` beyond the default set, `--security-opt` other than `no-new-privileges`, `--device`, `--device-cgroup-rule`, `--sysctl` outside the safe set, `--volumes-from`, `--cgroup-parent`, `--cidfile`, `--label-file`), and mounts refuse protected directories such as `/etc`, `/proc`, `/run`, `/var/lib`, `/opt/gpuworks` and their parents (judged as written); the security settings gain `container_host_access` (off by default, a platform administrator can turn it on, governs every caller); codes `DOCKER_ARG_HOST_ACCESS_REFUSED`, `MOUNT_HOST_PATH_HOST_ACCESS_REFUSED` and matching warnings replace `DOCKER_ARG_PRIVILEGED` and `DOCKER_ARG_SHARED_PID`; existing deployments keep running, an edit may keep existing items, and a clone is judged as a new deployment (GWKS-578); amended 2026-12-08 (GWKS-846): annotations asking for CDI devices (a `cdi.k8s.io` prefix, nerdctl's labels included) are refused under decision 2, other annotations only warned about; a deployment's environment variables are classed: card selection variables are overridden by the agent with an "ignored" warning, NVIDIA device switches join `container_host_access`, Ascend `ASCEND_VNPU_SPECS` and `ASCEND_RUNTIME_OPTIONS` are refused, `ASCEND_RUNTIME_MOUNTS` and `ASCEND_ALLOW_LINK` warned about; amended 2026-12-15 (GWKS-965): when the launch configuration does not state Ascend `ASCEND_VNPU_SPECS` or `ASCEND_RUNTIME_OPTIONS`, they are no longer written empty, an empty value a template or a deployment states is dropped from the assembled launch, and the image's own value stands
+Container options a deployment writes itself cannot take host access by default: judged by author, only the deployment's own `container_overrides.docker_args` and `extra_mounts[].host_path`; the template layer (`templates.manage`, a platform administrator) and options the platform adds are only warned about; `docker_args` refuses a closed set modelled on the Pod Security Baseline (`--privileged`, `--pid`, `--ipc`/`--uts`/`--userns`/`--cgroupns` taking the host or another container, `--cap-add` beyond the default set, `--security-opt` other than `no-new-privileges`, `--device`, `--device-cgroup-rule`, `--sysctl` outside the safe set, `--volumes-from`, `--cgroup-parent`, `--cidfile`, `--label-file`), and mounts refuse protected directories such as `/etc`, `/proc`, `/run`, `/var/lib`, `/opt/gpuworks` and their parents (judged as written); the security settings gain `container_host_access` (off by default, a platform administrator can turn it on, governs every caller); codes `DOCKER_ARG_HOST_ACCESS_REFUSED`, `MOUNT_HOST_PATH_HOST_ACCESS_REFUSED` and matching warnings replace `DOCKER_ARG_PRIVILEGED` and `DOCKER_ARG_SHARED_PID`; existing deployments keep running, an edit may keep existing items, and a clone is judged as a new deployment (GWKS-578); amended 2026-12-08 (GWKS-846): annotations asking for CDI devices (a `cdi.k8s.io` prefix, nerdctl's labels included) are refused under decision 2, other annotations only warned about; a deployment's environment variables are classed: card selection variables are overridden by the agent with an "ignored" warning, NVIDIA device switches join `container_host_access`, Ascend `ASCEND_VNPU_SPECS` and `ASCEND_RUNTIME_OPTIONS` are refused, `ASCEND_RUNTIME_MOUNTS` and `ASCEND_ALLOW_LINK` warned about; amended 2026-12-15 (GWKS-965): when the launch configuration does not state Ascend `ASCEND_VNPU_SPECS` or `ASCEND_RUNTIME_OPTIONS`, they are no longer written empty, an empty value a template or a deployment states is dropped from the assembled launch, and the image's own value stands; amended 2026-12-23: a deployment outside the default tenant may use no host path, named volume or host access item, the setting does not allow them and an edit keeps none (four `*_TENANT_REFUSED` codes); the same day: docker args are judged by the arguments the launch runs, and `--use-api-socket` joins the refused set; amended 2026-12-24: a docker argument that is neither an option nor the value of one is refused in the default tenant too (`DOCKER_ARG_NOT_AN_OPTION`), and so is an option that takes a value and ends its layer without one (`DOCKER_ARG_VALUE_MISSING`)
 
 [Decision record](0129-container-host-access-refused-by-default.md) · 2026-12-07
 
@@ -1060,7 +1060,7 @@ Accounts have an optional display name `users.display_name`: not unique and neve
 
 ## ADR 0136
 
-Accounts of non-default tenants are managed by core routes (create, set the role, reset the password), and a platform administrator acts in any tenant with `?tenant_id=` on `/users…`; the sign-in page finds the tenant by the path slug, and the tenant of the connector's ticket decides where a sign-in lands; tenants are disabled, never deleted, and the slug never changes; `host.accounts` only grows; extension routes are platform scope until they declare one; the three checks of 0094 decision 7.4: maintenance commands check markers, standalone stores compare the `tenancy` version (`DATA_FILE_AHEAD_OF_DATABASE`), and binary switches refuse releases before v26.12.0 with `SERVER_RELEASE_TOO_OLD_FOR_DATA`; revises three items of 0094 decisions 8 and 9; modules read tenants, and only read them, through `Host`; platform administrators create and rename tenants through `tenants.manage`, how many is decided by `tenant_capacity@1`, which only compiled modules push, and while no one sets it only the default tenant is allowed (409 `TENANT_CAPACITY_NOT_SET`); the console's tenants menu and the tenant in the account menu show by the manifest's `tenants_available` and `tenant_shown` (2026-12-13)
+Accounts of non-default tenants are managed by core routes (create, set the role, reset the password), and a platform administrator acts in any tenant with `?tenant_id=` on `/users…`; the sign-in page finds the tenant by the path slug, and the tenant of the connector's ticket decides where a sign-in lands; tenants are disabled, never deleted, and the slug never changes; `host.accounts` only grows; extension routes are platform scope until they declare one; the three checks of 0094 decision 7.4: maintenance commands check markers, standalone stores compare the `tenancy` version (`DATA_FILE_AHEAD_OF_DATABASE`), and binary switches refuse releases before v26.12.0 with `SERVER_RELEASE_TOO_OLD_FOR_DATA`; revises three items of 0094 decisions 8 and 9; modules read tenants, and only read them, through `Host`; platform administrators create and rename tenants through `tenants.manage`, how many is decided by `tenant_capacity@1`, which only compiled modules push, and while no one sets it only the default tenant is allowed (409 `TENANT_CAPACITY_NOT_SET`); the console's tenants menu and the tenant in the account menu show by the manifest's `tenants_available` and `tenant_shown` (2026-12-13); accounts outside the default tenant start evaluations from the server only (403 `BENCHMARK_NODE_ORIGIN_NOT_ALLOWED`, 2026-12-23)
 
 [Decision record](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
 
@@ -1159,6 +1159,30 @@ Adds a mechanism-neutral closed-member extension channel on the member enrollmen
 Durability, two-copy replication, and backup/restore for control-plane cluster observability databases (`metrics.db`, `logs.db`, `ux.db`, `stats.db`): Tier 1 uses per-origin isolated shadow SQLite replicas (`obs-replicas/<origin>/`) with ring incremental cursor sync and fallback-only fan-out reads (zero double-counting when live members answer), while Tier 2 (`stats.db`) stays member-local with deterministic merge; cluster backups move to default-ON format v2 (`--exclude-observability` opt-out, 4 GiB default cap, priority `stats` → `ux` → `metrics` → `logs`) via enrollment mTLS `POST /_cluster/observability/snapshot` running headroom-checked online `VACUUM INTO` and recording non-fatal `MissingObservability` entries; restore places own DBs at primary paths, peer DBs under `obs-replicas/`, merges `stats.db`, and extends `readyDataFiles` across restored `obs-replicas/*/ux.db`; replica storage headroom stays strictly subordinate to dqlite and primary stores (amends 0120 decision 4.1)
 
 [Decision record](0155-observability-durability-and-backup.md) · 2026-12-19
+
+**Status** Accepted
+
+## ADR 0156
+
+Control-plane persistence uses standalone SQLite (`glebarez/sqlite` + GORM) and clustered dqlite (`gpuworks-dqlite` helper subprocess + pure-Go client), while observability and analytics stay in member-local SQLite databases; swappability is preserved via narrow consumer interfaces, zero `*gorm.DB` leakage (`store_db_accessor_callers = 0`), typed columns with opaque JSON snapshots (0032), tenant handles (0094), and explicit migration sets (0134), with concrete exit conditions for introducing an external RDBMS backend
+
+[Decision record](0156-sqlite-gorm-and-dqlite-persistence.md) · 2026-12-21
+
+**Status** Accepted
+
+## ADR 0157
+
+Keeps a single static `server` binary combining the control plane, inference gateway, and embedded Web console; separability is preserved via the `proxy/plane` seam (`proxy_store_handle_refs = 0`, `proxy_bus_hub_imports = 0`, `proxy_adapter_refs = 0`), plain-data route snapshots (`proxy_store_type_files` ratcheting to 0), dual-lane transport isolation (0024, 0064, 0096), credential/observability separation, and a thin composition root (hard `app_prod_lines` max), with concrete exit conditions for splitting out a standalone inference data plane
+
+[Decision record](0157-single-server-binary-and-data-plane-separation.md) · 2026-12-21
+
+**Status** Accepted
+
+## ADR 0158
+
+Isolates the frontend UI component kit (Zeron + `ui-kit/` wrappers retiring legacy `antd`) through zero business logic in UI, `ui_antd_import_files` and per-file `ui/antd-inventory.json` hard ratchets, semantic/role/`data-testid` test selectors enforced by the new `ui_test_ant_selectors` hard ratchet, direct unit tests for shared building blocks (`ui_untested_shared_files = 0`), and extension SDK isolation (`ee_ui_internal_imports = 0`), with concrete exit conditions for `antd` retirement and base kit replacement
+
+[Decision record](0158-frontend-ui-component-kit-isolation.md) · 2026-12-21
 
 **Status** Accepted
 
@@ -1370,7 +1394,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: fe430e86d18a74d187828126fa8df9ef6ecc9926984e2eeaee9b8fd0d415d47f ## ADR 0103 -->
 
-<!-- translation-source-sha256: 75eb19d20144413df4a84249c4d80aba5a566050cbe1e19c4dff46681ca755b3 ## ADR 0104 -->
+<!-- translation-source-sha256: 858643ffc23db4b7a2c3e2d844168368338328f921a123a0ce4520d989aea9a7 ## ADR 0104 -->
 
 <!-- translation-source-sha256: c646392d83f1377841232a823a54e37db43d7e1ffbf02faed39dc505fd4a3719 ## ADR 0105 -->
 
@@ -1400,7 +1424,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: f861305cc93078d504ef1c474d3199da13177b40226605560d69c77f6b4b25d9 ## ADR 0119 -->
 
-<!-- translation-source-sha256: 0154c1e155b14d0cb035a9b90e43d8ec07783e18f5b8953ff34271f5d9338ff6 ## ADR 0120 -->
+<!-- translation-source-sha256: c4780515c0d8282e8daab7b6fb5a6752f56ecbcf8f170eb17d4902f34b264e99 ## ADR 0120 -->
 
 <!-- translation-source-sha256: d7522476b354e285dbff9bcf283af4a3e6e380e855553768b476d99df7259c02 ## ADR 0121 -->
 
@@ -1418,7 +1442,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 23dc2dbb5c0130709308249369dab1c2bb203046bcdda281851789787073e289 ## ADR 0128 -->
 
-<!-- translation-source-sha256: 9c24592fd9e9fcabff87e324b079130a98540f5aebf01f5f7c73634b3ec89b28 ## ADR 0129 -->
+<!-- translation-source-sha256: d4a0936174b6c0ca0ee0f9ea3ea6c3a28398d2829b01e0c47ff430a6ad9bc170 ## ADR 0129 -->
 
 <!-- translation-source-sha256: f84c77f8160996085e8293f4f97578e42eac0c3f4f279db4ec22a0d9486a6ead ## ADR 0130 -->
 
@@ -1432,7 +1456,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
 
-<!-- translation-source-sha256: 2fe87142ef0efd6561960103b56504d78d03bf4243824dcdfa3d32e2944fd6c7 ## ADR 0136 -->
+<!-- translation-source-sha256: 626f863e5d33f7f710dcd73de8fcba1d0f09432faa6f11b025fe1dc5c0112e25 ## ADR 0136 -->
 
 <!-- translation-source-sha256: 0affd8e4e9f5d55ae0c099c96dd04650c191ddf8224651c1b00b21f2ae4646d5 ## ADR 0137 -->
 
@@ -1457,5 +1481,11 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 4527dea2b795fe4a1e0784bf3228d0e21ce923f9f43d064a55ac9a4350258276 ## ADR 0154 -->
 
 <!-- translation-source-sha256: 5f6e43dfadf4f4d5ddb04cf27be4f1045dc6535da6425a39779fa2eeef1e7fb6 ## ADR 0155 -->
+
+<!-- translation-source-sha256: ec6076eb4925883f0c4c13336284d15a0e4c112e71d9f97da7d55f2b5c3418cd ## ADR 0156 -->
+
+<!-- translation-source-sha256: ed5212c01963ac7331fb6d8698d505e480a3f6e2b439197dc776a14bea73a2f9 ## ADR 0157 -->
+
+<!-- translation-source-sha256: a131ae32ccdaa65253ed1cda31e648f793329f4278629ff8b6a55c729375ce31 ## ADR 0158 -->
 
 <!-- translation-source-sha256: c4ad26c5ab5a9456bd4fa33953382dcce795d9f0a26d1bcb1e33b2e027c736a0 ## Numbering history -->

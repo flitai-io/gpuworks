@@ -130,7 +130,7 @@ func reconnectFixtureVia(t *testing.T, hub *reconnectingHub, tunnels storeplane.
 			t.Fatal(err)
 		}
 	}
-	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("reconnect", 0)
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "reconnect", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestANodeGoneLongerThanTheWaitIsStillRefusedAsOffline(t *testing.T) {
 func TestRowsReadForTheRequestAlsoRouteToAReconnectingNode(t *testing.T) {
 	hub := &reconnectingHub{budget: 5 * time.Second, online: map[string]bool{}, reconnecting: map[string]bool{"solo": true}, registered: make(chan struct{})}
 	p, _, dep := reconnectFixtureStore(t, hub, "solo")
-	tgt, rejection, _ := p.selectDeploymentInstances(dep, "reconnect", "", admission{})
+	tgt, rejection, _ := p.selectDeploymentInstances(testPlaneDeployment(dep), "reconnect", "", admission{})
 	if rejection != nil {
 		t.Fatalf("refused %d %q, want the reconnecting node as the target", rejection.status(), rejection.message())
 	}
@@ -267,7 +267,7 @@ func TestRowsReadForTheRequestAlsoRouteToAReconnectingNode(t *testing.T) {
 func TestRowsReadForTheRequestNeverAskWhileAConnectedReplicaServes(t *testing.T) {
 	hub := &reconnectingHub{budget: 5 * time.Second, online: map[string]bool{"live": true}, reconnecting: map[string]bool{"back": true}, registered: make(chan struct{})}
 	p, _, dep := reconnectFixtureStore(t, hub, "back", "live")
-	tgt, rejection, _ := p.selectDeploymentInstances(dep, "reconnect", "", admission{})
+	tgt, rejection, _ := p.selectDeploymentInstances(testPlaneDeployment(dep), "reconnect", "", admission{})
 	if rejection != nil {
 		t.Fatalf("refused %d %q", rejection.status(), rejection.message())
 	}
@@ -358,7 +358,7 @@ func TestReconnectingIsNeverAskedUnderTheBalancerLock(t *testing.T) {
 	probe := &lockProbeHub{reconnectingHub: inner}
 	q, _, dep := reconnectFixtureVia(t, inner, probe, "solo")
 	probe.p = q
-	tgt, rejection, _ := q.selectDeploymentInstances(dep, "reconnect", "", admission{})
+	tgt, rejection, _ := q.selectDeploymentInstances(testPlaneDeployment(dep), "reconnect", "", admission{})
 	if rejection != nil {
 		t.Fatalf("refused %d %q, want the reconnecting node", rejection.status(), rejection.message())
 	}
@@ -380,7 +380,7 @@ func TestADrainingReplicaOnAReconnectingNodeIsAnsweredAsDraining(t *testing.T) {
 		hub := &reconnectingHub{budget: 5 * time.Second, online: online, reconnecting: reconnecting, registered: make(chan struct{})}
 		p, _, dep := reconnectFixtureStore(t, hub, "solo")
 		p.SetDraining(dep.ID, []string{"solo-replica"}, true)
-		_, rejection, _ := p.selectDeploymentInstances(dep, "reconnect", "", admission{})
+		_, rejection, _ := p.selectDeploymentInstances(testPlaneDeployment(dep), "reconnect", "", admission{})
 		opens, _ := hub.seen()
 		if rejection == nil {
 			return 0, "", len(opens)
@@ -482,7 +482,7 @@ func TestDistributedReconnectingRankAnswersRetryableRefusal(t *testing.T) {
 			if _, err := st.CreateInstance(&store.Instance{UUID: "follower", DeploymentID: dep.ID, NodeID: n2.ID, State: proto.InstRunning, Headless: true, NNodes: 2, DistGroup: "g1"}); err != nil {
 				t.Fatal(err)
 			}
-			key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("dist", 0)
+			key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "dist", 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -539,7 +539,7 @@ func TestDistributedReconnectingRankAnswersRetryableRefusal(t *testing.T) {
 		if _, err := st.CreateInstance(&store.Instance{UUID: "follower-inc", DeploymentID: dep.ID, NodeID: n2.ID, State: proto.InstStarting, Headless: true, NNodes: 2, DistGroup: "g1"}); err != nil {
 			t.Fatal(err)
 		}
-		key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("dist-inc", 0)
+		key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "dist-inc", 0)
 		if err != nil {
 			t.Fatal(err)
 		}

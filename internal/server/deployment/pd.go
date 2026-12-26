@@ -83,6 +83,10 @@ func (s *Service) preparePDDeployRequest(req *dto.DeployRequest, engine string) 
 	if err := planning.ValidatePDPolicies(pd, mode); err != nil {
 		return nil, err
 	}
+	if req.Placement.PD.Mode != mode.Name {
+		req.Placement = req.Placement.Clone()
+		req.Placement.PD.Mode = mode.Name
+	}
 	req.NodeUUID = nodes[0].UUID
 	req.NNodes, req.Replicas = 1, 1
 	return &pdRequest{pd: pd, mode: mode, nodes: nodes, warnings: warnings, sleepable: req.Sleepable}, nil
@@ -105,7 +109,7 @@ func (s *Service) pdGroup(p *pdRequest) (netplan.Group, []messages.Warning, erro
 		}
 		return group, nil, err
 	}
-	if err := planning.CheckPDNetwork(p.mode, plain, group, p.sleepable); err != nil {
+	if err := planning.CheckPDNetwork(p.mode, plain, group, p.sleepable, p.pd); err != nil {
 		return group, nil, err
 	}
 	warnings, err := s.checkPDUCXNetlink(p, group)
@@ -283,6 +287,9 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 	if err := checkManualCommandRanks(req); err != nil {
 		env.errs.add(fieldContainerCmd, err)
 	}
+	if _, field, err := s.requestedAPIPort(req, env.selection.ExtraArgs, env.excludeDeployment); err != nil {
+		env.errs.add(field, err)
+	}
 	if !env.errs.empty() {
 		resp.OK = false
 		resp.Errors = env.errs.items
@@ -348,11 +355,12 @@ func checkPDSpec(selection templateSelection, doc *placement.Document) error {
 	}
 	var requested string
 	if hasPD {
-		requested = strings.TrimSpace(doc.PD.Mode)
+		requested = pdmode.CanonicalName(strings.TrimSpace(doc.PD.Mode))
 	}
-	if requested != selection.Spec.PDMode {
-		return productError(messages.ErrorPDSpecModeMismatch, "spec "+selection.Spec.Name+" requires "+fieldPDMode+"="+selection.Spec.PDMode,
-			map[string]any{"spec": selection.Spec.Name, "mode": selection.Spec.PDMode, "requested": requested, "field": fieldPDMode})
+	expected := pdmode.CanonicalName(selection.Spec.PDMode)
+	if requested != expected {
+		return productError(messages.ErrorPDSpecModeMismatch, "spec "+selection.Spec.Name+" requires "+fieldPDMode+"="+expected,
+			map[string]any{"spec": selection.Spec.Name, "mode": expected, "requested": requested, "field": fieldPDMode})
 	}
 	return nil
 }

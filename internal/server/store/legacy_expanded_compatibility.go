@@ -27,8 +27,8 @@ const (
 // even serving is only an observation, not authority for a later write. A
 // schema behind this executable is ErrSchemaUpgradePending: the member keeps
 // serving the database and asks again.
-func classifyJoinedSchema(ctx context.Context, tx *gorm.DB, expected ClusterIdentity) (legacy bool, err error) {
-	class, err := classifyJoinedSchemaClass(ctx, tx, expected)
+func classifyJoinedSchema(ctx context.Context, tx *gorm.DB, expected ClusterIdentity, audit bool) (legacy bool, err error) {
+	class, err := classifyJoinedSchemaClass(ctx, tx, expected, audit)
 	if err != nil {
 		return false, err
 	}
@@ -41,9 +41,12 @@ func classifyJoinedSchema(ctx context.Context, tx *gorm.DB, expected ClusterIden
 // classifyJoinedSchemaClass is classifyJoinedSchema for a reader that only
 // observes the cluster, such as quorum facts, and so also answers while the
 // schema is behind this executable.
-func classifyJoinedSchemaClass(ctx context.Context, tx *gorm.DB, expected ClusterIdentity) (joinedSchemaClass, error) {
+func classifyJoinedSchemaClass(ctx context.Context, tx *gorm.DB, expected ClusterIdentity, audit bool) (joinedSchemaClass, error) {
 	if !validClusterDigest(expected.ClusterID, 16) || !validClusterDigest(expected.CAFingerprint, 32) || expected.Protocol != ClusterProtocolVersion {
 		return 0, ErrClusterIdentityConflict
+	}
+	if err := checkAuditMarker(tx, audit); err != nil {
+		return 0, err
 	}
 	class := joinedSchemaCurrent
 	if err := checkLegacyExpandedSchema(tx); err == nil {
@@ -52,11 +55,11 @@ func classifyJoinedSchemaClass(ctx context.Context, tx *gorm.DB, expected Cluste
 		if retryableClassificationRead(err) {
 			return 0, err
 		}
-		if currentErr := checkCurrentSchema(tx); currentErr != nil {
+		if currentErr := checkCurrentSchema(tx, audit); currentErr != nil {
 			if retryableClassificationRead(currentErr) {
 				return 0, currentErr
 			}
-			pending, err := pendingSchemaMigrations(tx)
+			pending, err := pendingSchemaMigrations(tx, audit)
 			if err != nil && retryableClassificationRead(err) {
 				// Not observed: the schema behind may well be pending.
 				return 0, err
@@ -89,21 +92,22 @@ func retryableClassificationRead(err error) bool {
 
 func checkLegacyExpandedSchema(db *gorm.DB) error {
 	const legacyVersion = 114
+	known := coreMigrations(false)
 	var applied []SchemaMigration
-	if err := db.Select("version", "name").Order("version").Limit(len(migrations) + 1).Find(&applied).Error; err != nil {
+	if err := db.Select("version", "name").Order("version").Limit(len(known) + 1).Find(&applied).Error; err != nil {
 		return fmt.Errorf("%w: read migration markers: %w", ErrSchemaIncompatible, err)
 	}
 	legacyCount := 0
-	for _, migration := range migrations {
+	for _, migration := range known {
 		if migration.Version > legacyVersion {
 			break
 		}
 		legacyCount++
 	}
-	if legacyCount == 0 || migrations[legacyCount-1].Version != legacyVersion || len(applied) != legacyCount {
+	if legacyCount == 0 || known[legacyCount-1].Version != legacyVersion || len(applied) != legacyCount {
 		return fmt.Errorf("%w: legacy expanded runtime requires exactly v114 markers", ErrSchemaIncompatible)
 	}
-	for i, migration := range migrations[:legacyCount] {
+	for i, migration := range known[:legacyCount] {
 		if applied[i].Version != migration.Version || applied[i].Name != migration.Name {
 			return fmt.Errorf("%w: migration %d differs from v114", ErrSchemaIncompatible, migration.Version)
 		}

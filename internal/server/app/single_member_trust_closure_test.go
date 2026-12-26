@@ -39,7 +39,7 @@ func newSingleMemberClosureTestHarness(t *testing.T) (*App, http.Handler, *busin
 		case "/api/v1/readyz":
 			w.WriteHeader(http.StatusOK)
 		case "/api/v1/apikeys":
-			_, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("test-"+time.Now().Format("150405.000000000"), 1)
+			_, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "test-"+time.Now().Format("150405.000000000"), 1)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 				return
@@ -75,7 +75,7 @@ func TestSingleMemberTrustClosureClosesReadyzAndBusinessWritesAndAutoReopens(t *
 	if w := callTestEndpoint(handler, http.MethodPost, "/api/v1/apikeys"); w.Code != http.StatusCreated {
 		t.Fatalf("initial business write = %d (%q), want 201", w.Code, w.Body.String())
 	}
-	if err := a.store.SetBusinessSetting(t.Context(), store.SettingKey("single.member.closure"), "open"); err != nil {
+	if err := a.store.SetBusinessSetting(t.Context(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.SettingKey("single.member.closure"), "open"); err != nil {
 		t.Fatalf("initial direct store business write: %v", err)
 	}
 
@@ -93,7 +93,7 @@ func TestSingleMemberTrustClosureClosesReadyzAndBusinessWritesAndAutoReopens(t *
 		t.Fatalf("closed business write = %d refusal=%q, want 503 %q", writeResp.Code, writeResp.Header().Get("X-Gpuworks-Refusal"), refusalProofNotEligible)
 	}
 	// Direct store business write is also refused by the business write barrier.
-	directErr := a.store.SetBusinessSetting(t.Context(), store.SettingKey("single.member.closure"), "blocked")
+	directErr := a.store.SetBusinessSetting(t.Context(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.SettingKey("single.member.closure"), "blocked")
 	if !errors.Is(directErr, store.ErrBusinessWritesClosed) {
 		t.Fatalf("direct store business write while closed: err = %v, want %v", directErr, store.ErrBusinessWritesClosed)
 	}
@@ -121,7 +121,7 @@ func TestSingleMemberTrustClosureClosesReadyzAndBusinessWritesAndAutoReopens(t *
 	if w := callTestEndpoint(handler, http.MethodPost, "/api/v1/apikeys"); w.Code != http.StatusCreated {
 		t.Fatalf("reopened business write = %d (%q), want 201", w.Code, w.Body.String())
 	}
-	if err := a.store.SetBusinessSetting(t.Context(), store.SettingKey("single.member.closure"), "reopened"); err != nil {
+	if err := a.store.SetBusinessSetting(t.Context(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.SettingKey("single.member.closure"), "reopened"); err != nil {
 		t.Fatalf("reopened direct store business write: %v", err)
 	}
 
@@ -207,7 +207,7 @@ func TestSingleMemberTrustClosureWithOwnMaterialCheckAndTOFU(t *testing.T) {
 		case "/api/v1/readyz":
 			w.WriteHeader(http.StatusOK)
 		case "/api/v1/apikeys":
-			if _, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("k-"+time.Now().Format("150405.000000000"), 1); err != nil {
+			if _, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "k-"+time.Now().Format("150405.000000000"), 1); err != nil {
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 				return
 			}
@@ -219,9 +219,9 @@ func TestSingleMemberTrustClosureWithOwnMaterialCheckAndTOFU(t *testing.T) {
 	runCheck := func(republishOnAllowed bool) error {
 		t.Helper()
 		epoch := a.singleMemberTrustEpoch()
-		a.materialStability.begin()
+		a.materials.Stability.Begin()
 		inv := scanTOFUFixture(t, dataDir, true)
-		err := checkOwnPublishedMaterial(ctx, dataDir, st, memberID, key, expected, inv, &a.materialStability)
+		err := checkOwnPublishedMaterial(ctx, dataDir, st, memberID, key, expected, inv, &a.materials.Stability)
 		if err != nil && materialReplicationFailureInvalidates(err) {
 			a.invalidateCandidateMaterialEligibility(closeMaterialCheck)
 			return err
@@ -340,7 +340,7 @@ func TestSingleMemberTrustClosureIgnoresOriginRegistration(t *testing.T) {
 		if w := callTestEndpoint(handler, http.MethodGet, "/api/v1/readyz"); w.Code != http.StatusOK {
 			t.Fatalf("readyz after %s = %d, want 200", cause, w.Code)
 		}
-		if err := a.store.SetBusinessSetting(t.Context(), store.SettingKey("single.member.origin"), string(cause)); err != nil {
+		if err := a.store.SetBusinessSetting(t.Context(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.SettingKey("single.member.origin"), string(cause)); err != nil {
 			t.Fatalf("store business write after %s: %v", cause, err)
 		}
 	}

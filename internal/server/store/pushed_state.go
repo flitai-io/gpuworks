@@ -5,12 +5,15 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"gpuworks.ai/gpuworks/internal/server/auditlog"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/store/pstate"
 	"gpuworks.ai/gpuworks/pkg/extapi"
@@ -118,8 +121,20 @@ func (s *Store) WritePushedState(ctx context.Context, b *pstate.Batch) (pstate.R
 	if b.Empty() {
 		return res, nil
 	}
+	type apartAudit struct {
+		audit  Audit
+		events []auditlog.Event
+	}
+	var (
+		apartStorage auditlog.Storage
+		apartPending []apartAudit
+		markRecorded []func()
+	)
 	err := s.commitSchedulingDecision(ctx, func(tx *gorm.DB) error {
 		res = pstate.Result{}
+		apartStorage = nil
+		apartPending = nil
+		markRecorded = nil
 		for _, owner := range b.Uninstall {
 			if err := deleteOwnerRows(tx, owner); err != nil {
 				return err
@@ -149,17 +164,50 @@ func (s *Store) WritePushedState(ctx context.Context, b *pstate.Batch) (pstate.R
 				return err
 			}
 		}
+		var txAuditEvents []auditlog.Event
 		if len(b.DropOverrides) > 0 {
 			if err := tx.Where("id IN ?", b.DropOverrides).Delete(&pstate.Override{}).Error; err != nil {
 				return err
 			}
+			if s.keepsAudit() && !s.audit.inner {
+				now := time.Now().UTC()
+				for _, id := range b.DropOverrides {
+					da, ok := b.DropOverrideAudits[id]
+					if !ok || da.Audit == nil {
+						continue
+					}
+					a := auditFromPstate(da.Audit)
+					ev, err := a.event(now, PluginOverrideAuditObject(id, da.Owner), auditlog.ResultOK, "")
+					if err != nil {
+						return err
+					}
+					txAuditEvents = append(txAuditEvents, ev)
+					apartPending = append(apartPending, apartAudit{audit: a, events: []auditlog.Event{ev}})
+					if da.Audit.MarkRecorded != nil {
+						markRecorded = append(markRecorded, da.Audit.MarkRecorded)
+					}
+				}
+			}
 		}
-		for _, o := range b.Overrides {
+		for i, o := range b.Overrides {
 			o.ID = 0
 			if err := tx.Create(&o).Error; err != nil {
 				return err
 			}
 			res.OverrideIDs = append(res.OverrideIDs, o.ID)
+			if s.keepsAudit() && !s.audit.inner && i < len(b.OverrideAudits) && b.OverrideAudits[i] != nil {
+				oa := b.OverrideAudits[i]
+				a := auditFromPstate(oa)
+				ev, err := a.event(time.Now().UTC(), PluginOverrideAuditObject(o.ID, o.Owner), auditlog.ResultOK, "")
+				if err != nil {
+					return err
+				}
+				txAuditEvents = append(txAuditEvents, ev)
+				apartPending = append(apartPending, apartAudit{audit: a, events: []auditlog.Event{ev}})
+				if oa.MarkRecorded != nil {
+					markRecorded = append(markRecorded, oa.MarkRecorded)
+				}
+			}
 		}
 		if b.Clock != nil {
 			c := *b.Clock
@@ -173,6 +221,21 @@ func (s *Store) WritePushedState(ctx context.Context, b *pstate.Batch) (pstate.R
 				return err
 			}
 		}
+		if len(txAuditEvents) > 0 {
+			storage, err := s.auditStorage()
+			if err != nil {
+				return err
+			}
+			if inTx, ok := storage.(transactionalAudit); ok && storage.Capabilities().Transactional {
+				for batch := range slices.Chunk(txAuditEvents, auditlog.MaxBatch) {
+					if err := inTx.appendAuditTx(tx.Statement.Context, tx, batch, time.Time{}); err != nil {
+						return fmt.Errorf("record the audit events of pushed state: %w", err)
+					}
+				}
+			} else {
+				apartStorage = storage
+			}
+		}
 		return nil
 	})
 	if errors.Is(err, ErrStaleSchedulingGeneration) {
@@ -184,7 +247,45 @@ func (s *Store) WritePushedState(ctx context.Context, b *pstate.Batch) (pstate.R
 	if err != nil {
 		return pstate.Result{}, err
 	}
+	for _, fn := range markRecorded {
+		fn()
+	}
+	if apartStorage != nil {
+		for _, p := range apartPending {
+			_ = s.audit.appendApart(ctx, apartStorage, p.audit, p.events)
+		}
+	}
 	return res, nil
+}
+
+// PstateOverrideAudit projects a into the pstate batch audit record so
+// WritePushedState stores the override event in the same transaction and
+// raises a.Mark after commit.
+func (a Audit) PstateOverrideAudit() *pstate.OverrideAudit {
+	if a.ActorKind == "" || a.Action == "" {
+		return nil
+	}
+	oa := &pstate.OverrideAudit{
+		TenantID: uint(a.Tenant), ActorKind: a.ActorKind, ActorUserID: a.ActorUserID, ActorName: a.ActorName,
+		OnBehalfOf: a.OnBehalfOf, Action: a.Action, RequestID: a.RequestID,
+		ClientAddr: a.ClientAddr, PeerAddr: a.PeerAddr, CredentialRef: a.CredentialRef,
+	}
+	if a.Mark != nil {
+		oa.MarkRecorded = func() { a.Mark.raise(auditMarkRecorded) }
+	}
+	return oa
+}
+
+func auditFromPstate(oa *pstate.OverrideAudit) Audit {
+	tenant := TenantID(oa.TenantID)
+	if tenant == 0 {
+		tenant = DefaultTenantID
+	}
+	return Audit{
+		Tenant: tenant, ActorKind: oa.ActorKind, ActorUserID: oa.ActorUserID, ActorName: oa.ActorName,
+		OnBehalfOf: oa.OnBehalfOf, Action: oa.Action, RequestID: oa.RequestID,
+		ClientAddr: oa.ClientAddr, PeerAddr: oa.PeerAddr, CredentialRef: oa.CredentialRef,
+	}
 }
 
 // stopGaveUp reports a call a stopping member gave up (ADR 0112 decision 9):

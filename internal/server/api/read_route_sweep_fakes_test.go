@@ -212,12 +212,12 @@ func (s sweepAccessAddressServer) UpdateListen(u dto.ServerListenUpdate, local s
 }
 func (s sweepAccessAddressServer) Restart() error                { return s.base().Restart() }
 func (s sweepAccessAddressServer) UpdateChannel() (string, bool) { return s.base().UpdateChannel() }
-func (s sweepAccessAddressServer) SetUpdateChannel(ch string) error {
-	return s.base().SetUpdateChannel(ch)
+func (s sweepAccessAddressServer) SetUpdateChannel(ctx context.Context, by store.Audit, ch string) error {
+	return s.base().SetUpdateChannel(ctx, by, ch)
 }
 func (s sweepAccessAddressServer) AutoCheckUpdates() (bool, bool) { return s.base().AutoCheckUpdates() }
-func (s sweepAccessAddressServer) SetAutoCheckUpdates(on bool) error {
-	return s.base().SetAutoCheckUpdates(on)
+func (s sweepAccessAddressServer) SetAutoCheckUpdates(ctx context.Context, by store.Audit, on bool) error {
+	return s.base().SetAutoCheckUpdates(ctx, by, on)
 }
 func (s sweepAccessAddressServer) InstallID() string          { return s.base().InstallID() }
 func (s sweepAccessAddressServer) SelfUpgradeBlocker() string { return s.base().SelfUpgradeBlocker() }
@@ -243,11 +243,13 @@ func (sweepAccessAddressServer) CheckAccessAddress(_ context.Context, rawURL str
 	return dto.AccessAddressCheck{OK: true, URL: rawURL, CheckedAt: time.Now().UTC(), Items: []dto.AccessAddressCheckItem{{ID: "format", Status: "pass"}}}
 }
 
-func (sweepAccessAddressServer) SaveAccessAddress(context.Context, string, string) (dto.AccessAddressSaveResponse, bool, error) {
+func (sweepAccessAddressServer) SaveAccessAddress(context.Context, store.Audit, string, string) (dto.AccessAddressSaveResponse, bool, error) {
 	return dto.AccessAddressSaveResponse{}, false, nil
 }
 
-func (sweepAccessAddressServer) ClearAccessAddress(context.Context, string) error { return nil }
+func (sweepAccessAddressServer) ClearAccessAddress(context.Context, store.Audit, string) error {
+	return nil
+}
 
 func (sweepAccessAddressServer) RetryAccessAddressReverted(context.Context, dto.AccessAddressRetryRequest, string) (dto.AccessAddressRetryResponse, error) {
 	return dto.AccessAddressRetryResponse{Items: []dto.AccessAddressRetryItem{}}, nil

@@ -55,7 +55,7 @@ func TestAModuleSignsABrowserInThroughTheCore(t *testing.T) {
 	if !signedIn(t, e, c) {
 		t.Fatal("the browser has no session after signing in")
 	}
-	u, _, err := e.Store().LinkedAccount("acme", "corp:42")
+	u, _, err := e.Store().InTenant(store.DefaultTenantID).LinkedAccount("acme", "corp:42")
 	if err != nil || u.Username != "alice" || u.Role != "user" {
 		t.Fatalf("account = %+v %v", u, err)
 	}
@@ -231,11 +231,11 @@ func TestACompletionRefusesAWithdrawnSourceAndADisabledAccount(t *testing.T) {
 	m.provide.Store(uint32(featuregate.Full))
 	c = browser(t)
 	heldSignIn(t, e, c, "fakeid", "acme", "corp:5", "frank")
-	u, _, err := e.Store().LinkedAccount("acme", "corp:5")
+	u, _, err := e.Store().InTenant(store.DefaultTenantID).LinkedAccount("acme", "corp:5")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Store().DisableUser(u.ID); err != nil {
+	if _, err := e.Store().DisableUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), u.ID); err != nil {
 		t.Fatal(err)
 	}
 	status, location, _ = get(t, c, e.URL()+*m.lastURL.Load())
@@ -300,7 +300,7 @@ func TestConcurrentExternalSignUpsCreateOneAccount(t *testing.T) {
 			t.Fatalf("a concurrent first sign-in failed: %v", err)
 		}
 	}
-	linked, _, err := e.Store().AccountsBySource("acme", 0, 10)
+	linked, _, err := e.Store().InTenant(store.DefaultTenantID).AccountsBySource("acme", 0, 10)
 	if err != nil || len(linked) != 1 {
 		t.Fatalf("accounts of the source = %+v %v, want one", linked, err)
 	}

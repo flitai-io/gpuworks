@@ -19,7 +19,7 @@ export function UserMFATag({ methods }: { methods: readonly string[] }) {
  * says whether it applies (actions.can_reset_mfa); without it nothing is
  * shown. A refusal, such as resetting one's own, appears in the confirmation.
  */
-export function ResetUserMFAAction({ user, onReset }: { user: Pick<ManagedUser, "id" | "username" | "actions">; onReset: (user: ManagedUser) => void }) {
+export function ResetUserMFAAction({ user, tenantId, onReset }: { user: Pick<ManagedUser, "id" | "username" | "actions">; tenantId?: number; onReset: (user: ManagedUser) => void }) {
   const { t } = useTranslation("auth");
   const { t: tCommon } = useTranslation("common");
   if (!user.actions.can_reset_mfa) return null;
@@ -31,7 +31,7 @@ export function ResetUserMFAAction({ user, onReset }: { user: Pick<ManagedUser, 
     onOk: async () => {
       let updated: ManagedUser;
       try {
-        updated = await api.resetUserMFA(user.id);
+        updated = await api.resetUserMFA(user.id, tenantId);
       } catch (err) {
         // The confirmation shows the message of what it was refused with, in the reader's language.
         throw new Error(apiErrorText(tCommon, err));

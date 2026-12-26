@@ -105,7 +105,7 @@ func TestCountLimitsRouteShowsTheTenantsLimits(t *testing.T) {
 	if err := rig.st.DB().Create(&second).Error; err != nil {
 		t.Fatal(err)
 	}
-	secondToken, _, err := rig.st.InTenant(2).CreatePlatformToken(second.ID, "second-read", store.PlatformTokenRead, nil)
+	secondToken, _, err := rig.st.InTenant(2).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), second.ID, "second-read", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestCountLimitsRouteShowsTheTenantsLimits(t *testing.T) {
 func TestCountLimitsRefuseScaleAndStartOverTheWire(t *testing.T) {
 	limits := newFakeCountLimits()
 	rig := countLimitsRig(t, limits)
-	dep, err := rig.st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(&store.Deployment{Name: "chat", ServedName: "chat", Engine: "vllm",
+	dep, err := rig.st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{Name: "chat", ServedName: "chat", Engine: "vllm",
 		Placement: `{"tp":2}`, Replicas: 2, State: store.DeployActive, OwnerAccountID: 1}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestCountLimitsRefuseScaleAndStartOverTheWire(t *testing.T) {
 	if rec := rig.do(rig.session, http.MethodPut, "/api/v1/deployments/"+id+"/replicas", `{"replicas":1}`); rec.Code != http.StatusOK {
 		t.Fatalf("scale down over the limit: %d %s", rec.Code, rec.Body)
 	}
-	if err := rig.st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+	if err := rig.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	rec := rig.do(rig.member, http.MethodPost, "/api/v1/deployments/"+id+"/start", "")

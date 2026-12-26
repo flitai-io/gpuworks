@@ -330,8 +330,8 @@ func newBackupDataTierClusterFixture(t *testing.T, ctx context.Context) *backupD
 		})
 	}
 	for _, rec := range f.receivers {
-		rec.holders.observeMembers(transportMembers)
-		rec.holders.open()
+		rec.Holders().ObserveMembers(transportMembers)
+		rec.Holders().Open()
 	}
 	return f
 }
@@ -358,7 +358,7 @@ func TestClusterBackupDataTierPeerFetchOmissionAndRestoreBackfill(t *testing.T) 
 			if err != nil {
 				return err
 			}
-			f.receivers[0].holders.recordHeld(digest, time.Now())
+			f.receivers[0].Holders().RecordHeld(digest, time.Now())
 			_, err = persistLocalMaterialBytes(ctx, f.dataDirs[0], f.stores[0], f.databases[0].ID, digest, raw)
 			return err
 		},
@@ -374,7 +374,7 @@ func TestClusterBackupDataTierPeerFetchOmissionAndRestoreBackfill(t *testing.T) 
 		TokenizerRef: "artifact://" + tokName,
 		State:        "pending",
 	}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&run, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &run, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 
@@ -510,11 +510,11 @@ func TestClusterBackupDataTierPeerFetchOmissionAndRestoreBackfill(t *testing.T) 
 		t.Fatalf("record returning holder replica hint: %v", err)
 	}
 	var completion materialCompletion
-	res, err := completion.completeMaterials(ctx, materialCompletionIO{
-		dataDir: restoredDir,
-		st:      reopened,
-		self:    route.ID,
-		fetch: func(fetchCtx context.Context, item materialsync.Item) (string, error) {
+	res, err := completion.CompleteMaterials(ctx, materialCompletionIO{
+		DataDir: restoredDir,
+		St:      reopened.MaterialRepo(),
+		Self:    route.ID,
+		Fetch: func(fetchCtx context.Context, item materialsync.Item) (string, error) {
 			if item.Class != MaterialBenchmarkInput || item.Key != tokenizerDigest {
 				return "", errors.New("unexpected fetch item")
 			}
@@ -522,10 +522,10 @@ func TestClusterBackupDataTierPeerFetchOmissionAndRestoreBackfill(t *testing.T) 
 			if err != nil {
 				return "", err
 			}
-			if _, err := rec.receive(fetchCtx, item.Key, bytes.NewReader(tokenizerBody)); err != nil {
+			if _, err := rec.Receive(fetchCtx, item.Key, bytes.NewReader(tokenizerBody)); err != nil {
 				return "", err
 			}
-			return filepath.Join(rec.root, item.Key[:2], item.Key), nil
+			return filepath.Join(rec.Root(), item.Key[:2], item.Key), nil
 		},
 	})
 	if err != nil {
@@ -586,6 +586,7 @@ func TestRestoreClusterImageRefusesMissingTrustRoot(t *testing.T) {
 		member.cfg.DataDir,
 		map[string]string{},
 		1,
+		false,
 	)
 	if !errors.Is(err, ErrClusterRestoreRefused) || !strings.Contains(err.Error(), "master.key") {
 		t.Fatalf("restoreClusterImage without master.key = %v, want %v naming master.key", err, ErrClusterRestoreRefused)
@@ -625,7 +626,7 @@ func TestClusterBackupDataTierPackageLocalCopyAndGap(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f.receivers[0].holders.rememberWanted(wanted)
+	f.receivers[0].Holders().RememberWanted(wanted)
 
 	// 2. Seed an offline image whose consumer file is absent on member 1,
 	//    but whose verified canonical copy IS present in member 1's material-replicas/.
@@ -639,7 +640,7 @@ func TestClusterBackupDataTierPackageLocalCopyAndGap(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.receivers[1].receive(ctx, offlineDigest, bytes.NewReader(offlineBytes)); err != nil {
+	if _, err := f.receivers[1].Receive(ctx, offlineDigest, bytes.NewReader(offlineBytes)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -652,7 +653,7 @@ func TestClusterBackupDataTierPackageLocalCopyAndGap(t *testing.T) {
 		TokenizerRef: "artifact://tokenizer-" + unresolvedPrefix + ".json",
 		State:        "pending",
 	}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&unresolvedRun, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &unresolvedRun, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 
@@ -727,11 +728,11 @@ func TestClusterBackupDataTierDeduplicatesFetchAndHonorsParentCancel(t *testing.
 			t.Fatal(err)
 		}
 	}
-	if _, err := f.receivers[0].receive(ctx, sharedDigest, bytes.NewReader(sharedBytes)); err != nil {
+	if _, err := f.receivers[0].Receive(ctx, sharedDigest, bytes.NewReader(sharedBytes)); err != nil {
 		t.Fatal(err)
 	}
-	f.receivers[0].holders.recordHeld(sharedDigest, time.Now())
-	if err := f.stores[0].RecordLocalMaterialReplicaReference(ctx, sharedDigest, f.databases[0].ID, filepath.Join(f.receivers[0].root, sharedDigest[:2], sharedDigest)); err != nil {
+	f.receivers[0].Holders().RecordHeld(sharedDigest, time.Now())
+	if err := f.stores[0].RecordLocalMaterialReplicaReference(ctx, sharedDigest, f.databases[0].ID, filepath.Join(f.receivers[0].Root(), sharedDigest[:2], sharedDigest)); err != nil {
 		t.Fatal(err)
 	}
 

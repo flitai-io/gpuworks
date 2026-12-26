@@ -49,6 +49,7 @@ type LegacyJoinedRaftSession struct {
 	// schema migration this member runs at a time.
 	upgradeMu               sync.Mutex
 	upgradeSets             []MigrationSet
+	upgradeAudit            bool
 	upgradePostMigrate      func(context.Context, *Store) error
 	upgradePostMigrateCheck func(context.Context, *Store) error
 	migration               clusterMigrationRun
@@ -249,12 +250,13 @@ func (s *LegacyJoinedRaftSession) openClassifiedStore(ctx context.Context, b *bu
 	if !validClusterDigest(clusterID, 16) || !validClusterDigest(pin, 32) || !validClusterDigest(key, 32) {
 		return nil, false, ErrClusterIdentityConflict
 	}
-	st, err := OpenReplicated(ctx, s.db.SQL, s.db.Scheduling, b, ReplicatedBackend())
+	audit := s.clusterAudit()
+	st, err := OpenReplicatedWith(ctx, s.db.SQL, s.db.Scheduling, b, ReplicatedBackend(), OpenOptions{Audit: audit})
 	if err != nil {
 		return nil, false, err
 	}
 	expected := ClusterIdentity{ClusterID: clusterID, CAFingerprint: pin, Protocol: ClusterProtocolVersion}
-	legacy, err := observeEstablishedRuntimeSnapshot(ctx, st.db, expected, key, s.address, s.raftDir)
+	legacy, err := observeEstablishedRuntimeSnapshot(ctx, st.db, expected, key, s.address, s.raftDir, audit)
 	if err != nil {
 		return nil, false, err
 	}
@@ -275,14 +277,14 @@ func (s *LegacyJoinedRaftSession) openClassifiedStore(ctx context.Context, b *bu
 // interrupted, no leader, a dropped connection). A completion error after
 // successful reads remains fatal, even if the driver calls it ErrBadConn: an
 // unknown COMMIT must never be replayed.
-func observeEstablishedRuntimeSnapshot(ctx context.Context, db *gorm.DB, expected ClusterIdentity, key, address, raftDir string) (bool, error) {
+func observeEstablishedRuntimeSnapshot(ctx context.Context, db *gorm.DB, expected ClusterIdentity, key, address, raftDir string, audit bool) (bool, error) {
 	wait := 50 * time.Millisecond
 	for {
 		var legacy, ran bool
 		var readErr error
 		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			ran = true
-			legacy, readErr = classifyEstablishedRuntimeSnapshot(ctx, tx, expected, key, address, raftDir)
+			legacy, readErr = classifyEstablishedRuntimeSnapshot(ctx, tx, expected, key, address, raftDir, audit)
 			return readErr
 		}, &sql.TxOptions{ReadOnly: true})
 		unobserved := readErr
@@ -304,6 +306,21 @@ func observeEstablishedRuntimeSnapshot(ctx context.Context, db *gorm.DB, expecte
 		}
 		wait = min(2*wait, time.Second)
 	}
+}
+
+// DatabaseCatchUp reports whether this session's own database process has
+// caught up after starting (ADR 0109 decision 20) and its last catch-up error
+// while it has not. ok is false when no database process is running.
+func (s *LegacyJoinedRaftSession) DatabaseCatchUp() (caughtUp bool, lastErr string, ok bool) {
+	if s == nil {
+		return false, "", false
+	}
+	db := s.live.Load()
+	if db == nil {
+		return false, "", false
+	}
+	n := db.NodeLeader()
+	return !n.CatchingUp(), n.CatchUpError, true
 }
 
 func (s *LegacyJoinedRaftSession) Close() error {

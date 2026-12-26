@@ -16,7 +16,7 @@ import (
 // and pins cc 7.0.
 const (
 	voltaRunner  = "gpuworks/gpuworks-runner:cuda12.8-v100-vllm1cat1.5.1-r1"
-	onecatRunner = "quay.io/gpuworks/gpuworks-runner:cuda12.8-v100-onecat2.0.0-r1"
+	onecatRunner = "quay.io/gpuworks/gpuworks-runner:cuda12.8-v100-onecat2.0.0-r1@sha256:52c0048899e626c9bff480b053b7dec56f7af215a6bc4ad1cb07a5bb1a978383"
 )
 
 // The 1Cat-vLLM specs were run on Aliyun gn6v (V100-SXM2-16GB) and gn6e

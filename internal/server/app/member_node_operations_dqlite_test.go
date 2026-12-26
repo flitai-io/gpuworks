@@ -266,7 +266,7 @@ func newOpsClusterWith(t *testing.T, ctx context.Context, databases []*cluster.D
 		deps := api.Deps{
 			Store: st, Bus: st.Bus, AuthSigner: signer, AgentConnect: h.ServeWS,
 			Online: h.Online, CallNode: h.CallNode, OpenTerminal: h.OpenTerminal, NodeCaps: h.NodeCaps,
-			Terminal: webterm.New(st), NodeStreams: peerTransferStreams{h}, ProxyV1: px.Handler(),
+			Terminal: webterm.New(st.WebTermRepo()), NodeStreams: peerTransferStreams{h}, ProxyV1: px.Handler(),
 		}
 		if extend != nil {
 			extend(id, business, &deps)
@@ -347,7 +347,7 @@ func opsDeployment(t *testing.T, st *store.Store, nodeID uint, enginePort int) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("gwks-460", 0)
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "gwks-460", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

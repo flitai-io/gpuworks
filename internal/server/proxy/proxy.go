@@ -23,7 +23,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/proxy/plane"
-	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/tracecontext"
 	"gpuworks.ai/gpuworks/internal/server/uxrecord"
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
@@ -183,6 +182,9 @@ type target struct {
 	nodeUUID  string
 	port      int
 	modelName string
+	// engineKey is the key the target instance's engine demands as a bearer
+	// token, "" for none (candidate.engineKey).
+	engineKey string
 	// publicName is the model name the client asked for, which a reply
 	// gets back when the engine was asked for another (model_reply.go).
 	publicName   string
@@ -232,7 +234,7 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 	p.balancer = newBalancer(p.load)
 	p.routes = newRouteTable(st, networks, hub, log)
 	p.priority = &priorityClasses{store: st}
-	p.serving = newServingDialer(log, func(nodeUUID string, status store.ServingForwardStatus) {
+	p.serving = newServingDialer(log, func(nodeUUID string, status plane.ServingForwardStatus) {
 		if st == nil {
 			return
 		}
@@ -281,7 +283,7 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 		// The tunnel is already a single logical connection; keep it simple.
 		DisableKeepAlives: true,
 	}
-	p.transport = transport
+	p.transport = &engineAuthTransport{base: transport}
 	p.rp = &httputil.ReverseProxy{
 		Director: func(r *http.Request) {
 			t := r.Context().Value(targetKey).(target)
@@ -295,7 +297,7 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 			setTraceHeaders(r.Context(), r.Header)
 		},
 		FlushInterval: -1,
-		Transport:     &retryTransport{base: transport, balancer: p.balancer, hub: p.hub, awake: p.awake, guard: p.guard, maxBody: maxBodyBytes},
+		Transport:     &retryTransport{base: p.transport, balancer: p.balancer, hub: p.hub, awake: p.awake, guard: p.guard, maxBody: maxBodyBytes},
 		BufferPool:    nil,
 		// ModifyResponse runs after the upstream status/headers arrive but before
 		// the body is copied. It records the declared framing and wraps the body
@@ -361,7 +363,11 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			attrs := []any{"request_id", requestID(r), "method", r.Method, "path", r.URL.Path, "err", err}
+			attrs := []any{"request_id", requestID(r), "method", r.Method, "path", r.URL.Path}
+			if ob, ok := r.Context().Value(obsKey).(*copyObservation); ok && ob != nil {
+				attrs = append(attrs, ob.targetAttrs()...)
+			}
+			attrs = append(attrs, "err", err)
 			if cause := messages.Cause(err); cause != nil {
 				// A cluster answer's text is fixed; what the database or
 				// the network said is logged here, never sent.
@@ -542,20 +548,20 @@ func (p *Proxy) serveSelectedTarget(w http.ResponseWriter, r *http.Request, publ
 // caller is anonymous. A missing or invalid key is answered 401, the key of
 // a disabled tenant 403 TENANT_DISABLED, of a disabled account 403
 // USER_DISABLED, and a key the store could not check 503 with Retry-After.
-func (p *Proxy) authenticate(w http.ResponseWriter, r *http.Request) (uxrecord.Caller, store.APIKeyIdentity, bool) {
+func (p *Proxy) authenticate(w http.ResponseWriter, r *http.Request) (uxrecord.Caller, plane.APIKeyIdentity, bool) {
 	caller, identity, err := p.identifyKey(r)
 	switch {
 	case err == nil:
 		return caller, identity, true
-	case errors.Is(err, store.ErrTenantDisabled):
+	case errors.Is(err, plane.ErrTenantDisabled):
 		writeAPIError(w, r, ErrorTenantDisabled, nil)
-	case errors.Is(err, store.ErrUserDisabled):
+	case errors.Is(err, plane.ErrUserDisabled):
 		writeAPIError(w, r, ErrorUserDisabled, nil)
-	case errors.Is(err, store.ErrInvalidAPIKey):
+	case errors.Is(err, plane.ErrInvalidAPIKey):
 		writeAPIError(w, r, ErrorInvalidAPIKey, nil)
 	default:
 		w.Header().Set("Retry-After", strconv.Itoa(keyCheckRetryAfterSeconds))
 		writeAPIError(w, r, ErrorServiceUnavailable, nil)
 	}
-	return caller, store.APIKeyIdentity{}, false
+	return caller, plane.APIKeyIdentity{}, false
 }

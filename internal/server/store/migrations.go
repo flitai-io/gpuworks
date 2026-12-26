@@ -27,6 +27,10 @@ type migration struct {
 	Version int
 	Name    string
 	Apply   func(*gorm.DB) error
+	// Audit marks a step only a build that keeps audit events applies
+	// (ADR 0104). Another build leaves it out, wherever it sits in the list,
+	// and applies the steps numbered above it.
+	Audit bool
 }
 
 func migratePartitionCapabilityFramework(db *gorm.DB) error {
@@ -81,6 +85,8 @@ func renameDeploymentStateColumn(db *gorm.DB) error {
 	return db.Exec(`ALTER TABLE "deployments" RENAME COLUMN "state" TO "desired_state"`).Error
 }
 
+// migrations is every core step this source tree has. Only coreMigrations
+// reads it: a build applies and compares the steps it enables, not the list.
 var migrations = []migration{
 	{
 		Version: 1,
@@ -1386,7 +1392,8 @@ var migrations = []migration{
 	{Version: 245, Name: "catalog_gc_barrier", Apply: migrateCatalogGCBarrier},
 	{Version: 246, Name: "drop_node_placement_policy", Apply: dropNodePlacementPolicy},
 	{Version: 247, Name: "canceled_downloads_without_owner", Apply: clearCanceledDownloadOwners},
-	// 248 is allocated to the image size migration. Keep 249 reserved for
+	{Version: 248, Name: "image_registry_download_size", Apply: addImageDownloadBytes},
+	// Keep 249 reserved for
 	// review builds that recorded image_manual_selection: migrateDB skips
 	// recorded versions even when the migration name changes.
 	{Version: 250, Name: "image_auto_selection", Apply: migrateImageAutoSelection},
@@ -1454,6 +1461,22 @@ var migrations = []migration{
 	{Version: 328, Name: "material_wanted_indexes", Apply: createMaterialWantedIndexes},
 	{Version: 329, Name: "instance_sleep_order_gen", Apply: addInstanceSleepOrderGen},
 	{Version: 330, Name: "provider_ssh_host_keys", Apply: createProviderSSHHostKeys},
+	{Version: 331, Name: "image_pd_ipc", Apply: migrateImagePDIPC},
+	{Version: 332, Name: "manual_command_port_variable", Apply: migrateManualCommandPortVariable},
+	{Version: 333, Name: "retired_cache_dispositions", Apply: createRetiredCacheDispositions},
+	{Version: 334, Name: "shared_model_removal_target", Apply: addSharedModelRemovalTarget},
+	{Version: 335, Name: "deployment_generated_task_args", Apply: func(db *gorm.DB) error {
+		// Identical flags can also be handwritten. Never infer ownership on upgrade.
+		if !db.Migrator().HasTable(&Deployment{}) || db.Migrator().HasColumn(&Deployment{}, "GeneratedTaskArgs") {
+			return nil
+		}
+		return db.Migrator().AddColumn(&Deployment{}, "GeneratedTaskArgs")
+	}},
+	{Version: 336, Name: communityCatalogMarker, Apply: addCommunityCatalog},
+	{Version: 337, Name: "community_release_bindings", Apply: addCommunityReleaseDigests},
+	{Version: 338, Name: "community_release_pins", Apply: addCommunityReleasePins},
+	{Version: 339, Name: "inference_clone_model_key", Apply: addInferenceCloneModelKey},
+	{Version: 340, Name: "audit_events", Audit: true, Apply: addAuditEvents},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
@@ -1700,8 +1723,25 @@ func parseStoredTime(value string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("unsupported SQLite datetime format")
 }
 
+// coreMigrations is the core steps of a build, with or without those that keep
+// audit events. Every reader of the schema this build has goes through it.
+func coreMigrations(audit bool) []migration {
+	return enabledMigrations(migrations, audit)
+}
+
+// enabledMigrations is list without the steps the build leaves out.
+func enabledMigrations(list []migration, audit bool) []migration {
+	enabled := make([]migration, 0, len(list))
+	for _, m := range list {
+		if audit || !m.Audit {
+			enabled = append(enabled, m)
+		}
+	}
+	return enabled
+}
+
 func (s *Store) migrate() error {
-	return migrateDB(s.db, migrations)
+	return migrateDB(s.db, coreMigrations(s.keepsAudit()))
 }
 
 // Migrations run before either check of ADR 0094 decision 5 applies: they
@@ -1715,11 +1755,34 @@ func migrateDB(db *gorm.DB, migrationList []migration) error {
 	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
 		return err
 	}
-	for _, m := range migrationList {
+	for i, m := range migrationList {
+		moved, err := relocateCommunityFrom335(db, migrationList[i:])
+		if err != nil {
+			return fmt.Errorf("relocate community migrations at 335: %w", err)
+		}
+		if moved {
+			continue
+		}
 		var row SchemaMigration
-		err := db.Where("version = ?", m.Version).First(&row).Error
+		err = db.Where("version = ?", m.Version).First(&row).Error
 		if err == nil {
 			if row.Name != m.Name {
+				if m.Version == 325 && m.Name == "cluster_admission_member_id_and_replacement" && row.Name == communityCatalogMarker {
+					if err := repairCommunityPilot(db); err != nil {
+						return fmt.Errorf("repair community pilot at migration 325: %w", err)
+					}
+					continue
+				}
+				if row.Name == communityCatalogMarker && (m.Version == 331 || m.Version == 333) {
+					if err := relocateCommunityMigrations(db, m.Version, migrationList[i:]); err != nil {
+						return fmt.Errorf("relocate community migrations at %d: %w", m.Version, err)
+					}
+					continue
+				}
+				switch m.Version {
+				case 325, 326, 331, 332, 333, 334, 335, 336, 337, 338, 339:
+					return fmt.Errorf("unexpected migration %d: recorded %q, expected %q", m.Version, row.Name, m.Name)
+				}
 				if repairableLegacyMigration(m) {
 					if err := repairLegacyMigration(db, m); err != nil {
 						return fmt.Errorf("repair migration %d (%s): %w", m.Version, m.Name, err)
@@ -1752,15 +1815,27 @@ func migrateDB(db *gorm.DB, migrationList []migration) error {
 // their marker outside the transaction.
 func applyMigration(db *gorm.DB, m migration) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		if err := m.Apply(tx); err != nil {
-			return err
-		}
-		return tx.Create(&SchemaMigration{Version: m.Version, Name: m.Name, AppliedAt: time.Now().UTC()}).Error
+		return applyMigrationInTx(tx, m)
 	})
 }
 
-// LatestMigration is the database schema shipped by this build.
-func LatestMigration() int { return migrations[len(migrations)-1].Version }
+func applyMigrationInTx(tx *gorm.DB, m migration) error {
+	if err := m.Apply(tx); err != nil {
+		return err
+	}
+	return tx.Create(&SchemaMigration{Version: m.Version, Name: m.Name, AppliedAt: time.Now().UTC()}).Error
+}
+
+// LatestMigration is the highest core migration a build has, with or without
+// the steps that keep audit events. It does not tell two schemas apart
+// (SchemaInventoryOf does).
+func LatestMigration(audit bool) int {
+	latest := 0
+	for _, m := range coreMigrations(audit) {
+		latest = max(latest, m.Version)
+	}
+	return latest
+}
 
 // CurrentMigration returns the highest applied schema version.
 func (s *Store) CurrentMigration() (int, error) {

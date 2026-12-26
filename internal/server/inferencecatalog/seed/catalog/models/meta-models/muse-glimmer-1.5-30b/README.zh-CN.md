@@ -39,7 +39,7 @@ Meta 开源的 29.6B 稠密多模态推理模型，支持文本与图像输入�
 
 ### 4 × 昇腾 910B4（32 GiB/卡，TP=4）· `bf16-vllm-ascend-910b`
 
-引擎 `vLLM-Ascend 0.34.0rc1`（`cann9.3-910b-vllm0.34.0rc1-r1`，ACL Graph + `torch.compile`）：
+引擎 `vLLM-Ascend 0.34.0rc1`（`cann9.3-910b-vllm0.34.0rc1-r2`，ACL Graph + `torch.compile`）：
 
 - 单流解码：对话 **29.9 tok/s**、代码 **29.6 tok/s**（TTFT 205–249 ms）
 - 并发输出总吞吐：C=1 **30.0 tok/s** → C=4 **113.3 tok/s**（单用户 29.2 tok/s）→ C=8 **214.1 tok/s**（单用户 27.8 tok/s，TTFT P50 372 ms）
@@ -48,7 +48,7 @@ Meta 开源的 29.6B 稠密多模态推理模型，支持文本与图像输入�
 
 ### 昇腾 910B（32 GiB / 64 GiB）· `bf16-vllm-ascend-910b-dflash2`
 
-引擎 `vLLM-Ascend 0.34.0rc1`（`cann9.3-910b-vllm0.34.0rc1-r1`，内置 `meta-models/Muse-Glimmer-1.5-30B-assistant` `num_speculative_tokens=15`、`fuse_qknorm_rope=false`、`cudagraph_capture_sizes=[1,16,32,64]` 与 `PYTORCH_NPU_ALLOC_CONF=expandable_segments:True`）：
+引擎 `vLLM-Ascend 0.34.0rc1`（`cann9.3-910b-vllm0.34.0rc1-r2`，内置 `meta-models/Muse-Glimmer-1.5-30B-assistant` `num_speculative_tokens=15`、`fuse_qknorm_rope=false`、`cudagraph_capture_sizes=[1,16,32,64]` 与 `PYTORCH_NPU_ALLOC_CONF=expandable_segments:True`）：
 
 - **4 × 昇腾 910B4（32 GiB/卡，PCIe PHB+SYS 拓扑，TP=4）**：单流对话 **42.6 tok/s**、代码 **71.8 tok/s**（2.43×）、数学 **92.3 tok/s**（3.18×）；C=4 聚合吞吐 **137.4 tok/s**（单用户 54.7 tok/s）；16K 预填充 **3,900 tok/s**、16K NIAH 解码 **132.8 tok/s**；工具调用与视觉输入通过
 - **2 × 昇腾 910B3（64 GiB/卡，HCCS 全互联，TP=2）**：NPU KV Cache 140K tokens；单流对话 **43.3 tok/s**、代码 **80.5 tok/s**、数学 **94.6 tok/s**；C=4 聚合吞吐 **139.9 tok/s**（单用户 61.4 tok/s）；16K 预填充 **4,304 tok/s**、16K NIAH 解码 **146.4 tok/s**；4K/16K NIAH、工具调用与视觉输入全通过

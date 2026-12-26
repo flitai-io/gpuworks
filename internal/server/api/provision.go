@@ -37,6 +37,9 @@ func (a *apiHandlers) precheckNode(w http.ResponseWriter, r *http.Request) {
 		if user, host, port, parseErr := provision.ParseTarget(req.Target, req.User, req.Port); parseErr == nil {
 			failed.User, failed.Host, failed.Port = user, host, port
 		}
+		if a.d.Store != nil {
+			_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
+		}
 		writeJSON(w, http.StatusOK, failed)
 		return
 	}
@@ -50,6 +53,7 @@ func (a *apiHandlers) precheckNode(w http.ResponseWriter, r *http.Request) {
 		} else {
 			report.Checks = append(report.Checks, provision.PassCheck(provision.CheckIDExistingNode, messages.CheckExistingNodeNone, "no node here uses this SSH address", nil))
 		}
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
 	}
 	writeJSON(w, http.StatusOK, report)
 }
@@ -85,13 +89,13 @@ func (a *apiHandlers) installNode(w http.ResponseWriter, r *http.Request) {
 		req.ServerDialListen = provision.DefaultServerDialListen
 	}
 	if req.ConnectMode == "server_dial" {
-		if err := validServerDialListen(req.ServerDialListen); err != nil {
+		if err := provision.CheckServerDialListen(req.ServerDialListen); err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
 	}
 	var serverURLErr error
-	req.ServerURL, serverURLErr = installServerURL(req.ServerURL, req.ConnectMode)
+	req.ServerURL, serverURLErr = provision.InstallServerURL(req.ServerURL, req.ConnectMode)
 	if serverURLErr != nil {
 		writeErr(w, http.StatusBadRequest, serverURLErr)
 		return
@@ -123,7 +127,24 @@ func (a *apiHandlers) installNode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	req.GuardExistingAgent = true
-	pending, token, err := a.d.Store.CreateNodePending(req.Name, req.ConnectMode)
+	runtimePref := ""
+	if preference := strings.ToLower(strings.TrimSpace(req.RuntimeDriver)); preference != "" {
+		if !proto.ValidRuntimePreference(preference) || preference == proto.RuntimePreferenceAuto {
+			if preference == proto.RuntimePreferenceAuto {
+				req.RuntimeDriver = ""
+			}
+			runtimePref = proto.RuntimePreferenceAuto
+		} else {
+			runtimePref = preference
+		}
+	}
+	pending, token, err := a.d.Store.CreateNodePendingAudited(r.Context(), a.audit(r), store.PendingNodeOptions{
+		Name:              req.Name,
+		ConnectMode:       req.ConnectMode,
+		ServerURL:         req.ServerURL,
+		ServerDialListen:  req.ServerDialListen,
+		RuntimePreference: runtimePref,
+	})
 	if writeNodeEnrollmentRefused(w, err) {
 		return
 	}
@@ -133,32 +154,6 @@ func (a *apiHandlers) installNode(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Token = token
 	req.PlatformKey = a.platformKey()
-	if preference := strings.ToLower(strings.TrimSpace(req.RuntimeDriver)); preference != "" {
-		if !proto.ValidRuntimePreference(preference) || preference == proto.RuntimePreferenceAuto {
-			if preference == proto.RuntimePreferenceAuto {
-				req.RuntimeDriver = ""
-			}
-			if err := a.d.Store.SetNodeRuntimePreference(pending.UUID, proto.RuntimePreferenceAuto); err != nil {
-				_ = a.d.Store.DeleteNode(pending.UUID)
-				writeErr(w, http.StatusBadRequest, err)
-				return
-			}
-		} else if err := a.d.Store.SetNodeRuntimePreference(pending.UUID, preference); err != nil {
-			_ = a.d.Store.DeleteNode(pending.UUID)
-			writeErr(w, http.StatusBadRequest, err)
-			return
-		}
-	}
-	if err := a.d.Store.SetNodeServerURL(pending.UUID, req.ServerURL); err != nil {
-		_ = a.d.Store.DeleteNode(pending.UUID)
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	if err := a.d.Store.SetNodeServerDialListen(pending.UUID, req.ServerDialListen); err != nil {
-		_ = a.d.Store.DeleteNode(pending.UUID)
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
 	report, err := a.d.NodeInstaller.InstallSSH(r.Context(), req)
 	if err != nil {
 		_ = a.d.Store.DeleteNode(pending.UUID)
@@ -177,7 +172,7 @@ func (a *apiHandlers) installNode(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		if blocked, ok := untraversableInstallDirError(err); ok {
+		if blocked, ok := provision.InstallDirRefusal(err); ok {
 			writeErr(w, http.StatusBadRequest, blocked)
 			return
 		}
@@ -218,20 +213,6 @@ func (a *apiHandlers) installNode(w http.ResponseWriter, r *http.Request) {
 		provision.SSHInstallReport
 		NodeUUID string `json:"node_uuid"`
 	}{SSHInstallReport: report, NodeUUID: pending.UUID})
-}
-
-// untraversableInstallDirError is the stable error for an install the
-// installer stopped because a directory above the install directory is closed
-// to the dedicated runtime user ({dir}: that directory, {mode}, {install_dir},
-// {fix}: the command that opens it).
-// Its text is the check's own, with the repair.
-func untraversableInstallDirError(err error) (error, bool) {
-	var blocked *provision.InstallDirUntraversableError
-	if !errors.As(err, &blocked) {
-		return nil, false
-	}
-	return wrapProductError(ErrorNodeInstallDirUntraversable, blocked.Error(),
-		map[string]any{"dir": blocked.Ancestor, "mode": blocked.Mode, "install_dir": blocked.InstallDir, "fix": blocked.FixCommand()}, err), true
 }
 
 // installedSSHSecrets is what out-of-band recovery keeps after an install:

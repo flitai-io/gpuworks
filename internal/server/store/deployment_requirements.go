@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"fmt"
 	"sort"
 
@@ -60,13 +61,24 @@ func requirementRows(deploymentID uint, reqs nodelabel.Requirements) []Deploymen
 	return rows
 }
 
-// templateInferenceConfig is the source declaration a template create may
-// initialize on its model. It is not a new persisted fact: the two strings go
-// to the existing model columns under the same conditions as a template init.
+// TemplateDeploymentSpec carries the template model registrations, metadata
+// backfills and inference contract initialization that a template deployment
+// create applies inside the deployment's own write transaction (ADR 0104
+// decision 2).
+type TemplateDeploymentSpec struct {
+	PrimaryModel        *Model
+	ExtraModels         []*Model
+	BackfillMeta        string
+	BackfillWeightBytes int64
+	BindSnapshot        func() (string, error)
+	ModelID             uint
+	Operations          string
+	InputModalities     string
+}
+
 type templateInferenceConfig struct {
-	modelID         uint
-	operations      string
-	inputModalities string
+	review *ReviewedLaunch
+	spec   TemplateDeploymentSpec
 }
 
 // ServedNameInUseError refuses a new deployment whose served name another
@@ -91,7 +103,7 @@ func (e *ServedNameInUseError) Error() string {
 // here, as on create; rules that need more than the requirements themselves
 // (the vendor the image is for, whether any node could ever fit) are the
 // caller's.
-func (s *Store) SetDeploymentRequirements(id uint, reqs nodelabel.Requirements, strategy PlacementStrategy) error {
+func (s *Store) SetDeploymentRequirements(a Audit, id uint, reqs nodelabel.Requirements, strategy PlacementStrategy) error {
 	normalized, err := nodelabel.NormalizeRequirements(reqs)
 	if err != nil {
 		return err
@@ -99,8 +111,8 @@ func (s *Store) SetDeploymentRequirements(id uint, reqs nodelabel.Requirements, 
 	if strategy == "" {
 		strategy = PlacementSpread
 	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
-		result := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id).Update("placement_strategy", strategy)
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		tenant, result := updateReturningTenant[Deployment](acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id), map[string]any{"placement_strategy": strategy})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -110,21 +122,18 @@ func (s *Store) SetDeploymentRequirements(id uint, reqs nodelabel.Requirements, 
 		if err := acrossTenants(tx).db.Where("deployment_id = ?", id).Delete(&DeploymentNodeRequirement{}).Error; err != nil {
 			return err
 		}
-		rows := requirementRows(id, normalized)
-		if len(rows) == 0 {
-			return nil
+		if rows := requirementRows(id, normalized); len(rows) > 0 {
+			if err := markTenant(tx, tenant).Create(&rows).Error; err != nil {
+				return err
+			}
 		}
-		tenant, err := deploymentTenant(tx, id)
+		obj, err := deploymentAuditObjectTx(tx, id)
 		if err != nil {
 			return err
 		}
-		return markTenant(tx, tenant).Create(&rows).Error
+		rec.afterCommit(func() { s.publishDeployment(tenant, id, DeploymentChangeRequirements) })
+		return rec.ok(obj)
 	})
-	if err != nil {
-		return err
-	}
-	s.Bus.PublishChange("deployment", uintKey(id), DeploymentChangeRequirements)
-	return nil
 }
 
 // DeploymentChangeRequirements is the change reason published when a

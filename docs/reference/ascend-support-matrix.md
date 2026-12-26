@@ -37,11 +37,10 @@
 因此模板谓词和固定镜像必须描述同一芯片族。代际继承（[ADR 0009](../adr/0009-flat-spec-catalog.md)
 第 10 条）仍然保留，但后继卡使用独立档位和自己的镜像，不再只扩大旧档谓词。
 
-- 当前目录有 **88 个代际继承 A3 档**，共有 **111 个谓词匹配 910C 的档**。契约测试逐档检查
+- 当前目录有 **88 个代际继承 A3 档**，共有 **113 个谓词匹配 910C 的档**。契约测试逐档检查
   910B 原档与 A3 档的参数、权重和镜像关系，以及 910C 档能否解析到 A3 镜像。
   这些数字只是目录契约计数，**不是逐档真机通过数**；真机结论只按下表逐项记录。
-- 950 不套用这套继承：目前只有 `qwen/qwen3.8-27b` 的单卡 950PR 档使用对应 950 镜像，
-  依据 2026-10-07 的真机测量；没有 950DT 实测档。
+- 950 不套用这套继承：当前目录共有 **12 个 950 档**（覆盖 10 个模型，其中 6 个匹配 `950PR`、9 个匹配 `950DT`，含 3 个共用 `950DT|950PR` 谓词的 MXFP4/MXFP8 档），均使用 950 专用镜像。其中 950PR 已记录真机实测的包括 `qwen/qwen3.8-27b` 单卡 int8 档（2026-10-07）与 `qwen/qwen4-35b-a3b` 单卡 128 GB FP8 / DFlash2 SGLang 档（2026-12-18）；其余 950DT / 950PR 目录档使用 `cann9.2-950-vllm0.30.0rc2-r1`，不在此声称已完成逐档真机验收。
 - MiniMax-H3 的 SGLang diffusion 仍受 CUDA full-loop denoise 限制，只声明 910B4，不声称
   支持 910C。Gemma-3-4B-IT 和 Gemma-3-27B-IT 的 A3 SGLang 档使用
   `--disable-cuda-graph` 绕过 NPU graph capture 卡死；4B 另有可用的 A3 vLLM 档。
@@ -125,7 +124,7 @@ tiling 注册失败或线程饥饿，因此该档不把 runveil 写成支持路�
 PRoot 兼容脚本。MiniMax-M3 的 Docker 结果同样不外推到 runveil。
 
 昇腾容器的共享设备节点（`davinci_manager`、`devmm_svm`、`hisi_hdc`、`ummu`、`uburma`）
-按宿主实际存在与否下发，其中目录形态的设备树（如 950DT 上的 `/dev/uburma/*`、`/dev/ummu/tid`）会递归展开为具体设备节点（空目录跳过，读目录失败记录告警）；调度选中的 `/dev/davinciN` 必须交给容器。宿主机存在 `/usr/lib64/urma` 时，`nerdctl`、`kube` 与 `udocker` 会按只读方式一并挂载，不存在时跳过，Docker 继续交由 `ascend-docker-runtime` 处理。多机档不在模板里
+按宿主实际存在与否下发，其中目录形态的设备树（如 950DT 上的 `/dev/uburma/*`、`/dev/ummu/tid`）会递归展开为具体设备节点（空目录跳过，读目录失败记录告警）；调度选中的 `/dev/davinciN` 必须交给容器。Docker 采用分层运行策略：守护进程已注册 `ascend` 运行时且工作正常时沿用 `ascend-docker-runtime`；未安装、未注册或在容器创建阶段因该运行时/hook 失败时，不阻挡节点，自动回退到固定 `--runtime runc` 并直接下发设备节点与只读宿主驱动/DCMI 挂载。宿主机存在 `/usr/lib64/urma` 时，直接设备透传路径（回退到 `runc` 的 Docker、`nerdctl`、`kube`）与 `udocker` 会按只读方式一并挂载，不存在时跳过，使用 `ascend` 运行时的 Docker 继续交由 `ascend-docker-runtime` 处理。多机档不在模板里
 写死网卡名，agent 按节点广播 IP 反查网卡并填充集合通信变量，显式设置仍优先。
 
 昇腾不提供 vLLM 的 CPU 权重卸载（`cpu_offload_gb` / `--cpu-offload-gb` 大于 0）：vllm-ascend 在加载权重时报
@@ -140,8 +139,11 @@ PRoot 兼容脚本。MiniMax-M3 的 Docker 结果同样不外推到 runveil。
 
 昇腾不提供 LMCache KV 卸载后端：它的 connector 要从推理镜像里的 lmcache 包导入，昇腾 runner 镜像都不带这个包，
 选了它的实例启动即报 `ModuleNotFoundError`。部署表单在昇腾卡上不列 LMCache，评估、创建与启动返回
-`KV_OFFLOAD_BACKEND_UNSUPPORTED_ON_TARGET`（`backend` 为 `lmcache`）。vLLM 原生的内存层与磁盘层同样不在昇腾上提供，
-所以昇腾目前没有可选的 KV 卸载（[ADR 0069](../adr/0069-kv-offload-backends.md)「修订（2026-12-07）」）。
+`KV_OFFLOAD_BACKEND_UNSUPPORTED_ON_TARGET`（`backend` 为 `lmcache`，见 [ADR 0069](../adr/0069-kv-offload-backends.md)）。
+
+vLLM 原生 CPU KV 卸载仅对系统镜像目录中明确声明 `memory_tier: supported` 的 CANN vLLM 镜像开放。
+当前随附目录尚无这类昇腾声明。未声明的镜像、自定义镜像、磁盘层和 P/D 与卸载的组合仍会被拒绝。
+镜像版本号本身不能证明支持。声明要求见[原生层的镜像声明](../dev/kv-offload-backends.md#镜像对原生层的声明)。
 
 ## 覆盖层级
 
@@ -220,7 +222,7 @@ agent 升级并成功安装标准路径下的资产后，会精确删除旧的 `
 
 | 用途 | 编号 |
 |---|---|
-| `/dev/davinciN`、`ASCEND_VISIBLE_DEVICES`（Ascend Docker Runtime）、nerdctl `--device` | Phy-ID |
+| `/dev/davinciN`、`ASCEND_VISIBLE_DEVICES`（Ascend Docker Runtime）、Docker `runc` / nerdctl `--device` | Phy-ID |
 | `npu-smi info -t topo` 矩阵 | `Phy-ID<n>` 行列（芯片间 `SIO`、卡间 `HCCS_SW`，都按高速互联） |
 | `hccn_tool -i` | Phy-ID（zstack-utility `fedf490a2` 同样改用物理 ID） |
 | `npu-smi info -t health/board/device-share -i <npu> -c <chip>` | NPU ID + Chip ID，由 agent 从表格换算 |

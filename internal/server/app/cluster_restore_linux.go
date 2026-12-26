@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gpuworks.ai/gpuworks/internal/server/materials"
 	"net"
 	"os"
 	"path/filepath"
@@ -198,7 +199,7 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 		}
 	}
 	floor := restoredGenerationFloor(bundle.info.Generation, now)
-	rejoin, revoked, generation, err := restoreClusterImage(ctx, single+".dqlite", name, filepath.Join(unpacked, filepath.FromSlash(clusterBackupDatabaseName)), expected, memberKey, data, served, replicas, floor)
+	rejoin, revoked, generation, err := restoreClusterImage(ctx, single+".dqlite", name, filepath.Join(unpacked, filepath.FromSlash(clusterBackupDatabaseName)), expected, memberKey, data, served, replicas, floor, AuditEnabled(cfg.Extensions))
 	if err != nil {
 		return result, err
 	}
@@ -303,13 +304,13 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 // copies in place of the image's material index, revokes every admission but
 // the restoring member's, and writes the restored cluster's generation, at
 // least floor.
-func restoreClusterImage(ctx context.Context, dir, name, image string, expected store.ClusterIdentity, memberKey, data, served string, replicas map[string]string, floor uint64) (rejoin, revoked []string, generation uint64, resultErr error) {
+func restoreClusterImage(ctx context.Context, dir, name, image string, expected store.ClusterIdentity, memberKey, data, served string, replicas map[string]string, floor uint64, audit bool) (rejoin, revoked []string, generation uint64, resultErr error) {
 	db, err := cluster.OpenSingleDatabase(ctx, dir, name)
 	if err != nil {
 		return nil, nil, 0, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, db.Close()) }()
-	st, err := store.OpenReplicated(ctx, db.SQL, db.Scheduling, bus.New(), store.ReplicatedBackend())
+	st, err := store.OpenReplicatedWith(ctx, db.SQL, db.Scheduling, bus.New(), store.ReplicatedBackend(), store.OpenOptions{Audit: audit})
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -328,7 +329,7 @@ func restoreClusterImage(ctx context.Context, dir, name, image string, expected 
 	// trust-root files would close the member once it starts, whereas data-tier
 	// files absent from the archive are fetched by completion once a holder is
 	// online (ADR 0148).
-	if _, err := inspectMaterials(ctx, data, served, st, true); err != nil {
+	if _, err := materials.InspectMaterials(ctx, data, served, st.MaterialRepo(), true); err != nil {
 		return nil, nil, 0, fmt.Errorf("%w: the archive does not give the restored member at %s every trust-root file it requires: %w", ErrClusterRestoreRefused, served, err)
 	}
 	return st.TakeRestoredImage(ctx, expected.ClusterID, memberKey, store.RestoredMaterialIndex{MemberID: db.ID, Paths: replicas}, floor)
@@ -365,7 +366,7 @@ func restoredMaterialReplicas(files []ClusterBackupFile, served string) (paths m
 			continue
 		}
 		prefix, digest, ok := strings.Cut(rest, "/")
-		if !ok || !validMaterialDigest(digest) || prefix != digest[:2] {
+		if !ok || !materials.ValidDigest(digest) || prefix != digest[:2] {
 			continue
 		}
 		if file.SHA256 != digest || file.Size <= 0 {
@@ -383,11 +384,12 @@ func discardedReplicaCopies(names []string) *messages.ProductError {
 	if len(names) == 0 {
 		return nil
 	}
-	missing := &materialsMissingError{}
+	files := make([]materials.MaterialFile, 0, len(names))
 	for _, name := range names {
-		missing.files = append(missing.files, MaterialFile{Path: strings.TrimPrefix(name, "data/")})
+		files = append(files, materials.MaterialFile{Path: strings.TrimPrefix(name, "data/")})
 	}
-	paths, more := missing.named()
+	missing := materials.NewMissingError(files)
+	paths, more := missing.Named()
 	if more > 0 {
 		paths = fmt.Sprintf("%s (+%d)", paths, more)
 	}

@@ -59,6 +59,7 @@ Official builds pass the zero value. The edition scoping of `Edition` and `Distr
 ```go
 type Module interface{ Name() string }                     // [a-z][a-z0-9_]{1,31}
 type Migrator interface{ Migrations() store.MigrationSet } // optional
+type AuditStoreUser interface{ UsesAuditStore() }          // optional
 type Initializer interface{ Init(ctx context.Context, h *app.Host) error }
 type Service interface {
 	Run(ctx context.Context) error
@@ -70,6 +71,8 @@ type LeaderHandover interface {
 ```
 
 A module's name is its only identity: its `extensions.<name>` section in `server.yaml`, its migration namespace and the `module` label on its log records all use it. An invalid or repeated name, or a migration set whose namespace is not the module's name, stops the server before the database is opened.
+
+A module that implements `AuditStoreUser` makes the whole build keep audit events ([ADR 0104](../adr/0104-audit-events.md)): when `app.AuditEnabled` is true, opening the database applies the optional core migration `audit_events` and writes the core marker `audit`. From then on a build without such a module refuses that database with `AUDIT_REQUIRED`. The replicated database does not support this yet, and such a build refuses to open it. Today there are the table, the marker and the storage in the main database ([Audit Event Storage and Hash Chain](../reference/audit-events.md)); of the core's successful writes, so far only changes of request priority classes and `PUT /api/v1/settings/{key}` record audit events. The core records the non-GET routes of modules: one event for each that is refused or fails, and one `ok` for each that answers 2xx and whose handler did not call `Host.MarkAuditUnchanged(ctx)`. Setting `api.RouteSpec.AuditExempt` on a route leaves out that `ok`; it takes only two values, `ReadOnlyComputePost` (only computes, writes nothing to the database and reaches neither a node nor anything outside) and `AuditedSessionChunk` (a chunk of an upload session that is audited itself); mounting panics when a GET route sets it or when it has another value. The `ok` of an `AccessPublic` route is recorded in the module's name and within limits; refusals of such routes are not recorded.
 
 `Init` runs once, in `app.New`, in module order, after the API dependencies are built and before the router. A module reaches the server only through the `Host`:
 
@@ -96,18 +99,27 @@ A module's name is its only identity: its `extensions.<name>` section in `server
 | `CardFleet(ctx)` | Every card's hold facts (`store.CardHoldFacts`), ordered by node ID and then card identity, in one query on the read pool |
 | `NodeIdentity(ctx, ids, salt)` | The salted hardware identity of the named nodes (`store.NodeIdentity`); raw serials never leave the core. See [Node identity and node inventory](#节点身份与节点清单) |
 | `NodeInventory(ctx, cursor, limit)` | A page of the node inventory in enrollment order (`store.NodeInventoryPage`): names, enrollment times, each node's own cards (index, model, whether it has a serial) |
+| `MarkAuditUnchanged(ctx)` | The handler says that this write request changed nothing, so the core adds no audit event for it; does nothing when audit is not enabled |
+| `ModuleAudit(ctx, action)` | Builds the `store.ModuleAudit` of `action` (`<module>.<verb>`) with the core-derived actor for `Tables().WriteAudited`; see [Writing audit events](#审计事件的写入) |
+| `AppendAudit(ctx, event)` | Appends one `store.ModuleEvent` of this module outside a main-database transaction (one attempt, at most 2 seconds); see [Writing audit events](#审计事件的写入) |
+| `AuditEvents(ctx, filter, cursor, limit)` | A page of the audit events of the caller's tenant (`dto.AuditEvent`), newest first; see [Reading audit events](#审计事件的读取) |
+| `QueryAuditEventsPlatform(ctx, filter, cursor, limit)` | A page of the audit events of all tenants, or of a named one, for a platform administrator (`dto.PlatformAuditEvent`), with the tenant and the proxy's address |
+| `AuditStorage()` | Whether this server keeps audit events (`Kept`) and what their storage can do (`auditaccess.StorageInfo`) |
+| `AuditVocabulary()` | The actions (each with its object kinds), object kinds, results and actor kinds a core audit event can have (`dto.AuditVocabulary`), for filters and texts |
 | `NodeNamesByID(ctx, ids)` | The display names of the named nodes, keyed by ID (`map[uint]string`), in one query on the read pool |
 | `Tenants(ctx, cursor, limit)` / `TenantBySlug(ctx, slug)` | The tenants page by page in creation order (`store.TenantDirectoryPage`), and one tenant by its slug (`store.TenantSummary`); see [Tenants](#租户) |
 | `ClusterObservation(ctx, timeout)` | One observation of the control-plane cluster this server belongs to (`app.ClusterObservation`): the members, their roles, which of them answer, whether the cluster can lose another member, and each member's Raft progress as its own database node answered it (`RaftProgress`, empty when not known, with the reason code, a `ClusterProgressReason`, in `RaftProgressUnknown`; the members are asked at once, so a member that does not answer adds at most one deadline); it has the same source as the `cluster-status` report. A single server, or a build without the cluster runtime, answers `Clustered: false`. Read-only, and may be called after `Init`, while serving; each probe is bounded by `timeout` and they run one after the other, except the Raft progress question, which goes to every member at once and waits at most 5 seconds |
 | `HostIdentity(salt)` | The salted identity of the machine the management server runs on (`hostidentity.Salted`); see [The management server's host identity](#管理-server-的主机身份) |
 | `DeclareIdentitySources(names...)` | Claims identity source names (`user_identities.source`, `[a-z][a-z0-9_]{1,31}`). A name belongs to one module; one another module claimed returns `IDENTITY_SOURCE_CONFLICT`. See [Identity connectors](#身份连接器) |
-| `OfferSignIn(entry)` | Puts a sign-in entry on the sign-in page (`app.SignInEntry{Source, Label, Icon, Start}`; `Icon` is reserved, and the console does not show it today): the source must be one this module claimed, and `Start` one of this module's `AccessPublic` GET routes marked `SignIn` (checked when the router is built) |
-| `Accounts()` | Account operations for this module's identity sources (`*accounts.Accounts`, package `internal/server/accounts`); see [Identity connectors](#身份连接器). May be called at any time |
-| `CompleteSignIn(w, r, source, subject, profile, handle)` | Ends a connector's callback: the core finds or creates the account by `Accounts().SignIn`, sends the browser on to redeem the ticket, and on a refusal to the sign-in page with the refusal; see [Identity connectors](#身份连接器) |
-| `FinishSignIn(w, r, source, outcome)` | Ends a connector's callback with an outcome (`accounts.SignInOutcome`) the module had the core compute: `Accounts().Outcome(…)` handles an unlinked identity by `auth.external.provision`, `Accounts().OutcomeWithoutProvisioning(…)` never creates an account; then, as `CompleteSignIn` does, sends the browser on to redeem the ticket or to the sign-in page with the refusal. A connector picks the latter when it must not create accounts now (for example while its feature is read-only); the connector chooses by the availability it reads, the core does not judge that for it ([ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)). Only package `accounts` makes an outcome, so a module can make up neither a ticket nor a refusal; an outcome that does not belong to this source the module declared (another source's outcome, the zero outcome, a source the module did not declare) is logged as an error and shown as `SERVICE_UNAVAILABLE` without params |
+| `OfferSignIn(entry)` | Puts a sign-in entry on the sign-in page (`app.SignInEntry{Source, Label, Icon, Start}`; `Icon` is reserved, and the console does not show it today): the source must be one this module claimed, and `Start` one of this module's `AccessPublic` GET routes marked `SignIn` (checked when the router is built); it is on every tenant's sign-in page by default |
+| `SetSignInTenants(source, slugs...)` | Shows the source's entry only on the sign-in pages of these tenants (by slug; `default` is `/login`); with no slug, on no page. The source must be one this module claimed, otherwise `IDENTITY_SOURCE_CONFLICT`. May be called at any time and replaces the previous result; each cluster member keeps its own, so call it on every member (in `Init`, for example). See [Signing in to a tenant](#登录到一个租户) |
+| `Accounts()` | Account operations for this module's identity sources (`*accounts.Accounts`, package `internal/server/accounts`); they act in the default tenant, and `Accounts().In(tenant)` in another one. See [Identity connectors](#身份连接器). May be called at any time |
+| `AccountsFor(ctx)` | The request-scoped view of `Accounts()` for `ctx` (calls `Accounts().ForRequest(o)` with `api.RequestOrigin(ctx)`): carries the request's `request_id`, resolved `client_addr`/`peer_addr` and audit mark so its operations suppress the route-level `ok` event; without a request it is `Accounts()`, and its order with `.In(tenant)` does not matter |
+| `CompleteSignIn(w, r, source, subject, profile, handle)` | Ends a connector's callback: the core finds or creates the account by `AccountsFor(r.Context()).SignIn`, sends the browser on to redeem the ticket, and on a refusal to the sign-in page with the refusal; it signs in to the default tenant only. See [Identity connectors](#身份连接器) |
+| `FinishSignIn(w, r, source, outcome)` | Ends a connector's callback with an outcome (`accounts.SignInOutcome`) the module had the core compute: `Accounts().Outcome(…)` handles an unlinked identity by `auth.external.provision`, `Accounts().OutcomeWithoutProvisioning(…)` never creates an account, and both sign in to the tenant of the `Accounts` used; then, as `CompleteSignIn` does, sends the browser on to redeem the ticket or to the sign-in page with the refusal. A connector picks the latter when it must not create accounts now (for example while its feature is read-only); the connector chooses by the availability it reads, the core does not judge that for it ([ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)). Only package `accounts` makes an outcome, so a module can make up neither a ticket nor a refusal; an outcome that does not belong to this source the module declared (another source's outcome, the zero outcome, a source the module did not declare) is logged as an error and shown as `SERVICE_UNAVAILABLE` without params |
 | `RefuseSignIn(w, r, source, cause)` | Ends a callback when the identity source refused or its result did not check out: the browser lands on the sign-in page with `IDENTITY_SIGN_IN_FAILED`, and `cause` is logged |
 
-The `Host` hands out neither the `*store.Store` nor a database handle. A registration after `Init` returns is refused (`ReapplySchedulingHolds`, `ReapplySchedulingHoldsFor`, `NodeFleet`, `NodeFleetWork`, `CardFleet`, `NodeIdentity`, `NodeInventory` `NodeNamesByID`, `Tenants`, `TenantBySlug`, `HostIdentity` and `Accounts` are not registrations and may be called at any time; `PushState` and `WithdrawState` may be called only once every `Init` has run, and return `app.ErrStateNotOpen` before): methods with an error result return `app.ErrHostClosed`, the others panic. If `Init` fails, `New` fails and closes the database, so the same data directory starts again at once.
+The `Host` hands out neither the `*store.Store` nor a database handle. A registration after `Init` returns is refused (`ReapplySchedulingHolds`, `ReapplySchedulingHoldsFor`, `NodeFleet`, `NodeFleetWork`, `CardFleet`, `NodeIdentity`, `NodeInventory`, `NodeNamesByID`, `MarkAuditUnchanged`, `ModuleAudit`, `AppendAudit`, `AuditEvents`, `QueryAuditEventsPlatform`, `AuditStorage`, `AuditVocabulary`, `Tenants`, `TenantBySlug`, `HostIdentity`, `SetSignInTenants`, `Accounts` and `AccountsFor` are not registrations and may be called at any time; `PushState` and `WithdrawState` may be called only once every `Init` has run, and return `app.ErrStateNotOpen` before): methods with an error result return `app.ErrHostClosed`, the others panic. If `Init` fails, `New` fails and closes the database, so the same data directory starts again at once.
 
 Extension routes live under `/api/v1/x/<name>/`: `api.RouteSpec.Pattern` is relative to `/api/v1` and is `/x/<name>` or starts with `/x/<name>/`, and is a clean path (no `.`, `..`, `//` or trailing `/`). A route outside the module's own namespace, an unclean pattern, or two patterns of one method that differ only in parameter names (`{id}` and `{name}`) panic while the router is built. The core registers no route under `/api/v1/x/`, so a module name may equal a core path segment (such as `nodes`) and never collides with a path the core adds later.
 
@@ -136,7 +148,27 @@ Every operation of `*accounts.Accounts` is scoped to a source name; a source thi
 | `RevokeSessions(source, subject)` | Ends all management sessions of the linked account and returns how many; platform tokens and API keys are unaffected |
 | `List(source, cursor, limit)` | Pages through this source's accounts in link order (`accounts.Account{Subject, UserID, Username, DisplayName, Protected, Disabled}`), `limit` 1 to 500, otherwise `ACCOUNTS_PAGE_LIMIT_INVALID` (`params.limit`, `params.max`); `next` is 0 after the last page |
 
-`profile` (`accounts.Profile`) has only the username, display name and email, and no role: an external identity can never make anyone an administrator. The display name is what the person is called, stored on the account ([ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)): at most 128 characters once surrounding white space is removed, no control characters, not unique, and the core never finds an account by it; empty means none. The email is checked and not stored. Administrators (role `admin`, the local administrators among them) are out of connectors' reach: `Disable`, `Enable`, `RevokeSessions` and an `Upsert` that would change their username all return `IDENTITY_PROTECTED_USER`, a check that reads the role in the transaction that writes; `Upsert` leaves an administrator's display name as it is, without failing, while `SignIn` works (an administrator who explicitly linked an external identity can sign in with it). A taken username returns `IDENTITY_USERNAME_TAKEN` (`params.username`); the core never renames on its own, so the connector picks another and retries. Each successful write (`SignIn` creating an account, `Upsert` creating, renaming or changing the display name, `Disable`, `Enable`, `RevokeSessions`) logs one `account changed` line on the server with `action` (`create`, `rename`, `display_name`, `disable`, `enable`, `revoke_sessions` and so on), `actor_module` (the module's name), `source` and `target_user_id`, never the subject nor the display name's value. These methods read and write the database and must not be called from a hook.
+`profile` (`accounts.Profile`) has only the username, display name and email, and no role: an external identity can never make anyone an administrator. The display name is what the person is called, stored on the account ([ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)): at most 128 characters once surrounding white space is removed, no control characters, not unique, and the core never finds an account by it; empty means none. The email is checked and not stored. Administrators (role `admin`, the local administrators among them) are out of connectors' reach: `Disable`, `Enable`, `RevokeSessions` and an `Upsert` that would change their username all return `IDENTITY_PROTECTED_USER`, a check that reads the role in the transaction that writes; `Upsert` leaves an administrator's display name as it is, without failing, while `SignIn` works (an administrator who explicitly linked an external identity can sign in with it). A taken username returns `IDENTITY_USERNAME_TAKEN` (`params.username`); the core never renames on its own, so the connector picks another and retries. Each successful write (`SignIn` creating an account, `Upsert` creating, renaming or changing the display name, `Disable`, `Enable`, `RevokeSessions`) logs one `account changed` line on the server with `action` (`create`, `rename`, `display_name`, `disable`, `enable`, `revoke_sessions` and so on), `actor_module` (the module's name), `source`, `target_user_id` and `tenant_id`, never the subject nor the display name's value. These methods read and write the database and must not be called from a hook.
+
+### Signing in to a tenant
+
+A person has a separate account in each tenant, and one `(source, subject)` can be two accounts in two tenants ([ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decisions 4 and 6). `Accounts()` and `CompleteSignIn` act only in the default tenant; `Accounts().In(tenant)` is the same set of operations in another tenant, whose id is the argument. A source that belongs to one tenant does this:
+
+```go
+t, err := h.TenantBySlug(ctx, "branch")
+if err != nil {
+	h.RefuseSignIn(w, r, "acme", err)
+	return
+}
+acc := h.Accounts().In(uint(t.ID))
+h.FinishSignIn(w, r, "acme", acc.Outcome("acme", subject, profile, handle))
+```
+
+- Use the `Accounts` of the same tenant for sign-in and directory sync; otherwise the sync cannot disable the accounts the sign-ins created. A tenant's id and slug never change and may be cached; whether it is disabled may not.
+- The session is in the ticket's tenant, whichever page the sign-in started on. When it started on a non-default tenant's sign-in page, the start route's query also has `tenant`, that page's slug. It is only a hint: the core checked that the tenant exists, but anyone can write that URL, so it proves no identity and admits nobody. A connector whose source belongs to one tenant does not need it.
+- A refused sign-in returns to the sign-in page it started on. A link that does not go through a sign-in page (an office platform's application home, for example) signs in by opening `/api/v1/auth/sign-in/start?source=acme`; add `&tenant=<slug>` to the link to have refusals return to that tenant's sign-in page too.
+- Creating an account (at a sign-in, or by `Upsert`) returns `TENANT_NOT_FOUND` when the tenant does not exist and `TENANT_DISABLED` when it is disabled, checked in the transaction that writes, with nothing written. An existing account's sign-in to a disabled tenant is refused with `TENANT_DISABLED`; `List`, `Disable` and the others keep working, so a sync can still disable people who left.
+- `SetSignInTenants("acme", "branch")` shows the button only on that tenant's sign-in page. It admits nobody: who can sign in to which tenant is decided by the `In(tenant)` the connector chooses. It may be called before the tenant is created.
 
 Connectors in plugin packages (the `write:accounts` permission, the `host.accounts` host interface and the manifest's `sign_in`) and password connectors (LDAP) are not implemented yet.
 
@@ -221,6 +253,57 @@ A module reads the tenants with `Host.Tenants` and `Host.TenantBySlug`, to map i
 - `TenantBySlug(ctx, slug)` returns one tenant by its slug; `store.ErrTenantNotFound` when there is none, and the read's own error when the read fails, which `errors.Is` tells apart.
 - Each is one indexed query on the read pool (the primary-key range and the slug's unique index); never call them from inside a hook.
 - After a tenant is disabled or enabled, an event is published on the bus topic `store.TenantStateTopic` once the write commits, keyed by the tenant id; read it with `store.TenantStateChangeOf(ev)` into `{Tenant, State}` (`TenantStateEnabled`, `TenantStateDisabled`) and do not parse the key or the reason. A repeated request that changes no state publishes nothing. As on every bus topic, a subscriber that falls behind gets only each tenant's latest event, so take an event as a hint and read the tenant again. Every refusal of a disabled tenant (sign-in, credentials, new work, placement) is in the core; a module need not, and cannot, judge it in its stead ([ADR 0100](../adr/0100-account-and-tenant-states.md) decision 5).
+- Bus events of tenant-owned rows (deployments, instances, batches, benchmark runs, API keys) carry the id of the row's tenant (`bus.Event.Tenant`); 0 means the publisher named none, and must not be taken for the default tenant. The raw bus does not filter by tenant: a subscriber filters by it itself. A module that publishes on a topic with tenant data uses `Bus().PublishTenantChange`: the console's event stream then sends the key only to accounts of that tenant, while the key of an event published with `PublishChange` goes to every account of the default tenant.
+
+## Reading audit events
+
+The core keeps audit events but has no route or page that shows them; a module reads and shows them on routes of its own:
+
+```go
+events, next, err := host.AuditEvents(r.Context(), auditaccess.TenantFilter{Result: "refused"}, cursor, 50)
+if err != nil {
+	api.WriteReadError(w, status, err)
+	return
+}
+```
+
+- **Scope**: both reads are bounded by the caller of the request being served, so pass the request's `ctx`. `AuditEvents` reads the caller's tenant only, also for a platform administrator. `QueryAuditEventsPlatform` is for platform administrators; with a `TenantID` of 0 in the filter it reads all tenants, and then cannot filter by action or object.
+- **Right**: the caller needs `audit.read`, which tenant and platform administrators have and members do not; a read-only platform API token is enough. The Host checks it, so no right a module declares on its route gets around it.
+- **Content**: a tenant's events include what platform administrators did in that tenant, with their username, client address and credential reference. The proxy's address `peer_addr` and the tenant ID are in the platform read only.
+- **Pages**: a `limit` of 0 gives 50 events a page, and 200 is the most. An empty `next` means there is no next page. A cursor is encrypted and works only for the same read, tenant and filter.
+
+| Case | Error |
+|---|---|
+| `ctx` carries no caller, for example in a module's own goroutine | `HOST_READ_CALLER_REQUIRED` |
+| The caller does not have `audit.read`, or reads the platform without being a platform administrator | `ACTION_NOT_ALLOWED` |
+| This server keeps no audit events (checked after the two above) | `AUDIT_NOT_ENABLED` |
+| A filter, limit or cursor that cannot be used | `FIELD_INVALID` |
+| The storage fails, or the read takes over 5 seconds | The retryable refusal `SERVICE_UNAVAILABLE` |
+
+`status` is the HTTP status the module chooses by error code for the other errors. Answer the last one with `api.WriteReadError`, so that the client gets a 503 with `Retry-After`. `api.WriteError` turns it into 500 `CLUSTER_WRITE_OUTCOME_UNKNOWN`, because the core does not know whether the handler wrote anything. Use `WriteReadError` only in a handler that only reads; when the request did send a write, it answers as `WriteError` does.
+
+`AuditStorage` and `AuditVocabulary` hold no events, need no caller and can be called at any time. The vocabulary lists the core's events only; a module adds its own actions and object kinds. The English and Chinese texts of every value are in the console namespace `auditEvents`: `action.<action>`, `objectKind.<kind>`, `result.<result>`, `actorKind.<kind>`.
+
+Beyond descending `(at, id)` reads, the Host exposes to compiled modules:
+
+- **Cross-tenant ascending read**: `Host.AuditEventsAcrossTenants(ctx, afterID, limit)` returns `auditlog.ChainRow` pages in ascending `id` order (up to 200 rows/page) with chain columns (`id`, `hash_version`, `prev_hash`, `hash`, `anchor_hash`) for background archiving, signing, or shipping; returns `AUDIT_STORAGE_UNSUPPORTED` when storage lacks `Chain`.
+- **Streaming export**: `Host.ExportAuditEvents(ctx, filter, format, w)` streams `ndjson` or `csv` from the read pool while enforcing `audit.read`. Tenant-administrator exports cover only the caller's tenant and strip chain columns and `peer_addr`; unfiltered platform NDJSON exports write a contiguous `id` range ending with a summary line (`count`, `from_id`, `to_id`, `first_id`, `last_id`, `last_hash`) that external verifiers can verify standalone, aborting without a summary line if concurrent trimming overtakes the export. Exports record an `audit.read` self-audit event and mark the request recorded.
+- **Online paged verification**: `Host.VerifyAuditChain(ctx, cursor, limit)` enforces platform admin + `audit.verify`, checks up to 100,000 rows per call on the read pool, returns breaks and a resumption cursor, records an `audit.verify` event (`failed` + `AUDIT_CHAIN_BROKEN` when breaks are found), and marks the request recorded so route middleware does not emit a duplicate `ok`.
+- **Retention and capacity status**: `Host.AuditRetention(ctx)` (platform admin + `audit.read`) returns the retention days, O(1) row/limit/byte estimates, oldest row timestamp, and active warnings (`AUDIT_SIZE_NEAR_LIMIT`, `AUDIT_TRIMMED_EARLY`, `AUDIT_TRIM_PAUSED`); `Host.SetAuditRetention(ctx, days)` (platform admin + `audit.retention_set`) updates the dedicated `audit_retention_days` key (30–1825 days) and appends `audit.retention_set` in the same transaction (no-op when unchanged).
+- **Offline maintenance and cluster backup verification**: `cli.Env.ReadMaintenanceStore` opens the data directory read-only (SQLite works stopped or running; single-node replicated databases open via `app.ServingBackend` and `server.lock` while stopped); `cli.Env.ReadClusterBackupStore(ctx, archivePath)` verifies archive and manifest integrity before extracting the database image to a private temporary directory cleaned up on close. Both check the `audit` marker (`PLUGIN_STATE_TOO_NEW`, `AUDIT_REQUIRED`, `AUDIT_NOT_ENABLED`) and reuse `(*store.Store).VerifyAuditChain`. Both single-node SQLite and replicated databases (`dqlite`) support audit storage.
+
+## Writing audit events
+
+A compiled module records its own audit events in two ways ([ADR 0104](../adr/0104-audit-events.md) decision 5):
+
+- **In the same transaction as its tables**: call `Tables().WriteAudited(ctx, host.ModuleAudit(ctx, action), fn)`, where `fn(tx)` returns the `[]store.ModuleObject` to record. On the main storage, the events and the table writes commit or roll back together; on a separate storage, the events are appended once after commit (at most 2 seconds), and a failure is counted without rolling back. Returning an empty slice marks the request unchanged (no event, suppressing the route-level `ok`).
+- **Outside a main-database transaction**: call `host.AppendAudit(ctx, store.ModuleEvent{Action, Object, Result, Code})`. It makes one attempt of at most 2 seconds; an error after validation means the event was lost and counted, and the module must not undo work that already happened.
+
+Rules and limits:
+
+- **The module never states the actor**: on a signed-in request, the core fills in the caller with `on_behalf_of` set to the module name (keeping `assistant` or `mcp` when an agent is already acting); on a public route or in a module's background goroutine, the actor is the module itself (`actor_kind = extension`). Both writes raise the request mark (including on public routes) to suppress the core's route-level `ok`; `AppendAudit` with `refused` or `failed` also sets `notOK`. Events a module writes itself on a public route are not rate-limited by the core.
+- **Prefix and tenant checks**: actions must start with `<module>.` (`AUDIT_ACTION_NOT_OWNED`), non-empty object kinds must be `<module>.<lower_snake>` (`AUDIT_OBJECT_KIND_NOT_OWNED`), and a non-zero `ModuleObject.TenantID` must name an existing tenant (`TENANT_NOT_FOUND`; 0 files in the caller's tenant or the default tenant). A compiled module is trusted, may name any existing tenant, and answers itself for who may cause the event. All three checks still run when audit is off: `WriteAudited` still refuses or rolls back invalid calls and runs valid writes without storing events, and `AppendAudit` returns `nil` after validation.
+- **No secrets**: the core cleans and truncates text but cannot recognize secrets; never place passwords, tokens or external subjects in `Object.ID` or `Object.Name`.
 
 ## Tables and migrations
 
@@ -263,7 +346,7 @@ Feature sources and banner sources are called on request threads and likewise an
 
 Open-source code speaks only of availability: a feature source answers each feature key with full, read-only, locked or hidden, optionally with limits, a link and a coded notice.
 
-- An extension route (`api.RouteSpec`) either names a `Feature` or is marked `Community`, exactly one of the two. The route inventory (`api.RouteInventory`) prints each extension route's access level, action and feature, `[scope=tenant]` after the access level on a route of tenant scope, and `[sign-in]` last on a sign-in route.
+- An extension route (`api.RouteSpec`) either names a `Feature` or is marked `Community`, exactly one of the two. The route inventory (`api.RouteInventory`) prints each extension route's access level, action and feature, `[scope=tenant]` after the access level on a route of tenant scope, `[audit-exempt=..]` on a route that sets `AuditExempt`, and `[sign-in]` last on a sign-in route.
 - Full: passes. Read-only: reads pass, and so do writes marked `WriteWhenReadOnly` (writes that only remove or relax); other writes get 403 `FEATURE_READ_ONLY`. Locked: 403 `FEATURE_UNAVAILABLE`. Hidden, or a locked feature declared with concealed presentation: 404. When the source supplies its own notice, its code is returned.
 - Without a module that provides a feature source, every declared feature is locked (`FEATURE_PROVIDER_ABSENT`).
 - Community paths never consult the gate, and running workloads are never interrupted by a change of availability. Core code never names a feature key in a literal: key-shaped literals handed to the gate, `featuregate.Key("…")` conversions, a literal assigned to a `featuregate.Key` constant, a feature declaration's `Key: "…"` (`featuregate.Feature{Key: …}`) and a route's `Feature: "…"` in non-test code are held at 0 by the architecture budget `feature_key_literals_in_core`.
@@ -418,7 +501,7 @@ The evaluators of pushed constraints, admission holds and pushed roles do not ex
 
 ### Not built yet
 
-- Host API endpoints not listed in this guide; per-action authorization and persisted route audit records (today audit is a structured log line only).
+- Host API endpoints not listed in this guide; per-action authorization of plugin routes; a plugin package appending audit events of its own.
 - Bundled packages in the catalog.
 - Running plugins on the leader only under high availability.
 - No capability of the manifest vocabulary other than `table.<kind>`, `host.node_identity`, `host.nodes`, `host.host_identity`, `host.clock`, `host.state_read`, `host.derive_key`, `host.setup` ([Host setup](#主机配置)) and `routes` is offered yet: the other read surfaces (`host.*`), `host.notify`, `metrics.expose`, settings (`host.config`), WebSocket routes (`routes.websocket`) and the part capabilities `node.app` (which `node:workloads` and `node:jobs` also name) and `ui.bundle`. A package that requires one is refused with `PLUGIN_INCOMPATIBLE`; one that only uses it installs but does not get the service ([Permissions](../reference/plugin-protocol.md#权限)).
@@ -526,7 +609,7 @@ Each request goes through these steps in order, and a step that refuses ends it:
 5. **Assistant and MCP**: they read only GET routes that declare `ai_readable`, and get 404 elsewhere; the assistant's route list names only those routes.
 6. **Action**: the role ceiling first, with the route's scope (manifest schema 2's `scope`, platform when none is declared): a route of platform scope answers an account outside the default tenant 403 `ACTION_NOT_ALLOWED{action, extension}`, and a route of tenant scope passes the accounts of every tenant by level ([ADR 0101](../adr/0101-action-authorization.md) decision 7). Then [action restrictions](#动作收紧) decide whether the caller may take the route's action (in the package's namespace), with the same 403 `ACTION_NOT_ALLOWED{action, extension}` when not. A `role` route also needs a caller who holds a role granted the action, or a platform administrator; no package grants roles yet, so only platform administrators pass and everyone else gets the same 403 `ACTION_NOT_ALLOWED{action, extension}` ([ADR 0081](../adr/0081-role-gated-plugin-routes.md) decision 1, ADR 0101 decision 7). These checks all come after the feature gate, so a hidden feature's route answers 404 first and does not reveal the feature; a refused call does not reach the plugin. A `public` route has no caller and is not checked.
 7. **Body cap**: a `Content-Length` above `max_body` answers 413 `REQUEST_TOO_LARGE{max_bytes}` before the plugin is called; a body without a length that outgrows the cap ends the forward and answers 413 too.
-8. **Audit**: once a non-GET request ends, a write the body cap refused included, a structured log line with `audit=true`: package, version, action, method, route, the caller's kind and user, the status, the request id and the time taken.
+8. **Audit**: once a non-GET request ends, a write the body cap refused included, a structured log line with `audit=true`: package, version, action, method, route, the caller's kind and user, the status, the request id and the time taken. A build that keeps audit events also records the request by the [rules of audit events](../reference/audit-events.md#扩展的路由).
 9. **Deadline**: a plain route's whole request is bounded by `timeout_s`; on a `stream` route `timeout_s` bounds only the wait for the response headers, after which every write the plugin makes restarts an idle timer and a minute without one cuts the connection. An `on_demand` plugin's cold start counts against `timeout_s`.
 10. **Inbound headers stripped**: a client's `Gwx-*`, `X-Gpuworks-*`, `Authorization`, hop-by-hop headers (including those `Connection` names), the address it claims (`Forwarded`, `X-Forwarded-*`, `X-Real-Ip`) and `Cookie` are not forwarded; a `cookies: true` route gets only the cookies whose names are not the core's (the session cookie and any name starting with `gpuworks`) and do not start with `__Host-`. A valid `traceparent` is forwarded as it is, otherwise a fresh one.
 11. **Signed forward**: the plugin host signs `Gwx-Principal`, `Gwx-Principal-Mac` and `Gwx-Feature-Access` with the principal key of the process that takes the call (the principal carries `route_action` and `route` and expires `timeout_s` plus 5 seconds after signing; a request id that is too long or not printable is clipped to 128 bytes or replaced), and forwards to the plugin's `/r<route path>`. `admin` and `admin_session` routes count as administrator calls (they may use the reserved slots), and `stream` routes use the stream pool.
@@ -665,9 +748,11 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: b76a8e8851205efc202b60cc91feba41f2719c3a1457927d50ea88ed10913890 ## How a build composes -->
 
-<!-- translation-source-sha256: 870bc0b73b7faddba3ca22fbd32c725eb8765b5d38e4cb653aecff6ab41f1647 ## Modules and the Host -->
+<!-- translation-source-sha256: 42133465d0001779be6e18387a3da292c158ec2d490853a7424e6c5071231785 ## Modules and the Host -->
 
-<!-- translation-source-sha256: c89adc380d59271d17c059c3a87c79538801da45870c3927288a5fd861de9ac4 ## Identity connectors -->
+<!-- translation-source-sha256: 598d355ba73821c3b48200914588ce531a0a25ae88ec9e137f0d6290f900901a ## Identity connectors -->
+
+<!-- translation-source-sha256: bc7d7e6008db0ce5798b0552ed954e7e449f9eed60533156a74c0715bbcb868c ### Signing in to a tenant -->
 
 <!-- translation-source-sha256: 2d7e3baf0efa7b387dd4af62f173bcc99549abfef45597d43911373bdaf8b82a ## Reapplying holds and the node fleet -->
 
@@ -677,7 +762,11 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: 967c9d2742004fac83ef10a9a94fa17d65f43847c01859a6016f938b7937ba01 ### The management server's host identity -->
 
-<!-- translation-source-sha256: 4253e8702e9eaeeae135db818a6eb483298d5691bc86c96eb2057989dfbacfee ## Tenants -->
+<!-- translation-source-sha256: 63b1fad827c71af8350cfc32563f2ef3626aa24fa245cf3c10575c00bf753d6e ## Tenants -->
+
+<!-- translation-source-sha256: a1affcd23e6cb61f13560aae20aaddb17a7f25b0d6506cd1b83aa65fb95e6487 ## Reading audit events -->
+
+<!-- translation-source-sha256: 4d635383f8b927ee98532ca1739b507cececf66487238337e3c57226442f6021 ## Writing audit events -->
 
 <!-- translation-source-sha256: 4ae6c783942232690aaca56e9e4a5788c45162e113ef31e26f3d30165bb45d96 ## Tables and migrations -->
 
@@ -685,7 +774,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: be530f73e0c666ae072bec0b9e53f42c2dbf56c02ee693e60fe50bfe16d85a0f ## Purity rules -->
 
-<!-- translation-source-sha256: a7e015f0e791c5f383c92e2231853829b67b91a16f0301394d8a689161c1f4ed ## Availability -->
+<!-- translation-source-sha256: cc22b4280d9c5ed97d1914daabbf6264c273a4babe9348bef8a1b5d753425192 ## Availability -->
 
 <!-- translation-source-sha256: e53f9f4c8d2db5da9a4d787418507e185a29d95758a115aeb5a4707dcdc3ac89 ### Availability of the whole server -->
 
@@ -705,7 +794,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: ee1585e74c9cef0b04f22119405aae3edd9a2fa237b17373f4924915a347e4ed ### Local administrator floor -->
 
-<!-- translation-source-sha256: 11a2a79af68dee78e6260046e43fb148f11bb660e4b545aa1331fd11dafe52f8 ### Not built yet -->
+<!-- translation-source-sha256: 04b4f5fe9b40976a7a306fd611de2c88cbec5c672cea0a0fe71b9f3337741f9a ### Not built yet -->
 
 <!-- translation-source-sha256: 363fc87d5e625d6ac6f187464547bf40922265cd3965db0d0008e7ba40cc8b0b ### Trampoline: `gpuworks plugin-exec` -->
 
@@ -717,7 +806,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: 0f233829a95996c53912e15001b159b3f1da7a84878fdbfdd06a0298c40096bc ### Host setup -->
 
-<!-- translation-source-sha256: 689a18cd265c2f38c87a37531dbd753813eef965bf41cd8024d72335f83d7b36 ### Plugin routes -->
+<!-- translation-source-sha256: 215d9a8cbeb1ab262d44031a4e6885808cce099255920c9579b08379c8e474a3 ### Plugin routes -->
 
 <!-- translation-source-sha256: 14fa2e1c9fb41cb50efb0b831f714c10a449381862dbcb9478707c85e83d3919 ### gwx/1 connections and the host API -->
 

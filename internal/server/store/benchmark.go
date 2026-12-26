@@ -85,8 +85,9 @@ func benchmarkRunTenant(db *gorm.DB, id uint) (TenantID, bool, error) {
 // SetBenchmarkPointDetail references a published detail file from point seq
 // and, once committed, publishes a change of the run so an open console
 // reads it. A point that does not exist is ErrNotFound. The detail sink
-// writes it for a run of any tenant.
-func (s *Store) SetBenchmarkPointDetail(runID uint, seq int, path string) error {
+// writes it for a run of any tenant and names the run's own, which the
+// change is announced with.
+func (s *Store) SetBenchmarkPointDetail(tenant TenantID, runID uint, seq int, path string) error {
 	result := acrossTenants(s.db).db.Model(&BenchmarkPoint{}).Where("run_id = ? AND seq = ?", runID, seq).Update("detail_path", path)
 	if result.Error != nil {
 		return result.Error
@@ -94,9 +95,7 @@ func (s *Store) SetBenchmarkPointDetail(runID uint, seq int, path string) error 
 	if result.RowsAffected == 0 {
 		return ErrNotFound
 	}
-	if s.Bus != nil {
-		s.Bus.PublishChange("benchmark", fmt.Sprint(runID), "detail")
-	}
+	s.publishOwned(tenant, "benchmark", fmt.Sprint(runID), "detail")
 	return nil
 }
 
@@ -225,7 +224,7 @@ func (s *Store) ApplyBenchmarkStatus(nodeID uint, st proto.BenchmarkStatus) erro
 			if err := pointsOf(markTenant(tx, run.TenantID), st.ID).Order("seq asc").Find(&points).Error; err != nil {
 				return err
 			}
-			if verdict, ok := computeBenchmarkVerdict(run, points, st); ok {
+			if verdict, ok := s.computeBenchmarkVerdict(run, points, st); ok {
 				return acrossTenants(tx).db.Model(&BenchmarkRun{}).Where("id = ?", st.ID).
 					Update("verdict", string(mustJSON(verdict))).Error
 			}
@@ -246,9 +245,7 @@ func (s *Store) ApplyBenchmarkStatus(nodeID uint, st proto.BenchmarkStatus) erro
 		}
 		return nil
 	}
-	if s.Bus != nil {
-		s.Bus.PublishChange("benchmark", fmt.Sprint(st.ID), "status")
-	}
+	s.publishOwned(run.TenantID, "benchmark", fmt.Sprint(st.ID), "status")
 	return nil
 }
 

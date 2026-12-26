@@ -236,7 +236,7 @@ func engineReserveBase(engine string) int64 {
 }
 
 // Evaluate estimates and schedules a deployment onto a node.
-func (in Input) Evaluate(st *store.Store) Output {
+func (in Input) Evaluate(st EvaluateReader) Output {
 	var out Output
 	cfg := LoadConfig(in.Model)
 	out.Config = cfg
@@ -306,6 +306,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 		for i := range snap.GPUs {
 			snap.GPUs[i].AllocatedBytes, snap.GPUs[i].SleepingBytes = 0, 0
 			snap.GPUs[i].WholeGPUAllocated, snap.GPUs[i].ForeignBytes = false, 0
+			snap.GPUs[i].BlockedByForeignUse = false
 			// A node whose runtime does not carry the card is not a
 			// reason to wait: the card stays refused.
 			if snap.GPUs[i].RuntimeRefusal == nil {
@@ -396,7 +397,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 			for index := range candidate {
 				indexes[index] = candidate[index].Index
 			}
-			resolved, err := placement.Resolve(context.Background(), in.PlacementResolver, placementGPU(in.Node, indexes, len(in.GPUIndexes) == 0, in.Parallel.NNodes))
+			resolved, err := placement.Resolve(context.Background(), in.PlacementResolver, placementGPU(in.Node, indexes, !in.Consent.CardsChosen, in.Parallel))
 			if err != nil {
 				candidateError = err
 				return scheduler.CandidateEvaluation{RejectionReason: err.Error()}
@@ -416,7 +417,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 		out.PlacementError = candidateError
 	}
 	if out.Result.OK && out.Result.Plan != nil && strings.TrimSpace(in.PlacementResolver) != "" {
-		out.Placement, out.PlacementError = placement.Resolve(context.Background(), in.PlacementResolver, placementGPU(in.Node, out.Result.Plan.GPUIndexes, len(in.GPUIndexes) == 0, in.Parallel.NNodes))
+		out.Placement, out.PlacementError = placement.Resolve(context.Background(), in.PlacementResolver, placementGPU(in.Node, out.Result.Plan.GPUIndexes, !in.Consent.CardsChosen, in.Parallel))
 		if out.PlacementError == nil && out.Placement.Reason != "" {
 			out.PlacementError = fmt.Errorf("placement rejected chosen GPU set: %s", out.Placement.Reason)
 		}
@@ -437,7 +438,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 		if len(indexes) == 0 {
 			indexes = in.GPUIndexes
 		}
-		runtimeMemoryBytesPerGPU = refusedPlacementContract(in.PlacementResolver, in.Node, indexes, len(in.GPUIndexes) == 0, in.Parallel.NNodes)
+		runtimeMemoryBytesPerGPU = refusedPlacementContract(in.PlacementResolver, in.Node, indexes, !in.Consent.CardsChosen, in.Parallel)
 	}
 	out.CPUOffload = cpuOffload
 	out.Breakdown = estimate.Compute(estimate.Params{
@@ -468,7 +469,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 		// (ExplainHolders): anything else reads nothing more. One read of
 		// the node's instances serves every re-plan.
 		shares := in.YieldPolicy != "" && in.YieldPolicy != yieldpolicy.Never
-		if !in.Unloaded && st != nil && (shares || view.reserved != nil || in.ExplainHolders) {
+		if !in.Unloaded && !isNilReader(st) && (shares || view.reserved != nil || in.ExplainHolders) {
 			if insts, err := st.InstancesForNode(in.Node.ID); err == nil {
 				out.Yield = launchYield(st, in.Node, insts, in.DeploymentID, in.YieldPolicy, req, dtypeOK, dtypeReason, view)
 				if out.Yield != nil {
@@ -486,6 +487,9 @@ func (in Input) Evaluate(st *store.Store) Output {
 					}
 				}
 			}
+		}
+		if !in.Unloaded {
+			explainForeignRelease(in.Node, req, snap, &out)
 		}
 	}
 	if out.Result.OK && !(in.Engine == deploy.EngineVLLM && in.Quick.MaxModelLen == -1) && out.Breakdown.ContextExceedsKVPool() {

@@ -126,9 +126,9 @@ func (u *usageReporter) Status() dto.UsageReportStatus {
 
 // SetEnabled saves the switch. Switching the program on forgets the last
 // day reported, so a report goes out at once, as on a first start.
-func (u *usageReporter) SetEnabled(on bool) error {
+func (u *usageReporter) SetEnabled(ctx context.Context, by store.Audit, on bool) error {
 	was := u.enabled()
-	if err := u.settings.SetUsageReport(on); err != nil {
+	if err := u.settings.SetUsageReport(ctx, by, on); err != nil {
 		return err
 	}
 	if on && !was {

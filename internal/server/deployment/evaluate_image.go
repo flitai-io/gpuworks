@@ -60,7 +60,7 @@ func (s *Service) evaluateImageFacts(env evaluateImageEnv) evaluateImageResult {
 		target := deploymentImageTarget(eng.Name(), targetVendor, nil)
 		target.Override = req.Image
 		target.TrustedOverride = templateOwnsImage(selection, req.Image)
-		resolution := imagecatalog.Resolve(s.d.Store, target)
+		resolution := imagecatalog.Resolve(s.d.Store.ImageCatalogRepo(), target)
 		resp.Image = resolution.Image
 		resp.Warnings = append(resp.Warnings, resolution.Warnings...)
 		if resolution.Blocking {
@@ -226,7 +226,7 @@ func (r *evaluateState) resolveAcquisition() bool {
 		return false
 	}
 	if r.resp.Acquisition != nil {
-		r.resp.Acquisition.Components = r.s.evaluateComponentAcquisition(r.req.ModelSource, r.model, r.selection.Components, store.StoragePins(r.req.NodeRequirements), r.rankNodes)
+		r.resp.Acquisition.Components = r.s.evaluateComponentAcquisition(r.req.ModelSource, r.model, r.selection.Components, r.selection.pendingComponentModels, store.StoragePins(r.req.NodeRequirements), r.rankNodes)
 	}
 	if r.parallelInvalid {
 		r.writeFieldErrors()

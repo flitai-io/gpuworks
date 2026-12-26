@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/templateexport"
@@ -36,7 +37,7 @@ func templateSpecFromSnapshot(selection deploy.CatalogSelection, image string) (
 		WeightBytes: selection.WeightBytes, RuntimeWeightBytes: selection.RuntimeWeightBytes,
 		Args: selection.ExtraArgs, Env: selection.Env,
 		Entrypoint: selection.Entrypoint, PreStartArgv: selection.PreStartArgv, PreStartScript: selection.PreStartScript,
-		PDMode: selection.PDMode, ShmBytes: selection.ShmBytes, MemlockUnlimited: selection.MemlockUnlimited, StartTimeoutSec: selection.StartTimeoutSec, DockerArgs: selection.DockerArgs, Dirs: selection.Dirs,
+		PDMode: pdmode.CanonicalName(selection.PDMode), ShmBytes: selection.ShmBytes, MemlockUnlimited: selection.MemlockUnlimited, StartTimeoutSec: selection.StartTimeoutSec, DockerArgs: selection.DockerArgs, Dirs: selection.Dirs,
 		CPULimitMillis: selection.CPULimitMillis, MemoryLimitBytes: selection.MemoryLimitBytes,
 	}
 	for _, field := range []struct {
@@ -90,12 +91,14 @@ func sameResources(a, b *proto.ContainerResources) bool {
 // Replay has no access to the template being assembled. Each rank is
 // checked against its own allocation and the same deployment settings.
 type templateReplay struct {
-	dep       *store.Deployment
-	model     *store.Model
-	image     string
-	command   templateexport.Command
-	multiNode *parallelism.MultiNodeShape
-	site      deploy.SiteResourceDefault
+	dep          *store.Deployment
+	requirements map[string][]string
+	model        *store.Model
+	image        string
+	imageKV      deploy.ImageKVOffload
+	command      templateexport.Command
+	multiNode    *parallelism.MultiNodeShape
+	site         deploy.SiteResourceDefault
 }
 
 // A saved edit can intentionally leave old instances running (apply=none).
@@ -109,10 +112,11 @@ func (r templateReplay) verify(rank templateRank, allocation templateAllocation,
 	if desired.Image != r.image || (dep.Image != "" && dep.Image != desired.Image) || (desired.Engine != "" && desired.Engine != dep.Engine) || desired.VRAMLimitBytes != dep.VRAMLimitBytes {
 		return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
 	}
-	request, _, _, err := planning.DeploymentLaunch(dep, nil, allocation.node, r.model, nil)
+	request, _, _, err := planning.DeploymentLaunch(dep, r.requirements, allocation.node, r.model, nil)
 	if err != nil {
 		return err
 	}
+	request.ImageKV = r.imageKV
 	if err := rank.apply(&request, desired); err != nil {
 		return err
 	}
@@ -195,7 +199,7 @@ func (r templateReplay) verify(rank templateRank, allocation templateAllocation,
 	return nil
 }
 
-func captureServingLaunch(in *templateexport.Input, actual proto.ResolvedLaunch, unset []string, model *store.Model) error {
+func captureServingLaunch(in *templateexport.Input, actual proto.ResolvedLaunch, unset []string, model *store.Model, selection *deploy.CatalogSelection) error {
 	in.PlatformEnv = actual.EnvLayers.System
 	// Keep raw snapshot variables portable. The comparison above proves their
 	// expansion for this allocation; concrete EnvLayers would bake its port or
@@ -212,20 +216,18 @@ func captureServingLaunch(in *templateexport.Input, actual proto.ResolvedLaunch,
 		}
 	}
 	// The serving launch owns the operations. Preserve the pinned spec's
-	// monitoring and routes when the launch only records the operations.
-	// Decode into a fresh operation list: json.Unmarshal can otherwise
-	// retain request defaults from an unrelated operation at the same index.
+	// monitoring, routes, and per-turn template kwargs when the launch only
+	// records the operations.
 	var api *inferenceapi.Contract
 	if in.TemplateSpec != nil {
 		api = in.TemplateSpec.API
 	}
 	if len(actual.APIContract) > 0 {
-		if api != nil {
-			api.Operations = nil
-		}
-		if err := json.Unmarshal(actual.APIContract, &api); err != nil {
+		launched, err := templateexport.LaunchedAPIContract(actual.APIContract, api)
+		if err != nil {
 			return err
 		}
+		api = launched
 	}
 	if api == nil {
 		// Older instances without an API record fall back to the selected
@@ -235,6 +237,11 @@ func captureServingLaunch(in *templateexport.Input, actual proto.ResolvedLaunch,
 			return nil
 		}
 		api = &fallback
+	}
+	// An export becomes a new template with independent image provenance.
+	// Keep the operations but drop promises made by the replaced adapter.
+	if selection != nil && !selection.UsesValidatedImage(in.Image) {
+		api.ChatContinuousUsageStats = nil
 	}
 	if in.TemplateSpec != nil {
 		in.TemplateSpec.API = api

@@ -129,6 +129,16 @@ func (s *Service) evaluateRanks(env evaluateRankEnv) bool {
 			out.fieldErrors(resp, env.errs)
 			return false
 		}
+		if s.review != nil {
+			ready, err := s.communityRank(env, rank, rankImage, plan.Output.Result)
+			if err != nil {
+				env.errs.add("", err)
+				out.fieldErrors(resp, env.errs)
+				return false
+			}
+			out.ranks = append(out.ranks, ready)
+			out.launches = append(out.launches, plan.LaunchInput)
+		}
 		res := plan.Resolved
 		resp.Warnings = append(resp.Warnings, deploy.PreviewImageWarnings(eng, res, rankImage, s.d.Store.ImageOmniSupport)...)
 		draftInputs = append(draftInputs, plan.LaunchInput)
@@ -151,6 +161,13 @@ func (s *Service) evaluateRanks(env evaluateRankEnv) bool {
 			Image:      resolution.Image,
 			Entrypoint: res.Entrypoint, Argv: res.Argv, Command: launchCommand(res), Env: res.Env,
 			CommandMode: res.CommandMode, ModelMount: res.ModelMount, DockerArgs: res.DockerArgs, ShmBytes: res.ShmBytes, Mounts: evaluateMounts(res.Mounts), EnvLayers: evaluateEnvLayers(res),
+		}
+		if req.NNodes > 1 {
+			if allocation := plan.Output.Result.Plan; allocation != nil {
+				rankCommand.GPUIndexes = allocation.GPUIndexes
+			}
+			rankCommand.NetworkInterface = topology.Network.Interface
+			rankCommand.RDMARails = topology.Network.HCAs
 		}
 		resp.RankCommands = append(resp.RankCommands, rankCommand)
 		if rank == 0 {
@@ -216,7 +233,7 @@ func (s *Service) evaluateRankFallback(env evaluateRankEnv) bool {
 		PreStartArgv: selection.PreStartArgv, PreStartScript: selection.PreStartScript,
 		RuntimeAssets: selection.Assets, ComponentMounts: componentMounts, APIContract: selection.APIContract,
 		PlacementVariables: placementVariables, AllowUnresolved: allowUnresolvedPlacement,
-		ModelWeightBytes: modelWeightBytes, TemplateShmBytes: selection.shmBytes(), TemplateMemlockUnlimited: selection.memlockUnlimited(), TemplateDockerArgs: selection.dockerArgs(),
+		ModelWeightBytes: modelWeightBytes, TemplateShmBytes: selection.shmBytes(), TemplateMemlockUnlimited: selection.memlockUnlimited(), TemplateDockerArgs: selection.dockerArgs(), TemplateDockerBridge: selection.dockerBridge(),
 		TemplateDirs: selection.Dirs,
 	}, req.ContainerOverrides, selection.Components, modelMount)
 	if resolveErr != nil {

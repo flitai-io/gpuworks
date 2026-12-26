@@ -157,7 +157,7 @@ func TestDeploymentHTTPWaitsForCurrentImageTransferPastScheduleTimeout(t *testin
 		t.Fatal(err)
 	}
 	rig.st.Bus.PublishChange("image", image.ImageRef, "node")
-	if err := rig.st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+	if err := rig.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	check("stopped")
@@ -165,7 +165,7 @@ func TestDeploymentHTTPWaitsForCurrentImageTransferPastScheduleTimeout(t *testin
 		t.Fatal(err)
 	}
 	rig.st.Bus.PublishChange("image", image.ImageRef, "node")
-	if err := rig.st.SetDeploymentState(dep.ID, store.DeployActive); err != nil {
+	if err := rig.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployActive); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := rig.st.CreateInstance(&store.Instance{UUID: "image-ready", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstStarting}); err != nil {
@@ -187,14 +187,14 @@ func TestDeploymentHTTPWaitsForCurrentImageTransferPastScheduleTimeout(t *testin
 	}
 	rig.st.Bus.PublishChange("image", image.ImageRef, "node")
 	check("running")
-	if err := rig.st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+	if err := rig.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	check("stopped")
 	if err := rig.st.DeleteInstance("image-ready"); err != nil {
 		t.Fatal(err)
 	}
-	if err := rig.st.SetDeploymentState(dep.ID, store.DeployDeleting); err != nil {
+	if err := rig.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	check("deleting")

@@ -137,6 +137,7 @@ func (s *Service) AdvanceReplacement(ctx context.Context, callerKey string, ownI
 			if err := ops.DemoteUnresponsiveVoter(ctx, target.member.ID); err != nil {
 				return dto.ClusterReplacementResponse{}, s.mapRemovalError(ctx, err, without(st.members, target.member.ID))
 			}
+			s.recordAudit(ctx, caller.Address, targetKey, target.admission.Address)
 		}
 		resp := dto.ClusterReplacementResponse{
 			Stage:                  ReplacementStageReadyToJoin,
@@ -220,6 +221,7 @@ func (s *Service) AdvanceReplacement(ctx context.Context, callerKey string, ownI
 	if changed != nil {
 		return dto.ClusterReplacementResponse{}, s.mapRemovalError(ctx, changed, without(st.members, target.memberID()))
 	}
+	s.recordAudit(ctx, caller.Address, targetKey, target.admission.Address)
 	resp := dto.ClusterReplacementResponse{
 		Stage:                  ReplacementStageCompleted,
 		ReplacesKeyFingerprint: targetKey,

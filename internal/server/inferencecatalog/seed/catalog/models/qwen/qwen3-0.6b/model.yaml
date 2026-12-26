@@ -294,9 +294,9 @@ specs:
   display_name_en: V100 (Volta) · FP16 · 1CatRT
   scenario: balanced
   engine: callable
-  image: quay.io/gpuworks/gpuworks-runner:cuda12.8-v100-onecat2.0.0-r1
+  image: quay.io/gpuworks/gpuworks-runner:cuda12.8-v100-onecat2.0.0-r1@sha256:52c0048899e626c9bff480b053b7dec56f7af215a6bc4ad1cb07a5bb1a978383
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda12.8-v100-onecat2.0.0-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda12.8-v100-onecat2.0.0-r1@sha256:52c0048899e626c9bff480b053b7dec56f7af215a6bc4ad1cb07a5bb1a978383
   weights:
     quantization: bf16
     sources:
@@ -498,7 +498,7 @@ specs:
   display_name_en: PPU · BF16 · PD
   scenario: balanced
   engine: sglang
-  pd_mode: sglang-ppu-ipc
+  pd_mode: sglang-ppu-mooncake-ipc
   image: gpuworks/gpuworks-runner:hggc13.0-sglang0.5.13-r3
   weights:
     quantization: bf16
@@ -526,7 +526,7 @@ specs:
   display_name_en: PPU · BF16 · PD · RDMA
   scenario: balanced
   engine: sglang
-  pd_mode: sglang-ppu-mooncake
+  pd_mode: sglang-ppu-mooncake-rdma
   image: gpuworks/gpuworks-runner:hggc13.0-sglang0.5.13-r3
   weights:
     quantization: bf16
@@ -554,7 +554,7 @@ specs:
   display_name_en: PPU · BF16 · PD · RDMA
   scenario: balanced
   engine: vllm
-  pd_mode: vllm-ppu-mooncake
+  pd_mode: vllm-ppu-mooncake-rdma
   image: gpuworks/gpuworks-runner:hggc13.0-vllm0.23.0-r2
   weights:
     quantization: bf16
@@ -699,25 +699,30 @@ specs:
   - --dtype
   - float16
   - --max-model-len
-  - '2048'
-  - --max-num-seqs
-  - '1'
-  - --max-num-batched-tokens
-  - '256'
+  - auto
   - --gpu-memory-utilization
   - '0.7'
-  - --enforce-eager
+  - --compilation-config
+  - |-
+    {
+      "mode": 3,
+      "cudagraph_mode": "PIECEWISE",
+      "backend": "eager",
+      "cudagraph_capture_sizes": [1, 2, 4],
+      "pass_config": {"fuse_norm_quant": false, "fuse_act_quant": false}
+    }
   - --enable-chunked-prefill
-  - --no-enable-prefix-caching
+  - --enable-prefix-caching
   env:
     BKCL_CHECK_AW: '0'
+    VLLM_USE_V2_MODEL_RUNNER: '0'
     CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
   placement:
     language: starlark
     resolver: |
       def resolve(gpu):
           if gpu.min_memory_gib < 90: return reject("requires 96 GiB P800 cards")
-          if gpu.count != 1: return reject("this profile requires one whole P800 GPU")
+          if gpu.nnodes != 1 or gpu.count != 1: return reject("this profile requires one whole P800 GPU")
           return {"LOCAL_VISIBLE_DEVICES": "0"}
   api:
     health_endpoint: /health

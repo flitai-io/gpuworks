@@ -1,6 +1,10 @@
 package store
 
-import "gorm.io/gorm"
+import (
+	"context"
+
+	"gorm.io/gorm"
+)
 
 // Holding a sleep is a fact of each instance (Instance.SleepHeld): an
 // operator's or a schedule's sleep holds exactly the instances it orders, a
@@ -28,32 +32,48 @@ func (d *Deployment) WakesOnRequest(in *Instance) bool {
 // asleep and held again. The instances keep their own sleep intent, which is
 // what the order wrote on them, so they stay asleep until a request or an
 // operator wakes them.
-func (s *Store) ReleaseSleepHolds(depID uint) ([]string, error) {
+func (s *Store) ReleaseSleepHolds(a Audit, depID uint) ([]string, error) {
 	var released []string
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ? AND desired_sleep > 0", depID).Update("desired_sleep", 0).Error; err != nil {
-			return err
+	err := s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		released = nil
+		tenant, result := updateReturningTenant[Deployment](acrossTenants(tx).db.Model(&Deployment{}).Where("id = ? AND desired_sleep > 0", depID), map[string]any{"desired_sleep": 0})
+		if result.Error != nil {
+			return result.Error
 		}
+		clearedDep := result.RowsAffected > 0
 		var held []Instance
-		if err := acrossTenants(tx).db.Select("id", "uuid").Where("deployment_id = ? AND sleep_held = ?", depID, true).Order("id").Find(&held).Error; err != nil {
+		if err := acrossTenants(tx).db.Select("id", "uuid", "tenant_id").Where("deployment_id = ? AND sleep_held = ?", depID, true).Order("id").Find(&held).Error; err != nil {
 			return err
 		}
-		if len(held) == 0 {
+		if len(held) > 0 {
+			ids := make([]uint, 0, len(held))
+			for _, in := range held {
+				ids = append(ids, in.ID)
+				released = append(released, in.UUID)
+				tenant = in.TenantID
+			}
+			if err := acrossTenants(tx).db.Model(&Instance{}).Where("id IN ?", ids).Update("sleep_held", false).Error; err != nil {
+				return err
+			}
+		}
+		rec.afterCommit(func() {
+			for _, uuid := range released {
+				s.publishOwned(tenant, "instance", uuid, "sleep-held")
+			}
+			s.publishDeployment(tenant, depID, "sleep")
+		})
+		if !clearedDep && len(held) == 0 {
+			rec.unchanged()
 			return nil
 		}
-		ids := make([]uint, 0, len(held))
-		for _, in := range held {
-			ids = append(ids, in.ID)
-			released = append(released, in.UUID)
+		obj, err := deploymentAuditObjectTx(tx, depID)
+		if err != nil {
+			return err
 		}
-		return acrossTenants(tx).db.Model(&Instance{}).Where("id IN ?", ids).Update("sleep_held", false).Error
+		return rec.ok(obj)
 	})
 	if err != nil {
 		return nil, err
 	}
-	for _, uuid := range released {
-		s.Bus.PublishChange("instance", uuid, "sleep-held")
-	}
-	s.Bus.PublishChange("deployment", uintKey(depID), "sleep")
 	return released, nil
 }

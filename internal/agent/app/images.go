@@ -66,15 +66,17 @@ type imageDeps struct {
 func (n *NodeRuntime) imageWork() *nodeImages {
 	n.images.wired.Do(func() {
 		n.images.wire(imageDeps{
-			log:           func() *slog.Logger { return n.log },
-			driver:        n.runtimeDriver,
-			report:        n.reportImageNode,
-			pullsImages:   func() bool { return n.host.PullsImages() },
-			puller:        func() *imagepull.Puller { return n.puller },
-			network:       n.network,
-			modelsRoot:    n.ModelsRoot,
-			stateDir:      func() string { return n.stateDir },
-			phaseReporter: n.peerTransferPhaseReporter,
+			log:         func() *slog.Logger { return n.log },
+			driver:      n.runtimeDriver,
+			report:      func(st proto.ImageNodeStatus) { n.link.reportImageNode(n.log, n.logWork(), st) },
+			pullsImages: func() bool { return n.host.PullsImages() },
+			puller:      func() *imagepull.Puller { return n.shared.puller },
+			network:     func() proto.NetworkConfig { return n.shared.network(n.serverURL) },
+			modelsRoot:  n.ModelsRoot,
+			stateDir:    func() string { return n.stateDir },
+			phaseReporter: func(enabled bool, id, transport string) func(string) {
+				return n.link.peerTransferPhaseReporter(n.log, enabled, id, transport)
+			},
 		})
 	})
 	return &n.images
@@ -203,6 +205,7 @@ func (i *nodeImages) presence(ctx context.Context, refs []string) []proto.ImageP
 		return i.batchPresence(ctx, log, d, batch, refs)
 	}
 	var images []proto.ImagePresence
+	presentCount := 0
 	for _, ref := range refs {
 		var present bool
 		var imageID string
@@ -217,8 +220,14 @@ func (i *nodeImages) presence(ctx context.Context, refs []string) []proto.ImageP
 			log.Warn("image presence inspection failed", "image", ref, "runtime", d.Name(), "err", err)
 			continue
 		}
+		if present {
+			presentCount++
+		}
 		i.seen.observe(ctx, log, d, ref, present)
 		images = append(images, proto.ImagePresence{ImageRef: ref, Present: present, ImageID: imageID, RuntimeSizeBytes: size})
+	}
+	if len(refs) > 1 {
+		log.Debug("checked catalog images", "runtime", d.Name(), "total", len(refs), "present", presentCount, "absent", len(images)-presentCount)
 	}
 	return images
 }

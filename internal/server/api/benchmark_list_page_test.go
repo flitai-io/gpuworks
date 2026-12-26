@@ -32,7 +32,7 @@ func benchmarkListFixture(t *testing.T) func(query string) *httptest.ResponseRec
 		if i%3 == 0 {
 			state = "failed"
 		}
-		if _, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: fmt.Sprintf("run-%d", i), LoadOrigin: "server", State: state, Mode: "grid"}, store.BenchmarkConflictStart); err != nil {
+		if _, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{Name: fmt.Sprintf("run-%d", i), LoadOrigin: "server", State: state, Mode: "grid"}, store.BenchmarkConflictStart); err != nil {
 			t.Fatal(err)
 		}
 	}

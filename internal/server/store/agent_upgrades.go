@@ -1,10 +1,13 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"time"
 
 	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/server/agentupgrade/upgrademodel"
 )
 
 var ErrAgentUpgradeConflict = errors.New("another agent upgrade batch still has nodes queued")
@@ -100,36 +103,24 @@ func (s *Store) AgentUpgradeItem(runID uint, uuid string) (*AgentUpgradeItem, er
 	return &item, err
 }
 
-// slotPhases are the stages of an attempt in flight: draining the node it is
-// about to upgrade, transferring, waiting for its registration, or observed
-// after a restart.
-var slotPhases = []string{"draining", "transferring", "waiting_registration", "observing_recovery"}
-
 // upgradeOutstanding selects the attempts that hold an upgrade slot
-// (platform occupancy, ADR 0090 decision 1): those in flight (slotPhases),
+// (platform occupancy, ADR 0090 decision 1): those in flight (upgrademodel.SlotPhases),
 // and those unconfirmed at heldSince or later and not verified since. An
 // unconfirmed attempt holds its slot only for a while (the caller's policy):
 // its agent has settled by then, confirmed or rolled back; the attempt itself
 // stays unverified until its node says how it ended. The zero heldSince holds
 // every unverified one. HoldsSlot is the same rule for an item already read.
 func upgradeOutstanding(q *gorm.DB, heldSince time.Time) *gorm.DB {
-	return q.Where("phase IN ? OR (phase = ? AND verified_at IS NULL AND finished_at >= ?)", slotPhases, "unconfirmed", heldSince)
+	return q.Where("phase IN ? OR (phase = ? AND verified_at IS NULL AND finished_at >= ?)", upgrademodel.SlotPhases(), "unconfirmed", heldSince)
 }
 
 // InFlight reports whether the attempt is in an in-flight stage.
-func (i AgentUpgradeItem) InFlight() bool {
-	for _, p := range slotPhases {
-		if i.Phase == p {
-			return true
-		}
-	}
-	return false
-}
+func (i AgentUpgradeItem) InFlight() bool { return upgrademodel.Item(i).InFlight() }
 
 // HoldsSlot reports whether the attempt holds an upgrade slot at heldSince,
 // by upgradeOutstanding's rule.
 func (i AgentUpgradeItem) HoldsSlot(heldSince time.Time) bool {
-	return i.InFlight() || (i.Phase == "unconfirmed" && i.VerifiedAt == nil && i.FinishedAt != nil && !i.FinishedAt.Before(heldSince))
+	return upgrademodel.Item(i).HoldsSlot(heldSince)
 }
 
 // AgentUpgradeSlotHolders are the attempts that hold a slot
@@ -146,12 +137,27 @@ func (s *Store) AgentUpgradeSlotHolders(heldSince time.Time) ([]AgentUpgradeItem
 // closes. Attempts holding slots do not refuse it: its nodes wait in the
 // queue for a slot (ADR 0090 decision 7).
 func (s *Store) CreateAgentUpgrade(run *AgentUpgradeRun, items []AgentUpgradeItem, now time.Time) (*AgentUpgradeRun, error) {
+	return s.createAgentUpgrade(context.Background(), nil, "", run, items, now)
+}
+
+// CreateAgentUpgradeAudited creates an agent upgrade batch and records the
+// audit event in the same transaction. When nodeUUID is non-empty (single-node
+// upgrade), the event names that node; otherwise it names the created batch.
+// An idempotent replay records no event.
+func (s *Store) CreateAgentUpgradeAudited(ctx context.Context, by Audit, nodeUUID string, run *AgentUpgradeRun, items []AgentUpgradeItem, now time.Time) (*AgentUpgradeRun, error) {
+	return s.createAgentUpgrade(ctx, &by, nodeUUID, run, items, now)
+}
+
+func (s *Store) createAgentUpgrade(ctx context.Context, audit *Audit, nodeUUID string, run *AgentUpgradeRun, items []AgentUpgradeItem, now time.Time) (*AgentUpgradeRun, error) {
 	var saved AgentUpgradeRun
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB, rec *auditTx) error {
 		err := tx.Where("idempotency_key = ?", run.IdempotencyKey).First(&saved).Error
 		if err == nil {
 			if saved.RequestFingerprint != run.RequestFingerprint {
 				return ErrAgentUpgradeRequestChanged
+			}
+			if rec != nil {
+				rec.unchanged()
 			}
 			return nil
 		}
@@ -206,10 +212,32 @@ func (s *Store) CreateAgentUpgrade(run *AgentUpgradeRun, items []AgentUpgradeIte
 			}
 		}
 		saved = *run
+		if rec != nil {
+			obj := AgentUpgradeAuditObject(&saved)
+			if nodeUUID != "" {
+				var node Node
+				if err := tx.Where("uuid = ?", nodeUUID).First(&node).Error; err != nil {
+					if errors.Is(err, gorm.ErrRecordNotFound) {
+						return ErrNotFound
+					}
+					return err
+				}
+				obj = NodeAuditObject(&node)
+			}
+			id := saved.ID
+			rec.afterCommit(func() { s.Bus.PublishChange("agent_upgrade", uintKey(id), "created") })
+			return rec.ok(obj)
+		}
 		return nil
-	})
-	if err == nil {
-		s.Bus.PublishChange("agent_upgrade", uintKey(saved.ID), "created")
+	}
+	var err error
+	if audit != nil {
+		err = s.auditedTx(ctx, *audit, txOn(s.db), write)
+	} else {
+		err = s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
+		if err == nil {
+			s.Bus.PublishChange("agent_upgrade", uintKey(saved.ID), "created")
+		}
 	}
 	return &saved, err
 }
@@ -262,7 +290,7 @@ func (s *Store) claimAgentUpgrade(itemID uint, slots AgentUpgradeSlots, values m
 		Where("stop_requested_at IS NULL AND COALESCE(pause_reason, '') = '' AND COALESCE(interrupted_reason, '') = ''")
 	held := upgradeOutstanding(s.db.Model(&AgentUpgradeItem{}).Select("COUNT(*)"), slots.HeldSince)
 	inRun := s.db.Table("agent_upgrade_items AS sibling").Select("COUNT(*)").
-		Where("sibling.run_id = agent_upgrade_items.run_id AND sibling.phase IN ?", slotPhases)
+		Where("sibling.run_id = agent_upgrade_items.run_id AND sibling.phase IN ?", upgrademodel.SlotPhases())
 	self := upgradeOutstanding(s.db.Table("agent_upgrade_items AS holder").Select("1"), slots.HeldSince).
 		Where("holder.node_uuid = agent_upgrade_items.node_uuid")
 	q := s.db.Model(&AgentUpgradeItem{}).
@@ -321,7 +349,18 @@ func (s *Store) PauseAgentUpgrade(id uint, reason string) error {
 }
 
 func (s *Store) StopAgentUpgrade(id uint, now time.Time, actor string) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	return s.stopAgentUpgrade(context.Background(), nil, id, now, actor)
+}
+
+// StopAgentUpgradeAudited stops an agent upgrade batch and records the audit
+// event in the same transaction. An already-stopped batch with nothing left to
+// cancel records no event.
+func (s *Store) StopAgentUpgradeAudited(ctx context.Context, by Audit, id uint, now time.Time, actor string) error {
+	return s.stopAgentUpgrade(ctx, &by, id, now, actor)
+}
+
+func (s *Store) stopAgentUpgrade(ctx context.Context, audit *Audit, id uint, now time.Time, actor string) error {
+	write := func(tx *gorm.DB, rec *auditTx) error {
 		var run AgentUpgradeRun
 		if err := tx.First(&run, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -329,15 +368,32 @@ func (s *Store) StopAgentUpgrade(id uint, now time.Time, actor string) error {
 			}
 			return err
 		}
-		if err := tx.Model(&AgentUpgradeRun{}).Where("id = ? AND stop_requested_at IS NULL", run.ID).Updates(map[string]any{"stop_requested_at": now, "stop_requested_by": actor}).Error; err != nil {
-			return err
+		stopRes := tx.Model(&AgentUpgradeRun{}).Where("id = ? AND stop_requested_at IS NULL", run.ID).Updates(map[string]any{"stop_requested_at": now, "stop_requested_by": actor})
+		if stopRes.Error != nil {
+			return stopRes.Error
 		}
 		// A draining attempt has dispatched nothing yet: it is cancelled with
 		// the queue, so no later step can return it there under a stopped
 		// batch, and its dispatch, which moves it out of the stage by
 		// compare-and-set, cannot happen.
-		return tx.Model(&AgentUpgradeItem{}).Where("run_id = ? AND phase IN ?", id, []string{"queued", "draining"}).Updates(map[string]any{"phase": "cancelled", "reason": "stopped", "finished_at": now, "started_at": nil}).Error
-	})
+		cancelRes := tx.Model(&AgentUpgradeItem{}).Where("run_id = ? AND phase IN ?", id, []string{"queued", "draining"}).Updates(map[string]any{"phase": "cancelled", "reason": "stopped", "finished_at": now, "started_at": nil})
+		if cancelRes.Error != nil {
+			return cancelRes.Error
+		}
+		if rec != nil {
+			if stopRes.RowsAffected == 0 && cancelRes.RowsAffected == 0 {
+				rec.unchanged()
+				return nil
+			}
+			rec.afterCommit(func() { s.Bus.PublishChange("agent_upgrade", uintKey(id), "stopped") })
+			return rec.ok(AgentUpgradeAuditObject(&run))
+		}
+		return nil
+	}
+	if audit != nil {
+		return s.auditedTx(ctx, *audit, txOn(s.db), write)
+	}
+	err := s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
 	if err == nil {
 		s.Bus.PublishChange("agent_upgrade", uintKey(id), "stopped")
 	}
@@ -350,6 +406,38 @@ func (s *Store) VerifyAgentUpgrade(id uint, at time.Time, by, code, note string)
 		s.Bus.PublishChange("agent_upgrade", "", "verified")
 	}
 	return r.RowsAffected > 0, r.Error
+}
+
+// VerifyAgentUpgradeAudited records an operator's release of an unconfirmed
+// upgrade reservation and its audit event (never the note) in the same
+// transaction.
+func (s *Store) VerifyAgentUpgradeAudited(ctx context.Context, audit Audit, id uint, at time.Time, by, code, note string) (bool, error) {
+	var changed bool
+	err := s.auditedTx(ctx, audit, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		var item AgentUpgradeItem
+		if err := tx.First(&item, id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		r := tx.Model(&AgentUpgradeItem{}).Where("id = ? AND phase = ? AND verified_at IS NULL", id, "unconfirmed").Updates(map[string]any{"verified_at": at, "verified_by": by, "verification_code": code, "verification_note": note})
+		if r.Error != nil {
+			return r.Error
+		}
+		if r.RowsAffected == 0 {
+			rec.unchanged()
+			return nil
+		}
+		changed = true
+		var run AgentUpgradeRun
+		if err := tx.First(&run, item.RunID).Error; err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.Bus.PublishChange("agent_upgrade", "", "verified") })
+		return rec.ok(AgentUpgradeAuditObject(&run))
+	})
+	return changed, err
 }
 
 // RecoverAgentUpgrades never repeats I/O that may already have installed a

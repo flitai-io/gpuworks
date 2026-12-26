@@ -443,7 +443,33 @@ func (a *apiHandlers) listStorageFiles(w http.ResponseWriter, r *http.Request) {
 		writeStorageFilesErr(w, r, storageFilesAgentErr(target, fmt.Errorf("bad list answer: %w", err)))
 		return
 	}
-	writeJSON(w, http.StatusOK, storageFileListDTO(target, rel, page))
+	out := storageFileListDTO(target, rel, page)
+	if target.storage.Type == proto.StorageLocal {
+		dirs := []string{rel}
+		for _, item := range out.Items {
+			if item.Dir && !item.Symlink {
+				dirs = append(dirs, item.Path)
+			}
+		}
+		actions, err := a.d.Store.LocalModelDirectoryActions(target.storage.ID, target.node.ID, dirs)
+		if err != nil {
+			writeStorageFilesErr(w, r, err)
+			return
+		}
+		actionFor := func(rel string) *dto.StorageDirectoryModelAction {
+			if action, ok := actions[rel]; ok {
+				return &dto.StorageDirectoryModelAction{FileID: action.FileID, RegisterPath: action.RegisterPath}
+			}
+			return nil
+		}
+		out.ModelAction = actionFor(rel)
+		for i := range out.Items {
+			if item := &out.Items[i]; item.Dir && !item.Symlink {
+				item.ModelAction = actionFor(item.Path)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func storageFileListDTO(target *storageFilesTarget, rel string, page proto.StorageFilesListResult) dto.StorageFileList {
@@ -482,6 +508,7 @@ func (a *apiHandlers) mkdirStorageFile(w http.ResponseWriter, r *http.Request) {
 		writeStorageFilesErr(w, r, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.StorageAuditObject(target.storage), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, dto.StorageFilePath{Path: rel})
 }
 
@@ -513,6 +540,7 @@ func (a *apiHandlers) renameStorageFile(w http.ResponseWriter, r *http.Request) 
 		writeStorageFilesErr(w, r, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.StorageAuditObject(target.storage), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, dto.StorageFilePath{Path: to})
 }
 
@@ -532,5 +560,6 @@ func (a *apiHandlers) deleteStorageFile(w http.ResponseWriter, r *http.Request) 
 		writeStorageFilesErr(w, r, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.StorageAuditObject(target.storage), store.AuditResultOK, "")
 	w.WriteHeader(http.StatusNoContent)
 }

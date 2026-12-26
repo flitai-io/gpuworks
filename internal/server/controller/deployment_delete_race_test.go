@@ -29,10 +29,10 @@ func TestDeletingDeploymentSurvivesStopUntilTeardownCompletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentState(dep.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentState(dep.ID, store.DeployStopped); !errors.Is(err, store.ErrStateChanged) {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); !errors.Is(err, store.ErrStateChanged) {
 		t.Errorf("stop after deletion = %v, want ErrStateChanged", err)
 	}
 	c := New(st, &distributedTestHub{updates: map[string][]proto.StateUpdate{}}, nil)

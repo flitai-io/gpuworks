@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"gpuworks.ai/gpuworks/internal/server/materials"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/accessaddress"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/clustergeneration"
 	"gpuworks.ai/gpuworks/internal/server/enrollment"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
@@ -99,11 +101,14 @@ type memberRuntime struct {
 	// eligibility returns the closed member's current material eligibility
 	// owner, used by managementClosure and materialHolderClosure (ADR 0109
 	// decision 19).
-	eligibility func() *materialEligibility
+	eligibility func() *materials.Eligibility
 	// stopping: the member's process stops (markServerStopping), so the
 	// hub of every business generation, a late one included, keeps its
 	// nodes' state as their sessions end.
 	stopping atomic.Bool
+	// changes tells the other members why this one gives the leadership up;
+	// nil until the store is classified.
+	changes atomic.Pointer[cluster.LeaderChanges]
 	// entryProof answers GET /api/v1/entry-proof for this member across its
 	// closed gate and every business generation (ADR 0153 decision 4).
 	entryProof *accessaddress.ProofResponder
@@ -220,7 +225,7 @@ func (r *memberRuntime) assemble(a *App, signer *auth.TokenSigner, catalog *pack
 			r.takeMaterialReceiver(a, r.owner.materialReceiver)
 		}
 	} else {
-		enrollment, err := prepareEnrollmentServerWithClosure(r.bundle, a.store, signer, a.log, catalog, r.owner, a.singleMemberObservation(r), r.managementClosure, r.clusterClock)
+		enrollment, err := prepareEnrollmentServerWithClosure(r.bundle, a.store, signer, a.log, catalog, r.owner, a.singleMemberObservation(r), r.managementClosure, r.clusterClock, a.proxyTrust)
 		if err != nil {
 			return err
 		}
@@ -253,13 +258,13 @@ func (r *memberRuntime) assemble(a *App, signer *auth.TokenSigner, catalog *pack
 // leaves its holds and its healthz on the new service, not the stopped one.
 // A generation lent nothing has neither: no cache and no holds, rather than
 // a copy that would outlive the closed member's service.
-func (r *memberRuntime) takeMaterialReceiver(a *App, receiver *materialReceiver) {
+func (r *memberRuntime) takeMaterialReceiver(a *App, receiver *materials.Receiver) {
 	if r.borrowed {
-		a.lentMaterial = r.material
+		a.materials.Lent = r.material
 	} else {
 		a.installMaterialService(receiver)
 	}
-	receiver.holders.setClosure(r.materialHolderClosure)
+	receiver.Holders().SetClosure(r.materialHolderClosure)
 }
 
 func (r *memberRuntime) runClosed(ctx context.Context, a *App) (bool, error) {
@@ -485,7 +490,7 @@ func (a *App) withdrawMember(timeout time.Duration) error {
 	if a.enrollment != nil && a.enrollment.materialRequests != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		if err := a.enrollment.materialRequests.withdraw(ctx); err != nil {
+		if err := a.enrollment.materialRequests.Withdraw(ctx); err != nil {
 			// A forced listener close does not wait for a handler that ignores
 			// cancellation. Keep Store and its runtime lease for a later retry.
 			return memberStopError(a.log, "withdraw_material_requests", "", "withdraw material requests", err)
@@ -512,7 +517,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 		return nil, errors.New("business generation requires a closed member")
 	}
 	member := closed.member
-	if err := checkStoredPluginState(a.store); err != nil {
+	if err := checkStoredPluginState(member.cfg, a.store); err != nil {
 		return nil, err
 	}
 	if err := requireNormalizedLaunchConfigs(a.store); err != nil {

@@ -12,7 +12,7 @@ import (
 // ReadRemoteClusterMaterials observes bootstrap prerequisites through an
 // existing read-only remote database. Both native barriers and all SQL/socket
 // cleanup finish before returning; the result never grants business authority.
-func ReadRemoteClusterMaterials(ctx context.Context, expected ClusterIdentity, provider cluster.Member, providerKey, requesterKey, databaseName string, dial func(context.Context, string) (net.Conn, error)) (MaintenancePhaseState, []ClusterTransportMember, []MaterialManifestRecord, error) {
+func ReadRemoteClusterMaterials(ctx context.Context, expected ClusterIdentity, provider cluster.Member, providerKey, requesterKey, databaseName string, dial func(context.Context, string) (net.Conn, error), audit bool) (MaintenancePhaseState, []ClusterTransportMember, []MaterialManifestRecord, error) {
 	if err := ctx.Err(); err != nil {
 		return MaintenancePhaseState{}, nil, nil, err
 	}
@@ -27,7 +27,7 @@ func ReadRemoteClusterMaterials(ctx context.Context, expected ClusterIdentity, p
 	var pointers []MaterialManifestRecord
 	_, err := cluster.ReadRemoteExistingReadSnapshot(ctx, provider, databaseName, dial, func(ctx context.Context, tx *sql.Tx, first cluster.QuorumProof) error {
 		var err error
-		phase, members, pointers, err = readClosedClusterMaterials(ctx, tx, expected, provider, providerKey, requesterKey, first.Members)
+		phase, members, pointers, err = readClosedClusterMaterials(ctx, tx, expected, provider, providerKey, requesterKey, first.Members, audit)
 		return err
 	})
 	if err != nil {
@@ -36,11 +36,11 @@ func ReadRemoteClusterMaterials(ctx context.Context, expected ClusterIdentity, p
 	return phase, members, pointers, nil
 }
 
-func readClosedClusterMaterials(ctx context.Context, tx *sql.Tx, expected ClusterIdentity, provider cluster.Member, providerKey, requesterKey string, native []cluster.Member) (MaintenancePhaseState, []ClusterTransportMember, []MaterialManifestRecord, error) {
+func readClosedClusterMaterials(ctx context.Context, tx *sql.Tx, expected ClusterIdentity, provider cluster.Member, providerKey, requesterKey string, native []cluster.Member, audit bool) (MaintenancePhaseState, []ClusterTransportMember, []MaterialManifestRecord, error) {
 	fail := func(err error) (MaintenancePhaseState, []ClusterTransportMember, []MaterialManifestRecord, error) {
 		return MaintenancePhaseState{}, nil, nil, err
 	}
-	_, members, err := readClosedClusterDiscovery(ctx, tx, expected, provider, providerKey, requesterKey, native)
+	_, members, err := readClosedClusterDiscovery(ctx, tx, expected, provider, providerKey, requesterKey, native, audit)
 	if err != nil {
 		return fail(err)
 	}

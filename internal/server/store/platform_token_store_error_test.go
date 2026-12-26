@@ -16,14 +16,14 @@ func TestVerifyPlatformTokenStoreFailureIsNotARefusedToken(t *testing.T) {
 	for _, table := range []string{"platform_tokens", "users"} {
 		t.Run(table, func(t *testing.T) {
 			s := newTestStore(t)
-			if _, _, _, err := s.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+			if _, _, _, err := s.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 				t.Fatal(err)
 			}
 			var admin User
 			if err := s.db.Where("username = ?", "admin").First(&admin).Error; err != nil {
 				t.Fatal(err)
 			}
-			full, row, err := s.InTenant(DefaultTenantID).CreatePlatformToken(admin.ID, "ci", PlatformTokenWrite, nil)
+			full, row, err := s.InTenant(DefaultTenantID).CreatePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID, "ci", PlatformTokenWrite, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -55,7 +55,7 @@ func TestVerifyPlatformTokenStoreFailureIsNotARefusedToken(t *testing.T) {
 // is ErrInvalidPlatformToken, never the store's error.
 func TestVerifyPlatformTokenRefusalsAreErrInvalidPlatformToken(t *testing.T) {
 	s := newTestStore(t)
-	if _, _, _, err := s.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := s.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	var admin User
@@ -64,18 +64,18 @@ func TestVerifyPlatformTokenRefusalsAreErrInvalidPlatformToken(t *testing.T) {
 	}
 	unknown, _ := auth.NewPlatformToken()
 	past := time.Now().Add(-time.Minute)
-	expired, _, err := s.InTenant(DefaultTenantID).CreatePlatformToken(admin.ID, "old", PlatformTokenRead, &past)
+	expired, _, err := s.InTenant(DefaultTenantID).CreatePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID, "old", PlatformTokenRead, &past)
 	if err != nil {
 		t.Fatal(err)
 	}
-	revoked, revokedRow, err := s.InTenant(DefaultTenantID).CreatePlatformToken(admin.ID, "gone", PlatformTokenRead, nil)
+	revoked, revokedRow, err := s.InTenant(DefaultTenantID).CreatePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID, "gone", PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.InTenant(DefaultTenantID).DeletePlatformToken(admin.ID, revokedRow.ID); err != nil {
+	if _, err := s.InTenant(DefaultTenantID).DeletePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID, revokedRow.ID); err != nil {
 		t.Fatal(err)
 	}
-	orphan, _, err := s.InTenant(DefaultTenantID).CreatePlatformToken(admin.ID+100, "orphan", PlatformTokenRead, nil)
+	orphan, _, err := s.InTenant(DefaultTenantID).CreatePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID+100, "orphan", PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

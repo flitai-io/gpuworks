@@ -83,7 +83,7 @@ func TestAIAskHTTPSeedsTheCurrentAuthenticatedConnectionState(t *testing.T) {
 	f.ai.online = func(string) bool { return live }
 	llm := &scriptedLLM{turns: []string{finalTurn, finalTurn}}
 	f.configureLLM(t, llm)
-	if _, _, _, err := f.st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := f.st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := auth.NewTokenSigner("ai-live-state-signer", time.Hour)
@@ -134,7 +134,7 @@ func TestBatchModelListAndLookupAgreeOnAuthenticatedConnections(t *testing.T) {
 	st := newMonitorTestStore(t)
 	addDeployment(t, st, "batch-live", store.DeployActive, false)
 	live := false
-	models := batchModels{st: st, lists: deployment.NewListsWithConnections(st, nil, nil, func(string) bool { return live })}
+	models := deployment.NewBatchModels(st, nil, deployment.NewListsWithConnections(st, nil, nil, func(string) bool { return live }))
 	node, err := st.NodeByUUID("batch-live-node")
 	if err != nil {
 		t.Fatal(err)

@@ -10,23 +10,9 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
-	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
-
-// persistCatalogWeight records the catalog spec's weight total on a legacy
-// model row that has none. The estimator used this value for the preview it
-// just computed; writing it here - once, at the boundary that knows both the
-// row and the spec - is what lets planning stay a reader.
-func (s *Service) persistCatalogWeight(model *store.Model, weightBytes int64) {
-	if model == nil || model.ID == 0 || weightBytes <= 0 || model.WeightBytes > 0 || s.d.Store == nil {
-		return
-	}
-	if err := s.d.Store.SetModelWeightBytes(model.ID, weightBytes); err != nil && s.d.Log != nil {
-		s.d.Log.Warn("persist catalog weight bytes", "model", model.ID, "error", err)
-	}
-}
 
 // evaluateSchemaVersion is the evaluate response contract version. It is
 // bumped when a fixture-rendered shape changes meaning; within this plan it
@@ -40,9 +26,19 @@ const evaluateSchemaVersion = 1
 // caller's: a refusal names only its deployments among the holders of the
 // cards (ADR 0099 decision 7).
 func (s *Service) Evaluate(ctx context.Context, tenant store.TenantID, evaluateReq dto.EvaluateRequest) (dto.EvaluateResponse, error) {
-	defaultPlacementMode(&evaluateReq.DeployRequest)
-	out := &evaluation{tenant: tenant}
-	s.evaluate(ctx, out, evaluateReq)
+	return s.EvaluateAs(ctx, Caller{Tenant: tenant}, evaluateReq)
+}
+
+// EvaluateAs obtains the account and tenant exclusively from authentication.
+// Internal tenant-only previews cannot issue a community ticket.
+func (s *Service) EvaluateAs(ctx context.Context, caller Caller, evaluateReq dto.EvaluateRequest) (dto.EvaluateResponse, error) {
+	tenant := caller.Tenant
+	scoped, err := s.forEvaluation(ctx, caller, &evaluateReq)
+	out := &evaluation{tenant: tenant, account: caller.Account, err: err}
+	if err == nil {
+		defaultPlacementMode(&evaluateReq.DeployRequest)
+		scoped.evaluate(ctx, out, evaluateReq)
+	}
 	if out.err != nil {
 		if tenant != store.DefaultTenantID {
 			return dto.EvaluateResponse{}, tenantRefusal(out.err)
@@ -52,6 +48,8 @@ func (s *Service) Evaluate(ctx context.Context, tenant store.TenantID, evaluateR
 	if tenant != store.DefaultTenantID {
 		tenantEvaluateView(&out.resp)
 	}
+	// Read from the launch the caller is shown, after the tenant view.
+	setSingleManualCommandDraft(&out.resp)
 	return out.resp, nil
 }
 
@@ -60,10 +58,15 @@ func (s *Service) Evaluate(ctx context.Context, tenant store.TenantID, evaluateR
 // right after it.
 type evaluation struct {
 	// tenant is the caller's (Evaluate).
-	tenant       store.TenantID
-	resp         dto.EvaluateResponse
-	err          error
-	admissionErr error
+	tenant          store.TenantID
+	account         uint
+	ranks           []communityRank
+	launches        []deploy.ResolveLaunchInput // of ranks, for deploymentRisks
+	confirmedParams string
+	resp            dto.EvaluateResponse
+	err             error
+	admissionErr    error
+	checkErr        error
 }
 
 func (e *evaluation) answer(resp dto.EvaluateResponse) { e.resp = resp }
@@ -87,7 +90,7 @@ func (s *Service) evaluate(ctx context.Context, out *evaluation, evaluateReq dto
 	// Field-attributable validation failures are collected instead of refusing
 	// the request: evaluation is the interactive endpoint, and the form keeps
 	// the draft while it shows each error beside its control. Create refuses.
-	r := &evaluateState{s: s, ctx: ctx, out: out, req: &evaluateReq.DeployRequest, errs: &evaluateFieldErrors{},
+	r := &evaluateState{s: s, ctx: ctx, out: out, req: &evaluateReq.DeployRequest, errs: &evaluateFieldErrors{tenant: out.tenant},
 		editing: evaluateReq.DeploymentID != 0, statedVendor: evaluateReq.TargetVendor}
 	for _, step := range []func() bool{
 		func() bool { return r.resolveEdited(evaluateReq.DeploymentID) },
@@ -95,6 +98,7 @@ func (s *Service) evaluate(ctx context.Context, out *evaluation, evaluateReq dto
 		r.resolveEngineAndModel,
 		r.materializeLaunch,
 		r.listEligibleNodes,
+		r.stopOnPlacementRefusal,
 		r.prepareDistributed,
 		r.placeAutomatically,
 		r.resolveAcquisition,
@@ -116,10 +120,22 @@ func (r *evaluateState) resolveEdited(id uint) bool {
 	if id == 0 {
 		return true
 	}
-	_, err := r.s.d.Store.InTenant(r.out.tenant).Deployment(id)
+	tenant := r.s.d.Store.InTenant(r.out.tenant)
+	dep, err := tenant.Deployment(id)
 	switch {
 	case err == nil:
 		r.excludeDeployment = id
+		if r.req.Placement != nil && len(r.req.Placement.GPUs) > 0 {
+			var reqs map[string][]string
+			if dep.NNodes <= 1 {
+				reqs, err = tenant.DeploymentRequirements(id)
+				if err != nil {
+					r.out.err = internal(err)
+					return false
+				}
+			}
+			PreservePlanPin(dep, reqs, r.req)
+		}
 	case errors.Is(err, store.ErrNotFound):
 	default:
 		r.out.err = internal(err)
@@ -147,6 +163,10 @@ type evaluateState struct {
 	editing           bool
 	excludeDeployment uint
 	statedVendor      string
+	storedMultiEdit   *store.Deployment
+	// storedRecipe is the edited deployment when the preview runs the recipe
+	// it was launched with instead of the template's current content.
+	storedRecipe *store.Deployment
 
 	reqs         map[string][]string
 	profileNode  *store.Node
@@ -159,8 +179,12 @@ type evaluateState struct {
 	pool               map[string][]string
 	poolErr            error
 	placement          planning.Placement
-	eligibleLoaded     bool
-	fleet              []*store.Node // the nodes the eligibility was read from
+	// placementErr is a placement refusal the preview keeps: when automatic
+	// placement cannot pick nodes, the form still previews the template match,
+	// node eligibility and form values instead of answering only a field error.
+	placementErr   error
+	eligibleLoaded bool
+	fleet          []*store.Node // the nodes the eligibility was read from
 
 	eng        deploy.Engine
 	model      *store.Model
@@ -169,7 +193,8 @@ type evaluateState struct {
 	launch     deploy.Materialized
 	quick      deploy.LaunchConfig
 
-	rankNodes []*store.Node
+	rankNodes     []*store.Node
+	rankVariables []map[string]any
 	// parallelInvalid: a parallelism the nodes cannot hold is reported on
 	// its field, but the image and weight acquisition still resolves: they
 	// depend only on the nodes and the model, and the form shows them above
@@ -187,6 +212,17 @@ type evaluateState struct {
 	requestOverrides deploy.ContainerOverrides
 	modelMount       string
 	componentMounts  []proto.MountSpec
+}
+
+// stopOnPlacementRefusal ends the preview after the node list when automatic
+// placement was refused: the template match, the eligible nodes and the form
+// values are answered, but there is no group to schedule or rank.
+func (r *evaluateState) stopOnPlacementRefusal() bool {
+	if r.placementErr == nil {
+		return true
+	}
+	r.writeFieldErrors()
+	return false
 }
 
 // loadEligible answers the node list once; the first call decides it. The
@@ -209,9 +245,20 @@ func (r *evaluateState) loadEligible(requests func(*store.Node) map[int]planning
 // writeFieldErrors answers with the field errors collected so far.
 func (r *evaluateState) writeFieldErrors() {
 	r.loadEligible(nil)
+	if r.placementErr != nil {
+		// A refusal that could still preview carries its code beside the field
+		// that fixes it, and echoes the degrees the deployer stated.
+		field := "placement_mode"
+		if containsProductCode(r.placementErr, messages.ErrorDistributedParallelIndivisible) {
+			field = distributedErrorField(r.placementErr, r.placement)
+		}
+		r.errs.add(field, r.placementErr)
+		keepEvaluationParallelism(r.resp.FormValues, r.placement)
+	}
 	// A draft with a field error still answers whether it can be checked,
-	// so the switch does not flicker while the deployer fixes the field.
-	if r.resp.HealthCheckable == nil {
+	// so the switch does not flicker while the deployer fixes the field. A
+	// refused placement has no node to check, so it is not asked.
+	if r.resp.HealthCheckable == nil && r.placementErr == nil {
 		r.s.noteHealthCheckable(r.ctx, &r.resp, r.req, r.selection)
 	}
 	r.out.fieldErrors(&r.resp, r.errs)
@@ -243,21 +290,13 @@ func (r *evaluateState) finish() bool {
 	// One replica's preview fits; the replicas past what the pinned cards
 	// hold would never start (GWKS-572).
 	r.errs.add("replicas", r.s.RequestPinnedReplicas(r.req))
-	// A headless rank binds no API port; which ranks are headless is the
-	// rule the ranks were previewed with (planning.PreviewRankTopology), of
-	// which only the role is read here.
-	for rank, node := range r.rankNodes {
-		if r.req.NNodes > 1 && planning.PreviewRankTopology(r.req.NNodes, rank, netplan.Resolved{}).Headless {
-			continue
-		}
-		r.resp.Warnings = append(r.resp.Warnings, r.s.manualCommandPortTaken(r.requestOverrides, node, r.excludeDeployment)...)
-	}
+	r.checkRequestedAPIPort()
 	// The create resolves its launch on the per-node card count the request
 	// states, where the plan above used the cards the scheduler assigned; a
 	// memory-limited draft can get fewer cards than it states. The same
 	// preflight here makes what the create would refuse a blocking error.
 	if r.errs.empty() {
-		if r.errs.add("", r.s.evaluateLaunchPreflight(r.eng, r.req, r.preflightSelection, r.targetVendor, r.profileNode, r.rankNodes, &r.resp, r.base)) {
+		if r.errs.add("", r.s.evaluateLaunchPreflight(r.ctx, r.eng, r.req, r.preflightSelection, r.targetVendor, r.profileNode, r.rankNodes, &r.resp, r.base, r.rankVariables, r.servedName)) {
 			r.writeFieldErrors()
 			return false
 		}
@@ -282,9 +321,44 @@ func (r *evaluateState) finish() bool {
 		r.out.fieldErrors(&r.resp, r.errs)
 		return false
 	}
+	if r.s.edited != nil {
+		err := r.checkPreviewedEdit()
+		if KindOf(err) == KindInternal && err != nil {
+			r.out.err = err
+			return false
+		}
+		if r.errs.add("", err) {
+			r.out.fieldErrors(&r.resp, r.errs)
+			return false
+		}
+	}
+	if r.s.review != nil && r.resp.OK {
+		check, err := r.communityCheck()
+		if err != nil {
+			r.out.checkErr = err
+			r.errs.add("", err)
+			r.out.fieldErrors(&r.resp, r.errs)
+			return false
+		}
+		r.resp.CommunityCheck = check
+	}
 	r.resp.Warnings = uniqueWarnings(r.resp.Warnings)
 	r.out.answer(r.resp)
 	return true
+}
+
+// keepEvaluationParallelism echoes the degrees the deployer entered into the
+// form values, since a key missing from form_values clears the field.
+func keepEvaluationParallelism(formValues map[string]any, placement planning.Placement) {
+	if formValues == nil {
+		return
+	}
+	if placement.TP > 0 {
+		formValues["tp"] = placement.TP
+	}
+	if placement.PP > 0 {
+		formValues["pp"] = placement.PP
+	}
 }
 
 // distributedErrorField maps the distributed request errors onto the form
@@ -303,6 +377,9 @@ func distributedErrorField(err error, placement planning.Placement) string {
 				return "placement.pp"
 			}
 			return "placement.tp"
+		case messages.ErrorDistributedTemplateTPMismatch, messages.ErrorDistributedTemplateLayout,
+			messages.ErrorDistributedTemplateResolver, messages.ErrorDistributedTemplateRejected:
+			return launchErrorField("placement.tp", productErr)
 		case messages.ErrorDistributedParallelIndivisible:
 			return "placement.pp"
 		}

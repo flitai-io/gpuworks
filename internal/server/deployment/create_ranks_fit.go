@@ -11,7 +11,7 @@ import (
 
 func previewPDLaunch(pd *planning.PDPlacement, mode pdmode.Mode, role string, unit planning.PDUnit, rank int, topology planning.DistTopology, leaderAddress string) planning.PDRankLaunch {
 	ports := planning.PDRankPorts{SideChannel: planning.PreviewAPIPort + 1, LeaderAddress: leaderAddress, LeaderSideChannel: planning.PreviewAPIPort + 1}
-	if unit.MultiNode() {
+	if mode.MasterPorts(role, pd.TP(role), unit.MultiNode()) > 0 {
 		ports.Master = deploy.DefaultMasterPort
 	}
 	return pd.RankLaunch(mode, role, unit, rank, topology, ports)
