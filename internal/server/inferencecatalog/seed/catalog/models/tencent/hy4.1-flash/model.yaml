@@ -1400,3 +1400,179 @@ specs:
     metrics:
       endpoint: /metrics
       inherit: vllm
+
+# Four Hopper GPUs run TP4 and EP4 in the same ranks. Keep Engram on the GPUs
+# when each has at least 140 GiB. vLLM sets the KV pool from its 0.92 budget.
+
+- name: int4-vllm-nvidia-h20-h200-tp4-ep4
+  display_name_zh_cn: H20 / H200 · INT4 · 4 卡 TP4 + EP4 · 短输入高并发
+  display_name_en: H20 / H200 · INT4 · TP4 + EP4 · Short prompts · High concurrency
+  scenario: throughput
+  engine: vllm
+  image: vllm/vllm-openai:hy41-flash@sha256:fce36dbf0fefea2f97cc90c9f19ca2d9acd2687044d33a7ffea31b9ddc9f0044
+  weights:
+    quantization: int4
+    sources:
+    - modelscope:
+        repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
+        revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
+  weight_bytes: 215403528059
+  gpus:
+    vendor: nvidia
+    name: (?i)(^|[^A-Za-z0-9])(?:H20(?:[-_ ]?3e)?|H200)([^A-Za-z0-9]|$)
+  args:
+  - --enable-expert-parallel
+  - --dtype
+  - bfloat16
+  - --attention-backend
+  - FLASHMLA_SPARSE
+  - --gpu-memory-utilization
+  - '0.92'
+  - --max-model-len
+  - '1048576'
+  - --max-num-seqs
+  - '512'
+  - --max-num-batched-tokens
+  - '32768'
+  - --enable-chunked-prefill
+  - --enable-prefix-caching
+  - --limit-mm-per-prompt
+  - '{"image":1,"video":0}'
+  - --reasoning-parser
+  - hy_v4
+  - --tool-call-parser
+  - hy_v4
+  - --enable-auto-tool-choice
+  - --engram-config
+  - '{"cpu_offload":${GPUWORKS_ENGRAM_OFFLOAD}}'
+  - --api-server-count
+  - '8'
+  - --moe-backend
+  - humming
+  env:
+    VLLM_DISABLED_KERNELS: CutlassW4A8LinearKernel
+    HF_HUB_OFFLINE: '1'
+    TRANSFORMERS_OFFLINE: '1'
+  shm_bytes: 68719476736
+  memlock_unlimited: true
+  start_timeout_sec: 7200
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 4:
+              return reject("TP4 + EP4 requires four GPUs on one node")
+          if gpu.min_memory_gib < 94:
+              return reject("Engram offload requires at least 94 GiB per GPU")
+          if gpu.min_memory_gib >= 140:
+              return accept(
+                  gpu_memory_mib_per_device=131891,
+                  variables={"TP_SIZE": 4, "ENGRAM_OFFLOAD": False},
+              )
+          return accept(
+              gpu_memory_mib_per_device=88555,
+              variables={"TP_SIZE": 4, "ENGRAM_OFFLOAD": True},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+
+# The 96 GB H20 path keeps the Engram tables in host RAM. Smaller prefill
+# chunks and a lower sequence cap leave room for transient allocations.
+
+- name: int4-vllm-nvidia-h20-h200-tp4-ep4-latency
+  display_name_zh_cn: H20 / H200 · INT4 · 4 卡 TP4 + EP4 · 长输入低 TPOT
+  display_name_en: H20 / H200 · INT4 · TP4 + EP4 · Long prompts · Low TPOT
+  scenario: latency
+  engine: vllm
+  image: vllm/vllm-openai:hy41-flash@sha256:fce36dbf0fefea2f97cc90c9f19ca2d9acd2687044d33a7ffea31b9ddc9f0044
+  weights:
+    quantization: int4
+    sources:
+    - modelscope:
+        repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
+        revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
+  weight_bytes: 215403528059
+  gpus:
+    vendor: nvidia
+    name: (?i)(^|[^A-Za-z0-9])(?:H20(?:[-_ ]?3e)?|H200)([^A-Za-z0-9]|$)
+  args:
+  - --enable-expert-parallel
+  - --dtype
+  - bfloat16
+  - --attention-backend
+  - FLASHMLA_SPARSE
+  - --gpu-memory-utilization
+  - '0.92'
+  - --max-model-len
+  - '1048576'
+  - --max-num-seqs
+  - '512'
+  - --max-num-batched-tokens
+  - '32768'
+  - --enable-chunked-prefill
+  - --enable-prefix-caching
+  - --limit-mm-per-prompt
+  - '{"image":1,"video":0}'
+  - --reasoning-parser
+  - hy_v4
+  - --tool-call-parser
+  - hy_v4
+  - --enable-auto-tool-choice
+  - --engram-config
+  - '{"cpu_offload":${GPUWORKS_ENGRAM_OFFLOAD}}'
+  - --api-server-count
+  - '8'
+  - --moe-backend
+  - humming
+  - --long-prefill-token-threshold
+  - '4608'
+  - --long-prefill-token-threshold-adaptive
+  - --prefill-schedule-interval
+  - '512'
+  - --speculative-config
+  - '{"method":"dfly","num_speculative_tokens":3,"num_speculative_tokens_per_batch_size":[[1,64,3],[65,512,0]]}'
+  - --async-scheduling-depth
+  - '4'
+  env:
+    VLLM_DISABLED_KERNELS: CutlassW4A8LinearKernel
+    HF_HUB_OFFLINE: '1'
+    TRANSFORMERS_OFFLINE: '1'
+  shm_bytes: 68719476736
+  memlock_unlimited: true
+  start_timeout_sec: 7200
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 4:
+              return reject("TP4 + EP4 requires four GPUs on one node")
+          if gpu.min_memory_gib < 94:
+              return reject("Engram offload requires at least 94 GiB per GPU")
+          if gpu.min_memory_gib >= 140:
+              return accept(
+                  gpu_memory_mib_per_device=131891,
+                  variables={"TP_SIZE": 4, "ENGRAM_OFFLOAD": False},
+              )
+          return accept(
+              gpu_memory_mib_per_device=88555,
+              variables={"TP_SIZE": 4, "ENGRAM_OFFLOAD": True},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+
+# The 96 GB H20 path keeps the Engram tables in host RAM. Smaller prefill
+# chunks and a lower sequence cap leave room for transient allocations.

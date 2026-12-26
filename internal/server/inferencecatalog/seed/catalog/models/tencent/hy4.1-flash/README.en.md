@@ -8,6 +8,8 @@ All T-Head PPU-ZW810E specs consume the official [`Tencent-Hunyuan/Hy4.1-flash-I
 
 | Recipe | Hardware | Precision & Native HBM KV | Best For |
 | --- | --- | --- | --- |
+| `int4-vllm-nvidia-h20-h200-tp4-ep4` | **4 × H20 / H20-3e / H200** | INT4 W4A8 · 1,048,576 tokens | Short prompts and high concurrency, optimized for aggregate throughput |
+| `int4-vllm-nvidia-h20-h200-tp4-ep4-latency` | **4 × H20 / H20-3e / H200** | INT4 W4A8 · 1,048,576 tokens | Long prompts, optimized for lower time per output token |
 | `int4-sglang-ppu-810e-tp8-dfly21` | **8 × PPU-ZW810E (96 GiB)** | INT4 W4A16 + HBM Engram · BF16 KV **1.07M** · DFly2.1 (`draft=8`) | **Fastest single-stream + full 1M native BF16 KV**: **307.4 tok/s** JSON (3.68×), **226.5 tok/s** math, **1,550.2 tok/s** at C=64 (`61.0 tok/s/req`) |
 | `int4-sglang-ppu-810e-tp4-dfly21` | **4 × PPU-ZW810E (96 GiB)** | INT4 W4A16 + HBM Engram · BF16 KV **546K** · DFly2.1 (`draft=8`) | **Half-node / highest per-GPU efficiency**: **289.1 tok/s** JSON, **231.8 tok/s** math, **1,292.0 tok/s** at C=64 (**323 tok/s/GPU**, +67% efficiency vs TP8); deploy `replicas=2` on an 8-card node |
 | `int4-sglang-ppu-810e-tp8-throughput` | **8 × PPU-ZW810E (96 GiB)** | INT4 W4A16 + HBM Engram · BF16 KV **1.08M** · No-DFly | **Ultra-high concurrency**: **2,004.0 tok/s** E2E at C=64 (**2,735 tok/s** steady peak), **2,704.5 tok/s** E2E at C=256 (**6,074.0 tok/s** steady decode peak, 14% KV usage) |
@@ -66,6 +68,66 @@ Single-socket **T-Head PPU-ZW810E** (SM 8.0, 96 GiB HBM3/card, 2.06 TB/s copy BW
 - **Multimodal vision (ViT + MRoPE)**: pass across all three recipes.
 - **NIAH 4K / 16K / 32K / 64K / 128K**: 100% exact recall (verified up to 136,066 prompt tokens on 4-card).
 - **GSM8K-12 (`no_think`, `temp=0`)**: **12 / 12 (100.0%)**.
+
+## Four-GPU NVIDIA deployment and H20-3e measurements
+
+Both recipes load the official [INT4 weights](https://modelscope.cn/models/Tencent-Hunyuan/Hy4.1-flash-INT4) (132 shards, 200.60 GiB) with `vllm/vllm-openai:hy41-flash`. See `model.yaml` for the pinned image digest. TP4 and EP4 share the same four devices. Both use BF16, FLASHMLA_SPARSE and Humming, with INT4 weights and FP8 activations for routed experts. They enable chunked prefill, prefix caching and CUDA graphs, use eight API processes. Both parsers use `hy_v4`. Each request accepts one image. Video is disabled. Allow time for loading and kernel warm-up.
+
+Placement uses the lowest visible memory reported by the driver across the four GPUs. At 140 GiB per device or more, Engram stays on the GPU. When the minimum is at least 94 GiB but below 140 GiB, both GPU families move about 118 GiB of Engram tables to host RAM. Allow extra RAM for loading, processes and the page cache. Devices below 94 GiB are ineligible.
+
+| Setting | Short prompts and high concurrency | Long prompts |
+|---|---|---|
+| Memory fraction `--gpu-memory-utilization` | 0.92 | 0.92 |
+| Step budget `--max-num-batched-tokens` | 32768 | 32768 |
+| Sequence limit `--max-num-seqs` | 512 | 512 |
+| Chunk threshold `--long-prefill-token-threshold` | Default scheduling | 4608 with `--long-prefill-token-threshold-adaptive` |
+| Prefill interval `--prefill-schedule-interval` | Default of 1 step | 512 steps |
+| Scheduling depth `--async-scheduling-depth` | Default of 2 | 4 |
+| Speculative decoding `--speculative-config` | Off | Dynamic DFly with up to 3 draft tokens for batches of 1–64 sequences, disabled at 65–512 |
+
+With multiple eligible requests, the threshold is the larger of 4608 and the per-step budget divided by the number of eligible requests. A single request can use the full budget. When long prompts arrive together, a response that has already started can stall behind prefill work for other requests. The long-prompt recipe shares the token budget and defers some prefill steps while decoding, when the scheduler permits. The interval counts engine steps. The number of generated tokens depends on draft acceptance. **Mean time to first token can increase.** Check both TTFT and completion time for workloads sensitive to first-token latency.
+
+`--max-model-len 1048576` covers the chat template, text, images and generation in one request. The per-step budget bounds chunked prefill. Long requests share the KV pool, so the sequence limit does not guarantee that as many full-window requests fit at once.
+
+### Measurement conditions
+
+We used four H20-3e GPUs on one node with 143771 MiB per GPU, NV18 links and driver 580.126.09. Both tables use GPU-resident Engram. For H200 and standard 96 GB H20, we checked template matching and argument expansion only. We did not benchmark those devices. With host offload forced on H20-3e and the engine budget lowered to about 86.48 GiB per GPU, the short-prompt check with 512 clients and the 200K check with 8 clients passed. Two samples of total process PSS in the containers were about 201 and 206 GiB. Memory can peak higher.
+
+We launched the templates in GPUWorks and sent independent random prompts through the gateway with thinking disabled and fixed output lengths. Prefix caching was enabled with zero cache hits for measured requests. Each case ran one warm-up batch and two measured batches. TTFT starts at client dispatch and includes connection wait, queueing and the gateway. TPOT is the time from the first to last nonempty output divided by the output token count minus one, averaged across requests. Throughput divides total output tokens by the sum of batch durations. Profiling ran separately. Draft acceptance on fixed-length prompts may differ from real conversations.
+
+### Short prompts and high concurrency
+
+With 1,024 tokens in and 1,024 out we measured one client and every multiple of eight through 512. The original sweep covered 65 cases and 33,282 measured requests. The table shows selected points. The independent check of the final two-recipe package measured 6619.55 output tokens/s at 512 clients.
+
+| Clients | Aggregate output tokens/s | TTFT (s) | TPOT (ms) |
+|---:|---:|---:|---:|
+| 1 | 115.10 | 0.156 | 8.54 |
+| 8 | 798.33 | 0.543 | 9.49 |
+| 32 | 2145.35 | 1.734 | 13.22 |
+| 64 | 3342.14 | 2.645 | 16.57 |
+| 128 | 4427.28 | 4.616 | 24.40 |
+| 256 | 5649.73 | 8.303 | 37.17 |
+| 384 | 6176.44 | 11.850 | 50.52 |
+| 512 | 6629.57 | 15.426 | 62.02 |
+
+Above 128 clients we paced new connections at a target interval of 1.6 ms. In both 512-client batches all request headers went out before the first response finished. An earlier burst of simultaneous connections produced HTTP 502 responses. Check gateway burst capacity and long-prompt queuing under your production traffic mix.
+
+### Long prompts
+
+Each request generated 220 tokens. The baseline used the short-prompt settings on the same GPUs, image and weights. A negative change indicates lower TPOT.
+
+| Input tokens | Clients | Baseline TPOT (ms) | Long TPOT (ms) | TPOT change | Baseline TTFT (s) | Long TTFT (s) | Baseline E2E (s) | Long E2E (s) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100,000 | 1 | 8.52 | 4.83 | -43.3% | 6.73 | 6.71 | 8.60 | 7.76 |
+| 100,000 | 4 | 47.70 | 4.54 | -90.5% | 17.88 | 22.22 | 28.33 | 23.21 |
+| 100,000 | 8 | 107.66 | 7.04 | -93.5% | 31.01 | 47.42 | 54.59 | 48.96 |
+| 200,000 | 1 | 8.55 | 3.97 | -53.6% | 14.43 | 14.41 | 16.30 | 15.28 |
+| 200,000 | 4 | 99.66 | 6.87 | -93.1% | 36.70 | 52.12 | 58.52 | 53.62 |
+| 200,000 | 8 | 229.17 | 6.61 | -97.1% | 64.70 | 100.80 | 114.89 | 102.25 |
+
+We matched the same 48 prompts at concurrency 4 and 8. All 48 requests had lower TPOT, 8 received their first token earlier and 28 finished sooner. With 200,000 input tokens and 8 clients, mean batch duration increased from 115.08 to 116.82 seconds. A separate instance with new prompts averaged 6.13 ms TPOT at that load.
+
+The boundary check passed with 1,048,560 input tokens and 16 generated tokens. A request with 1,048,577 input tokens returned HTTP 400 and the next short request returned HTTP 200.
 
 ## Deployment notes
 
