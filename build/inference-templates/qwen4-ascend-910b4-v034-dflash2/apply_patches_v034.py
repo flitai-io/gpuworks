@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Clean, idempotent patches for Qwen4-35B-A3B on Ascend 910B4 with vllm-ascend 0.34.0rc1 + CANN 9.3."""
 import pathlib
-import re
 import shutil
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -176,7 +175,7 @@ patch_file(
             "        # QWEN4_NGRAM_1D_GATHER_PATCH: 1D index_select avoids AI_CPU Index fallback on Ascend\n"
             "        _all_tok = req_states.all_token_ids.gpu\n"
             "        _flat_idx = request_indices.unsqueeze(1) * _all_tok.shape[1] + token_indices\n"
-            "        context_tokens = _all_tok.reshape(-1).index_select(0, _flat_idx.reshape(-1)).view_as(token_indices)",
+            "        context_tokens = _all_tok.reshape(-1).index_select(0, _flat_idx.reshape(-1)).reshape_as(token_indices)",
         ),
     ],
     marker="QWEN4_NGRAM_1D_GATHER_PATCH",
@@ -570,13 +569,17 @@ patch_file(
 )
 
 # 11. Ascend-compatible Triton QSA indexer metadata builder (replaces slow PyTorch fallback)
+_p_qsa = pathlib.Path("/vllm-workspace/vllm-ascend/vllm_ascend/models/qwen4_exp/qsa.py")
+assert _p_qsa.is_file(), f"[patch] target file not found: {_p_qsa}"
+_qsa_txt = _p_qsa.read_text()
+assert "qsa_indexer" in _qsa_txt, f"[patch] expected qsa_indexer reference in {_p_qsa}"
 shutil.copy(
     HERE / "qsa_metadata_ascend.py",
     "/vllm-workspace/vllm-ascend/vllm_ascend/ops/triton/qwen4_exp/qsa_metadata_ascend.py",
 )
-_p_qsa = pathlib.Path("/vllm-workspace/vllm-ascend/vllm_ascend/models/qwen4_exp/qsa.py")
-_qsa_txt = _p_qsa.read_text()
-if "# QSA_META_TRITON_PATCH" not in _qsa_txt:
+if "# QSA_META_TRITON_PATCH" in _qsa_txt:
+    print(f"[patch] already applied: {_p_qsa}")
+else:
     _p_qsa.write_text(
         _qsa_txt
         + "\n# QSA_META_TRITON_PATCH\n"

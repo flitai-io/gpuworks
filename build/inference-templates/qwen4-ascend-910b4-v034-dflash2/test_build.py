@@ -29,6 +29,14 @@ class TestQwen4Ascend910B4V034DFlash2Asset(unittest.TestCase):
             if name.endswith(".py"):
                 py_compile.compile(str(HERE / name), doraise=True)
 
+    def test_apply_patches_checks_qsa_anchor_before_copy(self):
+        src = (HERE / "apply_patches_v034.py").read_text(encoding="utf-8")
+        self.assertNotIn("\nimport re\n", src)
+        self.assertIn('.reshape_as(token_indices)', src)
+        anchor_pos = src.index('assert "qsa_indexer" in _qsa_txt')
+        copy_pos = src.index('HERE / "qsa_metadata_ascend.py"')
+        self.assertLess(anchor_pos, copy_pos)
+
 
 if __name__ == "__main__":
     unittest.main()

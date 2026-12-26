@@ -31,6 +31,6 @@ python3 -B -m unittest discover -s build/inference-templates/qwen4-ascend-910b4-
   with `gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1` (CANN 9.3.0).
 - **2026-12-25**: Re-verified on Ascend 910B4 32 GiB with
   `gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2` (CANN 9.3.0,
-  QLI v8 + FQLIM v1 + Python V5 runtime hooks): all 14 overlay patches apply
-  cleanly and idempotently alongside `r2`, with live startup, chat, reasoning,
-  and tool-calling verification.
+  QLI v8 + FQLIM v1 + Python V5 runtime hooks): all 11 lossless overlays (14
+  file edits) apply cleanly and idempotently alongside `r2`, with live startup,
+  chat, reasoning, and tool-calling verification.

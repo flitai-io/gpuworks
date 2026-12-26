@@ -3306,8 +3306,8 @@ specs:
   - /opt/gpuworks/qwen4-35b-a3b/install.sh
   assets:
   - file: assets/qwen4-35b-a3b-910b4-v034-dflash2.tar.gz
-    sha256: 5f0728b368ffc1868340a32de71959c6bf980f87d4bfc4043c3bc6ee092bd650
-    size_bytes: 11967
+    sha256: 1c1fde84fada0f37f08e045742b8c3898124097c3d8fa19420a10d372f3f2d75
+    size_bytes: 12028
     unpack_to: /opt/gpuworks/qwen4-35b-a3b
   components:
   - name: primary
@@ -3432,8 +3432,8 @@ specs:
   - /opt/gpuworks/qwen4-35b-a3b/install.sh
   assets:
   - file: assets/qwen4-35b-a3b-910b4-v034-dflash2.tar.gz
-    sha256: 5f0728b368ffc1868340a32de71959c6bf980f87d4bfc4043c3bc6ee092bd650
-    size_bytes: 11967
+    sha256: 1c1fde84fada0f37f08e045742b8c3898124097c3d8fa19420a10d372f3f2d75
+    size_bytes: 12028
     unpack_to: /opt/gpuworks/qwen4-35b-a3b
   components:
   - name: primary
@@ -3553,8 +3553,8 @@ specs:
   - /opt/gpuworks/qwen4-35b-a3b/install.sh
   assets:
   - file: assets/qwen4-35b-a3b-910b4-v034-dflash2.tar.gz
-    sha256: 5f0728b368ffc1868340a32de71959c6bf980f87d4bfc4043c3bc6ee092bd650
-    size_bytes: 11967
+    sha256: 1c1fde84fada0f37f08e045742b8c3898124097c3d8fa19420a10d372f3f2d75
+    size_bytes: 12028
     unpack_to: /opt/gpuworks/qwen4-35b-a3b
   components:
   - name: primary
