@@ -43,9 +43,8 @@ const (
 	containerSmokeStartBudget = 30 * time.Second
 	// containerSmokeScriptBudget bounds the check inside it, as on the host.
 	containerSmokeScriptBudget = 45 * time.Second
-	// containerSmokeCleanupBudget bounds stopping and removing the container
-	// once the check is over, its deadline included: the stop alone gives
-	// the check ten seconds to exit before it is killed.
+	// containerSmokeCleanupBudget bounds force-removing and verifying absence
+	// of the one-shot check container once the check ends or yields.
 	containerSmokeCleanupBudget = 30 * time.Second
 	// containerSmokeStaleAfter is how old a check container must be before
 	// any agent may take it for abandoned.
@@ -111,10 +110,12 @@ func (c *containerSmoke) clearLeftovers(ctx context.Context, d runtime.Driver) s
 	return "an earlier runtime check container has not exited (" + strings.Join(remaining, ", ") + "); no new one is started until it does"
 }
 
-// containerGone stops and removes a container and reports whether it is gone.
-// An inspection that fails says nothing, so it is not gone.
+// containerGone force-removes a one-shot check container and reports whether
+// it is gone. Skipping Stop avoids a 10 s SIGTERM grace period on a stateless
+// probe whose process may ignore SIGTERM or be blocked in a runtime call, so a
+// starting instance waiting in WaitIdle gets the card back immediately. An
+// inspection that fails says nothing, so it is not gone.
 func containerGone(ctx context.Context, d runtime.Driver, id string) bool {
-	_ = d.Stop(ctx, id)
 	_ = d.Remove(ctx, id)
 	st, err := d.Status(ctx, id)
 	return err == nil && !st.Exists
@@ -279,13 +280,23 @@ func (c *containerSmoke) try(ctx context.Context, visible string) (err error) {
 	if reason := c.clearLeftovers(start, d); reason != "" {
 		return unavailable("cannot start: %s", reason)
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	ws, err := c.builder.BuildCardSmokeWorkload(image, index, name, []string{"python3", "-c", script})
 	if err != nil {
 		return unavailable("could not be built: %v", err)
 	}
 	c.setRunning(name, true)
 	defer c.setRunning(name, false)
-	id, err := d.Run(start, ws)
+	// Do not pass ctx into d.Run: cancelling RunDetached detaches reclamation
+	// into a background goroutine and returns early, which would release
+	// WaitIdle while dockerd is still starting the probe on the card. Let
+	// creation finish within containerSmokeStartBudget, then synchronously
+	// remove the container before returning if ctx was cancelled meanwhile.
+	runCtx, cancelRun := context.WithTimeout(context.Background(), containerSmokeStartBudget)
+	defer cancelRun()
+	id, err := d.Run(runCtx, ws)
 	if err != nil {
 		return unavailable("did not start from %s: %v", image, err)
 	}
@@ -296,6 +307,9 @@ func (c *containerSmoke) try(ctx context.Context, visible string) (err error) {
 			c.leaveBehind(id)
 		}
 	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	// From here a hang is the card's: the runner's own deadline (ctx)
 	// grades it, as it does on the host.
 	var status runtime.Status
