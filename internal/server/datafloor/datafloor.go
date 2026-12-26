@@ -43,7 +43,7 @@ const AuditMarker = "audit"
 // AuditReleaseNeeds is the first release that reads AuditMarker, the one to
 // choose instead of a refused one. The releases between ReleaseFloor and it
 // refuse such data themselves when they start.
-const AuditReleaseNeeds = "v26.14.0"
+const AuditReleaseNeeds = "v26.13.1"
 
 // ReleaseFloorBuiltAt is when the commit ReleaseFloor was tagged from was
 // made (UTC). A nightly build is named by its commit, not a version, so it
