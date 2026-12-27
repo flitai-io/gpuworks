@@ -180,4 +180,9 @@ func TestSecretValuesReadAScriptThatIsOneWord(t *testing.T) {
 	if want := []string{"flag-value-3", "pass phrase value"}; !slices.Equal(got, want) {
 		t.Errorf("SecretValues = %q, want %q", got, want)
 	}
+	// Multi-value credential flags inside a script yield every key.
+	multi := SecretValues(nil, []string{"vllm serve /model --api-key script-key-1 script-key-2 --hf-token script-hf --port 8000"})
+	if want := []string{"script-hf", "script-key-1", "script-key-2"}; !slices.Equal(multi, want) {
+		t.Errorf("SecretValues(script multi-key) = %q, want %q", multi, want)
+	}
 }

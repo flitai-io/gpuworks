@@ -94,7 +94,8 @@ func (c *secretCollector) addText(text string) {
 		}
 	}
 	c.values = append(c.values, knownTokenShape.FindAllString(text, -1)...)
-	for _, pattern := range []*regexp.Regexp{sensitiveFlag, sensitiveEnv, sensitiveURL, authHeader} {
+	forEachFlagValue(text, sensitiveFlag, c.addShellValue)
+	for _, pattern := range []*regexp.Regexp{sensitiveEnv, sensitiveURL, authHeader} {
 		for _, at := range pattern.FindAllStringSubmatchIndex(text, -1) {
 			c.addShellValue(text[at[3]:at[1]]) // what follows the first group, the name
 		}

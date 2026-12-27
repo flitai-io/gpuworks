@@ -3,11 +3,18 @@ package report
 import (
 	"encoding/json"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"gpuworks.ai/gpuworks/pkg/bench/dataset"
 	"gpuworks.ai/gpuworks/pkg/bench/loadgen"
 )
+
+// sensitiveFlag matches bare and prefixed credential flags ("--api-key",
+// "--admin-api-key", "--hf-token", "--password") without matching benign
+// token-count, token-id, or tokenizer flags ("--tokenizer",
+// "--max-num-batched-tokens", "--eos-token-id").
+var sensitiveFlag = regexp.MustCompile(`(?i)^--?(?:[a-z0-9]+[-_.])*(?:token|(?:secret|password|passwd|api[-_]?key|private[-_]?key(?:[-_]?pem)?|credential)s?|access[-_]?keys?(?:[-_.]id)?|authorization|auth|key)$`)
 
 // Historical JSONL may predate collection-time redaction. Copy both slices so
 // every renderer sees safe errors without changing caller-owned detail records.
@@ -88,16 +95,26 @@ func sanitizedSnapshot(raw json.RawMessage) json.RawMessage {
 
 func redactArguments(args []string) []string {
 	out := make([]string, len(args))
-	redactNext := false
+	redactValues := false
+	firstValue := false
 	for i, arg := range args {
-		if redactNext {
-			out[i] = "[REDACTED]"
-			redactNext = false
-			continue
+		if redactValues {
+			// A credential flag may take several values (vLLM reads --api-key
+			// KEY1 KEY2), so every word up to the next flag is redacted. A
+			// first value may start with "-", while "--..." always begins a
+			// new flag.
+			if !strings.HasPrefix(arg, "--") && (firstValue || !strings.HasPrefix(arg, "-")) {
+				out[i] = "[REDACTED]"
+				firstValue = false
+				continue
+			}
+			redactValues = false
+			firstValue = false
 		}
 		out[i] = redactArgument(arg)
-		if strings.HasPrefix(arg, "-") && !strings.Contains(arg, "=") && sensitiveEnv.MatchString(arg) {
-			redactNext = true
+		if strings.HasPrefix(arg, "-") && !strings.Contains(arg, "=") && sensitiveFlag.MatchString(arg) {
+			redactValues = true
+			firstValue = true
 		}
 	}
 	return out
@@ -126,6 +143,12 @@ func redactArgument(arg string) string {
 		}
 	}
 	if key, value, ok := strings.Cut(arg, "="); ok {
+		if strings.HasPrefix(key, "-") {
+			if sensitiveFlag.MatchString(key) {
+				return key + "=[REDACTED]"
+			}
+			return key + "=" + redactArgument(value)
+		}
 		if sensitiveEnv.MatchString(key) {
 			return key + "=[REDACTED]"
 		}

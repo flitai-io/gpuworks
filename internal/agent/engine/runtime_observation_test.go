@@ -307,3 +307,11 @@ func TestUnsupportedRuntimeReportsExplicitUnknownLayers(t *testing.T) {
 		t.Fatalf("observation=%+v", got)
 	}
 }
+
+func TestNonNilRedactedArgvHidesEveryValueOfKeyFlags(t *testing.T) {
+	got := nonNilRedactedArgv([]string{"vllm", "serve", "--api-key", "CANARY_KEY1", "CANARY_KEY2", "--hf-token", "CANARY_HF", "--port", "8000"})
+	want := []string{"vllm", "serve", "--api-key", "<redacted>", "<redacted>", "--hf-token", "<redacted>", "--port", "8000"}
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("nonNilRedactedArgv = %q, want %q", got, want)
+	}
+}

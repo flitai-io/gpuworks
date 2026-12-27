@@ -221,7 +221,7 @@ func sameImageIdentity(expected, actual string) bool {
 }
 
 func nonNilRedactedArgv(values []string) []string {
-	redacted := commandlog.RedactArgv(values)
+	redacted := commandlog.RedactLaunchArgv(values)
 	if redacted == nil {
 		return []string{}
 	}

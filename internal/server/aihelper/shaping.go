@@ -37,18 +37,19 @@ var sensitiveKey = regexp.MustCompile(`(?i)(^|_)(token|secret|password|passwd|pa
 // sensitiveFlag matches a command-line flag whose value is a secret:
 // "--api-key", "--hf-token", "-password"; "--tokenizer" and
 // "--max-num-batched-tokens" (a count) stay readable.
-var sensitiveFlag = regexp.MustCompile(`(?i)^--?[a-z0-9_-]*(token|secret|password|passwd|api[_-]?key|access[_-]?key|private[_-]?key|credential)s?$`)
+var sensitiveFlag = regexp.MustCompile(`(?i)^--?(?:[a-z0-9]+[-_.])*(?:token|(?:secret|password|passwd|api[_-]?key|access[_-]?key|private[_-]?key(?:[_-]?pem)?|credential)s?)$`)
 
 // Secrets written inside a string: a URL's userinfo password, a flag's value
 // ("--api-key sk-..", "--hf-token=hf_.."), an assignment in a command,
 // mount options or an env dump ("password=..", "HF_TOKEN=.."), and a
 // bearer token.
 var (
-	urlPassword  = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+):[^@\s/]+@`)
-	inlineFlag   = regexp.MustCompile(`(?i)(--?[a-z0-9_-]*(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|private[_-]?key|credential)s?)(=|\s+)([^\s"',]+)`)
-	inlineAssign = regexp.MustCompile(`(?i)((?:^|[\s,;"'])[a-z0-9_]*(?:token|secret|password|passwd|passphrase|api_?key|access_?key|private_?key|credential)s?)=([^\s,;"']+)`)
-	bearer       = regexp.MustCompile(`(?i)(bearer\s+)[a-z0-9._~+/=-]{8,}`)
-	numeric      = regexp.MustCompile(`^[0-9.]+$`)
+	urlPassword    = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+):[^@\s/]+@`)
+	inlineFlag     = regexp.MustCompile(`(?i)(^|[\s"'(\[{,;])(--?(?:[a-z0-9]+[-_.])*(?:token|(?:secret|password|passwd|api[_-]?key|access[_-]?key|private[_-]?key(?:[_-]?pem)?|credential)s?))(=|[ \t]+)('[^'\n]*'|"[^"\n]*"|[^\s"',;)}|&]+)`)
+	inlineFlagNext = regexp.MustCompile(`^([ \t]+)('[^'\n]*'|"[^"\n]*"|[^\s"',;)}|&]+)`)
+	inlineAssign   = regexp.MustCompile(`(?i)((?:^|[\s,;"'])[a-z0-9_]*(?:token|secret|password|passwd|passphrase|api_?key|access_?key|private_?key|credential)s?)=([^\s,;"']+)`)
+	bearer         = regexp.MustCompile(`(?i)(bearer\s+)[a-z0-9._~+/=-]{8,}`)
+	numeric        = regexp.MustCompile(`^[0-9.]+$`)
 )
 
 const redacted = "[redacted]"
@@ -73,14 +74,25 @@ func redact(v any) any {
 			}
 		}
 	case []any:
+		redactValues := false
+		firstValue := false
 		for i := range t {
-			if i > 0 {
-				if flag, ok := t[i-1].(string); ok && sensitiveFlag.MatchString(flag) {
-					if s, ok := t[i].(string); ok && s != "" && !numeric.MatchString(s) {
+			if redactValues {
+				if s, ok := t[i].(string); ok && !strings.HasPrefix(s, "--") && (firstValue || !strings.HasPrefix(s, "-")) {
+					if s != "" {
 						t[i] = redacted
-						continue
 					}
+					firstValue = false
+					continue
 				}
+				redactValues = false
+				firstValue = false
+			}
+			if flag, ok := t[i].(string); ok && sensitiveFlag.MatchString(flag) {
+				t[i] = flag
+				redactValues = true
+				firstValue = true
+				continue
 			}
 			t[i] = redact(t[i])
 		}
@@ -109,13 +121,7 @@ func redactString(s string) string {
 	}
 	s = urlPassword.ReplaceAllString(s, "$1:"+redacted+"@")
 	s = bearer.ReplaceAllString(s, "${1}"+redacted)
-	s = inlineFlag.ReplaceAllStringFunc(s, func(m string) string {
-		parts := inlineFlag.FindStringSubmatch(m)
-		if numeric.MatchString(parts[3]) || parts[3] == redacted {
-			return m
-		}
-		return parts[1] + parts[2] + redacted
-	})
+	s = redactInlineFlags(s)
 	return inlineAssign.ReplaceAllStringFunc(s, func(m string) string {
 		parts := inlineAssign.FindStringSubmatch(m)
 		if numeric.MatchString(parts[2]) || parts[2] == redacted {
@@ -123,6 +129,73 @@ func redactString(s string) string {
 		}
 		return parts[1] + "=" + redacted
 	})
+}
+
+func isFlagBoundary(c byte) bool {
+	switch c {
+	case ' ', '\t', '\n', '\r', '\f', '\v', '"', '\'', '(', '[', '{', ',', ';':
+		return true
+	default:
+		return false
+	}
+}
+
+func redactInlineFlags(s string) string {
+	var b strings.Builder
+	cursor := 0
+	for cursor < len(s) {
+		loc := inlineFlag.FindStringSubmatchIndex(s[cursor:])
+		if loc == nil {
+			if cursor == 0 {
+				return s
+			}
+			b.WriteString(s[cursor:])
+			break
+		}
+		matchStart := cursor + loc[0]
+		leadEnd := cursor + loc[3]
+		flagStart, flagEnd := cursor+loc[4], cursor+loc[5]
+		sepStart, sepEnd := cursor+loc[6], cursor+loc[7]
+		valStart, valEnd := cursor+loc[8], cursor+loc[9]
+		sep := s[sepStart:sepEnd]
+		val := s[valStart:valEnd]
+
+		if leadEnd == matchStart && matchStart > 0 && !isFlagBoundary(s[matchStart-1]) {
+			b.WriteString(s[cursor:flagEnd])
+			cursor = flagEnd
+			continue
+		}
+
+		b.WriteString(s[cursor:flagStart])
+		if sep != "=" && strings.HasPrefix(val, "--") {
+			b.WriteString(s[flagStart:sepEnd])
+			cursor = valStart
+			continue
+		}
+		b.WriteString(s[flagStart:flagEnd])
+		b.WriteString(sep)
+		b.WriteString(redacted)
+		cursor = valEnd
+		if sep == "=" {
+			continue
+		}
+		// A flag separated by whitespace may take several values (vLLM reads
+		// --api-key KEY1 KEY2), so keep redacting until the next flag or delimiter.
+		for cursor < len(s) {
+			next := inlineFlagNext.FindStringSubmatchIndex(s[cursor:])
+			if next == nil {
+				break
+			}
+			nextVal := s[cursor+next[4] : cursor+next[5]]
+			if strings.HasPrefix(nextVal, "-") {
+				break
+			}
+			b.WriteString(s[cursor+next[2] : cursor+next[3]])
+			b.WriteString(redacted)
+			cursor += next[1]
+		}
+	}
+	return b.String()
 }
 
 // timeKey matches the fields a time is written in: RFC 3339 strings named

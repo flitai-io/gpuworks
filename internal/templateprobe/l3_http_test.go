@@ -116,3 +116,70 @@ func TestHTTPDeploymentClientRejectsMalformedManagementResponse(t *testing.T) {
 		t.Fatalf("error = %#v", err)
 	}
 }
+
+func TestHTTPDeploymentClientRedactsMultiKeyAndScriptWithoutBreakingBenignFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		entrypoint []string
+		argv       []string
+		wantArgv   []string
+	}{
+		{
+			name: "multi-value key flag and benign tokenizer/count flags",
+			argv: []string{
+				"vllm", "serve", "--tokenizer", "Qwen/Qwen3",
+				"--max-num-batched-tokens", "8192", "/model",
+				"--api-key", "CANARY_KEY1", "CANARY_KEY2",
+				"--hf-token", "CANARY_HF", "--port", "8000",
+			},
+			wantArgv: []string{
+				"vllm", "serve", "--tokenizer", "Qwen/Qwen3",
+				"--max-num-batched-tokens", "8192", "/model",
+				"--api-key", "<redacted>", "<redacted>",
+				"--hf-token", "<redacted>", "--port", "8000",
+			},
+		},
+		{
+			name:       "shell script with multi-value api-key",
+			entrypoint: []string{"sh", "-c"},
+			argv:       []string{"vllm serve --api-key CANARY_KEY1 CANARY_KEY2 --port 8000"},
+			wantArgv:   []string{"sh", "-c", "vllm serve --api-key <redacted> <redacted> --port 8000"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload, err := json.Marshal(map[string]any{
+				"id": 9, "served_name": "served-model", "runtime_state": "running",
+				"model_progress": []map[string]string{{"state": "present"}},
+				"instances": []map[string]any{{
+					"state": "running", "container_id": "c-1", "image_digest_id": "sha256:def",
+					"node_rank": 0, "headless": false,
+					"entrypoint": tc.entrypoint, "argv": tc.argv,
+					"env":            map[string]string{"HF_TOKEN": "env-secret", "OMP_NUM_THREADS": "1"},
+					"model_progress": map[string]string{"state": "present"},
+				}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write(payload)
+			}))
+			defer server.Close()
+			client, err := NewHTTPDeploymentClient(server.URL, "jwt", server.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.PollInterval = time.Millisecond
+			obs, err := client.WaitReady(context.Background(), DeploymentHandle{ID: 9})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Join(obs.EngineArgv, "\x00") != strings.Join(tc.wantArgv, "\x00") {
+				t.Fatalf("EngineArgv = %q, want %q", obs.EngineArgv, tc.wantArgv)
+			}
+			if obs.EnvironmentMap["HF_TOKEN"] != "<redacted>" || obs.EnvironmentMap["OMP_NUM_THREADS"] != "1" {
+				t.Fatalf("EnvironmentMap = %v", obs.EnvironmentMap)
+			}
+		})
+	}
+}

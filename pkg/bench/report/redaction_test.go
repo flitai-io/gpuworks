@@ -304,3 +304,96 @@ func TestHistoricalSnapshotURLFragmentsAreNotExported(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotRedactsMultiValueAndPrefixedCredentialFlags(t *testing.T) {
+	snapshot, err := json.Marshal(map[string]any{
+		"target_kind": "instance",
+		"engine":      "vllm",
+		"entrypoint":  []string{"engine", "--api-key", "-dash-secret-key", "CANARY_ENTRY2", "-tp", "4"},
+		"argv": []string{
+			"serve", "/model", "--foo",
+			"--api-key", "CANARY_KEY1_R2_9a7", "CANARY_KEY2_R2_9a7", "CANARY_KEY3_R2_9a7",
+			"--hf-token", "CANARY_HF_R2_9a7",
+			"--admin-api-key", "CANARY_ADMIN1", "CANARY_ADMIN2",
+			"--port", "8000", "--tokenizer", "Qwen/Qwen3", "--max-num-batched-tokens", "8192",
+		},
+		"docker_args": []string{"--env", "HF_TOKEN=CANARY_DOCKER_ENV", "--api-key", "CANARY_DOCKER_KEY1", "CANARY_DOCKER_KEY2", "--gpu", "all"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := Run{TargetSnapshot: snapshot, Points: []Point{{Seq: 1, Success: 1, OutputTput: 1}}}
+	secrets := []string{
+		"CANARY_KEY1_R2_9a7", "CANARY_KEY2_R2_9a7", "CANARY_KEY3_R2_9a7",
+		"CANARY_HF_R2_9a7", "CANARY_ADMIN1", "CANARY_ADMIN2",
+		"-dash-secret-key", "CANARY_ENTRY2",
+		"CANARY_DOCKER_ENV", "CANARY_DOCKER_KEY1", "CANARY_DOCKER_KEY2",
+	}
+	safeValues := []string{"--foo", "--port", "8000", "Qwen/Qwen3", "8192", "-tp", "4", "--gpu", "all"}
+	for _, format := range []string{"markdown", "html", "csv"} {
+		doc, err := Render(format, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := string(doc.Body)
+		for _, secret := range secrets {
+			if strings.Contains(body, secret) {
+				t.Errorf("%s leaked %s", format, secret)
+			}
+		}
+		for _, safe := range safeValues {
+			if !strings.Contains(body, safe) {
+				t.Errorf("%s lost benign argument %q", format, safe)
+			}
+		}
+	}
+	row := csvPoint(t, run)
+	var ctx struct {
+		TargetSnapshot struct {
+			Argv []string `json:"argv"`
+		} `json:"target_snapshot"`
+	}
+	if err := json.Unmarshal([]byte(row["report_context_json"]), &ctx); err != nil {
+		t.Fatalf("invalid csv report_context_json: %v", err)
+	}
+	wantArgv := []string{
+		"serve", "/model", "--foo",
+		"--api-key", "[REDACTED]", "[REDACTED]", "[REDACTED]",
+		"--hf-token", "[REDACTED]",
+		"--admin-api-key", "[REDACTED]", "[REDACTED]",
+		"--port", "8000", "--tokenizer", "Qwen/Qwen3", "--max-num-batched-tokens", "8192",
+	}
+	if strings.Join(ctx.TargetSnapshot.Argv, "\x00") != strings.Join(wantArgv, "\x00") {
+		t.Fatalf("csv target_snapshot.argv = %q, want %q", ctx.TargetSnapshot.Argv, wantArgv)
+	}
+}
+
+func TestRedactArgumentsEdgeCases(t *testing.T) {
+	for _, tc := range []struct{ in, want []string }{
+		{
+			[]string{"--api-key", "--hf-token", "CANARY_HF"},
+			[]string{"--api-key", "--hf-token", "[REDACTED]"},
+		},
+		{
+			[]string{"--api-key=CANARY_EQ", "positional", "--port", "8000"},
+			[]string{"--api-key=[REDACTED]", "positional", "--port", "8000"},
+		},
+		{
+			[]string{"--hf-token=CANARY_HF", "--tokenizer=Qwen/Qwen3", "--max-num-batched-tokens=8192"},
+			[]string{"--hf-token=[REDACTED]", "--tokenizer=Qwen/Qwen3", "--max-num-batched-tokens=8192"},
+		},
+		{
+			[]string{"--eos-token-id", "151645", "--bos-token-id=1", "--pad-token-id", "0", "--image-token-id", "151655", "--aws-access-key-id", "AKIA_CANARY"},
+			[]string{"--eos-token-id", "151645", "--bos-token-id=1", "--pad-token-id", "0", "--image-token-id", "151655", "--aws-access-key-id", "[REDACTED]"},
+		},
+		{
+			[]string{"--api-key"},
+			[]string{"--api-key"},
+		},
+	} {
+		got := redactArguments(tc.in)
+		if strings.Join(got, "\x00") != strings.Join(tc.want, "\x00") {
+			t.Errorf("redactArguments(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
