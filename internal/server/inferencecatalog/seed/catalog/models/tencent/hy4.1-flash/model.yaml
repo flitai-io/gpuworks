@@ -484,6 +484,11 @@ specs:
   - fp8_ds_mla
   - --speculative-config
   - '{"method":"dfly","num_speculative_tokens":5}'
+  performance_tradeoffs:
+  - param: --max-num-seqs
+    reason: memory_fit
+    detail_zh: 在 48 GB 版 RTX 4090 上，每个副本一次只运行一条序列，避免多个接近 1M 上下文上限的请求同时占用 KV 缓存块。额外请求会排队。
+    detail_en: On 48 GB RTX 4090 cards, each replica runs one sequence at a time so that requests near the 1M context limit do not compete for KV cache blocks. Additional requests queue.
   env:
     GLOO_SOCKET_IFNAME: lo
     NCCL_SOCKET_IFNAME: lo
