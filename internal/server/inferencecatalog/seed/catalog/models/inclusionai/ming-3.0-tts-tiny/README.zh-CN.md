@@ -1,5 +1,21 @@
 # Ming-3.0-tts-tiny
 
+## NVIDIA H20-3e × 1（vllm-omni 0.34）
+
+2026-12-27 用镜像 `cuda13.0-vllm-omni0.34.0-r1` 和档位 `bf16-vllm-nvidia-general` 的启动参数在一张 H20-3e（140 GB）上实测。
+
+| 并发 | 每个请求 P50 | 请求/秒 | 合计倍速（音频时长 / 墙钟时间） |
+| ---: | ---: | ---: | ---: |
+| 1 | 0.79 秒 | 1.31 | 8.1x |
+| 4 | 0.86 秒 | 4.62 | 26.4x |
+| 16 | 1.28 秒 | 11.76 | 68.7x |
+
+生成的中英文语音由 ASR 模型转写回来核对，与原文一致。
+
+- `instructions` 用文字描述音色，例如“一位年轻女性，声音温柔”。
+- 声音克隆：`ref_audio` 传参考音频的 data URL，`ref_text` 传它的文字，两个字段缺一不可。
+- 显存共占约 36 GiB，需要 48 GB 及以上的卡。启动要编译和预热，约 6 分半钟。
+
 ## Apple 芯片（mlx-audio 0.6.13）
 
 2026-12-27 在 Mac Studio（M4 Max 16 核 CPU / 40 核 GPU，128 GB，macOS 26.5）上经 GPUWorks 部署与网关验证，环境包 `metal15.0-mlx-audio0.6.13-r2`，档位 `mlx8-mlx-audio-apple`。
