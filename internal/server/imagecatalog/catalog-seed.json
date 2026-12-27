@@ -1,7 +1,7 @@
 {
   "schema_version": 10,
-  "catalog_version": "2026-12-26.7863bbd5",
-  "sha256": "9f651a8af7e81a5b005a9a1996d867edb145d3dc34ab36d869ecbb422301711a",
+  "catalog_version": "2026-12-27.a4a73714",
+  "sha256": "cdc52cea973f2681b5637b63f1622b23a31faa7001a17e665805285f1734520b",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -77,17 +77,17 @@
           "notes": "Apple silicon 的 mlx-audio 档（目录引擎 callable）：ASR/TTS 模板用，入口 gpuworks-mlx-audio 预加载 --model 并补 /health。webrtcvad 换成同模块的 webrtcvad-wheels（原包只有源码），misaki[en] 与 spaCy 英文模型预装，运行时不联网。 构建：build/host-envs/build.sh mlx-audio 0.5.9 r1。"
         },
         {
-          "name": "metal15.0-mlx-audio0.6.13-r1",
-          "image_ref": "gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r1",
+          "name": "metal15.0-mlx-audio0.6.13-r2",
+          "image_ref": "gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r2",
           "engine_version": "0.6.13",
           "framework_version": "15.0",
           "arch": "arm64",
           "registry_sources": [
-            "quay.io/gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r1",
-            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r1"
+            "quay.io/gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r2",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r2"
           ],
-          "download_size_bytes": 308879890,
-          "notes": "Apple silicon 的 mlx-audio 0.6.13 档，与 0.5.9 档并存；Cohere Transcribe 2.0 的 Mac 模板用它。 构建：build/host-envs/build.sh mlx-audio 0.6.13 r1。"
+          "download_size_bytes": 308942520,
+          "notes": "Apple silicon 的 mlx-audio 0.6.13 档，与 0.5.9 档并存；Cohere Transcribe 2.0、 Drama 3、Breeze TTS 2、Ming-3.0-tts、ZONOS3-Mini 与 Nemotron 3.5 ASR Streaming 的 Mac 模板用它。 r2 起 gpuworks-mlx-audio 在推理线程里加载模型：MLX 的流属于创建它的线程，r1 在主线程加载， Breeze TTS 2 的每个请求都报 \"There is no Stream(gpu, 0) in current thread\"。 构建：build/host-envs/build.sh mlx-audio 0.6.13 r2。"
         }
       ]
     },

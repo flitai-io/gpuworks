@@ -165,7 +165,7 @@ download_sizes:
   metal15.0-llama.cpp-b11617-r1: {darwin/arm64: 12158302}
   metal15.0-llama.cpp-b12631-r1: {darwin/arm64: 16601621}
   metal15.0-mlx-audio0.5.9-r1: {darwin/arm64: 299757988}
-  metal15.0-mlx-audio0.6.13-r1: {darwin/arm64: 308879890}
+  metal15.0-mlx-audio0.6.13-r2: {darwin/arm64: 308942520}
   metal15.0-mlx-vlm0.7.8-r2: {darwin/arm64: 231149761}
   metal15.0-mlx-vlm0.8.1.dev20261121-r1: {darwin/arm64: 215014159}
   metal15.0-mlx-vlm0.8.6-r1: {darwin/arm64: 222026469}
@@ -2007,7 +2007,7 @@ items:
       构建：build/host-envs/build.sh mlx-audio 0.5.9 r1。
 
   - id: metal15.0-mlx-audio0.6.13
-    revision: r1
+    revision: r2
     backend: metal
     engine: callable
     builder: host-env
@@ -2016,8 +2016,11 @@ items:
       ENGINE_VERSION: "0.6.13"
       FRAMEWORK_VERSION: "15.0"
     note: >-
-      Apple silicon 的 mlx-audio 0.6.13 档，与 0.5.9 档并存；Cohere Transcribe 2.0 的 Mac 模板用它。
-      构建：build/host-envs/build.sh mlx-audio 0.6.13 r1。
+      Apple silicon 的 mlx-audio 0.6.13 档，与 0.5.9 档并存；Cohere Transcribe 2.0、
+      Drama 3、Breeze TTS 2、Ming-3.0-tts、ZONOS3-Mini 与 Nemotron 3.5 ASR Streaming 的 Mac 模板用它。
+      r2 起 gpuworks-mlx-audio 在推理线程里加载模型：MLX 的流属于创建它的线程，r1 在主线程加载，
+      Breeze TTS 2 的每个请求都报 "There is no Stream(gpu, 0) in current thread"。
+      构建：build/host-envs/build.sh mlx-audio 0.6.13 r2。
   - id: metal15.0-llama.cpp-b11617
     revision: r1
     backend: metal

@@ -9,7 +9,7 @@ specs:
   display_name_en: Apple silicon · MLX 8bit
   scenario: balanced
   engine: callable
-  image: gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r1
+  image: gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r2
   weights:
     quantization: mlx-8bit
     sources:

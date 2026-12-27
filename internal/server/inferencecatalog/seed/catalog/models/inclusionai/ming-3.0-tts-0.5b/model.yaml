@@ -1,0 +1,70 @@
+model_id: inclusionai/ming-3.0-tts-0.5b
+source: upstream
+display_title: Ming-3.0-tts-0.5B
+parameter_count: 1.5B
+architecture: dense
+release_date: '2026-09-22'
+specs:
+# Apple silicon (macOS 15+, M1-M5) through mlx-audio.
+- name: mlx8-mlx-audio-apple
+  display_name_zh_cn: Apple 芯片 · MLX 8bit
+  display_name_en: Apple silicon · MLX 8bit
+  scenario: balanced
+  engine: callable
+  image: gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r2
+  weights:
+    quantization: mlx-8bit
+    sources:
+    - modelscope:
+        repo_id: mlx-community/Ming-3.0-tts-0.5B-8bit
+        revision: 68a66d96f0265e9b0e9f8e9fdac371ad6e542b07
+    - huggingface:
+        repo_id: mlx-community/Ming-3.0-tts-0.5B-8bit
+        revision: d0d1da6f627e4b3f20cc2db6ba4aee86d45343ad
+  weight_bytes: 1617181518
+  gpus:
+    vendor: apple
+  args:
+  - --model
+  - ${MODEL_PATH}
+  - --host
+  - ${API_HOST}
+  - --port
+  - ${API_PORT}
+  entrypoint:
+  - gpuworks-mlx-audio
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      request_defaults:
+        response_format: wav
+      inputs:
+      - name: voice
+        kind: select
+        options:
+        - 灵小柔
+        - 灵楷
+        - US_James
+        label:
+          en: Built-in voice (omit with a reference or a description)
+          zh: 内置音色（用参考音频或描述时留空）
+      - name: instruct
+        kind: text
+        label:
+          en: Voice or style description
+          zh: 音色或风格描述
+      - name: ref_audio
+        kind: audio
+        encoding: data_url
+        label:
+          en: Reference audio
+          zh: 参考音频
+      - name: ref_text
+        kind: text
+        label:
+          en: Transcript of the reference audio
+          zh: 参考音频的文字
+input_modalities: [text, audio]
