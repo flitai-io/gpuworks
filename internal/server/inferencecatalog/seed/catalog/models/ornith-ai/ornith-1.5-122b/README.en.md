@@ -14,3 +14,19 @@ Measured on 2026-12-27 on a Mac Studio (M4 Max, 16-core CPU / 40-core GPU, 128 G
 
 - Needs an M3 or newer chip, macOS 26.4 or later and at least 86 GiB (a 128 GB Mac) of Metal working set. Tool calls and reasoning were checked through the gateway; with the weights already on the node, ready about 81 seconds after Deploy.
 - The publisher's MLX 4-bit weights (70 GB), about 72 GB resident; stop other large models on the Mac before deploying.
+
+## Apple silicon, M1/M2 included (llama.cpp b13584)
+
+Splash needs an M3 or newer and macOS 26.4+; other Macs (macOS 15+) use the profile `q4km-llamacpp-apple`: the publisher's Q4_K_M GGUF with its vision projector and four 64K-context slots, for Macs with 128 GB or more (among M1 Macs, the M1 Ultra). Measured on 2026-12-27 on the same M4 Max through a GPUWorks deployment and its gateway, with the environment package `metal15.0-llama.cpp-b13584-r1`:
+
+| Metric | Result |
+| --- | --- |
+| Single-stream decode | 53 tok/s |
+| Aggregate at 4 concurrent | 90 tok/s |
+| TTFT P50 at 4 concurrent | 0.96 s |
+| Cold prefill at 6.9K tokens | 505 tok/s |
+| GSM8K, first 100 questions | 95/100 |
+| Metal memory | about 75 GiB |
+
+- Tool calls, image input and output correctness at 8 concurrent requests all passed; Deploy to ready took 39 seconds with the weights already on the node.
+- Stop other large models on the Mac before deploying, or macOS swaps them out to disk.
