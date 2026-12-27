@@ -9,6 +9,9 @@ Meta 开源的 29.6B 稠密多模态推理模型，支持文本与图像输入�
 | `bf16-vllm-nvidia-general` | Ampere 及以上 NVIDIA GPU | vLLM 0.34.0 | BF16 | 默认多卡高并发方案，禁用默认视频预热以兼容 4 × 24 GiB 显存 |
 | `q4k-llamacpp-nvidia-24g` | 单张 ≥24 GiB NVIDIA GPU | llama.cpp b13499 | Q4_K | 单卡启用 DFlash-2 投机解码与 Q8_0 KV 缓存，最低单流延迟 |
 | `nvfp4-vllm-nvidia-blackwell` | Blackwell（SM100 / SM120） | vLLM 0.34.0 | NVFP4 | 单卡高并发吞吐方案 |
+| `nvfp4-vllm-nvidia-ada-dflash2` | 单张 ≥24 GiB Ada Lovelace（SM 8.9，如 RTX 4090 / 4090D / L40 / L40S） | vLLM 0.34.0 | NVFP4 + DFlash-2 | **RTX 4090 推荐**：Marlin W4A16 + 官方 NVFP4 DFlash-2 草稿模型 + FP8 KV 缓存，128K 上下文（151K KV 池），单卡兼顾低延迟与 16 路并发 |
+| `nvfp4-vllm-nvidia-ada` | 单张 ≥24 GiB Ada Lovelace（SM 8.9，如 RTX 4090 / 4090D / L40 / L40S） | vLLM 0.34.0 | NVFP4 | RTX 4090 高并发吞吐方案：无草稿模型，128K 上下文下 542K KV 池（4.14× 并发），32 并发聚合输出达 1,330 tok/s |
+| `nvfp4-vllm-nvidia-ada-1m` | 2 × ≥24 GiB（TP=2）或 1 × ≥48 GiB（TP=1）Ada Lovelace（SM 8.9） | vLLM 0.34.0 | NVFP4 | **RTX 4090 1M 满上下文方案**：FP8 KV 下双卡 4090 24G 提供 3.70M KV 池（1M 满上下文 3.53× 并发），实测 943.7K tokens NIAH 100% 命中 |
 | `bf16-vllm-ascend-910b` | 华为昇腾 910B（CANN 9.3） | vLLM-Ascend 0.34.0rc1 | BF16 | 均衡并发方案，兼容 32 GiB（4 卡）与 64 GiB（2/4 卡）昇腾 910B，支持 ACL Graph、长文本预填充与视觉输入 |
 | `bf16-vllm-ascend-910b-dflash2` | 华为昇腾 910B（CANN 9.3） | vLLM-Ascend 0.34.0rc1 | BF16 + DFlash-2 | 低延迟投机解码方案，内置 DFlash-2 草稿模型与 `cudagraph_capture_sizes=[1,16,32,64]`，兼容 4 × 32 GiB 与 2/4 × 64 GiB 910B |
 | `bf16-vllm-ppu-810e-dflash2` | 1 或 2 × T-Head PPU-ZW810E（96 GiB） | vLLM 0.34.0 | BF16 + DFlash-2 | **推荐**：面向编码与 Agent 低延迟场景，单卡即可无损 BF16 + DFlash-2 运行（默认 256K 上下文，双卡可调至 1M），内置 1.5 视觉与 `to=commentary` 解析补丁 |
@@ -64,6 +67,20 @@ Meta 开源的 29.6B 稠密多模态推理模型，支持文本与图像输入�
 - 并发输出总吞吐：C=16 **1,013.7–1,029.7 tok/s**
 - 长文本预填充：4K–64K **4,387–5,782 tok/s**，4K/16K/32K/64K NIAH 100% 命中
 - 功能校验：工具调用通过、视觉输入通过
+
+### 单卡 GeForce RTX 4090（24 GiB，SM 8.9）· `nvfp4-vllm-nvidia-ada-dflash2` 与 `nvfp4-vllm-nvidia-ada`
+
+以下数据记录于 2026-12-27，运行镜像 `gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1`（加载内置 `muse-glimmer-1.5-nvidia-nvfp4-vllm.tar.gz` 补丁，启用 `MarlinNvFp4LinearKernel` 与 `MarlinMxfp8LinearKernel`，FP8 KV Cache，`--max-model-len 131072`，`--limit-mm-per-prompt '{"image":4,"video":0}'`，流式 SSE，`temperature=0`）：
+
+| 配置 | 显存 / KV 池容量 | 单流（对话 / 代码 / 数学，512 tok） | 并发输出聚合吞吐（256 tok） | 长上下文 NIAH 预填充与解码 |
+|---|---|---|---|---|
+| `nvfp4-vllm-nvidia-ada-dflash2`（`0.90` 显存，DFlash-2 `num_spec=15`） | 22.8 / 24.5 GiB（151,451 KV tok，128K 1.16×） | **92.2 / 91.1 / 206.7 tok/s**（TTFT 158–174 ms）；`reasoning_effort=low` 代码重构（1024 tok）**199.0 tok/s**（TPOT 5.03 ms） | C=1 **137.8**（单用户 ~151.9）→ C=4 **339.1**（单用户 ~104.2）→ C=8 **410.1**（单用户 ~66.5）→ C=16 **505.1 tok/s**（TTFT P50 1.69 s） | 4K–64K（73.6K tok）预填充 **2,475–2,769 tok/s**、解码 **175–229 tok/s**；118.6K NIAH 预填充 **2,640 tok/s**、解码 **141.7 tok/s**，全部 100% 命中 |
+| `nvfp4-vllm-nvidia-ada`（`0.92` 显存，无草稿） | 22.3 / 24.5 GiB（542,780 KV tok，128K 4.14×） | **53.5 / 53.7 / 53.5 tok/s**（TPOT 18.6 ms，TTFT 237–291 ms） | C=1 **51.2** → C=4 **191.8** → C=8 **383.8** → C=16 **754.9**（单用户 ~50.3，TTFT P50 326 ms）→ C=32 **1,329.9 tok/s**（单用户 ~46.7，总吞吐 2,410.4 tok/s，TTFT P50 667 ms） | 4K–64K（73.6K tok）预填充 **2,808–2,866 tok/s**、解码 **53.5–54.2 tok/s**，全部 100% 命中 |
+| `nvfp4-vllm-nvidia-ada-1m`（2 × RTX 4090 24G，TP=2，`0.90` 显存） | 每卡 22.3 / 24.5 GiB（3,703,375 KV tok，**1M 3.53×**） | **80.9 / 81.0 / 80.9 tok/s**（TPOT 12.35 ms，TTFT 257–282 ms） | C=1 **75.4** → C=4 **241.2** → C=8 **413.0** → C=16 **612.9**（TTFT P50 539 ms）→ C=32 **965.4 tok/s**（总吞吐 1,749.8 tok/s，TTFT P50 894 ms） | 16K–294K 预填充 **1,879–2,046 tok/s**、解码 **81–88 tok/s**；**943,702 tokens（近 1M）** NIAH 预填充 **1,516 tok/s**、解码 **77.9 tok/s**，全部 100% 命中 |
+
+- **DFlash-2 接受率（引擎计数器口径）**：全套压测共触发 2,141 次草稿步（32,115 个草稿 token），接受 7,728 个草稿 token，平均每步输出 **4.61 tokens/step**（草稿接受比例 24.1%）。
+- **前缀缓存命中**：`nvfp4-vllm-nvidia-ada-dflash2` 下 8,302 tokens 共享前缀 TTFT 由 2,417 ms 降至 **320 ms**（**7.5×** 加速）。
+- **功能校验**：两档均通过工具调用（结构化 `tool_calls`）、思维链与 `to=commentary` 拆分以及 1.5 多模态图像识别（`Red square`，TTFT 390–404 ms）。
 
 ## 实测性能（Apple Mac Studio M4 Max 128 GB）· `q4k-splash-apple-dflash2`
 
@@ -136,3 +153,4 @@ Meta 开源的 29.6B 稠密多模态推理模型，支持文本与图像输入�
 - **Mac 档位的硬件与系统要求**：Splash 只支持 M3 及以上芯片与 macOS 26.4 及以上，档位只匹配 M3 及以上芯片；macOS 低于 26.4 的节点会在启动时被 Splash 拒绝，请先升级系统。Splash 默认在内存压力为 critical 时拒绝启动，Mac 上同时运行其他大模型时请预留至少 32 GiB 可用内存。
 - **M1/M2 或 macOS 低于 26.4 的 Mac**：使用 `q4k-llamacpp-apple`。2026-12-27 在同一台 M4 Max 上以 4 × 64K 上下文经 GPUWorks 部署与网关实测：单流 28.5 tok/s，4 并发合计 58 tok/s，6.9K tokens 冷预填充 242 tok/s，GSM8K 前 100 题 97/100，常驻约 19 GiB（4 × 32K 时约 18 GiB）；图片输入与工具调用验证通过。解码速度取决于内存带宽，M1 Max（400 GB/s）低于 M4 Max（546 GB/s），按带宽推算约 21 tok/s，M1 Pro 约为其一半。该档不带草稿模型：llama.cpp 的 Metal 后端启用 DFlash-2 后单流提升有限，4 路及以上并发的吞吐反而下降 40% 以上。
 - **昇腾 910B 档位选择**：`bf16-vllm-ascend-910b-dflash2` 面向单流与中低并发延迟优化（最低要求 4 × 32 GiB 或 2 × 64 GiB）；当并发较高（如 C ≥ 8）且更看重吞吐与首字延迟时，推荐使用无投机的 `bf16-vllm-ascend-910b` 均衡档。
+- **RTX 4090 / Ada 档位选择**：单卡 24 GiB 在日常编码与中低并发（C ≤ 4）下优先选 `nvfp4-vllm-nvidia-ada-dflash2`（单流 91–207 tok/s，128K 上下文）；若高并发服务（C ≥ 8）或需要更大的 128K 并发 KV 池（542K tokens，4.14× @ 128K），选无草稿的 `nvfp4-vllm-nvidia-ada`；需要原生 **1M 满上下文** 时选 `nvfp4-vllm-nvidia-ada-1m`（需 2 × 24 GiB TP=2 或 1 × 48 GiB TP=1，双卡 4090 24G 下实测 3.70M KV 池，943.7K tokens 100% 召回）。在消费级无 P2P 的双卡 4090 TP=2 下，无草稿档在常规对话/代码（81 tok/s）与高并发（C=16 613 tok/s）上均优于叠加 DFlash-2（省去草稿步跨卡 AllReduce），因此 1M 档默认关闭草稿。上述三档在 SM 8.9 上均经 Marlin W4A16 运行 NVFP4 权重，内置 5 文件启动前补丁修复了 4-bit Embedding 加载与 DFlash-2 草稿模型初始化的 5 GiB 冗余显存分配。

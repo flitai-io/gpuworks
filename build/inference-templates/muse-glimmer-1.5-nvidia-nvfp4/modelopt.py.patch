@@ -1,0 +1,136 @@
+--- a/vllm/model_executor/layers/quantization/modelopt.py
++++ b/vllm/model_executor/layers/quantization/modelopt.py
+@@ -84,6 +84,7 @@
+     dequant_mxfp8_to_bf16,
+ )
+ from vllm.model_executor.layers.quantization.utils.nvfp4_emulation_utils import (
++    _triton_dequantize_nvfp4,
+     dequantize_nvfp4_moe_weights,
+ )
+ from vllm.model_executor.layers.quantization.utils.nvfp4_utils import (
+@@ -1667,6 +1668,113 @@
+ ModelOptMxFp8Config.KVCacheMethodCls = ModelOptKVCacheMethod
+ 
+ 
++@torch.library.custom_op("vllm::nvfp4_embedding_dequant", mutates_args=())
++def _nvfp4_embedding_dequant(
++    weight: torch.Tensor,
++    weight_scale: torch.Tensor,
++    weight_scale_2: torch.Tensor,
++    input_ids: torch.Tensor,
++    out_dtype: torch.dtype,
++    group_size: int,
++) -> torch.Tensor:
++    orig_shape = input_ids.shape
++    flat_ids = input_ids.reshape(-1)
++    gathered_fp4 = weight.index_select(0, flat_ids)
++    gathered_sf = weight_scale.index_select(0, flat_ids)
++    out = _triton_dequantize_nvfp4(
++        gathered_fp4,
++        gathered_sf,
++        weight_scale_2,
++        out_dtype,
++        block_size=group_size,
++    )
++    return out.view(*orig_shape, -1)
++
++
++@_nvfp4_embedding_dequant.register_fake
++def _nvfp4_embedding_dequant_fake(
++    weight: torch.Tensor,
++    weight_scale: torch.Tensor,
++    weight_scale_2: torch.Tensor,
++    input_ids: torch.Tensor,
++    out_dtype: torch.dtype,
++    group_size: int,
++) -> torch.Tensor:
++    return torch.empty(
++        (*input_ids.shape, weight.shape[1] * 2),
++        dtype=out_dtype,
++        device=weight.device,
++    )
++
++
++class ModelOptNvFp4EmbeddingMethod(QuantizeMethodBase):
++    """W4A16 NVFP4 embedding method for VocabParallelEmbedding layers."""
++
++    def __init__(self, quant_config: ModelOptNvFp4Config):
++        self.quant_config = quant_config
++        self.group_size = quant_config.group_size
++
++    def create_weights(
++        self,
++        layer: torch.nn.Module,
++        input_size_per_partition: int,
++        output_partition_sizes: list[int],
++        input_size: int,
++        output_size: int,
++        params_dtype: torch.dtype,
++        **extra_weight_attrs,
++    ):
++        num_embeddings_per_partition = sum(output_partition_sizes)
++        embedding_dim = input_size_per_partition
++        if embedding_dim % self.group_size != 0:
++            raise ValueError(
++                f"NVFP4 embedding dim {embedding_dim} must be divisible by "
++                f"group_size {self.group_size}"
++            )
++        weight_loader = extra_weight_attrs.get("weight_loader")
++        weight = ModelWeightParameter(
++            data=torch.empty(
++                num_embeddings_per_partition,
++                embedding_dim // 2,
++                dtype=torch.uint8,
++            ),
++            input_dim=1,
++            output_dim=0,
++            weight_loader=weight_loader,
++        )
++        weight_scale = ModelWeightParameter(
++            data=torch.empty(
++                num_embeddings_per_partition,
++                embedding_dim // self.group_size,
++                dtype=torch.float8_e4m3fn,
++            ),
++            input_dim=1,
++            output_dim=0,
++            weight_loader=weight_loader,
++        )
++        weight_scale_2 = torch.nn.Parameter(
++            torch.ones((1,), dtype=torch.float32),
++            requires_grad=False,
++        )
++        set_weight_attrs(weight_scale_2, {"weight_loader": weight_loader})
++        layer.register_parameter("weight", weight)
++        layer.register_parameter("weight_scale", weight_scale)
++        layer.register_parameter("weight_scale_2", weight_scale_2)
++
++    def apply(self, layer: torch.nn.Module, x: torch.Tensor, bias=None) -> torch.Tensor:
++        raise NotImplementedError("Use embedding() for VocabParallelEmbedding")
++
++    def embedding(self, layer: torch.nn.Module, input_: torch.Tensor) -> torch.Tensor:
++        return _nvfp4_embedding_dequant(
++            layer.weight,
++            layer.weight_scale,
++            layer.weight_scale_2,
++            input_,
++            layer.params_dtype,
++            self.group_size,
++        )
++
++
+ class ModelOptMixedPrecisionConfig(ModelOptQuantConfigBase):
+     """Config class for ModelOpt MIXED_PRECISION.
+ 
+@@ -2003,6 +2111,11 @@
+             _, subcfg_attr = LINEAR_ALGOS[quant_algo]
+             return build_linear_method(getattr(self, subcfg_attr), quant_algo, prefix)
+ 
++        if isinstance(layer, VocabParallelEmbedding):
++            if quant_algo in ("NVFP4", "W4A16_NVFP4"):
++                return ModelOptNvFp4EmbeddingMethod(self.w4a16_nvfp4_config)
++            return None
++
+         if isinstance(layer, RoutedExperts):
+             if quant_algo in _BLOCK_FP8_MOE_ALGOS:
+                 return Fp8MoEMethod(self.fp8_block_config, layer)
