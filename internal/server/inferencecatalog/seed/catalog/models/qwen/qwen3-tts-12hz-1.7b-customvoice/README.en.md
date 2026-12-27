@@ -18,3 +18,17 @@ Observed output audio duration 6.16–15.12 s.
 | 4 | 8 | 8.519 s | 0.398 req/s | 8.808 s | 12.806 s | 20.102 s |
 
 In the measurement, concurrency 1 submitted 5 and kept 5, concurrency 4 submitted 8 and kept 8. All measured requests succeeded. P50 summarizes the small samples shown in the table.
+
+### PPU · BF16 (`bf16-vllm-ppu`) · PPU-ZW810E × 1 (96 GiB)
+
+Measured on 2026-12-27 on one PPU-ZW810E (96 GiB) with the image `hggc13.0-vllm-omni0.34.0-r1` and the launch arguments of the profile `bf16-vllm-ppu`.
+
+| Item | Result |
+| --- | --- |
+| One Chinese sentence (30 characters, `Vivian`, warm) | 1.06 s for 6.48 s of 24 kHz WAV (6.09x real time) |
+| One Chinese sentence with `instructions` (`Serena`) | 1.62 s for 5.44 s of 24 kHz WAV (3.36x real time) |
+| One English sentence (`Ryan`, warm) | 0.93 s for 6.00 s of 24 kHz WAV (6.42x real time) |
+| 4 concurrent requests, P50 / combined | 11.14 s / 2.26x real time |
+| Peak GPU memory | 29.8 GiB |
+
+The generated Chinese and English speech was transcribed back with an ASR model and matched the text.

@@ -80,12 +80,12 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 			seriesOf[version.Name] = series
 		}
 	}
-	wantSeries := "Basalt · CUDA,Hyperflare · CUDA,MLX Audio · Metal,MLX-VLM · Metal,SGLang · CANN,SGLang · CUDA,SGLang · DTK,SGLang · HGGC,SGLang · XRE,Splash · Metal,Strata · CUDA,System One · CUDA,llama.cpp · Metal,qwen4_fast · CUDA,vLLM Omni · CANN,vLLM Omni · CUDA,vLLM Omni · MUSA,vLLM · CANN,vLLM · CUDA,vLLM · DTK,vLLM · HGGC,vLLM · MUSA,vLLM · Metal,vLLM · ROCm,vLLM · XRE"
+	wantSeries := "Basalt · CUDA,Hyperflare · CUDA,MLX Audio · Metal,MLX-VLM · Metal,SGLang · CANN,SGLang · CUDA,SGLang · DTK,SGLang · HGGC,SGLang · XRE,Splash · Metal,Strata · CUDA,System One · CUDA,llama.cpp · Metal,qwen4_fast · CUDA,vLLM Omni · CANN,vLLM Omni · CUDA,vLLM Omni · HGGC,vLLM Omni · MUSA,vLLM · CANN,vLLM · CUDA,vLLM · DTK,vLLM · HGGC,vLLM · MUSA,vLLM · Metal,vLLM · ROCm,vLLM · XRE"
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 77 {
-		t.Fatalf("versions = %d, want 77", len(versions))
+	if len(versions) != 78 {
+		t.Fatalf("versions = %d, want 78", len(versions))
 	}
 	if v, ok := versions["rocm10.0-vllm0.33.0-r2"]; !ok || v.AutoSelect != "manual" || v.RegistryDigest != "sha256:6445d0621ea84a3a3c205b2ded4cecf83f3cb68f320af35716326f16c03cdc11" {
 		t.Fatalf("rocm10.0-vllm0.33.0-r2 = %+v (ok=%v), want the pinned manual catalog entry", v, ok)

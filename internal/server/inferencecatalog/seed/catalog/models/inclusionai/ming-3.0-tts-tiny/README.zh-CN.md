@@ -1,5 +1,22 @@
 # Ming-3.0-tts-tiny
 
+## 平头哥 PPU-ZW810E × 1（vllm-omni 0.34）
+
+2026-12-27 用镜像 `hggc13.0-vllm-omni0.34.0-r1` 和档位 `bf16-vllm-ppu` 的启动参数在一张 PPU-ZW810E（96 GiB）上实测。
+
+| 项目 | 结果 |
+| --- | --- |
+| 一句中文（30 字，热延迟） | 1.40 秒生成 6.00 秒 44.1 kHz WAV（4.29 倍实时） |
+| 一句英文（热延迟） | 0.94 秒生成 4.08 秒 44.1 kHz WAV（4.35 倍实时） |
+| 4 路并发，P50 / 合计倍速 | 1.48 秒 / 15.54 倍实时 |
+| 峰值显存 | 28.3 GiB |
+
+生成的中英文语音由 ASR 模型转写回来核对，与原文一致。
+
+- `instructions` 用文字描述音色，例如“一位年轻女性，声音温柔”。
+- 声音克隆：`ref_audio` 传参考音频的 data URL，`ref_text` 传它的文字，两个字段缺一不可。
+- 首次启动需要编译 PPU 算子并预热 DeepGEMM 与 CUDA Graph，耗时数分钟。
+
 ## Apple 芯片（mlx-audio 0.6.13）
 
 2026-12-27 在 Mac Studio（M4 Max 16 核 CPU / 40 核 GPU，128 GB，macOS 26.5）上经 GPUWorks 部署与网关验证，环境包 `metal15.0-mlx-audio0.6.13-r2`，档位 `mlx8-mlx-audio-apple`。

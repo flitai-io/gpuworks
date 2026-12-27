@@ -21,6 +21,20 @@ The generated Chinese and English speech was transcribed back with an ASR model 
 - The engine generates two requests at a time and queues the rest, so total throughput stops growing beyond 4 concurrent requests.
 - It uses about 8.3 GB of GPU memory and needs a GPU with 16 GB or more. The first start compiles and warms up for several minutes.
 
+## T-Head PPU-ZW810E × 1 (vllm-omni 0.34)
+
+Measured on 2026-12-27 on one PPU-ZW810E (96 GiB) with the image `hggc13.0-vllm-omni0.34.0-r1` and the launch arguments of the profile `bf16-vllm-ppu`.
+
+| Item | Result |
+| --- | --- |
+| One Chinese sentence (30 characters, warm) | 1.47 s for 5.92 s of 24 kHz WAV (4.02x real time) |
+| One Chinese sentence with `instructions` | 1.63 s for 6.56 s of 24 kHz WAV (4.03x real time) |
+| One English sentence (warm) | 1.94 s for 7.92 s of 24 kHz WAV (4.08x real time) |
+| 4 concurrent requests, P50 / combined | 4.31 s / 3.97x real time |
+| Peak GPU memory | 7.3 GiB |
+
+The generated Chinese and English speech was transcribed back with an ASR model and matched the text. First startup compiles PPU kernels and warms up for several minutes.
+
 ## Apple silicon (mlx-audio 0.6.13)
 
 Checked on 2026-12-27 through a GPUWorks deployment and its gateway on a Mac Studio (M4 Max, 16-core CPU / 40-core GPU, 128 GB, macOS 26.5), with the environment package `metal15.0-mlx-audio0.6.13-r2` and the profile `mlx8-mlx-audio-apple`.

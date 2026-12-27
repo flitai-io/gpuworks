@@ -1,7 +1,7 @@
 {
   "schema_version": 10,
-  "catalog_version": "2026-12-27.a4a73714",
-  "sha256": "cdc52cea973f2681b5637b63f1622b23a31faa7001a17e665805285f1734520b",
+  "catalog_version": "2026-12-27.a5369922",
+  "sha256": "fdf7f0366134d6b39d453f2a192be7f4344f7e511656be722bb9bade587c0dec",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -696,6 +696,28 @@
           ],
           "download_size_bytes": 11262042169,
           "notes": "omni 档，vllm 0.34.0 + vllm-omni 0.34.0（transformers \u003c5.23、accelerate 1.13.0、 diffusers 0.42.0），取舍同 cuda13.0-vllm-omni0.30.0，只有 amd64。给 vllm-omni 独家支持的 负载用（SenseNova-U1.6 的文生图与图像编辑、Qwen3-TTS 等），普通负载请用默认档。 与 0.30 档的配方差异：opentelemetry-* 整套对齐到 1.45.2（base 的 1.40.0 低于 vllm 与 vllm-omni 的 \u003e=1.45.1），base 自带 lmcache 的 \u003c=1.40.0 钉子因此成为声明过的 pip check 冲突； opencv-python 约束到 base 的 opencv-python-headless 版本；补丁里 vllm 的 001、002，omni 的 002、003 在 0.34 上不适用或上游已修，按 PATCHES_NOT_APPLICABLE / OMNI_PATCHES_NOT_APPLICABLE 声明（原因见 README 补丁表），omni 的 001（--omni 旁路）已重新定位。与上游官方 omni 镜像 的差异：不重编 LMCache，不另装 cuDNN 9.25.1 预加载（上游为 Qwen-Image 2.1 的像素门加的）。 真机：RTX 4090 与 RTX 3090 上 SenseNova-U1.6 的 FP8 文生图与编辑通过，不带 --omni 时普通 文本模型照常起服务。\nrequires: engine, engine_import, omni, indextts2_frontend, voxcpm, mooncake, overlays, audit",
+          "vllm_omni": true
+        }
+      ]
+    },
+    {
+      "name": "vLLM Omni · HGGC",
+      "engine": "vllm-omni",
+      "purpose": "inference",
+      "framework": "hggc",
+      "versions": [
+        {
+          "name": "hggc13.0-vllm-omni0.34.0-r1",
+          "image_ref": "gpuworks/gpuworks-runner:hggc13.0-vllm-omni0.34.0-r1",
+          "engine_version": "0.34.0",
+          "framework_version": "13.0",
+          "arch": "amd64",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:hggc13.0-vllm-omni0.34.0-r1",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm-omni0.34.0-r1"
+          ],
+          "download_size_bytes": 12990469914,
+          "notes": "vLLM-Omni 0.34.0 on T-Head PPU (HGGC 13.0, PPU SDK 2.2.1, vllm-sail), Linux amd64. Hardware-validated on PPU-ZW810E (96 GiB) serving Breeze-TTS-2, Ming-3.0-tts-tiny, VoxCPM2, OmniVoice, Qwen3-TTS-12Hz-1.7B-CustomVoice, Qwen3-TTS-12Hz-0.6B-CustomVoice, and Qwen3-TTS-12Hz-0.6B-Base (all outputs back-transcribed with ASR), plus plain non-omni Fun-ASR-Nano-2512 confirming 001_omni_bypass_non_omni_loads.diff.\nrequires: engine, omni, indextts2_frontend, overlays",
           "vllm_omni": true
         }
       ]
