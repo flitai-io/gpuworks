@@ -17,3 +17,12 @@ Audio duration (s) `9.267`.
 | 4 | 8 | 0.269 s | 14.498 req/s | 0.264 s | 0.275 s | 0.552 s |
 
 In the measurement, concurrency 1 submitted 5 and kept 5, concurrency 4 submitted 8 and kept 8. No requests failed or were excluded at these points. Warm-up ran separately. C1 ran first; C4 reused the runtime state left by C1 and had no separate warm-up. P50 summarizes the small samples shown in the table.
+
+### PPU · BF16 (`bf16-vllm-ppu`) · PPU-ZW810E × 1 (96 GiB)
+
+Measured on 2026-12-27 on one PPU-ZW810E (96 GiB) with the image `hggc13.0-vllm0.34.0-r1` and the launch arguments of the profile `bf16-vllm-ppu`.
+
+| Item | Result |
+| --- | --- |
+| Chinese speech (6 s MP3, warm) | 0.63 s (9.5x real time) with speaker tags and timestamps |
+| English speech (8 s MP3, warm) | 0.36 s (22.2x real time) with speaker tags and timestamps |

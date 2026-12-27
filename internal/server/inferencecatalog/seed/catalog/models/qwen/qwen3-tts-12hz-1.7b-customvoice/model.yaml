@@ -202,4 +202,75 @@ specs:
         label:
           en: Language
           zh: 语言
+- name: bf16-vllm-ppu
+  display_name_zh_cn: PPU · BF16
+  display_name_en: PPU · BF16
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:hggc13.0-vllm-omni0.34.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
+        revision: 0c0e3051f131929182e2c023b9537f8b1c68adfe
+    - modelscope:
+        repo_id: Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
+        revision: 54dfa57e196341bfa4994c97ad1f0f874964eeab
+  weight_bytes: 4520218951
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)(?:[^A-Za-z0-9]|$)|Beethoven)
+  args:
+  - --omni
+  - --init-timeout
+  - '1800'
+  - --stage-init-timeout
+  - '1800'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.min_memory_gib < 32:
+              return reject("needs a 32 GB GPU or larger")
+          return accept(gpu_memory_mib_per_device=32768)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      request_defaults:
+        response_format: wav
+      inputs:
+      - name: voice
+        kind: select
+        options: []
+        required: true
+        label:
+          en: Voice
+          zh: 音色
+      - name: instructions
+        kind: text
+        label:
+          en: Style or emotion instructions
+          zh: 风格或情绪说明
+      - name: language
+        kind: select
+        options:
+        - Auto
+        - Chinese
+        - English
+        - Japanese
+        - Korean
+        - German
+        - French
+        - Russian
+        - Portuguese
+        - Spanish
+        - Italian
+        default: Auto
+        label:
+          en: Language
+          zh: 语言
 input_modalities: [text]

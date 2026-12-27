@@ -65,4 +65,36 @@ specs:
     - type: openai.audio.transcribe
       endpoint: /v1/audio/transcriptions
       mode: sync
+- name: bf16-vllm-ppu
+  display_name_zh_cn: PPU · BF16
+  display_name_en: PPU · BF16
+  scenario: balanced
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: OpenMOSS-Team/MOSS-Transcribe-Diarize
+        revision: e8681d68e7042738ffca8ac8212bc8fcb1131ab8
+    - modelscope:
+        repo_id: openmoss/MOSS-Transcribe-Diarize
+        revision: 667feb623b2bd8cafbb88679d9bcda5af8982434
+  weight_bytes: 1833165119
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)(?:[^A-Za-z0-9]|$)|Beethoven)
+  args:
+  - --trust-remote-code
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          return accept(gpu_memory_mib_per_device=16384)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.transcribe
+      endpoint: /v1/audio/transcriptions
+      mode: sync
 input_modalities: [text, audio]

@@ -20,3 +20,14 @@ Observed output audio duration 6.88–7.20 s.
 In the measurement, concurrency 1 submitted 5 and kept 5, concurrency 4 submitted 8 and kept 8. No requests failed or were excluded at these points. Warm-up ran separately. C1 ran first; C4 reused the runtime state left by C1 and had no separate warm-up. P50 summarizes the small samples shown in the table.
 
 End-to-end p50 at concurrency 4 was 33.03× the concurrency-1 value. Overall throughput fell by 88.0%. The data does not isolate queueing, first-batch processing, or generation time.
+
+### PPU · BF16 (`bf16-vllm-ppu`) · PPU-ZW810E × 1 (96 GiB)
+
+Measured on 2026-12-27 on one PPU-ZW810E (96 GiB) with the image `hggc13.0-vllm-omni0.34.0-r1` and the launch arguments of the profile `bf16-vllm-ppu`.
+
+| Item | Result |
+| --- | --- |
+| One Chinese sentence (30 characters, warm) | 0.56 s for 5.76 s of 48 kHz WAV (10.4x real time) |
+| One English sentence (warm) | 1.94 s for 4.64 s of 48 kHz WAV (2.40x real time) |
+
+The generated Chinese and English speech was transcribed back with an ASR model and matched the text.

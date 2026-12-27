@@ -1,0 +1,47 @@
+model_id: inclusionai/ming-3.0-asr-tiny
+source: upstream
+display_title: Ming-3.0-asr-tiny
+parameter_count: 9B
+architecture: moe
+context_length: 8192
+release_date: '2026-10-14'
+specs:
+- name: bf16-vllm-ppu
+  display_name_zh_cn: PPU · BF16
+  display_name_en: PPU · BF16
+  scenario: balanced
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: inclusionAI/Ming-3.0-asr-tiny
+        revision: ac95e7b1678c08ea6f4a2581a051e432ed63e9b7
+    - modelscope:
+        repo_id: inclusionAI/Ming-3.0-asr-tiny
+        revision: 4c14b83e2fe064c812da5e076ddf16646b1efad9
+  weight_bytes: 17751472030
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)(?:[^A-Za-z0-9]|$)|Beethoven)
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '8192'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.min_memory_gib < 32:
+              return reject("needs a 32 GB GPU or larger")
+          return accept(gpu_memory_mib_per_device=32768)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.transcribe
+      endpoint: /v1/audio/transcriptions
+      mode: sync
+input_modalities: [text, audio]

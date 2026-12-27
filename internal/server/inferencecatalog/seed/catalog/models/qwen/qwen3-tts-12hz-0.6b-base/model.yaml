@@ -132,4 +132,77 @@ specs:
         label:
           en: Language
           zh: 语言
+- name: bf16-vllm-ppu
+  display_name_zh_cn: PPU · BF16
+  display_name_en: PPU · BF16
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:hggc13.0-vllm-omni0.34.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3-TTS-12Hz-0.6B-Base
+        revision: 5d83992436eae1d760afd27aff78a71d676296fc
+    - modelscope:
+        repo_id: Qwen/Qwen3-TTS-12Hz-0.6B-Base
+        revision: fda1995a3162ad0488393cc366b82ca59c91c08e
+  weight_bytes: 2516106051
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)(?:[^A-Za-z0-9]|$)|Beethoven)
+  args:
+  - --omni
+  - --init-timeout
+  - '1800'
+  - --stage-init-timeout
+  - '1800'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.min_memory_gib < 32:
+              return reject("needs a 32 GB GPU or larger")
+          return accept(gpu_memory_mib_per_device=32768)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      request_defaults:
+        task_type: Base
+        response_format: wav
+      inputs:
+      - name: ref_audio
+        kind: audio
+        encoding: data_url
+        required: true
+        label:
+          en: Reference audio
+          zh: 参考音频
+      - name: ref_text
+        kind: text
+        required: true
+        label:
+          en: Reference transcript
+          zh: 参考音频的文字
+      - name: language
+        kind: select
+        options:
+        - Auto
+        - Chinese
+        - English
+        - Japanese
+        - Korean
+        - German
+        - French
+        - Russian
+        - Portuguese
+        - Spanish
+        - Italian
+        default: Auto
+        label:
+          en: Language
+          zh: 语言
 input_modalities: [text, audio]

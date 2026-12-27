@@ -31,4 +31,31 @@ specs:
     - type: openai.audio.transcribe
       endpoint: /v1/audio/transcriptions
       mode: sync
+- name: bf16-vllm-ppu
+  display_name_zh_cn: PPU · BF16
+  display_name_en: PPU · BF16
+  scenario: balanced
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: FunAudioLLM/Fun-ASR-Nano-2512-vllm
+        revision: a4362c943d48951f98ca2a62181cc028970270c5
+  weight_bytes: 1987943351
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)(?:[^A-Za-z0-9]|$)|Beethoven)
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          return accept(gpu_memory_mib_per_device=16384)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.transcribe
+      endpoint: /v1/audio/transcriptions
+      mode: sync
 input_modalities: [text, audio]
