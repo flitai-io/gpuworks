@@ -161,6 +161,241 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Ada Lovelace (SM 8.9: RTX 4090 / 4090D / L40 / L40S, single >=24 GiB GPU):
+# Official NVFP4 checkpoint runs via Marlin W4A16 (NVFP4 + MXFP8 vision) with
+# FP8 KV cache and bundled NVFP4 DFlash-2 assistant (18.2 GiB total weights).
+# Compact CUDA graph sizes [1,16,32,64] and static KV allocation leave 151K KV
+# tokens (1.16x at 128K) on a single 24 GiB RTX 4090 with 1.7 GiB headroom.
+- name: nvfp4-vllm-nvidia-ada-dflash2
+  display_name_zh_cn: Ada (RTX 4090 等) · NVFP4 + DFlash-2 · 单卡 ≥24G · 低延迟
+  display_name_en: Ada (RTX 4090+) · NVFP4 + DFlash-2 · Single 24G+ GPU · Low Latency
+  scenario: latency
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1
+  weights:
+    quantization: nvfp4
+    sources:
+    - huggingface:
+        repo_id: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+        revision: 10be8b0abc62ea899ac715f7d9ad29517b203604
+    - modelscope:
+        repo_id: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+        revision: 6b92596b0c887d1377913b4f17f4d43718b14483
+  weight_bytes: 17430148363
+  gpus:
+    vendor: nvidia
+    cc: '8.9'
+  env:
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+  args:
+  - --gpu-memory-utilization
+  - '0.90'
+  - --no-enable-extensible-kv-cache
+  - --kv-cache-dtype
+  - fp8
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '16'
+  - --enable-prefix-caching
+  - --limit-mm-per-prompt
+  - '{"image":4,"video":0}'
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - muse_glimmer
+  - --reasoning-parser
+  - muse_glimmer
+  - --speculative-config
+  - '{"method":"dflash","model":"/models/draft","num_speculative_tokens":15}'
+  - --compilation-config
+  - '{"cudagraph_capture_sizes":[1,16,32,64]}'
+  pre_start_argv:
+  - python3
+  - /opt/gpuworks/muse-glimmer-1.5-nvidia-nvfp4/apply.py
+  assets:
+  - file: assets/muse-glimmer-1.5-nvidia-nvfp4-vllm.tar.gz
+    sha256: 6a35729cf0678ad21b6eae2835ccc632a296c6801d86613bacd5bf1ef68aa8b4
+    size_bytes: 20883
+    unpack_to: /opt/gpuworks/muse-glimmer-1.5-nvidia-nvfp4
+  components:
+  - name: target
+    role: primary
+    weights:
+      quantization: nvfp4
+      sources:
+      - huggingface:
+          repo_id: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+          revision: 10be8b0abc62ea899ac715f7d9ad29517b203604
+      - modelscope:
+          repo_id: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+          revision: 6b92596b0c887d1377913b4f17f4d43718b14483
+    weight_bytes: 17430148363
+    mount_path: /models/target
+  - name: draft
+    role: speculative_draft
+    model_id: meta-models/muse-glimmer-1.5-30b-nvfp4-assistant
+    weights:
+      quantization: nvfp4
+      sources:
+      - huggingface:
+          repo_id: meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant
+          revision: 29586efd3008f8df8f0c6fd573ec283e3cd85e43
+      - modelscope:
+          repo_id: meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant
+          revision: 49e09d057b7c35eca17d14f53337c0ad4b62bac9
+    weight_bytes: 1870271176
+    mount_path: /models/draft
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 1 or gpu.min_memory_gib < 22:
+              return reject("requires one Ada Lovelace (SM 8.9) GPU with at least 24 GiB VRAM")
+          return accept(gpu_memory_mib_per_device=21504)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Ada Lovelace (SM 8.9: RTX 4090 / 4090D / L40 / L40S, single >=24 GiB GPU):
+# High-concurrency non-speculative NVFP4 Marlin W4A16 profile with FP8 KV cache
+# (16.46 GiB model weights, 542K KV tokens / 4.14x concurrency at 128K context,
+# up to 1,330 output tok/s aggregate at C=32 on a single RTX 4090 24 GiB).
+- name: nvfp4-vllm-nvidia-ada
+  display_name_zh_cn: Ada (RTX 4090 等) · NVFP4 · 单卡 ≥24G · 高并发
+  display_name_en: Ada (RTX 4090+) · NVFP4 · Single 24G+ GPU · High Throughput
+  scenario: throughput
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1
+  weights:
+    quantization: nvfp4
+    sources:
+    - huggingface:
+        repo_id: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+        revision: 10be8b0abc62ea899ac715f7d9ad29517b203604
+    - modelscope:
+        repo_id: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+        revision: 6b92596b0c887d1377913b4f17f4d43718b14483
+  weight_bytes: 17430148363
+  gpus:
+    vendor: nvidia
+    cc: '8.9'
+  env:
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+  args:
+  - --gpu-memory-utilization
+  - '0.92'
+  - --no-enable-extensible-kv-cache
+  - --kv-cache-dtype
+  - fp8
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '32'
+  - --enable-prefix-caching
+  - --limit-mm-per-prompt
+  - '{"image":4,"video":0}'
+  - --compilation-config
+  - '{"cudagraph_capture_sizes":[1,2,4,8,16,24,32]}'
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - muse_glimmer
+  - --reasoning-parser
+  - muse_glimmer
+  pre_start_argv:
+  - python3
+  - /opt/gpuworks/muse-glimmer-1.5-nvidia-nvfp4/apply.py
+  assets:
+  - file: assets/muse-glimmer-1.5-nvidia-nvfp4-vllm.tar.gz
+    sha256: 6a35729cf0678ad21b6eae2835ccc632a296c6801d86613bacd5bf1ef68aa8b4
+    size_bytes: 20883
+    unpack_to: /opt/gpuworks/muse-glimmer-1.5-nvidia-nvfp4
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 1 or gpu.min_memory_gib < 22:
+              return reject("requires one Ada Lovelace (SM 8.9) GPU with at least 24 GiB VRAM")
+          return accept(gpu_memory_mib_per_device=22016)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Ada Lovelace (SM 8.9: 2 x 24 GiB RTX 4090/4090D at TP=2, or 1 x 48 GiB
+# RTX 4090 48G/L40/L40S at TP=1): full native 1M (1,048,576) context via
+# NVFP4 Marlin W4A16 + FP8 KV cache. On 2 x RTX 4090 24 GiB (TP=2, matching
+# the model's 2 KV heads), each card holds 8.42 GiB weights and 11.68 GiB KV
+# cache (3.70M KV tokens, 3.53x concurrency at 1M), verified end-to-end with
+# 943,702-token NIAH recall at 1,516 tok/s prefill and 77.9 tok/s decode.
+- name: nvfp4-vllm-nvidia-ada-1m
+  display_name_zh_cn: Ada (RTX 4090 等) · NVFP4 · 1M 上下文（2×24G / 1×48G）
+  display_name_en: Ada (RTX 4090+) · NVFP4 · 1M Context (2×24G / 1×48G)
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1
+  weights:
+    quantization: nvfp4
+    sources:
+    - huggingface:
+        repo_id: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+        revision: 10be8b0abc62ea899ac715f7d9ad29517b203604
+    - modelscope:
+        repo_id: meta-models/Muse-Glimmer-1.5-30B-NVFP4
+        revision: 6b92596b0c887d1377913b4f17f4d43718b14483
+  weight_bytes: 17430148363
+  gpus:
+    vendor: nvidia
+    cc: '8.9'
+  env:
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+  args:
+  - --gpu-memory-utilization
+  - '0.90'
+  - --no-enable-extensible-kv-cache
+  - --kv-cache-dtype
+  - fp8
+  - --max-model-len
+  - '1048576'
+  - --max-num-seqs
+  - '32'
+  - --enable-prefix-caching
+  - --limit-mm-per-prompt
+  - '{"image":4,"video":0}'
+  - --compilation-config
+  - '{"cudagraph_capture_sizes":[1,2,4,8,16,24,32]}'
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - muse_glimmer
+  - --reasoning-parser
+  - muse_glimmer
+  pre_start_argv:
+  - python3
+  - /opt/gpuworks/muse-glimmer-1.5-nvidia-nvfp4/apply.py
+  assets:
+  - file: assets/muse-glimmer-1.5-nvidia-nvfp4-vllm.tar.gz
+    sha256: 6a35729cf0678ad21b6eae2835ccc632a296c6801d86613bacd5bf1ef68aa8b4
+    size_bytes: 20883
+    unpack_to: /opt/gpuworks/muse-glimmer-1.5-nvidia-nvfp4
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1:
+              return reject("requires a single node")
+          if gpu.count == 1 and gpu.min_memory_gib >= 44:
+              return accept(gpu_memory_mib_per_device=43008, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
+          if gpu.count == 2 and gpu.min_memory_gib >= 22:
+              return accept(gpu_memory_mib_per_device=21504, variables={"TP_SIZE": 2, "SP_DEGREE": 1})
+          return reject("1M context requires 2 x 24 GiB+ (TP=2) or 1 x 48 GiB+ (TP=1) Ada Lovelace GPUs")
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 - name: bf16-vllm-ascend-910b
   display_name_zh_cn: 昇腾 910B · BF16
   display_name_en: Ascend 910B · BF16
