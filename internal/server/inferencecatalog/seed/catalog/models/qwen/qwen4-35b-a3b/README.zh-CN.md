@@ -68,6 +68,7 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `nvfp4-onecat-v100` | Tesla V100 32 GB × 2 | 同上引擎与权重，用模型自带的 MTP-4，不需要草稿权重 |
 | `fp8-onecat-v100-dflash2` | Tesla V100 32 GB × 4 | 同上引擎，官方 FP8 权重（V100 没有 FP8 张量核，软件解码）+ DFlash2 草稿 |
 | `mlx4-splash-apple-dflash2` | Apple M3 及以上、macOS 26.4 及以上、≥48 GB 内存的 Mac | Splash 1.9.1：mlx-community 的 MLX 4bit 权重 + incoai DFlash-2 草稿模型，PLE 表从 SSD 流式读取（常驻约 24 GB），长请求 KV 落 SSD 缓存，32 GiB 内存预算即可 1M 上下文；NVFP4 KV、16 条并发通道 |
+| `q4km-llamacpp-apple` | 任意 Apple 芯片（含 M1/M2）、macOS 15 及以上、≥36 GB 内存的 Mac | llama.cpp b13584：unsloth 的 UD-Q4_K_M GGUF + 视觉投影器，供不能运行 Splash 的 Mac 使用；4 个槽位，每槽 32K–64K 上下文 |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 
@@ -496,3 +497,20 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 
 - Splash 常驻约 24 GB（11 GB 的 PLE n-gram 表留在 SSD，按需读取），长请求的 KV 写入 SSD 缓存，因此 32 GiB 预算下上下文为完整 1M；`--kv-format nvfp4`（模型训练时的 KV 格式）与 INT8 KV 实测相同。
 - 工具调用与图片输入经网关验证通过；从点击部署到就绪 40 秒（权重已在节点上）。
+
+## Apple 芯片，含 M1/M2（llama.cpp b13584）
+
+Splash 需要 M3 及以上芯片和 macOS 26.4 及以上，其他 Mac（macOS 15 及以上）使用档位 `q4km-llamacpp-apple`：unsloth 的 UD-Q4_K_M GGUF 与视觉投影器，4 个槽位，36 GB 内存每槽 32K 上下文，48 GB 及以上每槽 64K。2026-12-27 在同一台 M4 Max 上经 GPUWorks 部署与网关实测，环境包 `metal15.0-llama.cpp-b13584-r1`：
+
+| 指标 | 结果 |
+| --- | --- |
+| 单路 decode | 73 tok/s |
+| 4 路合计 | 169 tok/s |
+| 4 路 TTFT P50 | 0.54 s |
+| 冷预填 6.9K token | 1,129 tok/s |
+| GSM8K 前 100 题 | 96/100 |
+| Metal 占用 | 约 25.5 GiB（4 × 64K），约 23.5 GiB（4 × 32K） |
+
+- 11 GB 的 PLE n-gram 表由 llama.cpp 从映射文件按需读取，不占用 Metal 内存。
+- 工具调用、图片输入和 8 路并发下的输出正确性均验证通过；权重已在节点上时，从点击部署到就绪 15 秒。
+- 解码速度取决于内存带宽，M1 Max（400 GB/s）低于 M4 Max（546 GB/s）。
