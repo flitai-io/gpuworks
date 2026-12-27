@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -170,7 +171,8 @@ type QuickModel struct {
 // form does not wait for it.
 //
 // It is KindInvalid for a name that cannot be stored, a missing source or
-// source id, and any source but the two public hubs.
+// source id, and any source but the two public hubs. A rank-scoped source
+// registers rank 0's concrete artifact, the deployment's own model.
 func (r *ModelRegistrar) Quick(req QuickModel) (model *store.Model, created bool, err error) {
 	if err := modelNameRefusal(req.Name); err != nil {
 		return nil, false, err
@@ -187,6 +189,12 @@ func (r *ModelRegistrar) Quick(req QuickModel) (model *store.Model, created bool
 		return nil, false, invalid(productError(messages.ErrorQuickRegisterSourceUnsupported, "unsupported model source", map[string]any{"source": req.Source}))
 	}
 	req.Revision = sourceRevision(req.Source, req.Revision)
+	if deploy.RankScopedSubfolder(req.ArtifactSubfolder) {
+		// A rank-scoped source names one artifact per rank. Only rank 0's
+		// artifact is the deployment's own model; the other ranks are
+		// resolved separately when the deployment is created.
+		req.ArtifactSubfolder = deploy.ExpandRankSubfolder(req.ArtifactSubfolder, 0)
+	}
 	if req.Name == "" {
 		req.Name = req.SourceID
 	}
