@@ -102,11 +102,17 @@ series:
 | vLLM · HGGC | PPU / hggc | `vllm` | `gpuworks/gpuworks-runner:hggc13.0-vllm0.23.0-r2` | amd64 |
 | SGLang · HGGC | PPU / hggc | `sglang` | `gpuworks/gpuworks-runner:hggc13.0-sglang0.5.13-r3` | amd64 |
 | vLLM · Metal | Apple / metal | `vllm` | `gpuworks/gpuworks-runner:metal15.0-vllm0.31.0-r2` | arm64（darwin 环境包） |
+| vLLM · Metal | Apple / metal | `vllm` | `gpuworks/gpuworks-runner:metal15.0-vllm0.35.0-r1` | arm64（darwin 环境包） |
 | MLX-VLM · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-vlm0.7.8-r2` | arm64（darwin 环境包） |
+| MLX-VLM · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-vlm0.8.6-r1` | arm64（darwin 环境包） |
 | MLX-VLM · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-vlm0.8.1.dev20261121-r1` | arm64（darwin 环境包） |
 | MLX Audio · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-audio0.5.9-r1` | arm64（darwin 环境包） |
+| MLX Audio · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r1` | arm64（darwin 环境包） |
 | llama.cpp · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-llama.cpp-b11617-r1` | arm64（darwin 环境包） |
 | llama.cpp · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-llama.cpp-b12631-r1` | arm64（darwin 环境包） |
+| llama.cpp · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-llama.cpp-b13584-r1` | arm64（darwin 环境包） |
+| Splash · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal26.4-splash1.9.1-r1` | arm64（darwin 环境包） |
+| Splash · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal26.4-splash1.9.2-r1` | arm64（darwin 环境包） |
 
 tag 文法是 `<framework><framework 版本>[-<型号>]-<引擎><引擎版本>-<revision>`；llama.cpp 按上游写作 `llama.cpp-b<构建号>`。引擎、引擎版本、framework 与
 framework 版本都从 tag 解析；昇腾型号段（`910b`、`a3`、`310p`、`950`）只在 tag 与版本备注里，不是独立字段；

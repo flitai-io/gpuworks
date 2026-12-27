@@ -51,3 +51,18 @@ Measured on 2026-12-22 through GPUWorks on one Radeon AI PRO R9700 32 GB (RDNA4,
 | 4 | 50.8 | 264.6 | 6.50 s | 75.3 ms |
 | 8 | 69.2 | 360.1 | 13.17 s | 111.7 ms |
 | 16 | 100.0 | 520.7 | 26.36 s | 154.1 ms |
+
+## Apple silicon (Splash 1.9.2)
+
+Measured on 2026-12-27 on a Mac Studio (M4 Max, 16-core CPU / 40-core GPU, 128 GB, macOS 26.5) through a GPUWorks deployment and its gateway, with the environment package `metal26.4-splash1.9.2-r1` and the profile `mlx4-splash-apple-dflash2`. Single-stream and concurrent requests output at most 512 tokens each with default sampling; prefill is cold (no prefix-cache reuse); GSM8K is one attempt per question.
+
+| Metric | Result |
+| --- | --- |
+| Single-stream decode (code / math / JSON / Chinese chat) | 75–76 / 101–104 / 119–126 / 61–62 tok/s |
+| Aggregate at 4 / 8 / 16 concurrent | 123 / 150 / 167 tok/s |
+| TTFT P50 at 16 concurrent | 1.39 s |
+| Cold prefill at 6.9K / 27.5K tokens | 552 / 488 tok/s |
+| GSM8K, first 100 questions | 96/100 |
+
+- Needs an M3 or newer chip, macOS 26.4 or later and at least 34 GiB (a 48 GB Mac) of Metal working set. Tool calls and reasoning were checked through the gateway; with the weights already on the node, ready about 69 seconds after Deploy.
+- M1/M2 Macs match the `mlx4-vllm-apple` profile.

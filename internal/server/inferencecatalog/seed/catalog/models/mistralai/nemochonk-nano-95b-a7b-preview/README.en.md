@@ -9,8 +9,19 @@ Mistral's 95.2B total / 6.7B active MoE multimodal reasoning model (Mistral 5 Na
 | `mxfp4-llamacpp-nvidia-4x24g` | Ampere+ NVIDIA GPUs (e.g. 4 × RTX 3090) | llama.cpp b13499 | MXFP4 | ≥88 GiB total VRAM |
 | `iq3m-llamacpp-amd-gfx1100-w7900` | One Radeon PRO W7900 / W7900D (RDNA3, 48 GB) | llama.cpp b13559 (ROCm 10) | IQ3_M, text only | One 48 GB card |
 | `iq3m-llamacpp-amd-gfx1201-2x-r9700` | Two Radeon AI PRO R9700 (RDNA4, 32 GB) | llama.cpp b13559 (ROCm 10) | IQ3_M, text only | Two 32 GB cards |
+| `mxfp4-llamacpp-apple` | Apple silicon Mac (96 GB+ memory) | llama.cpp b13584 (Metal) | MXFP4 | about 62 GB resident |
 
 The NVIDIA profile uses `ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF` (55.1 GiB MXFP4 weights + Q8_0 vision projector) with `--split-mode layer`, Q8_0 KV cache, and `-c 65536 -np 4` (16K context per slot).
+
+## Benchmark results (Mac Studio M4 Max 128 GB) · `mxfp4-llamacpp-apple`
+
+Measured on 2026-12-21 through GPUWorks with the environment package `metal15.0-llama.cpp-b13584-r1` (macOS 26.5), `-c 262144 -np 16` (16K per slot), Q8_0 KV and Flash Attention. Default sampling; single-stream requests produce 1,024 tokens, concurrent requests 512 each; prefill is cold.
+
+- **Single-stream decode**: about **50 tok/s** across code, math, JSON and Chinese chat; TTFT 0.07–0.25 s
+- **Aggregate output**: **100 / 130 / 158 tok/s** at 4 / 8 / 16 concurrent, TTFT P50 1.55 s at 16 (with 4 slots, 16 requests queue at a 28 s TTFT P50, hence 16 slots)
+- **Cold prefill**: **545 tok/s** at 7.3K tokens; 502 tok/s at 29K tokens (measured directly)
+- **GSM8K, first 100**: 98/100; tool calls and image input pass through the gateway; Deploy to ready took 35 s with the weights on the node
+- The repository's MTP draft (`mtp-…-MXFP4.gguf`) raised a single stream to about 60 tok/s on the Mac but cut 4 concurrent requests from 109 to 78 tok/s and slowed Chinese chat, so the profile leaves it off
 
 ## Benchmark results
 

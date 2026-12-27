@@ -325,6 +325,8 @@ test-inference-template-assets:
 	python3 -B -m unittest discover -s build/inference-templates/deepseek-v41-ascend-910b-1p1d -p 'test_*.py'
 	python3 -B build/inference-templates/deepseek-v41-ascend-910b-1p1d/build.py --check
 	python3 -B build/inference-templates/muse-glimmer-1.5-ppu-810e/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/muse-glimmer-1.5-nvidia-nvfp4 -p 'test_*.py'
+	python3 -B build/inference-templates/muse-glimmer-1.5-nvidia-nvfp4/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/glm54-ppu-810e -p 'test_*.py'
 	python3 -B build/inference-templates/glm54-ppu-810e/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/glm54-bw1000 -p 'test_*.py'
@@ -343,6 +345,8 @@ test-inference-template-assets:
 	python3 -B build/inference-templates/hy41-flash-k100/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/minimax-h3-ppu-810e -p 'test_*.py'
 	python3 -B build/inference-templates/minimax-h3-ppu-810e/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/ling33-flash-ppu-810e -p 'test_*.py'
+	python3 -B build/inference-templates/ling33-flash-ppu-810e/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/qwen4-ascend-910b4-v034-dflash2 -p 'test_*.py'
 	python3 -B build/inference-templates/qwen4-ascend-910b4-v034-dflash2/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/deepseek-v41-k100ai -p 'test_*.py'

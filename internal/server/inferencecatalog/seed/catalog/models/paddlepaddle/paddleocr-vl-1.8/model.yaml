@@ -1,0 +1,45 @@
+# 值来源: mlx-community/PaddleOCR-VL-1.8-bf16 config.json(架构、上下文)。
+model_id: paddlepaddle/paddleocr-vl-1.8
+source: upstream
+display_title: PaddleOCR-VL-1.8
+parameter_count: 0.9B
+architecture: dense
+context_length: 131072
+release_date: '2026-08-31'
+model_config: {model_type: paddleocr_vl, num_hidden_layers: 18, hidden_size: 1024, num_attention_heads: 16, num_key_value_heads: 2, head_dim: 128, max_position_embeddings: 131072, vision_config: {image_size: 384, patch_size: 14}}
+specs:
+# Apple silicon (macOS 15+, M1-M5) through mlx-vlm.
+- name: bf16-mlx-vlm-apple
+  display_name_zh_cn: Apple 芯片 · BF16
+  display_name_en: Apple silicon · BF16
+  scenario: balanced
+  engine: callable
+  image: gpuworks/gpuworks-runner:metal15.0-mlx-vlm0.8.6-r1
+  weights:
+    quantization: bf16
+    sources:
+    - modelscope:
+        repo_id: mlx-community/PaddleOCR-VL-1.8-bf16
+        revision: cafe2783d2afa27f6fdc9f34b953ca3752094c47
+    - huggingface:
+        repo_id: mlx-community/PaddleOCR-VL-1.8-bf16
+        revision: 219fa00947a7e8b1af42acf87fe7ad0ab0c29198
+  weight_bytes: 1822694558
+  gpus:
+    vendor: apple
+  args:
+  - --model
+  - ${MODEL_PATH}
+  - --host
+  - ${API_HOST}
+  - --port
+  - ${API_PORT}
+  entrypoint:
+  - gpuworks-mlx-vlm
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text, image]

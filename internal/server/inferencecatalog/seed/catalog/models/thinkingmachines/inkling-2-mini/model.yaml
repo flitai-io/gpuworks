@@ -258,6 +258,118 @@ specs:
         onecat_prefix_cache_cached_tokens_total: prompt_tokens_cache_hit_total
         onecat_spec_decode_draft_tokens_total: spec_draft_tokens_total
         onecat_spec_decode_draft_accepted_total: spec_accepted_tokens_total
+# Apple silicon (M3 or newer, macOS 26.4+) through Splash: the published
+# NVFP4/MXFP8 checkpoint as is (the same revision as the mlx-vlm profile, so a
+# Mac that ran that profile already has the weights) with incoai's DFlash-2
+# drafter. Measured on an M4 Max Mac Studio (128 GB): 76-140 tokens/s single
+# stream (mlx-vlm about 35), 348 tokens/s in total at 16 concurrent requests
+# with TTFT P50 0.55 s, prefill 1,320 tokens/s on a 7.5K-token prompt.
+# --max-memory holds Splash to the budget placement reserves (it otherwise
+# takes the whole GPU working set): 32 GiB leaves a 680K-token context with 16
+# lanes. --idle-release off keeps the weights wired.
+- name: nvfp4-splash-apple-dflash2
+  display_name_zh_cn: Apple 芯片 · NVFP4 + DFlash-2 · Splash
+  display_name_en: Apple silicon · NVFP4 + DFlash-2 · Splash
+  scenario: latency
+  engine: callable
+  image: gpuworks/gpuworks-runner:metal26.4-splash1.9.1-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal26.4-splash1.9.1-r1
+  - quay.io/gpuworks/gpuworks-runner:metal26.4-splash1.9.1-r1
+  - gpuworks/gpuworks-runner:metal26.4-splash1.9.1-r1
+  weights:
+    quantization: nvfp4
+    sources:
+    - huggingface:
+        repo_id: thinkingmachines/Inkling-2-Mini
+        revision: b85c3cfa615fc413cc9af3379f491b963f3b586a
+    - modelscope:
+        repo_id: thinkingmachines/Inkling-2-Mini
+        revision: 1040c7393f82a68d2b0ae53d241c71e440ac7e17
+  weight_bytes: 20191643333
+  gpus:
+    vendor: apple
+    name: (^|[^A-Za-z0-9])M([3-9]|[1-9][0-9])([^A-Za-z0-9]|$)
+  entrypoint:
+  - splash
+  args:
+  - serve
+  - --model
+  - thinkingmachines/Inkling-2-Mini
+  - --model-dir
+  - /models/target
+  - --draft-model
+  - /models/draft
+  - --offline
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-model-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  - --announce-served-name
+  - --no-webui
+  - --max-memory
+  - ${GPUWORKS_SPLASH_MAX_MEMORY_GIB}G
+  - --max-concurrent-requests
+  - '16'
+  - --idle-release
+  - 'off'
+  components:
+  - name: target
+    role: primary
+    weights:
+      quantization: nvfp4
+      sources:
+      - huggingface:
+          repo_id: thinkingmachines/Inkling-2-Mini
+          revision: b85c3cfa615fc413cc9af3379f491b963f3b586a
+      - modelscope:
+          repo_id: thinkingmachines/Inkling-2-Mini
+          revision: 1040c7393f82a68d2b0ae53d241c71e440ac7e17
+    weight_bytes: 20191643333
+    mount_path: /models/target
+  - name: draft
+    role: speculative_draft
+    model_id: incoai/inkling-2-mini-dflash2
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: incoai/Inkling-2-Mini-DFlash2
+          revision: 4f9088ea66c21f2b99ed657d1941c306b03e84d2
+      - modelscope:
+          repo_id: incoai/Inkling-2-Mini-DFlash2
+          revision: 85fb34f1e2219f71d2aad5b6a28e7bc4ab0df0c2
+    weight_bytes: 990278829
+    mount_path: /models/draft
+  start_timeout_sec: 900
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          # 20 GB of weights and the 1 GB drafter, plus 16 lanes and a 680K-token
+          # context, within 32 GiB: a 48 GB Mac (36 GiB for Metal) or larger.
+          if gpu.min_memory_gib < 34:
+              return reject("needs a 48 GB Mac or larger: Splash keeps 21 GB of weights and drafter plus KV within 32 GiB")
+          return accept(gpu_memory_mib_per_device=32768, variables={"SPLASH_MAX_MEMORY_GIB": 32})
+  api:
+    health_endpoint: /ready
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    # Running requests are Splash's active decode lanes and waiting ones its
+    # scheduler queue (splash_frontend_* count the chat page's sessions).
+    metrics:
+      endpoint: /metrics
+      map:
+        splash_state_active_lanes: requests_running
+        splash_scheduler_queued: requests_waiting
+        splash_cache_prompt_tokens_total: prompt_tokens_total
+        splash_cache_reused_tokens_total: prompt_tokens_cache_hit_total
+        splash_decode_output_tokens_total: generation_tokens_total
+        splash_accepted_draft_tokens_total: spec_accepted_tokens_total
 # Apple silicon through mlx-vlm, which loads this checkpoint as published (the
 # NVFP4 and MXFP8 experts included, no conversion) since Blaizzy/mlx-vlm #2778;
 # the package is built from the upstream commit that carries it, before a PyPI

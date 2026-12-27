@@ -1,0 +1,8 @@
+# DSpark speculative draft for Ling-3.3-flash, mounted at /draft by the DSpark
+# specs of inclusionai/ling-3.3-flash. A component only: no spec of its own.
+model_id: inclusionai/ling-3.3-flash-dspark
+source: upstream
+display_title: Ling-3.3-flash DSpark draft component
+release_date: '2026-12-24'
+input_modalities: [text]
+specs: []
