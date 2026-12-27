@@ -132,3 +132,37 @@ func TestSummaryTimelineKeepsTheLatestAcrossDeployments(t *testing.T) {
 		t.Fatalf("deployments table = %s", text)
 	}
 }
+
+// Regression test for GWKS-1286: summary.md's Selected Deployments table must
+// report the effective runtime state (e.g. failed) rather than the database
+// desired state (active).
+func TestSummarySelectedDeploymentsShowsEffectiveStateInsteadOfDesiredActive(t *testing.T) {
+	text := renderBundleSummary(Bundle{}, map[string]any{
+		"deployments": []map[string]any{
+			{"ID": float64(3), "Name": "dv26-fail", "State": "active", "Engine": "vllm", "Image": "gpuworks/fake-engine:test"},
+			{"ID": float64(4), "Name": "dv27-failport", "State": "active", "Engine": "vllm", "Image": "gpuworks/fake-engine:test"},
+			{"ID": float64(5), "Name": "dv27-fallback-fail", "State": "active", "Engine": "vllm", "Image": "gpuworks/fake-engine:test"},
+			{"ID": float64(6), "Name": "dv27-stopped", "State": "stopped", "Engine": "vllm", "Image": "gpuworks/fake-engine:test"},
+		},
+		"deployment_states": map[string]string{
+			"3": "failed",
+			"4": "failed",
+		},
+		"instances": []map[string]any{
+			{"UUID": "inst-5a", "DeploymentID": float64(5), "State": proto.InstFailed},
+		},
+	}, "")
+	for _, want := range []string{
+		"| 3 | `dv26-fail` | `failed` | `vllm` | `gpuworks/fake-engine:test` | false |",
+		"| 4 | `dv27-failport` | `failed` | `vllm` | `gpuworks/fake-engine:test` | false |",
+		"| 5 | `dv27-fallback-fail` | `failed` | `vllm` | `gpuworks/fake-engine:test` | false |",
+		"| 6 | `dv27-stopped` | `stopped` | `vllm` | `gpuworks/fake-engine:test` | false |",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("summary.md missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "| `active` |") {
+		t.Errorf("summary.md showed desired state `active` instead of effective state:\n%s", text)
+	}
+}

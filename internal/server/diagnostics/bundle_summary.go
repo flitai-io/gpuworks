@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -78,14 +79,22 @@ func renderBundleSummary(b Bundle, docs map[string]any, workDir string) string {
 
 	// Deployments table.
 	if deps := sliceOfMaps(docs["deployments"]); len(deps) > 0 {
+		depStates := stringMap(docs["deployment_states"])
+		instsByDep := map[string][]map[string]any{}
+		for _, inst := range sliceOfMaps(docs["instances"]) {
+			if id := idKey(inst["DeploymentID"]); id != "" {
+				instsByDep[id] = append(instsByDep[id], inst)
+			}
+		}
 		write("")
 		write("## Selected Deployments")
 		write("")
 		write("| ID | Name | State | Engine | Image | Template Deviated |")
 		write("| --- | --- | --- | --- | --- | --- |")
 		for _, d := range deps {
+			state := summaryDeploymentState(d, depStates, instsByDep)
 			write("| %v | `%s` | `%s` | `%s` | `%s` | %v |",
-				d["ID"], sanitizeCell(strField(d, "Name")), strField(d, "State"),
+				d["ID"], sanitizeCell(strField(d, "Name")), sanitizeCell(state),
 				sanitizeCell(strField(d, "Engine")), sanitizeCell(strField(d, "Image")), boolField(d, "TemplateDeviated"))
 		}
 	}
@@ -325,4 +334,102 @@ func truncateSummary(s string, maxLen int) string {
 		return s
 	}
 	return strings.ToValidUTF8(s[:maxLen], "") + "…"
+}
+
+// summaryDeploymentState returns the user-facing effective state for a
+// deployment row in summary.md. It prefers the authoritative state computed by
+// deployment.EffectiveStatesByID (docs["deployment_states"]) and falls back to
+// deriving runtime state from the collected instance snapshots when only raw
+// database records are present (never displaying desired "active" for a failed
+// deployment).
+func summaryDeploymentState(d map[string]any, depStates map[string]string, instsByDep map[string][]map[string]any) string {
+	id := idKey(d["ID"])
+	if st := depStates[id]; st != "" {
+		return st
+	}
+	raw := strField(d, "State")
+	if raw != "active" {
+		return raw
+	}
+	insts := instsByDep[id]
+	if len(insts) == 0 {
+		return "pending"
+	}
+	var hasLive, hasRunning, hasPulling, hasStarting, hasFailed bool
+	for _, inst := range insts {
+		st := strField(inst, "State")
+		headless := boolField(inst, "Headless")
+		switch {
+		case st == proto.InstFailed:
+			hasFailed = true
+		case headless:
+		case st == proto.InstStopped, st == proto.InstPendingRemoval:
+		default:
+			hasLive = true
+			switch st {
+			case proto.InstRunning, proto.InstDraining:
+				hasRunning = true
+			case proto.InstPulling:
+				hasPulling = true
+			case proto.InstPending, proto.InstStarting, proto.InstOptimizing:
+				hasStarting = true
+			}
+		}
+	}
+	switch {
+	case !hasLive && hasFailed:
+		return "failed"
+	case hasRunning:
+		return "running"
+	case hasPulling:
+		return "pulling"
+	case hasStarting:
+		return "starting"
+	case hasLive:
+		return "starting"
+	default:
+		return "pending"
+	}
+}
+
+func stringMap(v any) map[string]string {
+	if v == nil {
+		return nil
+	}
+	if direct, ok := v.(map[string]string); ok {
+		return direct
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var out map[string]string
+	if json.Unmarshal(raw, &out) != nil {
+		return nil
+	}
+	return out
+}
+
+func idKey(v any) string {
+	switch n := v.(type) {
+	case float64:
+		if n >= 0 {
+			return strconv.FormatUint(uint64(n), 10)
+		}
+	case int:
+		if n >= 0 {
+			return strconv.Itoa(n)
+		}
+	case int64:
+		if n >= 0 {
+			return strconv.FormatInt(n, 10)
+		}
+	case uint:
+		return strconv.FormatUint(uint64(n), 10)
+	case uint64:
+		return strconv.FormatUint(n, 10)
+	case string:
+		return n
+	}
+	return ""
 }

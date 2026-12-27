@@ -44,6 +44,7 @@ func newDiagnostics(cfg Config, st, term *store.Store, h *hub.Hub, prep deployme
 			return h.OpenDiagnosticsRead(ctx, uuid, sessions)
 		},
 		PreparationNodes: deployment.NewStoreRows(term, prep).PreparationNodeUUIDs,
+		DeploymentStates: func(ids []uint) (map[uint]string, error) { return deployment.EffectiveStatesByID(term, prep, ids) },
 		Logs:             obs.Logs(), UX: obs.UX(), LogFile: cfg.LogFile, DataDir: cfg.DataDir, BackupsDir: installBackupsDir(cfg),
 	})
 	if members := newClusterDiagnostics(cfg); members != nil {
@@ -124,7 +125,10 @@ func CollectDiagnosticsOffline(ctx context.Context, in OfflineDiagnosticsRequest
 		defer obs.Close()
 		repo := in.Store.DiagnosticsRepo()
 		m = diagnostics.NewManager(filepath.Join(in.DataDir, "diagnostics"), debuglog.New(slog.DiscardHandler), diagnostics.OfflineNodes{}, repo, log)
-		m.SetSources(diagnostics.ServerSources{Store: repo, Logs: obs.Logs(), UX: obs.UX(), LogFile: in.LogFile, DataDir: in.DataDir})
+		m.SetSources(diagnostics.ServerSources{
+			Store: repo, Logs: obs.Logs(), UX: obs.UX(), LogFile: in.LogFile, DataDir: in.DataDir,
+			DeploymentStates: func(ids []uint) (map[uint]string, error) { return deployment.EffectiveStatesByID(in.Store, nil, ids) },
+		})
 	}
 	if unclassified := unclassifiedCluster(Config{DataDir: in.DataDir, DBPath: in.DBPath, LogFile: in.LogFile}); unclassified != nil {
 		// The command said so on its way here; the archive says so too.

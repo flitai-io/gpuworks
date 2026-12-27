@@ -143,6 +143,107 @@ func TestDebugSessionRoutes(t *testing.T) {
 	}
 }
 
+// Regression test for GWKS-1283: after a server restart (new Manager over the
+// same diagnostics directory and database), GET /api/v1/diagnostics/debug-session
+// preserves max_bytes, deployment_ids, nodes (with display names), request
+// counts, and byte counters from session.json instead of zeroing them out.
+func TestDebugSessionRoutePreservesMetadataAfterRestart(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	node, _, err := st.CreateNodePending("gpu-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := createDeployment(st, &store.Deployment{Name: "dv-main", ServedName: "dv-main", Engine: "vllm", Image: "img:1", Replicas: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, admin := roleTestToken(t, st, "admin")
+	diagDir := t.TempDir()
+
+	m1 := diagnostics.NewManager(diagDir, debuglog.New(slog.NewTextHandler(io.Discard, nil)), offlineNodes{}, st.DiagnosticsRepo(), slog.New(slog.DiscardHandler))
+	m1.SetRecords(st.DiagnosticsRepo())
+	r1 := Router(Deps{Store: st, AuthSigner: signer, Diagnostics: m1})
+
+	postBody := fmt.Sprintf(`{"duration_seconds":120,"max_bytes":2097152,"deployment_ids":[%d],"node_uuids":[%q]}`, dep.ID, node.UUID)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics/debug-session", strings.NewReader(postBody))
+	req.Header.Set("Authorization", "Bearer "+admin)
+	rec := httptest.NewRecorder()
+	r1.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST debug-session = %d %s", rec.Code, rec.Body.String())
+	}
+
+	rw := m1.Begin(dep.ID, "r-1")
+	if rw == nil {
+		t.Fatal("expected request recorder")
+	}
+	payload := `{"t":"request","prompt":"hi"}` + "\n"
+	_, _ = rw.Write([]byte(payload))
+	_ = rw.Close()
+
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/diagnostics/debug-session", nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	rec = httptest.NewRecorder()
+	r1.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("DELETE debug-session = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Simulate restart: brand-new Manager on the same diagDir and DB store.
+	m2 := diagnostics.NewManager(diagDir, debuglog.New(slog.NewTextHandler(io.Discard, nil)), offlineNodes{}, st.DiagnosticsRepo(), slog.New(slog.DiscardHandler))
+	m2.SetRecords(st.DiagnosticsRepo())
+	r2 := Router(Deps{Store: st, AuthSigner: signer, Diagnostics: m2})
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/diagnostics/debug-session", nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	rec = httptest.NewRecorder()
+	r2.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET after restart = %d %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Session struct {
+			ID            string `json:"id"`
+			MaxBytes      int64  `json:"max_bytes"`
+			DeploymentIDs []uint `json:"deployment_ids"`
+			Nodes         []struct {
+				UUID  string `json:"uuid"`
+				Name  string `json:"name"`
+				State string `json:"state"`
+			} `json:"nodes"`
+			Open           bool   `json:"open"`
+			Ended          string `json:"ended"`
+			EndedAt        string `json:"ended_at"`
+			ServerLogBytes int64  `json:"server_log_bytes"`
+			RequestBytes   int64  `json:"request_bytes"`
+			Requests       int64  `json:"requests"`
+		} `json:"session"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	s := got.Session
+	if s.ID == "" || s.Open || s.Ended != "stopped" || s.EndedAt == "" {
+		t.Fatalf("lifecycle after restart = %+v", s)
+	}
+	if s.MaxBytes != 2097152 {
+		t.Errorf("max_bytes = %d, want 2097152", s.MaxBytes)
+	}
+	if len(s.DeploymentIDs) != 1 || s.DeploymentIDs[0] != dep.ID {
+		t.Errorf("deployment_ids = %v, want [%d]", s.DeploymentIDs, dep.ID)
+	}
+	if len(s.Nodes) != 1 || s.Nodes[0].UUID != node.UUID || s.Nodes[0].Name != "gpu-01" {
+		t.Errorf("nodes = %+v, want [{UUID:%s Name:gpu-01}]", s.Nodes, node.UUID)
+	}
+	if s.Requests != 1 || s.RequestBytes != int64(len(payload)) {
+		t.Errorf("requests/request_bytes = %d/%d, want 1/%d", s.Requests, s.RequestBytes, len(payload))
+	}
+}
+
 type apiBundleSources struct {
 	logFile string
 	startup diagnostics.StartupRecords

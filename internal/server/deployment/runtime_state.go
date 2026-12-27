@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"errors"
 	"math"
 	"time"
 
@@ -173,4 +174,38 @@ func EffectiveStates(st *store.Store, preparation ModelPreparation, deployments 
 		states[deployment.ID] = EffectiveState(deployment, RuntimeState(rows, deployment, nil, RecordedModelProgress(rows, deployment)), Facts{})
 	}
 	return states, nil
+}
+
+// EffectiveStatesByID returns EffectiveStates for the named deployments,
+// skipping any ID that no longer exists and deduplicating repeated IDs.
+func EffectiveStatesByID(st *store.Store, preparation ModelPreparation, ids []uint) (map[uint]string, error) {
+	if st == nil || len(ids) == 0 {
+		return nil, nil
+	}
+	seen := make(map[uint]bool, len(ids))
+	deps := make([]store.Deployment, 0, len(ids))
+	var insts []store.Instance
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		dep, err := st.GetDeployment(id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		deps = append(deps, *dep)
+		rows, err := st.InstancesForDeployment(id)
+		if err != nil {
+			return nil, err
+		}
+		insts = append(insts, rows...)
+	}
+	if len(deps) == 0 {
+		return nil, nil
+	}
+	return EffectiveStates(st, preparation, deps, insts)
 }
