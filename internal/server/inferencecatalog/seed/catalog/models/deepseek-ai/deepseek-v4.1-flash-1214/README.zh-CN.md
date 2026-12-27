@@ -15,6 +15,7 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20（141 GB）× 8 | vLLM 0.34，**低延迟**：TP8，Engram 表放 GPU，DSpark 投机解码（`--speculative-config {"method":"dspark"}`），每卡约 72 GiB 权重；单路最快，64 路以上请用 DP8 档位 |
 | `fp4-vllm-nvidia-a100-tp8-dspark` | A100 / A800 80GB × 8 | vLLM 0.35（`cuda13.2-vllm0.35.0-r1`），**低延迟**：TP8，Engram 表放主机内存，DSpark 投机解码，草稿数随并发从 5 降到 1，每卡约 44 GiB 权重，最多 256 个并发序列；256 路以内用这一档 |
 | `fp4-vllm-nvidia-a100-dp8-ep` | A100 / A800 80GB × 8 | vLLM 0.35，**高吞吐**：DP8 + EP8，Engram 表在 `/dev/shm` 里只放一份（`shm_bytes` 224 GiB），每卡约 58 GiB 权重，显存比例 0.95，8 卡共约 7,670 万 token 的 KV；适合 256 路以上、不在意首 token 的负载 |
+| `fp4-vllm-nvidia-a100-40g-2node-tp8pp2` | A100 40GB × 16，两台、每台 8 卡 | vLLM 0.35：节点内 TP8、两台之间 PP2，前 14 层在第一台、后 26 层在第二台；Engram 表放主机内存，每卡 KV 4 GiB，128K 上下文，最多 64 个并发序列；见下文 |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell（96 GB）× 4 | SGLang 1.0 nightly（`nightly-dev-20261214-42783e2d`，镜像 `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`）：EP4，Engram 表放主机内存（`--engram-config {"placement":"cpu"}`），128K 上下文，最多 64 个并发请求 |
 | `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell（96 GB）× 4，单机 | NVIDIA Hyperflare 0.7.5（`cuda13.2-flare0.7.5-r1`）+ Local Inference Lab 的 1214 `gb202` 签名运行包：TP4，64 个请求槽，DSpark 投机解码（最多 7 个草稿 token），1M 上下文，文本与图片；Engram 表放主机内存（服务约占 260 GiB）。单路写代码约 747 tok/s，64 路约 4,300 tok/s，冷预填约 45,000 tok/s；速度取决于卡间通信，见下文 |
 | `vq-ds4-nvidia-gb10-single` | DGX Spark（GB10，128 GB 统一内存）× 1 | ds4-dfm-rs（`b9a630f0`，镜像 `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`）+ Baekpica 的 1214 VQ GGUF：路由专家 VQ 编码、其余 Q4_K，带原生 MTP 头，113.6 GB 常驻；Engram 表从 NVMe 读取；带视觉塔，可输入图片。单路服务。权重约 317.6 GB，Hugging Face 与 ModelScope（`gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF`）两个来源 |
@@ -124,6 +125,20 @@ Vast 8 × H200 SXM（NVSwitch 全互联，2 × Xeon Platinum 8568Y+，2 TB 内�
 - A100 不支持 `--moe-backend humming`（需要 FP8 激活）和 DSpark 自适应验证，两者都会在启动时报错；TP8 再加 `--enable-expert-parallel` 慢 8–13%。
 - Engram 表放 GPU 后每卡权重 67 GiB，KV 放不下 1M 上下文；低延迟档并发上限设 512 时，草稿验证的临时显存同样挤掉 KV。
 - 准确性：GSM8K 全量 1,319 题，低延迟档 96.5%，高吞吐档 96.6%。
+
+## 两台 8 × A100 40GB（2026-12-27）
+
+`fp4-vllm-nvidia-a100-40g-2node-tp8pp2` 的 TP8 × PP2、14/26 切分已在两台 8 卡 A100 上用 vLLM 0.35.0 经 InfiniBand 跑通。下面的显存数据来自 8 × A100-SXM4-80GB 上每个 rank 限 40 GB 的模拟。
+
+| 节点 | 层 | 每卡显存 |
+| --- | --- | ---: |
+| 第一台 | 0–13 | 24,032 MiB |
+| 第二台 | 14–39 | 36,974 MiB |
+
+- 两台合计约 215 万 token 的 KV。
+- 不要删 `VLLM_PP_LAYER_PARTITION=14,26`：vLLM 0.35.0 默认的 20/20 切分启动时断言失败，A100 也只能在 KV 源层处切分。
+- 这一档不带 DSpark：vLLM 0.35.0 不支持它与 PP 同时使用。
+- 两台之间建议用 RDMA 参数网络，平台会自动映射 `/dev/infiniband` 并设置 `NCCL_IB_*`。主机 PCIe 不稳时，在部署的环境变量里加 `NCCL_NET_GDR_LEVEL=LOC`、`NCCL_NET_GDR_READ=0`、`NCCL_DMABUF_ENABLE=0`，网卡就不再直接读写显存。
 
 ## 功能
 

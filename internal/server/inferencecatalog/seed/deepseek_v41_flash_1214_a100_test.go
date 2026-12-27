@@ -88,3 +88,48 @@ func TestDeepSeekV41Flash1214A100KeepsTheMeasuredRecipes(t *testing.T) {
 		})
 	}
 }
+
+// vLLM 0.35.0 cannot start its default 20/20 split of this model, and the
+// second node's 26 layers leave a 40 GB card room for 4 GiB of KV.
+func TestDeepSeekV41Flash1214A100TwoNodeKeepsTheSplitThatStarts(t *testing.T) {
+	_, spec := catalogSpec(t, "deepseek-ai/deepseek-v4.1-flash-1214", "fp4-vllm-nvidia-a100-40g-2node-tp8pp2")
+	if spec.Engine != "vllm" || spec.Image != "gpuworks/gpuworks-runner:cuda13.2-vllm0.35.0-r1" {
+		t.Fatalf("engine/image = %s/%s, want the vLLM 0.35.0 runner the runs used", spec.Engine, spec.Image)
+	}
+	if got := spec.Env["VLLM_PP_LAYER_PARTITION"]; got != "14,26" {
+		t.Errorf("VLLM_PP_LAYER_PARTITION = %q, want 14,26", got)
+	}
+	if shape := spec.MultiNode; shape == nil || shape.Nodes != 2 || shape.TP != 8 || shape.PP != 2 {
+		t.Errorf("multi_node = %+v, want 2 nodes, TP8, PP2", shape)
+	}
+	if !containsArgumentPair(spec.Args, "--kv-cache-memory-bytes", "4294967296") {
+		t.Errorf("args %v do not hold KV to 4 GiB", spec.Args)
+	}
+	for _, flag := range []string{"--speculative-config", "--disable-custom-all-reduce", "--no-swa-bounded-replay"} {
+		if strings.Contains(strings.Join(spec.Args, " "), flag) {
+			t.Errorf("args carry %s", flag)
+		}
+	}
+	for _, tc := range []struct {
+		name          string
+		count, nnodes int
+		memoryGiB     float64
+		accepted      bool
+	}{
+		{"two nodes of 8x 40 GB", 8, 2, 40, true},
+		{"one node of 8", 8, 1, 40, false},
+		{"three nodes of 8", 8, 3, 40, false},
+		{"two nodes of 4", 4, 2, 40, false},
+		{"32 GB cards", 8, 2, 32, false},
+	} {
+		result, err := placement.Resolve(t.Context(), spec.Placement.Resolver, placement.GPU{
+			Count: tc.count, NNodes: tc.nnodes, MinMemoryGiB: tc.memoryGiB, Vendor: "nvidia",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if accepted := result.Reason == ""; accepted != tc.accepted {
+			t.Errorf("%s: accepted = %v (%s), want %v", tc.name, accepted, result.Reason, tc.accepted)
+		}
+	}
+}
