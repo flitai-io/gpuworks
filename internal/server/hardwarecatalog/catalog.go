@@ -454,10 +454,11 @@ var catalog = func() []GPU {
 			"Ascend 910C": {"Ascend910C"},
 		})...)
 	result = append(result, withAliases(domestic(accelerator.VendorHygon,
-		"Hygon K100", "Hygon K100_AI", "Hygon K500", "Hygon Z100",
+		"Hygon K100", "Hygon K100_AI", "Hygon K500", "Hygon K500SM_AI", "Hygon Z100",
 		"Hygon BW100", "Hygon BW105", "Hygon BW150", "Hygon BW200", "Hygon BW1000", "Hygon BW1100"),
 		map[string][]string{
-			"Hygon K100_AI": {"K100AI", "K100 AI"},
+			"Hygon K100_AI":   {"K100AI", "K100 AI"},
+			"Hygon K500SM_AI": {"K500SMAI", "K500SM AI"},
 		})...)
 	result = append(result, withAliases(domestic(accelerator.VendorPPU,
 		"PPU ZW810E", "PPU M890", "PPU M890P"),
