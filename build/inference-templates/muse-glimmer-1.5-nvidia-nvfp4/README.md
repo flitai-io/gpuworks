@@ -20,6 +20,7 @@ Used by the Ada Lovelace (RTX 4090 / 4090D / L40 / L40S, SM 8.9) NVFP4 vLLM 0.34
 
 - `nvfp4-vllm-nvidia-ada-dflash2` (single 24 GiB+ SM 8.9 GPU, NVFP4 Marlin W4A16 + DFlash-2 speculative decoding)
 - `nvfp4-vllm-nvidia-ada` (single 24 GiB+ SM 8.9 GPU, NVFP4 Marlin W4A16 high-throughput baseline)
+- `nvfp4-vllm-nvidia-ada-1m` (2 × 24 GiB+ at TP=2 or 1 × 48 GiB+ at TP=1 SM 8.9 GPUs, full 1M context NVFP4 Marlin W4A16)
 
 ## What it patches
 
@@ -43,4 +44,4 @@ python3 build/inference-templates/muse-glimmer-1.5-nvidia-nvfp4/build.py --check
 
 ## Validation
 
-Validated on a single NVIDIA GeForce RTX 4090 (24 GiB, SM 8.9, driver 610.57.04) with `gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1` on 2026-12-27, covering NVFP4 Marlin W4A16 + MXFP8 vision execution, DFlash-2 speculative decoding (mean 4.61 tokens/step), concurrency C=1..32, 4K–120K NIAH long-context prefill/recall, prefix caching, tool calling, reasoning parsing, and multimodal image recognition.
+Validated on 1 × and 2 × NVIDIA GeForce RTX 4090 (24 GiB, SM 8.9, drivers 610.57.04 / 615.71.09) with `gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1` on 2026-12-27, covering NVFP4 Marlin W4A16 + MXFP8 vision execution, DFlash-2 speculative decoding (mean 4.61 tokens/step on 1 GPU), TP=2 1M context (3.70M KV tokens, 943.7K-token NIAH recall), concurrency C=1..32, prefix caching, tool calling, reasoning parsing, and multimodal image recognition.

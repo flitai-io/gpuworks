@@ -22,6 +22,7 @@ const (
 	museGlimmer15NVFP4DraftModelID = "meta-models/muse-glimmer-1.5-30b-nvfp4-assistant"
 	museGlimmer15AdaDFlashSpec     = "nvfp4-vllm-nvidia-ada-dflash2"
 	museGlimmer15AdaBaseSpec       = "nvfp4-vllm-nvidia-ada"
+	museGlimmer15Ada1MSpec         = "nvfp4-vllm-nvidia-ada-1m"
 )
 
 func TestMuseGlimmer15NvidiaAdaPlacement(t *testing.T) {
@@ -101,6 +102,76 @@ func TestMuseGlimmer15NvidiaAdaPlacement(t *testing.T) {
 			})
 		}
 	}
+
+	model1M, spec1M := catalogSpec(t, museGlimmer15ModelID, museGlimmer15Ada1MSpec)
+	if spec1M.GPUs.Vendor != "nvidia" || spec1M.GPUs.CC != "8.9" {
+		t.Fatalf("%s: gpus = %+v, want nvidia cc 8.9", museGlimmer15Ada1MSpec, spec1M.GPUs)
+	}
+	if !slices.Contains(spec1M.Args, "1048576") {
+		t.Fatalf("%s: expected 1M max-model-len in args: %v", museGlimmer15Ada1MSpec, spec1M.Args)
+	}
+	meta1M, err := json.Marshal(model1M.ModelConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		indexes []int
+		mib     int64
+		fits    bool
+		wantTP  int64
+	}{
+		{name: "2x RTX 4090 24 GiB", indexes: []int{0, 1}, mib: 24564, fits: true, wantTP: 2},
+		{name: "1x RTX 4090 48 GiB", indexes: []int{0}, mib: 49140, fits: true, wantTP: 1},
+		{name: "1x RTX 4090 24 GiB rejected", indexes: []int{0}, mib: 24564, fits: false},
+		{name: "4x RTX 4090 24 GiB rejected", indexes: []int{0, 1, 2, 3}, mib: 24564, fits: false},
+	} {
+		t.Run(museGlimmer15Ada1MSpec+"/"+tc.name, func(t *testing.T) {
+			gpus := make([]store.GPU, len(tc.indexes))
+			cards := make([]deploy.CardFacts, len(tc.indexes))
+			for i, idx := range tc.indexes {
+				gpus[i] = store.GPU{
+					Index:             idx,
+					Name:              "NVIDIA GeForce RTX 4090",
+					Vendor:            "nvidia",
+					ComputeCapability: "8.9",
+					MemoryTotal:       tc.mib << 20,
+				}
+				cards[i] = deploy.CardFacts{Name: gpus[i].Name, MemoryTotalBytes: gpus[i].MemoryTotal}
+			}
+			node := &store.Node{UUID: "ada-1m-node", GPUVendor: "nvidia", GPUs: gpus, PathUsage: string(paths)}
+			materialized, err := deploy.Materialize(deploy.MaterializeInput{
+				Engine: spec1M.Engine, TemplateArgs: spec1M.Args, Cards: cards,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := (planning.Input{
+				Model:              &store.Model{Name: model1M.ModelID, Meta: string(meta1M), WeightBytes: spec1M.WeightBytes},
+				Node:               node,
+				Engine:             spec1M.Engine,
+				Quick:              materialized.Quick,
+				GPUIndexes:         tc.indexes,
+				RuntimeWeightBytes: spec1M.RuntimeWeightBytes,
+				PlacementResolver:  spec1M.Placement.Resolver,
+			}).Evaluate(st)
+			if out.Result.OK != tc.fits || out.PlacementError != nil {
+				t.Fatalf("admitted=%v, want %v, result=%+v, placement error=%v", out.Result.OK, tc.fits, out.Result, out.PlacementError)
+			}
+			if tc.fits {
+				if out.Result.Plan == nil || !slices.Equal(out.Result.Plan.GPUIndexes, tc.indexes) {
+					t.Fatalf("unexpected plan: %+v", out.Result)
+				}
+				if got := out.Placement.Variables["TP_SIZE"]; got != tc.wantTP {
+					t.Fatalf("TP_SIZE = %v, want %d", got, tc.wantTP)
+				}
+			} else if !slices.ContainsFunc(out.Result.Explain.Rejected, func(r scheduler.Rejected) bool {
+				return r.Reason.Code == "placement_rejected" || r.Reason.Code == scheduler.ReasonNoFit
+			}) {
+				t.Fatalf("expected placement/capacity refusal: %+v", out.Result)
+			}
+		})
+	}
 }
 
 func TestMuseGlimmer15NvidiaAdaContractAndPatch(t *testing.T) {
@@ -145,7 +216,7 @@ func TestMuseGlimmer15NvidiaAdaContractAndPatch(t *testing.T) {
 		}
 	}
 
-	for _, specName := range []string{museGlimmer15AdaDFlashSpec, museGlimmer15AdaBaseSpec} {
+	for _, specName := range []string{museGlimmer15AdaDFlashSpec, museGlimmer15AdaBaseSpec, museGlimmer15Ada1MSpec} {
 		_, spec := catalogSpec(t, museGlimmer15ModelID, specName)
 		if len(spec.Assets) != 1 {
 			t.Fatalf("%s: assets = %+v, want one patch archive", specName, spec.Assets)
