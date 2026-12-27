@@ -200,7 +200,12 @@ specs:
           zh: 语言
 # Apple silicon (macOS 15+, M1-M5): served by the gpuworks adapter in the
 # gpuworks-runner metal package, which pins the instance to this model
-# (the gateway rewrites every request's "model").
+# (the gateway rewrites every request's "model"). mlx-audio names the inputs
+# instruct and lang_code and ignores others without an error. It has no route
+# that lists voices, so they are listed here. mlx-audio 0.6.13 drops instruct
+# for the 0.6B model; 0.5.9 applies it. The sampling defaults are the model's
+# own: with the server's, speech runs on past the text about three times as
+# often.
 - name: mlx8-mlx-audio-apple
   display_name_zh_cn: Apple 芯片 · MLX 8bit
   display_name_en: Apple silicon · MLX 8bit
@@ -236,20 +241,34 @@ specs:
       mode: sync
       request_defaults:
         response_format: wav
+        temperature: 0.9
+        top_p: 1
+        top_k: 50
+        repetition_penalty: 1.05
       inputs:
       - name: voice
         kind: select
-        options: []
+        options:
+        - Vivian
+        - Serena
+        - Uncle_Fu
+        - Dylan
+        - Eric
+        - Ryan
+        - Aiden
+        - Ono_Anna
+        - Sohee
+        default: Vivian
         required: true
         label:
           en: Voice
           zh: 音色
-      - name: instructions
+      - name: instruct
         kind: text
         label:
           en: Style or emotion instructions
           zh: 风格或情绪说明
-      - name: language
+      - name: lang_code
         kind: select
         options:
         - Auto
