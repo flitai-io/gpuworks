@@ -11,7 +11,7 @@ vLLM 是本平台唯一支持 sleep/wake 的引擎，所以 Hopper 另有两个�
 | 档位 | 适用显卡 | 上下文 |
 | --- | --- | --- |
 | `fp8-vllm-nvidia-hopper-141g-tp8` | H200、H20 141 GB（单卡 ≥ 120 GiB） | 模型原生 1M，不写 `--max-model-len` |
-| `fp8-vllm-nvidia-hopper-80-96g-tp8` | H100 80 GB、H20 96 GB | 限制为 256K（`--max-model-len 262144`） |
+| `fp8-vllm-nvidia-hopper-80-96g-tp8` | H100 / H800 80 GB、H20 96 GB | 限制为 256K（`--max-model-len 262144`） |
 
 每卡显存（TP8，`gpu_memory_utilization` 取部署默认 0.9；权重 38.96 GiB/卡为实测，其余列由显卡容量按 0.9 推算，不是实测）：
 

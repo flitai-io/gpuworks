@@ -63,9 +63,10 @@ func TestInkling2MiniSpecsPinTheNightlyAndTheCheckpoint(t *testing.T) {
 }
 
 // RTX 3090 and RTX 4090 refuse the checkpoint's quantization method
-// (minimum capability 9.0), so no spec may match Ampere or Ada; the 5090
-// spec matches only the card it was measured on, and the recipe-sourced
-// spec covers Hopper and data-centre Blackwell.
+// (minimum capability 9.0), so no spec may match Ampere or Ada; the spec
+// measured on the RTX 5090 covers the Blackwell cards with the same kernels
+// (12.0; its resolver refuses the ones too small), and the recipe-sourced spec
+// covers Hopper and data-centre Blackwell.
 func TestInkling2MiniSpecsMatchOnlyTheirCards(t *testing.T) {
 	cards := []struct {
 		name string
@@ -85,7 +86,7 @@ func TestInkling2MiniSpecsMatchOnlyTheirCards(t *testing.T) {
 		{"NVIDIA GB10", 12.1},
 	}
 	want := map[string][]string{
-		"nvfp4-vllm-nvidia-rtx-5090":         {"NVIDIA GeForce RTX 5090"},
+		"nvfp4-vllm-nvidia-rtx-5090":         {"NVIDIA GeForce RTX 5090", "NVIDIA GeForce RTX 5080", "NVIDIA RTX PRO 6000 Blackwell Server Edition"},
 		"nvfp4-vllm-nvidia-hopper-blackwell": {"NVIDIA H100 80GB HBM3", "NVIDIA H20", "NVIDIA B200", "NVIDIA B300 SXM6 AC"},
 	}
 	for name, matches := range want {

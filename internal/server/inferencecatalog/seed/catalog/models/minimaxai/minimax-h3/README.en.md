@@ -18,7 +18,7 @@ The NVIDIA profiles follow vLLM-Omni's own MiniMax H3 recipes. Each profile pins
 |---|---:|---|---|---:|---|
 | General | 1 | Ampere and newer | Layerwise offload of the DiT and text encoder (capacity path, slow) | 50 | GPUWorks vLLM-Omni 0.30 runner |
 | Blackwell | 4 | Blackwell | Ulysses 4, no offload | 50 | Same |
-| RTX 4090 | 2 | RTX 4090 | TP2 with distributed layerwise offload, 12 resident DiT blocks | 50 | Same |
+| 2 GPUs | 2 | Ampere and newer, at least 24 GB each (3090, 4090, A100, L40S, …) | TP2 with distributed layerwise offload: 20 resident DiT blocks on cards of 32 GB and more, 12 on 24 GB cards | 50 | Same |
 | RTX 5090 | 2 | RTX 5090 | TP2 with distributed layerwise offload, 20 resident DiT blocks | 50 | Same |
 | RTX PRO 5000 | 4 | RTX PRO 5000 | TP2 × Ulysses 2, no offload | 50 | Same |
 | Turbo 4-step · 2 GPUs | 2 | Ampere and newer, at least 24 GB each (3090, 4090, 5090, A100, L40S, …) | TP2 with distributed layerwise offload: 20 resident DiT blocks on cards of 32 GB and more, 12 on 24 GB cards; LightX2V Turbo LoRA | 4 | `vllm/vllm-omni:minimax-h3-image` |
