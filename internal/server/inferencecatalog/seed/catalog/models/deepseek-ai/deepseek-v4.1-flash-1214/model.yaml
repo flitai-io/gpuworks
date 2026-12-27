@@ -415,6 +415,69 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+- name: fp4-vllm-nvidia-a100-40g-2node-tp8pp2
+  display_name_zh_cn: A100 40GB · FP4 · 2 机 16 卡 · TP8 × PP2
+  display_name_en: A100 40GB · FP4 · 2 nodes, 16 GPUs · TP8 × PP2
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cuda13.2-vllm0.35.0-r1
+  weights:
+    quantization: fp4
+    sources:
+    - huggingface:
+        repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1214
+        revision: 8108c1f477ea07125394e8be834696f6f9b13cfe
+    - modelscope:
+        repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1214
+        revision: 71adb740d3f5f40f41592fe20bbcd31683f811da
+  weight_bytes: 510296712944
+  gpus:
+    vendor: nvidia
+    name: (^|[^A-Za-z0-9])(?:A100|A800)([^A-Za-z0-9]|$)
+  args:
+  - --engram-config
+  - '{"cpu_offload":true}'
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '64'
+  - --max-num-batched-tokens
+  - '4096'
+  - --kv-cache-memory-bytes
+  - '4294967296'
+  - --tokenizer-mode
+  - deepseek_v41
+  - --tool-call-parser
+  - deepseek_v41
+  - --enable-auto-tool-choice
+  - --reasoning-parser
+  - deepseek_v41
+  env:
+    VLLM_ENGINE_READY_TIMEOUT_S: '3600'
+    VLLM_PP_LAYER_PARTITION: 14,26
+  multi_node:
+    nodes: 2
+    tp: 8
+    pp: 2
+  placement:
+    language: starlark
+    max_nodes: 2
+    resolver: |
+      # Two nodes of 8 NVLink-connected 40 GB cards: tensor parallel inside a node,
+      # layers 0-13 on the first and 14-39 on the second. vLLM 0.35.0 cannot start
+      # the default 20/20 split, and A100 only allows a cut at a KV source layer.
+      def resolve(gpu):
+          if gpu.nnodes != 2 or gpu.count != 8:
+              return reject("this recipe requires two nodes with 8 GPUs each")
+          if gpu.min_memory_gib < 39:
+              return reject("this recipe requires at least 40 GB per GPU")
+          return accept(gpu_memory_mib_per_device=38000, variables={"TP_SIZE": 8, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 - name: fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host
   display_name_zh_cn: RTX PRO 6000 · FP4 · 4 卡 · Engram 卸载
   display_name_en: RTX PRO 6000 · FP4 · 4 GPUs · Engram offload

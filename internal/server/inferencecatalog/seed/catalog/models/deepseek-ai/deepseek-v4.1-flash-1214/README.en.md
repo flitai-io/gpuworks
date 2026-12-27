@@ -15,6 +15,7 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20 (141 GB) × 8 | vLLM 0.34, **low latency**: TP8, Engram tables on the GPUs, DSpark speculative decoding (`--speculative-config {"method":"dspark"}`), about 72 GiB of weights per GPU; fastest single stream, use the DP8 recipe above 64 concurrent requests |
 | `fp4-vllm-nvidia-a100-tp8-dspark` | A100 / A800 80 GB × 8 | vLLM 0.35 (`cuda13.2-vllm0.35.0-r1`), **low latency**: TP8, Engram tables in host memory, DSpark speculative decoding whose draft width falls from 5 to 1 as concurrency grows; about 44 GiB of weights per GPU, up to 256 concurrent sequences. Use it up to 256 concurrent requests |
 | `fp4-vllm-nvidia-a100-dp8-ep` | A100 / A800 80 GB × 8 | vLLM 0.35, **throughput**: DP8 + EP8, one copy of the Engram tables in `/dev/shm` (`shm_bytes` 224 GiB), about 58 GiB of weights per GPU, memory share 0.95, about 76.7 million tokens of KV over the eight GPUs; for more than 256 concurrent requests where time to first token matters less |
+| `fp4-vllm-nvidia-a100-40g-2node-tp8pp2` | A100 40GB × 16, two nodes of 8 | vLLM 0.35: TP8 inside a node and PP2 across the two, layers 0–13 on the first node and 14–39 on the second; Engram tables in host memory, 4 GiB of KV per GPU, 128K context, up to 64 concurrent sequences; see below |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell (96 GB) × 4 | SGLang 1.0 nightly (`nightly-dev-20261214-42783e2d`, image `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`): EP4, Engram tables in host memory (`--engram-config {"placement":"cpu"}`), 128K context, up to 64 concurrent requests |
 | `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell (96 GB) × 4, one node | NVIDIA Hyperflare 0.7.5 (`cuda13.2-flare0.7.5-r1`) + Local Inference Lab's signed 1214 `gb202` runtime core: TP4, 64 request slots, DSpark speculative decoding (up to 7 draft tokens), 1M context, text and images; Engram tables in host memory (the server uses about 260 GiB). About 747 tok/s for one coding request, 4,300 tok/s at 64, and 45,000 tok/s cold prefill; speed depends on GPU-to-GPU communication, see below |
 | `vq-ds4-nvidia-gb10-single` | DGX Spark (GB10, 128 GB unified memory) × 1 | ds4-dfm-rs (`b9a630f0`, image `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`) with Baekpica's 1214 VQ GGUF: VQ-coded routed experts, Q4_K elsewhere, native MTP head, 113.6 GB resident; Engram tables read from NVMe; vision tower included for image input. Serves one sequence at a time. About 317.6 GB of weights from Hugging Face or ModelScope (`gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF`) |
@@ -124,6 +125,20 @@ Vast 8 × H200 SXM (all-to-all NVSwitch, 2 × Xeon Platinum 8568Y+, 2 TB memory)
 - A100 supports neither `--moe-backend humming` (it needs FP8 activations) nor DSpark adaptive verification; both fail at startup. Adding `--enable-expert-parallel` to TP8 is 8–13% slower.
 - Engram tables on the GPUs take 67 GiB of weights per GPU and leave too little KV for a 1M context. A limit of 512 sequences in the low-latency recipe also starves KV, through the draft-verification buffers.
 - Accuracy: all 1,319 GSM8K questions, 96.5% on the low-latency recipe and 96.6% on the throughput recipe.
+
+## Two nodes of 8 × A100 40GB (2026-12-27)
+
+The TP8 × PP2 layout of `fp4-vllm-nvidia-a100-40g-2node-tp8pp2`, split 14/26, has run on two 8-GPU A100 nodes with vLLM 0.35.0 over InfiniBand. The memory figures below come from a simulation on 8 × A100-SXM4-80GB with each rank held to 40 GB.
+
+| Node | Layers | Memory per GPU |
+| --- | --- | ---: |
+| First | 0–13 | 24,032 MiB |
+| Second | 14–39 | 36,974 MiB |
+
+- The two nodes hold about 2.15M tokens of KV in total.
+- Keep `VLLM_PP_LAYER_PARTITION=14,26`: vLLM 0.35.0 fails an assertion at startup with its default 20/20 split, and A100 can only be split at a KV source layer.
+- This recipe has no DSpark: vLLM 0.35.0 does not support it together with PP.
+- Use an RDMA compute network between the nodes if there is one; the platform then maps `/dev/infiniband` and sets `NCCL_IB_*`. On hosts with unstable PCIe, add `NCCL_NET_GDR_LEVEL=LOC`, `NCCL_NET_GDR_READ=0` and `NCCL_DMABUF_ENABLE=0` to the deployment's environment, so that the NICs no longer access GPU memory directly.
 
 ## Features
 

@@ -105,6 +105,9 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 			// it is previewed as rank 0 of two nodes.
 			if acceptedNodes > 1 {
 				params.NNodes, params.MasterAddr, params.MasterPort = acceptedNodes, "192.0.2.1", 29500
+				if layout := spec.MultiNode.Effective(); layout != nil {
+					params.PipelineParallel = layout.PP
+				}
 			} else if slices.Contains(placement.References(strings.Join(spec.Args, " ")), placement.VarMasterAddr) {
 				params.NNodes, params.MasterAddr, params.MasterPort, params.TensorParallel = 2, "10.0.0.1", 29500, 2
 			}
