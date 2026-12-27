@@ -68,6 +68,7 @@ Only 10 layers are full attention, with 2 KV heads each, and the KV cache is nat
 | `nvfp4-onecat-v100` | Tesla V100 32 GB × 2 | Same engine and weights with the model's own MTP-4 head, no draft repository |
 | `fp8-onecat-v100-dflash2` | Tesla V100 32 GB × 4 | Same engine with the official FP8 weights (Volta has no FP8 tensor cores; decoded in software) and the DFlash2 drafter |
 | `mlx4-splash-apple-dflash2` | Mac with Apple M3 or newer, macOS 26.4+, 48 GB+ memory | Splash 1.9.1: mlx-community's MLX 4-bit weights with incoai's DFlash-2 drafter; the PLE table streams from the SSD (about 24 GB resident) and long requests' KV spills to the SSD cache, so a 32 GiB memory budget serves the 1M context; NVFP4 KV, 16 concurrent lanes |
+| `q4km-llamacpp-apple` | Any Apple silicon Mac (M1/M2 included), macOS 15+, 36 GB+ memory | llama.cpp b13584: unsloth's UD-Q4_K_M GGUF with its vision projector, for Macs that cannot run Splash; 4 slots with 32K-64K context each |
 
 ## Measured (RTX PRO 6000 Blackwell Server 96 GB, FP8, vLLM)
 
@@ -495,3 +496,20 @@ Measured on 2026-12-21 through GPUWorks with `mlx4-splash-apple-dflash2` and the
 
 - Splash keeps about 24 GB resident (the 11 GB PLE n-gram table stays on the SSD and is read on demand) and spills long requests' KV to its SSD cache, so the context is the full 1M within the 32 GiB budget; `--kv-format nvfp4` (the KV format the model was trained with) measured the same as INT8 KV.
 - Tool calls and image input pass through the gateway; Deploy to ready took 40 s with the weights already on the node.
+
+## Apple silicon, M1/M2 included (llama.cpp b13584)
+
+Splash needs an M3 or newer and macOS 26.4+; other Macs (macOS 15+) use the profile `q4km-llamacpp-apple`: unsloth's UD-Q4_K_M GGUF with its vision projector and four slots, 32K context each on a 36 GB Mac and 64K each from 48 GB. Measured on 2026-12-27 on the same M4 Max through a GPUWorks deployment and its gateway, with the environment package `metal15.0-llama.cpp-b13584-r1`:
+
+| Metric | Result |
+| --- | --- |
+| Single-stream decode | 73 tok/s |
+| Aggregate at 4 concurrent | 169 tok/s |
+| TTFT P50 at 4 concurrent | 0.54 s |
+| Cold prefill at 6.9K tokens | 1,129 tok/s |
+| GSM8K, first 100 questions | 96/100 |
+| Metal memory | about 25.5 GiB (4 × 64K), about 23.5 GiB (4 × 32K) |
+
+- llama.cpp reads the 11 GB PLE n-gram table from the mapped file on demand, so it takes no Metal memory.
+- Tool calls, image input and output correctness at 8 concurrent requests all passed; Deploy to ready took 15 seconds with the weights already on the node.
+- Decode speed follows memory bandwidth, which is lower on an M1 Max (400 GB/s) than on an M4 Max (546 GB/s).

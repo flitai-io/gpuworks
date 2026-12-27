@@ -16,6 +16,7 @@ Meta 开源的 29.6B 稠密多模态推理模型，支持文本与图像输入�
 | `int4-vllm-amd-gfx1100-w7900` | 单卡 AMD Radeon PRO W7900 / W7900D（gfx1100，48 GB） | vLLM 0.33.0（`rocm10.0-vllm0.33.0-r2`） | INT4 W4A16 AWQ | 社区 AWQ 权重（RDNA3 没有 FP8/FP4 矩阵运算），32K 上下文；工具调用与推理解析器均为 `muse_glimmer` |
 | `int4-vllm-amd-gfx1201-r9700` | 单卡 AMD Radeon AI PRO R9700（gfx1201，32 GB） | vLLM 0.33.0（`rocm10.0-vllm0.33.0-r2`） | INT4 W4A16 AWQ | 与 W7900 档同一份 AWQ 权重，32K 上下文，最多 16 路并发，不接受视频输入；工具调用与推理解析器均为 `muse_glimmer` |
 | `q4k-splash-apple-dflash2` | Apple M3 及以上、macOS 26.4 及以上、≥48 GB 内存的 Mac | Splash 1.9.1 | Q4_K + DFlash-2 | Mac 本地推理方案：Metal 内核 + DFlash-2 投机解码 + 神经网络引擎辅助预填充，4bit KV 下 32 GiB 内存预算即可支持 1M 上下文，16 路并发 |
+| `q4k-llamacpp-apple` | 任意 Apple 芯片（含 M1/M2）、macOS 15 及以上、≥32 GB 内存的 Mac | llama.cpp b13584 | Q4_K | 供不能运行 Splash 的 Mac 使用；4 个槽位，32 GB 内存每槽 32K 上下文，36 GB 及以上每槽 64K |
 
 ## 实测性能（NVIDIA GPU 与华为昇腾 910B）
 
@@ -133,4 +134,5 @@ Meta 开源的 29.6B 稠密多模态推理模型，支持文本与图像输入�
 - **视频输入默认关闭**：默认通过 `--limit-mm-per-prompt '{"image":4,"video":0}'` 跳过 76,800-token 视频编码器预热以释放 KV 显存；如确需视频输入，可在部署参数中调整该项。
 - **DFlash-2 并发上限**：受 vLLM 0.34 DFlash-2 启动预热限制，PPU 档位默认设置 `--max-num-seqs 64`。
 - **Mac 档位的硬件与系统要求**：Splash 只支持 M3 及以上芯片与 macOS 26.4 及以上，档位只匹配 M3 及以上芯片；macOS 低于 26.4 的节点会在启动时被 Splash 拒绝，请先升级系统。Splash 默认在内存压力为 critical 时拒绝启动，Mac 上同时运行其他大模型时请预留至少 32 GiB 可用内存。
+- **M1/M2 或 macOS 低于 26.4 的 Mac**：使用 `q4k-llamacpp-apple`。2026-12-27 在同一台 M4 Max 上以 4 × 64K 上下文经 GPUWorks 部署与网关实测：单流 28.5 tok/s，4 并发合计 58 tok/s，6.9K tokens 冷预填充 242 tok/s，GSM8K 前 100 题 97/100，常驻约 19 GiB（4 × 32K 时约 18 GiB）；图片输入与工具调用验证通过。解码速度取决于内存带宽，M1 Max（400 GB/s）低于 M4 Max（546 GB/s），按带宽推算约 21 tok/s，M1 Pro 约为其一半。该档不带草稿模型：llama.cpp 的 Metal 后端启用 DFlash-2 后单流提升有限，4 路及以上并发的吞吐反而下降 40% 以上。
 - **昇腾 910B 档位选择**：`bf16-vllm-ascend-910b-dflash2` 面向单流与中低并发延迟优化（最低要求 4 × 32 GiB 或 2 × 64 GiB）；当并发较高（如 C ≥ 8）且更看重吞吐与首字延迟时，推荐使用无投机的 `bf16-vllm-ascend-910b` 均衡档。

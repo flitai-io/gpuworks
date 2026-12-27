@@ -148,7 +148,7 @@ Metal entries distribute Apple silicon host environments built from Python packa
 | `metal15.0-mlx-audio0.6.13-r1` | macOS arm64 | `mlx-audio==0.6.13` | Same host conventions as 0.5.9, for Cohere Transcribe 2.0. |
 | `metal15.0-llama.cpp-b11617-r1` | macOS arm64 | `ggml-org/llama.cpp@b11617` | Packages upstream macOS arm64 `llama-server` and dylibs with the Metal shaders, for Qwen3.8-Flash-Next. |
 | `metal15.0-llama.cpp-b12631-r1` | macOS arm64 | `ggml-org/llama.cpp@b12631` | Packages the distinct upstream b12631 binaries for Inkling 2 Mini, including the recurrent-layer expert-scale fix. |
-| `metal15.0-llama.cpp-b13584-r1` | macOS arm64 | `ggml-org/llama.cpp@b13584` | Packages the distinct upstream b13584 binaries, for Mistral 5 Nano. |
+| `metal15.0-llama.cpp-b13584-r1` | macOS arm64 | `ggml-org/llama.cpp@b13584` | Packages the distinct upstream b13584 binaries, for Mistral 5 Nano and the M1/M2 profiles of Muse Glimmer 1.5, Qwen4 and Flint. |
 | `metal26.4-splash1.9.1-r1` | macOS arm64 | `incoai/splash@1.9.1` | Packages upstream's macOS runtime archive unchanged after checking its SHA-256; needs macOS 26.4 and M3 or newer. Used by Muse Glimmer 1.5, Qwen4-35B-A3B and Inkling 2 Mini. |
 | `metal26.4-splash1.9.2-r1` | macOS arm64 | `incoai/splash@1.9.2` | Built like 1.9.1, with the same requirements. Used by Flint, Qwen3.8-27B, Qwen3.8-Flash-Next and Ornith-1.5-122B. |
 
@@ -248,7 +248,7 @@ These are the publicly reproducible acceptance constraints. Concrete hardware re
 
 <!-- translation-source-sha256: 0f4427d9685e434ac3a90011be97988aded36d8e64120bb3e976b53b26647a4a ## Kunlun XRE -->
 
-<!-- translation-source-sha256: f9ac19bfa67e542226c9b7e66190eb454b0261b89774599fa92a133944a2a9e9 ## Apple Metal host packages -->
+<!-- translation-source-sha256: 670dba953d174b37a06206101c661b84807fe09e07b2fc74df63b149e961d57c ## Apple Metal host packages -->
 
 <!-- translation-source-sha256: b33e268c296250ff468691cd79dcef76a5d6cb3ccdacc4bcd22116f1e2cf5823 ## Known artifacts outside the matrix -->
 
