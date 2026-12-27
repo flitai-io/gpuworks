@@ -181,7 +181,7 @@ specs:
               return reject("this recipe requires exactly 8 PPU-ZW810E cards on one node")
           if gpu.min_memory_gib < 90:
               return reject("each card requires 96 GiB HBM (PPU-ZW810E)")
-          return accept(gpu_memory_mib_per_device=83968,
+          return accept(gpu_memory_mib_per_device=81920,
                         variables={"TP_SIZE": 8, "SP_DEGREE": 1})
   api:
     health_endpoint: /health
@@ -310,7 +310,7 @@ specs:
               return reject("this recipe requires exactly 8 PPU-ZW810E cards on one node")
           if gpu.min_memory_gib < 90:
               return reject("each card requires 96 GiB HBM (PPU-ZW810E)")
-          return accept(gpu_memory_mib_per_device=87040,
+          return accept(gpu_memory_mib_per_device=84992,
                         variables={"TP_SIZE": 8, "SP_DEGREE": 1})
   api:
     health_endpoint: /health
@@ -468,7 +468,7 @@ specs:
               return reject("this recipe requires exactly 8 PPU-ZW810E cards on one node")
           if gpu.min_memory_gib < 90:
               return reject("each card requires 96 GiB HBM (PPU-ZW810E)")
-          return accept(gpu_memory_mib_per_device=89088,
+          return accept(gpu_memory_mib_per_device=86016,
                         variables={"TP_SIZE": 8, "SP_DEGREE": 1})
   api:
     health_endpoint: /health
@@ -625,7 +625,7 @@ specs:
               return reject("this recipe requires exactly 4 PPU-ZW810E cards on one node")
           if gpu.min_memory_gib < 90:
               return reject("each card requires 96 GiB HBM (PPU-ZW810E)")
-          return accept(gpu_memory_mib_per_device=90112,
+          return accept(gpu_memory_mib_per_device=87040,
                         variables={"TP_SIZE": 4, "SP_DEGREE": 1})
   api:
     health_endpoint: /health
