@@ -46,6 +46,7 @@ offline-images/
 ├── sglang-dtk/         # Hygon DTK · SGLang archives
 ├── vllm-hggc/          # PPU HGGC · vLLM archives
 ├── sglang-hggc/        # PPU HGGC · SGLang archives
+├── vllm-omni-hggc/     # PPU HGGC · vLLM-Omni archives
 ├── vllm-rocm/          # AMD ROCm · vLLM archives
 ├── llama.cpp-rocm/     # AMD ROCm · llama.cpp archives (GGUF)
 └── gpuworks-agent/     # Agent runtime image archives for Kubernetes DaemonSet
@@ -285,7 +286,7 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 479cebd2adf6224f7b3ef765f14f5c36e50e01ec8142e85e196bea49078b19c0 ### 2. Add Compute Nodes -->
 
-<!-- translation-source-sha256: 815a71d40f7a3681dde6dfc55ad72e110abb14594b989c2fab5671effac8ede2 ### 3. Download Images on the Online Machine -->
+<!-- translation-source-sha256: e1025d13b9ae0d08b475204be0ef70e4b4640adc70736f9aa4cb0950934a0195 ### 3. Download Images on the Online Machine -->
 
 <!-- translation-source-sha256: f5911ccb32c4812b04dce043ce7a574f4831e5dc771f26458f47a49fbb5dca82 ### 4. Download Models on the Online Machine -->
 
@@ -319,7 +320,7 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 98465786e340902f4386309b8d140a002538e2be6f7cd40ac285d8992d70a38d ## Related Guides -->
 
-<!-- translation-localized-code-block: fadddf99ac4c240a6a55629b295cf233ac8de6c034048cbf470c423639765391 fccae9746138b89dd9772b44b885f5277cfbf7b212d3e67c5e21be89b1a358a9 -->
+<!-- translation-localized-code-block: 4c5f2ef85c690e9596055c4db6310cb4324552c63b27aadc6bfdb9c80efc1212 17a9e7f8502eb5fec314b1a6761fe5409bab4aa027e4fd7bba12be689b3e461d -->
 
 <!-- translation-localized-code-block: c717c0459f55443287bf882bfa1df2c29a02f63e677ed105a6b9f0cfa648769b fb1f692b5059c1a518bf7610bc04b414fbac8c14c412eb611037ff1567010f7c Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->
 

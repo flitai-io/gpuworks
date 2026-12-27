@@ -1,0 +1,179 @@
+# syntax=docker/dockerfile:1.7
+# gpuworks-runner: T-Head PPU (HGGC 13.0) vLLM-Omni 0.34.0
+#
+# Layered on top of the digest-pinned hggc13.0-vllm0.34.0-r1 SAIL runner base
+# (PPU SDK 2.2.1, HGGC 13.0, PyTorch 2.13.0+ppu2.2.0, vLLM 0.34.1.dev0,
+# vllm-sail, transformers 5.19.0, opentelemetry-api 1.45.2, ray 2.60.1).
+#
+# All PPU-compiled packages (torch, torchaudio, torchvision, vllm, vllm-sail,
+# triton, flashinfer-python) and numpy==1.26.4 are pinned via constraints so
+# installing vllm-omni and audio frontends never replaces vendor binaries.
+#
+# Layers are split by component so every added layer stays well below 1 GB
+# compressed download size (see build/runner-images/README.md#key-conventions).
+
+ARG BASE_IMAGE=swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:7101f82edb338dbb5657d8368b3e9e6b2fc517c2bd5ec278c62531c97bb94c5f
+FROM ${BASE_IMAGE}
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+ARG TARGETPLATFORM
+ARG IMAGE_ID=hggc13.0-vllm-omni0.34.0
+ARG IMAGE_REVISION=r1
+ARG VLLM_OMNI_VERSION=0.34.0
+ARG VOXCPM_SPEC=voxcpm==2.0.3
+ARG REQUIRES="engine omni indextts2_frontend overlays"
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+
+# Layer 1: vllm-omni + core omni runtime dependencies.
+# Base ships opencv-python-headless==5.1.0.95 with numpy==1.26.4; align
+# opencv-python to the exact headless version and install cosmos-guardrail
+# without pulling numpy>=2 so the PPU binary stack stays intact.
+RUN <<'EOF'
+    set -eux
+    PY=/opt/vllm/.venv/bin/python
+    "$PY" - <<'PY' > /tmp/ppu-constraints.txt
+import importlib.metadata as m
+pin = [
+    "torch", "torchaudio", "torchvision", "vllm", "vllm-sail",
+    "triton", "flashinfer-python", "transformers", "ray",
+    "numpy", "opencv-python-headless", "opentelemetry-api",
+]
+for name in pin:
+    try:
+        print(f"{name}=={m.version(name)}")
+    except m.PackageNotFoundError:
+        pass
+PY
+    cat /tmp/ppu-constraints.txt
+    cv_ver="$("$PY" -c "import importlib.metadata as m; print(m.version('opencv-python-headless'))")"
+    uv pip install --python "$PY" --no-cache --index-url "${PIP_INDEX_URL}" --no-deps \
+        "vllm-omni==${VLLM_OMNI_VERSION}" \
+        "opencv-python==${cv_ver}" \
+        "cosmos-guardrail==0.3.2"
+    "$PY" - <<'PY' > /tmp/omni-reqs.txt
+import importlib.metadata as m
+from packaging.requirements import Requirement
+skip = {"cosmos-guardrail", "opencv-python", "opencv-python-headless"}
+for r in m.requires("vllm-omni") or []:
+    req = Requirement(r)
+    if req.marker and not req.marker.evaluate({"extra": ""}):
+        continue
+    if req.name.lower() in skip:
+        continue
+    print(f"{req.name}{req.specifier}")
+PY
+    uv pip install --python "$PY" --no-cache --index-url "${PIP_INDEX_URL}" --constraint /tmp/ppu-constraints.txt -r /tmp/omni-reqs.txt
+    rm -f /tmp/ppu-constraints.txt /tmp/omni-reqs.txt
+EOF
+
+# Layer 2: audio codecs/processing + Japanese tokenizer + VoxCPM2 talker.
+RUN <<'EOF'
+    set -eux
+    PY=/opt/vllm/.venv/bin/python
+    "$PY" - <<'PY' > /tmp/ppu-constraints.txt
+import importlib.metadata as m
+for name in [
+    "torch", "torchaudio", "torchvision", "vllm", "vllm-sail",
+    "triton", "flashinfer-python", "transformers", "ray",
+    "numpy", "opencv-python-headless", "opentelemetry-api",
+]:
+    try:
+        print(f"{name}=={m.version(name)}")
+    except m.PackageNotFoundError:
+        pass
+PY
+    uv pip install --python "$PY" --no-cache --index-url "${PIP_INDEX_URL}" --constraint /tmp/ppu-constraints.txt \
+        librosa soxr soundfile "mistral_common[audio]" "fugashi>=1.2.0" "unidic-lite>=1.0.0"
+    if [ -n "${VOXCPM_SPEC}" ]; then
+        uv pip install --python "$PY" --no-cache --index-url "${PIP_INDEX_URL}" --no-deps "${VOXCPM_SPEC}"
+    fi
+    rm -f /tmp/ppu-constraints.txt
+EOF
+
+# Layer 3: WeTextProcessing (pynini FST normalizer for IndexTTS 2.5, x86_64 wheel).
+RUN <<'EOF'
+    set -eux
+    PY=/opt/vllm/.venv/bin/python
+    "$PY" - <<'PY' > /tmp/ppu-constraints.txt
+import importlib.metadata as m
+for name in [
+    "torch", "torchaudio", "torchvision", "vllm", "vllm-sail",
+    "triton", "flashinfer-python", "transformers", "ray",
+    "numpy", "opencv-python-headless", "opentelemetry-api",
+]:
+    try:
+        print(f"{name}=={m.version(name)}")
+    except m.PackageNotFoundError:
+        pass
+PY
+    UV_HTTP_TIMEOUT=300 uv pip install --python "$PY" --no-cache --index-url "${PIP_INDEX_URL}" --constraint /tmp/ppu-constraints.txt WeTextProcessing
+    rm -f /tmp/ppu-constraints.txt
+EOF
+
+# Layer 4: bypass vllm-omni EngineCoreOutput patch for plain non-omni launches,
+# update runner metadata, and verify declared requirements.
+COPY patches/vllm_omni/001_omni_bypass_non_omni_loads.diff /tmp/001_omni_bypass_non_omni_loads.diff
+COPY shared/assert_requires.sh /opt/gpuworks/shared/assert_requires.sh
+RUN <<'EOF'
+    set -eux
+    export PYTHONDONTWRITEBYTECODE=1
+    PY=/opt/vllm/.venv/bin/python
+    site_dir="$("$PY" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+    patch --directory="${site_dir}" --strip=1 --forward < /tmp/001_omni_bypass_non_omni_loads.diff
+    rm -f /tmp/001_omni_bypass_non_omni_loads.diff
+    if ! command -v ffmpeg >/dev/null 2>&1; then
+        apt-get update
+        apt-get install -y --no-install-recommends ffmpeg
+        rm -rf /var/lib/apt/lists/*
+    fi
+    "$PY" - "${IMAGE_ID}" "${IMAGE_REVISION}" "${VLLM_OMNI_VERSION}" "${VOXCPM_SPEC}" "${REQUIRES}" <<'PY'
+import importlib.metadata as m
+import json
+import pathlib
+import sys
+
+image_id, revision, omni_ver, voxcpm_spec, requires = sys.argv[1:]
+for pkg in ("torch", "vllm", "vllm-sail", "vllm-omni"):
+    m.version(pkg)
+plugins = m.entry_points(group="vllm.platform_plugins", name="ppu")
+if not any(p.value == "vllm_sail:register" for p in plugins):
+    raise SystemExit("base image does not register the SAIL PPU plugin")
+
+manifest_path = pathlib.Path("/opt/gpuworks/image.json")
+meta = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+meta.update({
+    "id": image_id,
+    "revision": revision,
+    "engine": "vllm",
+    "framework": "hggc",
+    "framework_version": "13.0",
+    "vllm_omni_version": m.version("vllm-omni"),
+    "requires": requires.split(),
+})
+manifest_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n")
+
+if voxcpm_spec:
+    name, version = voxcpm_spec.split("==", 1)
+    pathlib.Path("/opt/gpuworks/pip-nodeps.json").write_text(json.dumps([
+        {
+            "name": name,
+            "version": version,
+            "reason": "VoxCPM2 inference path only; declared demo/training/denoiser deps not installed",
+        }
+    ], indent=2) + "\n")
+PY
+    PATH="/opt/vllm/.venv/bin:$PATH" OMNI_VERSION="${VLLM_OMNI_VERSION}" REQUIRES="${REQUIRES}" ENGINE=vllm \
+        bash /opt/gpuworks/shared/assert_requires.sh
+EOF
+
+LABEL org.opencontainers.image.title="gpuworks-runner" \
+      org.opencontainers.image.vendor="gpuworks" \
+      org.opencontainers.image.revision="${IMAGE_REVISION}" \
+      io.gpuworks.image.id="${IMAGE_ID}" \
+      io.gpuworks.image.revision="${IMAGE_REVISION}" \
+      io.gpuworks.engine="vllm-hggc" \
+      io.gpuworks.framework="hggc" \
+      io.gpuworks.framework.version="13.0" \
+      io.gpuworks.ppu-sdk="2.2.1" \
+      io.gpuworks.omni="${VLLM_OMNI_VERSION}" \
+      io.gpuworks.requires="${REQUIRES}"

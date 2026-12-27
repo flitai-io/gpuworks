@@ -160,6 +160,7 @@ download_sizes:
   dtk26.04-vllm0.21.0-r4: {linux/amd64: 8474247684}
   hggc13.0-sglang0.5.13-r3: {linux/amd64: 11969554510}
   hggc13.0-sglang0.5.23-r1: {linux/amd64: 11929411617}
+  hggc13.0-vllm-omni0.34.0-r1: {linux/amd64: 12990469914}
   hggc13.0-vllm0.23.0-r2: {linux/amd64: 11969510327}
   hggc13.0-vllm0.34.0-r1: {linux/amd64: 12542705623}
   metal15.0-llama.cpp-b11617-r1: {darwin/arm64: 12158302}
@@ -391,6 +392,26 @@ items:
     registry_sources: [quay.io/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1]
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:7101f82edb338dbb5657d8368b3e9e6b2fc517c2bd5ec278c62531c97bb94c5f
     platforms: [linux/amd64]
+  - id: hggc13.0-vllm-omni0.34.0
+    revision: r1
+    backend: hggc
+    engine: vllm-omni
+    platforms: [linux/amd64]
+    base: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:7101f82edb338dbb5657d8368b3e9e6b2fc517c2bd5ec278c62531c97bb94c5f
+    args:
+      VLLM_OMNI_VERSION: "0.34.0"
+      VOXCPM_SPEC: "voxcpm==2.0.3"
+    requires: [engine, omni, indextts2_frontend, overlays]
+    base_note: >-
+      Layered directly on hggc13.0-vllm0.34.0-r1 (digest-pinned) so all base HGGC/PPU
+      and vLLM SAIL layers deduplicate across registries; four added layers total ~427 MiB
+      compressed (largest added layer 204 MiB).
+    note: >-
+      vLLM-Omni 0.34.0 on T-Head PPU (HGGC 13.0, PPU SDK 2.2.1, vllm-sail), Linux amd64.
+      Hardware-validated on PPU-ZW810E (96 GiB) serving Breeze-TTS-2, Ming-3.0-tts-tiny,
+      VoxCPM2, OmniVoice, Qwen3-TTS-12Hz-1.7B-CustomVoice, Qwen3-TTS-12Hz-0.6B-CustomVoice,
+      and Qwen3-TTS-12Hz-0.6B-Base (all outputs back-transcribed with ASR), plus plain
+      non-omni Fun-ASR-Nano-2512 confirming 001_omni_bypass_non_omni_loads.diff.
   # Upstream lmsysorg/sglang-ppu:glm-5.4 (HGGC 13.3, PPU SDK 2.2.2, SGLang 1.0.0,
   # linux/amd64) mirrored to SWR for mainland pull acceleration. GLM-5.4 PPU
   # templates reference it via explicit public image_sources, so it stays out of
