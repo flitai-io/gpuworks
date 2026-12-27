@@ -1,0 +1,7 @@
+# Update the adapter on top of the published r5 runtime.
+FROM quay.io/gpuworks/gpuworks-runner@sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9
+COPY --chmod=0755 entrypoint.py /opt/gpuworks/strata-deepseek/
+COPY model-manifest.json source-manifest.json /opt/gpuworks/strata-deepseek/
+COPY image.json /opt/gpuworks/image.json
+LABEL org.opencontainers.image.version="0.1.59-deepseek41-amd64-r6" \
+    ai.gpuworks.build.recipe="Dockerfile.r6"

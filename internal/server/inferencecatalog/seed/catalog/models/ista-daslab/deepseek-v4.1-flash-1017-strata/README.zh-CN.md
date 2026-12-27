@@ -2,13 +2,15 @@
 
 本模板提供 **ISTA-DAS 2.00 bpw（GSQ-RCO IQ2_XXS）**，使用独立的 `strata-dsv41` 引擎。模型专家分布在显存、内存和 SSD，Engram 表从内存或 SSD 读取。输入只支持文本，图像功能关闭。
 
-当前镜像 `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r5` 基于 **Strata 应用 release v0.2.13**，源码提交为 `d2f096475817d4666c364c820b0ca830f751cfc5`，使用 **0.1.59 版原生 `strata-dsv41` 引擎**。应用 release 与原生引擎分别编号。后续上游应用/setup 已不再启动 DeepSeek；本镜像独立准备并服务固定输入。目前匹配范围仅限 RTX 8000 和 RTX 3080；其他显卡及量化未登记。此模板使用独立入口，不改变已有 Qwen Strata 部署。
+当前镜像 `quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r6` 基于 **Strata 应用 release v0.2.13**，源码提交为 `d2f096475817d4666c364c820b0ca830f751cfc5`，使用 **0.1.59 版原生 `strata-dsv41` 引擎**。应用 release 与原生引擎分别编号。后续上游应用/setup 已不再启动 DeepSeek；本镜像独立准备并服务固定输入。匹配单卡显存至少 12 GB 的 Turing、Ampere、Ada 显卡；引擎没有 A100、Hopper、Blackwell 的内核，这些卡不匹配。此模板使用独立入口，不改变已有 Qwen Strata 部署。
 
 社区文档标题使用 DeepSeek-V4.1-Flash；其固定版本的 [ISTA-DAS 2.00 bpw 配方](https://github.com/Niko1221/Strata/blob/d2f096475817d4666c364c820b0ca830f751cfc5/setup.py)实际选择 `DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF`，与本模板一致。
 
 ## 已测配置
 
-Quay 和 Docker Hub 上 r5 镜像的 manifest digest 为 `sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9`。它使用的 r4 基础运行时镜像的 manifest digest 为 `sha256:e1baa913b829ac6187834c0963bed66bbf2bffdd0585a2c9eedf8a5588cc7408`。
+Quay 和 Docker Hub 上 r6 镜像的 manifest digest 为 `sha256:2de9b7d2d60c4b9873c896c76c260ef95288281d4f8dbf0ce03c9e66c02b4715`。r6 与 r5 引擎相同，改为读取 6 分片文件；下文 2026-11-17 的结果来自早先的 4 分片文件，两者权重数据逐字节相同。
+
+2026-12-27，r6 按模板参数在单张 RTX 4090 24 GB（Ryzen 9 5950X、128 GB 内存、NVMe）上直接运行，未经 GPUWorks 部署。启动后 119 秒就绪；267–400 token 的回复 decode 为 21.0–23.8 token/s，2,854 token 的输入处理速度为 311 token/s，显存占用 23.1 GiB。引擎自动关闭了 DSpark：24 GB 显存下开启没有收益，`--dspark` 保持 `auto`。
 
 r5 在 RTX 3080 20 GiB 与 RTX 8000 48 GiB 上通过 GPUWorks Web 冷启动与两轮流式对话。该 Docker 实测中，容器收到停止请求后在 2.866 秒内以 0 退出。
 
@@ -20,20 +22,20 @@ RTX 3080 20 GiB + RTX 8000 48 GiB 配置显式设置 `--mmap-experts off` 后，
 
 ## 权重与存储
 
-GPUWorks 分别获取六个固定版本权重文件，并以只读目录挂载。镜像内置固定的 5,780,589 字节 Engram 元数据 GGUF，入口使用前校验其固定 SHA-256；该文件没有 tensor，不是完整模型，不应单独登记。镜像入口建立可写索引和运行配置。首次准备不复制整套权重，仍需为索引、日志及引擎缓存预留空间。应将外部输入放在本地 NVMe 上；从慢速盘读取未缓存专家和 Engram 行会降低速度。
+GPUWorks 分别获取七个固定版本文件，并以只读目录挂载。第一分片只有元数据，单独不是完整模型。镜像入口建立可写索引和运行配置。首次准备不复制整套权重，仍需为索引、日志及引擎缓存预留空间。应将外部输入放在本地 NVMe 上；从慢速盘读取未缓存专家和 Engram 行会降低速度。
 
 | 文件组 | 字节数 |
 |---|---:|
-| IQ2_XXS 四分片 | 138,238,893,056 |
+| IQ2_XXS 五分片 | 138,238,967,104 |
 | 共享 Engram IQ4_NL | 110,595,290,816 |
 | DSpark Q8_0 | 7,976,914,240 |
-| 外部权重小计 | 256,811,098,112 |
-| 镜像内置 Engram 参数元数据 | 5,780,589 |
-| 全部输入合计 | 256,816,878,701 |
+| 合计 | 256,811,172,160 |
 
-主模型与 Engram 来自 [ISTA-DASLab 的固定 revision](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/tree/cb02422c900df489cea5833e8a92171224059b3c)；DSpark 和镜像内置元数据来自 [Unsloth 的固定 revision](https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/tree/8a6ec9cf118e785a362ea94ee123c61c70553be6)。ISTA 仓库平铺存放多个量化，因此模板逐文件选择，避免下载其他量化。模板的主 `weight_bytes` 只表示第一分片；存储规划会加上其余五个外部组件，得到上表外部权重小计。原版 safetensors 不可替代这些 GGUF。
+主模型与 Engram 来自 [ISTA-DASLab 的固定 revision](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/tree/5e042f7dedce05f1e0acc940ada7a72e4d100ea9)，也可从 [ModelScope](https://www.modelscope.cn/models/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF) 获取相同文件；DSpark 来自 [Unsloth 的固定 revision](https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/tree/8a6ec9cf118e785a362ea94ee123c61c70553be6)。ISTA 仓库平铺存放多个量化，因此模板逐文件选择，避免下载其他量化。模板的主 `weight_bytes` 只表示第一分片；存储规划会加上其余六个组件，得到上表合计。原版 safetensors 不可替代这些 GGUF。
 
-采用已有本地权重时，请把完整四分片主模型、Engram、DSpark 分别放在三个目录。主模型与 Engram 混放的目录会识别为两个条目，不能作为一个本地模型登记。使用模板中按仓库、revision、精确文件路径区分的六个制品，逐个选择“登记已有路径”：四个主分片制品记录可以关联同一个完整四分片目录；Engram、DSpark 分别关联自己的目录。六个组件仍各自只读挂载。不要使用相同来源 ID 重复进行本地登记来区分制品，否则可能覆盖已登记路径。
+ISTA-DASLab 在 2026-10-27 把文件改成 llama.cpp 官方布局，并在 12-27 从 Hugging Face 移除了旧的 4 分片文件。已下载旧布局（`-of-00004`）的，可以用仓库里的 [convert_ds41_upstream.py](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/blob/5e042f7dedce05f1e0acc940ada7a72e4d100ea9/convert_ds41_upstream.py) 在本地转换，不必重新下载；脚本会就地改写 Engram 文件头，转换前先停止使用旧文件的部署。
+
+采用已有本地权重时，请把主模型的五个分片、Engram、DSpark 分别放在三个目录。主模型与 Engram 混放的目录会识别为两个条目，不能作为一个本地模型登记。使用模板中按仓库、revision、精确文件路径区分的七个制品，逐个选择“登记已有路径”：五个主分片制品记录可以关联同一个目录；Engram、DSpark 分别关联自己的目录。上游把 Engram 文件算作第六分片，但文件名不同，因此主分片目录会提示缺少 `-00006-of-00006.gguf`、第一分片没有 tensor，Engram 目录会提示分片集无法识别；确认文件齐全后勾选“强制登记”。七个组件仍各自只读挂载。不要使用相同来源 ID 重复进行本地登记来区分制品，否则可能覆盖已登记路径。
 
 每张分配的卡至少需 12 GiB 显存，平台将此作为显存准入线。宿主机内存不参与该准入：上游文档将约 40 GB 以下 RAM 标为未测试且可能缓慢；低内存时更多专家需要从 SSD 读取。这不是本模板的实测峰值。还应为系统、上下文和其他进程留余量，并按[已知问题 T109](https://github.com/flitai-io/gpuworks/blob/master/known-issues.md#t109-strata-的宿主机内存不参与准入)选择合适节点。 容器实测峰值为单张 RTX 3080 自动模式 72.14 GiB，以及 RTX 3080 + RTX 8000 使用 `--mmap-experts off` 时 84 GiB。类似部署可据此选节点。
 

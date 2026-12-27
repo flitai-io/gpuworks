@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -20,9 +19,9 @@ MOUNTS = {
     'shard2': 'STRATA_DSV41_SHARD2_DIR',
     'shard3': 'STRATA_DSV41_SHARD3_DIR',
     'shard4': 'STRATA_DSV41_SHARD4_DIR',
+    'shard5': 'STRATA_DSV41_SHARD5_DIR',
     'engram': 'STRATA_DSV41_ENGRAM_DIR',
     'dspark': 'STRATA_DSV41_DSPARK_DIR',
-    'engram_meta': 'STRATA_DSV41_ENGRAM_META_DIR',
 }
 
 
@@ -68,45 +67,36 @@ def arguments(argv=None):
 
 
 def locate_files(primary: Path, manifest: dict, env) -> dict[str, Path]:
-    """Validate inputs before writable state; hash the small bundled metadata only."""
+    """Find each pinned file and check its size and header before writable state."""
     files = {}
     for item in manifest['files']:
         role = item['role']
         value = str(primary) if role == 'shard1' else env.get(MOUNTS[role], '')
-        if role == 'engram_meta' and not value:
-            path = HERE / item['bundled_path']
-            if not path.is_file():
-                raise ValueError(f'{role}: bundled metadata is missing: {path}')
-        else:
-            if not value:
-                raise ValueError(f'missing component mount: {MOUNTS[role]}')
-            root = Path(value)
-            if not root.is_dir():
-                raise ValueError(f'{role}: component directory does not exist: {root}')
-            candidates = sorted(p for p in root.rglob(item['filename']) if p.is_file())
-            if len(candidates) != 1:
-                raise ValueError(f'{role}: expected exactly one {item["filename"]} under {root}, found {len(candidates)}')
-            # Keep the GGUF basename when a model-cache snapshot links to a blob.
-            path = candidates[0].absolute()
+        if not value:
+            raise ValueError(f'missing component mount: {MOUNTS[role]}')
+        root = Path(value)
+        if not root.is_dir():
+            raise ValueError(f'{role}: component directory does not exist: {root}')
+        candidates = sorted(p for p in root.rglob(item['filename']) if p.is_file())
+        if len(candidates) != 1:
+            raise ValueError(f'{role}: expected exactly one {item["filename"]} under {root}, found {len(candidates)}')
+        # Keep the GGUF basename when a model-cache snapshot links to a blob.
+        path = candidates[0].absolute()
         if path.stat().st_size != item['size']:
             raise ValueError(f'{role}: wrong size for {path.name}; expected {item["size"]} bytes')
         with path.open('rb') as stream:
             if stream.read(4) != b'GGUF':
                 raise ValueError(f'{role}: invalid GGUF header: {path.name}')
-        if role == 'engram_meta':
-            with path.open('rb') as stream:
-                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-            if digest != item['sha256']:
-                raise ValueError(f'{role}: SHA-256 mismatch for {path.name}')
         files[role] = path
     return files
 
 
 def pack_command(files: dict[str, Path], model: Path, pack: Path, python=sys.executable):
-    shards = [files[f'shard{i}'].name for i in range(1, 5)]
+    shards = [files[f'shard{i}'].name for i in range(1, 6)]
+    # The Engram file is the set's sixth shard; pack_gguf.py takes it by --engram.
     return [python, str(STRATA / 'tools/dsv41/pack_gguf.py'),
             '--model', str(model), '--shards', *shards,
-            '--engram', str(files['engram']), '--engram-meta', str(files['engram_meta']),
+            '--engram', str(files['engram']),
             '--dspark-gguf', str(files['dspark']), '--dspark-noise-token', '128799',
             '--dspark-markov-rank', '256', '--out', str(pack)]
 
@@ -157,7 +147,7 @@ def main(argv=None):
     model, pack = work / 'model', work / 'pack'
     try:
         model.mkdir()
-        for i in range(1, 5):
+        for i in range(1, 6):
             source = files[f'shard{i}']
             (model / source.name).symlink_to(source)
         subprocess.run(pack_command(files, model, pack), check=True, timeout=args.pack_timeout)
