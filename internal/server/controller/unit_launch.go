@@ -174,6 +174,7 @@ func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeplo
 		}
 		rank.Master = master
 		rank.Peers = planning.GroupPeers(nodes, group)
+		rank.CrossesSM90 = planning.ReplicaCrossesSM90(nodes)
 	}
 	launches := make([]rankLaunch, 0, len(nodes))
 	for index, node := range nodes {

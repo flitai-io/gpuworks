@@ -105,6 +105,7 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 	ranks := make([]planning.LaunchRequest, 0, len(nodes))
 	capacity := math.MaxInt
 	peers := planning.GroupPeers(nodes, group)
+	crossesSM90 := planning.ReplicaCrossesSM90(nodes)
 	quick := launch.Quick
 	servedName := distributedServedName(req, model, &quick)
 	for i, n := range nodes {
@@ -131,6 +132,7 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 		}, node)
 		rank.Topology = planning.PreviewRankTopology(req.NNodes, i, group.Ranks[node.ID])
 		rank.Topology.Peers = peers
+		rank.Topology.CrossesSM90 = crossesSM90
 		rank.ModelRules.SaveTo = s.previewSaveToStorageID(req.ModelSource, model, node)
 		rank.PartitionBackend = backend
 		rank.ImplicitServedName = s.implicitServedName(node)

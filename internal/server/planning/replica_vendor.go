@@ -41,6 +41,24 @@ func ReplicaArchMismatch(nodes []*store.Node) *RankMismatch {
 	})
 }
 
+// ReplicaCrossesSM90 reports when only part of a replica can enter SM90 collectives.
+func ReplicaCrossesSM90(nodes []*store.Node) bool {
+	var older, newer bool
+	for _, node := range nodes {
+		if node == nil {
+			continue
+		}
+		_, family, _ := strings.Cut(nodeArch(node), "/")
+		switch family {
+		case "volta", "turing", "ampere", "ada":
+			older = true
+		case "hopper", "blackwell":
+			newer = true
+		}
+	}
+	return older && newer
+}
+
 func firstMismatch(nodes []*store.Node, key func(*store.Node) string) *RankMismatch {
 	want := ""
 	for rank, node := range nodes {

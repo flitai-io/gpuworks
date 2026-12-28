@@ -261,6 +261,7 @@ func (c *createState) checkUnpinnedRankPlacement(imageFor rankImageResolver) err
 		return err
 	}
 	build := c.s.poolLaunch(c.req, c.eng, model, preview, c.placement, quick, materialized.UserResidual, servedName, c.modelMount, c.componentMounts, overrides)
+	crossesSM90 := planning.ReplicaCrossesSM90(c.distNodes)
 	for rank, target := range c.distNodes {
 		node, err := c.s.d.Store.NodeWithGPUs(target.UUID)
 		if err != nil {
@@ -273,6 +274,7 @@ func (c *createState) checkUnpinnedRankPlacement(imageFor rankImageResolver) err
 		launch.Source.Image = imageFor(node)
 		launch.MasterAddr, launch.MasterPort = c.req.MasterAddr, c.req.MasterPort
 		launch.Topology = planning.PreviewRankTopology(c.req.NNodes, rank, group.Ranks[node.ID])
+		launch.Topology.CrossesSM90 = crossesSM90
 		_, refusal, err := planning.PlanTemplateLaunch(c.ctx, c.s.d.Store, c.s.networks(), node, launch.UnloadedPreview(), layer)
 		if err != nil {
 			return err

@@ -361,6 +361,13 @@ func launchParams(req LaunchRequest, gpu store.GPU, assigned int, parallel paral
 		RuntimeDriver:      req.Node.RuntimeDriver, VRAMLimitBytes: req.VRAMLimitBytes, Partitioned: req.PartitionBackend != "", PartitionBackend: req.PartitionBackend,
 		ImageKV: req.ImageKV, ImageCapabilities: req.catalogImage.capabilities(),
 	}
+	if req.Topology.CrossesSM90 && req.Engine == deploy.EngineVLLM {
+		var version string
+		if image := req.catalogImage.declarationRow(); image != nil {
+			version = image.EngineVersion
+		}
+		params.VLLMMixedSM90 = deploy.SupportsVLLMMixedSM90(deploy.ImageEngineVersion(req.Engine, req.Source.Image, version))
+	}
 	if params.PD != nil && LoadConfig(req.Model).HasRecurrentLayers() {
 		// A copy: the PD launch is the rank's, shared with the request.
 		pd := *params.PD

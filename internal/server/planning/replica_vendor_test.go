@@ -63,3 +63,22 @@ func TestReplicaArchMismatchUsesThePlacementGroupKey(t *testing.T) {
 		t.Fatalf("a node without cards read as a mismatch: %+v", got)
 	}
 }
+
+func TestReplicaCrossesSM90(t *testing.T) {
+	card := func(arch string) *store.Node {
+		return vendorNode(arch, "nvidia", store.GPU{Vendor: "nvidia", ArchID: arch})
+	}
+	ampere, ada, hopper, blackwell := card("sm_86"), card("sm_89"), card("sm_90"), card("sm_100")
+	for _, tc := range []struct {
+		nodes []*store.Node
+		want  bool
+	}{
+		{[]*store.Node{ampere, hopper}, true}, {[]*store.Node{hopper, ampere}, true},
+		{[]*store.Node{ada, ampere, blackwell}, true}, {[]*store.Node{ampere, ada}, false},
+		{[]*store.Node{hopper, blackwell}, false}, {[]*store.Node{nil, card(""), hopper}, false},
+	} {
+		if got := ReplicaCrossesSM90(tc.nodes); got != tc.want {
+			t.Errorf("SM90 boundary for %v: got %v, want %v", tc.nodes, got, tc.want)
+		}
+	}
+}

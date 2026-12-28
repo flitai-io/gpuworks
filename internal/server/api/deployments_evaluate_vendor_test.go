@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -48,7 +49,7 @@ func TestEvaluateWarnsAboutAMultiNodeReplicaAcrossArchitectures(t *testing.T) {
 	if err := st.UpdateNodeStatus("par-b", status); err != nil {
 		t.Fatal(err)
 	}
-	out := evaluate(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","nnodes":2,"node_uuids":["par-a","par-b"],"placement":{"tp":2}}`, modelID))
+	out := evaluate(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","image":"gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1","nnodes":2,"node_uuids":["par-a","par-b"],"placement":{"tp":2}}`, modelID))
 	if !out.OK || len(out.Errors) != 0 {
 		t.Fatalf("mixed-architecture evaluate = ok %v errors %+v", out.OK, out.Errors)
 	}
@@ -70,11 +71,41 @@ func TestEvaluateWarnsAboutAMultiNodeReplicaAcrossArchitectures(t *testing.T) {
 		t.Fatalf("warnings = %s, want one %s", out.Warnings, messages.WarningDistributedArchMixed)
 	}
 	// One architecture: no warning.
+	if len(out.RankCommands) != 2 {
+		t.Fatalf("got %d commands, want both TP ranks", len(out.RankCommands))
+	}
+	for _, cmd := range out.RankCommands {
+		if !slices.Contains(cmd.Argv, "--disable-flashinfer-autotune") || !slices.Contains(cmd.Argv, "--compilation-config.pass_config.fuse_allreduce_rms") || cmd.Env["VLLM_ALLREDUCE_USE_FLASHINFER"] != "0" {
+			t.Errorf("rank %d: asymmetric FlashInfer collective still enabled: %v", cmd.NodeRank, cmd.Argv)
+		}
+		if got := cmd.Env["VLLM_ALLREDUCE_USE_SYMM_MEM"]; got != "0" {
+			t.Errorf("rank %d: VLLM_ALLREDUCE_USE_SYMM_MEM = %q, want 0", cmd.NodeRank, got)
+		}
+	}
+
+	pp := evaluate(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","image":"gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1","nnodes":2,"node_uuids":["par-b","par-a"],"placement":{"tp":1,"pp":2}}`, modelID))
+	if !pp.OK || len(pp.RankCommands) != 2 {
+		t.Fatalf("PP preview: %+v", pp.Errors)
+	}
+	for _, cmd := range pp.RankCommands {
+		if !slices.Contains(cmd.Argv, "--disable-flashinfer-autotune") || slices.Contains(cmd.Argv, "--compilation-config.pass_config.fuse_allreduce_rms") || cmd.Env["VLLM_ALLREDUCE_USE_SYMM_MEM"] != "" {
+			t.Errorf("rank %d: PP needs matching warmup but no TP overrides: %v", cmd.NodeRank, cmd.Argv)
+		}
+	}
+
 	same := nodeStatusTwoGPUs("par-b", 1)
 	if err := st.UpdateNodeStatus("par-b", same); err != nil {
 		t.Fatal(err)
 	}
-	out = evaluate(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","nnodes":2,"node_uuids":["par-a","par-b"],"placement":{"tp":2}}`, modelID))
+	out = evaluate(fmt.Sprintf(`{"model_id":%d,"engine":"vllm","image":"gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1","nnodes":2,"node_uuids":["par-a","par-b"],"placement":{"tp":2}}`, modelID))
+	if !out.OK || len(out.RankCommands) != 2 {
+		t.Fatalf("same architecture: ok %v, got %d commands", out.OK, len(out.RankCommands))
+	}
+	for _, cmd := range out.RankCommands {
+		if _, ok := cmd.Env["VLLM_ALLREDUCE_USE_SYMM_MEM"]; ok || slices.Contains(cmd.Argv, "--disable-flashinfer-autotune") {
+			t.Errorf("rank %d: same-architecture TP must keep the engine default", cmd.NodeRank)
+		}
+	}
 	if string(out.Warnings) != "" && json.Unmarshal(out.Warnings, &warnings) == nil {
 		for _, w := range warnings {
 			if w.Code == messages.WarningDistributedArchMixed {

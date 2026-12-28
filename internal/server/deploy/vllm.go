@@ -177,6 +177,9 @@ func BuildVLLM(p Params) ResolvedLaunch {
 
 	// --- quick params (user-facing knobs) ---
 	q := p.Quick
+	if p.VLLMMixedSM90 && p.NNodes > 1 && accelerator.NormalizeVendor(p.Vendor) == accelerator.VendorNVIDIA {
+		vllmMixedSM90Defaults(b, p, &q, env)
+	}
 	// Every parameter below is injected by key: the builder reads the flag and
 	// the value format from the table. What stays here is when a stated value
 	// becomes a flag - an engine's own default is not a configuration - and the

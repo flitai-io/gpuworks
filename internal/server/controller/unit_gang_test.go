@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -263,4 +264,63 @@ func unhealthyUnlessLeader(rank int) string {
 		return accelerator.HealthOK
 	}
 	return accelerator.HealthError
+}
+
+func TestMixedArchitectureVLLMLaunchOnBothRanks(t *testing.T) {
+	for _, tc := range []struct {
+		name, placement string
+		crossNodeTP     bool
+	}{
+		{"mixed-tp", `{"tp":2}`, true},
+		{"mixed-pp", `{"tp":1,"pp":2}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, dep, nodes, hub := twoNodeGangFixture(t, tc.name)
+			if err := st.DB().Model(dep).Updates(map[string]any{"image": "gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1", "placement": tc.placement}).Error; err != nil {
+				t.Fatal(err)
+			}
+			for rank, gpu := range []store.GPU{
+				{Name: "NVIDIA H20", ArchID: "sm_90", ComputeCapability: "9.0"},
+				{Name: "NVIDIA GeForce RTX 3090", ArchID: "sm_86", ComputeCapability: "8.6"},
+			} {
+				if err := st.DB().Model(&store.GPU{}).Where("node_id = ?", nodes[rank].ID).Updates(gpu).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			c := New(st, hub, nil)
+			if err := c.reconcileDeployment(t.Context(), dep.ID); err != nil {
+				t.Fatal(err)
+			}
+			instances, err := st.InstancesForDeployment(dep.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(instances) != 2 {
+				t.Fatalf("got %d instances, want both ranks", len(instances))
+			}
+			for _, inst := range instances {
+				var spec proto.InstanceDesiredState
+				if err := json.Unmarshal([]byte(inst.DesiredStateJSON), &spec); err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Contains(spec.Argv, "--disable-flashinfer-autotune") {
+					t.Errorf("rank %d: missing warmup guard: %v", inst.NodeRank, spec.Argv)
+				}
+				for flag, want := range map[string]string{"--max-num-seqs": "256", "--max-num-batched-tokens": "2048"} {
+					i := slices.Index(spec.Argv, flag)
+					if i < 0 || i+1 == len(spec.Argv) || spec.Argv[i+1] != want {
+						t.Errorf("rank %d: want %s %s in %v", inst.NodeRank, flag, want, spec.Argv)
+					}
+				}
+				for _, key := range []string{"VLLM_ALLREDUCE_USE_SYMM_MEM", "VLLM_ALLREDUCE_USE_FLASHINFER"} {
+					if v, ok := spec.Env[key]; ok != tc.crossNodeTP || ok && v != "0" {
+						t.Errorf("rank %d: %s=%q, cross-node TP %v", inst.NodeRank, key, v, tc.crossNodeTP)
+					}
+				}
+				if slices.Contains(spec.Argv, "--compilation-config.pass_config.fuse_allreduce_rms") != tc.crossNodeTP {
+					t.Errorf("rank %d: unexpected TP fusion settings: %v", inst.NodeRank, spec.Argv)
+				}
+			}
+		})
+	}
 }

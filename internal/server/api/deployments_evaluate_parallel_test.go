@@ -28,8 +28,9 @@ type parallelSummary struct {
 }
 
 type parallelEvaluation struct {
-	OK     bool `json:"ok"`
-	Errors []struct {
+	RankCommands []dto.EvaluateRankCommand `json:"rank_commands"`
+	OK           bool                      `json:"ok"`
+	Errors       []struct {
 		Field  string         `json:"field"`
 		Code   string         `json:"code"`
 		Params map[string]any `json:"params"`

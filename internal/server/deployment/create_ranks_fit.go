@@ -102,7 +102,7 @@ func (c *createState) checkRanksCanEverFit(overrides deploy.ContainerOverrides) 
 	if err != nil {
 		return nil, err
 	}
-	peers := planning.GroupPeers(c.distNodes, group)
+	nodes := make([]*store.Node, len(c.distNodes))
 	for rank, target := range c.distNodes {
 		node := c.node
 		if rank > 0 {
@@ -111,8 +111,14 @@ func (c *createState) checkRanksCanEverFit(overrides deploy.ContainerOverrides) 
 				return nil, err
 			}
 		}
+		nodes[rank] = node
+	}
+	peers := planning.GroupPeers(nodes, group)
+	crossesSM90 := planning.ReplicaCrossesSM90(nodes)
+	for rank, node := range nodes {
 		topology := planning.PreviewRankTopology(c.req.NNodes, rank, group.Ranks[node.ID])
 		topology.Peers = peers
+		topology.CrossesSM90 = crossesSM90
 		if err := check(node, topology, nil, rankOfUnit{rank: rank}); err != nil {
 			return nil, err
 		}
