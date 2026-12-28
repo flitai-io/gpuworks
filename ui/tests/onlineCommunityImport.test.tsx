@@ -7,7 +7,7 @@ import { I18nextProvider } from "react-i18next";
 import type { CommunityRelease } from "../src/api";
 
 const { i18n } = await createI18n(["inferenceTemplates"], "zh");
-const { act, cleanup, render, screen, waitFor } = await import("@testing-library/react");
+const { act, cleanup, render, screen, waitFor, fireEvent, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
@@ -641,6 +641,35 @@ test("a late marketplace preview preserves the open detail tab", async t => {
   await screen.findByRole("button", { name: "仅导入模板" });
   assert.equal(screen.getByRole("tab", { name: /适配与风险/ }).getAttribute("aria-selected"), "true");
   assert.ok(screen.getByText("--trust-remote-code"));
+});
+
+test("a late preview keeps the current profile cards, scroll position and filter badges", async t => {
+  const siblings = ["vllm", "sglang"].map((engine, i) => ({
+    ...plan, engine, plan_id: "sibling" + i, release_id: "other" + i, title_zh: "档位 " + i,
+  }));
+  const reads = t.mock.method(api, "relatedInferenceTemplates", async () => ({ model_key: plan.model_key, items: [] }));
+  t.mock.method(api.community, "plans", async query => ({
+    items: query.model_key ? siblings : [{ ...plan, title_zh: "Qwen 8B 方案" }], index_revision: 7, page: 1, total: 2,
+  }));
+  t.mock.method(api.community, "detail", async () => details);
+  const pending = Promise.withResolvers<typeof preview>();
+  t.mock.method(api.community, "preview", () => pending.promise);
+  const user = mount(market);
+  await user.click(await screen.findByRole("button", { name: "Qwen 8B 方案" }));
+  await user.click(await screen.findByRole("tab", { name: "更多档位" }));
+  await user.click(await screen.findByRole("button", { name: /^vLLM/ }));
+  const results = document.querySelector<HTMLElement>(".template-related-results")!;
+  fireEvent.scroll(results, { target: { scrollTop: 80 } });
+  assert.equal(screen.queryByRole("button", { name: "仅导入模板" }), null);
+  await act(async () => pending.resolve(preview));
+  await screen.findByRole("button", { name: "仅导入模板" });
+  assert.equal(reads.mock.callCount(), 1);
+  assert.ok(results.isConnected);
+  assert.equal(results.scrollTop, 80);
+  assert.equal(within(results).getAllByRole("link").length, 1);
+  const toggle = screen.getByRole("button", { name: /^筛选.*vLLM/ });
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(toggle.querySelector('[data-slot="badge"]')?.textContent, "vLLM");
 });
 
 test("risks only the downloaded original reveals are shown and can be accepted with the same preview", async t => {

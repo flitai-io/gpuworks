@@ -40,12 +40,10 @@ export function OnlineRelease({ release, expected, setSaving }: Selection) {
 function ReleaseSession({ release, expected, admin, setSaving }: Selection & { admin: boolean }) {
   const { t } = useTranslation("inferenceTemplates");
   const { hub, plan_id, release_id } = release;
-  const [detail, setDetail] = useState<CommunityResolvedDetail>();
+  const [session, setSession] = useState<{ request: number; detail: CommunityResolvedDetail; review?: CommunityReview }>();
   const [error, setError] = useState<string>();
   const [retry, setRetry] = useState(0);
-  // The review form replaces the initial read-only view once its ticket arrives.
   const sectionState = useState("overview");
-  const [review, setReview] = useState<CommunityReview>();
   const [copy, setCopy] = useState<CommunityCopy>();
   const navigate = useNavigate();
   const failureMessage = useCallback((reason: unknown) => {
@@ -76,7 +74,9 @@ function ReleaseSession({ release, expected, admin, setSaving }: Selection & { a
         setError(t("catalog.detailsFailed"));
         return;
       }
-      setDetail(result);
+      // Give each preview request a fresh form before the ticket arrives.
+      // Filling in that ticket must not remount the comparison or reload its index.
+      setSession(previous => ({ request: (previous?.request ?? 0) + 1, detail: result }));
       if (!admin) return;
       if (result.install_state === "imported" && result.local) {
         const rows = await api.community.original(result.local.copy_id, controller.signal);
@@ -90,7 +90,9 @@ function ReleaseSession({ release, expected, admin, setSaving }: Selection & { a
       const preview = await api.community.preview(ref, controller.signal);
       if (controller.signal.aborted) return;
       if (!sameReview(result, preview)) setError(t("releaseReview.changed"));
-      else setReview({ ...preview, resolution: preview.resolution ?? result.resolution_source });
+      else setSession(current => current?.detail === result ? {
+        ...current, review: { ...preview, resolution: preview.resolution ?? result.resolution_source },
+      } : current);
     }
     void read().catch(reason => { if (!controller.signal.aborted) setError(failureMessage(reason)); });
     return () => controller.abort();
@@ -99,10 +101,9 @@ function ReleaseSession({ release, expected, admin, setSaving }: Selection & { a
   const local = admin && <Link className="text-fg-brand hover:underline" state={{ localFile: true }}
     to={"/community/import?" + releaseQuery(release)}>{t("market.local")}</Link>;
   function reloadDetail() {
-    setReview(undefined);
+    setSession(undefined);
     setCopy(undefined);
     setError(undefined);
-    setDetail(undefined);
     setRetry(value => value + 1);
   }
 
@@ -114,7 +115,8 @@ function ReleaseSession({ release, expected, admin, setSaving }: Selection & { a
     </div>
   </div>;
   if (copy) return <LocalRelease copy={copy} record={!!expected} setSaving={setSaving} onStale={reloadDetail} onRemove={() => navigate(copiesPath,{ replace: true })} />;
-  if (!detail) return <Spinner label={t("flow.loading")} />;
+  if (!session) return <Spinner label={t("flow.loading")} />;
+  const { detail, review, request } = session;
   const record = expected ? { detail, sectionState } : undefined;
   const details = <>
     {detail.resolution_source === "release" && <Notice title={t("releaseReview.verified")} />}
@@ -131,9 +133,9 @@ function ReleaseSession({ release, expected, admin, setSaving }: Selection & { a
     </>}
     {local}
   </>;
-  return review ? <Confirmation record={record} key={review.preview_token} review={review} yaml={detail.yaml} setSaving={setSaving}
+  return admin ? <Confirmation record={record} key={request} review={review} detail={detail} setSaving={setSaving}
     recheck={reloadDetail}>{details}</Confirmation> :
-    <ReleaseContent record={record} plan={detail} actions={admin ? <Spinner label={t("flow.loading")} /> : <Notice title={t("market.permissions")} />}>
+    <ReleaseContent record={record} plan={detail} actions={<Notice title={t("market.permissions")} />}>
       {details}
     </ReleaseContent>;
 }
