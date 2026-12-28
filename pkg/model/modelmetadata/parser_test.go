@@ -3,6 +3,7 @@ package modelmetadata
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -289,5 +290,65 @@ func TestConditionalGenerationDoesNotImplyChat(t *testing.T) {
 	r := InferTasks(Documents{Config: `{"architectures":["Qwen2VLForConditionalGeneration"],"vision_config":{}}`})
 	if !slices.Equal(r.Tasks, []string{"image-text-to-text"}) {
 		t.Fatalf("vision task=%+v", r)
+	}
+}
+
+func TestEntryFallbackConfig(t *testing.T) {
+	const nested = `{"architectures":["ExampleForCausalLM"]}`
+	const hint = "text/language.json"
+	for _, tc := range []struct {
+		name, root, config, want string
+		ambiguous, component     bool
+	}{
+		{name: "rule supplies config", config: hint, want: nested},
+		{name: "root wins", root: "{}", config: hint, want: "{}"},
+		{name: "broken root is not replaced", root: "{", config: hint, want: "{"},
+		{name: "no hint"},
+		{name: "absent", config: "absent.json"},
+		{name: "outside entry", config: "../other.json"},
+		{name: "ambiguous", config: hint, ambiguous: true},
+		{name: "component", config: hint, component: true},
+		{name: "broken fallback", config: "text/bad.json", want: "{"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parser := NewParser(ruleFunc(func(_ context.Context, in Input, _ FileView) (RuleResult, error) {
+				e := Entry{Path: in.Path, Format: "example", FallbackConfig: tc.config}
+				entries := []Entry{e}
+				if tc.ambiguous {
+					entries = append(entries, Entry{Path: in.Path, Format: "another"})
+				}
+				return RuleResult{Entries: entries}, nil
+			}))
+			files := map[string]string{"repo/" + hint: nested, "repo/text/bad.json": "{", "other.json": nested}
+			if tc.root != "" {
+				files["repo/config.json"] = tc.root
+			}
+			in := Input{Path: "repo"}
+			if tc.component {
+				in.Context.Components = []Reference{{Path: in.Path, Role: "component"}}
+			}
+			r, err := parser.Parse(t.Context(), in, memory(files))
+			if err != nil || r.ConfigRaw != tc.want {
+				t.Fatalf("config=%q, want %q, err=%v", r.ConfigRaw, tc.want, err)
+			}
+			if tc.want == nested && (!slices.Equal(r.Tasks, []string{"text-generation"}) || len(r.Evidence) != 1 || r.Evidence[0].Source != hint) {
+				t.Fatalf("task evidence: %+v", r)
+			}
+			if tc.want == "{" {
+				want := "repo/config.json"
+				if tc.root == "" {
+					want = "repo/" + tc.config
+				}
+				if !slices.ContainsFunc(r.Issues, func(i Issue) bool { return i.Code == "invalid_metadata" && i.Path == want }) {
+					t.Errorf("want issue at %s: %+v", want, r.Issues)
+				}
+			}
+			if len(r.Entries) == 1 {
+				wire, err := json.Marshal(r.Entries[0])
+				if err != nil || strings.Contains(string(wire), "FallbackConfig") || strings.Contains(string(wire), hint) {
+					t.Fatalf("entry exposed the internal hint: %s (%v)", wire, err)
+				}
+			}
+		})
 	}
 }

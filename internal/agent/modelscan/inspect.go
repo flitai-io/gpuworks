@@ -47,5 +47,8 @@ func InspectDir(ctx context.Context, root, dir string) (modelmetadata.DirInspect
 		out.SizeBytes = contents.total
 	}
 	out.Findings = append(out.Findings, report.Findings()...)
+	// Only findings need an upgrade hint. Keep the existing wire format
+	// for inspections without findings.
+	out.ChecksComponentDeclarations = len(out.Findings) != 0
 	return out, ctx.Err()
 }

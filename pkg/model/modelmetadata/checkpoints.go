@@ -4,12 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -50,75 +46,51 @@ func parseTransformers(ctx context.Context, in Input, files FileView) (RuleResul
 	return RuleResult{Entries: []Entry{entry}, Issues: issues}, nil
 }
 
-// Checkpoint indices are authoritative: an unrelated weight file cannot mask
-// a missing shard. Unindexed weights must be directly in this directory.
-func checkpointWithNames(ctx context.Context, dir, format string, files FileView, names []string) (Entry, []Issue, error) {
-	e := Entry{Path: dir, Format: format}
-	items, err := files.ReadDir(ctx, dir)
-	if err != nil {
-		return e, nil, err
-	}
+func componentWeightName(filename string, names []string) bool {
 	for _, name := range names {
-		indexPath := path.Join(dir, name+".index.json")
-		shards, ok, err := readCheckpointIndex(ctx, files, indexPath)
-		if err != nil {
-			return e, nil, &fs.PathError{Op: "read checkpoint index", Path: indexPath, Err: err}
-		}
+		ext := path.Ext(name)
+		stem, ok := strings.CutSuffix(filename, ext)
 		if !ok {
 			continue
 		}
-		if len(shards) == 0 {
-			return e, nil, &fs.PathError{Op: "read checkpoint index", Path: indexPath, Err: errors.New("empty weight_map")}
-		}
-		for _, target := range shards {
-			p, err := childPath(dir, target)
-			if err != nil {
-				return e, nil, &fs.PathError{Op: "resolve checkpoint shard", Path: indexPath, Err: err}
-			}
-			if !slices.Contains(e.Files, p) {
-				e.Files = append(e.Files, p)
-			}
-		}
-		slices.Sort(e.Files)
-		issues, err := checkRequired(ctx, &e, files)
-		return e, issues, err
-	}
-	for _, f := range items {
-		if f.IsDir {
-			continue
-		}
-		for _, name := range names {
-			ext := path.Ext(name)
-			if f.Name == name || (strings.HasPrefix(f.Name, strings.TrimSuffix(name, ext)+"-") && strings.HasSuffix(f.Name, ext)) {
-				e.Files = append(e.Files, path.Join(dir, f.Name))
-				break
-			}
+		suffix, ok := strings.CutPrefix(stem, strings.TrimSuffix(name, ext))
+		if ok && (suffix == "" || strings.HasPrefix(suffix, "-") || strings.HasPrefix(suffix, ".")) {
+			return true
 		}
 	}
-	// Some manually copied checkpoints have lost their index; the standard
-	// shard names still provide explicit evidence of missing parts.
-	for _, name := range slices.Clone(e.Files) {
-		match := checkpointShard.FindStringSubmatch(path.Base(name))
-		if match == nil {
-			continue
-		}
-		count, _ := strconv.Atoi(match[2])
-		if count > 10000 {
-			return e, nil, ErrReadLimit
-		}
-		for part := 1; part <= count; part++ {
-			want := path.Join(dir, fmt.Sprintf("%s-%05d-of-%05d.%s", match[1], part, count, match[3]))
-			if !slices.Contains(e.Files, want) {
-				e.Files = append(e.Files, want)
-			}
-		}
-		break
-	}
-	issues, err := checkRequired(ctx, &e, files)
-	return e, issues, err
+	return false
 }
 
-var checkpointShard = regexp.MustCompile(`^(model|pytorch_model|diffusion_pytorch_model)-\d{5}-of-(\d{5})\.(safetensors|bin)$`)
+// A loose weight file is only evidence when the component has no index.
+func looseComponentCheckpoint(ctx context.Context, dir string, files FileView, names []string, items []FileInfo) (Entry, []Issue, error) {
+	var standard, variants []string
+	for _, f := range items {
+		if f.IsDir || !componentWeightName(f.Name, names) {
+			continue
+		}
+		name := path.Join(dir, f.Name)
+		if strings.Contains(strings.TrimSuffix(f.Name, path.Ext(f.Name)), ".") {
+			variants = append(variants, name)
+		} else {
+			standard = append(standard, name)
+		}
+	}
+	var e Entry
+	var err error
+	selected := standard
+	if len(selected) == 0 {
+		selected = variants
+	}
+	e.Files, err = unindexedCheckpointFiles(selected)
+	if err != nil {
+		return e, nil, err
+	}
+	issues, err := checkRequired(ctx, &e, files)
+	if len(standard) == 0 && len(variants) > 0 {
+		issues = append(issues, Issue{Path: dir, Code: CheckUnverifiedComponent, Detail: "non-standard component weights"})
+	}
+	return e, issues, err
+}
 
 func checkRequired(ctx context.Context, e *Entry, files FileView) ([]Issue, error) {
 	var issues []Issue

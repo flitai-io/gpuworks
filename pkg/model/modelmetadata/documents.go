@@ -3,6 +3,7 @@ package modelmetadata
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"path"
 	"strings"
 )
@@ -30,14 +31,20 @@ func readREADME(ctx context.Context, dir string, files FileView) ([]byte, error)
 	return nil, nil
 }
 
-func readMetadata(ctx context.Context, dir string, files FileView) (Documents, []Issue) {
-	d := Documents{}
+func readMetadata(ctx context.Context, dir string, files FileView, entries []Entry) (Documents, []Issue) {
+	config := "config.json"
+	if len(entries) == 1 && fs.ValidPath(entries[0].FallbackConfig) && entries[0].FallbackConfig != "." {
+		if _, err := files.Stat(ctx, path.Join(dir, config)); errors.Is(err, fs.ErrNotExist) {
+			config = entries[0].FallbackConfig
+		}
+	}
+	d := Documents{configPath: config}
 	var issues []Issue
 	for _, item := range []struct {
 		name   string
 		target *string
 	}{
-		{"config.json", &d.Config}, {"configuration.json", &d.Configuration}, {"modules.json", &d.Modules},
+		{config, &d.Config}, {"configuration.json", &d.Configuration}, {"modules.json", &d.Modules},
 	} {
 		body, err := readDocument(ctx, files, path.Join(dir, item.name))
 		if err != nil {

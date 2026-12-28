@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -119,15 +120,11 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 		"text_encoder/config.json":                        `{"model_type":"qwen3_vl"}`,
 		"text_encoder/model.safetensors":                  "weights",
 	}
-	t.Run("rules only", func(t *testing.T) {
+	t.Run("unknown component classes", func(t *testing.T) {
 		dir, size := write(t, "pipeline", pipeline)
-		refusal := post(t, dir, false, http.StatusBadRequest)
-		if refusal["code"] != "MODEL_DIRECTORY_REJECTED" {
-			t.Fatalf("ordinary refusal: %v", refusal)
-		}
-		result := post(t, dir, true, http.StatusCreated)
-		if !strings.Contains(fmt.Sprint(result["registration_findings"]), "unverified_component") {
-			t.Fatalf("findings lost: %v", result)
+		result := post(t, dir, false, http.StatusCreated)
+		if _, forced := result["registration_findings"]; forced {
+			t.Fatalf("ordinary registration reported forced findings: %v", result)
 		}
 		id := result["id"].(float64)
 		response, err := api.Get(fmt.Sprintf("/api/v1/models/%.0f", id))
@@ -150,6 +147,28 @@ func TestForceRegistrationThroughRealAgent(t *testing.T) {
 			t.Fatal("duplicate model")
 		}
 		unchanged(t, dir, pipeline)
+		if body := remove(t, id, dir, http.StatusOK); body["files_kept"] != true {
+			t.Fatalf("unverified layout became eligible for deletion: %v", body)
+		}
+		unchanged(t, dir, pipeline)
+	})
+
+	t.Run("unknown component with an indexed shard missing", func(t *testing.T) {
+		files := maps.Clone(pipeline)
+		files["text_encoder/model.safetensors.index.json"] = `{"weight_map":{"x":"part.safetensors"}}`
+		dir, _ := write(t, "pipeline", files)
+		refusal := post(t, dir, false, http.StatusBadRequest)
+		params, _ := refusal["params"].(map[string]any)
+		if refusal["code"] != "MODEL_DIRECTORY_REJECTED" || params["forceable"] != true || !strings.Contains(fmt.Sprint(params["findings"]), "text_encoder/part.safetensors") {
+			t.Fatalf("missing shard not reported: %v", refusal)
+		}
+		result := post(t, dir, true, http.StatusCreated)
+		for _, check := range []string{"unverified_component", "declared_file_missing"} {
+			if !strings.Contains(fmt.Sprint(result["registration_findings"]), "check:"+check) {
+				t.Fatalf("forced registration lost %s: %v", check, result)
+			}
+		}
+		unchanged(t, dir, files)
 	})
 
 	t.Run("deleting a forced parent registration preserves both models", func(t *testing.T) {

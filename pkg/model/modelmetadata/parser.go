@@ -18,7 +18,7 @@ var defaultParser = NewParser(
 	ruleFunc(parseSentenceTransformers), ruleFunc(parseDiffusers),
 	ruleFunc(parseModelScope), ruleFunc(parseWan), ruleFunc(parseMistral),
 	ruleFunc(parseGGUF), ruleFunc(parseStrata), ruleFunc(parseBasalt), ruleFunc(parseQwen4Fast), ruleFunc(parseFlareCore),
-	ruleFunc(parseHalogen), ruleFunc(parseAdapter), ruleFunc(parseExports),
+	ruleFunc(parseDSW), ruleFunc(parseHalogen), ruleFunc(parseAdapter), ruleFunc(parseExports),
 )
 
 func Parse(ctx context.Context, input Input, files FileView) (Report, error) {
@@ -56,7 +56,8 @@ func (p *Parser) Parse(ctx context.Context, input Input, source FileView) (Repor
 		out.Repository = out.Repository || result.Repository
 		out.Prune = out.Prune || result.Prune
 	}
-	docs, issues := readMetadata(ctx, input.Path, files)
+	out.selectEntries(input)
+	docs, issues := readMetadata(ctx, input.Path, files, out.Entries)
 	out.ConfigRaw, out.README = docs.Config, docs.README
 	out.Issues = append(out.Issues, issues...)
 	tasks := InferTasks(docs)
@@ -73,6 +74,26 @@ func (p *Parser) Parse(ctx context.Context, input Input, source FileView) (Repor
 		out.TaskPriority = input.Context.TaskPriority
 		out.Evidence = append(out.Evidence, Evidence{Source: "repository context", Field: "tasks", Value: strings.Join(out.Tasks, ",")})
 	}
+	if out.Component && len(out.Entries) == 0 {
+		out.Tasks = nil
+		out.TaskPriority = 0
+	}
+	for i := range out.Entries {
+		out.Entries[i].Tasks = slices.Clone(out.Tasks)
+	}
+	if len(out.Entries) > 0 && len(out.Tasks) == 0 {
+		out.Issues = append(out.Issues, issue(input.Path, "unknown_task", nil))
+	}
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
+	out.Issues = recognitionIssues(out.Issues, len(out.Entries) > 0)
+	return out, nil
+}
+
+// Resolve ownership before consulting an entry's optional metadata. A
+// discarded component must not choose the config for its parent.
+func (out *Report) selectEntries(input Input) {
 	for _, ref := range input.Context.Components {
 		if ref.Path != "" && (input.Path == ref.Path || strings.HasPrefix(input.Path, ref.Path+"/")) {
 			out.Component = true
@@ -86,22 +107,7 @@ func (p *Parser) Parse(ctx context.Context, input Input, source FileView) (Repor
 	out.Entries = mergeEntries(out.Entries)
 	if out.Component {
 		out.Entries = slices.DeleteFunc(out.Entries, func(e Entry) bool { return !e.Independent })
-		if len(out.Entries) == 0 {
-			out.Tasks = nil
-			out.TaskPriority = 0
-		}
 	}
-	for i := range out.Entries {
-		out.Entries[i].Tasks = slices.Clone(out.Tasks)
-	}
-	if len(out.Entries) > 0 && len(out.Tasks) == 0 {
-		out.Issues = append(out.Issues, issue(input.Path, "unknown_task", nil))
-	}
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	out.Issues = recognitionIssues(out.Issues, len(out.Entries) > 0)
-	return out, nil
 }
 
 func mergeEntries(entries []Entry) []Entry {

@@ -1028,7 +1028,7 @@ The whole server can refuse only growth: `PlatformLimit.Growth`, while access is
 
 ## ADR 0132
 
-The server decides model directory registration from the facts the agent's `model.inspect_dir` reports; `force` passes everything but a refusal list (an empty directory and an unfinished download), and a refusal says through `forceable` whether the console may offer force; findings gone past are not stored, only returned and logged by the server; a registered or imported directory is checked again, by an agent that can, before deletion: one no longer holding one complete model loses its record but keeps its files, and an older agent is asked to upgrade and removes nothing; `model.register_path` is not kept
+Register identifiable entries with their declared files. Unknown classes and inferred filenames alone do not block registration. Force still refuses empty directories, unfinished downloads, and dependent components. Recheck completeness before deletion and keep files when uncertain.
 
 [Decision record](0132-model-directory-admission-decided-by-server.md) · 2026-12-07
 
@@ -1448,7 +1448,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: d04991db9d4367f4f1afe7942245079911cea502e0f46056220ea51159fc3a8d ## ADR 0131 -->
 
-<!-- translation-source-sha256: 5b96b29f8474045ea46d6f66d9dd5ecd1f88a6f41cbb7a9e307856ae4353e211 ## ADR 0132 -->
+<!-- translation-source-sha256: 6c50906f5e05b6012884e2a887a2d87fb004ca83203aa0b9d745ab059e4eef5b ## ADR 0132 -->
 
 <!-- translation-source-sha256: f10701554babe71587d958ba714942f7df9e8d555dade440a376e2b6e2fd9e64 ## ADR 0133 -->
 
