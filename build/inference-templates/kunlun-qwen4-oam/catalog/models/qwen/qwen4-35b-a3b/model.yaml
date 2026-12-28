@@ -36,7 +36,7 @@ specs:
   - --max-model-len
   - auto
   - --tokenizer
-  - ${MODEL_PATH}/tokenizer-compat
+  - ${GPUWORKS_MODEL_PATH}/tokenizer-compat
   - --max-num-seqs
   - '1'
   - --gpu-memory-utilization

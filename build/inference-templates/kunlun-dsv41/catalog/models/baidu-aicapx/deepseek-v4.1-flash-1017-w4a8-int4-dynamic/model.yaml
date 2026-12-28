@@ -74,7 +74,7 @@ specs:
   - --watchdog-timeout
   - '30000'
   env:
-    MODEL_PATH: ${MODEL_PATH}
+    MODEL_PATH: ${GPUWORKS_MODEL_PATH}
     PYTHONUNBUFFERED: '1'
     PYTHONPATH: /workspace/sglang-kunlun:/workspace/sglang/python
     DSV4_ENGRAM_INT8: '1'

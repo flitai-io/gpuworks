@@ -250,7 +250,7 @@ def main():
     if not os.path.isabs(a.socket) or a.deployment <= 0 or not re.fullmatch('[a-zA-Z0-9_-]{1,128}',a.instance) or not 1 <= a.minutes <= 1440:
         p.error('use an absolute socket path, positive deployment ID, instance ID and 1–1440 minutes')
     data = collect(a)
-    with os.fdopen(os.open(a.output, os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),'w') as f:
+    with os.fdopen(os.open(a.output, os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),'w',encoding='utf-8') as f:
         json.dump(data,f,indent=2,ensure_ascii=False)
         f.write('\n')
     diagnosis = data.get('diagnosis')
