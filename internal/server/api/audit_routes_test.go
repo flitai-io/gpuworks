@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"crypto/tls"
-	"encoding/hex"
 	"fmt"
 	"maps"
 	"net/http"
@@ -11,14 +10,12 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/batch"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
-	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // The route coverage of audit events (ADR 0104 decisions 2 and 4). Every write
@@ -248,13 +245,14 @@ type auditCaseRun struct {
 	wantActor map[string]string
 }
 
-// auditCaseRuns numbers the stores, so that each run of a test has its own.
-var auditCaseRuns atomic.Int64
+// auditTestStorePool recycles cleanly reset in-memory audit stores across the
+// hundreds of audit case runs, avoiding repeated SQLite schema compilation.
+var auditTestStorePool = store.NewInMemoryTestPool(store.OpenOptions{Audit: true})
 
 // newAuditCaseRun prepares the request of c, which send sends.
 func newAuditCaseRun(t *testing.T, route string, c auditCase) auditCaseRun {
 	t.Helper()
-	st, err := store.OpenWith(memdb.DSN(t, fmt.Sprintf("audit%d", auditCaseRuns.Add(1))), bus.New(), store.OpenOptions{Audit: true})
+	st, err := auditTestStorePool.Acquire(bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,31 +364,18 @@ func auditRollbackProblems(t *testing.T, route string, c auditCase) []string {
 	} else if succeeded {
 		problems = append(problems, fmt.Sprintf("the write succeeded without its event: %d", rec.Code))
 	}
-	for table, rows := range auditedTables(t, run.st) {
-		if rows != before[table] && (c.signIn == nil || !slices.Contains(c.signIn.before, table)) {
+	after := auditedTables(t, run.st)
+	for table, rows := range after {
+		if prev, existed := before[table]; (!existed || rows != prev) && (c.signIn == nil || !slices.Contains(c.signIn.before, table)) {
+			problems = append(problems, table+" changed although the event was not stored")
+		}
+	}
+	for table := range before {
+		if _, ok := after[table]; !ok && (c.signIn == nil || !slices.Contains(c.signIn.before, table)) {
 			problems = append(problems, table+" changed although the event was not stored")
 		}
 	}
 	return problems
-}
-
-// auditedTables are the rows of every table but the sessions, which each
-// request renews.
-func auditedTables(t *testing.T, st *store.Store) map[string]string {
-	t.Helper()
-	var names []string
-	if err := st.DB().Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('management_sessions', 'sqlite_sequence')`).Scan(&names).Error; err != nil {
-		t.Fatal(err)
-	}
-	out := map[string]string{}
-	for _, name := range names {
-		var rows []map[string]any
-		if err := st.DB().Table(name).Find(&rows).Error; err != nil {
-			t.Fatal(err)
-		}
-		out[name] = fmt.Sprint(rows)
-	}
-	return out
 }
 
 // auditCaseProblems runs c against route, and is what is wrong with the events
@@ -487,66 +472,6 @@ func auditRouteAction(method, pattern string) string {
 	}
 	act, _ := coreRouteAction(method, pattern)
 	return act.Name() // no event has an empty action, so a case without one fails
-}
-
-// auditRows are the stored events, oldest first, each column as text. NULL is
-// empty; a BLOB is its bytes and their hexadecimal form.
-func auditRows(t *testing.T, st *store.Store) []map[string]string {
-	t.Helper()
-	var raw []map[string]any
-	if err := st.DB().Table("audit_events").Order("id").Find(&raw).Error; err != nil {
-		t.Fatal(err)
-	}
-	rows := make([]map[string]string, 0, len(raw))
-	for _, columns := range raw {
-		row := map[string]string{}
-		for name, value := range columns {
-			switch v := value.(type) {
-			case nil:
-				row[name] = ""
-			case []byte:
-				row[name] = string(v) + hex.EncodeToString(v)
-			default:
-				row[name] = fmt.Sprint(v)
-			}
-		}
-		rows = append(rows, row)
-	}
-	return rows
-}
-
-// auditEventProblems is what is wrong with the events one write left, which
-// must be a single one with the columns of want.
-func auditEventProblems(rows []map[string]string, want map[string]string) []string {
-	var problems []string
-	if len(rows) != 1 {
-		problems = append(problems, fmt.Sprintf("the write left %d events, want 1: %v", len(rows), rows))
-	}
-	for _, row := range rows {
-		for column, value := range want {
-			if got, ok := row[column]; !ok || got != value {
-				problems = append(problems, fmt.Sprintf("%s = %q, want %q", column, got, value))
-			}
-		}
-		if row["request_id"] == "" {
-			problems = append(problems, "the event has no request id")
-		}
-		for column, value := range row {
-			if strings.Contains(value, auditSentinel) || strings.Contains(value, hex.EncodeToString([]byte(auditSentinel))) {
-				problems = append(problems, fmt.Sprintf("%s holds a part of the request: %q", column, value))
-			}
-		}
-	}
-	sort.Strings(problems)
-	return problems
-}
-
-// expectProblem fails unless one of problems contains want.
-func expectProblem(t *testing.T, problems []string, want string) {
-	t.Helper()
-	if !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, want) }) {
-		t.Errorf("problems = %q, want one with %q", problems, want)
-	}
 }
 
 // The coverage test fails what it is there to find.

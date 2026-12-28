@@ -17,6 +17,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/model/modelmetadata"
 )
 
@@ -68,7 +69,7 @@ func TestLocalRegistrationRejectsKnownMissingShard(t *testing.T) {
 	if err != nil || len(report.Entries) != 1 || !report.Entries[0].Incomplete {
 		t.Fatalf("bad fixture %+v %v", report, err)
 	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "db"), bus.New())
+	st, err := store.Open(memdb.DSN(t, "admission"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +129,7 @@ func TestImportAdmissionAcrossEntrypoints(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, entrance := range []string{"local", "storage"} {
 				t.Run(entrance, func(t *testing.T) {
-					st, err := store.Open(filepath.Join(t.TempDir(), "db"), bus.New())
+					st, err := store.Open(memdb.DSN(t, "admission"), bus.New())
 					if err != nil {
 						t.Fatal(err)
 					}

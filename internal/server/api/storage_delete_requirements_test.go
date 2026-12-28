@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/nodelabel"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // ZSTAC-89423: deleting storage changes platform records, never model files.
@@ -118,7 +119,17 @@ type storageDeleteFixture struct {
 
 func newStorageDeleteFixture(t *testing.T, configure ...func(*Deps)) *storageDeleteFixture {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"), bus.New())
+	return newStorageDeleteFixtureOn(t, memdb.DSN(t, ""), configure...)
+}
+
+func newFileStorageDeleteFixture(t *testing.T, configure ...func(*Deps)) *storageDeleteFixture {
+	t.Helper()
+	return newStorageDeleteFixtureOn(t, filepath.Join(t.TempDir(), "test.db"), configure...)
+}
+
+func newStorageDeleteFixtureOn(t *testing.T, dsn string, configure ...func(*Deps)) *storageDeleteFixture {
+	t.Helper()
+	st, err := store.Open(dsn, bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
