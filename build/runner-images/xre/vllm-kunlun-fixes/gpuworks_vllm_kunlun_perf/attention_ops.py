@@ -1,5 +1,7 @@
 """Attention, GDN, RMSNorm, and sampling runtime hooks for vLLM-Kunlun."""
-from __future__ import annotations
+# NOTE: Do NOT add `from __future__ import annotations` here: PyTorch's
+# torch.library.infer_schema (used by vllm's direct_register_custom_op) rejects
+# PEP 563 stringified type annotations such as 'torch.Tensor'.
 
 
 def _ensure_safe_snr_op(max_chunk: int):

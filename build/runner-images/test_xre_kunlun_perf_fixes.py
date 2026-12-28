@@ -260,9 +260,19 @@ class FakeTorchEnv:
         vllm_mod = types.ModuleType("vllm")
         vllm_utils = types.ModuleType("vllm.utils")
         vllm_torch_utils = types.ModuleType("vllm.utils.torch_utils")
-        vllm_torch_utils.direct_register_custom_op = lambda op_name, op_func, fake_impl: setattr(
-            ops_vllm, op_name, op_func
-        )
+        def _direct_register_custom_op(op_name, op_func, fake_impl):
+            # Faithfully mirror PyTorch torch.library.infer_schema, which rejects
+            # PEP 563 stringified annotations from `from __future__ import annotations`.
+            for fn in (op_func, fake_impl):
+                for param, ann in getattr(fn, "__annotations__", {}).items():
+                    if isinstance(ann, str):
+                        raise ValueError(
+                            f"infer_schema({fn.__name__}): unsupported stringified "
+                            f"annotation {ann!r} for {param!r}"
+                        )
+            setattr(ops_vllm, op_name, op_func)
+
+        vllm_torch_utils.direct_register_custom_op = _direct_register_custom_op
 
         self.torch_mod = torch_mod
         self.kunlun_ops = kunlun_ops
