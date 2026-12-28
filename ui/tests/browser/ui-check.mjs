@@ -279,7 +279,7 @@ async function run() {
             entry.styles = compareStyles(before, styles);
             entry.explained = explainedBoxes(entry.styles, before, styles);
             const old = await ref.page.evaluate(controlFindings, SELECTORS);
-            entry.findings.push(...compareControls(old.controls, reach.controls).filter((one) => !accepted.has(one.id)));
+            entry.findings.push(...compareControls(old.controls, reach.controls, { state: state.id, accepted }));
           }
           // A base state held back for a later head state stays where it is.
           if (!pending) ahead = advance();
