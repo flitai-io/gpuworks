@@ -2906,7 +2906,7 @@ specs:
     fi
   args:
   - --api-server-count
-  - '4'
+  - '2'
   - --trust-remote-code
   - --quantization
   - ascend
@@ -3038,7 +3038,7 @@ specs:
     fi
   args:
   - --api-server-count
-  - '4'
+  - '2'
   - --trust-remote-code
   - --quantization
   - ascend
@@ -3184,7 +3184,7 @@ specs:
   - --max-model-len
   - '1048576'
   - --max-num-batched-tokens
-  - '32768'
+  - '16384'
   - --max-num-seqs
   - '64'
   - --gpu-memory-utilization
@@ -3206,12 +3206,18 @@ specs:
   - --enable-auto-tool-choice
   - --speculative-config
   - '{"method":"dspark","num_speculative_tokens":5}'
-  - --compilation-config
-  - '{"cudagraph_mode":"FULL_DECODE_ONLY","decode_cudagraph_capture_request_sizes":[1,2,4,6,8,12,16,20,24,32,40,48,56,64]}'
+  # PCP > 1 requires --enforce-eager on vLLM-Ascend v0.34.0rc1 (FULL_DECODE_ONLY
+  # ACLGraph replay hits device_metadata.py:115 frontier mismatch on PCP>0 ranks).
+  - --enforce-eager
   - --engram-config
   - '{"cpu_offload":true,"dp_shared_memory":true}'
   - --additional-config
-  - '{"ascend_compilation_config":{"enable_npugraph_ex":true,"enable_static_kernel":true,"enable_super_kernel":false},"enable_cpu_binding":true,"enable_fused_mc2":3,"enable_shared_expert_dp":true,"weight_nz_mode":2,"enable_flashcomm1":true,"multistream_engram_overlap":false}'
+  - '{"ascend_compilation_config":{"enable_npugraph_ex":false,"enable_static_kernel":false,"enable_super_kernel":false},"enable_cpu_binding":true,"enable_fused_mc2":3,"enable_shared_expert_dp":true,"weight_nz_mode":2,"enable_flashcomm1":true,"multistream_engram_overlap":false}'
+  performance_tradeoffs:
+  - param: --enforce-eager
+    reason: hardware_plugin_requires
+    detail_en: vLLM-Ascend v0.34.0rc1 FULL_DECODE_ONLY ACLGraph replay fails on PCP>0 ranks with device_metadata.py:115 frontier mismatch; eager mode keeps PCP long-context prefill reliable (15.9K tok/s at 165K on 8-die PCP2xTP4).
+    detail_zh: vLLM-Ascend v0.34.0rc1 在 PCP>1 下启用 FULL_DECODE_ONLY ACLGraph 会在 PCP>0 rank 触发 device_metadata.py:115 frontier 报错；启用 --enforce-eager 保证长上下文 PCP 预填稳定（8 卡 PCP2xTP4 165K 单流 15.9K tok/s）。
   env:
     GPUWORKS_ASCEND_A2_ENGRAM_ROTATED_GATE: '0'
     GPUWORKS_ASCEND_A2_HYBRID_ALLTOALL_PREFILL: '0'
