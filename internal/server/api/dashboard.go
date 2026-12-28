@@ -155,6 +155,7 @@ func summarizeNodes(nodes []store.Node, wantKey string) dto.DashboardSummary {
 			}
 			byVendor.add(dto.CapacityGroup{Key: vendor}, c)
 		} else {
+			vendorCards := map[string][]store.GPU{}
 			vendorCapacity := map[string]nodeCapacity{}
 			for _, gpu := range owned {
 				vendor := gpu.Vendor
@@ -164,8 +165,8 @@ func summarizeNodes(nodes []store.Node, wantKey string) dto.DashboardSummary {
 				if vendor == "" {
 					vendor = "unknown"
 				}
+				vendorCards[vendor] = append(vendorCards[vendor], gpu)
 				card := vendorCapacity[vendor]
-				card.gpus++
 				card.vramGiB += float64(gpu.MemoryTotal) / bytesPerGiB
 				if !n.CardTakesWork(gpu) {
 					card.unusable++
@@ -173,6 +174,7 @@ func summarizeNodes(nodes []store.Node, wantKey string) dto.DashboardSummary {
 				vendorCapacity[vendor] = card
 			}
 			for vendor, card := range vendorCapacity {
+				card.gpus = store.OwnedPhysicalCardCount(vendorCards[vendor])
 				byVendor.add(dto.CapacityGroup{Key: vendor}, card)
 			}
 		}

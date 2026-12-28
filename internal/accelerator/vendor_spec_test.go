@@ -8,7 +8,10 @@ import (
 // What must hold of any vendor's definition, whichever vendor it is. A
 // definition that breaks one of these fails by name.
 func TestVendorDefinitionsAreConsistent(t *testing.T) {
-	ids, precedences, frameworks, pciIDs, tools := map[string]bool{}, map[int]string{}, map[string]string{}, map[uint32]string{}, map[string]string{}
+	type pciAliasKey struct {
+		vendor, device, subVendor, subDevice uint32
+	}
+	ids, precedences, frameworks, pciIDs, tools, aliasKeys := map[string]bool{}, map[int]string{}, map[string]string{}, map[uint32]string{}, map[string]string{}, map[pciAliasKey]string{}
 	for _, spec := range vendorSpecs {
 		if spec.id == "" || spec.id != strings.ToLower(strings.TrimSpace(spec.id)) || ids[spec.id] {
 			t.Fatalf("vendor id %q is empty, not canonical or listed twice", spec.id)
@@ -80,6 +83,24 @@ func TestVendorDefinitionsAreConsistent(t *testing.T) {
 				t.Errorf("%s's dGPU backend runs on %q, which the vendor does not list", spec.id, extra)
 			}
 		}
+		if spec.nativeVF != nil {
+			if len(spec.nativeVF.runtimes) == 0 || firstNotIn(spec.nativeVF.runtimes, spec.runtimes) != "" || duplicate(spec.nativeVF.runtimes) != "" {
+				t.Errorf("%s declares invalid nativeVF runtimes %v (vendor runtimes %v)", spec.id, spec.nativeVF.runtimes, spec.runtimes)
+			}
+			if spec.nativeVF.parent == nil {
+				t.Errorf("%s declares nativeVF without a parent predicate", spec.id)
+			}
+			if len(spec.nativeVF.counts) == 0 {
+				t.Errorf("%s declares nativeVF without split counts", spec.id)
+			}
+			seenCount := map[int]bool{}
+			for _, count := range spec.nativeVF.counts {
+				if count <= 0 || seenCount[count] {
+					t.Errorf("%s declares invalid or duplicate nativeVF count %d", spec.id, count)
+				}
+				seenCount[count] = true
+			}
+		}
 
 		if spec.detectCommand != "" {
 			if other, taken := tools[spec.detectCommand]; taken {
@@ -89,6 +110,29 @@ func TestVendorDefinitionsAreConsistent(t *testing.T) {
 		}
 		if (spec.pci == nil) != (spec.pciID == 0) {
 			t.Errorf("%s states a PCI vendor id without how its cards are recognized, or the reverse", spec.id)
+		}
+		if len(spec.pciAliases) > 0 && spec.pci == nil {
+			t.Errorf("%s declares pciAliases without PCI recognition", spec.id)
+		}
+		for aliasVendor, devices := range spec.pciAliases {
+			if aliasVendor == 0 || len(devices) == 0 {
+				t.Errorf("%s declares empty pciAliases vendor %#x", spec.id, aliasVendor)
+			}
+			for deviceID, subs := range devices {
+				if deviceID == 0 || len(subs) == 0 {
+					t.Errorf("%s declares empty pciAliases device %#x:%#x", spec.id, aliasVendor, deviceID)
+				}
+				for _, sub := range subs {
+					if sub.Vendor == 0 || sub.Device == 0 {
+						t.Errorf("%s declares incomplete pciAliases subsystem %+v for %#x:%#x", spec.id, sub, aliasVendor, deviceID)
+					}
+					key := pciAliasKey{aliasVendor, deviceID, sub.Vendor, sub.Device}
+					if other, taken := aliasKeys[key]; taken {
+						t.Errorf("%s and %s share PCI alias %#x:%#x sub %#x:%#x", other, spec.id, aliasVendor, deviceID, sub.Vendor, sub.Device)
+					}
+					aliasKeys[key] = spec.id
+				}
+			}
 		}
 		if spec.pci != nil {
 			if other, taken := pciIDs[spec.pciID]; taken {

@@ -211,3 +211,35 @@ func (r *Runner) WaitIdle(ctx context.Context, idents []string, limit time.Durat
 		}
 	}
 }
+
+// WaitIdleAll cancels all cancellable runtime checks currently in flight and
+// waits until no check is running on any card for at most limit. Used before
+// host-level device topology maintenance such as SR-IOV VF pool reconfiguration.
+func (r *Runner) WaitIdleAll(ctx context.Context, limit time.Duration) bool {
+	if r == nil {
+		return true
+	}
+	deadline := time.Now().Add(limit)
+	for {
+		var idents []string
+		r.attempts.mu.Lock()
+		for ident, n := range r.attempts.inFlight {
+			if n > 0 {
+				idents = append(idents, ident)
+			}
+		}
+		r.attempts.mu.Unlock()
+		if len(idents) == 0 {
+			return true
+		}
+		r.yieldChecks(idents, true)
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}

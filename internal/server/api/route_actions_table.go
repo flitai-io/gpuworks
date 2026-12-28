@@ -82,6 +82,7 @@ var coreRouteActions = map[string]auth.Action{
 	"PUT /api/v1/nodes/{uuid}/scheduling":           auth.ActionNodesOperate,
 	"PUT /api/v1/nodes/{uuid}/gpus/scheduling":      auth.ActionNodesOperate,
 	"POST /api/v1/nodes/{uuid}/gpus/recheck":        auth.ActionNodesOperate,
+	"POST /api/v1/nodes/{uuid}/gpus/vf-pool":        auth.ActionNodesAccess,
 	"GET /api/v1/nodes/{uuid}/health-checks":        auth.ActionNodesRead,
 	"GET /api/v1/nodes/{uuid}/health-checks/detail": auth.ActionNodesRead,
 	"GET /api/v1/nodes/{uuid}/health-records":       auth.ActionNodesRead,

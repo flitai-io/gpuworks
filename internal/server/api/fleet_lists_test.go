@@ -295,6 +295,40 @@ func TestDashboardSummaryGroupsMixedNodeCardsByTheirOwnVendor(t *testing.T) {
 	}
 }
 
+func TestDashboardSummaryCountsSplitSRIOVCardOnceByVendor(t *testing.T) {
+	const splitPF = "0000:a5:00.0"
+	gpus := []store.GPU{
+		{Index: 0, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:03:00.0", MemoryTotal: 96 << 30},
+		{Index: 1, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:05:00.0", MemoryTotal: 96 << 30},
+		{Index: 2, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:63:00.0", MemoryTotal: 96 << 30},
+		{Index: 3, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:65:00.0", MemoryTotal: 96 << 30},
+		{Index: 4, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:83:00.0", MemoryTotal: 96 << 30},
+		{Index: 5, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:85:00.0", MemoryTotal: 96 << 30},
+		{Index: 6, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a3:00.0", MemoryTotal: 96 << 30},
+		{Index: 7, Vendor: accelerator.VendorKunlunxin, PCIeBDF: splitPF, Ownership: accelerator.CardHeldElsewhere, MemoryTotal: 96 << 30},
+		{Index: 8, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.1", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30},
+		{Index: 9, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.2", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30},
+		{Index: 10, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.3", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30},
+		{Index: 11, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.4", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30},
+	}
+	node := store.Node{
+		GPUCount:  8,
+		GPUVendor: accelerator.VendorKunlunxin,
+		Labels:    `{"pool":"oam"}`,
+		GPUs:      gpus,
+	}
+	got := summarizeNodes([]store.Node{node}, "pool")
+	if got.Nodes.GPUs != 8 || got.Nodes.VRAMGiB != 768 {
+		t.Fatalf("nodes summary = %+v, want 8 GPUs and 768 GiB", got.Nodes)
+	}
+	if len(got.ByVendor) != 1 || got.ByVendor[0].Key != accelerator.VendorKunlunxin || got.ByVendor[0].GPUs != 8 || got.ByVendor[0].VRAMGiB != 768 {
+		t.Fatalf("by_vendor = %+v, want kunlunxin with 8 GPUs and 768 GiB", got.ByVendor)
+	}
+	if len(got.ByLabel) != 1 || got.ByLabel[0].GPUs != 8 || got.ByLabel[0].VRAMGiB != 768 {
+		t.Fatalf("by_label = %+v, want 8 GPUs and 768 GiB", got.ByLabel)
+	}
+}
+
 func TestDashboardSummaryOfAnEmptyFleet(t *testing.T) {
 	n := newNetworkAPI(t)
 	raw := n.memberGet("/api/v1/dashboard/summary")

@@ -383,6 +383,8 @@
     "expand": "展开详情",
     "collapse": "收起详情",
     "field": {
+      "nativeVF": "SR-IOV 硬件切片",
+      "nativeVFParent": "SR-IOV 切片 · 物理卡 {{parent}}",
       "pcie": "PCIe 地址",
       "uuid": "UUID",
       "updatedAt": "指标时间",
