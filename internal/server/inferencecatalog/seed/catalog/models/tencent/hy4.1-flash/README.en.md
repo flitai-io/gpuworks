@@ -19,6 +19,8 @@ All T-Head PPU-ZW810E specs consume the official [`Tencent-Hunyuan/Hy4.1-flash-I
 | `w4a8-sglang-hygon-k100ai-tp4-dfly21` | **4 × Hygon K100_AI (64 GiB)** | W4A8 INT8-MFMA + CPU FP8 Engram · BF16 KV **538K** · DFly2.1 (`draft=6`) | **4-card Hygon K100_AI low latency & top accuracy**: **101.8 tok/s** JSON, **99.9 tok/s** math (**110.7** math / **107.9** JSON at `draft=8`), **410.0 tok/s** at C=32, **96%** GSM8K-100 |
 | `w4a8-sglang-hygon-k100ai-tp4-dfly21-fp8kv` | **4 × Hygon K100_AI (64 GiB)** | W4A8 INT8-MFMA + CPU FP8 Engram · **847K FP8 LUT KV** · DFly2.1 (`draft=6`) | **4-card Hygon K100_AI extended context**: 256-entry L1-LUT FP8 Online Flash Sparse MLA expanding native HBM KV pool by +57% to **846,912 tokens**, **94%** GSM8K-100 |
 | `w4a8-sglang-hygon-k100ai-tp4-throughput` | **4 × Hygon K100_AI (64 GiB)** | W4A8 INT8-MFMA + CPU FP8 Engram · BF16 KV **465K** · No-DFly (`max_bs=64`) | **4-card Hygon K100_AI peak batch throughput**: **682.2 tok/s** E2E at C=64 (**834.1 tok/s** steady decode peak = **208.5 tok/s/card**, 4% KV usage) |
+| `int4-vllm-rtx4090-24g-tp4-pp2-throughput` | **8 × RTX 4090 (24 GB)** | INT4 · FP8 DS MLA · DFly × 3 | 256K throughput, up to 96 active sequences per replica |
+| `int4-vllm-rtx4090-24g-tp4-pp2-1m` | **8 × RTX 4090 (24 GB)** | INT4 · FP8 DS MLA · DFly × 5 | 1M context, one active sequence per replica |
 | `w4a8-vllm-ascend-910b-tp8-dfly21` | **8 × Ascend 910B (64 GiB)** | W4A8 + HBM INT8 Engram · BF16 KV **1.47M** · DFly2.1 (`K=5`) | **8-card Ascend 910B low latency + 1.40× 1M native BF16 KV**: **112.5 tok/s** JSON (`3.10×`), **90.8 tok/s** math, **125.7 tok/s** GSM8K peak (**140.9** at `K=7`), **12/12** GSM8K-12, **5/5** NIAH 4K–128K |
 | `w4a8-vllm-ascend-910b-tp4-dfly21` | **4 × Ascend 910B (64 GiB)** | W4A8 + CPU INT8 Engram · BF16 KV **1.42M** · DFly2.1 (`K=5`) | **4-card Ascend 910B half-node + 1.35× 1M native BF16 KV**: **91.7 tok/s** JSON, **76.7 tok/s** math, **12/12** GSM8K-12, **289.6 tok/s** at C=32; deploy `replicas=2` on 8 cards |
 | `w4a8-vllm-ascend-910b-tp8-throughput` | **8 × Ascend 910B (64 GiB)** | W4A8 + HBM INT8 Engram · BF16 KV **1.46M** · No-DFly | **8-card Ascend 910B high concurrency**: **481.0 tok/s** steady at C=32, **684.8 tok/s** steady at C=64, **1,173.3 tok/s** steady aggregate at C=128 |
@@ -140,6 +142,32 @@ Single-node **4 × Hygon K100_AI** (`gfx928`, 64 GiB HBM2e/card, 832.2 GB/s meas
 | Reasoning / Tools / Code / Vision / NIAH 4K–64K | **All PASS (2/2 · 3/3 · 3/3 · 4/4 · 5/5)** | **All PASS (2/2 · 3/3 · 3/3 · 4/4 · 5/5)** | — |
 
 - On 4 × K100_AI, DFly2.1 boosts single-stream generation up to **3.53×** (`31.4 → 110.7 tok/s` at `draft=8`). The default latency spec uses `draft=6` to balance 100+ tok/s interactive speed with C=32 throughput; choose `w4a8-sglang-hygon-k100ai-tp4-throughput` for 32–64 concurrency workloads (**834.1 tok/s** steady decode peak).
+
+## Eight 24 GB RTX 4090 GPUs (2026-12-28)
+
+Each profile runs one TP4 × PP2 replica on a single host. Select all eight cards, set replicas to one and keep the default parallelism. Both accept images and use [Tencent’s INT4 checkpoint](https://huggingface.co/tencent/Hy4.1-flash-INT4/tree/511b3709fccd1889fbc2f5abb8b957fbdbaf1872), also available on [ModelScope](https://modelscope.cn/models/Tencent-Hunyuan/Hy4.1-flash-INT4).
+
+The test host had two AMD EPYC 7663 CPUs, 503 GiB of RAM and PCIe 4.0 ×16 links. Both profiles use vLLM Backport v0.14.5-sm89. The checkpoint occupies about 215.4 GB on disk. Engram uses about 118 GiB of host RAM. The container shared memory limit is 64 GiB. Allow extra RAM and disk for loading, the OS and the image.
+
+- **256K throughput** supports 262,144 tokens per request. The two stages run 24 and 18 layers respectively. The second stage also verifies drafts. The scheduler processes up to 1,024 tokens per step. At 512 clients, 96 requests ran concurrently and 416 queued.
+- **1M context** supports 1,048,576 tokens per request with a 2,048-token step budget. A startup hook validates and applies a sparse Indexer buffer reuse patch. A near-limit request consumes most of the KV cache, so this profile runs one sequence at a time. Configure timeouts to allow for queueing.
+
+Each point used independent random inputs for one warm-up and one measured round against the local streaming endpoint of a GPUWorks deployment. Prefix caching was enabled and every request reported zero hits. Output TPS divides all output tokens by the batch wall time. Mean TTFT includes queueing. TPOT averages each request’s first-to-last token interval divided by its output token count minus one.
+
+| Profile | Input | Output | Clients | Peak active | Output TPS | Mean TTFT (s) | Mean TPOT (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 256K | 1024 | 1024 | 1 | 1 | 147.20 | 0.322 | 6.484 |
+| 256K | 1024 | 1024 | 8 | 8 | 552.54 | 0.968 | 11.221 |
+| 256K | 1024 | 1024 | 16 | 16 | 861.96 | 1.637 | 13.596 |
+| 256K | 1024 | 1024 | 32 | 32 | 1286.37 | 2.645 | 17.926 |
+| 256K | 1024 | 1024 | 64 | 64 | 1720.28 | 5.529 | 25.422 |
+| 256K | 1024 | 1024 | 128 | 96 | 1818.34 | 16.044 | 37.465 |
+| 256K | 1024 | 1024 | 256 | 96 | 1901.88 | 47.767 | 42.878 |
+| 256K | 1024 | 1024 | 512 | 96 | 2002.17 | 109.669 | 44.174 |
+| 1M | 200000 | 220 | 1 | 1 | 8.84 | 22.570 | 10.571 |
+| 1M | 200000 | 220 | 8 | 1 | 8.96 | 108.710 | 10.567 |
+
+Separate boundary checks completed 261,888 input tokens plus 220 output tokens on the 256K profile and 1,048,320 plus 220 on the 1M profile. Over-limit inputs of 300,000 and 1,200,000 tokens respectively returned HTTP 400. Both services passed the subsequent health checks.
 
 ## Measured on Huawei Ascend 910B2 (2026-12-25)
 
