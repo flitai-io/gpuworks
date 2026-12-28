@@ -105,6 +105,39 @@ func TestDetectDockerAscendRuntimeChecksRegistrationAndPath(t *testing.T) {
 	})
 }
 
+func TestDetectDockerAscendRuntimeRequiresRootOwnedRunc(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "runc"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFakeDockerRuntimesCLI(t, dir, `{"runc":{"path":"runc"},"ascend":{}}`)
+	t.Setenv("PATH", dir)
+	oldOwner := ascendRuncOwner
+	t.Cleanup(func() { ascendRuncOwner = oldOwner })
+
+	for _, tc := range []struct {
+		name string
+		uid  uint32
+		want bool
+	}{
+		{"root owned", 0, true},
+		{"other owner", 1000, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ascendRuncOwner = func(path string) (uint32, error) {
+				if filepath.Base(path) != "runc" {
+					return 0, errors.New("unexpected runc path")
+				}
+				return tc.uid, nil
+			}
+			ok, err := detectDockerAscendRuntime(context.Background())
+			if err != nil || ok != tc.want {
+				t.Fatalf("detectDockerAscendRuntime = (%v, %v), want (%v, nil)", ok, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestAscendDockerRuntimeCheckCachesAndRetainsLastAnswerOnTransientError(t *testing.T) {
 	calls := 0
 	var retOK bool
