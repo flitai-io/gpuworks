@@ -34,7 +34,7 @@ const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@t
 const userEvent = (await import("@testing-library/user-event")).default;
 const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const NodeSection = (await import("../src/pages/deploy/DeployNodeSection.tsx")).default;
-const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
+const { buildPayload, deployDraftPayload } = await import("../src/pages/deploy/deployHelpers.ts");
 const { api } = await import("../src/api.ts");
 const { installFleet } = await import("./helpers/fakeFleet.ts");
 const apiOriginal = { ...api };
@@ -252,5 +252,44 @@ test("Tab completes pool to pool=a without leaving a second empty label", async 
   await user.keyboard("pool{ArrowDown}{Tab}");
   assert.equal(document.activeElement === box, true);
   await user.tab();
-  assert.deepEqual(form().getFieldValue("node_labels"), { pool: "a" });
+  assert.deepEqual(form().getFieldValue("node_labels"), ["pool=a"]);
+  assert.deepEqual(buildPayload({ model_id: 1, engine: "vllm", nnodes: 1, node_labels: form().getFieldValue("node_labels") }).payload.node_requirements, { pool: ["a"] });
+});
+
+test("buildPayload and deployDraftPayload handle raw placement label picks and reject malformed or duplicate drafts", () => {
+  const { payload } = buildPayload({
+    model_id: 1, engine: "vllm", nnodes: 1,
+    node_labels: ["pool=inference", "empty="],
+    system_conditions: ["gpuworks.ai/gpu-model=A100"],
+  });
+  assert.deepEqual(payload.node_requirements, {
+    "gpuworks.ai/gpu-model": ["A100"],
+    pool: ["inference"],
+    empty: [""],
+  });
+  for (const bad of [["pool"], ["=bar"], ["gpuworks.ai/vendor="], ["zone=a", "zone=b"]]) {
+    assert.equal(deployDraftPayload({ model_id: 1, engine: "vllm", nnodes: 1, node_labels: bad }, []), null, JSON.stringify(bad));
+  }
+});
+
+test("Object.prototype label keys stay own data properties in parseNodeLabelPicks and buildPayload", async () => {
+  const { parseNodeLabelPicks } = await import("../src/nodes/nodeRequirements.ts");
+  const picks = ["__proto__=1", "constructor=1", "toString=1"];
+  const parsed = parseNodeLabelPicks(picks);
+  assert.deepEqual(parsed.invalid, []);
+  assert.deepEqual(parsed.duplicateKeys, []);
+  assert.equal(Object.hasOwn(parsed.labels, "__proto__"), true);
+  assert.equal(Object.getOwnPropertyDescriptor(parsed.labels, "__proto__")?.value, "1");
+  assert.equal(Object.getPrototypeOf(parsed.labels), Object.prototype);
+  assert.equal(parsed.labels.constructor, "1");
+  assert.equal(parsed.labels.toString, "1");
+
+  const { payload } = buildPayload({ model_id: 1, engine: "vllm", nnodes: 1, node_labels: picks });
+  const reqs = payload.node_requirements as Record<string, string[]>;
+  assert.equal(Object.hasOwn(reqs, "__proto__"), true);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(reqs, "__proto__")?.value, ["1"]);
+  assert.equal(Object.getPrototypeOf(reqs), Object.prototype);
+  assert.deepEqual(reqs.constructor, ["1"]);
+  assert.deepEqual(reqs.toString, ["1"]);
+  assert.equal(Object.hasOwn(Object.prototype, "1"), false);
 });

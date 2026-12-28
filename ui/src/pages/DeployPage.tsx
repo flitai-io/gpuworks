@@ -415,7 +415,7 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
             <Segmented value={deployMode} onChange={(value) => setDeployMode(value as "quick" | "expert")} options={[
                 { value: "quick", label: t("page.mode.quick") },
                 { value: "expert", label: t("page.mode.expert") },
-              ]} label={t("page.mode.quick")} />
+              ]} label={t("page.modeLabel")} />
           </span>
         }
       />

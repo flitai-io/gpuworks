@@ -278,7 +278,10 @@ func (a *apiHandlers) importInferenceTemplates(w http.ResponseWriter, r *http.Re
 		a.saveDeploymentCopy(w, r, raw)
 		return
 	}
-	overwrite, _ := strconv.ParseBool(r.URL.Query().Get("overwrite"))
+	overwrite, ok := parseOptionalQueryBool(w, r, "overwrite")
+	if !ok {
+		return
+	}
 	// Without the app's fetcher an omitted weight size stays unknown.
 	var fetch inferencecatalog.FetchModelMeta
 	if a.d.FetchModelMeta != nil {

@@ -10,6 +10,13 @@ import (
 // ErrKubeClusterNameTaken refuses naming an entry after another one.
 var ErrKubeClusterNameTaken = errors.New("another cluster entry has this name")
 
+func kubeClusterWriteError(err error) error {
+	if isUniqueConstraint(err) {
+		return ErrKubeClusterNameTaken
+	}
+	return err
+}
+
 // kubeClusterEditable are the columns UpdateKubeCluster writes. The
 // namespace, the server URL and the state directory stay as the entry was
 // made: changing any of them would leave the cluster's agents, or their
@@ -80,7 +87,7 @@ func (s *Store) updateKubeClusterLeaving(ctx context.Context, audit *Audit, c Ku
 			APIServer: c.APIServer, EnginePorts: c.EnginePorts, IdleReturnSeconds: c.IdleReturnSeconds,
 			Priority: c.Priority, AllowPreemption: c.AllowPreemption,
 		}).Error; err != nil {
-			return err
+			return kubeClusterWriteError(err)
 		}
 		if err := tx.Where("id = ?", out.ID).First(&out).Error; err != nil {
 			return err

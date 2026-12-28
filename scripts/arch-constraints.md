@@ -168,7 +168,7 @@ node scripts/ui_copy_audit.mjs long     # 或 caveat；list 逐条列出
 node scripts/ui_copy_audit.mjs helper   # 或 message、sentences、en、inlinehelp；list 逐条列出
 ```
 
-排除：无。超出的文案删减、拆成"事实 + 下一步"、移进 `HelpTip` 或文档；不靠改 key 名或拆 key 过关。
+排除：本仓库文案无排除；`ui_copy_inline_help_refs` 跳过控制台覆盖层 `ui/src/extensions/<id>/`（见 ee_ui_internal_imports）。超出的文案删减、拆成"事实 + 下一步"、移进 `HelpTip` 或文档；不靠改 key 名或拆 key 过关。
 
 ### ui_copy_clauses_strings / ui_copy_command_strings（基线 24 / 12，2026-11-21）
 
@@ -1052,14 +1052,17 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `compute_container_queue.go` `readVolumes`（c）：上一项读它们的数据卷。
 - `compute_container_queue.go` `readBounds`（c）：上一项读它们绑定过的卡。
 - `ssh_keys.go` `deleteSSHKeysTx`（c）：删除集函数，id 由调用方经租户句柄读出。
-- `ssh_keys.go` `SSHKeysByFingerprintAcrossTenants`（b）：SSH 跳板在知道租户之前按指纹找公钥行。
+- `ssh_keys.go` `SSHLoginsByFingerprintAcrossTenants`（b）：SSH 跳板在知道租户之前按指纹找登记过公钥的账号。
 - `ssh_keys.go` `SSHKeysOfAccountsAcrossTenants`（a）：下发节点内容时按属主账号取公钥。
 - `storage_compute_container_users.go` `addStorageComputeContainerUsers`（c）：删除或搬移存储前的引用检查。
 - `tenant_store_compute_container_claim.go` `queueClaim`（c）：等待队列是全平台共用的，按总长限流。
 - `tenant_store_compute_container_claim.go` `readQueue`（c）：认领时读所有租户排在前面的请求。
 - `compute_container_delete.go` `deleteComputeContainersTx`（c）：删除集函数：节点删除跨租户删计算容器。
 - `compute_container_images.go` `deleteSavedImagesTx`（c）：删除平台镜像目录行时一并删掉保存者记录。
-- `compute_container_ports.go` `entryPortsInUse`（c）：入口端口池是全平台共用的。
+- `compute_container_ports.go` `AssignComputeContainerEntryPortsAcrossTenants`（c）：入口端口池是全平台共用的，一次给所有租户缺端口的容器分配。
+- `compute_container_ports.go` `freeEntryPorts`（c）：读出全平台已占用的入口端口，算出还能分给谁。
+- `compute_container_ports.go` `portsWithoutEntry`（c）：找出所有租户运行中的容器里还没有入口端口的 HTTP 端口。
+- `compute_container_ports.go` `ComputeContainerBehindEntryPortAcrossTenants`（a）：浏览器连到端口池的一个端口时，按端口号找到它属于哪个容器。
 - `compute_container_quotas.go` `deleteComputeContainerQuotasTx`（c）：删除集函数，账号 id 由调用方经租户句柄确认。
 - `compute_container_shared_dirs.go` `deleteComputeContainerSharedDirsTx`（c）：删共享目录前查所有租户的挂载。
 - `compute_container_volumes.go` `deleteComputeContainerVolumesTx`（c）：删除集函数。
@@ -1424,6 +1427,7 @@ CGO_ENABLED=0 go run ./scripts/sessionreach -members   # 每个成员与它的�
 
 - 放宽 `api_routes_session` 127→137（GWKS-1113）：网关新增部署地址 `/serve/*`（[ADR 0139](../docs/adr/0139-template-declared-routes-and-deployment-address.md)），与 `/v1/*` 同一个处理函数，按路由清单每个方法一条，共 10 条；它把请求经 agent 隧道转发到实例，必须调用会话，没有不经会话的做法；回落条件：网关入口的路由按入口而不是按方法计数（`/v1/*` 与 `/serve/*` 各算一条）后，降回 127 以下
 - 放宽 `api_routes_session` 137→138（GWKS-1289）：新增 `GET /api/v1/compute-containers/{id}/logs`，算力容器的日志只在它所在的节点上，读它必须经 agent 会话向节点实时取，没有不经会话的做法；回落条件：算力容器的日志随实例日志一样上送并入库，这条路由改为读库后，降回 137
+- 放宽 `api_routes_session` 138→139（GWKS-1289）：新增 `GET /api/v1/compute-containers/{id}/terminal`，算力容器里的交互 shell 只存在于它所在的节点上，按键与输出必须经 agent 会话实时往返，没有不经会话的做法；回落条件：节点、实例与算力容器的终端合并为一条路由后，降回 138 以下
 
 图的规则（`scripts/sessionreach/graph.go`）：边是静态调用，以及对本包函数、方法值、闭包的任何引用；构造本包类型的值
 （复合字面量、`new`、类型转换）引用它的全部方法；写进本包变量（局部变量、包级变量）与结构字段的值，从读它的地方都可到达，

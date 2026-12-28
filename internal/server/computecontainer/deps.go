@@ -3,6 +3,7 @@ package computecontainer
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -97,6 +98,9 @@ type Store interface {
 	// SetComputeContainersIdleAcrossTenants stores since when each compute
 	// container is idle (nil: in use) in one transaction.
 	SetComputeContainersIdleAcrossTenants(since map[string]*time.Time) error
+	// AssignComputeContainerEntryPortsAcrossTenants gives the HTTP ports of running
+	// compute containers that have none one of pool.
+	AssignComputeContainerEntryPortsAcrossTenants(pool ccrow.PortRange, unserved []int) error
 	GetComputeContainerVolumeAcrossTenants(id string) (ccrow.Volume, error)
 	ListComputeContainerVolumesAcrossTenants() ([]ccrow.Volume, error)
 	// PurgeDueComputeContainerVolumesAcrossTenants marks what is in the trash past
@@ -137,6 +141,9 @@ type Nodes interface {
 	HasCap(nodeUUID, capability string) bool
 	PushToNode(nodeUUID string, update proto.StateUpdate) error
 	CallNode(ctx context.Context, nodeUUID, method string, params any) (json.RawMessage, error)
+	// OpenComputeContainerTunnel connects to a TCP port inside a container, as seen
+	// from inside it.
+	OpenComputeContainerTunnel(ctx context.Context, nodeUUID, id string, port int) (net.Conn, error)
 	// ImagePullPlan is where a node pulls an image from, in order.
 	ImagePullPlan(nodeID uint, image string) ([]proto.ImagePullCandidate, error)
 }

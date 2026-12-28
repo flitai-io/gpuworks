@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // What compute containers use besides themselves: data volumes, SSH keys,
@@ -139,6 +140,10 @@ func (a *apiHandlers) createComputeContainerSharedDir(w http.ResponseWriter, r *
 
 func (a *apiHandlers) updateComputeContainerSharedDir(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
+	if id == 0 {
+		writeErr(w, http.StatusNotFound, store.ErrNotFound)
+		return
+	}
 	a.saveComputeContainerSharedDir(w, r, id, http.StatusOK)
 }
 

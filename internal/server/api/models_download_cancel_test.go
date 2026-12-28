@@ -64,7 +64,7 @@ func TestCancelDownloadAPIErrors(t *testing.T) {
 		{"missing model", "999999", `{}`, 404},
 		{"missing storage", fmt.Sprint(r.model.ID), `{"storage_id":999999}`, 404},
 		{"missing node", fmt.Sprint(r.model.ID), fmt.Sprintf(`{"storage_id":%d}`, r.st.DefaultLocalStorageID()), 400},
-		{"missing task", fmt.Sprint(r.model.ID), fmt.Sprintf(`{"storage_id":%d}`, r.nfs.ID), 404},
+		{"missing task", fmt.Sprint(r.model.ID), fmt.Sprintf(`{"storage_id":%d}`, r.nfs.ID), 409},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))

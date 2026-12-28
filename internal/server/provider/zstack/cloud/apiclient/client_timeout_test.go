@@ -224,3 +224,58 @@ func TestCloudCallTimeoutOverrideDoesNotAffectFollowingCall(t *testing.T) {
 		}
 	})
 }
+
+func TestCloudDefaultOperationTimeoutExceedsRequestTimeout(t *testing.T) {
+	p := defaultClientPolicy()
+	if p.operationTimeout <= p.requestTimeout {
+		t.Fatalf("default operationTimeout (%v) must strictly exceed requestTimeout (%v)", p.operationTimeout, p.requestTimeout)
+	}
+
+	// Default client with read retries must have enough operation budget to retry
+	// after a single request hits the default requestTimeout.
+	synctest.Test(t, func(t *testing.T) {
+		c := clientForTest(t, WithReadRetries(1), WithRetryBackoff(time.Second, time.Second))
+		calls, start := 0, time.Now()
+		c.http.Transport = cloudTransportFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if calls == 1 {
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			}
+			return cloudResponse(r, 200, `{}`), nil
+		})
+		var out any
+		if err := c.Get(t.Context(), "/hosts", &out); err != nil || calls != 2 {
+			t.Fatalf("default operation budget starved retry: calls=%d elapsed=%v err=%v", calls, time.Since(start), err)
+		}
+	})
+
+	// Overriding WithRequestTimeout above the default operationTimeout without
+	// WithOperationTimeout must scale operationTimeout strictly above requestTimeout.
+	overridden, err := defaultClientPolicy().override([]ClientOption{WithRequestTimeout(2 * time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overridden.operationTimeout <= overridden.requestTimeout {
+		t.Fatalf("overridden operationTimeout (%v) must strictly exceed requestTimeout (%v)", overridden.operationTimeout, overridden.requestTimeout)
+	}
+
+	// Per-call WithRequestTimeout without WithOperationTimeout must also keep
+	// operationTimeout strictly above requestTimeout.
+	synctest.Test(t, func(t *testing.T) {
+		c := clientForTest(t, WithRequestTimeout(2*time.Second), WithOperationTimeout(5*time.Second), WithReadRetries(1), WithRetryBackoff(time.Second, time.Second))
+		calls := 0
+		c.http.Transport = cloudTransportFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if calls == 1 {
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			}
+			return cloudResponse(r, 200, `{}`), nil
+		})
+		var out any
+		if err := c.Get(t.Context(), "/hosts", &out, WithRequestTimeout(10*time.Second)); err != nil || calls != 2 {
+			t.Fatalf("per-call request timeout override starved retry: calls=%d err=%v", calls, err)
+		}
+	})
+}

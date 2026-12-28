@@ -128,6 +128,9 @@ const (
 	ActionComputeContainersRead
 	ActionComputeContainersCreate
 	ActionComputeContainersOperate
+	// ActionComputeContainersConnect is getting into a container: a terminal, an
+	// SSH connection or an HTTP port opened from the console.
+	ActionComputeContainersConnect
 	ActionComputeContainersDelete
 	ActionComputeContainersManageAll
 	ActionComputeContainersConfigure
@@ -222,6 +225,7 @@ var actionVocabulary = [...]actionDef{
 	ActionComputeContainersRead:      {"compute_containers.read", ScopeTenant, LevelMember},
 	ActionComputeContainersCreate:    {"compute_containers.create", ScopeTenant, LevelMember},
 	ActionComputeContainersOperate:   {"compute_containers.operate", ScopeTenant, LevelMember},
+	ActionComputeContainersConnect:   {"compute_containers.connect", ScopeTenant, LevelMember},
 	ActionComputeContainersDelete:    {"compute_containers.delete", ScopeTenant, LevelMember},
 	ActionComputeContainersManageAll: {"compute_containers.manage_all", ScopeTenant, LevelAdmin},
 	ActionComputeContainersConfigure: {"compute_containers.configure", ScopePlatform, LevelAdmin},

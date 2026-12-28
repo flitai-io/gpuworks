@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
@@ -38,7 +39,8 @@ func (s *Service) sendDelivery(ctx context.Context, client *http.Client, h Hub, 
 		method = http.MethodPost
 		headers.Set("Content-Type", "application/json")
 	}
-	req, err := http.NewRequestWithContext(ctx, method, h.Endpoint+"/api/v1/plans/"+url.PathEscape(plan)+"/"+path, bytes.NewReader(body))
+	docPath := "plans/" + url.PathEscape(plan) + "/" + path
+	req, err := http.NewRequestWithContext(ctx, method, h.Endpoint+"/api/v1/"+docPath, bytes.NewReader(body))
 	if err != nil {
 		return nil, ErrHub
 	}
@@ -46,7 +48,14 @@ func (s *Service) sendDelivery(ctx context.Context, client *http.Client, h Hub, 
 	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, ErrUnavailable
+		if !s.allowed() {
+			return nil, ErrOffline
+		}
+		cause := err
+		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) || isTimeoutError(err) {
+			cause = context.DeadlineExceeded
+		}
+		return nil, &fetchError{path: docPath, err: ErrUnavailable, cause: cause}
 	}
 	if !s.allowed() {
 		resp.Body.Close()
@@ -66,7 +75,7 @@ func (s *Service) sendDelivery(ctx context.Context, client *http.Client, h Hub, 
 	case http.StatusUnprocessableEntity:
 		return nil, ErrMismatch
 	default:
-		return nil, ErrUnavailable
+		return nil, &fetchError{path: docPath, status: resp.StatusCode, err: ErrUnavailable}
 	}
 }
 
@@ -88,7 +97,11 @@ func (s *Service) issueGrant(ctx context.Context, d checkedRelease, nonce string
 	const limit = 4096
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return g, ErrUnavailable
+		cause := err
+		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) || isTimeoutError(err) {
+			cause = context.DeadlineExceeded
+		}
+		return g, &fetchError{path: "plans/" + url.PathEscape(d.PlanID) + "/grants", status: resp.StatusCode, read: int64(len(raw)), err: ErrUnavailable, cause: cause}
 	}
 	if len(raw) > limit || strictJSON(raw, &g) != nil || !opaqueGrant.MatchString(g.Token) || g.Size != d.Size || !s.now().Before(g.Expires) {
 		return importGrant{}, ErrMismatch
@@ -96,26 +109,57 @@ func (s *Service) issueGrant(ctx context.Context, d checkedRelease, nonce string
 	return g, nil
 }
 
-// download opens the artifact stream. The answer has to start within the
-// client's ordinary timeout. Reading it may take until the ticket expires,
-// because a slow link needs longer for a large file and cannot resume.
-func (s *Service) download(ctx context.Context, d checkedRelease, headers http.Header, deadline time.Time) (*http.Response, context.CancelFunc, error) {
+// download opens the artifact stream. Response headers and mid-body idle stalls
+// are bounded by the client's ordinary timeout, while an active slow transfer
+// may continue until the ticket expires.
+func (s *Service) download(ctx context.Context, d checkedRelease, headers http.Header, deadline time.Time) (*http.Response, context.Context, context.CancelCauseFunc, func(), error) {
 	if s.client == nil {
-		return nil, nil, ErrOffline
+		return nil, nil, nil, nil, ErrOffline
 	}
-	ctx, cancel := context.WithTimeout(ctx, deadline.Sub(s.now()))
+	deadlineCtx, deadlineCancel := context.WithTimeout(ctx, deadline.Sub(s.now()))
+	reqCtx, streamCancel := context.WithCancelCause(deadlineCtx)
+	cleanup := func() {
+		streamCancel(nil)
+		deadlineCancel()
+	}
 	client := *s.client
 	client.Timeout = 0
 	if s.client.Timeout > 0 {
-		started := time.AfterFunc(s.client.Timeout, cancel)
+		started := time.AfterFunc(s.client.Timeout, func() { streamCancel(context.DeadlineExceeded) })
 		defer started.Stop()
 	}
-	resp, err := s.sendDelivery(ctx, &client, d.trust.hub, d.PlanID, "download?release_id="+url.QueryEscape(d.ReleaseID), nil, headers, http.StatusOK)
+	resp, err := s.sendDelivery(reqCtx, &client, d.trust.hub, d.PlanID, "download?release_id="+url.QueryEscape(d.ReleaseID), nil, headers, http.StatusOK)
 	if err != nil {
-		cancel()
-		return nil, nil, err
+		cleanup()
+		return nil, nil, nil, nil, err
 	}
-	return resp, cancel, nil
+	return resp, reqCtx, streamCancel, cleanup, nil
+}
+
+func logAcquireFailure(log *slog.Logger, d checkedRelease, err error, bytesRead int64, started time.Time) {
+	if log == nil || err == nil || errors.Is(err, context.Canceled) || errors.Is(err, ErrOffline) {
+		return
+	}
+	attrs := []any{
+		"hub", d.Hub,
+		"plan", d.PlanID,
+		"release", d.ReleaseID,
+		"endpoint", d.trust.hub.Endpoint,
+		"bytes_read", bytesRead,
+		"duration_ms", time.Since(started).Milliseconds(),
+		"timed_out", errors.Is(err, context.DeadlineExceeded),
+		"error", err,
+	}
+	var fe *fetchError
+	if errors.As(err, &fe) {
+		if fe.path != "" {
+			attrs = append(attrs, "document", fe.path)
+		}
+		if fe.status != 0 {
+			attrs = append(attrs, "http_status", fe.status)
+		}
+	}
+	log.Warn("marketplace artifact acquire failed", attrs...)
 }
 
 // allowedReader stops a running transfer once the source is switched off.
@@ -134,6 +178,7 @@ func (r allowedReader) Read(p []byte) (int, error) {
 // Each call has a fresh nonce and makes one attempt. An interrupted stream
 // must never be resumed with a consumed grant.
 func (s *Service) acquire(ctx context.Context, d checkedRelease, accepted []string, deadline time.Time, report bool) ([]byte, string, error) {
+	started := time.Now()
 	if d.Size < 1 || d.Size > MaxArtifactBytes {
 		return nil, "", ErrMismatch
 	}
@@ -142,6 +187,9 @@ func (s *Service) acquire(ctx context.Context, d checkedRelease, accepted []stri
 	nonce := b64.EncodeToString(random[:])
 	grant, err := s.issueGrant(ctx, d, nonce, accepted)
 	if err != nil {
+		if errors.Is(err, ErrUnavailable) {
+			logAcquireFailure(s.log, d, err, 0, started)
+		}
 		return nil, "", err
 	}
 	if !s.now().Before(deadline) {
@@ -153,11 +201,14 @@ func (s *Service) acquire(ctx context.Context, d checkedRelease, accepted []stri
 	if report {
 		headers.Set("X-Request-Import-Receipt", "true")
 	}
-	resp, cancel, err := s.download(ctx, d, headers, deadline)
+	resp, reqCtx, streamCancel, cleanup, err := s.download(ctx, d, headers, deadline)
 	if err != nil {
+		if errors.Is(err, ErrUnavailable) {
+			logAcquireFailure(s.log, d, err, 0, started)
+		}
 		return nil, "", err
 	}
-	defer cancel()
+	defer cleanup()
 	defer resp.Body.Close()
 	expected := "application/yaml"
 	if d.Format == "tar.gz" {
@@ -167,12 +218,30 @@ func (s *Service) acquire(ctx context.Context, d checkedRelease, accepted []stri
 	if err != nil || media != expected || resp.ContentLength != d.Size || len(resp.Header.Values("X-File-SHA256")) != 1 || resp.Header.Get("X-File-SHA256") != d.FileSHA {
 		return nil, "", ErrMismatch
 	}
-	data, err := io.ReadAll(io.LimitReader(allowedReader{s, resp.Body}, d.Size+1))
-	if errors.Is(err, ErrOffline) {
+	var body io.Reader = allowedReader{s, resp.Body}
+	if s.client != nil && s.client.Timeout > 0 {
+		pr := newProgressReader(body, s.client.Timeout, streamCancel)
+		defer pr.stop()
+		body = pr
+	}
+	data, err := io.ReadAll(io.LimitReader(body, d.Size+1))
+	if errors.Is(err, ErrOffline) || !s.allowed() {
 		return nil, "", ErrOffline
 	}
-	if err != nil || int64(len(data)) < d.Size {
-		return nil, "", ErrUnavailable
+	docPath := "plans/" + url.PathEscape(d.PlanID) + "/download?release_id=" + url.QueryEscape(d.ReleaseID)
+	if err != nil {
+		cause := err
+		if errors.Is(context.Cause(reqCtx), context.DeadlineExceeded) || isTimeoutError(err) {
+			cause = context.DeadlineExceeded
+		}
+		fe := &fetchError{path: docPath, status: resp.StatusCode, read: int64(len(data)), err: ErrUnavailable, cause: cause}
+		logAcquireFailure(s.log, d, fe, int64(len(data)), started)
+		return nil, "", fe
+	}
+	if int64(len(data)) < d.Size {
+		fe := &fetchError{path: docPath, status: resp.StatusCode, read: int64(len(data)), err: ErrUnavailable, cause: io.ErrUnexpectedEOF}
+		logAcquireFailure(s.log, d, fe, int64(len(data)), started)
+		return nil, "", fe
 	}
 	if int64(len(data)) != d.Size || digest(data) != d.FileSHA {
 		return nil, "", ErrMismatch

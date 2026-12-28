@@ -22,7 +22,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { BenchmarkMeta, BenchmarkRun, Deployment, DeploymentListItem, Node } from "../../api";
 import { api } from "../../api";
 import { APIError } from "../../apiError";
-import { durationText, estimateOpenLoop, estimateRequests, initialBenchmarkDataset, modeFormReset, normalizeEndpointURL, parseNumbers, parseRates } from "./evaluationUtils";
+import { durationText, estimateOpenLoop, estimateRequests, initialBenchmarkDataset, modeFormReset, normalizeEndpointURL, parseNumbers, parseRates, validatePositiveIntList, validateRateList } from "./evaluationUtils";
 import { formatTime } from "../../i18n/datetime";
 import { localizedText } from "../../i18n/localizedText";
 import { useTranslation } from "react-i18next";
@@ -135,7 +135,7 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 	const concurrencyRaw = watch("concurrency") || "1";
 	const agenticMeanInput = watch("agentic_mean_input") || meta.agentic_presets.find((item) => item.value === meta.agentic_defaults.preset)?.mean_input_tokens || 80_000;
 	const agenticTurns = watch("agentic_turns") || meta.agentic_defaults.turns;
-	const agenticConcurrencies = useMemo(() => parseNumbers(concurrencyRaw), [concurrencyRaw]);
+	const agenticConcurrencies = useMemo(() => parseNumbers(concurrencyRaw).values, [concurrencyRaw]);
 	const agenticSummary = useMemo(() => summarizeAgenticLoad(agenticMeanInput, agenticTurns, meta, agenticConcurrencies.length ? agenticConcurrencies : meta.agentic_defaults.concurrency), [agenticConcurrencies, agenticMeanInput, agenticTurns, meta]);
 	const tokenizerSource = watch("tokenizer_source") || (targetKind === "instance" ? "auto" : "estimate");
 	const tokenizerRef = watch("tokenizer_ref");
@@ -322,8 +322,8 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 		}
 	}, [open, targetKind, originLoading, originError, deploymentDetail, deploymentID, targetNodeUUIDs, knownNodes, loadOrigin, setValue]);
 
-	const estimate = estimateRequests(mode, parseNumbers(concurrencyRaw), multiplier, maxConcurrency, dataset === "random" ? parseNumbers(islRaw).length : 1, dataset === "random" || dataset === "multiturn" ? parseNumbers(oslRaw).length : 1);
-	const openEstimate = openLoop ? estimateOpenLoop(parseRates(ratesRaw), pointDuration, meta.load_defaults.min_open_loop_requests, dataset === "random" ? parseNumbers(islRaw).length : 1, dataset === "random" || dataset === "multiturn" ? parseNumbers(oslRaw).length : 1) : undefined;
+	const estimate = estimateRequests(mode, parseNumbers(concurrencyRaw).values, multiplier, maxConcurrency, dataset === "random" ? parseNumbers(islRaw).values.length : 1, dataset === "random" || dataset === "multiturn" ? parseNumbers(oslRaw).values.length : 1);
+	const openEstimate = openLoop ? estimateOpenLoop(parseRates(ratesRaw).values, pointDuration, meta.load_defaults.min_open_loop_requests, dataset === "random" ? parseNumbers(islRaw).values.length : 1, dataset === "random" || dataset === "multiturn" ? parseNumbers(oslRaw).values.length : 1) : undefined;
 	const estimateText = openEstimate
 		? t("wizard.estimateOpenLoop", { requests: openEstimate.requests.toLocaleString(), minutes: openEstimate.minutes })
 		: dataset === "agentic"
@@ -331,7 +331,7 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 		: typeof estimate === "number"
 		? t("wizard.estimate", { samples: estimate.toLocaleString(), min: Math.max(1, Math.ceil(estimate / 60)), max: Math.max(2, Math.ceil(estimate / 20)) })
 		: t("wizard.estimateRange", { low: estimate.low.toLocaleString(), high: estimate.high.toLocaleString(), min: Math.max(1, Math.ceil(estimate.low / 60)), max: Math.max(2, Math.ceil(estimate.high / 20)) });
-	const plannedConcurrency = mode === "grid" ? Math.max(1, ...parseNumbers(concurrencyRaw)) : Math.max(1, Number(maxConcurrency || parseNumbers(concurrencyRaw)[0] || 1));
+	const plannedConcurrency = mode === "grid" ? Math.max(1, ...parseNumbers(concurrencyRaw).values) : Math.max(1, Number(maxConcurrency || parseNumbers(concurrencyRaw).values[0] || 1));
 	const reusesSamples = dataset !== "random" && !!datasetProfile?.sample_count && plannedConcurrency * multiplier > datasetProfile.sample_count;
 
 	const chooseMode = (nextMode: BenchmarkRun["mode"]) => {
@@ -407,10 +407,10 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 				return;
 			}
 			const values = submittedValues(getValues());
-			const concurrency = parseNumbers(values.concurrency);
-			const rates = parseRates(values.request_rates);
-			const isl = parseNumbers(values.isl), osl = parseNumbers(values.osl);
-			if ((openLoop ? !rates.length : !concurrency.length) || (dataset === "random" && (!isl.length || !osl.length)) || (dataset === "multiturn" && !osl.length)) throw new Error(t("wizard.numbersRequired"));
+			const concurrencyParsed = parseNumbers(values.concurrency), ratesParsed = parseRates(values.request_rates);
+			const islParsed = parseNumbers(values.isl), oslParsed = parseNumbers(values.osl);
+			const concurrency = concurrencyParsed.values, rates = ratesParsed.values, isl = islParsed.values, osl = oslParsed.values;
+			if ((openLoop ? ratesParsed.invalid.length > 0 || !rates.length : concurrencyParsed.invalid.length > 0 || !concurrency.length) || (dataset === "random" && (islParsed.invalid.length > 0 || !isl.length || oslParsed.invalid.length > 0 || !osl.length)) || (dataset === "multiturn" && (oslParsed.invalid.length > 0 || !osl.length))) throw new Error(t("wizard.numbersRequired"));
 			if (values.dataset === "imported" && !importedDataset) throw new Error(t("wizard.datasetRequired"));
 			const searchISL = dataset === "agentic" ? [agenticSummary.meanInputTokens] : dataset === "random" ? isl : [isl[0] || meta.mode_defaults[mode].isl[0]];
 			const searchOSL = dataset === "agentic" ? [meta.agentic_defaults.output_tokens] : dataset === "random" || dataset === "multiturn" ? osl : [osl[0] || meta.mode_defaults[mode].osl[0]];
@@ -551,17 +551,14 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 					</>}
 					{dataset !== "agentic" && dataset !== "random" && datasetProfile && <Notice role="alert"  tone="info" title={t("wizard.datasetProfile", { count: datasetProfile.sample_count, input: datasetProfile.max_input_tokens || "—", output: datasetProfile.max_output_tokens || "—" })} />}
 					<div className="grid grid-cols-2 gap-3">
-						{dataset === "random" && <div><FormField control={control} name="isl" label={t("wizard.isl")}>{f => <Input {...f} value={f.value ?? ""} />}</FormField></div>}
-						{(dataset === "random" || dataset === "multiturn") && <div><FormField control={control} name="osl" label={t(dataset === "multiturn" ? "wizard.outputLimit" : "wizard.osl")}>{f => <Input {...f} value={f.value ?? ""} />}</FormField></div>}
+						{dataset === "random" && <div><FormField control={control} name="isl" label={t("wizard.isl")} rules={{ validate: value => validatePositiveIntList(value, t) }}>{f => <Input {...f} value={f.value ?? ""} />}</FormField></div>}
+						{(dataset === "random" || dataset === "multiturn") && <div><FormField control={control} name="osl" label={t(dataset === "multiturn" ? "wizard.outputLimit" : "wizard.osl")} rules={{ validate: value => validatePositiveIntList(value, t) }}>{f => <Input {...f} value={f.value ?? ""} />}</FormField></div>}
 					</div>
 					{legacySLA && <Notice role="alert"  tone="warning" title={t("wizard.legacySLADropped")} />}
 					{dataset !== "agentic" && !openLoop && <div className="grid grid-cols-2 gap-3"><div><FormField control={control} name="requests_per_point_multiplier" label={t("wizard.samplesPerChannel")} description={<span className="inline-flex items-center gap-1.5"><span>{t(dataset === "random" ? "wizard.samplesPerChannelRandomHelp" : "wizard.samplesPerChannelDatasetHelp")}</span><HelpTip content={t("wizard.sampleHelp")} /></span>}>{f => <NumberInput {...f} min={1} max={1000} />}</FormField></div></div>}
-					{openLoop && <div className="grid grid-cols-2 gap-3"><div><FormField control={control} name="request_rates" label={<span className="inline-flex items-center gap-1">{t("wizard.requestRates")}<HelpTip content={t("wizard.requestRatesHelp")} /></span>} rules={{ validate: value => {
-							const rates = parseRates(value);
-							return !!rates.length && rates.length <= meta.load_defaults.max_request_rates && rates.every(rate => rate <= meta.load_defaults.max_request_rate) || t("wizard.requestRatesInvalid", { max: meta.load_defaults.max_request_rate, count: meta.load_defaults.max_request_rates });
-						} }}>{f => <Input {...f} value={f.value ?? ""} placeholder="1, 2, 4, 8" />}</FormField></div><div><FormField control={control} name="point_duration_s" label={<span className="inline-flex items-center gap-1">{t("wizard.pointDuration")}<HelpTip content={t("wizard.pointDurationHelp", { min: meta.load_defaults.min_open_loop_requests })} /></span>}>{f => <NumberInput {...f} min={meta.load_defaults.min_point_duration_s} max={meta.load_defaults.max_point_duration_s} unit="s" />}</FormField></div></div>}
+					{openLoop && <div className="grid grid-cols-2 gap-3"><div><FormField control={control} name="request_rates" label={<span className="inline-flex items-center gap-1">{t("wizard.requestRates")}<HelpTip content={t("wizard.requestRatesHelp")} /></span>} rules={{ validate: value => validateRateList(value, meta.load_defaults.max_request_rates, meta.load_defaults.max_request_rate, t) }}>{f => <Input {...f} value={f.value ?? ""} placeholder="1, 2, 4, 8" />}</FormField></div><div><FormField control={control} name="point_duration_s" label={<span className="inline-flex items-center gap-1">{t("wizard.pointDuration")}<HelpTip content={t("wizard.pointDurationHelp", { min: meta.load_defaults.min_open_loop_requests })} /></span>}>{f => <NumberInput {...f} min={meta.load_defaults.min_point_duration_s} max={meta.load_defaults.max_point_duration_s} unit="s" />}</FormField></div></div>}
 					{/* An arrival-rate scan has no concurrency list; the field's value stays in the form for switching back. */}
-					{!openLoop && <div className="grid grid-cols-2 gap-3"><div><FormField control={control} name="concurrency" label={t(dataset === "agentic" ? "agentic.concurrency" : mode === "grid" ? "wizard.concurrencyList" : "wizard.initialConcurrency")} description={dataset === "agentic" ? t("agentic.concurrencyHelp") : undefined}>{f => <Input {...f} value={f.value ?? ""} />}</FormField></div>{dataset !== "agentic" && mode !== "grid" && <div><FormField control={control} name="max_concurrency" label={t("wizard.maxConcurrency")}>{f => <NumberInput {...f} min={1} max={4096} />}</FormField></div>}</div>}
+					{!openLoop && <div className="grid grid-cols-2 gap-3"><div><FormField control={control} name="concurrency" label={t(dataset === "agentic" ? "agentic.concurrency" : mode === "grid" ? "wizard.concurrencyList" : "wizard.initialConcurrency")} description={dataset === "agentic" ? t("agentic.concurrencyHelp") : undefined} rules={{ validate: value => validatePositiveIntList(value, t) }}>{f => <Input {...f} value={f.value ?? ""} />}</FormField></div>{dataset !== "agentic" && mode !== "grid" && <div><FormField control={control} name="max_concurrency" label={t("wizard.maxConcurrency")}>{f => <NumberInput {...f} min={1} max={4096} />}</FormField></div>}</div>}
 					{reusesSamples && <Notice role="alert"  tone="warning" title={t("wizard.sampleReuseWarning")} />}
 					<Accordion type="single" collapsible value={advanced ? "advanced" : ""} onValueChange={(next: string) => setAdvanced(next === "advanced")}>
 						<AccordionItem value="advanced"><AccordionTrigger>{t("wizard.advanced")}</AccordionTrigger>

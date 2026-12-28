@@ -113,6 +113,7 @@ type cachedView struct {
 	dirs      map[string][]FileInfo
 	stats     map[string]FileInfo
 	reads     map[rangeKey][]byte
+	indexes   map[string][]string
 	readBytes int64
 }
 

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -64,10 +65,17 @@ func (f *fakeSources) SuggestScope(context.Context, time.Time, int, int) (Sugges
 }
 
 func (f *fakeSources) Snapshot(_ context.Context, scope SnapshotScope) (map[string]any, error) {
+	desired, err := json.Marshal(proto.InstanceDesiredState{
+		UUID:           "inst-1",
+		ResolvedLaunch: proto.ResolvedLaunch{Argv: []string{"serve", "--api-key", "canary-launch-key"}},
+	})
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
 		"nodes":     []map[string]any{{"UUID": "n-run", "Token": "nodetoken-0123456789", "Hostname": "gpu-01"}},
 		"settings":  map[string]string{"registry_auth": `{"user":"u","password":"hunter2-long-secret"}`, "orphan_cleanup": "true"},
-		"instances": []map[string]any{{"UUID": "inst-1", "DesiredStateJSON": `{"argv":["serve","--api-key","canary-launch-key"]}`}},
+		"instances": []map[string]any{{"UUID": "inst-1", "DesiredStateJSON": string(desired)}},
 	}, nil
 }
 
@@ -250,8 +258,23 @@ func TestBundleCollectsTheWindowRedactedAndSaysWhatItSkipped(t *testing.T) {
 	if strings.Contains(settings, "hunter2-long-secret") || !strings.Contains(settings, `hunter2-***`) || !strings.Contains(settings, `"orphan_cleanup": "true"`) {
 		t.Fatalf("settings.json = %s", settings)
 	}
-	if instances := files["db/instances.json"]; !strings.Contains(instances, "--api-key") || strings.Contains(instances, "canary-launch-key") {
-		t.Fatalf("instances.json = %s", instances)
+	instances := files["db/instances.json"]
+	if strings.Contains(instances, "canary-launch-key") {
+		t.Fatalf("instances.json leaked launch secret = %s", instances)
+	}
+	var instRows []struct {
+		UUID             string `json:"UUID"`
+		DesiredStateJSON string `json:"DesiredStateJSON"`
+	}
+	if err := json.Unmarshal([]byte(instances), &instRows); err != nil || len(instRows) != 1 {
+		t.Fatalf("instances.json = %s (err=%v)", instances, err)
+	}
+	var desired proto.InstanceDesiredState
+	if err := json.Unmarshal([]byte(instRows[0].DesiredStateJSON), &desired); err != nil {
+		t.Fatalf("DesiredStateJSON = %s (err=%v)", instRows[0].DesiredStateJSON, err)
+	}
+	if !slices.Contains(desired.Argv, "--api-key") || slices.Contains(desired.Argv, "canary-launch-key") {
+		t.Fatalf("redacted DesiredStateJSON argv = %v", desired.Argv)
 	}
 	var manifest Bundle
 	if json.Unmarshal([]byte(files["manifest.json"]), &manifest) != nil || manifest.Version != "v-test" || manifest.RequestedBy != "admin" || len(manifest.Items) == 0 {

@@ -3,15 +3,20 @@ package cloudflared
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/klauspost/compress/zstd"
 )
+
+// metadataTimeout bounds one repository metadata GET (index or repodata).
+var metadataTimeout = 2 * time.Minute
 
 // BaseURL is Cloudflare's package host. The Debian pool path carries the
 // version while the RPM path does not, which is why resolving a Debian package
@@ -244,20 +249,44 @@ func decompressZstd(raw []byte) ([]byte, error) {
 }
 
 func getBytes(ctx context.Context, client *http.Client, url string, limit int64) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if client == nil {
+		client = DefaultClient()
+	}
+	reqCtx := ctx
+	if metadataTimeout > 0 {
+		var overallCancel context.CancelFunc
+		reqCtx, overallCancel = context.WithTimeout(reqCtx, metadataTimeout)
+		defer overallCancel()
+	}
+	attemptCtx, attemptCancel := context.WithCancelCause(reqCtx)
+	defer attemptCancel(nil)
+
+	req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		if ctx.Err() == nil && errors.Is(context.Cause(attemptCtx), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("GET %s: %w", url, context.DeadlineExceeded)
+		}
 		return nil, fmt.Errorf("GET %s: %w", url, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: HTTP %d", url, resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	bodyReader := io.Reader(resp.Body)
+	if defaultIdleTimeout > 0 {
+		ir := newIdleReader(resp.Body, defaultIdleTimeout, attemptCancel)
+		defer ir.stop()
+		bodyReader = ir
+	}
+	body, err := io.ReadAll(io.LimitReader(bodyReader, limit))
 	if err != nil {
+		if ctx.Err() == nil && errors.Is(context.Cause(attemptCtx), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("GET %s stalled after %s without data: %w", url, defaultIdleTimeout, context.DeadlineExceeded)
+		}
 		return nil, fmt.Errorf("GET %s: %w", url, err)
 	}
 	return body, nil

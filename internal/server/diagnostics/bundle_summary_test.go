@@ -113,14 +113,15 @@ func TestSummaryTimelineKeepsTheLatestAcrossDeployments(t *testing.T) {
 	var events []map[string]any
 	for dep, day := range []int{1, 0} { // the first deployment's are the newer
 		for i := range maxSummaryEvents {
-			events = append(events, map[string]any{"DeploymentID": dep + 1, "Code": "REPLICA_REBUILT",
+			events = append(events, map[string]any{"DeploymentID": float64(dep + 1), "Code": "REPLICA_REBUILT",
 				"CreatedAt": base.AddDate(0, 0, day).Add(time.Duration(i) * time.Minute).Format(time.RFC3339Nano)})
 		}
 	}
-	events = append(events, map[string]any{"DeploymentID": 2, "Code": "UNIT_RETRY_EXHAUSTED", "CreatedAt": base.AddDate(0, 0, 2).Format(time.RFC3339Nano)})
+	events = append(events, map[string]any{"DeploymentID": float64(2), "Code": "UNIT_RETRY_EXHAUSTED", "CreatedAt": base.AddDate(0, 0, 2).Format(time.RFC3339Nano)})
 	text := renderBundleSummary(Bundle{}, map[string]any{
-		"events":      events,
-		"deployments": []map[string]any{{"ID": 1, "Name": "a|b", "State": "running", "Engine": "vllm", "Image": "img:v1"}},
+		"events":            events,
+		"deployments":       []map[string]any{{"ID": float64(1), "Name": "a|b", "State": "active", "Engine": "vllm", "Image": "img:v1"}},
+		"deployment_states": map[string]string{"1": "running"},
 	}, "")
 	if newer, older := strings.Count(text, "`2026-12-25T"), strings.Count(text, "`2026-12-24T"); newer != maxSummaryEvents-1 || older != 0 {
 		t.Fatalf("timeline keeps %d newer and %d older events:\n%s", newer, older, text)

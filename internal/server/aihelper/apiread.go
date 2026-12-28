@@ -37,6 +37,7 @@ var deniedRoutes = map[string]string{
 	"/api/v1/users/{id}/compute-container-quota":  "accounts' compute container quotas, for administrators in the console only",
 	"/api/v1/ssh-keys":                            "the caller's own SSH keys",
 	"/api/v1/compute-containers/{id}/logs":        "a log stream",
+	"/api/v1/compute-containers/{id}/terminal":    "an interactive terminal",
 	"/api/v1/users/{id}/identities":               "accounts' external identity subjects, for administrators in the console only",
 	"/api/v1/events":                              "a server-sent event stream",
 	"/api/v1/instances/{uuid}/logs":               "a log stream; /api/v1/logs/search reads the same lines",

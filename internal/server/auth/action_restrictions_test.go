@@ -185,3 +185,102 @@ func TestDecideAllocatesNothing(t *testing.T) {
 		t.Fatalf("the allow path allocates %v times", n)
 	}
 }
+
+// ADR 0101 decisions 5 & 6 (2026-12-11 & 2026-12-12 amendments):
+//   - default_member binds members (including UserID == 0) and never tenant admins;
+//   - tenant hard rows bind both tenant admins and members;
+//   - an owner's account row replaces that owner's default_member in that
+//     namespace alone, while another owner's default_member still binds;
+//   - releasing an owner's account row (admin override) loosens that owner's
+//     contribution to the full set rather than falling back to default_member;
+//   - role is evaluated at request time with zero allocations on the allow path.
+func TestDefaultMemberFallbackPerOwnerAndRoleSemantics(t *testing.T) {
+	r := NewActionRestrictions([]RestrictionRow{
+		// Owner A: tenant hard row caps both admins and members to deployments.{read,create,update} + users.read;
+		// default_member limits members to deployments.read only;
+		// account 7 gets deployments.{read,create} (wider than fallback, still bounded by hard row);
+		// account 8 has only an extension row (so core still falls back to A's default_member);
+		// account 9 had an account row that an admin override released (must NOT fall back to A's default_member).
+		{Owner: "a", TenantID: 2, Allow: []string{"deployments.create", "deployments.read", "deployments.update", "users.read"}},
+		{Owner: "a", TenantID: 2, DefaultMember: true, Allow: []string{"deployments.read"}},
+		{Owner: "a", TenantID: 2, DefaultMember: true, Extension: "acme_reports", Allow: []string{"acme_reports.read"}},
+		{Owner: "a", TenantID: 2, UserID: 7, Allow: []string{"deployments.create", "deployments.read"}},
+		{Owner: "a", TenantID: 2, UserID: 8, Extension: "acme_reports", Allow: []string{"acme_reports.export", "acme_reports.read"}},
+		{Owner: "a", TenantID: 2, UserID: 9, Allow: []string{"deployments.read"}, Released: true},
+		// Owner B: default_member limits members to deployments.{read,create,update}, no account rows.
+		{Owner: "b", TenantID: 2, DefaultMember: true, Allow: []string{"deployments.create", "deployments.read", "deployments.update"}},
+		// Owner C in tenant 3: ONLY a default_member row and a released account row for user 5.
+		{Owner: "c", TenantID: 3, DefaultMember: true, Allow: []string{"deployments.read"}},
+		{Owner: "c", TenantID: 3, UserID: 5, Allow: []string{"deployments.read"}, Released: true},
+	})
+
+	for _, c := range []struct {
+		name   string
+		claims Claims
+		action Action
+		want   Ceiling
+	}{
+		// Tenant 2 member without account row (user 10): bound by A.hard ∩ A.default_member ∩ B.default_member = {deployments.read}.
+		{"member without account row, allowed", Claims{TenantID: 2, UserID: 10, Role: "user", Restrictions: r}, ActionDeploymentsRead, CeilingAllows},
+		{"member without account row, blocked by default_member", Claims{TenantID: 2, UserID: 10, Role: "user", Restrictions: r}, ActionDeploymentsCreate, CeilingActionNotAllowed},
+		// Member with UserID 0 IS bound by default_member.
+		{"member user 0, allowed", Claims{TenantID: 2, UserID: 0, Role: "user", Restrictions: r}, ActionDeploymentsRead, CeilingAllows},
+		{"member user 0, blocked by default_member", Claims{TenantID: 2, UserID: 0, Role: "user", Restrictions: r}, ActionDeploymentsCreate, CeilingActionNotAllowed},
+		// Tenant 2 admin without account row (user 10 promoted to admin): bound by A.hard ONLY (never default_member!).
+		{"tenant admin without account row, unaffected by default_member", Claims{TenantID: 2, UserID: 10, Role: RoleAdmin, Restrictions: r}, ActionDeploymentsUpdate, CeilingAllows},
+		{"tenant admin without account row, allowed users.read by hard row", Claims{TenantID: 2, UserID: 10, Role: RoleAdmin, Restrictions: r}, ActionUsersRead, CeilingAllows},
+		{"tenant admin without account row, blocked by hard row", Claims{TenantID: 2, UserID: 10, Role: RoleAdmin, Restrictions: r}, ActionDeploymentsDelete, CeilingActionNotAllowed},
+		// Member 7: A uses account row {read,create}; B uses default_member {read,create,update}; intersection = {read,create}.
+		{"member 7 overrides A fallback with account row", Claims{TenantID: 2, UserID: 7, Role: "user", Restrictions: r}, ActionDeploymentsCreate, CeilingAllows},
+		{"member 7 still blocked on update", Claims{TenantID: 2, UserID: 7, Role: "user", Restrictions: r}, ActionDeploymentsUpdate, CeilingActionNotAllowed},
+		// Tenant admin 7: A.hard ∩ A.account(7) = {read,create} (still bound by own account row!).
+		{"tenant admin 7 still bound by own account row", Claims{TenantID: 2, UserID: 7, Role: RoleAdmin, Restrictions: r}, ActionDeploymentsUpdate, CeilingActionNotAllowed},
+		{"tenant admin 7 allowed create", Claims{TenantID: 2, UserID: 7, Role: RoleAdmin, Restrictions: r}, ActionDeploymentsCreate, CeilingAllows},
+		// Member 8: has account row ONLY in acme_reports, so core still falls back to A's default_member {deployments.read}.
+		{"member 8 core still falls back", Claims{TenantID: 2, UserID: 8, Role: "user", Restrictions: r}, ActionDeploymentsCreate, CeilingActionNotAllowed},
+		{"member 8 core read allowed", Claims{TenantID: 2, UserID: 8, Role: "user", Restrictions: r}, ActionDeploymentsRead, CeilingAllows},
+		// Member 9: A's account row was released (overridden) -> A contributes A.hard {read,create,update} (NO fallback!), B contributes {read,create,update}.
+		{"member 9 overridden account row does not fall back to A default_member", Claims{TenantID: 2, UserID: 9, Role: "user", Restrictions: r}, ActionDeploymentsUpdate, CeilingAllows},
+		{"member 9 still bound by A hard row", Claims{TenantID: 2, UserID: 9, Role: "user", Restrictions: r}, ActionDeploymentsDelete, CeilingActionNotAllowed},
+		// Tenant 3: member 5's released account row yields full set (shadows tenant 3's default_member); member 6 is still bound.
+		{"tenant 3 member 5 released shadows default_member", Claims{TenantID: 3, UserID: 5, Role: "user", Restrictions: r}, ActionDeploymentsCreate, CeilingAllows},
+		{"tenant 3 member 6 still bound by default_member", Claims{TenantID: 3, UserID: 6, Role: "user", Restrictions: r}, ActionDeploymentsCreate, CeilingActionNotAllowed},
+		{"tenant 3 admin 6 unaffected by default_member", Claims{TenantID: 3, UserID: 6, Role: RoleAdmin, Restrictions: r}, ActionDeploymentsCreate, CeilingAllows},
+	} {
+		if got := c.claims.Decide(c.action); got != c.want {
+			t.Errorf("%s: Decide(%s) = %v, want %v", c.name, c.action, got, c.want)
+		}
+	}
+
+	// Extension namespace fallback vs account row vs admin exemption.
+	m8 := Claims{TenantID: 2, UserID: 8, Role: "user", Restrictions: r}
+	m10 := Claims{TenantID: 2, UserID: 10, Role: "user", Restrictions: r}
+	a10 := Claims{TenantID: 2, UserID: 10, Role: RoleAdmin, Restrictions: r}
+	if !m8.MayExtension("acme_reports", "acme_reports.export") {
+		t.Fatal("member 8's extension account row did not override default_member")
+	}
+	if !m10.MayExtension("acme_reports", "acme_reports.read") || m10.MayExtension("acme_reports", "acme_reports.export") {
+		t.Fatal("member 10 was not bound by extension default_member")
+	}
+	if !a10.MayExtension("acme_reports", "acme_reports.export") {
+		t.Fatal("tenant admin 10 was bound by extension default_member")
+	}
+
+	// Zero allocations on the allow hot path with default_member rows active.
+	m7 := Claims{TenantID: 2, UserID: 7, Role: "user", Restrictions: r}
+	m0 := Claims{TenantID: 2, UserID: 0, Role: "user", Restrictions: r}
+	m9 := Claims{TenantID: 2, UserID: 9, Role: "user", Restrictions: r}
+	if n := testing.AllocsPerRun(200, func() {
+		if m7.Decide(ActionDeploymentsCreate) != CeilingAllows ||
+			m10.Decide(ActionDeploymentsRead) != CeilingAllows ||
+			m0.Decide(ActionDeploymentsRead) != CeilingAllows ||
+			m9.Decide(ActionDeploymentsUpdate) != CeilingAllows ||
+			a10.Decide(ActionDeploymentsUpdate) != CeilingAllows ||
+			!m8.MayExtension("acme_reports", "acme_reports.export") ||
+			!a10.MayExtension("acme_reports", "acme_reports.export") {
+			panic("refused")
+		}
+	}); n != 0 {
+		t.Fatalf("allow path with default_member allocates %v times", n)
+	}
+}

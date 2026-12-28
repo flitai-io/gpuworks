@@ -16,7 +16,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/proto"
-	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/webterm"
@@ -123,17 +122,7 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if a.d.Terminal.Open == nil || a.d.Terminal.Sessions == nil {
-		writeErr(w, http.StatusServiceUnavailable, unavailable(errTerminalUnavailable))
-		return
-	}
-
-	// The kill switch is checked before anything about the node, so turning the
-	// feature off reports exactly that rather than an incidental complaint about
-	// the node being offline or its agent being old. Manager.Begin checks it
-	// again; this is for precedence and a clear message, not for safety.
-	if !a.d.Store.TerminalSettings().Enabled {
-		writeErr(w, http.StatusForbidden, webterm.ErrDisabled)
+	if !a.terminalsOn(w) {
 		return
 	}
 
@@ -143,12 +132,7 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	if a.d.Online != nil && !a.d.Online(node.UUID) {
-		if a.nodeSessionReconnecting(node.UUID) {
-			writeErr(w, http.StatusServiceUnavailable, messages.NodeSessionReconnectingRefusal(node.UUID))
-			return
-		}
-		writeErr(w, http.StatusServiceUnavailable, unavailable(errNodeOffline))
+	if !a.terminalNodeOnline(w, node.UUID) {
 		return
 	}
 	// Agents predating the web terminal do not advertise webterm. Refusing
@@ -193,18 +177,57 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	access := terminalAccess{every: time.Second, check: func(checkCtx context.Context) streamAccess {
+		return a.managementStreamAccess(r.WithContext(checkCtx), auth.ActionNodesTerminal)
+	}}
+	if a.d.Bus != nil {
+		sub := a.d.Bus.Subscribe(8, "management-session")
+		defer sub.Close()
+		access.changes = sub.C()
+	}
+	a.serveTerminal(w, r, webterm.Request{
+		UserID: id.claims.UserID, Username: id.claims.Username, NodeUUID: node.UUID, Target: target, Ref: ref,
+		BindSessions: store.BindWebTermAudit(r.Context(), a.audit(r), nil),
+	}, access)
+}
+
+// terminalsOn refuses while the server has no terminals or they are switched
+// off. It is asked before anything about the node, so turning the feature off
+// reports exactly that rather than an incidental complaint about the node being
+// offline or its agent being old. Manager.Begin checks the switch again; this
+// is for precedence and a clear message, not for safety.
+func (a *apiHandlers) terminalsOn(w http.ResponseWriter) bool {
+	if a.d.Terminal.Open == nil || a.d.Terminal.Sessions == nil {
+		writeErr(w, http.StatusServiceUnavailable, unavailable(errTerminalUnavailable))
+		return false
+	}
+	if !a.d.Store.TerminalSettings().Enabled {
+		writeErr(w, http.StatusForbidden, webterm.ErrDisabled)
+		return false
+	}
+	return true
+}
+
+// terminalNodeOnline refuses when the node is not connected.
+func (a *apiHandlers) terminalNodeOnline(w http.ResponseWriter, uuid string) bool {
+	if a.d.Online == nil || a.d.Online(uuid) {
+		return true
+	}
+	if a.nodeSessionReconnecting(uuid) {
+		writeErr(w, http.StatusServiceUnavailable, messages.NodeSessionReconnectingRefusal(uuid))
+	} else {
+		writeErr(w, http.StatusServiceUnavailable, unavailable(errNodeOffline))
+	}
+	return false
+}
+
+// serveTerminal opens the session req asks for and serves it on r's connection
+// until it ends. Everything about who may ask is settled.
+func (a *apiHandlers) serveTerminal(w http.ResponseWriter, r *http.Request, req webterm.Request, access terminalAccess) {
 	rows := termDimension(r.URL.Query().Get("rows"), 24)
 	cols := termDimension(r.URL.Query().Get("cols"), 80)
-
-	sess, err := a.d.Terminal.Sessions.Begin(webterm.Request{
-		UserID:       id.claims.UserID,
-		Username:     id.claims.Username,
-		NodeUUID:     node.UUID,
-		Target:       target,
-		Ref:          ref,
-		ClientIP:     clientIP(r),
-		BindSessions: store.BindWebTermAudit(r.Context(), a.audit(r)),
-	})
+	req.ClientIP = clientIP(r)
+	sess, err := a.d.Terminal.Sessions.Begin(req)
 	if err != nil {
 		writeErr(w, terminalStatus(err), err)
 		return
@@ -216,12 +239,12 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{})
 	if err != nil {
 		_ = sess.Close(webterm.ReasonServerError)
-		a.d.Log.Warn("terminal ws accept failed", "node", node.UUID, "err", err)
+		a.d.Log.Warn("terminal ws accept failed", "node", req.NodeUUID, "err", err)
 		return
 	}
 	c.SetReadLimit(termMaxClientMsg)
 
-	stream, err := a.d.Terminal.Open(node.UUID, target, ref, rows, cols, int(sess.Grace.Seconds()))
+	stream, err := a.d.Terminal.Open(req.NodeUUID, req.Target, req.Ref, rows, cols, int(sess.Grace.Seconds()))
 	if err != nil {
 		writeTermServerMsg(r.Context(), c, termServerMsg{Type: "error", Message: err.Error()})
 		_ = c.Close(websocket.StatusInternalError, "open terminal")
@@ -229,15 +252,7 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var changes <-chan bus.Event
-	if a.d.Bus != nil {
-		sub := a.d.Bus.Subscribe(8, "management-session")
-		defer sub.Close()
-		changes = sub.C()
-	}
-	reason := bridgeTerminal(r.Context(), c, stream, sess, func(checkCtx context.Context) streamAccess {
-		return a.managementStreamAccess(r.WithContext(checkCtx), auth.ActionNodesTerminal)
-	}, changes)
+	reason := bridgeTerminal(r.Context(), c, stream, sess, access)
 	_ = stream.Close()
 	// Close the browser WebSocket before finalizing the audit record: a slow or
 	// stalled store write during leader failover must not keep the browser's
@@ -254,7 +269,7 @@ func terminalStatus(err error) int {
 	switch {
 	case errors.Is(err, webterm.ErrDisabled):
 		return http.StatusForbidden
-	case errors.Is(err, webterm.ErrNodeBusy), errors.Is(err, webterm.ErrClusterBusy):
+	case errors.Is(err, webterm.ErrNodeBusy), errors.Is(err, webterm.ErrClusterBusy), errors.Is(err, webterm.ErrComputeContainerBusy):
 		return http.StatusTooManyRequests
 	default:
 		return http.StatusInternalServerError
@@ -306,6 +321,10 @@ func intPtr32(v int32) *int32 { return &v }
 // an indistinguishable connection failure.
 func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
+	nodeRow, ok := a.requireNode(w, uuid)
+	if !ok {
+		return
+	}
 	cfg := a.d.Store.TerminalSettings()
 	total, node := 0, 0
 	if a.d.Terminal.Sessions != nil {
@@ -331,7 +350,7 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 	// Container terminals are runtime-specific. Docker has a true exec/attach;
 	// udocker advertises a controlled shell that starts a fresh proot process and
 	// reconstructs the workload context from its persisted spec.
-	containerSupported, containerReason, containerRuntime, containerCapability := a.containerTerminalPreflight(uuid)
+	containerSupported, containerReason, containerRuntime, containerCapability := a.containerTerminalPreflight(uuid, nodeRow)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enabled":              cfg.Enabled,
@@ -354,10 +373,13 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 // primitive (for example Docker). udocker uses its own bit because the shell is
 // simulated through a fresh proot invocation with explicit workload context;
 // the UI can explain that relationship without pretending it is an attach.
-func (a *apiHandlers) containerTerminalPreflight(uuid string) (supported bool, reason, runtimeName, capability string) {
-	n, err := a.d.Store.NodeByUUID(uuid)
-	if err != nil {
-		return false, errNodeOffline.Error(), "", proto.CapWebtermContainer
+func (a *apiHandlers) containerTerminalPreflight(uuid string, n *store.Node) (supported bool, reason, runtimeName, capability string) {
+	if n == nil {
+		var err error
+		n, err = a.d.Store.NodeByUUID(uuid)
+		if err != nil {
+			return false, errNodeOffline.Error(), "", proto.CapWebtermContainer
+		}
 	}
 	runtimeName = strings.ToLower(strings.TrimSpace(n.RuntimeDriver))
 	if runtimeName == "" {
@@ -384,7 +406,11 @@ func isUdockerRuntime(name string) bool {
 // terminalSessionsList returns recent audit records (metadata only; no terminal
 // content is ever stored).
 func (a *apiHandlers) terminalSessionsList(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	limit, ok := parseOptionalPositiveInt(r.URL.Query().Get("limit"))
+	if !ok {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "limit must be a positive integer", map[string]any{"field": "limit", "detail": "limit must be a positive integer"})
+		return
+	}
 	rows, err := a.d.Store.TerminalSessions(limit)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

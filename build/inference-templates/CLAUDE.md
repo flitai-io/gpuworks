@@ -19,7 +19,7 @@
   - 截图、示例输出；
   - 压测脚本和压测结果。
 
-  验证证据写在 PR 描述里。
+  验证证据记在 `gpuworks-artifacts`（内置模板 `model.yaml` 变更强制要求），并在 PR/MR 描述里摘要说明。
 - **构建可重现**：同样的输入产出逐字节相同的文件（固定 mtime、文件顺序和 gzip 头）。资产配方提交前确认产物和已提交的资产一致。
 - **配方有测试时，接进 Makefile 的 `test-inference-template-assets`**，CI 会跑它。
 
@@ -31,6 +31,7 @@
   3. 再在模板里使用。
 - `assets/` 只放随包分发的小文件。镜像、权重、框架库和 venv 不进 assets（规范 `assets[]` 一节），大小上限由导入校验强制。
 - 内置模板的镜像必须能从公网直接拉取，runner 镜像要符合 tag 文法，见根目录规约。换掉内置模板正在用的镜像前，要先在真机上做一次部署和对话。
+- **必须配套 `gpuworks-artifacts` 记录**：变更（新增、修改或删除）`internal/server/inferencecatalog/seed/catalog/models/**/model.yaml` 已纳入 `scripts/change-record-rules.txt` 的 `decision` 门禁（GitLab MR 与本地 `make test` 自动拦截）；GitHub PR 如未在 `gpuworks-artifacts` 补齐 `plan.md`（含 `decision`/`rejected` 与真机验证记录），评审阶段直接拒绝合并并要求先补充 artifacts。
 
 ## 评测与压测
 

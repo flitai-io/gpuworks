@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -22,7 +23,7 @@ func (a *apiHandlers) cancelModelDownload(w http.ResponseWriter, r *http.Request
 	}
 	modelID := parseUint(chi.URLParam(r, "id"))
 	if modelID == 0 {
-		writeErr(w, http.StatusBadRequest, store.ErrNotFound)
+		writeErr(w, http.StatusNotFound, store.ErrNotFound)
 		return
 	}
 	model, err := a.d.Store.GetModel(modelID)
@@ -30,13 +31,16 @@ func (a *apiHandlers) cancelModelDownload(w http.ResponseWriter, r *http.Request
 		writeStoreErr(w, r, err)
 		return
 	}
-	var storage *store.Storage
-	if req.StorageID == 0 && strings.TrimSpace(req.NodeUUID) != "" {
-		node, nodeErr := a.d.Store.NodeByUUID(req.NodeUUID)
-		if nodeErr != nil {
-			writeStoreErr(w, r, nodeErr)
+	var node *store.Node
+	if uuid := strings.TrimSpace(req.NodeUUID); uuid != "" {
+		node, err = a.d.Store.NodeByUUID(uuid)
+		if err != nil {
+			writeStoreErr(w, r, err)
 			return
 		}
+	}
+	var storage *store.Storage
+	if req.StorageID == 0 && node != nil {
 		storage, err = a.localStorageForNode(modelID, node, 0)
 	} else {
 		storage, err = a.targetStorage(req.StorageID)
@@ -47,19 +51,18 @@ func (a *apiHandlers) cancelModelDownload(w http.ResponseWriter, r *http.Request
 	}
 	ref := store.FileRef{ModelID: modelID, StorageID: storage.ID}
 	if !proto.StorageShared(storage.Type) {
-		if strings.TrimSpace(req.NodeUUID) == "" {
+		if node == nil {
 			writeErr(w, http.StatusBadRequest, store.ErrModelDownloadInactive)
-			return
-		}
-		node, err := a.d.Store.NodeByUUID(req.NodeUUID)
-		if err != nil {
-			writeStoreErr(w, r, err)
 			return
 		}
 		ref.NodeID = node.ID
 	}
 	row, err := a.d.Store.ModelFileAt(ref)
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeErr(w, http.StatusConflict, store.ErrModelDownloadInactive)
+			return
+		}
 		writeStoreErr(w, r, err)
 		return
 	}

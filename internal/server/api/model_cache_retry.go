@@ -26,13 +26,30 @@ func (a *apiHandlers) retryModelCache(w http.ResponseWriter, r *http.Request) {
 		invalid(w, nil)
 		return
 	}
+	modelID := parseUint(chi.URLParam(r, "id"))
+	if modelID == 0 {
+		writeErr(w, http.StatusNotFound, store.ErrNotFound)
+		return
+	}
+	if _, err := a.d.Store.GetModel(modelID); err != nil {
+		writeStoreErr(w, r, err)
+		return
+	}
+	if _, err := a.d.Store.StorageByID(request.StorageID); err != nil {
+		writeStoreErr(w, r, err)
+		return
+	}
 	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))
 	if err != nil {
 		writeStoreErr(w, r, err)
 		return
 	}
-	ref := store.FileRef{ModelID: parseUint(chi.URLParam(r, "id")), NodeID: node.ID, StorageID: request.StorageID}
+	ref := store.FileRef{ModelID: modelID, NodeID: node.ID, StorageID: request.StorageID}
 	if _, err := a.d.Store.ModelFileAt(ref); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeProductError(w, http.StatusConflict, ErrorModelCacheRetryBlocked, "no cache copy exists at this location", nil)
+			return
+		}
 		writeStoreErr(w, r, err)
 		return
 	}

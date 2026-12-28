@@ -151,6 +151,20 @@ test("the UI and architecture gates enforce copy budgets", (t) => {
   assert.doesNotMatch(inline.stderr, /Page\.tsx:1/);
   assert.doesNotMatch(inline.stderr, /Page\.tsx:4/, "a HelpTip in a section title's extra is the HelpTip the rule asks for");
   writeFileSync(page, "");
+  // Console overlays copied into ui/src/extensions/<id>/ are not this repository's code,
+  // while files directly under ui/src/extensions/ belong to this repository and are still audited.
+  mkdirSync(join(root, "ui/src/extensions/auditext/parts"), { recursive: true });
+  writeFileSync(join(root, "ui/src/extensions/auditext/parts/EventDrawer.tsx"), '<p className="muted">{t("objectRequestedHelp")}</p>\n');
+  const withOverlay = run(JSON.stringify({ infoHelp: "说明" }));
+  assert.equal(withOverlay.status, 0, withOverlay.stderr);
+  assert.match(withOverlay.stdout, /ui_copy_inline_help_refs 0\/0 \(max\)/);
+  const extSdkFile = join(root, "ui/src/extensions/Shell.tsx");
+  writeFileSync(extSdkFile, '<p className="muted">{t("infoHelp")}</p>\n');
+  const extDirect = run(JSON.stringify({ infoHelp: "说明" }));
+  assert.equal(extDirect.status, 1);
+  assert.match(extDirect.stderr, /inlinehelp\textensions\/Shell\.tsx:1/);
+  unlinkSync(extSdkFile);
+  rmSync(join(root, "ui/src/extensions/auditext"), { recursive: true, force: true });
   writeFileSync(join(enDir, "common.json"), JSON.stringify({ title: "x".repeat(241) }));
   const english = run(JSON.stringify({ title: "短标题" }));
   assert.equal(english.status, 1);
@@ -201,6 +215,30 @@ test("the UI and architecture gates enforce copy budgets", (t) => {
   const slack = run(JSON.stringify({ title: "短标题" }));
   assert.equal(slack.status, 0, slack.stderr);
   assert.match(slack.stderr, /WARNING: ui_copy_long_strings is below its budget \(0 < 1\)/);
+
+  // Settings pages own /settings#<tab> in location.hash, so useSearchParams is
+  // forbidden in both SettingsPage.tsx and ui/src/pages/settings/, while a
+  // comment mentioning it is allowed.
+  mkdirSync(join(root, "ui/src/pages/settings"), { recursive: true });
+  const settingsHost = join(root, "ui/src/pages/SettingsPage.tsx");
+  const settingsTab = join(root, "ui/src/pages/settings/Tab.tsx");
+  writeFileSync(settingsHost, "// Do not call useSearchParams here: it clears location.hash.\nexport const SettingsPage = () => null;\n");
+  writeFileSync(settingsTab, "export const Tab = () => null;\n");
+  const settingsCommentOk = run(JSON.stringify({ title: "短标题" }));
+  assert.equal(settingsCommentOk.status, 0, settingsCommentOk.stderr);
+  assert.match(settingsCommentOk.stdout, /settings pages preserve \/settings#<tab> hash/);
+
+  writeFileSync(settingsHost, 'import { useSearchParams } from "react-router-dom";\nexport const SettingsPage = () => { const [p] = useSearchParams(); return p; };\n');
+  const settingsHostBad = run(JSON.stringify({ title: "短标题" }));
+  assert.equal(settingsHostBad.status, 1);
+  assert.match(settingsHostBad.stderr, /SettingsPage\.tsx/);
+
+  writeFileSync(settingsHost, "export const SettingsPage = () => null;\n");
+  writeFileSync(settingsTab, 'import { useSearchParams } from "react-router-dom";\nexport const Tab = () => { const [p] = useSearchParams(); return p; };\n');
+  const settingsTabBad = run(JSON.stringify({ title: "短标题" }));
+  assert.equal(settingsTabBad.status, 1);
+  assert.match(settingsTabBad.stderr, /pages\/settings\/Tab\.tsx/);
+  rmSync(join(root, "ui/src/pages"), { recursive: true, force: true });
 });
 
 // The --base glue reads each changed locale file at the base with git show,

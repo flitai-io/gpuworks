@@ -71,6 +71,67 @@ test("label selector offers the scope's labels, asks the server which nodes matc
  assert.equal(screen.queryByText("Matching 2 nodes: worker-a, worker-b"), null);
 });
 
+test("placement label selector preserves malformed and duplicate picks verbatim, surfaces validation errors, and skips node lookup", async () => {
+ const fleet = installFleet(api as never, nodes as never);
+ const user = userEvent.setup({ document: dom.window.document });
+ const form = createDeployForm();
+ render(wrap(<DeploymentForm form={form}><NodePlacementLabels scope={{ state: ["online"] }} /></DeploymentForm>));
+ const select = screen.getByRole("combobox");
+
+ const addToken = async (token: string) => {
+  await user.type(select, token);
+  fireEvent.keyDown(select, { key: "Enter", keyCode: 13, which: 13 });
+ };
+ const clearAll = async () => {
+  const clearBtn = screen.queryByRole("button", { name: /clear/i });
+  if (clearBtn) await user.click(clearBtn);
+  else form.setFieldValue("node_labels", []);
+ };
+
+ // Missing "=" is preserved verbatim (never rewritten to "pool="), fails validation, skips nodesPage.
+ await addToken("pool");
+ assert.deepEqual(form.getFieldValue("node_labels"), ["pool"]);
+ assert.ok(await screen.findByText("Labels must be key=value: pool"));
+ assert.equal(screen.queryByText("pool="), null);
+ await assert.rejects(() => form.validateFields());
+ assert.equal(fleet.pages.length, 0);
+
+ // Empty key "=bar" is preserved verbatim, fails validation, skips nodesPage.
+ await clearAll();
+ await addToken("=bar");
+ assert.deepEqual(form.getFieldValue("node_labels"), ["=bar"]);
+ assert.ok(await screen.findByText("Labels must be key=value: =bar"));
+ await assert.rejects(() => form.validateFields());
+ assert.equal(fleet.pages.length, 0);
+
+ // Reserved system key with empty value fails validation and skips nodesPage.
+ await clearAll();
+ await addToken("gpuworks.ai/vendor=");
+ assert.deepEqual(form.getFieldValue("node_labels"), ["gpuworks.ai/vendor="]);
+ assert.ok(await screen.findByText("Labels must be key=value: gpuworks.ai/vendor="));
+ await assert.rejects(() => form.validateFields());
+ assert.equal(fleet.pages.length, 0);
+
+ // Duplicate keys are both preserved verbatim (never silently overwritten), fail validation, skip nodesPage.
+ await clearAll();
+ await addToken("zone=a");
+ await waitFor(() => assert.equal(fleet.pages.length, 1));
+ await addToken("zone=b");
+ assert.deepEqual(form.getFieldValue("node_labels"), ["zone=a", "zone=b"]);
+ assert.ok(await screen.findByText(locale.labels.duplicate));
+ await assert.rejects(() => form.validateFields());
+ assert.equal(fleet.pages.length, 1, "nodesPage must not be queried while duplicate keys exist");
+
+ // Removing the duplicate restores validity and resumes matching.
+ const dupChip = screen.getByText("zone=b").closest('[data-slot="combobox-chip"]') as HTMLElement;
+ await user.click(dupChip.querySelector<HTMLButtonElement>('[data-slot="combobox-chip-remove"]')!);
+ assert.deepEqual(form.getFieldValue("node_labels"), ["zone=a"]);
+ await form.validateFields();
+ assert.equal(screen.queryByText(locale.labels.duplicate), null);
+ assert.ok(await screen.findByText("Matching 1 nodes: worker-a"));
+ assert.deepEqual(fleet.pages.at(-1)?.label, ["zone=a"]);
+});
+
 test("node label editor retains failed edits and submits exact replacements", async () => {
  let saved: NodeType | undefined; const bodies: Record<string,string>[] = []; let fail = true;
  api.updateNodeLabels = async (uuid, labels) => {

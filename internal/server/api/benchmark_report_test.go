@@ -255,3 +255,76 @@ func TestBenchmarkReportRedactsMultiValueAndPrefixedFlagsForAllCallers(t *testin
 		}
 	}
 }
+
+func TestBenchmarkReportRedactsAllCanariesForBothAdminAndReadOnly(t *testing.T) {
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	snapshot, err := json.Marshal(map[string]any{
+		"target_kind": "instance",
+		"engine":      "vllm",
+		"base_url":    "https://ghp_SECRET123456@github.com/org/repo?token=QUERY_SECRET",
+		"entrypoint":  []string{"vllm", "--api-key", "E1", "E2"},
+		"argv": []string{
+			"serve", "/model",
+			"--api-key", "K1", "K2",
+			"--hf-token", "hf_secret",
+			"--extra", "sk-canary1234567890abcdef",
+			"--hdr", "Bearer bearer_tok_123",
+			"--port", "8123",
+		},
+		"docker_args": []string{
+			"-e", "HTTP_PROXY=http://u:dock_pass@host:8080",
+			"-e", "AUTHORIZATION=Bearer dock_tok",
+		},
+		"env": map[string]string{
+			"HTTP_PROXY":      "http://u:env_pass@host:8080",
+			"AUTHORIZATION":   "Bearer env_tok",
+			"PRIVATE_KEY_PEM": "pem_secret",
+			"OTHER":           "sk-canary1234567890abcdef",
+			"PLAIN":           "plain_nonsec_val",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := rig.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
+		Name: "canary report", TargetKind: "instance", Model: "m", LoadOrigin: "server", State: "done",
+		TargetSnapshot: string(snapshot),
+	}, store.BenchmarkConflictStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.st.InTenant(store.DefaultTenantID).UpsertBenchmarkPoint(&store.BenchmarkPoint{
+		RunID: run.ID, Seq: 1, State: "done", Concurrency: 1, Success: 4, ActualISL: 128, ActualOSL: 32, OutputTput: 50, TotalTput: 70, RequestTput: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	secrets := []string{
+		"ghp_SECRET123456", "QUERY_SECRET", "E1", "E2", "K1", "K2",
+		"hf_secret", "sk-canary1234567890abcdef", "bearer_tok_123",
+		"dock_pass", "dock_tok", "env_pass", "env_tok", "pem_secret",
+	}
+	for _, caller := range launchCallers(rig) {
+		for _, format := range []string{"md", "html", "csv"} {
+			rec := rig.do(caller.bearer, http.MethodGet, fmt.Sprintf("/api/v1/benchmarks/%d/report?format=%s", run.ID, format), "")
+			body := rec.Body.String()
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s %s report = %d %s", caller.name, format, rec.Code, body)
+			}
+			for _, secret := range secrets {
+				if strings.Contains(body, secret) {
+					t.Errorf("%s %s report leaked %q", caller.name, format, secret)
+				}
+			}
+			if !caller.edits && strings.Contains(body, "plain_nonsec_val") {
+				t.Errorf("%s %s report leaked non-secret env value to read-only caller", caller.name, format)
+			}
+			if caller.edits && format == "csv" && !strings.Contains(body, "plain_nonsec_val") {
+				t.Errorf("%s %s report lost non-secret env value for editor caller", caller.name, format)
+			}
+			if !strings.Contains(body, "8123") {
+				t.Errorf("%s %s report lost benign port 8123", caller.name, format)
+			}
+		}
+	}
+}

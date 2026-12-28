@@ -32,7 +32,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/batch/consoleapi"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
-	"gpuworks.ai/gpuworks/internal/server/computecontainer"
 	"gpuworks.ai/gpuworks/internal/server/controller"
 	"gpuworks.ai/gpuworks/internal/server/countlimit"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
@@ -96,11 +95,11 @@ type App struct {
 	// package).
 	proxyAcct         *proxy.Accountant
 	proxy             *proxy.Proxy
-	health            *healthcheck.Checker      // the deployments' health checks
-	cards             *cardHealth               // each card's checks and their failure records
-	computeContainers *computecontainer.Service // the compute containers
-	batches           *batch.Service            // the Batch API's executor and files
-	telemetry         *telemetryService         // the request trace export
+	health            *healthcheck.Checker // the deployments' health checks
+	cards             *cardHealth          // each card's checks and their failure records
+	computeContainers computeContainers    // the compute containers
+	batches           *batch.Service       // the Batch API's executor and files
+	telemetry         *telemetryService    // the request trace export
 	// bundles reaches the diagnostics collections the other members of a
 	// control-plane cluster keep (diagnostics.PeerRouter).
 	bundles *diagnostics.PeerRouter
@@ -482,7 +481,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		Benchmarks:         api.BenchmarkHooks{ArtifactDir: artifactDir, Tokenizers: tokenizers, Executions: a.benchmarks, FetchDetail: benchmarkDetailFetcher(materials)},
 		Recovery:           recoveryProbe{recoverer},
 		Diagnostics:        diag,
-		ComputeContainers:  a.newComputeContainers(st),
+		ComputeContainers:  a.newComputeContainers(st, master),
 	}
 	if err := startExtensions(cfg, a, master, &apiDeps); err != nil {
 		return nil, err
@@ -499,7 +498,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 
 	// No read/write timeouts: the agent WS and SSE are long-lived. The WS
 	// route bypasses these via hijacking; SSE flushes keepalives.
-	a.http = &http.Server{Handler: handler}
+	a.http = &http.Server{Handler: a.computeContainers.doors.Wrap(handler)}
 	return a, nil
 }
 

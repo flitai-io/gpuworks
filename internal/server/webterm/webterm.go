@@ -39,7 +39,12 @@ var (
 	ErrNodeBusy = errors.New("too many terminal sessions on this node")
 	// ErrClusterBusy means the platform-wide limit is reached.
 	ErrClusterBusy = errors.New("too many terminal sessions on this platform")
+	// ErrComputeContainerBusy means this compute container is at its limit.
+	ErrComputeContainerBusy = errors.New("too many terminal sessions in this container")
 )
+
+// maxPerComputeContainer bounds the sessions of one compute container.
+const maxPerComputeContainer = 8
 
 // Settings is the operator-configurable web terminal policy read per admission.
 type Settings struct {
@@ -98,6 +103,12 @@ type Request struct {
 	Target   string // store's host | container
 	Ref      string // container id when Target is container
 	ClientIP string
+	// ComputeContainer marks a session in the compute container Ref, which its owner
+	// works in. The limits per node and platform protect machines from
+	// administrators' shells, so it does not count towards them but towards
+	// its container's own; and output keeps it open as input does, so that
+	// watching a training run is not taken for having left.
+	ComputeContainer bool
 	// BindSessions optionally binds caller audit state to the session store
 	// for this admission.
 	BindSessions func(Sessions) Sessions
@@ -109,9 +120,10 @@ type Manager struct {
 	now      func() time.Time // injectable for tests
 	idleOver time.Duration    // see WithIdleTimeout
 
-	mu      sync.Mutex
-	perNode map[string]int
-	total   int
+	mu                  sync.Mutex
+	perNode             map[string]int
+	perComputeContainer map[string]int
+	total               int
 }
 
 // Option configures a Manager.
@@ -134,7 +146,7 @@ func WithClock(now func() time.Time) Option {
 
 // New returns a Manager backed by s.
 func New(s Sessions, opts ...Option) *Manager {
-	m := &Manager{sessions: s, now: time.Now, perNode: map[string]int{}}
+	m := &Manager{sessions: s, now: time.Now, perNode: map[string]int{}, perComputeContainer: map[string]int{}}
 	for _, o := range opts {
 		o(m)
 	}
@@ -154,20 +166,12 @@ func (m *Manager) Begin(req Request) (*Session, error) {
 		return nil, ErrDisabled
 	}
 
-	m.mu.Lock()
-	if m.total >= cfg.MaxGlobal {
-		m.mu.Unlock()
-		return nil, ErrClusterBusy
-	}
-	if m.perNode[req.NodeUUID] >= cfg.MaxPerNode {
-		m.mu.Unlock()
-		return nil, ErrNodeBusy
-	}
 	// Reserve the slot before the (slower) database write so two concurrent
 	// admissions cannot both pass the check.
-	m.perNode[req.NodeUUID]++
-	m.total++
-	m.mu.Unlock()
+	release, err := m.reserve(cfg, req)
+	if err != nil {
+		return nil, err
+	}
 
 	sessions := m.sessions
 	if req.BindSessions != nil {
@@ -183,7 +187,7 @@ func (m *Manager) Begin(req Request) (*Session, error) {
 		// StartedAt is filled in by the store.
 	})
 	if err != nil {
-		m.release(req.NodeUUID)
+		release()
 		return nil, err
 	}
 
@@ -192,12 +196,14 @@ func (m *Manager) Begin(req Request) (*Session, error) {
 		idle = m.idleOver
 	}
 	s := &Session{
-		ID:       rec.ID,
-		NodeUUID: req.NodeUUID,
-		Grace:    cfg.Grace(),
-		mgr:      m,
-		idle:     idle,
-		expired:  make(chan struct{}),
+		ID:           rec.ID,
+		NodeUUID:     req.NodeUUID,
+		Grace:        cfg.Grace(),
+		mgr:          m,
+		release:      release,
+		idle:         idle,
+		outputCounts: req.ComputeContainer,
+		expired:      make(chan struct{}),
 	}
 	s.touch(m.now())
 	if s.idle > 0 {
@@ -206,20 +212,39 @@ func (m *Manager) Begin(req Request) (*Session, error) {
 	return s, nil
 }
 
-func (m *Manager) release(nodeUUID string) {
+// reserve takes the slot req needs; release, called once, gives it back.
+func (m *Manager) reserve(cfg Settings, req Request) (release func(), err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if n := m.perNode[nodeUUID]; n <= 1 {
-		delete(m.perNode, nodeUUID)
-	} else {
-		m.perNode[nodeUUID] = n - 1
+	if req.ComputeContainer {
+		if m.perComputeContainer[req.Ref] >= maxPerComputeContainer {
+			return nil, ErrComputeContainerBusy
+		}
+		m.perComputeContainer[req.Ref]++
+		return func() { m.giveBack(m.perComputeContainer, req.Ref, 0) }, nil
 	}
-	if m.total > 0 {
-		m.total--
+	if m.total >= cfg.MaxGlobal {
+		return nil, ErrClusterBusy
 	}
+	if m.perNode[req.NodeUUID] >= cfg.MaxPerNode {
+		return nil, ErrNodeBusy
+	}
+	m.perNode[req.NodeUUID]++
+	m.total++
+	return func() { m.giveBack(m.perNode, req.NodeUUID, 1) }, nil
 }
 
-// Active reports the number of live sessions overall and on one node.
+func (m *Manager) giveBack(slots map[string]int, key string, ofTotal int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if slots[key]--; slots[key] <= 0 {
+		delete(slots, key)
+	}
+	m.total -= ofTotal
+}
+
+// Active reports the number of live sessions overall and on one node, those of
+// compute containers aside.
 func (m *Manager) Active(nodeUUID string) (total, node int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -234,8 +259,10 @@ type Session struct {
 	// the stream header so the agent needs no settings of its own.
 	Grace time.Duration
 
-	mgr  *Manager
-	idle time.Duration
+	mgr          *Manager
+	release      func()
+	idle         time.Duration
+	outputCounts bool // as activity (Request.ComputeContainer)
 
 	lastActivity atomic.Int64 // unix nanoseconds
 	bytesIn      atomic.Int64
@@ -252,15 +279,20 @@ func (s *Session) touch(t time.Time) { s.lastActivity.Store(t.UnixNano()) }
 
 // Touch records operator input.
 //
-// Only input counts. Keying the timeout on output instead would let any
+// Only input counts, except in a compute container (Request.ComputeContainer). Keying the timeout on output instead would let any
 // long-running command hold a root shell open forever, and `watch nvidia-smi`
 // is exactly the sort of thing people leave running on a GPU node.
 func (s *Session) Touch() { s.touch(s.mgr.now()) }
 
 // AddIn counts bytes sent to the pty; AddOut counts bytes received from it.
 // Both are called once per frame, so accounting never touches a per-byte path.
-func (s *Session) AddIn(n int)  { s.bytesIn.Add(int64(n)) }
-func (s *Session) AddOut(n int) { s.bytesOut.Add(int64(n)) }
+func (s *Session) AddIn(n int) { s.bytesIn.Add(int64(n)) }
+func (s *Session) AddOut(n int) {
+	s.bytesOut.Add(int64(n))
+	if s.outputCounts {
+		s.Touch()
+	}
+}
 
 // Bytes returns the transfer totals recorded so far.
 func (s *Session) Bytes() (in, out int64) { return s.bytesIn.Load(), s.bytesOut.Load() }
@@ -304,7 +336,7 @@ func (s *Session) Close(reason string) error {
 		s.expiredOnce.Do(func() { close(s.expired) }) // stop the idle watchdog
 		in, out := s.Bytes()
 		s.closeErr = s.mgr.sessions.CloseTerminalSession(s.ID, in, out, reason)
-		s.mgr.release(s.NodeUUID)
+		s.release()
 	})
 	return s.closeErr
 }

@@ -59,6 +59,13 @@ type OpenOptions struct {
 	// data directory's server.lock on it, so the lock outlives the database.
 	// The other opens ignore it.
 	Release func()
+
+	// poolEntry, poolReturn and captureSQLDB are set only by InMemoryTestPool
+	// to hand a reset warm in-memory handle through OpenWith's single audited
+	// Store constructor without bypassing the guarded pool helpers.
+	poolEntry    *pooledDB
+	poolReturn   func() error
+	captureSQLDB **sql.DB
 }
 
 // OpenWith is Open with extension schemas.
@@ -73,6 +80,20 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 	policies := o.Policies
 	inMemory := isInMemoryDSN(dsn)
 	s := &Store{Bus: b, storeState: &storeState{audit: newAuditState(o)}}
+	if o.poolEntry != nil {
+		gdb, err := gorm.Open(replicatedDialect{sqlite.Dialector{Conn: o.poolEntry.sqlDB}}, &gorm.Config{
+			DisableAutomaticPing: true,
+			Logger:               logger.Default.LogMode(logger.Silent),
+			NowFunc:              func() time.Time { return time.Now().UTC() },
+		})
+		if err != nil {
+			return nil, fmt.Errorf("open pooled sqlite handle: %w", err)
+		}
+		watchDatabase(gdb)
+		s.db = gdb
+		s.returnToPool = o.poolReturn
+		return s, nil
+	}
 	defer func() {
 		if result == nil {
 			err = errors.Join(err, s.Close())
@@ -97,6 +118,9 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 	sqlDB, err := gdb.DB()
 	if err != nil {
 		return nil, err
+	}
+	if o.captureSQLDB != nil {
+		*o.captureSQLDB = sqlDB
 	}
 	sqlDB.SetMaxOpenConns(1)
 	gdb.Exec("PRAGMA journal_mode=WAL;")
@@ -225,6 +249,9 @@ func (s *Store) Close() error {
 		s.audit.close()
 		s.platformTokens.close()
 		s.writerGuard.reportStop()
+		if s.returnToPool != nil {
+			return s.returnToPool()
+		}
 	}
 	// A replicated store has a third pool; the pools may also be shared.
 	pools, closeErr := rawPools(s.schedulingDB, s.readDB, s.db)

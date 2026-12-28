@@ -33,7 +33,7 @@ func (s *Store) CreateStorageAudited(ctx context.Context, by Audit, row *Storage
 			}
 		}
 		if err := tx.Create(row).Error; err != nil {
-			return err
+			return storageWriteError(row.Name, err)
 		}
 		if err := replaceStorageNodes(tx, row.ID, targets); err != nil {
 			return err
@@ -143,7 +143,7 @@ func (s *Store) UpdateStorageAudited(ctx context.Context, by Audit, id uint, pat
 		}
 		if len(updates) > 0 {
 			if err := tx.Model(&Storage{}).Where("id = ?", id).Updates(updates).Error; err != nil {
-				return err
+				return storageWriteError(final.Name, err)
 			}
 		}
 		if patch.Targets != nil {
@@ -270,4 +270,11 @@ func (s *Store) PatchStorageNodeOverridesAudited(ctx context.Context, by Audit, 
 		return nil, err
 	}
 	return &storage, nil
+}
+
+func storageWriteError(name string, err error) error {
+	if isUniqueConstraint(err) {
+		return fmt.Errorf("%w: %s", ErrStorageNameTaken, name)
+	}
+	return err
 }

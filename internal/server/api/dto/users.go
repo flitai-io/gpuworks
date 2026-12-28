@@ -35,18 +35,15 @@ type User struct {
 	UpdatedAt time.Time   `json:"updated_at"`
 }
 
-// DisplayNameRequest is PUT /api/v1/users/{id}/display-name and PUT
-// /api/v1/auth/display-name (ADR 0135 decision 3): display_name is
-// required; surrounding white space is trimmed and "" clears it.
+// DisplayNameRequest is PUT /api/v1/users/{id}/display-name (ADR 0135
+// decision 3): display_name is required; surrounding white space is trimmed
+// and "" clears it.
 type DisplayNameRequest struct {
 	DisplayName *string `json:"display_name"`
 }
 
-// Me is GET /api/v1/auth/me and the answer of PUT /api/v1/auth/display-name:
-// the caller's own account. LocalAdmin is the effective floor of ADR 0071
-// decision 11, for display only. CanSetDisplayName says whether the caller
-// may set its own display name now: a login session of an account linked to
-// no external identity (ADR 0135 decision 3).
+// Me is GET /api/v1/auth/me: the caller's own account. LocalAdmin is the
+// effective floor of ADR 0071 decision 11, for display only.
 type Me struct {
 	TemplateMarketLocal  bool           `json:"template_market_local,omitempty"`
 	TemplateMarketOnline bool           `json:"template_market_online,omitempty"`
@@ -55,7 +52,6 @@ type Me struct {
 	DisplayName          string         `json:"display_name"`
 	Role                 string         `json:"role"`
 	LocalAdmin           bool           `json:"local_admin"`
-	CanSetDisplayName    bool           `json:"can_set_display_name"`
 	PasswordPolicy       PasswordPolicy `json:"password_policy"`
 	// MFAMethods are the methods of the caller's second factors (ADR 0143);
 	// empty for none, and for a platform token.

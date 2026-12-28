@@ -1,4 +1,4 @@
-package app
+package nodeforget
 
 import (
 	"context"
@@ -13,26 +13,9 @@ import (
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
-// announcedNodeDeletions follows st's NodeFleetTopic and answers, each time
-// it is called, the nodes announced deleted since the last call: what
-// forgetDeletedNodes acts on.
-func announcedNodeDeletions(t *testing.T, st *store.Store) func() []uint {
-	t.Helper()
-	sub := st.Bus.Subscribe(64, store.NodeFleetTopic)
-	t.Cleanup(sub.Close)
-	return func() []uint {
-		var out []uint
-		for {
-			select {
-			case ev := <-sub.C():
-				if c, ok := store.NodeFleetChangeOf(ev); ok && c.Kind == store.NodeDeleted {
-					out = append(out, c.NodeID)
-				}
-			default:
-				return out
-			}
-		}
-	}
+func changedNode(ev bus.Event) (uint, bool) {
+	c, ok := store.NodeFleetChangeOf(ev)
+	return c.NodeID, ok
 }
 
 // readingNodes is the store's ExistingNodeIDs, counted, whose next read can
@@ -72,7 +55,7 @@ func (r *readingNodes) readCount() int {
 // node still there is never forgotten, and a failed read forgets nothing
 // until it is tried again, with no fleet change needed.
 //
-//	go test -tags tenantguard -count=1 -run '^TestDeletedNodesAreForgottenWhoeverDeletedThem$' ./internal/server/app/
+//	go test -tags tenantguard -count=1 -run '^TestDeletedNodesAreForgottenWhoeverDeletedThem$' ./internal/server/nodeforget/
 func TestDeletedNodesAreForgottenWhoeverDeletedThem(t *testing.T) {
 	st, err := store.Open(memdb.DSN(t, ""), bus.New())
 	if err != nil {
@@ -90,7 +73,7 @@ func TestDeletedNodesAreForgottenWhoeverDeletedThem(t *testing.T) {
 		}
 	}
 	register("swept-1", "swept-2", "swept-3", "rolled-back", "late-1", "late-2")
-	sub := st.Bus.Subscribe(nodeForgetBuffer, store.NodeFleetTopic)
+	sub := st.Bus.Subscribe(32, store.NodeFleetTopic)
 	defer sub.Close()
 	// A node added is a fleet change too; it is read as still there.
 	register("kept")
@@ -112,7 +95,7 @@ func TestDeletedNodesAreForgottenWhoeverDeletedThem(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		forgetFrom(ctx, sub, reader, nil, 300*time.Millisecond,
+		from(ctx, sub, changedNode, reader, nil, 300*time.Millisecond,
 			func(ids []uint) { sessions <- slices.Clone(ids) },
 			func(ids []uint) { cards <- slices.Clone(ids) })
 	}()

@@ -179,7 +179,7 @@ func (s *Store) CreateTenant(ctx context.Context, a Audit, n NewTenant, limit fu
 		}
 		row := Tenant{Slug: n.Slug, Name: name, CreatedAt: time.Now().UTC()}
 		if err := tx.Create(&row).Error; err != nil {
-			return err
+			return tenantWriteError(err)
 		}
 		out.Tenant = TenantSummary{ID: row.ID, Slug: row.Slug, Name: row.Name, CreatedAt: row.CreatedAt}
 		if err := rec.ok(TenantAuditObject(&row)); err != nil {
@@ -205,4 +205,11 @@ func (s *Store) CreateTenant(ctx context.Context, a Audit, n NewTenant, limit fu
 		return CreatedTenant{}, err
 	}
 	return out, nil
+}
+
+func tenantWriteError(err error) error {
+	if isUniqueConstraint(err) {
+		return ErrTenantSlugTaken
+	}
+	return err
 }

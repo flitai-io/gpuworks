@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/server/auditlog"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // Bounds for TerminalSettings. Exported so the API layer validates against the
@@ -143,8 +147,9 @@ func (s *Store) CreateTerminalSession(sess *TerminalSession) (*TerminalSession, 
 
 // CreateTerminalSessionAudited inserts the TerminalSession row and appends the
 // nodes.terminal audit event naming that session in the same transaction
-// (ADR 0104 decision 4).
-func (s *Store) CreateTerminalSessionAudited(ctx context.Context, by Audit, sess *TerminalSession) (*TerminalSession, error) {
+// (ADR 0104 decision 4). A session in something with an owner names that as
+// object instead, so that the event is its tenant's.
+func (s *Store) CreateTerminalSessionAudited(ctx context.Context, by Audit, sess *TerminalSession, object *AuditObject) (*TerminalSession, error) {
 	if sess.StartedAt.IsZero() {
 		sess.StartedAt = time.Now().UTC()
 	}
@@ -153,12 +158,54 @@ func (s *Store) CreateTerminalSessionAudited(ctx context.Context, by Audit, sess
 			return err
 		}
 		rec.afterCommit(func() { s.Bus.PublishChange("terminal", uintKey(sess.ID), "started") })
+		if object != nil {
+			return rec.ok(*object)
+		}
 		return rec.ok(TerminalSessionAuditObject(sess))
 	})
 	if err != nil {
 		return nil, err
 	}
 	return sess, nil
+}
+
+// TerminalTargetSSH is the Target of an SSH connection into a compute
+// container through the gateway, kept beside the terminal sessions.
+const TerminalTargetSSH = "ssh"
+
+// SSHLogin is who connects to a compute container by SSH.
+type SSHLogin struct {
+	Account     auth.Claims
+	Fingerprint string // of the key
+	ClientAddr  string // IP:port
+}
+
+// RecordSSHSession records that login connects to compute container id, with its audit
+// event; ended closes the record with what went in and came out.
+func (s *Store) RecordSSHSession(ctx context.Context, login SSHLogin, id string) (ended func(in, out int64), err error) {
+	cc, err := s.GetComputeContainerAcrossTenants(id)
+	if err != nil {
+		return nil, err
+	}
+	node, err := s.NodeByIDContext(ctx, cc.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	ip, _, err := net.SplitHostPort(login.ClientAddr)
+	if err != nil {
+		ip = login.ClientAddr
+	}
+	who, object := login.Account, ComputeContainerAuditObject(cc)
+	sess, err := s.CreateTerminalSessionAudited(ctx, Audit{Tenant: TenantID(who.TenantID), ActorKind: auditlog.ActorSession, ActorUserID: who.UserID, ActorName: who.Username,
+		Action: auth.ActionComputeContainersConnect.Name(), ClientAddr: ip, CredentialRef: login.Fingerprint},
+		&TerminalSession{UserID: who.UserID, Username: who.Username, NodeUUID: node.UUID, Target: TerminalTargetSSH, Ref: cc.ID, ClientIP: ip}, &object)
+	if err != nil {
+		return nil, err
+	}
+	return func(in, out int64) {
+		// Left open, it is closed when the server starts next.
+		_ = s.CloseTerminalSession(sess.ID, in, out, "closed")
+	}, nil
 }
 
 // CloseTerminalSession finalises an audit record with its transfer totals.

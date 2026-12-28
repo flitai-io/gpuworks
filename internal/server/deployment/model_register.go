@@ -196,6 +196,16 @@ func (r *ModelRegistrar) Quick(req QuickModel) (model *store.Model, created bool
 	if req.Source != "huggingface" && req.Source != "modelscope" {
 		return nil, false, invalid(productError(messages.ErrorQuickRegisterSourceUnsupported, "unsupported model source", map[string]any{"source": req.Source}))
 	}
+	if req.WeightBytes != nil && *req.WeightBytes < 0 {
+		return nil, false, invalid(productError(messages.ErrorFieldInvalid,
+			"weight_bytes must be non-negative",
+			map[string]any{"field": "weight_bytes", "detail": "weight_bytes must be non-negative"}))
+	}
+	if req.ContextLength < 0 {
+		return nil, false, invalid(productError(messages.ErrorFieldInvalid,
+			"context_length must be non-negative",
+			map[string]any{"field": "context_length", "detail": "context_length must be non-negative"}))
+	}
 	req.Revision = sourceRevision(req.Source, req.Revision)
 	if req.Name == "" {
 		req.Name = req.SourceID

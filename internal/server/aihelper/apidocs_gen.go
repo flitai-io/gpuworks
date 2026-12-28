@@ -97,6 +97,8 @@ var routeDocs = map[string]string{
 
 	"/api/v1/compute-containers/{}/logs": "容器日志流（SSE），同实例日志",
 
+	"/api/v1/compute-containers/{}/terminal": "容器里的网页终端（WS upgrade），可带 `rows`、`cols`；消息格式同节点终端。每个容器最多 8 个，不占节点终端的名额；有输入或输出就不算空闲。全站关闭网页终端时 403",
+
 	"/api/v1/console/manifest": "控制台外壳在自身页面之外显示的内容 `{edition, features, nav, banners, actions}`，全部由 server 决定，控制台只负责渲染，见[控制台清单与扩展路由](#控制台清单与扩展路由)。社区版服务端返回 `{\"edition\":\"community\",\"features\":[],\"nav\":[],\"banners\":[],\"actions\":[...]}`，`actions` 是调用方的角色上限",
 
 	"/api/v1/dashboard/attention": "概览「需要关注」：每类需要处理的对象一项 `{code,count,list,filter,objects?}`，计数与列表筛选由 server 用同一谓词算出，字段见[需要关注](#需要关注)",

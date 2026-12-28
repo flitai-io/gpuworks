@@ -19,6 +19,12 @@ type Config struct {
 	Nodes    Nodes
 	Metrics  Metrics
 	Entry    Entry // nil while the site has none
+	// EntryPool are the server's ports the HTTP ports of compute containers are
+	// reached at, none when each has a host name.
+	EntryPool ccrow.PortRange
+	// EntryUnserved are the ports of EntryPool this server could not listen on;
+	// nil for none. They are given to no container.
+	EntryUnserved func() []int
 	// ServerPorts are the server's own TCP ports. Compute containers may reach them
 	// on any node: the server may run on it, and elsewhere nothing answers.
 	ServerPorts func() []int

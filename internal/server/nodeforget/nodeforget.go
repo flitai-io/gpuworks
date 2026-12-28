@@ -1,4 +1,5 @@
-package app
+// Package nodeforget drops what a member keeps in memory of deleted nodes.
+package nodeforget
 
 import (
 	"context"
@@ -7,63 +8,64 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
-	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// nodeForgetBuffer is the subscription's buffer: a chunk of deleted nodes
-// fits in it, and what overflows is coalesced by the bus, one event per node.
-const nodeForgetBuffer = store.NodeReapChunk * 2
+// Announcements are where changes to the fleet's nodes are heard.
+type Announcements struct {
+	Topic  string
+	Buffer int                                // what overflows is coalesced by the bus, one event per node
+	NodeOf func(bus.Event) (id uint, ok bool) // the node an event is about
+}
 
-// nodeForgetRetry is how long after a failed read the nodes it was for are
+// retry is how long after a failed read the nodes it was for are
 // read again, when no fleet change wakes the loop first.
-const nodeForgetRetry = 5 * time.Second
+const retry = 5 * time.Second
 
-// nodeIDReader is what forgetting deleted nodes reads: which of the nodes
+// NodeReader is what forgetting deleted nodes reads: which of the nodes
 // it heard of are still there (store.Store.ExistingNodeIDs).
-type nodeIDReader interface {
+type NodeReader interface {
 	ExistingNodeIDs(ctx context.Context, ids []uint) (map[uint]bool, error)
 }
 
-// forgetDeletedNodes drops what this member keeps in memory of the nodes
+// Deleted drops what this member keeps in memory of the nodes
 // that are deleted, whoever deleted them (a handler, a sweep, a create's
 // rollback): forgetting is the deletion's subscribers' work, never its
-// callers' (ADR 0138 decision 6). It follows store.NodeFleetTopic, read with
-// store.NodeFleetChangeOf, coalesced: each wake takes every event waiting,
+// callers' (ADR 0138 decision 6). It follows on, coalesced: each wake takes every event waiting,
 // reads once which of their nodes are still there, and hands the ids of the
 // others to each of forget in one call. It goes by what the read says, not
 // by the events' kinds: the bus keeps only a node's latest event for a
 // subscriber that falls behind, and a status report racing the deletion may
 // be announced after it. Node ids are never used again, so a node found
 // gone stays gone. A failed read forgets nothing and is retried after
-// nodeForgetRetry, or sooner with the next wake's nodes.
-func forgetDeletedNodes(ctx context.Context, b *bus.Bus, nodes nodeIDReader, log *slog.Logger, forget ...func(ids []uint)) {
+// retry, or sooner with the next wake's nodes.
+func Deleted(ctx context.Context, b *bus.Bus, on Announcements, nodes NodeReader, log *slog.Logger, forget ...func(ids []uint)) {
 	if b == nil {
 		return
 	}
-	sub := b.Subscribe(nodeForgetBuffer, store.NodeFleetTopic)
+	sub := b.Subscribe(on.Buffer, on.Topic)
 	defer sub.Close()
-	forgetFrom(ctx, sub, nodes, log, nodeForgetRetry, forget...)
+	from(ctx, sub, on.NodeOf, nodes, log, retry, forget...)
 }
 
-// forgetFrom is forgetDeletedNodes over the subscription sub, until ctx
+// from is Deleted over the subscription sub, until ctx
 // ends, reading again retryAfter a failed read.
-func forgetFrom(ctx context.Context, sub *bus.Subscription, nodes nodeIDReader, log *slog.Logger, retryAfter time.Duration, forget ...func(ids []uint)) {
+func from(ctx context.Context, sub *bus.Subscription, nodeOf func(bus.Event) (uint, bool), nodes NodeReader, log *slog.Logger, retryAfter time.Duration, forget ...func(ids []uint)) {
 	heard := map[uint]bool{}
 	take := func(ev bus.Event) {
-		if c, ok := store.NodeFleetChangeOf(ev); ok {
-			heard[c.NodeID] = true
+		if id, ok := nodeOf(ev); ok {
+			heard[id] = true
 		}
 	}
-	var retry <-chan time.Time
+	var again <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case ev := <-sub.C():
 			take(ev)
-		case <-retry:
+		case <-again:
 		}
-		retry = nil
+		again = nil
 	drain:
 		for {
 			select {
@@ -83,7 +85,7 @@ func forgetFrom(ctx context.Context, sub *bus.Subscription, nodes nodeIDReader, 
 			if ctx.Err() == nil && log != nil {
 				log.Warn("could not read which nodes were deleted; read again shortly", "nodes", len(ids), "retry_in", retryAfter, "err", err)
 			}
-			retry = time.After(retryAfter)
+			again = time.After(retryAfter)
 			continue
 		}
 		var gone []uint

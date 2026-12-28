@@ -63,8 +63,15 @@ func (t *TenantStore) createVolume(tx *gorm.DB, v ccrow.Volume) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	return id, t.mark(tx).Create(&ComputeContainerVolume{ID: id, TenantID: t.id, UserID: v.UserID, Name: v.Name,
-		StorageID: v.StorageID, LimitBytes: v.LimitBytes, State: ccrow.VolumeActive, CreatedAt: time.Now().UTC()}).Error
+	return id, computeContainerVolumeWriteError(t.mark(tx).Create(&ComputeContainerVolume{ID: id, TenantID: t.id, UserID: v.UserID, Name: v.Name,
+		StorageID: v.StorageID, LimitBytes: v.LimitBytes, State: ccrow.VolumeActive, CreatedAt: time.Now().UTC()}).Error)
+}
+
+func computeContainerVolumeWriteError(err error) error {
+	if isUniqueConstraint(err) {
+		return ccrow.ErrNameTaken
+	}
+	return err
 }
 
 // volumeNameFree refuses a name another volume of userID holds

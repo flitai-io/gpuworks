@@ -41,6 +41,8 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(functi
   // What is typed stays as it is typed while it says the value: "1.0" on the way from 1.05 to 1.02.
   useLayoutEffect(() => { setDraft((typed) => value == null ? "" : typed !== "" && Number(typed) === value ? typed : String(value)); }, [value]);
   const [uncontrolled, setUncontrolled] = useState<number | null>(null);
+  // An owner that clears its value to undefined clears what was typed before it.
+  useLayoutEffect(() => { setUncontrolled(null); }, [value]);
   const current = value === undefined ? uncontrolled : value;
   const report = (next: number | null) => {
     if (next === current) return;

@@ -39,6 +39,9 @@ const scanPage = 2000
 // order they were written, a page at a time. Each row's Weight is how many
 // requests it stands for. A day without a request table scans nothing.
 func (s *Store) ScanDay(ctx context.Context, day string, beforeMS int64, fn func(uxrecord.Request) error) error {
+	if err := validSyncDay(day); err != nil {
+		return fmt.Errorf("%w: invalid day %q", ErrBadQuery, day)
+	}
 	table := reqPrefix + day
 	var exists int
 	if err := s.reader.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name = ?`, table).Scan(&exists); err != nil {
@@ -51,6 +54,9 @@ func (s *Store) ScanDay(ctx context.Context, day string, beforeMS int64, fn func
 	for {
 		rows, err := s.reader.QueryContext(ctx, `SELECT `+reqColumns+` FROM `+table+` r WHERE r.seq > ? AND r.ts < ? ORDER BY r.seq LIMIT ?`,
 			after, beforeMS, scanPage)
+		if isNoSuchTable(err) {
+			return nil
+		}
 		if err != nil {
 			return fmt.Errorf("scan %s: %w", table, err)
 		}
@@ -70,6 +76,9 @@ func (s *Store) ScanDay(ctx context.Context, day string, beforeMS int64, fn func
 		}
 		err = rows.Err()
 		rows.Close()
+		if isNoSuchTable(err) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}

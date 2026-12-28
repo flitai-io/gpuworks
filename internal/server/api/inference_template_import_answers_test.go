@@ -100,12 +100,13 @@ func TestTemplateImportAnswersEachRefusalWhole(t *testing.T) {
 		t.Fatalf("an unreadable document asked for %d sizes", asked)
 	}
 	// The sizes are looked up before the files are asked for.
-	for i, query := range []string{"", "?overwrite=false", "?overwrite=perhaps"} {
+	for i, query := range []string{"", "?overwrite=false"} {
 		ask(query, templateYAML("acme/none", "default", readme, ""), refusedWith(400, "CATALOG_PACKAGE_REQUIRED_FOR_FILES", catalogFilesNeedPackage, nil))
 		if asked != i+1 {
 			t.Fatalf("asked for %d sizes, want %d", asked, i+1)
 		}
 	}
+	ask("?overwrite=perhaps", templateYAML("acme/none", "default", readme, ""), refusedWith(400, ErrorFieldInvalid, "overwrite must be true or false", map[string]any{"field": "overwrite", "detail": "overwrite must be true or false"}))
 	f.handler.catalogWrite.Unlock()
 
 	ask("?overwrite=true", templateYAML("acme/none", "default", readme, ""),
@@ -219,7 +220,11 @@ func TestTemplateEvaluateAnswers(t *testing.T) {
 	evaluate("", "models: []\n", refused("CATALOG_INVALID", `"params":{"detail":"`+empty+`"},`, empty))
 
 	document := f.yaml(t, "model_id="+fullTemplateID).Body.String()
-	evaluate("?overwrite=perhaps", document, refused("CATALOG_PACKAGE_REQUIRED_FOR_FILES", "", catalogFilesNeedPackage))
+	evaluate("?overwrite=false", document, refused("CATALOG_PACKAGE_REQUIRED_FOR_FILES", "", catalogFilesNeedPackage))
+	recBadOverwrite := askLibrary(t, f.handler.evaluateInferenceTemplates, http.MethodPost, "/e?overwrite=perhaps", document)
+	if recBadOverwrite.Code != 400 || !strings.Contains(recBadOverwrite.Body.String(), `"code":"FIELD_INVALID"`) {
+		t.Fatalf("invalid overwrite on evaluate: %d %s", recBadOverwrite.Code, recBadOverwrite.Body)
+	}
 	archive, _ := portableTemplate(t, "acme/new")
 	f.handler.d.CatalogPackages = nil
 	evaluate("", archive, valid)

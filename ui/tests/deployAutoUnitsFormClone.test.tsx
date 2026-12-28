@@ -97,3 +97,10 @@ test("a stored PD draft with no placement_mode reads as manual: its units keep t
     assert.deepEqual(body.placement?.pd?.roles.decode.units, [{ node_uuid: "node-1" }]);
   });
 });
+
+test("the quick and expert switch is named for the choice, not for one side of it", async () => {
+  await openDeployPage();
+  const modes = screen.getByRole("tablist", { name: deployLocale.page.modeLabel });
+  const names = [...modes.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
+  assert.deepEqual(names, [deployLocale.page.mode.quick, deployLocale.page.mode.expert]);
+});

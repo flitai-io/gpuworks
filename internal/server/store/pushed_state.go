@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auditlog"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/store/pstate"
+	"gpuworks.ai/gpuworks/internal/version"
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
 
@@ -36,11 +37,59 @@ func createCapacityKeepTable(db *gorm.DB) error {
 	return db.AutoMigrate(&pstate.CapacityKeep{})
 }
 
+// ActionRestrictionDefaultMemberMarker is the core version marker written
+// when any default-member fallback row is stored (ADR 0101 decision 5); it
+// is never lowered or removed so an older server build refuses to start on
+// a database whose members rely on fallback rows.
+const ActionRestrictionDefaultMemberMarker = "pstate." + extapi.KindActionRestrictions + ".default_member"
+
 // createActionRestrictionTable creates the table of the action
 // restrictions compiled modules push (ADR 0101 decision 5), on a database
 // whose pushed state tables predate it.
 func createActionRestrictionTable(db *gorm.DB) error {
 	return db.AutoMigrate(&pstate.ActionRestriction{})
+}
+
+// addActionRestrictionDefaultMember adds default_member to
+// pstate_action_restriction and includes it in the primary key
+// (owner, tenant_id, user_id, default_member, extension) on a database
+// created before ADR 0101 step 7.
+func addActionRestrictionDefaultMember(db *gorm.DB) error {
+	const table = "pstate_action_restriction"
+	if !db.Migrator().HasTable(table) {
+		return db.AutoMigrate(&pstate.ActionRestriction{})
+	}
+	var cols []struct {
+		Name string
+		PK   int
+	}
+	if err := db.Raw(`SELECT name, pk FROM pragma_table_info(?) ORDER BY cid`, table).Scan(&cols).Error; err != nil {
+		return err
+	}
+	hasCol := false
+	for _, c := range cols {
+		if c.Name == "default_member" {
+			if c.PK > 0 {
+				return nil
+			}
+			hasCol = true
+		}
+	}
+	const old = "pstate_action_restriction_before_default_member"
+	if err := db.Exec("ALTER TABLE `" + table + "` RENAME TO `" + old + "`").Error; err != nil {
+		return err
+	}
+	if err := db.AutoMigrate(&pstate.ActionRestriction{}); err != nil {
+		return err
+	}
+	srcDefault := "0"
+	if hasCol {
+		srcDefault = "COALESCE(`default_member`, 0)"
+	}
+	if err := db.Exec("INSERT INTO `" + table + "` (`owner`, `tenant_id`, `user_id`, `default_member`, `extension`, `allow`) SELECT `owner`, `tenant_id`, `user_id`, " + srcDefault + ", `extension`, `allow` FROM `" + old + "`").Error; err != nil {
+		return err
+	}
+	return db.Exec("DROP TABLE `" + old + "`").Error
 }
 
 // createCountLimitTable creates the table of the count limits compiled
@@ -83,7 +132,7 @@ func (s *Store) LoadPushedState(ctx context.Context) (pstate.Snapshot, error) {
 			{&r.Banners, "owner, banner_id"},
 			{&r.BannerSteps, "owner, banner_id, step"},
 			{&r.Attestations, "owner, name"},
-			{&r.ActionRestrictions, "owner, tenant_id, user_id, extension"},
+			{&r.ActionRestrictions, "owner, tenant_id, user_id, default_member, extension"},
 			{&r.CountLimits, "owner, tenant_id, dimension, gpu_model"},
 			{&r.TenantCapacity, "owner"},
 			{&r.Params, "owner, kind, entry, slot, key"},
@@ -145,6 +194,8 @@ func (s *Store) WritePushedState(ctx context.Context, b *pstate.Batch) (pstate.R
 				return err
 			}
 		}
+		wroteDefaultMember := false
+		hasDefaultMemberMarker := false
 		for i := range b.Tables {
 			stale, err := writePushedTable(tx, &b.Tables[i])
 			if err != nil {
@@ -152,6 +203,23 @@ func (s *Store) WritePushedState(ctx context.Context, b *pstate.Batch) (pstate.R
 			}
 			if stale {
 				res.Stale = append(res.Stale, pstate.OwnerKind{Owner: b.Tables[i].Record.Owner, Kind: b.Tables[i].Record.Kind})
+				continue
+			}
+			for _, m := range b.Tables[i].Markers {
+				if m.Name == ActionRestrictionDefaultMemberMarker {
+					hasDefaultMemberMarker = true
+				}
+				if err := upsertPstateMarker(tx, m); err != nil {
+					return err
+				}
+			}
+			if !wroteDefaultMember {
+				for _, r := range b.Tables[i].Insert.ActionRestrictions {
+					if r.DefaultMember {
+						wroteDefaultMember = true
+						break
+					}
+				}
 			}
 		}
 		for _, d := range b.Down {
@@ -217,7 +285,15 @@ func (s *Store) WritePushedState(ctx context.Context, b *pstate.Batch) (pstate.R
 			}
 		}
 		for _, m := range b.Markers {
-			if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&m).Error; err != nil {
+			if m.Name == ActionRestrictionDefaultMemberMarker {
+				hasDefaultMemberMarker = true
+			}
+			if err := upsertPstateMarker(tx, m); err != nil {
+				return err
+			}
+		}
+		if wroteDefaultMember && !hasDefaultMemberMarker {
+			if err := upsertPstateMarker(tx, pstate.Marker{Name: ActionRestrictionDefaultMemberMarker, Version: 1, WrittenBy: version.Version}); err != nil {
 				return err
 			}
 		}
@@ -463,6 +539,15 @@ func clearPushedTable(tx *gorm.DB, owner, kind string) error {
 		return err
 	}
 	return tx.Where("owner = ? AND kind = ?", owner, kind).Delete(&pstate.Override{}).Error
+}
+
+// upsertPstateMarker writes m into pstate_marker, raising its version if
+// already present and never lowering it (ADR 0071 decision 16).
+func upsertPstateMarker(tx *gorm.DB, m pstate.Marker) error {
+	return tx.Exec(`INSERT INTO pstate_marker (name, version, written_by) VALUES (?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET version = excluded.version, written_by = excluded.written_by
+		WHERE pstate_marker.version < excluded.version`,
+		m.Name, m.Version, m.WrittenBy).Error
 }
 
 // deleteOwnerRows deletes every row an owner has in pushed state.

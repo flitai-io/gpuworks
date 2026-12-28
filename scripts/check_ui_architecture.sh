@@ -66,3 +66,25 @@ node scripts/ui_antd_inventory.mjs --check
 node scripts/ui_style_audit.mjs tables
 node scripts/ui_style_audit.mjs managed
 node scripts/ui_style_audit.mjs vars
+
+# /settings#<tab> tabs live in location.hash; React Router's useSearchParams
+# drops the hash when updating query parameters. Keep settings pages off it.
+settings_search_params=""
+if [ -f ui/src/pages/SettingsPage.tsx ]; then
+  settings_search_params=$(grep -nH 'useSearchParams' ui/src/pages/SettingsPage.tsx 2>/dev/null || true)
+fi
+if [ -d ui/src/pages/settings ]; then
+  settings_dir_hits=$(find ui/src/pages/settings -type f \( -name '*.ts' -o -name '*.tsx' \) ! -name '*.test.ts' ! -name '*.test.tsx' -exec grep -nH 'useSearchParams' {} + 2>/dev/null || true)
+  if [ -n "$settings_dir_hits" ]; then
+    settings_search_params=$(printf '%s\n%s\n' "$settings_search_params" "$settings_dir_hits")
+  fi
+fi
+settings_search_params=$(printf '%s\n' "$settings_search_params" | grep . | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*|\{/\*)' || true)
+if [ -n "$settings_search_params" ]; then
+  echo "FAIL: useSearchParams is forbidden in ui/src/pages/SettingsPage.tsx and ui/src/pages/settings/ (it clears /settings#<tab> hash); preserve location.hash via useNavigate/URLSearchParams" >&2
+  printf '%s\n' "$settings_search_params" | sed 's/^/  /' >&2
+  exit 1
+fi
+if [ -f ui/src/pages/SettingsPage.tsx ] || [ -d ui/src/pages/settings ]; then
+  echo "✓ settings pages preserve /settings#<tab> hash (no useSearchParams)"
+fi

@@ -34,6 +34,11 @@ func (s *Store) ComputeContainerSharedDirs() ([]ccrow.SharedDir, error) {
 func (s *Store) saveComputeContainerSharedDir(by *Audit, dir ccrow.SharedDir) (ccrow.SharedDir, error) {
 	row := ComputeContainerSharedDir{ID: dir.ID, Name: dir.Name, StorageID: dir.StorageID, Rel: dir.Rel, ReadOnly: dir.ReadOnly}
 	err := s.computeContainerWrite(by, s.db, func(tx *gorm.DB, w *written) error {
+		if row.ID != 0 {
+			if err := requireSharedDir(tx, row.ID); err != nil {
+				return err
+			}
+		}
 		var storages, taken int64
 		if err := tx.Model(&Storage{}).Where("id = ?", row.StorageID).Count(&storages).Error; err != nil {
 			return err
@@ -50,17 +55,27 @@ func (s *Store) saveComputeContainerSharedDir(by *Audit, dir ccrow.SharedDir) (c
 		var err error
 		if row.ID == 0 {
 			err = tx.Create(&row).Error
-		} else if err = requireSharedDir(tx, row.ID); err == nil {
+		} else {
 			err = tx.Model(&ComputeContainerSharedDir{}).Where("id = ?", row.ID).Select("*").Omit("id").Updates(&row).Error
+		}
+		if err != nil {
+			return sharedDirWriteError(err)
 		}
 		w.changed(ComputeContainerSharedDirAuditObject(row.ID, row.Name))
 		w.then(func() { s.Bus.PublishChange(ComputeContainerSharedDirTopic, uintKey(row.ID), ccrow.ChangeUpdated) })
-		return err
+		return nil
 	})
 	if err != nil {
 		return ccrow.SharedDir{}, err
 	}
 	return row.ccrow(), nil
+}
+
+func sharedDirWriteError(err error) error {
+	if isUniqueConstraint(err) {
+		return ccrow.ErrNameTaken
+	}
+	return err
 }
 
 func requireSharedDir(tx *gorm.DB, id uint) error {

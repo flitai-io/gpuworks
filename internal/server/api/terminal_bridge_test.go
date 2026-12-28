@@ -65,7 +65,7 @@ func bridge(t *testing.T, mgr *webterm.Manager, access func(context.Context) str
 		defer c.CloseNow()
 		serverSide, agentSide := net.Pipe()
 		go agent(agentSide)
-		got := bridgeTerminal(r.Context(), c, serverSide, sess, access, nil)
+		got := bridgeTerminal(r.Context(), c, serverSide, sess, terminalAccess{check: access, every: time.Second})
 		_ = serverSide.Close()
 		_ = sess.Close(got)
 		reason <- got
@@ -245,7 +245,7 @@ func TestTerminalRevocationEndsTheSessionWhileTheBrowserStalls(t *testing.T) {
 		defer c.CloseNow()
 		serverSide, agentSide := net.Pipe()
 		go flood(agentSide)
-		got := bridgeTerminal(r.Context(), c, serverSide, sess, access, nil)
+		got := bridgeTerminal(r.Context(), c, serverSide, sess, terminalAccess{check: access, every: time.Second})
 		_ = serverSide.Close()
 		_ = sess.Close(got)
 		reason <- got
@@ -312,7 +312,7 @@ func TestTerminalPingRepliesPongWithoutRefreshingIdleTimeout(t *testing.T) {
 			agentBytes.Add(n)
 			_ = agentSide.Close()
 		}()
-		got := bridgeTerminal(r.Context(), c, serverSide, sess, always, nil)
+		got := bridgeTerminal(r.Context(), c, serverSide, sess, terminalAccess{check: always, every: time.Second})
 		_ = serverSide.Close()
 		_ = c.Close(websocket.StatusNormalClosure, "session ended")
 		_ = sess.Close(got)
@@ -393,7 +393,7 @@ func TestTerminalAgentCutIsNotDelayedByStalledAccessCheck(t *testing.T) {
 			<-cutAgent
 			_ = agentSide.Close()
 		}()
-		got := bridgeTerminal(r.Context(), c, serverSide, sess, stalledAccess, nil)
+		got := bridgeTerminal(r.Context(), c, serverSide, sess, terminalAccess{check: stalledAccess, every: time.Second})
 		_ = serverSide.Close()
 		_ = c.Close(websocket.StatusNormalClosure, "session ended")
 		_ = sess.Close(got)

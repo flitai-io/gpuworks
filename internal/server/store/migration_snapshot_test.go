@@ -342,3 +342,102 @@ func TestAnInMemoryStoreThatAlreadyHasTablesRunsTheRealChain(t *testing.T) {
 		}
 	}
 }
+
+func TestJoinSchemaStatementsHandlesCommentsSemicolonsLiteralsAndChunking(t *testing.T) {
+	src := openRawMemory(t, "join_schema_src")
+	setupSQL := []string{
+		`CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL) -- trailing ddl comment`,
+		`CREATE TABLE audit_log (id INTEGER PRIMARY KEY, note_id INTEGER NOT NULL)`,
+		`CREATE TRIGGER notes_after_insert AFTER INSERT ON notes BEGIN
+			INSERT INTO audit_log (note_id) VALUES (NEW.id);
+			UPDATE notes SET body = body WHERE id = NEW.id;
+		END -- trailing trigger comment`,
+	}
+	for _, stmt := range setupSQL {
+		if err := src.Exec(stmt).Error; err != nil {
+			t.Fatalf("setup %q: %v", stmt, err)
+		}
+	}
+	trickyLiterals := []string{
+		"plain; with; semicolons;",
+		"contains -- sql comment\nand newline",
+		"has ) VALUES ( inside string",
+		"INSERT INTO notes (id, body) VALUES (999, 'nested')",
+		"trailing comment -- no newline",
+	}
+	for i, body := range trickyLiterals {
+		if err := src.Exec(`INSERT INTO notes (id, body) VALUES (?, ?)`, i+1, body).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Add > 200 rows to exercise multi-row INSERT chunking.
+	for i := len(trickyLiterals) + 1; i <= 250; i++ {
+		if err := src.Exec(`INSERT INTO notes (id, body) VALUES (?, ?)`, i, fmt.Sprintf("row-%d", i)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	stmts, err := dumpDatabase(src)
+	if err != nil {
+		t.Fatalf("dumpDatabase: %v", err)
+	}
+	script := joinSchemaStatements(stmts)
+	if count := strings.Count(script, `INSERT INTO "notes" ("id", "body") VALUES `); count != 2 {
+		t.Fatalf("notes INSERT statement count = %d, want 2 chunks for 250 rows", count)
+	}
+
+	dst := openRawMemory(t, "join_schema_dst")
+	if err := dst.Transaction(func(tx *gorm.DB) error {
+		return tx.Exec(script).Error
+	}); err != nil {
+		t.Fatalf("replay joined script: %v", err)
+	}
+
+	var got []struct {
+		ID   int
+		Body string
+	}
+	if err := dst.Raw(`SELECT id, body FROM notes ORDER BY id`).Scan(&got).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 250 {
+		t.Fatalf("replayed notes count = %d, want 250", len(got))
+	}
+	for i, want := range trickyLiterals {
+		if got[i].Body != want {
+			t.Fatalf("note[%d] = %q, want %q", i+1, got[i].Body, want)
+		}
+	}
+	// Verify the trigger with internal semicolons and trailing comment was recreated and fires.
+	var beforeLog int64
+	if err := dst.Raw(`SELECT count(*) FROM audit_log`).Scan(&beforeLog).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := dst.Exec(`INSERT INTO notes (id, body) VALUES (251, 'after-replay')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	var afterLog int64
+	if err := dst.Raw(`SELECT count(*) FROM audit_log`).Scan(&afterLog).Error; err != nil {
+		t.Fatal(err)
+	}
+	if afterLog != beforeLog+1 {
+		t.Fatalf("audit_log count = %d after insert, want %d (trigger missing)", afterLog, beforeLog+1)
+	}
+
+	// An INSERT with a trailing comment (not ending in ')') must not be coalesced
+	// with the next INSERT and must still terminate cleanly with a semicolon on a new line.
+	commented := joinSchemaStatements([]string{
+		`INSERT INTO notes (id, body) VALUES (300, 'a') -- trailing comment`,
+		`INSERT INTO notes (id, body) VALUES (301, 'b')`,
+	})
+	if err := dst.Exec(commented).Error; err != nil {
+		t.Fatalf("exec commented INSERT script failed: %v\nscript:\n%s", err, commented)
+	}
+	var added int64
+	if err := dst.Raw(`SELECT count(*) FROM notes WHERE id IN (300, 301)`).Scan(&added).Error; err != nil {
+		t.Fatal(err)
+	}
+	if added != 2 {
+		t.Fatalf("commented INSERT rows = %d, want 2", added)
+	}
+}

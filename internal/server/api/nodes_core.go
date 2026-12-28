@@ -219,6 +219,22 @@ func (a *apiHandlers) nodeAuditObject(uuid string) store.AuditObject {
 	return store.NodeAuditObject(&store.Node{UUID: uuid})
 }
 
+func (a *apiHandlers) requireNode(w http.ResponseWriter, uuid string) (*store.Node, bool) {
+	if a.d.Store == nil {
+		return nil, true
+	}
+	node, err := a.d.Store.NodeByUUID(uuid)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeProductError(w, http.StatusNotFound, messages.ErrorNotFound, "node "+uuid+" not found", map[string]any{"node": uuid})
+		} else {
+			writeErr(w, http.StatusInternalServerError, err)
+		}
+		return nil, false
+	}
+	return node, true
+}
+
 func (a *apiHandlers) nodeDoctor(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
 	if a.d.NodeDoctor != nil {
@@ -242,6 +258,9 @@ func (a *apiHandlers) nodeDoctor(w http.ResponseWriter, r *http.Request) {
 
 	if a.d.CallNode == nil {
 		writeUnavailable(w, ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
+		return
+	}
+	if _, ok := a.requireNode(w, uuid); !ok {
 		return
 	}
 	ctx, cancel := rpccontext.WithTimeout(r.Context(), nodeDoctorTimeout)
@@ -280,7 +299,11 @@ func (a *apiHandlers) updateNodeRuntime(w http.ResponseWriter, r *http.Request) 
 	}
 	// A Kubernetes node runs its instances as pods of its cluster: there is
 	// no runtime to pick (the node DTO offers no runtime_choices).
-	if node, err := a.d.Store.NodeByUUID(uuid); err == nil && node.KubeClusterID != 0 {
+	node, ok := a.requireNode(w, uuid)
+	if !ok {
+		return
+	}
+	if node != nil && node.KubeClusterID != 0 {
 		writeProductError(w, http.StatusConflict, ErrorNodeRuntimeKube, "a Kubernetes node's runtime is its cluster's", nil)
 		return
 	}
@@ -323,6 +346,9 @@ func (a *apiHandlers) upgradeNode(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.d.CallNode == nil {
 		writeUnavailable(w, ErrorNodeRPCUnavailable, "node RPC is not configured", nil)
+		return
+	}
+	if _, ok := a.requireNode(w, uuid); !ok {
 		return
 	}
 	if a.d.Online != nil && !a.d.Online(uuid) {

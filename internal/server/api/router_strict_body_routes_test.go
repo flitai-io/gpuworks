@@ -123,6 +123,7 @@ var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
 	"PUT /api/v1/settings/{key}":                                {200, "", "an untyped setting stores the document whole"},
 	"PUT /api/v1/storages/{id}/files/upload":                    {403, "STORAGE_FILE_REGION_READONLY", "not a JSON body: a file stream"},
 	"PUT /api/v1/telemetry/export":                              {404, "NOT_FOUND", reasonRefusedFirst},
+	"POST /api/v1/compute-containers/{id}/ports/{port}/open":    {404, "COMPUTE_CONTAINER_NOT_FOUND", reasonNoBody},
 	"POST /api/v1/compute-containers/{id}/restart":              {404, "COMPUTE_CONTAINER_NOT_FOUND", reasonNoBody},
 	"POST /api/v1/compute-containers/{id}/stop":                 {404, "COMPUTE_CONTAINER_NOT_FOUND", reasonNoBody},
 }

@@ -17,6 +17,9 @@ type Entry interface {
 	// Port is where a declared port is reached: a URL for HTTP, host:port
 	// for TCP, or a code saying why it is not reachable.
 	Port(cc ccrow.ComputeContainer, p ccrow.Port) (address, unavailable string)
+	// Ticket signs login, a console session, in to a private port: where the
+	// browser posts it, and the ticket.
+	Ticket(cc ccrow.ComputeContainer, p ccrow.Port, login string) (address, ticket string)
 }
 
 // noEntry is a site that offers no way in from outside.
@@ -26,6 +29,10 @@ func (noEntry) SSH(ccrow.ComputeContainer) (command, config string) { return "",
 
 func (noEntry) Port(ccrow.ComputeContainer, ccrow.Port) (address, unavailable string) {
 	return "", messages.ErrorComputeContainerEntryOff
+}
+
+func (noEntry) Ticket(ccrow.ComputeContainer, ccrow.Port, string) (address, ticket string) {
+	return "", ""
 }
 
 // names are the names the rows of one answer refer to, read in one go.
@@ -155,13 +162,16 @@ func (s *Service) show(c Caller, policy ccrow.Policy, n names, cc ccrow.ComputeC
 	}
 	out.SSHCommand, out.SSHConfig = s.Entry.SSH(cc)
 	for _, p := range cc.Ports {
-		out.Ports = append(out.Ports, s.showPort(cc, p))
+		out.Ports = append(out.Ports, s.showPort(policy, cc, p))
 	}
 	return out
 }
 
-func (s *Service) showPort(cc ccrow.ComputeContainer, p ccrow.Port) dto.ComputeContainerPort {
+func (s *Service) showPort(policy ccrow.Policy, cc ccrow.ComputeContainer, p ccrow.Port) dto.ComputeContainerPort {
 	out := dto.ComputeContainerPort{Port: p.Port, Name: p.Name, Protocol: p.Protocol, Visibility: p.Visibility}
+	if p.Protocol == ccrow.PortHTTP && !policy.Public(p) {
+		out.Visibility = ccrow.VisibilityPrivate // also when the site turned public ports off
+	}
 	address, unavailable := s.Entry.Port(cc, p)
 	if out.Unavailable = unavailable; p.Protocol == ccrow.PortHTTP {
 		out.URL = address

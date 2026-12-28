@@ -272,6 +272,7 @@ var refusalsBeforeWork = map[string]map[string]bool{
 	"POST /api/v1/nodes/{uuid}/recovery/probe":                  {"NODE_RECOVERY_UNAVAILABLE": true},
 	"PATCH /api/v1/nodes/{uuid}/runtime":                        {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
 	"GET /api/v1/nodes/{uuid}/terminal":                         {"NODE_SESSION_RECONNECTING": true, "SERVICE_UNAVAILABLE": true},
+	"GET /api/v1/compute-containers/{id}/terminal":              {"NODE_SESSION_RECONNECTING": true, "SERVICE_UNAVAILABLE": true},
 	"POST /api/v1/nodes/{uuid}/upgrade":                         {"NODE_RPC_UNAVAILABLE": true, "NODE_SESSION_RECONNECTING": true},
 	"GET /api/v1/peer-transfers":                                {"PEER_TRANSFER_OBSERVATION_UNAVAILABLE": true},
 	"GET /api/v1/plugins":                                       {"PLUGINS_UNAVAILABLE": true},

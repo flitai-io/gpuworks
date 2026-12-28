@@ -399,6 +399,11 @@ func (h *Host) TenantBySlug(ctx context.Context, slug string) (store.TenantSumma
 	return h.st.TenantBySlug(ctx, slug)
 }
 
+// AccessAddress returns the configured platform access address URL, or "" if unset.
+func (h *Host) AccessAddress(ctx context.Context) (string, error) {
+	return h.st.AccessAddressContext(ctx)
+}
+
 // MarkAuditUnchanged says that the write request of ctx found nothing to
 // change, so that its success leaves no audit event (api.MarkAuditUnchanged).
 // It does nothing in a build that keeps none.

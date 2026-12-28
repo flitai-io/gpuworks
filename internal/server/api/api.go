@@ -101,7 +101,6 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		a.computeContainerRoutes(r)
 		r.With(a.managementAuth, sessionOnly).Post("/auth/activity", a.activity)
 		r.With(a.managementAuth, sessionOnly).Post("/auth/password", a.changePassword)
-		r.With(a.managementAuth, sessionOnly).Put("/auth/display-name", a.setOwnDisplayName)
 		// Accounts and external identities (ADR 0085): users.read and
 		// users.manage, an administrator's, from a login session, like
 		// platform tokens.
@@ -563,13 +562,13 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			// Playground stays inside management JWT auth. Its proxy may attach an
 			// encrypted external-provider key, so it must never be mounted at /v1.
 			r.Get("/playground/models", a.playgroundModels)
-			r.Get("/playground/openapi.json", func(w http.ResponseWriter, req *http.Request) {
+			r.Get("/playground/openapi.json", a.withClaims(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				if d.PlaygroundV1 == nil {
 					http.NotFound(w, req)
 					return
 				}
 				d.PlaygroundV1.ServeHTTP(w, req)
-			})
+			})).ServeHTTP)
 			if d.PlaygroundV1 != nil {
 				r.Handle("/playground/v1/*", a.withClaims(d.PlaygroundV1))
 			}

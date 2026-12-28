@@ -205,7 +205,7 @@ func (s *Store) CreateStorage(row *Storage, targets []StorageNode) (*Storage, er
 			}
 		}
 		if err := tx.Create(row).Error; err != nil {
-			return err
+			return storageWriteError(row.Name, err)
 		}
 		return replaceStorageNodes(tx, row.ID, targets)
 	})
@@ -331,7 +331,7 @@ func (s *Store) UpdateStorage(id uint, patch StoragePatch) (*Storage, error) {
 		}
 		if len(updates) > 0 {
 			if err := tx.Model(&Storage{}).Where("id = ?", id).Updates(updates).Error; err != nil {
-				return err
+				return storageWriteError(final.Name, err)
 			}
 		}
 		if patch.Targets != nil {

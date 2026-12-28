@@ -200,12 +200,15 @@ func TestTheFrameworkNamesNoKindCode(t *testing.T) {
 //	go test -tags tenantguard -run TestEveryMarkerIsKnownAtStartup ./internal/server/pushstate/
 func TestEveryMarkerIsKnownAtStartup(t *testing.T) {
 	known := compat.CoreMarkers()
-	for name, v := range Markers() {
+	for name, v := range knownMarkers() {
 		if known[name] != v {
 			t.Errorf("marker %s at %d; the startup check reads it up to %d", name, v, known[name])
 		}
 	}
 	if _, ok := Markers()["pstate."+extapi.KindActionRestrictions]; !ok {
 		t.Fatal("the module-only kind writes no marker")
+	}
+	if _, ok := knownMarkers()["pstate."+extapi.KindActionRestrictions+".default_member"]; !ok {
+		t.Fatal("the default_member marker is not registered")
 	}
 }

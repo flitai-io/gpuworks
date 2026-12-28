@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -203,6 +204,17 @@ func modelsDiskUsage(paths []proto.PathUsage) (int64, int64) {
 	return 0, 0
 }
 
-func storageRefFromQuery(r *http.Request) uint {
-	return parseUint(r.URL.Query().Get("storage_id"))
+// storageRefFromQuery parses the optional storage_id query parameter. An
+// omitted or empty parameter means the default/local storage (0, true); any
+// non-empty non-positive or unparsable value returns (0, false).
+func storageRefFromQuery(r *http.Request) (uint, bool) {
+	raw := r.URL.Query().Get("storage_id")
+	if raw == "" {
+		return 0, true
+	}
+	n, err := strconv.ParseUint(raw, 10, strconv.IntSize)
+	if err != nil || n == 0 {
+		return 0, false
+	}
+	return uint(n), true
 }

@@ -133,3 +133,14 @@ func (h *Host) OfferSignIn(e SignInEntry) error {
 func (h *Host) SetSignInTenants(source string, slugs ...string) error {
 	return h.reg.accounts.SetSignInTenants(h.name, source, slugs...)
 }
+
+// EnableDynamicSignIn opts this module into runtime sign-in source updates.
+func (h *Host) EnableDynamicSignIn() {
+	h.mustBeOpen("EnableDynamicSignIn")
+	h.reg.accounts.EnableDynamicSignIn(h.name)
+}
+
+// SyncSignInSources atomically replaces this module's sources, entries, and tenant pages.
+func (h *Host) SyncSignInSources(sources []string, entries []SignInEntry, tenants map[string][]string) error {
+	return h.reg.accounts.SyncSources(h.name, sources, entries, tenants)
+}

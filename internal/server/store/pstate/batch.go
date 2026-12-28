@@ -51,6 +51,10 @@ type TableWrite struct {
 	DeleteAll     bool
 	DeleteEntries []string
 	Insert        Rows
+	// Markers are conditional core version markers required by the rows of
+	// this write; persisted only when this write applies (not stale) and
+	// never carried into a later tick after a failed commit.
+	Markers []Marker
 }
 
 // OverrideAudit carries the caller metadata of an override write so

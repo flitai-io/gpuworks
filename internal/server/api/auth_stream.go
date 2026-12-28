@@ -40,12 +40,19 @@ const (
 // splits 401/403 from the store's own error (a refusal on a cluster member,
 // otherwise 500).
 func (a *apiHandlers) managementStreamAccess(r *http.Request, act auth.Action) streamAccess {
-	id, err := a.authenticateIdentity(r)
-	if err == nil {
-		if streamMay(id.claims, act) {
+	return a.streamAccessOf(r, func(claims auth.Claims) streamAccess {
+		if streamMay(claims, act) {
 			return streamAllowed
 		}
 		return streamRefused
+	})
+}
+
+// streamAccessOf re-reads who r's caller is and has may answer for them.
+func (a *apiHandlers) streamAccessOf(r *http.Request, may func(auth.Claims) streamAccess) streamAccess {
+	id, err := a.authenticateIdentity(r)
+	if err == nil {
+		return may(id.claims)
 	}
 	if platformTokenRefused(err) || signInGone(err) {
 		return streamRefused

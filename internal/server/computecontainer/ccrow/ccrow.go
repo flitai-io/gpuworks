@@ -272,6 +272,9 @@ type NodeSet struct {
 	Keys              map[uint][]sshkeys.Key // by owner
 }
 
+// PortRange are the ports First to Last; the zero value is none.
+type PortRange struct{ First, Last int }
+
 // SavedImage is an image a user saved from a compute container.
 type SavedImage struct {
 	ImageID uint // of the image catalog

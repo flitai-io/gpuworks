@@ -55,6 +55,15 @@ func TestKubeClusterLifecycleOverTheWire(t *testing.T) {
 	}
 	uuid := created["uuid"].(string)
 
+	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/kube/clusters", kubeCreateBody); rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate create = %d %s, want 409", rec.Code, rec.Body)
+	} else {
+		var conflict map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &conflict); err != nil || conflict["code"] != ErrorKubeClusterNameTaken {
+			t.Fatalf("duplicate create body = %s, want code %s", rec.Body, ErrorKubeClusterNameTaken)
+		}
+	}
+
 	// The manifest is served to the token holder without a login.
 	if rec := rig.do("", http.MethodGet, "/kube/manifest.yaml?token="+url.QueryEscape(token), ""); rec.Code != http.StatusOK ||
 		!strings.Contains(rec.Body.String(), "kind: DaemonSet") || rec.Header().Get("Content-Type") != "application/yaml; charset=utf-8" {

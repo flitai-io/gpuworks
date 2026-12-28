@@ -90,6 +90,14 @@ type ComputeContainerPort struct {
 	Unavailable string `json:"unavailable,omitempty"`
 }
 
+// ComputeContainerPortOpen is how a browser opens an HTTP port. With a Ticket
+// it posts that, once and within a minute, as the form field "ticket" to URL;
+// without one it goes to URL.
+type ComputeContainerPortOpen struct {
+	URL    string `json:"url"`
+	Ticket string `json:"ticket,omitempty"`
+}
+
 // ComputeContainerVolume is a data volume.
 type ComputeContainerVolume struct {
 	ID                 string     `json:"id"`

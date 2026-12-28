@@ -13,6 +13,7 @@ type WebTermRepo struct {
 	ctx     context.Context
 	audit   Audit
 	audited bool
+	object  *AuditObject // nil: the session itself
 }
 
 // WebTermRepo returns the store-backed session repository for webterm.
@@ -21,11 +22,12 @@ func (s *Store) WebTermRepo() *WebTermRepo {
 }
 
 // BindWebTermAudit binds a caller's audit context to a store-backed
-// webterm.Sessions for one terminal admission.
-func BindWebTermAudit(ctx context.Context, by Audit) func(webterm.Sessions) webterm.Sessions {
+// webterm.Sessions for one terminal admission. object is what the event is
+// about, nil for the session itself.
+func BindWebTermAudit(ctx context.Context, by Audit, object *AuditObject) func(webterm.Sessions) webterm.Sessions {
 	return func(s webterm.Sessions) webterm.Sessions {
 		if repo, ok := s.(*WebTermRepo); ok {
-			return &WebTermRepo{st: repo.st, ctx: ctx, audit: by, audited: true}
+			return &WebTermRepo{st: repo.st, ctx: ctx, audit: by, audited: true, object: object}
 		}
 		return s
 	}
@@ -56,7 +58,7 @@ func (r *WebTermRepo) CreateTerminalSession(rec *webterm.SessionRecord) (*webter
 		err     error
 	)
 	if r.audited {
-		created, err = r.st.CreateTerminalSessionAudited(r.ctx, r.audit, row)
+		created, err = r.st.CreateTerminalSessionAudited(r.ctx, r.audit, row, r.object)
 	} else {
 		created, err = r.st.CreateTerminalSession(row)
 	}

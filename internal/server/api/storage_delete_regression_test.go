@@ -482,7 +482,7 @@ func (p *storageDeleteTransactionCounter) BeginTx(ctx context.Context, opts *sql
 func TestStorageDeleteBatchesNodeRegistrations(t *testing.T) {
 	for _, copies := range []int{1, 1000} {
 		t.Run(fmt.Sprintf("nodes_%d", copies), func(t *testing.T) {
-			f := newStorageDeleteFixture(t)
+			f := newFileStorageDeleteFixture(t)
 			if err := f.st.DB().Model(f.target).Update("type", proto.StorageLocal).Error; err != nil {
 				t.Fatal(err)
 			}

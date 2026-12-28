@@ -42,7 +42,7 @@ func (s *Store) CreateSlurmClusterAudited(ctx context.Context, by Audit, c Slurm
 			}
 		}
 		if err := tx.Create(&c).Error; err != nil {
-			return err
+			return slurmClusterWriteError(err)
 		}
 		return rec.ok(SlurmClusterAuditObject(&c))
 	})
@@ -84,7 +84,7 @@ func (s *Store) UpdateSlurmClusterAudited(ctx context.Context, by Audit, c Slurm
 			Name: c.Name, AccountUser: c.AccountUser, SbatchArgs: c.SbatchArgs,
 			IdleReturnSeconds: c.IdleReturnSeconds, PendingTimeoutSeconds: c.PendingTimeoutSeconds,
 		}).Error; err != nil {
-			return err
+			return slurmClusterWriteError(err)
 		}
 		if err := tx.Where("id = ?", out.ID).First(&out).Error; err != nil {
 			return err

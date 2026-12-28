@@ -8,3 +8,4 @@
 - **tag 不可变。** 改了配方就升 `revision`（README 约定 1）。`id` 要符合 tag 文法，见根目录规约「内置镜像命名」。
 - **改完先跑三项**：`make image-manifest`（并提交它生成的文件）、`go test ./cmd/gpuworks-image-manifest/`、`make test-runner-image-scripts`。
 - **换掉内置模板正在用的镜像**，要先在真机上对该模板的模型做一次部署和对话，只做等价论证不够。
+- **必须配套 `gpuworks-artifacts` 记录**：变更（新增、修改或删除）`build/runner-images/matrix.yaml` 已纳入 `scripts/change-record-rules.txt` 的 `decision` 门禁（GitLab MR 与本地 `make test` 自动拦截）；GitHub PR 如未在 `gpuworks-artifacts` 补齐 `plan.md`（含 `decision`/`rejected` 与真机验证记录），评审阶段直接拒绝合并并要求先补充 artifacts。

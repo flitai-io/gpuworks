@@ -15,9 +15,9 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// The display-name routes of ADR 0135, run with:
+// The display-name route of ADR 0135, run with:
 //
-//	go test -tags tenantguard ./internal/server/api -run 'TestDisplayName|TestMeSaysWhetherTheAccountNamesItself'
+//	go test -tags tenantguard ./internal/server/api -run 'TestDisplayName|TestMeCarriesDisplayNameWithoutSelfService'
 
 // An administrator names an account: the answer is the account with its
 // display name, trimmed; "" clears it; a list reads it back; the DTO
@@ -61,34 +61,27 @@ func TestDisplayNameAdministratorWireJSON(t *testing.T) {
 	}
 }
 
-// The administrator's route takes an administrator's login session; the
-// account's own route any login session, never a platform token.
-func TestDisplayNameRoutesNeedTheirSession(t *testing.T) {
+// The administrator's route takes an administrator's login session, never a
+// member session or a platform token.
+func TestDisplayNameRouteNeedsAdminSession(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
 	user, member := disabledAccountUser(t, rig, "member")
 	admin := fmt.Sprintf("/api/v1/users/%d/display-name", user.ID)
-	own := "/api/v1/auth/display-name"
 	body := `{"display_name":"Mia"}`
 
-	for _, path := range []string{admin, own} {
-		if rec := rig.do("", http.MethodPut, path, body); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"AUTHENTICATION_REQUIRED"`) {
-			t.Fatalf("anonymous %s = %d %s, want 401", path, rec.Code, rec.Body)
-		}
-		want := `{"code":"PLATFORM_TOKEN_NOT_ALLOWED","error":"this route needs a login session; platform tokens cannot use it","params":{"scope":"write"}}`
-		if rec := rig.do(rig.mint("write"), http.MethodPut, path, body); rec.Code != http.StatusForbidden || strings.TrimSpace(rec.Body.String()) != want {
-			t.Fatalf("platform token %s = %d %s", path, rec.Code, rec.Body)
-		}
+	if rec := rig.do("", http.MethodPut, admin, body); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"AUTHENTICATION_REQUIRED"`) {
+		t.Fatalf("anonymous %s = %d %s, want 401", admin, rec.Code, rec.Body)
+	}
+	want := `{"code":"PLATFORM_TOKEN_NOT_ALLOWED","error":"this route needs a login session; platform tokens cannot use it","params":{"scope":"write"}}`
+	if rec := rig.do(rig.mint("write"), http.MethodPut, admin, body); rec.Code != http.StatusForbidden || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("platform token %s = %d %s", admin, rec.Code, rec.Body)
 	}
 	if rec := rig.do(member, http.MethodPut, admin, body); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), ErrorAdministratorRequired) {
 		t.Fatalf("member on the administrator's route = %d %s, want 403 %s", rec.Code, rec.Body, ErrorAdministratorRequired)
 	}
 	if got, _ := rig.st.UserByID(user.ID); got.DisplayName != "" {
 		t.Fatalf("a refused request named the account %q", got.DisplayName)
-	}
-	// A member names itself.
-	if rec := rig.do(member, http.MethodPut, own, body); rec.Code != http.StatusOK {
-		t.Fatalf("member naming itself = %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -97,33 +90,29 @@ func TestDisplayNameRoutesNeedTheirSession(t *testing.T) {
 func TestDisplayNameValidation(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
-	user, member := disabledAccountUser(t, rig, "member")
+	user, _ := disabledAccountUser(t, rig, "member")
 	invalid := `{"code":"DISPLAY_NAME_INVALID","error":"display_name is required: text of at most 128 characters without control characters, \"\" to clear it","params":{"max":128}}`
-	for _, tc := range []struct{ who, path string }{
-		{rig.session, fmt.Sprintf("/api/v1/users/%d/display-name", user.ID)},
-		{member, "/api/v1/auth/display-name"},
+	path := fmt.Sprintf("/api/v1/users/%d/display-name", user.ID)
+	for _, body := range []string{
+		`{}`,
+		`{"display_name":null}`,
+		`{"display_name":"` + strings.Repeat("名", 129) + `"}`,
+		`{"display_name":"Mia\nAdmin"}`,
+		`{"display_name":"Mia\u0007"}`,
 	} {
-		for _, body := range []string{
-			`{}`,
-			`{"display_name":null}`,
-			`{"display_name":"` + strings.Repeat("名", 129) + `"}`,
-			`{"display_name":"Mia\nAdmin"}`,
-			`{"display_name":"Mia\u0007"}`,
-		} {
-			rec := rig.do(tc.who, http.MethodPut, tc.path, body)
-			if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusBadRequest || got != invalid {
-				t.Fatalf("%s %.40s = %d\n got: %s\nwant: %s", tc.path, body, rec.Code, got, invalid)
-			}
+		rec := rig.do(rig.session, http.MethodPut, path, body)
+		if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusBadRequest || got != invalid {
+			t.Fatalf("%s %.40s = %d\n got: %s\nwant: %s", path, body, rec.Code, got, invalid)
 		}
-		for _, body := range []string{`{"display_name":"Mia","extra":1}`, `{"display_name":7}`, `not json`, ``} {
-			if rec := rig.do(tc.who, http.MethodPut, tc.path, body); rec.Code != http.StatusBadRequest {
-				t.Fatalf("%s %q = %d %s, want 400", tc.path, body, rec.Code, rec.Body)
-			}
+	}
+	for _, body := range []string{`{"display_name":"Mia","extra":1}`, `{"display_name":7}`, `not json`, ``} {
+		if rec := rig.do(rig.session, http.MethodPut, path, body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s %q = %d %s, want 400", path, body, rec.Code, rec.Body)
 		}
-		// 128 characters after trimming are accepted.
-		if rec := rig.do(tc.who, http.MethodPut, tc.path, `{"display_name":" `+strings.Repeat("名", 128)+` "}`); rec.Code != http.StatusOK {
-			t.Fatalf("%s at the limit = %d %s", tc.path, rec.Code, rec.Body)
-		}
+	}
+	// 128 characters after trimming are accepted.
+	if rec := rig.do(rig.session, http.MethodPut, path, `{"display_name":" `+strings.Repeat("名", 128)+` "}`); rec.Code != http.StatusOK {
+		t.Fatalf("%s at the limit = %d %s", path, rec.Code, rec.Body)
 	}
 }
 
@@ -146,32 +135,29 @@ func TestDisplayNameRoutesAnswer404And405(t *testing.T) {
 	if got, err := rig.st.InTenant(2).UserByID(elsewhere.ID); err != nil || got.DisplayName != "" {
 		t.Fatalf("the other tenant's account = %+v %v", got, err)
 	}
-	for _, path := range []string{"/api/v1/users/1/display-name", "/api/v1/auth/display-name"} {
-		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-			if rec := rig.do(rig.session, method, path, ""); rec.Code != http.StatusMethodNotAllowed {
-				t.Fatalf("%s %s = %d, want 405", method, path, rec.Code)
-			}
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
+		if rec := rig.do(rig.session, method, "/api/v1/users/1/display-name", ""); rec.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("%s /api/v1/users/1/display-name = %d, want 405", method, rec.Code)
 		}
 	}
 }
 
-// /auth/me carries the display name and whether the account names itself: a
-// login session of an account linked to no external identity. The own route
-// answers the same body; a linked account is refused with the code that says
-// why, and an administrator can still name it.
-func TestMeSaysWhetherTheAccountNamesItself(t *testing.T) {
+// /auth/me carries the account's display name (from administrator writes or
+// external identity sync) without exposing a self-service flag, and the retired
+// PUT /api/v1/auth/display-name route is not mounted.
+func TestMeCarriesDisplayNameWithoutSelfService(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
 	user, member := disabledAccountUser(t, rig, "member")
-	wantMe := func(name string, may bool) string {
-		return fmt.Sprintf(`{"id":%d,"username":"member","display_name":%q,"role":"user","local_admin":false,"can_set_display_name":%t,"password_policy":{"min_length":8,"max_length":128},"mfa_methods":[],"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`, user.ID, name, may)
+	wantMe := func(name string) string {
+		return fmt.Sprintf(`{"id":%d,"username":"member","display_name":%q,"role":"user","local_admin":false,"password_policy":{"min_length":8,"max_length":128},"mfa_methods":[],"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`, user.ID, name)
 	}
-	if rec := rig.do(member, http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != wantMe("", true) {
-		t.Fatalf("me = %d\n got: %s\nwant: %s", rec.Code, rec.Body, wantMe("", true))
+	rec := rig.do(member, http.MethodGet, "/api/v1/auth/me", "")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != wantMe("") || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("me = %d %v\n got: %s\nwant: %s", rec.Code, rec.Header(), rec.Body, wantMe(""))
 	}
-	rec := rig.do(member, http.MethodPut, "/api/v1/auth/display-name", `{"display_name":" Mia "}`)
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != wantMe("Mia", true) || rec.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("own set = %d %v\n got: %s\nwant: %s", rec.Code, rec.Header(), rec.Body, wantMe("Mia", true))
+	if strings.Contains(rec.Body.String(), "can_set_display_name") {
+		t.Fatalf("me exposed retired can_set_display_name: %s", rec.Body)
 	}
 	var round dto.Me
 	if err := json.Unmarshal(rec.Body.Bytes(), &round); err != nil {
@@ -180,35 +166,38 @@ func TestMeSaysWhetherTheAccountNamesItself(t *testing.T) {
 	if again, err := json.Marshal(round); err != nil || string(again) != strings.TrimSpace(rec.Body.String()) {
 		t.Fatalf("round trip:\n got: %s\nwant: %s", again, rec.Body)
 	}
-	if rec := rig.do(member, http.MethodGet, "/api/v1/auth/me", ""); strings.TrimSpace(rec.Body.String()) != wantMe("Mia", true) {
-		t.Fatalf("me after naming = %s", rec.Body)
+
+	// Self-service display-name route is retired for local admins and members alike.
+	for _, token := range []string{rig.session, member} {
+		if rec := rig.do(token, http.MethodPut, "/api/v1/auth/display-name", `{"display_name":"Mia"}`); rec.Code != http.StatusNotFound {
+			t.Fatalf("PUT /api/v1/auth/display-name = %d %s, want 404", rec.Code, rec.Body)
+		}
 	}
 
-	// A platform token reads the name but cannot name the account.
+	// An administrator names a local account and a linked account; /auth/me
+	// reflects the display name for both login sessions and platform tokens.
+	if rec := rig.do(rig.session, http.MethodPut, fmt.Sprintf("/api/v1/users/%d/display-name", user.ID), `{"display_name":" Mia "}`); rec.Code != http.StatusOK {
+		t.Fatalf("administrator naming local account = %d %s", rec.Code, rec.Body)
+	}
+	if rec := rig.do(member, http.MethodGet, "/api/v1/auth/me", ""); strings.TrimSpace(rec.Body.String()) != wantMe("Mia") {
+		t.Fatalf("me after naming = %s", rec.Body)
+	}
 	token, _, err := rig.st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), user.ID, "member-ci", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec := rig.do(token, http.MethodGet, "/api/v1/auth/me", ""); strings.TrimSpace(rec.Body.String()) != wantMe("Mia", false) {
-		t.Fatalf("me with a platform token = %s, want %s", rec.Body, wantMe("Mia", false))
+	if rec := rig.do(token, http.MethodGet, "/api/v1/auth/me", ""); strings.TrimSpace(rec.Body.String()) != wantMe("Mia") {
+		t.Fatalf("me with a platform token = %s, want %s", rec.Body, wantMe("Mia"))
 	}
 
 	if _, err := rig.st.LinkIdentity(store.SystemAudit(store.AuditSourceSeed, fixtureAction), user.ID, "acme", "corp:1"); err != nil {
 		t.Fatal(err)
 	}
-	if rec := rig.do(member, http.MethodGet, "/api/v1/auth/me", ""); strings.TrimSpace(rec.Body.String()) != wantMe("Mia", false) {
-		t.Fatalf("me of a linked account = %s, want %s", rec.Body, wantMe("Mia", false))
-	}
-	rec = rig.do(member, http.MethodPut, "/api/v1/auth/display-name", `{"display_name":"Mia M"}`)
-	want := `{"code":"DISPLAY_NAME_SET_BY_IDENTITY_SOURCE","error":"this account is linked to an identity source, which decides its display name; an administrator can change it"}`
-	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusForbidden || got != want {
-		t.Fatalf("a linked account naming itself = %d\n got: %s\nwant: %s", rec.Code, got, want)
-	}
 	if rec := rig.do(rig.session, http.MethodPut, fmt.Sprintf("/api/v1/users/%d/display-name", user.ID), `{"display_name":"Mia M"}`); rec.Code != http.StatusOK {
 		t.Fatalf("the administrator naming a linked account = %d %s", rec.Code, rec.Body)
 	}
-	if rec := rig.do(member, http.MethodGet, "/api/v1/auth/me", ""); strings.TrimSpace(rec.Body.String()) != wantMe("Mia M", false) {
-		t.Fatalf("me after the administrator named it = %s", rec.Body)
+	if rec := rig.do(member, http.MethodGet, "/api/v1/auth/me", ""); strings.TrimSpace(rec.Body.String()) != wantMe("Mia M") {
+		t.Fatalf("me after the administrator named a linked account = %s", rec.Body)
 	}
 }
 
@@ -218,14 +207,12 @@ func TestDisplayNameIsRefusedUnderAPlatformLimit(t *testing.T) {
 	limiter := newSwitchLimiter(featuregate.Full)
 	rig := newTokenRig(t, func(d *Deps) { d.Extensions = ExtensionDeps{Platform: limiter} })
 	t.Cleanup(func() { _ = rig.st.Close() })
-	user, member := disabledAccountUser(t, rig, "member")
+	user, _ := disabledAccountUser(t, rig, "member")
 	admin := fmt.Sprintf("/api/v1/users/%d/display-name", user.ID)
 	for access, code := range map[featuregate.Access]string{featuregate.ReadOnly: messages.ErrorPlatformReadOnly, featuregate.Locked: messages.ErrorPlatformLocked} {
 		limiter.set(PlatformLimit{Access: access})
-		for _, tc := range []struct{ who, path string }{{rig.session, admin}, {member, "/api/v1/auth/display-name"}} {
-			if rec := rig.do(tc.who, http.MethodPut, tc.path, `{"display_name":"Mia"}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), code) {
-				t.Fatalf("%s while %v = %d %s, want 403 %s", tc.path, access, rec.Code, rec.Body, code)
-			}
+		if rec := rig.do(rig.session, http.MethodPut, admin, `{"display_name":"Mia"}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), code) {
+			t.Fatalf("%s while %v = %d %s, want 403 %s", admin, access, rec.Code, rec.Body, code)
 		}
 	}
 	limiter.set(PlatformLimit{Access: featuregate.Full, Growth: messages.NewProductError("GROWTH_REFUSED_FOR_TEST", "no growth", nil)})
@@ -234,17 +221,14 @@ func TestDisplayNameIsRefusedUnderAPlatformLimit(t *testing.T) {
 	}
 }
 
-// Both writes are logged as display_name with the actor and the account,
-// never with the name.
+// Writes are logged as display_name with the actor and the account, never with
+// the name.
 func TestDisplayNameChangesAreLoggedWithoutTheName(t *testing.T) {
 	var logs bytes.Buffer
 	rig := newTokenRig(t, func(d *Deps) { d.Log = slog.New(slog.NewJSONHandler(&logs, nil)) })
 	t.Cleanup(func() { _ = rig.st.Close() })
-	user, member := disabledAccountUser(t, rig, "member")
+	user, _ := disabledAccountUser(t, rig, "member")
 	if rec := rig.do(rig.session, http.MethodPut, fmt.Sprintf("/api/v1/users/%d/display-name", user.ID), `{"display_name":"Secret Alias"}`); rec.Code != http.StatusOK {
-		t.Fatal(rec.Body.String())
-	}
-	if rec := rig.do(member, http.MethodPut, "/api/v1/auth/display-name", `{"display_name":"Hidden Alias"}`); rec.Code != http.StatusOK {
 		t.Fatal(rec.Body.String())
 	}
 	type entry struct {
@@ -261,7 +245,7 @@ func TestDisplayNameChangesAreLoggedWithoutTheName(t *testing.T) {
 			got = append(got, e)
 		}
 	}
-	want := []entry{{"account changed", "display_name", 1, user.ID, 1}, {"account changed", "display_name", user.ID, user.ID, 1}}
+	want := []entry{{"account changed", "display_name", 1, user.ID, 1}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("logs:\n got %+v\nwant %+v", got, want)
 	}

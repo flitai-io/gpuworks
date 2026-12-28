@@ -56,6 +56,13 @@ func PlatformAdministrator(role string, defaultTenant bool) bool {
 	return RoleCeiling(role, defaultTenant, ScopePlatform, LevelAdmin) == CeilingAllows
 }
 
+// isAdministratorRole reports whether role is the administrator role (ADR
+// 0101 decision 5: whether a bound caller is checked as a tenant
+// administrator or a member against default-member fallback rows).
+func isAdministratorRole(role string) bool {
+	return RoleCeiling(role, false, ScopeTenant, LevelAdmin) == CeilingAllows
+}
+
 // InDefaultTenant reports whether the caller's account is in the default
 // tenant. Claims without a tenant are read as the default tenant's, as a
 // credential without one is (ADR 0094).

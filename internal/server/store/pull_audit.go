@@ -38,6 +38,14 @@ func (s *Store) PutSourceCredentialAudited(ctx context.Context, by Audit, id uin
 	}
 	var row SourceCredential
 	err = s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		if id != 0 {
+			if err := tx.First(&row, id).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return ErrNotFound
+				}
+				return err
+			}
+		}
 		var clash SourceCredential
 		q := tx.Where("host = ?", host)
 		if id != 0 {
@@ -48,20 +56,12 @@ func (s *Store) PutSourceCredentialAudited(ctx context.Context, by Audit, id uin
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if id != 0 {
-			if err := tx.First(&row, id).Error; err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					return ErrNotFound
-				}
-				return err
-			}
-		}
 		row.Host, row.Username = host, username
 		if cipher != "" {
 			row.SecretCipher = cipher
 		}
 		if err := tx.Save(&row).Error; err != nil {
-			return err
+			return sourceCredentialWriteError(host, err)
 		}
 		rec.afterCommit(func() { s.pullSettingsChanged(PullSettingsCredentials) })
 		return rec.ok(PullCredentialAuditObject(&row))
@@ -387,9 +387,6 @@ func (s *Store) CreateSyncGroupAudited(ctx context.Context, by Audit, spec SyncG
 	if err != nil {
 		return spec, err
 	}
-	if err := s.checkSyncGroupName(spec.Name, 0); err != nil {
-		return spec, err
-	}
 	err = s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		row := SyncGroup{Name: spec.Name, RateLimitKiB: spec.RateLimitKiB}
 		if err := tx.Create(&row).Error; err != nil {
@@ -420,9 +417,6 @@ func (s *Store) UpdateSyncGroupAudited(ctx context.Context, by Audit, id uint, s
 	}
 	spec, err := normalizeSyncGroup(spec)
 	if err != nil {
-		return spec, err
-	}
-	if err := s.checkSyncGroupName(spec.Name, id); err != nil {
 		return spec, err
 	}
 	err = s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {

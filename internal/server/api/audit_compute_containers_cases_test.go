@@ -24,22 +24,26 @@ func init() {
 		objectID: answeredID,
 	}}
 	for route, c := range map[string]struct{ state, suffix, body string }{
-		"DELETE /api/v1/compute-containers/{id}":              {proto.ComputeContainerRunning, "", ""},
-		"POST /api/v1/compute-containers/{id}/start":          {proto.ComputeContainerStopped, "/start", `{}`},
-		"POST /api/v1/compute-containers/{id}/stop":           {proto.ComputeContainerRunning, "/stop", ""},
-		"POST /api/v1/compute-containers/{id}/restart":        {proto.ComputeContainerRunning, "/restart", ""},
-		"POST /api/v1/compute-containers/{id}/images":         {proto.ComputeContainerRunning, "/images", `{"name":"saved"}`},
-		"POST /api/v1/compute-containers/{id}/keep":           {proto.ComputeContainerRunning, "/keep", `{"hours":12}`},
-		"POST /api/v1/compute-containers/{id}/ports":          {proto.ComputeContainerRunning, "/ports", `{"port":7860}`},
-		"PATCH /api/v1/compute-containers/{id}/ports/{port}":  {proto.ComputeContainerRunning, "/ports/8888", `{"visibility":"public"}`},
-		"DELETE /api/v1/compute-containers/{id}/ports/{port}": {proto.ComputeContainerRunning, "/ports/8888", ""},
+		"DELETE /api/v1/compute-containers/{id}":                 {proto.ComputeContainerRunning, "", ""},
+		"POST /api/v1/compute-containers/{id}/start":             {proto.ComputeContainerStopped, "/start", `{}`},
+		"POST /api/v1/compute-containers/{id}/stop":              {proto.ComputeContainerRunning, "/stop", ""},
+		"POST /api/v1/compute-containers/{id}/restart":           {proto.ComputeContainerRunning, "/restart", ""},
+		"POST /api/v1/compute-containers/{id}/images":            {proto.ComputeContainerRunning, "/images", `{"name":"saved"}`},
+		"POST /api/v1/compute-containers/{id}/keep":              {proto.ComputeContainerRunning, "/keep", `{"hours":12}`},
+		"POST /api/v1/compute-containers/{id}/ports":             {proto.ComputeContainerRunning, "/ports", `{"port":7860}`},
+		"PATCH /api/v1/compute-containers/{id}/ports/{port}":     {proto.ComputeContainerRunning, "/ports/8888", `{"visibility":"public"}`},
+		"DELETE /api/v1/compute-containers/{id}/ports/{port}":    {proto.ComputeContainerRunning, "/ports/8888", ""},
+		"POST /api/v1/compute-containers/{id}/ports/{port}/open": {proto.ComputeContainerRunning, "/ports/8888/open", ""},
+		"GET /api/v1/compute-containers/{id}/terminal":           {proto.ComputeContainerRunning, "/terminal", ""},
 	} {
 		// The caller is the site's administrator: the second case changes
 		// another tenant's container, and the event is that tenant's.
 		for _, second := range []bool{false, true} {
 			auditCases[route] = append(auditCases[route], auditCase{
 				storage: map[bool]string{false: "default tenant", true: "second tenant"}[second],
+				send:    map[bool]func(*testing.T, auditCaseRun) (*httptest.ResponseRecorder, string){true: sendTerminalWebSocket}[c.suffix == "/terminal"],
 				request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
+					computeContainerDoors(rig)
 					tenant, owner := auditTenantActor(t, rig, second)
 					cc := seedComputeContainer(t, rig.st, tenant, owner, openComputeContainerNode(t, rig.st), "train")
 					reportComputeContainer(t, rig.st, cc, proto.ComputeContainerRunning)

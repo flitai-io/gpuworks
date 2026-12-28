@@ -283,7 +283,7 @@ test("an automatic draft with a pool and labels states requirements, not the pre
   assert.equal(values.node_selection_mode, "auto");
   assert.equal(values.node_uuid, undefined);
   assert.deepEqual(values.pool_nodes, ["n1", "n2"]);
-  assert.deepEqual(values.node_labels, { zone: "east" });
+  assert.deepEqual(values.node_labels, ["zone=east"]);
   assert.deepEqual(values.system_conditions, ["gpuworks.ai/rdma=true", "tier=a", "tier=b"]);
   const payload = editPayload(values, [], vllm, [], { request, locked: identity }) as Record<string, unknown>;
   assert.equal(payload.placement_mode, "auto");

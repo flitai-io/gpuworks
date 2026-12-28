@@ -66,6 +66,11 @@ var tenantActionProofs = map[Action][]string{
 		"internal/server/analytics/key_usage_tenant_test.go:TestKeyUsageIsTheCallersTenant",
 		"internal/server/api/apikey_tenant_test.go:TestKeyUsageRouteAsksForTheCallersTenant",
 	},
+	ActionPlaygroundUse: {
+		"internal/server/api/playground_tenant_test.go:TestTenantPlaygroundCatalogAndOpenAPIStayInTheCallersTenant",
+		"internal/server/proxy/tenant_routing_test.go:TestGatewayPlaygroundRoutesInTheAccountsTenant",
+		"internal/server/proxy/tenant_routing_test.go:TestGatewayPlaygroundExternalModelsAreDefaultTenantOnly",
+	},
 	ActionUsersRead: {
 		"internal/server/api/users_tenant_test.go:TestAccountRoutesActInTheCallersTenant",
 		"internal/server/api/users_tenant_test.go:TestAccountRoutesTakeTheTenantFromAPlatformAdministratorOnly",
@@ -92,6 +97,7 @@ var tenantActionProofs = map[Action][]string{
 	},
 	ActionComputeContainersCreate:    {"internal/server/api/compute_containers_tenant_test.go:TestDataVolumesStayInTheirTenant"},
 	ActionComputeContainersOperate:   {"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer", "internal/server/api/compute_containers_tenant_test.go:TestDataVolumesStayInTheirTenant"},
+	ActionComputeContainersConnect:   {"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer", "internal/server/api/compute_container_terminal_test.go:TestATerminalIntoAContainer"},
 	ActionComputeContainersDelete:    {"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer", "internal/server/api/compute_containers_tenant_test.go:TestDataVolumesStayInTheirTenant"},
 	ActionComputeContainersManageAll: {"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer", "internal/server/api/compute_containers_tenant_test.go:TestQuotasAreSetWithinTheTenant"},
 	ActionSSHKeysManage:              {"internal/server/api/compute_containers_tenant_test.go:TestSSHKeysStayWithTheirAccount"},
@@ -104,7 +110,7 @@ var tenantActionProofs = map[Action][]string{
 var pendingTenantActions = []Action{
 	ActionBatchesReadAll, ActionBatchesCancel,
 	ActionUsageRead,
-	ActionMonitorRead, ActionLogsRead, ActionPlaygroundUse, ActionAIAsk, ActionMCPCall,
+	ActionMonitorRead, ActionLogsRead, ActionAIAsk, ActionMCPCall,
 	ActionHeldActionsRead, ActionHeldActionsCancel, ActionHeldActionsCollect, ActionHeldActionsDecide,
 }
 

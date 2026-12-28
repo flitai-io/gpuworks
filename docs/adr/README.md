@@ -1028,7 +1028,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0132
 
-模型目录登记由 server 按 agent `model.inspect_dir` 报告的事实判定；`force` 按拒绝清单放行（只拒空目录与未完成的下载），拒绝时以 `forceable` 告诉控制台能否强制；越过的发现不落库，只随响应返回并记 server 日志；删除登记或导入的目录前经能检查的 agent 重新检查，不再是一个完整模型时只删记录、保留文件，老 agent 要求升级、不删；不保留 `model.register_path`
+模型目录登记以可识别的入口和模型声明的文件为准。未知组件类名和推测的文件要求不阻止登记。强制登记仍拒绝空目录、未完成下载和已确认的非独立组件。删除前重新严格检查，无法确认完整性时保留文件
 
 [决策原文](0132-model-directory-admission-decided-by-server.md) · 2026-12-07
 
@@ -1052,11 +1052,11 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0135
 
-账号有可选的显示名 `users.display_name`：不唯一、不参与任何身份判断，管理员、身份连接器（`accounts.Profile.DisplayName`，建号与 `Upsert` 时写，管理员受保护）与未链接外部身份的本人可写，`dto.User` 与 `/auth/me` 带它；连接器可以以 `Accounts().OutcomeWithoutProvisioning` 加 `Host.FinishSignIn` 只为已链接的身份完成登录，没有链接时以 `IDENTITY_NOT_PROVISIONED` 拒绝、不建账号，供可用性只读时使用
+账号有可选的显示名 `users.display_name`：不唯一、不参与任何身份判断，管理员与身份连接器（`accounts.Profile.DisplayName`，建号与 `Upsert` 时写，管理员受保护）可写，不提供顶栏本人自助编辑入口（2026-12-27 修订，GWKS-1272），`dto.User` 与 `/auth/me` 带它；连接器可以以 `Accounts().OutcomeWithoutProvisioning` 加 `Host.FinishSignIn` 只为已链接的身份完成登录，没有链接时以 `IDENTITY_NOT_PROVISIONED` 拒绝、不建账号，供可用性只读时使用
 
 [决策原文](0135-account-display-name-and-sign-in-without-provisioning.md) · 2026-12-07
 
-**状态** 提议中
+**状态** 已接受（2026-12-27 修订，GWKS-1272）
 
 ## ADR 0136
 

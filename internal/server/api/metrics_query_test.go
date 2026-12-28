@@ -106,20 +106,16 @@ func TestMetricsQueryStartNotBeforeEndIsRejected(t *testing.T) {
 	}
 }
 
-func TestMetricsQueryUnparsableBoundsFallBackToRange(t *testing.T) {
-	var gotStart, gotEnd int64
+func TestMetricsQueryRejectsUnparsableBounds(t *testing.T) {
 	handler := newMetricsQueryHandler(func(metric string, startMS, endMS, stepMS int64) ([]dto.MonitorSeries, error) {
-		gotStart, gotEnd = startMS, endMS
-		return []dto.MonitorSeries{}, nil
+		t.Fatal("MetricsQuery must not be called for invalid query bounds")
+		return nil, nil
 	})
 	req := httptest.NewRequest("GET", "/api/v1/metrics/query?metric=m&range=1h&start=abc&end=-5", nil)
 	rec := httptest.NewRecorder()
 	handler.metricsQuery(rec, req)
-	if rec.Code != 200 {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	if delta := gotEnd - gotStart; delta != 60*60*1000 {
-		t.Fatalf("window = %d ms, want the 1h range fallback", delta)
+	if rec.Code != 400 {
+		t.Fatalf("status = %d body=%s, want 400", rec.Code, rec.Body.String())
 	}
 }
 

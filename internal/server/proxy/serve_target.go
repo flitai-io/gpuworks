@@ -67,6 +67,7 @@ func (p *Proxy) serveTarget(w http.ResponseWriter, r *http.Request, tgt target, 
 		reading:          reading,
 		live:             live,
 		injected:         injected,
+		clientCtx:        r.Context(),
 		isServerStopping: p.cutoff.stopping,
 		onServerShutdown: func() { noteServerShutdown(origW) },
 	}

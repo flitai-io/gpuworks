@@ -422,9 +422,6 @@ func (s *Store) CreateSyncGroup(spec SyncGroupSpec) (SyncGroupSpec, error) {
 	if err != nil {
 		return spec, err
 	}
-	if err := s.checkSyncGroupName(spec.Name, 0); err != nil {
-		return spec, err
-	}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		row := SyncGroup{Name: spec.Name, RateLimitKiB: spec.RateLimitKiB}
 		if err := tx.Create(&row).Error; err != nil {
@@ -454,9 +451,6 @@ func (s *Store) UpdateSyncGroup(id uint, spec SyncGroupSpec) (SyncGroupSpec, err
 	}
 	spec, err := normalizeSyncGroup(spec)
 	if err != nil {
-		return spec, err
-	}
-	if err := s.checkSyncGroupName(spec.Name, id); err != nil {
 		return spec, err
 	}
 	err = s.db.Transaction(func(tx *gorm.DB) error {

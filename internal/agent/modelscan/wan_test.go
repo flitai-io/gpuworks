@@ -100,3 +100,29 @@ func TestNativeWanMixedExperts(t *testing.T) {
 		t.Fatalf("mixed expert types: %+v, %v", report, err)
 	}
 }
+
+func TestNativeWanNeedsExpertData(t *testing.T) {
+	root := writeModelFiles(t, map[string]string{"repo/high_noise_model/config.json": wanExpertConfig})
+	if err := os.Mkdir(p(root, "repo/low_noise_model"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want bool) {
+		t.Helper()
+		in, err := InspectDir(t.Context(), root, p(root, "repo"))
+		if err != nil || in.HasDeclaredFiles() != want || in.Complete() || hasFinding(in, modelmetadata.CheckEmptyModelDir) {
+			t.Errorf("ordinary=%t, want %t: %+v, %v", in.HasDeclaredFiles(), want, in.Findings, err)
+		}
+		scan, err := Scan(t.Context(), root, Options{})
+		if err != nil || len(scan.Candidates) != 1 || scan.Candidates[0].Incomplete == want {
+			t.Errorf("scan: %+v, %v", scan, err)
+		}
+	}
+	check(false)
+	write(t, p(root, "repo/low_noise_model/config.json"), wanExpertConfig)
+	check(false)
+	// New asset names alone do not prove that the weights are missing.
+	for _, dir := range []string{"high_noise_model", "low_noise_model"} {
+		write(t, p(root, "repo/"+dir+"/new.weights"), "data")
+	}
+	check(true)
+}

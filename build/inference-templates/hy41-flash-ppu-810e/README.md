@@ -10,11 +10,15 @@ Unpacked to `/opt/gpuworks/hy41-flash-ppu-810e` and applied before launch via `p
 
 ## Target model and specs
 
-Used by all three T-Head PPU-ZW810E SGLang specs of `tencent/hy4.1-flash` (`Tencent-Hunyuan/Hy4.1-flash-INT4`, 220B LatentMoE + 63.5B Engram + 0.43B ViT + 0.85B DFly2.1):
+Used by the following T-Head PPU-ZW810E SGLang specs of `tencent/hy4.1-flash` (`Tencent-Hunyuan/Hy4.1-flash-INT4`, 220B LatentMoE + 63.5B Engram + 0.43B ViT + 0.85B DFly2.1):
 
 - `int4-sglang-ppu-810e-tp8-dfly21`
 - `int4-sglang-ppu-810e-tp4-dfly21`
 - `int4-sglang-ppu-810e-tp8-throughput`
+- `int4-sglang-ppu-810e-tp4-dfly21-1m-stream`
+- `int4-sglang-ppu-810e-tp8-dfly21-1m-fast-decode`
+
+The two 1M streaming profiles reuse this archive unchanged. TP8 keeps Engram in HBM. TP4 maps the table into host memory. For TP4 only, the pre-start script checks the Linux transparent huge page policy and the hash of the patched Engram module before deferring a per-rank huge page hint until after first touch. It leaves shared per-node tables and host settings unchanged. See the [model's measured results](../../../internal/server/inferencecatalog/seed/catalog/models/tencent/hy4.1-flash/README.en.md) for latency and throughput trade-offs.
 
 ## What it does
 

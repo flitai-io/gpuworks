@@ -43,6 +43,7 @@ func loadServerConfig(path string, addrGiven bool, host serverconfig.Host) (serv
 func applyServerConfig(cfg *app.Config, file serverconfig.File, given map[string]bool) {
 	cfg.TrustedOrigins = file.TrustedOrigins
 	cfg.PeerRelay = file.PeerRelay
+	cfg.ComputeContainers = file.ComputeContainers
 	cfg.Sections = file.Extensions
 	cfg.Plugins = file.Plugins
 	cfg.TLSCertFile, cfg.TLSKeyFile = file.TLSCertFile, file.TLSKeyFile

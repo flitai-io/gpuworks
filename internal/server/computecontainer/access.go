@@ -1,7 +1,10 @@
 package computecontainer
 
 import (
+	"cmp"
+
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 )
 
@@ -16,6 +19,13 @@ type Caller struct {
 
 	Writes func(tenantID uint) TenantWrites
 	Site   SiteWrites
+}
+
+// CallerOf is the account claims name, with no writes: enough to see and to
+// connect. Every way in asks here what a role may do.
+func CallerOf(claims auth.Claims) Caller {
+	return Caller{TenantID: cmp.Or(claims.TenantID, auth.DefaultTenantID), UserID: claims.UserID,
+		TenantAdmin: claims.May(auth.ActionComputeContainersManageAll), PlatformAdmin: claims.May(auth.ActionComputeContainersConfigure)}
 }
 
 func (c Caller) administers(tenantID uint) bool {

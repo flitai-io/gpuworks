@@ -410,9 +410,7 @@ func (a *apiHandlers) logsHistogram(w http.ResponseWriter, r *http.Request) {
 			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "bucket must be a positive integer", map[string]any{"field": "bucket", "detail": "bucket must be a positive integer"})
 			return
 		}
-		if parsed >= 1000 && parsed <= 24*60*60*1000 {
-			bucket = parsed
-		}
+		bucket = min(max(parsed, int64(1000)), int64(24*60*60*1000))
 	}
 	buckets, err := a.d.LogsHistogram(r.Context(), f, bucket)
 	if err != nil {

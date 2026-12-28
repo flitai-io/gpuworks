@@ -1,3 +1,4 @@
+import { parseNodeLabelPicks } from "../../nodes/nodeRequirements";
 import { systemConditionsToRequirements } from "../../components/SystemLabelConditions";
 import type {
   EngineParamSpec,
@@ -221,16 +222,17 @@ export function buildPayload(
   // The label control picks one value per key and the hardware control
   // "key=value" pairs; the server's node requirements take a list of
   // alternatives per key.
-  const requirements: Record<string, string[]> = systemConditionsToRequirements(v.system_conditions).requirements;
-  const labels = v.node_labels as Record<string, string> | undefined;
-  if (labels && typeof labels === "object")
-    for (const [key, value] of Object.entries(labels)) requirements[key] = [value];
+  const requirements = new Map<string, string[]>(
+    Object.entries(systemConditionsToRequirements(v.system_conditions).requirements),
+  );
+  for (const [key, value] of Object.entries(parseNodeLabelPicks(v.node_labels).labels))
+    requirements.set(key, [value]);
   // An automatic single-node draft may list the nodes its replicas are
   // placed among: one more condition. A manual draft names its one node.
   const poolNodes = Array.isArray(v.pool_nodes) ? (v.pool_nodes as unknown[]).filter((uuid): uuid is string => typeof uuid === "string" && uuid !== "") : [];
   if (poolNodes.length && !pd && Number(v.nnodes || 1) <= 1 && v.node_selection_mode !== "manual")
-    requirements["gpuworks.ai/node"] = poolNodes;
-  if (Object.keys(requirements).length) payload.node_requirements = requirements;
+    requirements.set("gpuworks.ai/node", poolNodes);
+  if (requirements.size) payload.node_requirements = Object.fromEntries(requirements);
   // The strategy applies to the placements the platform makes: an automatic
   // single-node draft's, and an automatic multi-node or PD draft's.
   if (
@@ -541,6 +543,8 @@ export function deployDraftPayload(
   modalities: string[] = [],
 ): Record<string, unknown> | null {
   if (values.model_id == null) return null;
+  const parsedLabels = parseNodeLabelPicks(values.node_labels);
+  if (parsedLabels.invalid.length > 0 || parsedLabels.duplicateKeys.length > 0) return null;
   const pd = pdActive(values);
   const automatic =
     !pd &&

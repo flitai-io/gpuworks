@@ -181,6 +181,7 @@ var refusalsProvenElsewhere = map[refusalPair]string{
 	{"GET /api/v1/nodes/{uuid}/health-checks/detail", "NODE_SESSION_RECONNECTING"}:             "TestNodeSessionReconnectingIsARefusalBeforeWork",
 	{"PATCH /api/v1/nodes/{uuid}/runtime", "NODE_SESSION_RECONNECTING"}:                        "TestNodeSessionReconnectingIsARefusalBeforeWork",
 	{"GET /api/v1/nodes/{uuid}/terminal", "NODE_SESSION_RECONNECTING"}:                         "TestNodeSessionReconnectingIsARefusalBeforeWork",
+	{"GET /api/v1/compute-containers/{id}/terminal", "NODE_SESSION_RECONNECTING"}:              "TestNodeSessionReconnectingIsARefusalBeforeWork",
 	{"POST /api/v1/nodes/{uuid}/upgrade", "NODE_SESSION_RECONNECTING"}:                         "TestNodeSessionReconnectingIsARefusalBeforeWork",
 	{"POST /api/v1/storages", "NODE_SESSION_RECONNECTING"}:                                     "TestNodeSessionReconnectingIsARefusalBeforeWork",
 	{"POST /api/v1/storages/probe", "NODE_SESSION_RECONNECTING"}:                               "TestNodeSessionReconnectingIsARefusalBeforeWork",

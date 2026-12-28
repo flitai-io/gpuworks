@@ -12,6 +12,7 @@ package api
 // nothing, starts nothing and hands out nothing that brings a machine in;
 // one that does belongs in platformChangingReads.
 const platformLimitRoutes = `
+change GET /api/v1/compute-containers/{id}/terminal
 change GET /api/v1/kube/clusters/{uuid}/manifest
 change GET /api/v1/nodes/{uuid}/terminal
 change GET /api/v1/slurm/clusters/{uuid}/script

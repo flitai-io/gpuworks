@@ -62,7 +62,7 @@ func (s *Service) Run(ctx context.Context, b *bus.Bus) {
 	s.administratorsChanged(ctx, &keys)
 	var denied []string
 	s.networksChanged(ctx, &denied)
-	freed := true // cards may have come free since the queue was gone through
+	freed := true // cards or entry ports may have come free since the last pass
 	var requeued time.Time
 	for {
 		select {
@@ -93,6 +93,7 @@ func (s *Service) Run(ctx context.Context, b *bus.Bus) {
 					requeued = s.Now()
 				}
 				s.claimWaiting(ctx, all)
+				s.assignEntryPorts(ctx)
 			}
 		case <-pass.C:
 			for id := range unsent {

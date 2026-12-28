@@ -32,7 +32,7 @@ func (t *TenantStore) addSSHKey(by *Audit, k sshkeys.Key) (sshkeys.Key, error) {
 			return sshkeys.ErrTaken
 		}
 		if err := t.mark(tx).Create(&row).Error; err != nil {
-			return err
+			return sshKeyWriteError(err)
 		}
 		w.changed(SSHKeyAuditObject(t.id, row.ID, row.Name))
 		w.then(func() { t.s.publishOwned(t.id, sshkeys.Topic, uintKey(k.UserID), "added") })
@@ -42,6 +42,13 @@ func (t *TenantStore) addSSHKey(by *Audit, k sshkeys.Key) (sshkeys.Key, error) {
 		return sshkeys.Key{}, err
 	}
 	return row.key(), nil
+}
+
+func sshKeyWriteError(err error) error {
+	if isUniqueConstraint(err) {
+		return sshkeys.ErrTaken
+	}
+	return err
 }
 
 // SSHKeys lists the keys of account userID.

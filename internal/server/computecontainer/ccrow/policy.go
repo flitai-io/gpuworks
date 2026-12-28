@@ -184,3 +184,9 @@ func (p Policy) Notice() time.Duration { return time.Duration(p.IdleNoticeMinute
 func (p Policy) Quota() Quota {
 	return Quota{MaxCards: p.MaxCards, MaxComputeContainers: p.MaxComputeContainers}
 }
+
+// Public reports whether p is open to everybody: declared so, on a site that
+// allows it.
+func (p Policy) Public(port Port) bool {
+	return p.PublicPorts && port.Protocol == PortHTTP && port.Visibility == VisibilityPublic
+}

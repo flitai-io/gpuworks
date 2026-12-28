@@ -18,7 +18,6 @@
       "verify": "Verify audit hash chain"
     },
     "auth": {
-      "display_name": "Change own display name",
       "mfa_enroll_confirm": "Turn on own two-factor authentication",
       "mfa_enroll_start": "Start setting up own two-factor authentication",
       "mfa_remove": "Remove own two-factor authentication",
@@ -143,6 +142,7 @@
     },
     "compute_containers": {
       "configure": "Configure compute containers",
+      "connect": "Enter compute container",
       "create": "Create compute container or data volume",
       "delete": "Delete compute container or data volume",
       "operate": "Operate compute container"

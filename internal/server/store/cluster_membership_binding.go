@@ -232,16 +232,20 @@ func (s *Store) SetClusterAdmissionMemberID(ctx context.Context, clusterID, keyF
 		}
 		res := tx.Model(&ClusterAdmission{}).Where("key_fingerprint = ? AND revoked_at IS NULL AND member_id = 0", keyFingerprint).UpdateColumn("member_id", int64(memberID))
 		if res.Error != nil {
-			if errors.Is(res.Error, gorm.ErrDuplicatedKey) {
-				return messages.NewProductError(messages.ErrorClusterAdmissionMemberIDInUse,
-					"member ID is already recorded on another admission",
-					map[string]any{"member_id": idStr, "reason": messages.MemberIDInUseRecorded})
-			}
-			return res.Error
+			return clusterAdmissionMemberIDWriteError(idStr, res.Error)
 		}
 		rec.audit.ActorName = admission.Address
 		return rec.ok(ClusterMemberAuditObject(keyFingerprint, admission.Address))
 	})
+}
+
+func clusterAdmissionMemberIDWriteError(idStr string, err error) error {
+	if isUniqueConstraint(err) {
+		return messages.NewProductError(messages.ErrorClusterAdmissionMemberIDInUse,
+			"member ID is already recorded on another admission",
+			map[string]any{"member_id": idStr, "reason": messages.MemberIDInUseRecorded})
+	}
+	return err
 }
 
 // ClusterAdmissionRecord combines an admission row with the read-window and

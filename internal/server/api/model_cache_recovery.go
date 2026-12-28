@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -110,8 +111,9 @@ func (a *apiHandlers) attestRetiredCacheAudited(r *http.Request, model *store.Mo
 		return productError(messages.ErrorRetiredCacheUnverified, "The fenced node's storage copy requires independent verification", params)
 	}
 	evidence := strings.TrimSpace(q.Get("cache_evidence"))
-	if evidence == "" || len(evidence) > 256 || q.Get("cache_disposition") != "verified_absent" ||
-		parseUint(q.Get("cache_file_id")) != cache.ID || q.Get("cache_path") != path ||
+	fileID, err := strconv.ParseUint(q.Get("cache_file_id"), 10, strconv.IntSize)
+	if err != nil || evidence == "" || len(evidence) > 256 || q.Get("cache_disposition") != "verified_absent" ||
+		uint(fileID) != cache.ID || q.Get("cache_path") != path ||
 		!q.Has("cache_removal_id") || q.Get("cache_removal_id") != cache.TransferID || a.d.Online == nil || a.d.Online(writer.UUID) {
 		return store.ErrStateChanged
 	}

@@ -194,3 +194,25 @@ func TestSweepKeepsANodeADeploymentNames(t *testing.T) {
 		t.Fatalf("logs = %s; want one info naming the deployment", logs.String())
 	}
 }
+
+// announcedNodeDeletions follows st's NodeFleetTopic and answers, each time
+// it is called, the nodes announced deleted since the last call: what
+// nodeforget acts on.
+func announcedNodeDeletions(t *testing.T, st *store.Store) func() []uint {
+	t.Helper()
+	sub := st.Bus.Subscribe(64, store.NodeFleetTopic)
+	t.Cleanup(sub.Close)
+	return func() []uint {
+		var out []uint
+		for {
+			select {
+			case ev := <-sub.C():
+				if c, ok := store.NodeFleetChangeOf(ev); ok && c.Kind == store.NodeDeleted {
+					out = append(out, c.NodeID)
+				}
+			default:
+				return out
+			}
+		}
+	}
+}

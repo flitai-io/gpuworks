@@ -4,7 +4,7 @@ Date: 2026-12-02 · Status: Accepted, partly implemented (see Implementation sta
 
 - 2026-12-08: the "platform by default" of extension routes in step 5 is brought forward by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) decision 7 to ADR 0094 step 3, while `Scope` still comes with step 5.
 - Amended 2026-12-11: decision 5 adds default-member fallback rows, applying only to members to whom the same pusher gives no account row.
-- Amended 2026-12-12: tenant administrators remain bound by tenant hard restriction rows and their own account rows, and the role is decided at request time (decisions 5 and 6); not implemented yet.
+- Amended 2026-12-12: tenant administrators remain bound by tenant hard restriction rows and their own account rows, and the role is decided at request time (decisions 5 and 6).
 - Amended 2026-12-13: non-default tenants are created only on an installation where an extension sets a tenant capacity; while none does, no tenant can be created, and existing tenants are unaffected ([ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) decision 11.4).
 
 ## Background
@@ -73,7 +73,7 @@ After step 3 of ADR 0094 there will be non-default tenants and tenant administra
 
 2. **Core routes declare their action in one route table, and the route inventory prints it.** The table lives in `internal/server/api`, keyed by `"METHOD pattern"`; extension routes keep their existing place of declaration (`RouteSpec.Action`, the manifest's `RouteDecl.Action`). The action is bound into the handler chain when the router is built, so a request looks nothing up. Routes registered under a condition (such as `/api/v1/playground/v1/*`, action `playground.use`) are in the route inventory too.
    - The routes that take no action are an explicit closed list: routes outside management authentication (signing in and the sign-in options, `readyz`, `GET /branding`, the kube and slurm routes reached with an enrollment token, the agent connection, the install script, the inference endpoints of the `/v1/*` data plane and the console files), the account's own routes (`auth/me`, `auth/activity`, `auth/password`, reading `notices` and marking them read, `console/manifest`, `healthz`, `events`) and static dictionaries (`engines`, `accelerator-vendors`).
-   - There are also audit-only action codes, `auth.sign_in`, `auth.sign_out`, `audit.trim` and what people do to their own account (`auth.password`, `auth.display_name`, `auth.mfa_enroll_start`, `auth.mfa_enroll_confirm`, `auth.mfa_remove`, `auth.notices_read`), and the codes such as `users.create`, `users.disable` and `tenants.create` that divide `users.manage` and `tenants.manage` in the events (the routes are still authorized by these two actions) ([ADR 0104](0104-audit-events.md) decision 6 and amendment item 5): they grant and refuse nothing, are not among the 82, are not read by the ceiling function, and a row of `actions.restrictions` that names one is refused as an unknown action.
+   - There are also audit-only action codes, `auth.sign_in`, `auth.sign_out`, `audit.trim` and what people do to their own account (`auth.password`, `auth.mfa_enroll_start`, `auth.mfa_enroll_confirm`, `auth.mfa_remove`, `auth.notices_read`), and the codes such as `users.create`, `users.disable` and `tenants.create` that divide `users.manage` and `tenants.manage` in the events (the routes are still authorized by these two actions) ([ADR 0104](0104-audit-events.md) decision 6 and amendment item 5): they grant and refuse nothing, are not among the 82, are not read by the ceiling function, and a row of `actions.restrictions` that names one is refused as an unknown action.
    - The `/v1` batch routes carry actions: the four writes (`POST /v1/batches`, `POST /v1/batches/{id}/cancel`, `POST /v1/files`, `DELETE /v1/files/{id}`) are `batches.submit` at member level, and the other reads are `batches.read`; the console's `POST /api/v1/batches` stays `batches.create` at admin level. These routes enforce the role ceiling and tightening for the key's account and tenant, so a restricted account cannot get round them with its own API key; authentication by inference API key and the batch owner checks (ADR 0073) stay as they are. The inference endpoints of `/v1` carry no action; their per-account control is the gateway limits of [ADR 0102](0102-count-limits-and-resource-scope.md).
    - Tests keep three things: every route is in the table or in the list; the table holds no key that no longer exists; each action's level matches whether its route has `managementAdmin` today. A new core route without an action fails the tests. Retired routes that only answer "removed" keep their former action and level.
 
@@ -173,16 +173,16 @@ Step numbers are cited by other documents and stay unchanged.
 4. The kind, validation, persistence, snapshot and enforcement of `actions.restrictions`; overrides, `pstate clear` and the uninstall preview; the `/v1` batch routes; the effective action set in the console manifest; open to compiled modules only (implemented, 2026-12-04).
 5. Extension routes' `Scope` and `scope` in manifest schema 2, `tenant_id` in the principal, both extension chains checking after the feature gate and `authorizeDynamic` removed; the transition for compiled routes without an `Action` (partly implemented, 2026-12-10: the transition and the console navigation of tenant-scope extensions are not done).
 6. Plugin packages pushing `actions.restrictions`: when the first plugin package needs it.
-7. Default-member fallback rows (the 2026-12-11 and 2026-12-12 amendments of decisions 5 and 6): not implemented yet.
+7. Default-member fallback rows (the 2026-12-11 and 2026-12-12 amendments of decisions 5 and 6): implemented (2026-12-28).
 
-<!-- translation-source-sha256: 88f0efe98b49c1d9a2620110529c5a1eeeffadbfbb6a542dccaf59b28903c1f9 # ADR 0101: Each Core Route Declares Its Action; the Core Sets a Role Ceiling, and Extensions Can Only Tighten It per Tenant and Account -->
+<!-- translation-source-sha256: 1bbeedbc2adc093c08fdfa0108a0d5bfd8fd59ba40b7edab162a5b0734eb1045 # ADR 0101: Each Core Route Declares Its Action; the Core Sets a Role Ceiling, and Extensions Can Only Tighten It per Tenant and Account -->
 
 <!-- translation-source-sha256: b74ddf36c5bdd8c1136c7f65f9f619ca4b7ac5f4b3ef81e1eb6235ffd9a90511 ## Background -->
 
-<!-- translation-source-sha256: d20af8d43a9c8bfa2e2e9e949d89076b1ee685bd3ae84e0d942b6072a403a643 ## Decision -->
+<!-- translation-source-sha256: 8736c77546a5197d6db443c2f23cf83b4effe85964c15810ba84a53793362cff ## Decision -->
 
 <!-- translation-source-sha256: 0fc98f0218fa09232054ea9b7a33d4287a399b6277ad9468b2e4a7379133b001 ## Extension level -->
 
 <!-- translation-source-sha256: b8c3127aecc6b30416dbd2e1c54676dcf5631a66121db8479fa1e7d8b47bdd36 ## Trade-offs -->
 
-<!-- translation-source-sha256: 47e6bf1bf259370743cb9cecd7092e28267836ef3dc36d8fb5ac5b2dd161f608 ## Implementation status -->
+<!-- translation-source-sha256: 35de1f53f29c2c6e3ebbb1303e88e64b5e8381d9760a314097eec3078f149102 ## Implementation status -->

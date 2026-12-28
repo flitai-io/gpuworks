@@ -12,7 +12,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"regexp"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -129,17 +132,18 @@ type Store interface {
 var sourceName = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
 
 // Registry records which extension owns each identity source
-// (user_identities.source) and hands each extension its Accounts. Sources are
-// declared while the extensions start, before any request; afterwards the
-// registry is only read, except for the sign-in pages of the entries
-// (SetSignInTenants), which may change at any time.
+// (user_identities.source) and hands each extension its Accounts. Static
+// sources are declared while extensions start; modules opting into dynamic
+// sign-in via EnableDynamicSignIn may also add, update, and remove their own
+// sources, entries, and tenant page scopes at runtime. Reads load an immutable
+// atomic snapshot; writes serialize under mu.
 type Registry struct {
 	st          Store
 	provision   string
 	provisionFn func() string
-	owner       map[string]string
-	entries     []Offered
-	pages       signInPages
+	mu          sync.Mutex
+	state       atomic.Pointer[registryState]
+	routeCheck  atomic.Pointer[func(module, pattern string) bool]
 	log         *slog.Logger
 }
 
@@ -152,7 +156,9 @@ func NewRegistry(st Store, provision string, log *slog.Logger) *Registry {
 	if provision == "" {
 		provision = serverconfig.ProvisionAuto
 	}
-	return &Registry{st: st, provision: provision, owner: map[string]string{}, log: log}
+	r := &Registry{st: st, provision: provision, log: log}
+	r.state.Store(emptyRegistryState())
+	return r
 }
 
 // SetProvisionReader supplies a live reader of auth.external.provision so a
@@ -170,29 +176,67 @@ func (r *Registry) currentProvision() string {
 	return r.provision
 }
 
+// EnableDynamicSignIn records that owner opted into updating its identity
+// sources and sign-in entries at runtime, so the server wires sign-in support
+// even when no static sources are declared at Init.
+func (r *Registry) EnableDynamicSignIn(owner string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cur := r.loadState()
+	nextDynamic := maps.Clone(cur.dynamic)
+	nextDynamic[owner] = true
+	r.state.Store(&registryState{owner: cur.owner, entries: cur.entries, pages: cur.pages, dynamic: nextDynamic})
+}
+
+// DynamicSignInEnabled reports whether any module opted into dynamic sign-in.
+func (r *Registry) DynamicSignInEnabled() bool { return len(r.loadState().dynamic) > 0 }
+
+// SignInEnabled reports whether the server should wire external sign-in
+// support: either at least one source was declared or dynamic sign-in is on.
+func (r *Registry) SignInEnabled() bool {
+	s := r.loadState()
+	return len(s.owner) > 0 || len(s.dynamic) > 0
+}
+
+// SetRouteChecker wires the router's mounted SignIn route verifier so runtime
+// updates refuse entries whose start pattern is not a mounted AccessPublic GET
+// SignIn route of the owning module.
+func (r *Registry) SetRouteChecker(check func(module, pattern string) bool) {
+	if check == nil {
+		r.routeCheck.Store(nil)
+		return
+	}
+	r.routeCheck.Store(&check)
+}
+
 // Declare claims sources for owner. A name belongs to one owner; claiming one
 // another owner claimed is IDENTITY_SOURCE_CONFLICT, and nothing is claimed.
 func (r *Registry) Declare(owner string, sources ...string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cur := r.loadState()
 	for _, s := range sources {
 		if !sourceName.MatchString(s) {
 			return fmt.Errorf("extension %s: identity source %q does not match [a-z][a-z0-9_]{1,31}", owner, s)
 		}
-		if prev, ok := r.owner[s]; ok && prev != owner {
+		if prev, ok := cur.owner[s]; ok && prev != owner {
 			return messages.NewProductError(messages.ErrorIdentitySourceConflict,
 				fmt.Sprintf("identity source %s belongs to extension %s", s, prev), map[string]any{"source": s})
 		}
 	}
+	nextOwner := maps.Clone(cur.owner)
 	for _, s := range sources {
-		r.owner[s] = owner
+		nextOwner[s] = owner
 	}
+	r.state.Store(&registryState{owner: nextOwner, entries: cur.entries, pages: cur.pages, dynamic: cur.dynamic})
 	return nil
 }
 
-// Declared reports whether any extension declared a source.
-func (r *Registry) Declared() bool { return len(r.owner) > 0 }
+// Declared reports whether any extension owns a source.
+func (r *Registry) Declared() bool { return len(r.loadState().owner) > 0 }
 
-// Owns reports whether owner declared source.
-func (r *Registry) Owns(owner, source string) bool { return r.owner[source] == owner }
+// Owns reports whether owner owns source.
+func (r *Registry) Owns(owner, source string) bool { return r.loadState().owner[source] == owner }
 
 // For is owner's view of the accounts of its sources in the registry's
 // tenant, the default one; Accounts.In is the view in another.

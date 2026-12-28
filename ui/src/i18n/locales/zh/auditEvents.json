@@ -18,7 +18,6 @@
       "verify": "校验审计哈希链"
     },
     "auth": {
-      "display_name": "修改自己的显示名",
       "mfa_enroll_confirm": "开启自己的两步验证",
       "mfa_enroll_start": "开始设置自己的两步验证",
       "mfa_remove": "移除自己的两步验证",
@@ -143,6 +142,7 @@
     },
     "compute_containers": {
       "configure": "设置算力容器",
+      "connect": "进入算力容器",
       "create": "新建算力容器或数据卷",
       "delete": "删除算力容器或数据卷",
       "operate": "操作算力容器"

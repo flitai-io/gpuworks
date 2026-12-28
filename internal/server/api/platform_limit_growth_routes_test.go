@@ -160,6 +160,7 @@ served POST /api/v1/compute-container-volumes/{id}/restore
 served POST /api/v1/compute-containers/{id}/images
 served POST /api/v1/compute-containers/{id}/keep
 served POST /api/v1/compute-containers/{id}/ports
+served POST /api/v1/compute-containers/{id}/ports/{port}/open
 served POST /api/v1/compute-containers/{id}/restart
 served POST /api/v1/compute-containers/{id}/stop
 served POST /api/v1/deployments/preflight
@@ -295,7 +296,6 @@ served PUT /*
 served PUT /api/v1/access-address
 served PUT /api/v1/apikeys/{prefix}/priority
 served PUT /api/v1/apikeys/{prefix}/scope
-served PUT /api/v1/auth/display-name
 served PUT /api/v1/compute-container-policy
 served PUT /api/v1/compute-container-shared-dirs/{id}
 served PUT /api/v1/data-retention

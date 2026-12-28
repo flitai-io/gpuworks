@@ -5,6 +5,9 @@ package violations
 import (
 	"encoding/json"
 	"net/http"
+	sc "strconv"
+	"strings"
+	"time"
 )
 
 // writeJSON is the response writer apiconv inspects, as in the api package.
@@ -62,3 +65,32 @@ func mapKeys(w http.ResponseWriter) {
 func opaque(w http.ResponseWriter) { writeJSON(w, 200, Opaque{}) }
 
 func custom(w http.ResponseWriter) { writeJSON(w, 200, Custom{}) }
+
+func parseUint(s string) uint {
+	v, _ := sc.ParseUint(s, 10, 64)
+	return uint(v)
+}
+
+func writeProductError(w http.ResponseWriter, status int, code, fallback string, params map[string]any) {
+	writeJSON(w, status, map[string]any{"code": code, "fallback": fallback, "params": params})
+}
+
+func badBoundary(w http.ResponseWriter, r *http.Request) {
+	rawLimit := strings.TrimSpace(r.URL.Query().Get("limit"))
+	limit, _ := sc.Atoi(rawLimit)
+	var offset, _ = sc.ParseInt(r.URL.Query().Get("offset"), 10, 64)
+	dur, _ := time.ParseDuration(r.URL.Query().Get("window"))
+	id := parseUint(r.URL.Query().Get("storage_id"))
+	writeProductError(w, 400, "FIELD_INVALID", "bad", map[string]any{"field": "CreateRequest.ModelID"})
+	params := map[string]any{}
+	params["field"] = "ModelID"
+	writeProductError(w, 400, "FIELD_INVALID", "bad", params)
+	writeJSON(w, 200, map[string]any{"limit": limit, "offset": offset, "dur": dur.String(), "id": id})
+}
+
+var pkgLevelHandler = func(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	raw := q.Get("size")
+	n, _ := sc.ParseUint(raw, 10, 64)
+	writeJSON(w, 200, map[string]any{"size": n})
+}

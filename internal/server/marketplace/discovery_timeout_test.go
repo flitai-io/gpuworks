@@ -290,8 +290,8 @@ func TestDiscoveryDefaultTimeoutsLeaveHeadroomForLargeIndex(t *testing.T) {
 	if discoveryTimeout <= catalogClientTimeout || catalogRefreshTimeout <= catalogClientTimeout {
 		t.Fatalf("total catalog timeouts (%v, %v) must exceed per-request client timeout (%v)", discoveryTimeout, catalogRefreshTimeout, catalogClientTimeout)
 	}
-	if releaseReadTimeout < catalogClientTimeout {
-		t.Fatalf("releaseReadTimeout = %v, want >= %v", releaseReadTimeout, catalogClientTimeout)
+	if releaseReadTimeout <= catalogClientTimeout {
+		t.Fatalf("releaseReadTimeout = %v, want > %v", releaseReadTimeout, catalogClientTimeout)
 	}
 }
 

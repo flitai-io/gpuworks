@@ -42,10 +42,16 @@ type ExtensionDeps struct {
 	// own routes are served under any limit, so its page can lift it.
 	Platform      PlatformLimiter
 	PlatformOwner string
-	// SignIns are the sign-in entries the extensions offer
-	// (sign_in.go), and Accounts redeems their tickets; without them the
-	// sign-in page has the password form only.
-	SignIns []SignInOption
+	// SignIns are the static sign-in entries the extensions offer
+	// (sign_in.go), SignInsFunc supplies a live snapshot for modules that
+	// register or remove entries at runtime (when set, sign-in routes read
+	// from SignInsFunc instead of SignIns), and Accounts redeems their
+	// tickets; without them the sign-in page has the password form only.
+	SignIns     []SignInOption
+	SignInsFunc func() []SignInOption
+	// SignInRoutes, when set, receives once the router is built a check for
+	// whether a module mounted an AccessPublic GET SignIn route at pattern.
+	SignInRoutes func(has func(module, pattern string) bool)
 	// SignInOnPage reports whether source's entry is on the sign-in page of
 	// the tenant with slug (app.Host.SetSignInTenants), read for each page;
 	// nil puts every entry on every page.
@@ -260,6 +266,9 @@ func (a *apiHandlers) mountExtensions(r chi.Router) {
 	}
 	if len(ext.Extensions) == 0 {
 		a.checkSignIns()
+		if ext.SignInRoutes != nil {
+			ext.SignInRoutes(a.hasSignInRoute)
+		}
 		return
 	}
 	m := &extensionMounter{a: a, r: r, seen: map[string]bool{}, actions: map[string][]string{}}
@@ -284,6 +293,9 @@ func (a *apiHandlers) mountExtensions(r chi.Router) {
 	}
 	m.name = "" // a Mounter kept past Routes mounts nothing
 	a.checkSignIns()
+	if ext.SignInRoutes != nil {
+		ext.SignInRoutes(a.hasSignInRoute)
+	}
 	if ext.RouteActions != nil {
 		ext.RouteActions(m.actions)
 	}

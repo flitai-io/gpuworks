@@ -339,6 +339,7 @@
       "standard": "Standard Deploy",
       "expert": "Expert Deploy"
     },
+    "modeLabel": "Deployment mode",
     "deployTemplate": "Deploy Template: {{name}}",
     "step": {
       "basic": "Basic Configuration",

@@ -183,7 +183,9 @@ var depsMemberGroups = map[string]memberGroup{
 	"Extensions.TenantCapacity":                memberNone, // pushed state's snapshot
 	"Extensions.RouteActions":                  memberNone,
 	"Extensions.SignInOnPage":                  memberNone, // the modules' own snapshot
+	"Extensions.SignInRoutes":                  memberNone, // router hands the modules its mounted SignIn route check
 	"Extensions.SignIns":                       memberNone,
+	"Extensions.SignInsFunc":                   memberNone, // the modules' live sign-in entries snapshot
 	"FetchModelMeta":                           memberNone,
 	"ForgetInitialCredentials":                 memberNone,
 	"Gateway.PlaygroundFilter":                 memberRead, // checks agent connectivity for distributed replicas
@@ -421,6 +423,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"ComputeContainers.Keys":                   memberNone,
 	"ComputeContainers.List":                   memberRead, // what the nodes reported, and whether one is connected
 	"ComputeContainers.Offers":                 memberRead, // what the nodes reported, and whether one is connected
+	"ComputeContainers.OpenPort":               memberNone,
 	"ComputeContainers.Policy":                 memberNone,
 	"ComputeContainers.Quota":                  memberNone,
 	"ComputeContainers.RemoveKey":              memberNone,

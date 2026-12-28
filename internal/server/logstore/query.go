@@ -237,6 +237,9 @@ func (s *sqliteStore) searchOnce(filter Filter) (_ Result, err error) {
 			continue
 		}
 		page, err := scanEntries(s.reader.Query(query, args...))
+		if isNoSuchTable(err) {
+			continue
+		}
 		if err != nil {
 			return Result{}, err
 		}
@@ -256,6 +259,9 @@ func (s *sqliteStore) searchOnce(filter Filter) (_ Result, err error) {
 			pq := compile(day, filter)
 			var n int64
 			if err := s.reader.QueryRow(pq.countSQL(TotalCap-total), pq.args...).Scan(&n); err != nil {
+				if isNoSuchTable(err) {
+					continue
+				}
 				return Result{}, err
 			}
 			total += n
@@ -407,6 +413,9 @@ func (s *sqliteStore) histogramOnce(filter Filter, bucketMS int64) (_ []Bucket, 
 		}
 		sqlStr += " GROUP BY bucket, m.level"
 		rows, err := s.reader.Query(sqlStr, pq.args...)
+		if isNoSuchTable(err) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -425,6 +434,9 @@ func (s *sqliteStore) histogramOnce(filter Filter, bucketMS int64) (_ []Bucket, 
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()
+			if isNoSuchTable(err) {
+				continue
+			}
 			return nil, err
 		}
 		rows.Close()
@@ -440,4 +452,17 @@ func (s *sqliteStore) histogramOnce(filter Filter, bucketMS int64) (_ []Bucket, 
 		}
 	}
 	return out, nil
+}
+
+// isNoSuchTable reports SQLite refusing a query on a day partition (or its
+// FTS5 virtual table) that retention or eviction dropped after it was listed.
+// The driver (glebarez/go-sqlite) exposes only the generic SQLITE_ERROR /
+// SQLITE_SCHEMA code for it, so the external SQLite text is checked here at
+// the query boundary.
+func isNoSuchTable(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "no such table") || strings.Contains(msg, "vtable constructor failed")
 }

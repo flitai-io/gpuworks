@@ -190,7 +190,6 @@ func TestOwnAccountWritesRecordTheirEvents(t *testing.T) {
 			do     func(Audit) error
 		}{
 			{auth.AuditNoticesRead, func(a Audit) error { return in.MarkNoticesRead(a, u.ID, []string{"cve-1"}, at) }},
-			{auth.AuditDisplayName, func(a Audit) error { _, err := in.SetOwnDisplayName(a, u.ID, "Ann"); return err }},
 			{auth.AuditMFAEnrollConfirm, func(a Audit) error {
 				return in.EnableTOTP(a, u.ID, e.Token, totpCodeAt(t, e.Secret, at), at)
 			}},
@@ -222,7 +221,7 @@ func TestOwnAccountWritesRecordTheirEvents(t *testing.T) {
 					t.Errorf("event %d = %+v, want %s", i, e, all[i].action)
 				}
 			}
-			for _, again := range all[:2] { // the same notices, the same name
+			for _, again := range all[:1] { // the same notices
 				a := SystemAudit(AuditSourceSeed, again.action)
 				a.Mark = &AuditMark{}
 				if err := again.do(a); err != nil || !a.Mark.Unchanged() {

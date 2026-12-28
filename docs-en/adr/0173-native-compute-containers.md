@@ -24,7 +24,7 @@ The users are mainly inside one organization. Rental platforms rely on price to 
 10. **Containers are on their own bridge and cannot reach each other.** With two iptables chains of its own, the agent keeps containers from the node, the cloud metadata address and the networks the site denies, lets nothing through over IPv6 (link-local addresses), and changes no other rule. The bridge takes its subnet from a range the site sets, clear of the routes the node has; the runtime never picks it. When the rules cannot be installed, that is shown as it is and not treated as isolated.
 11. **Login data is mounted from a read-only directory, not passed in environment variables.** Environment variables would enter a committed image and cannot change while the container runs.
 12. **Idle reclaim is on by default.** A container whose GPUs and CPU are idle for 8 hours is stopped, with a notice 30 minutes earlier, and the user can extend it. An open SSH or web connection does not count as use.
-13. **Administrators have every right of a container's owner.** A site administrator may start, stop, log in to and delete every container, a tenant administrator those of the tenant. The container's own sshd has to know them, so the public keys given to a container are its owner's and the administrators'; whether a login is allowed is decided by the gateway at each connection, by the rights held at that moment. Entering somebody else's container is audited too.
+13. **Administrators have every right of a container's owner.** A site administrator may start, stop, log in to and delete every container, a tenant administrator those of the tenant. The container's own sshd has to know them, so the public keys given to a container are its owner's and the administrators'; whether a login is allowed is decided by the gateway at each connection, by the rights held at that moment. Entering a container (a web terminal, SSH, a port opened from the console) is audited as an action of its own, `compute_containers.connect`, apart from starting and stopping; so is entering somebody else's.
 14. **A deleted data volume goes to the trash first.** The node renames its directory into `.gpuworks/volumes-trash` of the same storage: nothing can mount it and its files are unchanged. It is erased at `purge_at`, 72 hours later by default; an administrator can change that, and 0 erases at once. The time is fixed and stored when the volume is deleted, so a later change of the policy never erases early what was promised to be kept. Only the server decides when to erase, which is why this is not `.gpuworks/trash`, which nodes sweep by age. A node is given a volume's ID and never a path; it refuses a path through a symbolic link, a directory with a mount inside, and a volume a container has, and it erases files only inside the trash.
 
 ## Rejected approaches
@@ -47,7 +47,7 @@ L1 configuration under [ADR 0084](0084-extension-levels-and-table-kind-registry.
 
 <!-- translation-source-sha256: 1ae482c0c2854f2b939b253de4484abf8b00fc32c97d441e05c15b59e41b343f ## Background -->
 
-<!-- translation-source-sha256: 95d47ca0fc8a7cc010e490b3c37ef89ec55855a52ec143fb4b23b14261ecfd0f ## Decision -->
+<!-- translation-source-sha256: df7bc9f075aa8855654f713612f179bae98e4e2dbcc6fc967b389aa18aa99e6c ## Decision -->
 
 <!-- translation-source-sha256: f16a2a7474ad3c9c0e2552ba49311136d14ca92c910ad9a1ea855aa41f63f209 ## Rejected approaches -->
 

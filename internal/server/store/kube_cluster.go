@@ -226,8 +226,14 @@ func (s *Store) createKubeCluster(ctx context.Context, audit *Audit, c KubeClust
 	c.ClusterUID = ""
 	c.RevokedAt = nil
 	write := func(tx *gorm.DB, rec *auditTx) error {
+		var n int64
+		if err := tx.Model(&KubeCluster{}).Where("name = ?", c.Name).Count(&n).Error; err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrKubeClusterNameTaken
+		}
 		if c.ProviderID != nil {
-			var n int64
 			if err := tx.Model(&KubeCluster{}).Where("provider_id = ? AND provider_cluster_id = ?", *c.ProviderID, c.ProviderClusterID).Count(&n).Error; err != nil {
 				return err
 			}
@@ -236,7 +242,7 @@ func (s *Store) createKubeCluster(ctx context.Context, audit *Audit, c KubeClust
 			}
 		}
 		if err := tx.Create(&c).Error; err != nil {
-			return err
+			return kubeClusterWriteError(err)
 		}
 		if err := insertKubeClusterPools(tx, c.ID, pools); err != nil {
 			return err

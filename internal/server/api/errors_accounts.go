@@ -6,10 +6,6 @@ const (
 	// longer than {max} characters once trimmed, or holds a control
 	// character.
 	ErrorDisplayNameInvalid = "DISPLAY_NAME_INVALID"
-	// ErrorDisplayNameSetByIdentitySource: the account is linked to an
-	// external identity, whose source decides its display name; an
-	// administrator can still change it.
-	ErrorDisplayNameSetByIdentitySource = "DISPLAY_NAME_SET_BY_IDENTITY_SOURCE"
 )
 
 // The codes of account creation, password reset and the administrator role

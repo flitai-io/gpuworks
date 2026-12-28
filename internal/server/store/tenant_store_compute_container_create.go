@@ -56,7 +56,7 @@ func (t *TenantStore) createComputeContainer(by *Audit, w ccrow.ComputeContainer
 			CreatedAt: now, UpdatedAt: now,
 		}
 		if err := t.mark(tx).Create(&row).Error; err != nil {
-			return err
+			return t.computeContainerCreateError(tx, row, err)
 		}
 		if err := t.createComputeContainerRows(tx, w); err != nil {
 			return err
@@ -69,6 +69,22 @@ func (t *TenantStore) createComputeContainer(by *Audit, w ccrow.ComputeContainer
 		return ccrow.ComputeContainer{}, err
 	}
 	return t.ComputeContainer(w.ID)
+}
+
+func (t *TenantStore) computeContainerCreateError(tx *gorm.DB, row ComputeContainer, err error) error {
+	if !isUniqueConstraint(err) {
+		return err
+	}
+	if row.VolumeID != "" {
+		mounts, mErr := volumeMounts(tx, []string{row.VolumeID})
+		if mErr != nil {
+			return err
+		}
+		if mounts[row.VolumeID] != "" {
+			return ccrow.ErrVolumeInUse
+		}
+	}
+	return ccrow.ErrNameTaken
 }
 
 // refusedBeforeCreate turns down, by reads alone, a new compute container that finds

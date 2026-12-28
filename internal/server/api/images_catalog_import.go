@@ -319,6 +319,10 @@ func flattenManifest(payload imageImportPayload) []imageInput {
 // channel unless the request says replace_uploaded=true: the versions only
 // the upload has would be deleted, which whoever asks has to have been told.
 func (a *apiHandlers) syncImagesManifest(w http.ResponseWriter, r *http.Request) {
+	replace, ok := parseOptionalQueryBool(w, r, "replace_uploaded")
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), updatesTimeout)
 	defer cancel()
 	fetched, ok := a.channelIndex(ctx, w)
@@ -335,7 +339,7 @@ func (a *apiHandlers) syncImagesManifest(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if replace, _ := strconv.ParseBool(r.URL.Query().Get("replace_uploaded")); state.ImageCatalogUploaded && catalog.Version != state.ImageCatalogVersion && !replace {
+	if state.ImageCatalogUploaded && catalog.Version != state.ImageCatalogVersion && !replace {
 		writeProductError(w, http.StatusConflict, messages.ErrorImageCatalogUploaded, "the system image catalog in force was uploaded; the channel's catalog replaces it only on request",
 			map[string]any{"current": state.ImageCatalogVersion, "latest": catalog.Version})
 		return

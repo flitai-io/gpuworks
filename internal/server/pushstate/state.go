@@ -138,12 +138,13 @@ type State struct {
 	// superseded are the overrides an owner's new push replaced, by id,
 	// with the extclock instant of the push: an administrator banner for
 	// supersededBannerFor, never persisted.
-	superseded map[int64]supersededOverride
-	corrected  *clockCorrection
-	hwmSaved   int64
-	hwmDirty   bool
-	markers    []pstate.Marker
-	next       int64
+	superseded    map[int64]supersededOverride
+	corrected     *clockCorrection
+	hwmSaved      int64
+	hwmDirty      bool
+	markers       []pstate.Marker
+	storedMarkers map[string]bool
+	next          int64
 	// ready is, per owner, the process generation that declared it had
 	// finished starting ($/ready): a down period of that generation gets no
 	// boot extension. It is not persisted, so a restarted server computes
@@ -175,13 +176,24 @@ type clockCorrection struct {
 	by           string
 }
 
-// Markers are the version markers of the canonical form of each kind's
-// stored rows (extapi.Marker): a core that finds one newer than it knows
-// refuses to start rather than drop or rewrite what a newer core wrote.
+// Markers are the base version markers of the canonical form of each kind's
+// stored rows (extapi.Marker), written when a term starts.
 func Markers() map[string]int {
 	out := map[string]int{}
 	for _, k := range kindList {
 		out["pstate."+k.name] = 1
+	}
+	return out
+}
+
+// knownMarkers are every pushed-state marker this build reads: the base
+// per-kind Markers plus each kind's optional feature markers.
+func knownMarkers() map[string]int {
+	out := Markers()
+	for _, k := range kindList {
+		for name, v := range k.featureMarkers {
+			out[name] = v
+		}
 	}
 	return out
 }
@@ -206,6 +218,7 @@ func New(cfg Config) *State {
 		reg: newRegistry(modulesByName(cfg.Modules), cfg.Packages), parts: map[ownerKind]*part{}, pending: map[ownerKind]*pendingPush{}, inflight: map[ownerKind]uint64{},
 		spawn: map[string]uint64{}, ready: map[string]uint64{}, down: map[string]int64{}, downDirty: map[string]bool{},
 		overrides: map[int64]*Override{}, superseded: map[int64]supersededOverride{}, heldByCap: map[uint]bool{},
+		storedMarkers: map[string]bool{},
 	}
 	s.clock = newExtclock(cfg.Clock, 0)
 	s.sel = holdpass.New(s.selectPass, cfg.Log.With("component", "capacity_selection"), cfg.SelectFloor)
@@ -269,7 +282,7 @@ func (s *State) read(ctx context.Context) (*loaded, error) {
 	for i, m := range snap.Markers {
 		stored[i] = extapi.Marker{Name: m.Name, Version: m.Version, WrittenBy: m.WrittenBy}
 	}
-	if err := extapi.CheckMarkers(stored, Markers()); err != nil {
+	if err := extapi.CheckMarkers(stored, knownMarkers()); err != nil {
 		return nil, err
 	}
 	tables, err := tablesOf(&snap)
@@ -344,10 +357,29 @@ func (s *State) installLocked(l *loaded) (holds []uint, features bool) {
 			s.downDirty[k.owner] = true
 		}
 	}
+	s.storedMarkers = maps.Clone(l.markers)
+	if s.storedMarkers == nil {
+		s.storedMarkers = map[string]bool{}
+	}
 	s.markers = nil
+	queued := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(Markers())) {
 		if !l.markers[name] {
 			s.markers = append(s.markers, pstate.Marker{Name: name, Version: Markers()[name], WrittenBy: s.cfg.CoreVersion})
+			queued[name] = true
+		}
+	}
+	for _, p := range s.parts {
+		k := kindNamed(p.kind)
+		if k == nil || k.writeMarkers == nil {
+			continue
+		}
+		need := k.writeMarkers(p.table)
+		for _, name := range slices.Sorted(maps.Keys(need)) {
+			if !l.markers[name] && !queued[name] {
+				s.markers = append(s.markers, pstate.Marker{Name: name, Version: need[name], WrittenBy: s.cfg.CoreVersion})
+				queued[name] = true
+			}
 		}
 	}
 	s.partsDirty = true

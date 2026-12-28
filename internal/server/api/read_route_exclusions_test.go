@@ -65,6 +65,7 @@ var readRouteExclusions = map[string]string{
 	"GET /api/v1/nodes/{uuid}/network":                        exDependency,
 	"GET /api/v1/nodes/{uuid}/ssh":                            exAgent,
 	"GET /api/v1/nodes/{uuid}/terminal":                       exWrites,
+	"GET /api/v1/compute-containers/{id}/terminal":            exWrites,
 	"GET /api/v1/peer-transfers":                              exDependency,
 	"GET /api/v1/playground/openapi.json":                     exDataPlane,
 	"GET /api/v1/playground/v1/*":                             exDataPlane,

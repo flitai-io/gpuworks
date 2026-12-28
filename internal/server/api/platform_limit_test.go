@@ -123,6 +123,7 @@ func TestReadsThatActAndReadsThatReachOutside(t *testing.T) {
 		{"GET /api/v1/slurm/clusters/{uuid}/setup", platformChange, "carries a cluster's enrollment"},
 		{"GET /api/v1/slurm/clusters/{uuid}/script", platformChange, "carries a cluster's enrollment"},
 		{"GET /api/v1/nodes/{uuid}/terminal", platformChange, "opens an interactive session on a machine"},
+		{"GET /api/v1/compute-containers/{id}/terminal", platformChange, "opens an interactive session in a container"},
 		{"GET /api/v1/nodes/{uuid}/fs", platformRead, "lists a machine's files"},
 		{"GET /api/v1/images/nodes/{uuid}/runtime-images", platformRead, "lists a machine's images"},
 		{"GET /api/v1/instances/{uuid}/logs", platformRead, "streams an instance's log"},
@@ -150,7 +151,7 @@ func TestReadsThatActAndReadsThatReachOutside(t *testing.T) {
 			}
 		}
 	}
-	if n := len(platformChangingReads) + len(platformReachingReads); n != 22 {
+	if n := len(platformChangingReads) + len(platformReachingReads); n != 23 {
 		t.Errorf("platform_limit.go names %d reads that act or reach outside; this table has 22: add the new one here", n)
 	}
 }

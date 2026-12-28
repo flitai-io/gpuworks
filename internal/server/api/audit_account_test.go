@@ -145,8 +145,8 @@ func TestAnUnknownOutcomeOfASecondFactorIsRecorded(t *testing.T) {
 	}
 }
 
-// Marking notices again, marking them on a server without notices and setting
-// the display name an account has change nothing: no event, and none missed.
+// Marking notices again and marking them on a server without notices change
+// nothing: no event, and none missed.
 func TestOwnAccountWritesThatChangeNothing(t *testing.T) {
 	rig := newAuditedSignInRig(t, withAccountServices)
 	send := func(method, path, body string, status int) {
@@ -157,7 +157,6 @@ func TestOwnAccountWritesThatChangeNothing(t *testing.T) {
 	}
 	for range 2 {
 		send(http.MethodPost, "/api/v1/notices/read", `{"ids":["cve-1"]}`, http.StatusNoContent)
-		send(http.MethodPut, "/api/v1/auth/display-name", `{"display_name":"Ann"}`, http.StatusOK)
 	}
 	rig.deps.Notices = nil
 	rig.h = Router(rig.deps)
@@ -169,8 +168,8 @@ func TestOwnAccountWritesThatChangeNothing(t *testing.T) {
 	for _, e := range recorded(t, rig.st, rig.memory) {
 		got = append(got, e.Action+" "+e.Result)
 	}
-	if len(got) != 2 || got[0] != auth.AuditNoticesRead+" ok" || got[1] != auth.AuditDisplayName+" ok" {
-		t.Errorf("events = %q, want one of each", got)
+	if len(got) != 1 || got[0] != auth.AuditNoticesRead+" ok" {
+		t.Errorf("events = %q, want one %s ok", got, auth.AuditNoticesRead)
 	}
 }
 

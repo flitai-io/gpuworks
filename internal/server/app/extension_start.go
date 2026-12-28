@@ -192,19 +192,23 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		deps.Extensions.CountLimits = countLimitsView{a.countLimits()}
 	}
 	deps.Extensions.Dynamic = set.routes
-	// An entry is offered only for a declared source.
-	if set.accounts.Declared() {
+	// An entry is offered only for a declared or dynamic source.
+	if set.accounts.SignInEnabled() {
 		red, err := newSignInRedeemer(a.store, master)
 		if err != nil {
 			return err
 		}
-		for _, o := range set.accounts.Entries() {
-			deps.Extensions.SignIns = append(deps.Extensions.SignIns,
-				api.SignInOption{Source: o.Source, Label: o.Label, Icon: o.Icon, Start: o.Start, Module: o.Module})
+		readEntries := func() (out []api.SignInOption) {
+			for _, o := range set.accounts.Entries() {
+				out = append(out, api.SignInOption{Source: o.Source, Label: o.Label, Icon: o.Icon, Start: o.Start, StartPattern: o.StartPattern, Module: o.Module})
+			}
+			return out
 		}
-		deps.Extensions.SignInOnPage = set.accounts.OnPage
-		deps.Extensions.Accounts = red
-		deps.Extensions.Finish = &set.finish
+		deps.Extensions.SignIns = readEntries()
+		if set.accounts.DynamicSignInEnabled() {
+			deps.Extensions.SignInsFunc, deps.Extensions.SignInRoutes = readEntries, set.accounts.SetRouteChecker
+		}
+		deps.Extensions.SignInOnPage, deps.Extensions.Accounts, deps.Extensions.Finish = set.accounts.OnPage, red, &set.finish
 	}
 	a.ext = set
 	if limiter := set.platform; limiter != nil {

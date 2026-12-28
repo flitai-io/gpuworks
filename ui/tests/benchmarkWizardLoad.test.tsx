@@ -548,3 +548,42 @@ test("Tab selects the highlighted service by numeric ID", async () => {
 	await user.tab();
 	assert.deepEqual(choices, [2]);
 });
+
+test("invalid tokens in concurrency, isl, osl, and request_rates surface validation errors and block submission", async () => {
+	const user = await openLoadStep({ mode: "grid" });
+	const concurrency = screen.getByLabelText(zh.wizard.concurrencyList);
+	await user.clear(concurrency);
+	await user.type(concurrency, "1, 4, abc, -2");
+	await user.click(screen.getByRole("button", { name: zh.wizard.start }));
+	await screen.findByText(/abc.*-2/);
+	assert.equal(calls.length, 0, "invalid concurrency tokens must block submission");
+
+	await user.clear(concurrency);
+	await user.type(concurrency, "1, 4");
+	const isl = screen.getByLabelText(zh.wizard.isl);
+	await user.clear(isl);
+	await user.type(isl, "512, 1024.5, xyz");
+	await user.click(screen.getByRole("button", { name: zh.wizard.start }));
+	await screen.findByText(/1024\.5.*xyz/);
+	assert.equal(calls.length, 0, "invalid ISL tokens must block submission");
+
+	await user.clear(isl);
+	await user.type(isl, "512");
+	const osl = screen.getByLabelText(zh.wizard.osl);
+	await user.clear(osl);
+	await user.type(osl, "128, -5, bad");
+	await user.click(screen.getByRole("button", { name: zh.wizard.start }));
+	await screen.findByText(/-5.*bad/);
+	assert.equal(calls.length, 0, "invalid OSL tokens must block submission");
+
+	await user.clear(osl);
+	await user.type(osl, "128");
+	await openAdvanced(user);
+	const loadMode = screen.getByText(zh.wizard.loadMode).closest("[data-form-field='load_mode']") as HTMLElement;
+	await user.click(within(loadMode).getByText(zh.wizard.loadModeOpen));
+	const rates = screen.getByPlaceholderText("1, 2, 4, 8");
+	await user.type(rates, "1, foo, -3");
+	await user.click(screen.getByRole("button", { name: zh.wizard.start }));
+	await screen.findByText(/foo.*-3/);
+	assert.equal(calls.length, 0, "invalid arrival rate tokens must block submission");
+});

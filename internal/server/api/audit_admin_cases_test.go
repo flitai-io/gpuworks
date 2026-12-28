@@ -27,14 +27,11 @@ func prepared(t *testing.T, body string, err error) string {
 // rig in as boss.
 func tenantAdministrator(t *testing.T, rig *tokenRig, u *store.User) *store.User {
 	t.Helper()
-	hash, err := auth.HashPassword(testPassword)
-	if err != nil {
-		t.Fatal(err)
-	}
-	boss := &store.User{TenantID: u.TenantID, Username: "boss", Role: auth.RoleAdmin, PasswordHash: hash}
+	boss := &store.User{TenantID: u.TenantID, Username: "boss", Role: auth.RoleAdmin, PasswordHash: testPasswordHash(t, testPassword)}
 	if err := rig.st.DB().Create(boss).Error; err != nil {
 		t.Fatal(err)
 	}
+	var err error
 	rig.session, err = managementSessionTestToken(t, rig.st, rig.signer,
 		auth.Claims{UserID: boss.ID, Username: boss.Username, Role: boss.Role, TenantID: uint(boss.TenantID)})
 	if err != nil {

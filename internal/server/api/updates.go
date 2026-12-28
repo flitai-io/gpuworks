@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -108,6 +107,14 @@ func (a *apiHandlers) requireChannel(w http.ResponseWriter) bool {
 // available=false and the reasons. An edition with no online channel is
 // answered at once with no_channel: nobody is asked and nothing is reported.
 func (a *apiHandlers) getUpdates(w http.ResponseWriter, r *http.Request) {
+	cacheOnly, ok := parseOptionalQueryBool(w, r, "cache_only")
+	if !ok {
+		return
+	}
+	refresh, ok := parseOptionalQueryBool(w, r, "refresh")
+	if !ok {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), updatesTimeout)
 	defer cancel()
 	channel, editable := a.serverSettings().UpdateChannel()
@@ -144,8 +151,6 @@ func (a *apiHandlers) getUpdates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cacheOnly, _ := strconv.ParseBool(r.URL.Query().Get("cache_only"))
-	refresh, _ := strconv.ParseBool(r.URL.Query().Get("refresh"))
 	// With automatic checks off the sources are asked only when an
 	// administrator asks, and they are told nothing then either; a page load
 	// shows what an earlier manual check found. cache_only=true answers from
@@ -334,6 +339,11 @@ const serverDownloadTimeout = 10 * time.Minute
 // release (checked against the index) and upgrades the server with it. The
 // answer comes before the restart; the console then waits for the new version.
 func (a *apiHandlers) upgradeServerFromChannel(w http.ResponseWriter, r *http.Request) {
+	target, valid := readUpgradeSelection(http.MaxBytesReader(w, r.Body, 4096))
+	if !valid {
+		writeProductError(w, http.StatusBadRequest, ErrorUpgradeSelectionInvalid, "select a channel and version", nil)
+		return
+	}
 	if !a.requireChannel(w) {
 		return
 	}
@@ -341,11 +351,6 @@ func (a *apiHandlers) upgradeServerFromChannel(w http.ResponseWriter, r *http.Re
 		return
 	}
 	defer a.serverUpgradeMu.Unlock()
-	target, valid := readUpgradeSelection(http.MaxBytesReader(w, r.Body, 4096))
-	if !valid {
-		writeProductError(w, http.StatusBadRequest, ErrorUpgradeSelectionInvalid, "select a channel and version", nil)
-		return
-	}
 	if target.Channel != "" && !a.matchChannel(w, target.Channel) {
 		return
 	}

@@ -4,11 +4,13 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,10 +77,28 @@ func TestDiagnosticsBundleSummaryShowsEffectiveDeploymentStates(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	// Healthy deployment: desired=active, running instance on online node.
+	// Healthy deployment: desired=active, running instance on online node, with
+	// a real proto.InstanceDesiredState carrying a launch secret to verify real
+	// store.Instance serialization and redaction.
+	desiredRaw, err := json.Marshal(proto.InstanceDesiredState{
+		UUID:           "inst-ok",
+		DeploymentID:   depOK.ID,
+		ResolvedLaunch: proto.ResolvedLaunch{Argv: []string{"serve", "--api-key", "canary-app-launch-key"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := st.DB().Create(&store.Instance{
 		TenantID: store.DefaultTenantID, UUID: "inst-ok", DeploymentID: depOK.ID,
-		NodeID: node.ID, State: proto.InstRunning, CreatedAt: now.Add(-10 * time.Minute),
+		NodeID: node.ID, State: proto.InstRunning, DesiredStateJSON: string(desiredRaw),
+		CreatedAt: now.Add(-10 * time.Minute),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Create(&store.InstanceEvent{
+		DeploymentID: depCrash.ID, InstanceUUID: "inst-crash", Kind: store.EventKindLifecycle,
+		Code: store.EventUnitRetryExhausted, Data: `{"detail":"crash_loop"}`,
+		CreatedAt: now.Add(-5 * time.Minute),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +135,59 @@ func TestDiagnosticsBundleSummaryShowsEffectiveDeploymentStates(t *testing.T) {
 	}
 	if strings.Contains(summary, "| `active` |") {
 		t.Errorf("summary.md leaked desired state `active`:\n%s", summary)
+	}
+	for _, wantEvent := range []string{"`DEPLOYMENT_UNSCHEDULABLE`", "`UNIT_RETRY_EXHAUSTED`"} {
+		if !strings.Contains(summary, wantEvent) {
+			t.Errorf("summary.md missing serialized store.InstanceEvent %s:\n%s", wantEvent, summary)
+		}
+	}
+
+	// Verify real store.Deployment / store.Instance / store.InstanceEvent JSON
+	// serialization in the archive matches what summary.md and redaction read.
+	var depRows []store.Deployment
+	if err := json.Unmarshal([]byte(readArchiveEntry(t, archivePath, "db/deployments.json")), &depRows); err != nil {
+		t.Fatalf("unmarshal db/deployments.json: %v", err)
+	}
+	statesByName := map[string]store.DeploymentState{}
+	for _, d := range depRows {
+		statesByName[d.Name] = d.State
+	}
+	if statesByName["dv27-ok"] != store.DeployActive || statesByName["dv27-stop"] != store.DeployStopped {
+		t.Fatalf("serialized deployment desired states = %v, want dv27-ok=active and dv27-stop=stopped", statesByName)
+	}
+
+	rawInstances := readArchiveEntry(t, archivePath, "db/instances.json")
+	if strings.Contains(rawInstances, "canary-app-launch-key") {
+		t.Fatalf("db/instances.json leaked launch secret: %s", rawInstances)
+	}
+	var instRows []store.Instance
+	if err := json.Unmarshal([]byte(rawInstances), &instRows); err != nil {
+		t.Fatalf("unmarshal db/instances.json: %v", err)
+	}
+	var foundOK bool
+	for _, inst := range instRows {
+		if inst.UUID != "inst-ok" {
+			continue
+		}
+		foundOK = true
+		var parsed proto.InstanceDesiredState
+		if err := json.Unmarshal([]byte(inst.DesiredStateJSON), &parsed); err != nil {
+			t.Fatalf("unmarshal inst-ok DesiredStateJSON: %v", err)
+		}
+		if !slices.Contains(parsed.Argv, "--api-key") || slices.Contains(parsed.Argv, "canary-app-launch-key") {
+			t.Fatalf("inst-ok redacted argv = %v", parsed.Argv)
+		}
+	}
+	if !foundOK {
+		t.Fatalf("inst-ok missing from db/instances.json: %s", rawInstances)
+	}
+
+	var eventRows []store.InstanceEvent
+	if err := json.Unmarshal([]byte(readArchiveEntry(t, archivePath, "db/events.json")), &eventRows); err != nil {
+		t.Fatalf("unmarshal db/events.json: %v", err)
+	}
+	if len(eventRows) < 2 {
+		t.Fatalf("db/events.json len = %d, want >= 2", len(eventRows))
 	}
 }
 

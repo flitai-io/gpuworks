@@ -4,13 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"testing"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer"
+	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccentry"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
+	"gpuworks.ai/gpuworks/internal/server/portgateway"
+	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/server/webterm"
 )
 
 // computeContainerNodes are connected nodes whose agents run compute containers and
@@ -22,6 +27,9 @@ func (computeContainerNodes) PushToNode(string, proto.StateUpdate) error { retur
 func (computeContainerNodes) CallNode(context.Context, string, string, any) (json.RawMessage, error) {
 	return nil, errors.New("unknown method")
 }
+func (computeContainerNodes) OpenComputeContainerTunnel(context.Context, string, string, int) (net.Conn, error) {
+	return nil, errors.New("no tunnel")
+}
 func (computeContainerNodes) ImagePullPlan(uint, string) ([]proto.ImagePullCandidate, error) {
 	return nil, nil
 }
@@ -32,10 +40,23 @@ func (noGPUMetrics) GPUPercent(context.Context, time.Time) (map[string]map[int]f
 	return nil, nil
 }
 
-// computeContainersOn is the service as the server wires it, over st.
+// computeContainersOn is the service as the server wires it, over st, on a site whose
+// ports have names under apps.example.com.
 func computeContainersOn(st *store.Store) *computecontainer.Service {
-	return computecontainer.New(computecontainer.Config{Store: st, InTenant: computecontainer.InTenant(st.InTenant), Nodes: computeContainerNodes{},
+	return computecontainer.New(computecontainer.Config{Entry: ccentry.Addresses{Keys: portgateway.NewKeys("m"), HTTP: serverconfig.HTTPEntry{Scheme: "https", Domain: "apps.example.com"}}, Store: st, InTenant: computecontainer.InTenant(st.InTenant), Nodes: computeContainerNodes{},
 		Metrics: noGPUMetrics{}, ServerPorts: func() []int { return nil }})
+}
+
+// computeContainerDoors gives rig terminals whose agent hangs up at once.
+func computeContainerDoors(rig *tokenRig) {
+	rig.deps.Online = func(string) bool { return true }
+	rig.deps.Terminal.Sessions = webterm.New(rig.st.WebTermRepo())
+	rig.deps.Terminal.Open = func(string, string, string, uint16, uint16, int) (net.Conn, error) {
+		s, c := net.Pipe()
+		_ = c.Close()
+		return s, nil
+	}
+	rig.h = Router(rig.deps)
 }
 
 // seedComputeContainer stores a compute container without cards, placed on node.

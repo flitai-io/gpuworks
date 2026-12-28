@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -36,7 +37,12 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	storage, err := a.localStorageForNode(modelID, node, storageRefFromQuery(r))
+	storageID, ok := storageRefFromQuery(r)
+	if !ok {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "storage_id must be a positive integer", map[string]any{"field": "storage_id", "detail": "storage_id must be a positive integer"})
+		return
+	}
+	storage, err := a.localStorageForNode(modelID, node, storageID)
 	if err != nil {
 		writeStoreErr(w, r, err)
 		return
@@ -76,7 +82,8 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		expectedPath, _ = proto.JoinWithin(q.Get("expected_root"), expectedPath)
 	}
 	if mf != nil || q.Has("file_id") || q.Has("expected_path") || q.Has("verify_removal_id") {
-		if mf == nil || parseUint(q.Get("file_id")) != mf.ID || !q.Has("expected_path") || expectedPath != mf.Path {
+		fileID, fileIDErr := strconv.ParseUint(q.Get("file_id"), 10, strconv.IntSize)
+		if mf == nil || fileIDErr != nil || uint(fileID) != mf.ID || !q.Has("expected_path") || expectedPath != mf.Path {
 			writeModelFileChanged(w)
 			return
 		}

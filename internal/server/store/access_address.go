@@ -60,6 +60,16 @@ func (s *Store) AccessAddress() string {
 	return v.URL
 }
 
+// AccessAddressContext returns the saved platform access address URL, or ""
+// when unset, respecting ctx cancellation.
+func (s *Store) AccessAddressContext(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	v, _, err := s.ReadAccessAddress()
+	return v.URL, err
+}
+
 // SetAccessAddress stores the platform access address inside a replicated
 // business write transaction. When rewriteEntries is non-nil it runs in the
 // same transaction so setting and Kubernetes/Slurm entry updates commit or

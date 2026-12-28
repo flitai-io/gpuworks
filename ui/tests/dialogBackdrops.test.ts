@@ -19,7 +19,6 @@ test("only standalone dialogs can omit nestedBackdrop", () => {
   }
   assert.deepEqual(standalone.sort(), [
     "components/ChangePasswordModal.tsx",
-    "components/DisplayNameModal.tsx",
     "components/ProviderConfigModal.tsx",
     "components/mfa/MFAModal.tsx",
     "pages/APIKeysPage.tsx",

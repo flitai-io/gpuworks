@@ -11,7 +11,6 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
-	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
@@ -38,6 +37,7 @@ type ComputeContainers interface {
 	AddPort(c computecontainer.Caller, id string, req dto.ComputeContainerPortRequest) (computecontainer.Row, error)
 	SetPortVisibility(c computecontainer.Caller, id string, port int, visibility string) (computecontainer.Row, error)
 	RemovePort(c computecontainer.Caller, id string, port int) (computecontainer.Row, error)
+	OpenPort(c computecontainer.Caller, login, id string, port int) (computecontainer.Row, dto.ComputeContainerPortOpen, error)
 	Volumes(c computecontainer.Caller, mine bool) ([]computecontainer.VolumeRow, error)
 	ShowVolumes(list ...computecontainer.VolumeRow) ([]dto.ComputeContainerVolume, error)
 	CreateVolume(c computecontainer.Caller, req dto.ComputeContainerVolumeRequest) (computecontainer.VolumeRow, error)
@@ -61,10 +61,13 @@ func (a *apiHandlers) computeContainerRoutes(r chi.Router) {
 		r.Use(a.managementAuth, tokensWithinScope, compressJSON)
 		a.containerRoutes(r)
 	})
-	// An SSH key logs in as its account and a quota is part of managing one,
-	// so like the rest of accounts they take a login session, no token.
+	// A terminal and an opened port are for whoever sits at the browser, an SSH key logs in as its
+	// account and a quota is part of managing one, so like the rest of accounts
+	// they take a login session, no token.
 	r.Group(func(r chi.Router) {
 		r.Use(a.managementAuth, sessionOnly)
+		r.Get("/compute-containers/{id}/terminal", a.computeContainerTerminal)
+		r.Post("/compute-containers/{id}/ports/{port}/open", a.openComputeContainerPort)
 		r.Get("/ssh-keys", a.listSSHKeys)
 		r.Post("/ssh-keys", a.addSSHKey)
 		r.Delete("/ssh-keys/{id}", a.removeSSHKey)
@@ -108,11 +111,9 @@ func (a *apiHandlers) containerRoutes(r chi.Router) {
 func (a *apiHandlers) computeContainerCaller(r *http.Request) computecontainer.Caller {
 	claims, _ := a.claimsFromRequest(r)
 	writes := a.d.Store.AuditedComputeContainers(a.audit(r))
-	return computecontainer.Caller{
-		Writes: computecontainer.WritesIn(writes.InTenant), Site: writes,
-		TenantID: uint(requestTenant(r)), UserID: claims.UserID,
-		TenantAdmin: claims.May(auth.ActionComputeContainersManageAll), PlatformAdmin: claims.May(auth.ActionComputeContainersConfigure),
-	}
+	caller := computecontainer.CallerOf(claims)
+	caller.Writes, caller.Site = computecontainer.WritesIn(writes.InTenant), writes
+	return caller
 }
 
 // computeContainerStatuses is the HTTP status of the service's refusals.

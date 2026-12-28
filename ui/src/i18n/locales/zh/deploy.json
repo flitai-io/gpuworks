@@ -339,6 +339,7 @@
       "standard": "标准部署",
       "expert": "专家部署"
     },
+    "modeLabel": "部署方式",
     "deployTemplate": "部署模板：{{name}}",
     "step": {
       "basic": "基础配置",

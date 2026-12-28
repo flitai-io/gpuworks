@@ -17,6 +17,7 @@ var auditedReads = []string{"GET /api/v1/storages/{id}/files/download"}
 var auditedGets = []string{
 	"GET /api/v1/auth/complete",
 	"GET /api/v1/nodes/{uuid}/terminal",
+	"GET /api/v1/compute-containers/{id}/terminal",
 }
 
 // auditUnrecordedGets are the GETs that change something and leave no event,

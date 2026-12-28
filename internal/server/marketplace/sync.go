@@ -217,10 +217,10 @@ func (s *Service) fetch(ctx context.Context, h Hub, path string, opts fetchOptio
 	}
 	client := s.client
 	reqCtx := ctx
-	streamIndex := path == "catalog/index.json" && client.Timeout > 0
+	streamDoc := (path == "catalog/index.json" || path == "catalog/revocations.json") && client.Timeout > 0
 	var idleTimeout time.Duration
 	var streamCancel context.CancelCauseFunc
-	if streamIndex {
+	if streamDoc {
 		idleTimeout = client.Timeout
 		if _, hasDeadline := reqCtx.Deadline(); !hasDeadline && catalogRefreshTimeout > 0 {
 			var bodyCancel context.CancelFunc
@@ -251,7 +251,7 @@ func (s *Service) fetch(ctx context.Context, h Hub, path string, opts fetchOptio
 		req.Header.Set("X-Catalog-Check", pair)
 	}
 	var headerTimer *time.Timer
-	if streamIndex {
+	if streamDoc {
 		headerTimer = time.AfterFunc(idleTimeout, func() { streamCancel(context.DeadlineExceeded) })
 	}
 	resp, err := client.Do(req)
@@ -319,7 +319,7 @@ func (s *Service) fetch(ctx context.Context, h Hub, path string, opts fetchOptio
 		}
 	}
 	var body io.Reader = allowedReader{service: s, body: resp.Body}
-	if streamIndex {
+	if streamDoc {
 		pr := newProgressReader(body, idleTimeout, streamCancel)
 		defer pr.stop()
 		body = pr

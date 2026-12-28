@@ -97,7 +97,7 @@ func (t *TenantStore) CreateNamedExternalUser(a Audit, username, displayName, so
 // meets the unique index on (tenant_id, username): ErrUsernameTaken.
 func createExternalUserRow(tx *gorm.DB, u *User) error {
 	if err := tx.Create(u).Error; err != nil {
-		if errors.Is(identityWriteError(err), ErrIdentityTaken) {
+		if isUniqueConstraint(err) {
 			return ErrUsernameTaken
 		}
 		return err
@@ -175,7 +175,7 @@ func (t *TenantStore) RenameLinkedAccount(a Audit, source, subject, username str
 			return ErrUsernameTaken
 		}
 		if err := t.updateUserTx(tx, u, map[string]any{"username": username}, time.Now().UTC()); err != nil {
-			if errors.Is(identityWriteError(err), ErrIdentityTaken) {
+			if isUniqueConstraint(err) {
 				return ErrUsernameTaken
 			}
 			return err

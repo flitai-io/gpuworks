@@ -1,6 +1,7 @@
 package offlinepkg
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -11,7 +12,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // fakeAgent is an "agent binary" for one platform: install.sh copies it into
@@ -151,5 +155,76 @@ func TestServerServesThePackageAndItsChecksum(t *testing.T) {
 	empty.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/dl/"+FileName, nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("a server without agents answered %d", rec.Code)
+	}
+}
+
+func TestServerEnsureOffLockSingleflightAndCancellation(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var closeRelease sync.Once
+	t.Cleanup(func() { closeRelease.Do(func() { close(release) }) })
+	var once sync.Once
+	var reads atomic.Int32
+	s := NewServer(t.TempDir(), "v1", func(name string) ([]byte, error) {
+		if name != Platforms[0].Binary {
+			return nil, fs.ErrNotExist
+		}
+		reads.Add(1)
+		once.Do(func() { close(started) })
+		<-release
+		return fakeAgent(name), nil
+	})
+
+	// Caller 1 starts the build.
+	rec1 := httptest.NewRecorder()
+	done1 := make(chan struct{})
+	go func() {
+		defer close(done1)
+		s.ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/dl/"+FileName, nil))
+	}()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("build did not start")
+	}
+
+	// Caller 2 cancels its context while the build is in flight and must return promptly.
+	ctx2, cancel2 := context.WithCancel(t.Context())
+	done2 := make(chan struct{})
+	rec2 := httptest.NewRecorder()
+	go func() {
+		defer close(done2)
+		s.ServeHTTP(rec2, httptest.NewRequestWithContext(ctx2, http.MethodGet, "/dl/"+ChecksumName, nil))
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancel2()
+	select {
+	case <-done2:
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("cancelled caller blocked on in-flight build lock")
+	}
+
+	// Caller 3 joins the same singleflight build.
+	rec3 := httptest.NewRecorder()
+	done3 := make(chan struct{})
+	go func() {
+		defer close(done3)
+		s.ServeHTTP(rec3, httptest.NewRequest(http.MethodGet, "/dl/"+ChecksumName, nil))
+	}()
+	time.Sleep(20 * time.Millisecond)
+
+	closeRelease.Do(func() { close(release) })
+	for i, ch := range []chan struct{}{done1, done3} {
+		select {
+		case <-ch:
+		case <-time.After(time.Second):
+			t.Fatalf("caller %d did not complete after build release", i)
+		}
+	}
+	if rec1.Code != http.StatusOK || rec3.Code != http.StatusOK {
+		t.Fatalf("caller1=%d caller3=%d, want 200", rec1.Code, rec3.Code)
+	}
+	if got := reads.Load(); got != 1 {
+		t.Fatalf("build read count = %d, want 1", got)
 	}
 }

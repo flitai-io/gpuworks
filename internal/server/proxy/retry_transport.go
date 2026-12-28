@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -82,7 +81,7 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 				a.skipNode(a.current.c.nodeUUID)
 			}
 			outcome := outcomeConnFailure
-			if req.Context().Err() != nil || errors.Is(err, context.Canceled) {
+			if req.Context().Err() != nil {
 				outcome = outcomeCanceled
 			}
 			a.current.release(outcome)
@@ -218,7 +217,7 @@ func (t *retryTransport) canRetry(req *http.Request, a *routeAttempt, err error)
 		return true
 	}
 	var tunnelErr *tunnelOpenError
-	return !errors.Is(err, context.Canceled) && (errors.As(err, &tunnelErr) || time.Since(a.started) < retryWindow)
+	return errors.As(err, &tunnelErr) || time.Since(a.started) < retryWindow
 }
 
 func (t *retryTransport) String() string { return fmt.Sprintf("retryTransport(%T)", t.base) }

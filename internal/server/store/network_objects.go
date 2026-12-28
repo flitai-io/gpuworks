@@ -12,8 +12,6 @@ const (
 	// managementNetworkName is the built-in management network (id 0), which
 	// has no row in networks and must not be shadowed by a declared network.
 	managementNetworkName = "management"
-	// sqliteConstraintUnique is SQLite's extended result code SQLITE_CONSTRAINT_UNIQUE.
-	sqliteConstraintUnique = 2067
 )
 
 var (
@@ -105,14 +103,7 @@ func networkNameFreeTx(tx *gorm.DB, name string, self uint) error {
 // networkWriteError maps the unique name index on networks to
 // ErrNetworkNameTaken when a concurrent writer races past networkNameFreeTx.
 func networkWriteError(err error) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, gorm.ErrDuplicatedKey) || isDqliteUniqueConstraint(err) {
-		return ErrNetworkNameTaken
-	}
-	var coded interface{ Code() int }
-	if errors.As(err, &coded) && coded.Code() == sqliteConstraintUnique {
+	if isUniqueConstraint(err) {
 		return ErrNetworkNameTaken
 	}
 	return err

@@ -3,6 +3,7 @@ package computecontainer
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
@@ -19,7 +20,7 @@ type NoCardsError struct {
 func (e *NoCardsError) Unwrap() error { return e.ProductError }
 
 func notFound(kind string) error {
-	return messages.WrapProductError(messages.ErrorComputeContainerNotFound, "no such "+kind, map[string]any{"kind": kind}, ccrow.ErrNotFound)
+	return messages.WrapProductError(messages.ErrorComputeContainerNotFound, "no such "+strings.ReplaceAll(kind, "_", " "), map[string]any{"kind": kind}, ccrow.ErrNotFound)
 }
 
 func stateConflict(cc ccrow.ComputeContainer) error {

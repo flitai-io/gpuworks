@@ -39,7 +39,8 @@ func TestWhoReachesAContainer(t *testing.T) {
 	site.report(cc.ID, proto.ComputeContainerRunning)
 	path := "/api/v1/compute-containers/" + cc.ID
 	for name, session := range map[string]string{"another account": bob, "an account of another tenant": defaultUser} {
-		for _, req := range [][2]string{{"GET", ""}, {"DELETE", ""}, {"GET", "/logs"}, {"POST", "/stop"}, {"POST", "/start"}, {"POST", "/restart"}} {
+		for _, req := range [][2]string{{"GET", ""}, {"DELETE", ""}, {"GET", "/logs"}, {"POST", "/stop"}, {"POST", "/start"}, {"POST", "/restart"},
+			{"POST", "/ports/8888/open"}} {
 			if rec := site.do(session, req[0], path+req[1], `{}`); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "COMPUTE_CONTAINER_NOT_FOUND") {
 				t.Errorf("%s: %s %s answered %d %s", name, req[0], req[1], rec.Code, rec.Body)
 			}

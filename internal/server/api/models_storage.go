@@ -9,6 +9,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -74,17 +75,26 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorLocalModelPublicDownload, "local models cannot be downloaded from a public repository", nil)
 		return
 	}
-	uuids := req.NodeUUIDs
-	if strings.TrimSpace(req.NodeUUID) != "" {
-		uuids = append([]string{strings.TrimSpace(req.NodeUUID)}, uuids...)
+	uuids := make([]string, 0, len(req.NodeUUIDs)+1)
+	if single := strings.TrimSpace(req.NodeUUID); single != "" {
+		uuids = append(uuids, single)
 	}
-	var storage *store.Storage
-	if req.StorageID == 0 && len(uuids) == 1 {
-		node, err := a.d.Store.NodeByUUID(uuids[0])
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err)
+	for _, raw := range req.NodeUUIDs {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "node_uuids cannot contain empty entries", map[string]any{"field": "node_uuids", "detail": "node_uuids cannot contain empty entries"})
 			return
 		}
+		uuids = append(uuids, trimmed)
+	}
+	var storage *store.Storage
+	var resolvedSingle *store.Node
+	if req.StorageID == 0 && len(uuids) == 1 {
+		node, ok := a.requireNode(w, uuids[0])
+		if !ok {
+			return
+		}
+		resolvedSingle = node
 		storage, err = a.localStorageForNode(m.ID, node, 0)
 		if err != nil {
 			writeStoreErr(w, r, err)
@@ -105,10 +115,11 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 		}
 		writerUUID := ""
 		if len(uuids) == 1 {
-			writerUUID = strings.TrimSpace(uuids[0])
-			if writerUUID == "" {
-				writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "writer node cannot be empty", map[string]any{"field": "node_uuids", "detail": "writer node cannot be empty"})
-				return
+			writerUUID = uuids[0]
+			if resolvedSingle == nil {
+				if _, ok := a.requireNode(w, writerUUID); !ok {
+					return
+				}
 			}
 		}
 		a.downloadIntoShared(w, r, m, storage, writerUUID)
@@ -124,10 +135,13 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 	items := make([]store.LocalDownloadItem, 0, len(uuids))
 	syncNodes := make([]string, 0, len(uuids))
 	for _, uuid := range uuids {
-		node, err := a.d.Store.NodeByUUID(uuid)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err)
-			return
+		node := resolvedSingle
+		if node == nil || node.UUID != uuid {
+			var ok bool
+			node, ok = a.requireNode(w, uuid)
+			if !ok {
+				return
+			}
 		}
 		if _, applies, err := a.d.Store.EffectiveStorageForNode(storage, node); err != nil || !applies {
 			writeProductError(w, http.StatusConflict, ErrorStorageUnavailableOnNode, "storage "+storage.Name+" does not apply to node "+nodeDisplayName(node), map[string]any{"node": node.UUID, "storage": storage.Name})
@@ -217,17 +231,33 @@ type locationRequest struct {
 
 func (a *apiHandlers) locationRef(modelID uint, loc locationRequest) (store.FileRef, error) {
 	ref := store.FileRef{ModelID: modelID, StorageID: loc.StorageID}
-	if strings.TrimSpace(loc.NodeUUID) != "" {
-		node, err := a.d.Store.NodeByUUID(strings.TrimSpace(loc.NodeUUID))
+	if ref.StorageID == 0 {
+		return ref, productError(ErrorFieldInvalid, "storage_id is required", map[string]any{"field": "storage_id", "detail": "storage_id is required"})
+	}
+	if uuid := strings.TrimSpace(loc.NodeUUID); uuid != "" {
+		node, err := a.d.Store.NodeByUUID(uuid)
 		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return ref, messages.WrapProductError(messages.ErrorNotFound, "node "+uuid+" not found", map[string]any{"node": uuid}, err)
+			}
 			return ref, err
 		}
 		ref.NodeID = node.ID
 	}
-	if ref.StorageID == 0 {
-		return ref, productError(ErrorFieldInvalid, "storage_id is required", map[string]any{"field": "storage_id", "detail": "storage_id is required"})
-	}
 	return ref, nil
+}
+
+func writeLocationRefErr(w http.ResponseWriter, r *http.Request, err error) {
+	var pe *messages.ProductError
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if errors.As(err, &pe) && pe.Code() == ErrorFieldInvalid {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeStoreErr(w, r, err)
 }
 
 // copyModel copies a model's files between two locations.
@@ -245,14 +275,22 @@ func (a *apiHandlers) copyModel(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 64 << 10}) {
 		return
 	}
+	if modelID == 0 {
+		writeErr(w, http.StatusNotFound, store.ErrNotFound)
+		return
+	}
+	if _, err := a.d.Store.GetModel(modelID); err != nil {
+		writeStoreErr(w, r, err)
+		return
+	}
 	src, err := a.locationRef(modelID, req.Source)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeLocationRefErr(w, r, err)
 		return
 	}
 	dst, err := a.locationRef(modelID, req.Target)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeLocationRefErr(w, r, err)
 		return
 	}
 	if src.StorageID == dst.StorageID {

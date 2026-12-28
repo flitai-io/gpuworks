@@ -74,6 +74,7 @@ type copyObservation struct {
 	// firstByte is when the upstream's headers arrived. upstreamFailed,
 	// clientGone and serverStopped record how a non-normal ending happened.
 	firstByte        time.Time
+	clientCtx        context.Context
 	upstreamFailed   bool
 	clientGone       bool
 	serverStopped    bool
@@ -129,6 +130,10 @@ func (o *copyObservation) finish(readErr error) {
 	if serverStopped && o.onServerShutdown != nil {
 		o.onServerShutdown()
 	}
+	clientGone := o.clientGone || ((truncated || o.upstreamFailed) && !serverStopped && isClientCanceled(o.clientCtx))
+	if clientGone {
+		o.clientGone = true
+	}
 	stats := o.response.stats(!truncated)
 	outcome := uxrecord.OutcomeOK
 	switch {
@@ -146,13 +151,15 @@ func (o *copyObservation) finish(readErr error) {
 	// Pre-header failures classify strictly by whether the client left: a
 	// genuine upstream context.Canceled while the client is still connected is
 	// an upstream error, not client_closed.
-	case o.upstreamFailed && o.clientGone:
+	case o.upstreamFailed && clientGone:
 		outcome = uxrecord.OutcomeClientClosed
 	case o.upstreamFailed:
 		outcome = uxrecord.OutcomeUpstreamError
 	// A client that leaves mid-body cancels the request's context, so the read
 	// of the upstream body usually fails before any write to the client does.
-	case writeErr != nil, errors.Is(copyErr, context.Canceled):
+	// A genuine upstream context.Canceled while the client is still connected
+	// is a truncation, not client_closed.
+	case writeErr != nil, errors.Is(copyErr, context.Canceled) && clientGone:
 		outcome = uxrecord.OutcomeClientClosed
 	case truncated:
 		outcome = uxrecord.OutcomeTruncated
@@ -313,6 +320,19 @@ func (b *countingBody) recordTail(data []byte) {
 	b.tailLen += len(data)
 }
 
+// isClientCanceled reports whether ctx ended due to client cancellation rather
+// than a deadline expiry or server forced shutdown.
+func isClientCanceled(ctx context.Context) bool {
+	return ctx != nil && errors.Is(ctx.Err(), context.Canceled) && !errors.Is(context.Cause(ctx), errServerStopping)
+}
+
+func (b *countingBody) clientContext() context.Context {
+	if b.obs != nil && b.obs.clientCtx != nil {
+		return b.obs.clientCtx
+	}
+	return b.ctx
+}
+
 func (b *countingBody) Read(p []byte) (int, error) {
 	if b.emittedErrFrame {
 		if b.errFramePos >= len(b.errFrame) {
@@ -343,6 +363,9 @@ func (b *countingBody) Read(p []byte) (int, error) {
 			}
 			return n, errServerStopping
 		}
+		if isClientCanceled(b.clientContext()) {
+			b.obs.clientGone = true
+		}
 		b.readErr = err
 	}
 	return n, err
@@ -350,6 +373,9 @@ func (b *countingBody) Read(p []byte) (int, error) {
 
 func (b *countingBody) Close() error {
 	err := b.inner.Close()
+	if b.readErr != nil && !b.obs.serverStopped && !b.isServerCutoff() && isClientCanceled(b.clientContext()) {
+		b.obs.clientGone = true
+	}
 	b.obs.finish(b.readErr)
 	return err
 }

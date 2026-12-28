@@ -8,9 +8,6 @@ This is the current development and review contract, not a statement that every 
 Existing gaps can be addressed individually. Facts that cannot be recovered from historical data must be marked unknown, never filled in by inference.
 When changing a stage, check the affected information categories, upstream and downstream definitions, and corresponding acceptance requirements. A single change does not need to close every gap.
 
-For the inventory of existing capabilities and gaps as of 2026-10-20, see the [Initial Inventory](../../artifacts/acceptance/benchmark-information-inventory-2026-10-20.md).
-That inventory does not replace this standard or represent the implementation status of later versions.
-
 The following levels trace a benchmark: a **Run** is a complete benchmark execution containing one or more **test points**.
 Each test point corresponds to a specific parameter combination, such as concurrency, input length, and output length. In multi-turn scenarios, a **session** contains multiple requests executed in order.
 A **logical request** corresponds to one planned turn. With retries, the same logical request has multiple actual attempts.
@@ -169,7 +166,7 @@ it does not claim that existing automated tests already cover them:
 Submission notes must list the affected categories, definition or compatibility changes, verification evidence, and remaining uncovered gaps.
 Updating only this standard or the inventory does not complete feature acceptance. When adding or extending automated gates, record their actual coverage.
 
-<!-- translation-source-sha256: 8a76e9501934ea00f2cf39296544004fe58dba4bd60612b8f4e50568ca56db3f # Benchmark Information and Reporting Standard -->
+<!-- translation-source-sha256: 9f4eb158ad7646931ec80e843533a4b6907981f5885167350b33fc1bd080a621 # Benchmark Information and Reporting Standard -->
 
 <!-- translation-source-sha256: 7e28e648152adfc6f885f1409f22269b89801588761926214f309f24c8282696 ## Information Categories and Retention Requirements -->
 

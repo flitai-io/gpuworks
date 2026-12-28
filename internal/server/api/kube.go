@@ -230,15 +230,11 @@ func (a *apiHandlers) createKubeCluster(w http.ResponseWriter, r *http.Request) 
 	if !kubeValid(w, c, pools) {
 		return
 	}
-	if rows, err := a.d.Store.KubeClusters(); err == nil {
-		for _, other := range rows {
-			if other.Name == c.Name {
-				writeProductError(w, http.StatusConflict, ErrorKubeClusterNameTaken, "another cluster is named "+c.Name, map[string]any{"name": c.Name})
-				return
-			}
-		}
-	}
 	created, err := a.d.Store.CreateKubeClusterAudited(r.Context(), a.audit(r), c, pools...)
+	if errors.Is(err, store.ErrKubeClusterNameTaken) {
+		writeProductError(w, http.StatusConflict, ErrorKubeClusterNameTaken, "another cluster is named "+c.Name, map[string]any{"name": c.Name})
+		return
+	}
 	if errors.Is(err, store.ErrKubeClusterSourceTaken) {
 		writeProductError(w, http.StatusConflict, ErrorKubeClusterSourceTaken, err.Error(), map[string]any{"cluster": c.ProviderClusterID})
 		return

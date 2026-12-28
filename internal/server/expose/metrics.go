@@ -10,7 +10,12 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 )
+
+// metricsConfigTimeout bounds one local cloudflared /config poll so a stalled
+// body cannot hang when the caller passes a client without an overall Timeout.
+var metricsConfigTimeout = 15 * time.Second
 
 // metricsConfig is the subset of cloudflared's local configuration endpoint
 // this feature reads. The endpoint is the connector's own view of the remote
@@ -38,8 +43,14 @@ func fetchMetricsConfig(ctx context.Context, client *http.Client, addr string) (
 	if client == nil {
 		client = &http.Client{}
 	}
+	reqCtx := ctx
+	if metricsConfigTimeout > 0 {
+		var cancel context.CancelFunc
+		reqCtx, cancel = context.WithTimeout(ctx, metricsConfigTimeout)
+		defer cancel()
+	}
 	target := "http://" + addr + "/config"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err
 	}

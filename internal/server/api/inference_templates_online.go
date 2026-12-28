@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -40,16 +41,25 @@ func (a *apiHandlers) templateChannels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, choices)
 }
 
+type onlineCatalogFlight struct {
+	publication distribution.TemplateCatalog
+	done        chan struct{}
+	cancel      context.CancelFunc
+	waiters     int
+	result      *onlineCatalogResult
+}
+
 // Browsing is an explicit request. Its index must not advance the system
 // update clock or suppress the next automatic check's fleet report.
 type onlineCatalogCache struct {
-	index distribution.CheckCache
-	slot  chan struct{}
-	last  *onlineCatalogResult
+	index    distribution.CheckCache
+	mu       sync.Mutex
+	last     *onlineCatalogResult
+	inflight map[distribution.TemplateCatalog]*onlineCatalogFlight
 }
 
 func (a *apiHandlers) templateChannel(channel string) *onlineCatalogCache {
-	entry, _ := a.onlineCatalogs.LoadOrStore(channel, &onlineCatalogCache{slot: make(chan struct{}, 1)})
+	entry, _ := a.onlineCatalogs.LoadOrStore(channel, &onlineCatalogCache{})
 	return entry.(*onlineCatalogCache)
 }
 
@@ -79,18 +89,13 @@ func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, 
 	ctx, cancel := context.WithTimeout(r.Context(), updatesTimeout)
 	defer cancel()
 
-	// A waiting reader can abandon its request without cancelling another
-	// reader's download. Imports always recheck the signature and digest.
 	cache := a.templateChannel(channel)
-	select {
-	case cache.slot <- struct{}{}:
-		defer func() { <-cache.slot }()
-	case <-ctx.Done():
-		writeProductError(w, http.StatusGatewayTimeout, ErrorUpdateSourcesUnavailable, ctx.Err().Error(), map[string]any{"detail": ctx.Err().Error()})
-		return nil
-	}
 	fetched, err, _ := cache.index.Probe(ctx, client, channel, r.Method == http.MethodPost, nil)
 	if err != nil {
+		if ctx.Err() != nil {
+			writeProductError(w, http.StatusGatewayTimeout, ErrorUpdateSourcesUnavailable, ctx.Err().Error(), map[string]any{"detail": ctx.Err().Error()})
+			return nil
+		}
 		writeProductError(w, http.StatusBadGateway, ErrorUpdateSourcesUnavailable, "no distribution source served a valid index", map[string]any{"detail": err.Error()})
 		return nil
 	}
@@ -110,6 +115,10 @@ func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, 
 	}
 	result := cache.load(ctx, client, fetched)
 	if result.downloadErr != nil {
+		if ctx.Err() != nil && (errors.Is(result.downloadErr, context.Canceled) || errors.Is(result.downloadErr, context.DeadlineExceeded)) {
+			writeProductError(w, http.StatusGatewayTimeout, ErrorUpdateSourcesUnavailable, ctx.Err().Error(), map[string]any{"detail": ctx.Err().Error()})
+			return nil
+		}
 		writeDownloadFailed(w, publication.File, result.downloadErr)
 		return nil
 	}
@@ -120,16 +129,82 @@ func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, 
 	return result
 }
 
-// The caller holds the channel slot. Failed downloads and invalid archives
-// use the same retry interval as failed index checks.
+// load serves cached snapshots without blocking on network I/O and coalesces
+// concurrent downloads per signed publication off-lock. Waiters abort promptly
+// on ctx.Done() without cancelling another reader's download.
 func (c *onlineCatalogCache) load(ctx context.Context, client *distribution.Client, fetched *distribution.Fetched) *onlineCatalogResult {
 	publication := *fetched.Index.TemplateCatalog
+	c.mu.Lock()
 	if last := c.last; last != nil && last.publication == publication &&
 		(last.failedAt.IsZero() || time.Since(last.failedAt) < distribution.FailedCheckTTL) {
+		c.mu.Unlock()
 		return last
 	}
+	if err := ctx.Err(); err != nil {
+		c.mu.Unlock()
+		return &onlineCatalogResult{publication: publication, downloadErr: err}
+	}
+	flight := c.inflight[publication]
+	if flight == nil {
+		if c.inflight == nil {
+			c.inflight = make(map[distribution.TemplateCatalog]*onlineCatalogFlight)
+		}
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), updatesTimeout)
+		flight = &onlineCatalogFlight{
+			publication: publication,
+			done:        make(chan struct{}),
+			cancel:      cancel,
+			waiters:     1,
+		}
+		c.inflight[publication] = flight
+		c.mu.Unlock()
+		go c.runLoad(loadCtx, flight, client, fetched)
+	} else {
+		flight.waiters++
+		c.mu.Unlock()
+	}
+
+	select {
+	case <-flight.done:
+		return flight.result
+	case <-ctx.Done():
+		c.mu.Lock()
+		flight.waiters--
+		if flight.waiters == 0 {
+			if c.inflight[publication] == flight {
+				delete(c.inflight, publication)
+			}
+			flight.cancel()
+		}
+		c.mu.Unlock()
+		return &onlineCatalogResult{publication: publication, downloadErr: ctx.Err()}
+	}
+}
+
+func (c *onlineCatalogCache) runLoad(loadCtx context.Context, flight *onlineCatalogFlight, client *distribution.Client, fetched *distribution.Fetched) {
+	publication := flight.publication
 	result := &onlineCatalogResult{publication: publication}
-	raw, _, err := client.ReadFile(ctx, fetched, publication.File)
+	completed := false
+	defer func() {
+		if !completed {
+			result.downloadErr = errors.New("online catalog load panicked")
+			result.failedAt = time.Now().UTC()
+		}
+		c.mu.Lock()
+		if c.inflight[publication] == flight {
+			delete(c.inflight, publication)
+		}
+		// A cancelled client says nothing about the publication.
+		if completed && loadCtx.Err() == nil {
+			c.last = result
+		}
+		flight.result = result
+		close(flight.done)
+		c.mu.Unlock()
+		flight.cancel()
+	}()
+
+	raw, _, err := client.ReadFile(loadCtx, fetched, publication.File)
 	if err != nil {
 		result.downloadErr = err
 	} else {
@@ -140,11 +215,7 @@ func (c *onlineCatalogCache) load(ctx context.Context, client *distribution.Clie
 	} else {
 		result.list = onlineTemplateList(result.archive)
 	}
-	// A cancelled client says nothing about the publication.
-	if ctx.Err() == nil {
-		c.last = result
-	}
-	return result
+	completed = true
 }
 
 func onlineTemplateList(archive inferencecatalog.Archive) dto.OnlineTemplateList {

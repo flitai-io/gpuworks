@@ -53,6 +53,22 @@ const click = (name: string) => fireEvent.click(screen.getByRole("button", { nam
     assert.deepEqual(changes, [{ distributed_nodes: [, "b"] }, { distributed_nodes: ["a"] }]);
     assert.deepEqual(buildPayload(form.getFieldsValue(true)).payload.node_uuids, ["a", "b"]);
   });
+  test(title + " a number typed again after the form cleared it is kept, and arrows start over", async () => {
+    changes = [];
+    render(<Host><Item name="tp"><NumberInput aria-label="tp" min={1} max={16} /></Item></Host>);
+    const user = userEvent.setup({ document: dom.window.document });
+    const box = screen.getByLabelText("tp") as HTMLInputElement;
+    await user.type(box, "4");
+    assert.equal(form.getFieldValue("tp"), 4);
+    act(() => form.setFieldsValue({ tp: undefined }));
+    assert.equal(box.value, "");
+    await user.type(box, "4");
+    assert.equal(box.value, "4");
+    assert.equal(form.getFieldValue("tp"), 4, "the form holds what the box shows");
+    act(() => form.setFieldsValue({ tp: undefined }));
+    await user.type(box, "{ArrowUp}");
+    assert.equal(form.getFieldValue("tp"), 1);
+  });
   test(title + " partial validation preserves focus and viewport", async () => {
     render(<Host>
       <Item name="a" rules={[{ required: true, message: "missing" }]}><TextInput aria-label="a" /></Item>

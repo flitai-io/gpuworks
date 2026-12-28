@@ -76,10 +76,10 @@ func TestActionRestrictionMigrationCreatesTheTableOnceAndRollsBackWhole(t *testi
 			t.Error("the allowed set is nullable")
 		}
 	}
-	if want := []string{"owner", "tenant_id", "user_id", "extension", "allow"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"owner", "tenant_id", "user_id", "default_member", "extension", "allow"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("pstate_action_restriction columns = %v, want %v", names, want)
 	}
-	if want := []string{"owner", "tenant_id", "user_id", "extension"}; !reflect.DeepEqual(keys, want) {
+	if want := []string{"owner", "tenant_id", "user_id", "default_member", "extension"}; !reflect.DeepEqual(keys, want) {
 		t.Fatalf("primary key = %v, want %v", keys, want)
 	}
 	dup := []pstate.ActionRestriction{{Owner: "acme", TenantID: 1, UserID: 7}, {Owner: "acme", TenantID: 1, UserID: 7}}
@@ -178,5 +178,153 @@ func TestAnUnreadableActionSetFailsTheLoad(t *testing.T) {
 	}
 	if _, err := s.LoadPushedState(context.Background()); err == nil {
 		t.Fatal("an unreadable action set loaded")
+	}
+}
+
+// Migration 342 upgrades a pre-step-7 pstate_action_restriction table by
+// adding default_member to the primary key, preserving existing rows with
+// default_member=false, allowing a tenant hard row and a default_member row
+// to coexist, and rolling back whole on failure.
+func TestActionRestrictionDefaultMemberMigrationUpgradesOldSchema(t *testing.T) {
+	s := newTestStore(t)
+	t.Cleanup(func() { _ = s.Close() })
+	m := migrationByName(t, "pushed_state_action_restrictions_default_member")
+	if m.Version != 342 || m.Version > LatestMigration(false) {
+		t.Fatalf("migration version = %d, head = %d", m.Version, LatestMigration(false))
+	}
+	// Recreate the pre-342 table without default_member and seed one row.
+	if err := s.db.Migrator().DropTable(&pstate.ActionRestriction{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Exec("DELETE FROM schema_migrations WHERE version = ?", m.Version).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Exec(`CREATE TABLE pstate_action_restriction (
+		owner text, tenant_id integer, user_id integer, extension text, allow text NOT NULL,
+		PRIMARY KEY (owner, tenant_id, user_id, extension))`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Exec(`INSERT INTO pstate_action_restriction (owner, tenant_id, user_id, extension, allow)
+		VALUES ('acme', 1, 0, '', '["deployments.read"]')`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	boom := errors.New("after rebuild")
+	failed := m
+	failed.Apply = func(tx *gorm.DB) error {
+		if err := m.Apply(tx); err != nil {
+			return err
+		}
+		return boom
+	}
+	if err := applyMigration(s.db, failed); !errors.Is(err, boom) {
+		t.Fatalf("failed apply = %v", err)
+	}
+	if s.db.Migrator().HasColumn(&pstate.ActionRestriction{}, "default_member") {
+		t.Fatal("rolled back migration left default_member column")
+	}
+
+	for range 2 {
+		if err := migrateDB(s.db, []migration{m}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Existing row survived with default_member=false, and a default_member=true
+	// row with the same (owner, tenant_id, 0, extension) can now coexist.
+	fb := pstate.ActionRestriction{Owner: "acme", TenantID: 1, UserID: 0, DefaultMember: true, Extension: "", Allow: pstate.ActionSet{"models.read"}}
+	if err := s.db.Create(&fb).Error; err != nil {
+		t.Fatalf("insert default_member alongside hard row: %v", err)
+	}
+	if err := s.db.Create(&fb).Error; err == nil {
+		t.Fatal("duplicate default_member row was stored")
+	}
+	got := storedRestrictions(t, s)
+	want := []pstate.ActionRestriction{
+		{Owner: "acme", TenantID: 1, UserID: 0, DefaultMember: false, Extension: "", Allow: pstate.ActionSet{"deployments.read"}},
+		{Owner: "acme", TenantID: 1, UserID: 0, DefaultMember: true, Extension: "", Allow: pstate.ActionSet{"models.read"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("after migration = %+v, want %+v", got, want)
+	}
+}
+
+// Writing any default_member row persists the core feature marker
+// pstate.actions.restrictions.default_member monotonically: it is never
+// written before a default_member row is stored, and never lowered or removed
+// when the row is cleared or replaced.
+func TestDefaultMemberWritePersistsMonotonicCoreMarker(t *testing.T) {
+	s := newTestStore(t)
+	t.Cleanup(func() { _ = s.Close() })
+	ctx := context.Background()
+	hasMarker := func() (extapi.Marker, bool) {
+		markers, err := s.PluginMarkers()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range markers {
+			if m.Name == ActionRestrictionDefaultMemberMarker {
+				return m, true
+			}
+		}
+		return extapi.Marker{}, false
+	}
+
+	// Non-default-member rows do not write the marker.
+	if _, err := s.WritePushedState(ctx, &pstate.Batch{
+		Tables: []pstate.TableWrite{restrictionWrite(2, pstate.ActionRestriction{TenantID: 1, Allow: pstate.ActionSet{"deployments.read"}})},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := hasMarker(); ok {
+		t.Fatalf("marker written without default_member row: %+v", m)
+	}
+
+	// A stale write carrying a default_member row and TableWrite.Markers must
+	// not persist the marker.
+	staleWrite := restrictionWrite(1, pstate.ActionRestriction{TenantID: 1, DefaultMember: true, Allow: pstate.ActionSet{"deployments.read"}})
+	staleWrite.Markers = []pstate.Marker{{Name: ActionRestrictionDefaultMemberMarker, Version: 1, WrittenBy: "v27.0.0"}}
+	res, err := s.WritePushedState(ctx, &pstate.Batch{Tables: []pstate.TableWrite{staleWrite}})
+	if err != nil || len(res.Stale) != 1 {
+		t.Fatalf("stale write = %+v, %v, want 1 stale", res, err)
+	}
+	if m, ok := hasMarker(); ok {
+		t.Fatalf("marker written on stale default_member write: %+v", m)
+	}
+
+	// Writing a non-stale default_member row persists the marker at version 1.
+	if _, err := s.WritePushedState(ctx, &pstate.Batch{
+		Tables: []pstate.TableWrite{restrictionWrite(3,
+			pstate.ActionRestriction{TenantID: 1, DefaultMember: true, Allow: pstate.ActionSet{"deployments.read"}})},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := hasMarker(); !ok || m.Version != 1 {
+		t.Fatalf("marker after default_member write = %+v (ok=%v)", m, ok)
+	}
+
+	// Clearing the table does not delete the marker.
+	if _, err := s.WritePushedState(ctx, &pstate.Batch{
+		Clear: []pstate.OwnerKind{{Owner: "acme", Kind: extapi.KindActionRestrictions}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := hasMarker(); !ok || m.Version != 1 {
+		t.Fatalf("marker after clear = %+v (ok=%v)", m, ok)
+	}
+
+	// A higher stored version is never lowered by a later write.
+	if _, err := s.WritePushedState(ctx, &pstate.Batch{
+		Markers: []pstate.Marker{{Name: ActionRestrictionDefaultMemberMarker, Version: 2, WrittenBy: "v27.9.0"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.WritePushedState(ctx, &pstate.Batch{
+		Tables: []pstate.TableWrite{restrictionWrite(1,
+			pstate.ActionRestriction{TenantID: 1, DefaultMember: true, Allow: pstate.ActionSet{"models.read"}})},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := hasMarker(); !ok || m.Version != 2 || m.WrittenBy != "v27.9.0" {
+		t.Fatalf("marker after higher version = %+v (ok=%v)", m, ok)
 	}
 }

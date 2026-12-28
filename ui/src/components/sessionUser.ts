@@ -14,8 +14,8 @@ export function useSessionUser(): AuthUser | undefined {
 
 /**
  * SessionUserUpdateContext replaces the session's user with a newer answer of
- * /auth/me, such as the one setting the display name returns. Without
- * SessionBoundary it does nothing.
+ * /auth/me, such as after second-factor changes. Without SessionBoundary it
+ * does nothing.
  */
 export const SessionUserUpdateContext = createContext<(user: AuthUser) => void>(() => {});
 

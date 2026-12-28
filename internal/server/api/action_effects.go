@@ -112,6 +112,7 @@ var actionEffectTable = map[auth.Action]actionEffectRow{
 	auth.ActionComputeContainersRead:      {effectRead, ""},
 	auth.ActionComputeContainersCreate:    {effectRecoverable, ""},
 	auth.ActionComputeContainersOperate:   {effectIrreversible, ""},
+	auth.ActionComputeContainersConnect:   {effectIrreversible, "one of its routes is a GET that upgrades to a shell in the container"},
 	auth.ActionComputeContainersDelete:    {effectIrreversible, ""},
 	auth.ActionComputeContainersManageAll: {effectIrreversible, "the service asks for it on every compute container route, for another account's containers: it deletes them as their owner does"},
 	auth.ActionComputeContainersConfigure: {effectIrreversible, ""},

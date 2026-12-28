@@ -45,6 +45,7 @@ type Driver struct {
 	listening        func(ctx context.Context, inst provider.Instance, auth provision.SSHAuth) (map[int]bool, error)
 	// loginHook replaces the SSH login check in tests.
 	loginHook func(ctx context.Context, inst provider.Instance, auth provision.SSHAuth) error
+	keyLocks  accountKeyLocker
 }
 
 // GetInstance refreshes one Pod through the detail endpoint. RunPod's list

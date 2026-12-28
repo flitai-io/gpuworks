@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -99,6 +100,32 @@ func (t *TenantStore) InstanceTimeline(uuid string, before uint, limit int) ([]I
 	}
 	db := markParentIDs(t.reader(), "instance_events", "deployment_id IN ?", ids...)
 	return eventTimeline(db, "instance_uuid = ? AND deployment_id IN ?", []any{uuid, ids}, before, limit)
+}
+
+// InstanceTimelineLookup returns a page of an instance's timeline in the
+// tenant and reports whether the instance exists (as a live row or as stored
+// events under a live or deleted deployment of the tenant).
+func (t *TenantStore) InstanceTimelineLookup(uuid string, before uint, limit int) ([]InstanceEvent, bool, error) {
+	if uuid == "" {
+		return nil, false, nil
+	}
+	ids, err := t.instanceEventDeployments(uuid)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(ids) == 0 {
+		_, err := t.InstanceByUUID(uuid)
+		if errors.Is(err, ErrNotFound) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		return nil, true, nil
+	}
+	db := markParentIDs(t.reader(), "instance_events", "deployment_id IN ?", ids...)
+	evs, err := eventTimeline(db, "instance_uuid = ? AND deployment_id IN ?", []any{uuid, ids}, before, limit)
+	return evs, true, err
 }
 
 // instanceEventDeployments are the deployments of the tenant, live or

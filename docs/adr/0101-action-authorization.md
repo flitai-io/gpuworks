@@ -4,7 +4,7 @@
 
 - 2026-12-08：第 5 步里扩展路由「缺省为平台」由 [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 决策 7 提前到 ADR 0094 第 3 步，`Scope` 仍随第 5 步。
 - 2026-12-11 修订：决策 5 加缺省成员回退行，只作用于同一推送方没有给账号行的成员。
-- 2026-12-12 修订：租户管理员仍受租户硬限制行与自己的账号行约束，角色按请求时判断（决策 5、6）；尚未实施。
+- 2026-12-12 修订：租户管理员仍受租户硬限制行与自己的账号行约束，角色按请求时判断（决策 5、6）。
 - 2026-12-13 修订：非默认租户只在有扩展设定租户容量的安装上新建；没有扩展设定时不能新建租户，已有的租户不受影响（[ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 决策 11.4）。
 
 ## 背景
@@ -73,7 +73,7 @@ ADR 0094 第 3 步之后会有非默认租户与租户管理员。到那时，�
 
 2. **核心路由在一张路由表里声明动作，路由清单打印它。** 表放在 `internal/server/api`，键是 `"METHOD pattern"`；扩展路由沿用已有的声明位置（`RouteSpec.Action`、清单的 `RouteDecl.Action`）。动作在构建路由器时绑在处理链上，请求时不查表。按条件注册的路由（如 `/api/v1/playground/v1/*`，动作 `playground.use`）也进路由清单。
    - 不带动作的路由是一份显式的封闭清单：不经管理认证的路由（登录与登录选项、`readyz`、`GET /branding`、按接入令牌访问的 kube 与 slurm 路由、agent 连接、安装脚本、`/v1/*` 数据面的推理接口与控制台文件）、账号自己的路由（`auth/me`、`auth/activity`、`auth/password`、`notices` 的读与标记已读、`console/manifest`、`healthz`、`events`）与静态字典（`engines`、`accelerator-vendors`）。
-   - 另有只用于审计的动作码 `auth.sign_in`、`auth.sign_out`、`audit.trim` 与各人对自己账号所做的事（`auth.password`、`auth.display_name`、`auth.mfa_enroll_start`、`auth.mfa_enroll_confirm`、`auth.mfa_remove`、`auth.notices_read`），以及把 `users.manage` 与 `tenants.manage` 在事件里分细的 `users.create`、`users.disable`、`tenants.create` 等（路由授权仍看这两个动作）（[ADR 0104](0104-audit-events.md) 决策 6 与修订第 5 条）：它们不授予也不拒绝任何东西，不算在 82 个里，上限函数不看它们，`actions.restrictions` 的行点名它们时按未知动作拒绝。
+   - 另有只用于审计的动作码 `auth.sign_in`、`auth.sign_out`、`audit.trim` 与各人对自己账号所做的事（`auth.password`、`auth.mfa_enroll_start`、`auth.mfa_enroll_confirm`、`auth.mfa_remove`、`auth.notices_read`），以及把 `users.manage` 与 `tenants.manage` 在事件里分细的 `users.create`、`users.disable`、`tenants.create` 等（路由授权仍看这两个动作）（[ADR 0104](0104-audit-events.md) 决策 6 与修订第 5 条）：它们不授予也不拒绝任何东西，不算在 82 个里，上限函数不看它们，`actions.restrictions` 的行点名它们时按未知动作拒绝。
    - `/v1` 批处理路由带动作：四条写（`POST /v1/batches`、`POST /v1/batches/{id}/cancel`、`POST /v1/files`、`DELETE /v1/files/{id}`）是成员级的 `batches.submit`，其余读是 `batches.read`；控制台的 `POST /api/v1/batches` 仍是管理员级的 `batches.create`。它们按 key 所属的账号与租户执行角色上限与收紧，所以受限账号不能用自己的 API key 绕过；推理 API key 认证与批处理的所有者检查（ADR 0073）照旧。`/v1` 的推理接口不带动作，按账号的控制是 [ADR 0102](0102-count-limits-and-resource-scope.md) 在网关上的上限。
    - 测试保证：每条路由要么在表里要么在清单里；表里没有已不存在的键；每个动作的级别与今天那条路由有没有 `managementAdmin` 一致。新增核心路由而没有动作，测试失败。已下线、只回「已移除」的路由保留原来的动作与级别。
 
@@ -173,4 +173,4 @@ ADR 0094 第 3 步之后会有非默认租户与租户管理员。到那时，�
 4. `actions.restrictions` 的种类、校验、持久化、快照与执行，覆盖、`pstate clear` 与卸载预览，`/v1` 批处理路由，控制台清单的有效动作集合；只开放给编译模块（已实施，2026-12-04）。
 5. 扩展路由的 `Scope` 与清单 schema 2 的 `scope`，主体加 `tenant_id`，两条扩展链在功能门之后检查、`authorizeDynamic` 去掉；编译路由缺 `Action` 的过渡（部分实施，2026-12-10：过渡与租户范围扩展的控制台导航未做）。
 6. 插件包推 `actions.restrictions`：等第一个需要它的插件包。
-7. 缺省成员回退行（决策 5、6 的 2026-12-11 与 2026-12-12 修订）：尚未实施。
+7. 缺省成员回退行（决策 5、6 的 2026-12-11 与 2026-12-12 修订）：已实施（2026-12-28）。

@@ -42,7 +42,10 @@ func validateReplicaShape(req *dto.DeployRequest, kept int) error {
 	if !deploy.ValidRoutingPolicy(req.RoutingPolicy) {
 		return productError(messages.ErrorRoutingPolicyInvalid, "routing_policy is invalid", map[string]any{"routing_policy": req.RoutingPolicy})
 	}
-	if req.NNodes <= 0 {
+	if req.NNodes < 0 {
+		return productError(messages.ErrorFieldInvalid, "nnodes must be non-negative", map[string]any{"field": "nnodes", "detail": "nnodes must be non-negative"})
+	}
+	if req.NNodes == 0 {
 		req.NNodes = 1
 	}
 	if req.Replicas < 0 {

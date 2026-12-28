@@ -166,10 +166,17 @@ func (s *Store) CreatePriorityClass(a Audit, c *PriorityClass) error {
 			return ErrPriorityClassExists
 		}
 		if err := tx.Create(c).Error; err != nil {
-			return err
+			return priorityClassWriteError(err)
 		}
 		return rec.ok(PriorityClassAuditObject(c.Name))
 	})
+}
+
+func priorityClassWriteError(err error) error {
+	if isUniqueConstraint(err) {
+		return ErrPriorityClassExists
+	}
+	return err
 }
 
 // PriorityClassUpdate is what an edit of a class may change; nil leaves it.

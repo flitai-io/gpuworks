@@ -156,3 +156,107 @@ func TestDirInspectionComplete(t *testing.T) {
 		}
 	}
 }
+
+// An unfamiliar class and a guessed filename can both be harmless. Neither
+// may mask a missing directory, a bad index, or a shard named by that index.
+func TestManifestRegistrationAndRemoval(t *testing.T) {
+	const index = "text_encoder/model.safetensors.index.json"
+	const shard = "text_encoder/model-00002-of-00002.safetensors"
+	for _, tc := range []struct {
+		name        string
+		changes     map[string]string
+		allowed     bool
+		check, path string
+	}{
+		{"Qwen image", nil, true, CheckUnverifiedComponent, "text_encoder"},
+		{"guessed config", map[string]string{"vae/config.json": ""}, true, CheckContractFileMissing, "vae/config.json"},
+		{"new asset layout", map[string]string{"processor/preprocessor_config.json": "", "processor/v2/assets.data": "data"}, true, CheckUnverifiedComponent, "processor"},
+		{"missing component directory", map[string]string{"processor/preprocessor_config.json": ""}, false, CheckDeclaredFileMissing, "processor"},
+		{"missing indexed shard", map[string]string{shard: "", "text_encoder/model.safetensors": "unrelated"}, false, CheckDeclaredFileMissing, shard},
+		{"missing shard and guessed config", map[string]string{shard: "", "vae/config.json": ""}, false, CheckDeclaredFileMissing, shard},
+		{"bad index", map[string]string{index: "{"}, false, "metadata_unreadable", index},
+		{"empty shard", map[string]string{shard: ""}, false, "metadata_unreadable", shard},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := qwenImageFiles(tc.changes)
+			if tc.name == "empty shard" {
+				files[shard] = ""
+			}
+			report, findings := parsedFindings(t, files)
+			in := DirInspection{Report: report, Findings: findings}
+			if in.HasDeclaredFiles() != tc.allowed || in.Complete() {
+				t.Fatalf("registration=%v removal=%v findings=%+v", in.HasDeclaredFiles(), in.Complete(), findings)
+			}
+			if !slices.ContainsFunc(findings, func(f Finding) bool { return f.Check == tc.check && f.Path == tc.path }) {
+				t.Fatalf("missing %s at %s: %+v", tc.check, tc.path, findings)
+			}
+		})
+	}
+}
+
+func TestManifestChecksSurviveNewComponentClasses(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, manifest string
+	}{
+		{"diffusers", "model_index.json", `{"_class_name":"Pipeline","encoder":["vendor","FutureEncoder"]}`},
+		{"modular", "modular_model_index.json", `{"_class_name":"Pipeline","encoder":["vendor","FutureEncoder"]}`},
+		{"sentence", "modules.json", `[{"path":"encoder","type":"vendor.FutureEncoder"}]`},
+		{"known class with alternate index", "model_index.json", `{"_class_name":"Pipeline","encoder":["transformers","BertModel"]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{tc.file: tc.manifest, "encoder/variant.safetensors.index.json": `{"weight_map":{"x":"chunk"}}`}
+			report, findings := parsedFindings(t, files)
+			missing, ok := findingOf(findings, CheckDeclaredFileMissing)
+			if !ok || missing.Path != "encoder/chunk" || (DirInspection{Report: report, Findings: findings}).HasDeclaredFiles() {
+				t.Fatalf("missing chunk accepted: %+v", findings)
+			}
+			files["encoder/chunk"] = "data"
+			report, findings = parsedFindings(t, files)
+			in := DirInspection{Report: report, Findings: findings}
+			if !in.HasDeclaredFiles() || in.Complete() {
+				t.Fatalf("restored chunk: %+v", in)
+			}
+		})
+	}
+}
+
+func TestPipelineSettingsDoNotGrantDeletion(t *testing.T) {
+	for _, name := range diffusersManifestNames {
+		report, findings := parsedFindings(t, map[string]string{
+			name:                              `{"_class_name":"ExamplePipeline","steps":[1,0.5,-1e-2],"scheduler":["diffusers","EulerScheduler"]}`,
+			"scheduler/scheduler_config.json": `{}`,
+		})
+		in := DirInspection{Report: report, Findings: findings}
+		if !in.HasDeclaredFiles() || in.Complete() || len(report.Components) != 1 || report.Components[0].Path != "scheduler" {
+			t.Fatalf("%s: %+v", name, in)
+		}
+	}
+}
+
+// A root Sentence Transformers module shares its index with the Transformers
+// rule. Repeated reads past the small document cache spend the next module's
+// read budget (LocalView), even when every shard exists.
+func TestManifestSharedIndexReadOnce(t *testing.T) {
+	const root = "repo/model.safetensors.index.json"
+	files := map[string]string{
+		"repo/config.json":                       `{"model_type":"bert"}`,
+		"repo/modules.json":                      `[{"path":"","type":"custom.Encoder"},{"path":"head","type":"custom.Head"}]`,
+		root:                                     `{"weight_map":{"x":"part"}}` + strings.Repeat(" ", 3<<20),
+		"repo/part":                              "weights",
+		"repo/head/model.safetensors.index.json": `{"weight_map":{"y":"part"}}`,
+		"repo/head/part":                         "weights",
+	}
+	view := memory(files)
+	report, err := Parse(t.Context(), Input{Path: "repo"}, view)
+	if err != nil || len(report.Entries) != 1 || !report.Entries[0].HasRequiredFiles() ||
+		!slices.Equal(report.Entries[0].Files, []string{"repo/part", "repo/head/part"}) {
+		t.Fatalf("shared index: %+v %v", report, err)
+	}
+	var size int64
+	for _, contents := range files {
+		size += int64(len(contents))
+	}
+	if view.readBytes > size {
+		t.Fatalf("read %d bytes from %d bytes of files", view.readBytes, size)
+	}
+}

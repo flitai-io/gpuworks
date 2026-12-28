@@ -166,6 +166,7 @@ func (f *modelRegisterFake) wantRegistered(t *testing.T, got *RegisteredModel, e
 
 func TestQuickRegisterRefusals(t *testing.T) {
 	const find = "find huggingface:org/model@/"
+	negativeWeight := int64(-5)
 	required := modelRefusal{kind: KindInvalid, code: messages.ErrorQuickRegisterFieldsRequired, text: "source and source_id are required"}
 	for name, tc := range map[string]struct {
 		req   QuickModel
@@ -178,6 +179,10 @@ func TestQuickRegisterRefusals(t *testing.T) {
 		"no source id": {req: QuickModel{Source: "local", SourceID: " "}, want: required},
 		"another source": {req: QuickModel{Source: " Local ", SourceID: tooLongName},
 			want: modelRefusal{kind: KindInvalid, code: messages.ErrorQuickRegisterSourceUnsupported, text: "unsupported model source", params: map[string]any{"source": "local"}}},
+		"negative weight_bytes": {req: QuickModel{Source: "huggingface", SourceID: "org/model", WeightBytes: &negativeWeight},
+			want: modelRefusal{kind: KindInvalid, code: messages.ErrorFieldInvalid, text: "weight_bytes must be non-negative", params: map[string]any{"field": "weight_bytes", "detail": "weight_bytes must be non-negative"}}},
+		"negative context_length": {req: QuickModel{Source: "huggingface", SourceID: "org/model", ContextLength: -1},
+			want: modelRefusal{kind: KindInvalid, code: messages.ErrorFieldInvalid, text: "context_length must be non-negative", params: map[string]any{"field": "context_length", "detail": "context_length must be non-negative"}}},
 		"the name taken from the source id": {req: QuickModel{Source: "huggingface", SourceID: tooLongName}, want: nameRefusal},
 		"unreadable models": {req: QuickModel{Source: "huggingface", SourceID: "org/model"}, fail: find,
 			want: modelRefusal{kind: KindInternal, is: errRegisterDisk}, calls: []string{find}},
@@ -200,7 +205,7 @@ func TestQuickRegisterRefusals(t *testing.T) {
 // A quick registration stores the request's own facts and asks nobody; a
 // model that has the identity is answered as it is.
 func TestQuickRegisterStoresWhatWasAsked(t *testing.T) {
-	size, negative := int64(5), int64(-5)
+	size, zero := int64(5), int64(0)
 	for name, tc := range map[string]struct {
 		req  QuickModel
 		find string
@@ -210,7 +215,7 @@ func TestQuickRegisterStoresWhatWasAsked(t *testing.T) {
 			WeightBytes: &size, Quantization: " int8 ", Arch: " Qwen3 ", ContextLength: 4096}, "find huggingface:org/model@main/Q4",
 			store.Model{Source: "huggingface", SourceID: "org/model", Revision: "main", ArtifactSubfolder: "Q4", Name: "named",
 				WeightBytes: 5, QuantLabel: "int8", Arch: "Qwen3", ContextLength: 4096}},
-		"with defaults": {QuickModel{Source: "modelscope", SourceID: "org/model", Revision: "MAIN", Name: " ", WeightBytes: &negative}, "find modelscope:org/model@master/",
+		"with defaults": {QuickModel{Source: "modelscope", SourceID: "org/model", Revision: "MAIN", Name: " ", WeightBytes: &zero}, "find modelscope:org/model@master/",
 			store.Model{Source: "modelscope", SourceID: "org/model", Revision: "master", Name: "org/model"}},
 	} {
 		t.Run(name, func(t *testing.T) {

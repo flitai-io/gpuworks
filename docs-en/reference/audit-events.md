@@ -65,13 +65,12 @@ The actor and the object are both the account, and the event is filed in its ten
 | Action | When |
 |---|---|
 | `auth.password` | The user changed their own password, which ends every session of the account (no sign-out is recorded for them) |
-| `auth.display_name` | The user changed their own display name. Nothing is recorded when it is the same as before |
 | `auth.mfa_enroll_start` | The user started to add an authenticator app: the answer gives the new secret and nothing in the database has changed yet. The event is appended before the answer, within at most 2 seconds; when it cannot be stored, the answer stays the same and the event is counted as lost |
 | `auth.mfa_enroll_confirm` | The user finished adding it with a code |
 | `auth.mfa_remove` | The user removed their second factor |
 | `auth.notices_read` | The user marked notices as read. Nothing is recorded when all of them were read before |
 
-The old and the new password, the text of the display name, the secret and the address of the authenticator app, the enrollment token, the sign-in ticket and the codes are not written to any column. When such a request is refused or fails, it is recorded as described [above](#被拒绝与失败的请求), without an object.
+The old and the new password, the secret and the address of the authenticator app, the enrollment token, the sign-in ticket and the codes are not written to any column. When such a request is refused or fails, it is recorded as described [above](#被拒绝与失败的请求), without an object.
 
 ## What administrators change of accounts
 
@@ -293,7 +292,7 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: 1b3bae376bde9d77543e65634bd0d0ee8cf9a6e207c3c31a9d509d515a6d8981 ## Signing in and out -->
 
-<!-- translation-source-sha256: 46de8032dab8c5f2cea70a69c12bc0eedd5884cb5fe400c528ca394b0c572c55 ## What users change of their own account -->
+<!-- translation-source-sha256: 6007dd12469639c5f5836e1aaf26f0d9f0e21cfd31d838dc2c54f672f8936db0 ## What users change of their own account -->
 
 <!-- translation-source-sha256: c7e1ac62e8e8a1db88b51b98cf0c610a7adf927fad433d76be3aff011f9e8bfc ## What administrators change of accounts -->
 

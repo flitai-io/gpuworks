@@ -26,16 +26,6 @@ func TestComputeContainerPortsIdleAndKeep(t *testing.T) {
 	if err != nil || got.Ports[0].Visibility != ccrow.VisibilityPublic {
 		t.Fatalf("visibility = %+v, %v", got.Ports, err)
 	}
-	pool := []int{20000}
-	if p, err := ten.AssignComputeContainerEntryPort(w.ID, 22, pool); err != nil || p != 20000 {
-		t.Fatalf("assign = %d, %v", p, err)
-	}
-	if p, err := ten.AssignComputeContainerEntryPort(w.ID, 80, pool); err != nil || p != 0 {
-		t.Fatalf("assign from an empty pool = %d, %v", p, err)
-	}
-	if p, err := ten.AssignComputeContainerEntryPort(w.ID, 22, pool); err != nil || p != 20000 {
-		t.Fatalf("assign again = %d, %v", p, err)
-	}
 	if _, err := ten.RemoveComputeContainerPort(w.ID, 81); !errors.Is(err, ccrow.ErrNotFound) {
 		t.Fatalf("remove an undeclared port = %v", err)
 	}

@@ -171,19 +171,14 @@ func (a *apiHandlers) instanceEvents(w http.ResponseWriter, r *http.Request) {
 	// history outlives the instance row, so requiring the row to still exist
 	// would hide exactly the events a deleted deployment is diagnosed from.
 	tenant := a.inTenant(r)
-	evs, err := tenant.InstanceTimeline(uuid, before, limit)
+	evs, found, err := tenant.InstanceTimelineLookup(uuid, before, limit)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if len(evs) == 0 {
-		// No events yet is not the same as no such instance. Only an unknown
-		// UUID is a 404. A cursor that has run off the end of a real timeline
-		// is an empty page, not a missing instance.
-		if _, err := tenant.InstanceByUUID(uuid); err != nil && before == 0 {
-			writeErr(w, http.StatusNotFound, err)
-			return
-		}
+	if !found {
+		writeErr(w, http.StatusNotFound, store.ErrNotFound)
+		return
 	}
 	items, err := a.instanceEventDTOs(tenant, evs)
 	if err != nil {

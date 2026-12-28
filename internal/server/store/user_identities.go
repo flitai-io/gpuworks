@@ -180,11 +180,9 @@ func (t *TenantStore) LinkIdentity(a Audit, userID uint, source, subject string)
 
 // identityWriteError maps the unique (tenant, source, subject) index to
 // ErrIdentityTaken: two links of the same pair racing past the read above
-// meet it on insert. It reads SQLite's typed extended result code, like
-// syncGroupWriteError, and never the driver's English text.
+// meet it on insert.
 func identityWriteError(err error) error {
-	var coded interface{ Code() int }
-	if errors.As(err, &coded) && coded.Code() == 2067 { // SQLITE_CONSTRAINT_UNIQUE
+	if isUniqueConstraint(err) {
 		return ErrIdentityTaken
 	}
 	return err

@@ -22,8 +22,16 @@ func TestCheckStartupRefusesUnknownAndNewerCoreMarkers(t *testing.T) {
 	}
 	// Pushed state at the version this build writes starts; a newer version
 	// of it, or a core marker this build does not know, is newer than it.
-	if err := CheckStartup([]extapi.Marker{{Name: "pstate.node_holds", Version: 1, WrittenBy: "v27.2.0"}}, false); err != nil {
+	if err := CheckStartup([]extapi.Marker{
+		{Name: "pstate.node_holds", Version: 1, WrittenBy: "v27.2.0"},
+		{Name: "pstate.actions.restrictions.default_member", Version: 1, WrittenBy: "v27.2.0"},
+	}, false); err != nil {
 		t.Fatalf("pushed state this build writes = %v", err)
+	}
+	if err := CheckStartup([]extapi.Marker{
+		{Name: "pstate.actions.restrictions.default_member", Version: 2, WrittenBy: "v28.0.0"},
+	}, false); extapi.CodeOf(err) != extapi.ErrorStateTooNew {
+		t.Fatalf("newer default_member marker = %v, want PLUGIN_STATE_TOO_NEW", err)
 	}
 	err := CheckStartup([]extapi.Marker{
 		{Name: "pstate.node_holds", Version: 1, WrittenBy: "v27.2.0"},

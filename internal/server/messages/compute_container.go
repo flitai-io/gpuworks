@@ -32,6 +32,9 @@ const (
 	// ErrorComputeContainerEntryOff: the site offers no way to reach a container's
 	// ports from outside.
 	ErrorComputeContainerEntryOff = "COMPUTE_CONTAINER_ENTRY_OFF"
+	// ErrorComputeContainerEntryWaiting: the port waits for a free one of the
+	// site's entry pool.
+	ErrorComputeContainerEntryWaiting = "COMPUTE_CONTAINER_ENTRY_WAITING"
 	// ErrorComputeContainerSharedDirInUse: compute containers mount the shared
 	// directory.
 	ErrorComputeContainerSharedDirInUse = "COMPUTE_CONTAINER_SHARED_DIR_IN_USE"
