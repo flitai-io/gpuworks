@@ -20,6 +20,7 @@ import (
 
 type PreviewStore interface {
 	CatalogStore
+	BuiltinContracts(context.Context) ([]marketstate.BuiltinContract, error)
 	CommunityCopies(context.Context) ([]marketstate.CommunityCurrent, error)
 	CommunityComparison(context.Context, string, string, string, string) (*marketstate.CommunityComparison, error)
 }

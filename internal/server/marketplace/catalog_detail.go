@@ -247,10 +247,19 @@ func (d Detail) declaredSpec(text string) *ic.InferenceSpec {
 		var model ic.InferenceModel
 		if err = yaml.Unmarshal([]byte(text), &model); err == nil {
 			doc.Models = []ic.InferenceModel{model}
+			// Preview supplies only the primary file. Resolve references
+			// against the signed filenames for validation. Import verifies
+			// the actual bytes of every component before persisting them.
+			for _, f := range d.Files {
+				if id := componentFileID(d.Manifest, f.Path); id != "" {
+					doc.Models = append(doc.Models, ic.InferenceModel{ModelID: id})
+				}
+			}
 			err = ic.ValidateFlatCatalog(&doc)
 		}
 	}
-	if err != nil || len(doc.Models) != 1 || doc.Models[0].ModelID != d.ModelKey || len(doc.Models[0].Specs) != 1 || doc.Models[0].Specs[0].Name != d.SpecName {
+	if err != nil || (len(doc.Models) > 1 && d.Source != "official") || doc.OrderSingleDeployment() != nil ||
+		doc.Models[0].ModelID != d.ModelKey || doc.Models[0].Specs[0].Name != d.SpecName {
 		return nil
 	}
 	return &doc.Models[0].Specs[0]

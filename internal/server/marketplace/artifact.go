@@ -43,6 +43,20 @@ func validIdentity(hub string, m officialspec.Manifest) bool {
 	}
 }
 
+// Only a per-model document can extend an official archive outside the
+// primary's directory. An asset named model.yaml is still an asset.
+func componentFileID(m officialspec.Manifest, name string) string {
+	if m.Source != "official" || strings.HasPrefix(name, "models/"+m.ModelKey+"/assets/") {
+		return ""
+	}
+	rel, root := strings.CutPrefix(name, "models/")
+	id, model := strings.CutSuffix(rel, "/model.yaml")
+	if !root || !model || id == m.ModelKey || ic.ValidateModelID(id) != nil {
+		return ""
+	}
+	return id
+}
+
 func validateManifest(hub string, m officialspec.Manifest, format string) error {
 	if !validIdentity(hub, m) || m.Capabilities == nil || len(m.Capabilities) != 0 || m.Risks == nil ||
 		len(m.Files) == 0 || len(m.Files) > maxFiles {
@@ -74,7 +88,9 @@ func validateManifest(hub string, m officialspec.Manifest, format string) error 
 			root = true
 		case f.Path == prefix+"model.yaml":
 			model = true
-		case !strings.HasPrefix(f.Path, prefix+"assets/"):
+		case strings.HasPrefix(f.Path, prefix+"assets/"):
+			continue
+		case f.Size == 0 || componentFileID(m, f.Path) == "":
 			return ErrInvalid
 		}
 	}
@@ -104,7 +120,7 @@ func (x snapshot) verifyArtifact(now time.Time, a artifact, data []byte) (Verifi
 	if err := verifyOfficial(env.Official, m, sha, x.hub.Official); err != nil {
 		return zero, err
 	}
-	if len(a.files) != len(m.Files) {
+	if len(a.files) != len(m.Files) || a.format == "tar.gz" && a.model != "models/"+m.ModelKey+"/model.yaml" {
 		return zero, ErrMismatch
 	}
 	for _, f := range m.Files {
@@ -125,7 +141,7 @@ func (x snapshot) verifyArtifact(now time.Time, a artifact, data []byte) (Verifi
 	var pkgDigest string
 	if a.format == "yaml" {
 		doc, err = ic.ParseYAML(data)
-		if err != nil || len(doc.Models) != 1 || len(doc.Models[0].Specs) != 1 || len(doc.Models[0].Specs[0].Assets) != 0 {
+		if err != nil || doc.OrderSingleDeployment() != nil || len(doc.Models[0].Specs[0].Assets) != 0 {
 			return zero, ErrArtifact
 		}
 	} else {

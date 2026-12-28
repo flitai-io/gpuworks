@@ -3,6 +3,8 @@ package inferencecatalog
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -49,14 +51,40 @@ func (c CommunityImports) Commit(ctx context.Context, g marketstate.ImportGuard,
 	return c.DB.InTenant(store.TenantID(g.Tenant)).CommitCommunityImport(ctx, g, in, clock)
 }
 
+// OrderSingleDeployment puts the sole executable spec first. Package paths
+// may put a draft before its parent. Whole-catalog validation checks for
+// missing, duplicate and unrelated models before any rows are written.
+func (catalog FlatCatalog) OrderSingleDeployment() error {
+	primary := -1
+	for i, m := range catalog.Models {
+		if len(m.Specs) == 0 {
+			if m.ReadmeEN != "" || m.ReadmeZHCN != "" {
+				return errors.New("component must contain only model metadata")
+			}
+			continue
+		}
+		if primary != -1 || len(m.Specs) != 1 {
+			return errors.New("expected one executable spec")
+		}
+		primary = i
+	}
+	if primary < 0 {
+		return errors.New("missing executable spec")
+	}
+	models := catalog.Models
+	models[0], models[primary] = models[primary], models[0]
+	slices.SortFunc(models[1:], func(a, b InferenceModel) int { return strings.Compare(a.ModelID, b.ModelID) })
+	return nil
+}
+
 // SingleCommunitySpec projects one verified catalog entry into its storage shape.
 func SingleCommunitySpec(catalog FlatCatalog) (store.VerifiedCommunitySpec, error) {
+	if err := catalog.OrderSingleDeployment(); err != nil {
+		return store.VerifiedCommunitySpec{}, err
+	}
 	models, err := ToFlatStoreModels(catalog)
 	if err != nil {
 		return store.VerifiedCommunitySpec{}, err
 	}
-	if len(models) != 1 || len(models[0].Specs) != 1 {
-		return store.VerifiedCommunitySpec{}, errors.New("expected one community model with one spec")
-	}
-	return store.VerifiedCommunitySpec{Model: models[0]}, nil
+	return store.VerifiedCommunitySpec{Model: models[0], ComponentModels: models[1:]}, nil
 }

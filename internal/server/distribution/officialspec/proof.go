@@ -178,7 +178,7 @@ func readModel(tree fs.FS, id string) (ic.InferenceModel, error) {
 			return model, err
 		}
 		doc, err := ic.DecodeYAML(raw)
-		if err != nil || len(doc.Models) != 1 || len(doc.Models[0].Specs) != 1 {
+		if err != nil || doc.OrderSingleDeployment() != nil {
 			return model, errors.New("invalid flat declaration")
 		}
 		model = doc.Models[0]

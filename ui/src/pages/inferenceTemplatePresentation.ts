@@ -20,19 +20,25 @@ const modelOrganizationNames: Record<string, string> = {
   "ibm-granite": "IBM Granite",
   "inclusionai": "Inclusion AI",
   "lgai-exaone": "LG AI Research",
+  "liquidai": "Liquid AI",
   "lmms-lab": "LMMs-Lab",
   "meituan-longcat": "Meituan LongCat",
   "meta-llama": "Meta Llama",
   "meta-models": "Meta",
   "minimaxai": "MiniMax",
+  "mistralai": "Mistral AI",
   "moonshotai": "Moonshot AI",
+  "nvidia": "NVIDIA",
+  "openai": "OpenAI",
   "openbmb": "OpenBMB",
   "opengvlab": "OpenGVLab",
   "openmoss-team": "OpenMOSS",
   "paddlepaddle": "PaddlePaddle",
   "sgl-npu": "SGLang NPU",
+  "sensenova": "SenseNova",
   "shanghai_ai_laboratory": "Shanghai AI Lab",
   "stepfun-ai": "StepFun",
+  "tencent-hunyuan": "Tencent Hunyuan",
   "thinkingmachines": "Thinking Machines",
   "vllm-ascend": "vLLM Ascend",
   "wan-ai": "Wan AI",
@@ -135,9 +141,10 @@ export function modelOrganizationKey(modelID: string) {
 export function modelOrganizationName(organization: string, t: TFunction<"inferenceTemplates">) {
   const key = organization.trim().toLowerCase();
   if (key === "other") return t("organization.other");
-  return modelOrganizationNames[key] || key.split(/[-_]+/).filter(Boolean)
+  if (Object.hasOwn(modelOrganizationNames, key)) return modelOrganizationNames[key];
+  return key.split(/[-_]+/).filter(Boolean)
     .map((part) => part.length <= 3 ? part.toUpperCase() : `${part[0].toUpperCase()}${part.slice(1)}`)
-    .join(" ");
+    .join(" ") || key;
 }
 
 export function modelOrganizationGroups(items: Array<{ model_id: string }>, t: TFunction<"inferenceTemplates">): ModelOrganizationGroup[] {

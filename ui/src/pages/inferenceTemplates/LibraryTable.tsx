@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "../../com
 import type { LocalRow } from "./LocalRecordBar";
 import { modelsForView } from "./communityLinks";
 import { templateDetailPath } from "./TemplateCatalogTable";
-import { TemplateName } from "./TemplateName";
+import { TemplateName, TemplateVersion } from "./TemplateName";
 
 export type LibraryModel = InferenceTemplate & { original?: CommunityCopy };
 
@@ -83,7 +83,7 @@ export function LibraryTable({ models, catalogQuery, onRefresh, toolbar }: {
     return byTemplate;
   }, [data]);
   const columns = useMemo<TemplateColumn<LibraryModel>[]>(() => [
-    { id: "name", role: "name", header: t("market.spec"), size: 280, accessorFn: name, cell: ({ row: { original: row }, table }) => {
+    { id: "name", role: "name", header: t("market.spec"), size: 292, accessorFn: name, cell: ({ row: { original: row }, table }) => {
       const templateRows: LocalRow[] = table.getPrePaginationRowModel().rows.map(({ original: item }) =>
         ({ model: item.model_id, copy: item.original?.copy_id }));
       const state = { templateRows, sorting: table.getState().sorting };
@@ -94,27 +94,35 @@ export function LibraryTable({ models, catalogQuery, onRefresh, toolbar }: {
         node.scrollIntoView?.({ block: "nearest" });
       } : undefined;
       return <TemplateName modelID={row.model_id}>
-        {row.original ? <Button ref={restore} variant="link" className="max-w-full" labelClassName="truncate"
+        {row.original ? <Button ref={restore} variant="link" className="max-w-full" labelClassName="line-clamp-2 text-left whitespace-normal [overflow-wrap:anywhere]"
           title={name(row)} onClick={() => {
             const next = new URLSearchParams(catalogQuery);
             next.set("copy_id", row.original!.copy_id);
             if (!next.has("origin")) next.set("origin", "all");
             navigate(next, { state });
           }}>{name(row)}</Button> :
-          <Link ref={restore} className="text-fg-brand" title={name(row)} state={state} to={templateDetailPath(row.model_id, catalogQuery)}>{name(row)}</Link>}
+          <Link ref={restore} className="line-clamp-2 text-fg-brand whitespace-normal [overflow-wrap:anywhere]" title={name(row)} state={state} to={templateDetailPath(row.model_id, catalogQuery)}>{name(row)}</Link>}
       </TemplateName>;
-    } },
-    { id: "source", header: t("market.source"), size: 156, accessorFn: row => row.original?.source ?? "local",
+    }, compactDetails: row => <div className="grid grid-cols-1 gap-1 text-label text-fg-muted">
+      {row.original && <span>
+        {t(row.original.source === "official" ? "market.official" : "market.community")} · {row.original.publisher_id} · {row.original.version}
+        {row.original.revoked ? <Badge size="sm" status="danger">{t("flow.revoked")}</Badge> :
+          row.original.update && <Badge size="sm" status="info">{t("catalog.update")}</Badge>}
+      </span>}
+      <span>{t(row.original ? "flow.readOnly" : "flow.editable")} · {[...new Set(row.specs.map(spec => spec.engine))].join(", ")}</span>
+      <div className="flex flex-wrap items-center gap-1">{t("flow.services")} <RelatedServices model={row} /></div>
+    </div> },
+    { id: "source", header: t("market.source"), size: 124, accessorFn: row => row.original?.source ?? "local",
       cell: ({ row: { original: { original } } }) => original ? <>
         <Badge size="sm" color={original.source === "official" ? "blue" : "gray"}>{t(original.source === "official" ? "market.official" : "market.community")}</Badge>
         <span className="resource-table-sub">{original.publisher_id}</span>
       </> : t("flow.created") },
-    { id: "version", header: t("market.version"), size: 144, accessorFn: row => row.original?.version, cell: ({ row: { original: { original } } }) =>
-      original ? <>{original.version}{original.update && !original.revoked && <span className="resource-table-sub">{t("catalog.update")}</span>}
+    { id: "version", header: t("market.version"), size: 160, accessorFn: row => row.original?.version, cell: ({ row: { original: { original } } }) =>
+      original ? <><TemplateVersion version={original.version} />{original.update && !original.revoked && <span className="resource-table-sub">{t("catalog.update")}</span>}
         {original.revoked && <Badge size="sm" status="danger">{t("flow.revoked")}</Badge>}</> : "—" },
-    { id: "access", header: t("flow.access"), size: 104, cell: ({ row: { original: row } }) => t(row.original ? "flow.readOnly" : "flow.editable") },
-    { id: "engine", header: t("columns.engine"), size: 125, cell: ({ row: { original: row } }) => [...new Set(row.specs.map(s => s.engine))].join(", ") },
-    { id: "services", header: t("flow.services"), size: 176, cell: ({ row }) => <RelatedServices model={row.original} /> },
+    { id: "access", header: t("flow.access"), size: 92, cell: ({ row: { original: row } }) => t(row.original ? "flow.readOnly" : "flow.editable") },
+    { id: "engine", header: t("columns.engine"), size: 96, cell: ({ row: { original: row } }) => [...new Set(row.specs.map(s => s.engine))].join(", ") },
+    { id: "services", header: t("flow.services"), size: 136, cell: ({ row }) => <RelatedServices model={row.original} /> },
   ], [t, navigate, catalogQuery]);
   return <TemplateServices.Provider value={servicesByTemplate}>
     <TemplateDataTable tableId="template-library" getRowId={row => row.original ? "original:" + row.original.copy_id : "local:" + row.id}

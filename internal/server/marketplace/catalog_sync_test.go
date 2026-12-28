@@ -269,7 +269,7 @@ func TestCommunityCatalogOnDemandTLS(t *testing.T) {
 	if !p.OnlineEnabled() || calls.Load() != 0 {
 		t.Fatal("unexpected startup traffic or policy")
 	}
-	q := dto.CommunityCatalogQuery{Limit: 1, Q: "Qwen", Source: "community", GPU: "H20"}
+	q := dto.CommunityCatalogQuery{Limit: 1, Q: "Qwen", Sources: []string{"community"}, GPUs: []string{"H20"}}
 	fail.Store(true)
 	_, err = p.CatalogPage(ctx, q, dto.CommunityCatalogAccess{})
 	checkCatalogError(t, err, messages.ErrorCommunityUnavailable)

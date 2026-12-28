@@ -49,6 +49,11 @@ func (l *Library) withComponentModels(catalog FlatCatalog) (FlatCatalog, error) 
 				}
 				referenced := *row
 				referenced.Specs = nil
+				// "community" is a storage ownership marker, not a native
+				// YAML source. Export only the shared model's metadata.
+				if referenced.Source == store.CommunitySpecSource {
+					referenced.Source = "upstream"
+				}
 				entry, err := FromFlatStoreModel(referenced)
 				if err != nil {
 					return FlatCatalog{}, err

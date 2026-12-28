@@ -221,8 +221,12 @@ test("InferenceTemplatesPage restores ?operation=other from URL and intersects w
 
   // Intersecting with vLLM leaves 0 route-only models; clearing filters restores Qwen.
   fireEvent.click(screen.getByRole("button", { name: "vLLM" }));
-  assert.ok(await screen.findByRole("button", { name: /^Other\s*0$/ }));
+  assert.ok(await screen.findByRole("button", { name: /^Chat\s*1$/ }));
+  assert.equal(screen.getByRole("button", { name: /^Other\s*1$/ }).getAttribute("aria-pressed"), "true");
+  assert.equal(screen.queryByText("YOLOX-S"), null);
+  assert.equal(screen.queryByText("Qwen3-8B"), null);
   fireEvent.click(screen.getByRole("button", { name: inferenceTemplates.filters.clear }));
+  assert.ok(await screen.findByRole("button", { name: /^Other\s*1$/ }));
   assert.ok(await screen.findByRole("button", { name: /Qwen/ }));
 });
 

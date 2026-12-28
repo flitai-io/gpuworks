@@ -112,6 +112,20 @@ func TestInstancePod(t *testing.T) {
 	}
 }
 
+// Unlimited memlock grants IPC_LOCK. The NVIDIA runtime still exposes only
+// the granted cards, so CUDA sees compact indexes inside the container.
+func TestInstancePodMemlockKeepsContainerCUDAIndexes(t *testing.T) {
+	spec := runtime.WorkloadSpec{
+		DockerArgs: []string{"--ulimit", "memlock=-1:-1"},
+		Grant:      runtime.DeviceGrant{ToolkitDevices: []int{4, 5}},
+		Env:        map[string]string{"CUDA_VISIBLE_DEVICES": "0,1"},
+	}
+	want := map[string]string{"NVIDIA_VISIBLE_DEVICES": "4,5", "CUDA_VISIBLE_DEVICES": "0,1"}
+	if got := podEnv(t, spec, podOptions{}); !maps.Equal(got, want) {
+		t.Fatalf("env = %v, want %v", got, want)
+	}
+}
+
 func TestInstancePodPrivilegedNVIDIAVisibility(t *testing.T) {
 	const (
 		firstUUID  = "GPU-11111111-2222-3333-4444-555555555555"
@@ -130,8 +144,8 @@ func TestInstancePodPrivilegedNVIDIAVisibility(t *testing.T) {
 		wantEnv     map[string]string
 	}{
 		{
-			name: "memlock uses host indexes",
-			args: []string{"--ulimit", "memlock=-1:-1"}, grant: []int{4, 5},
+			name: "explicit privilege with memlock uses host indexes",
+			args: []string{"--privileged", "--ulimit", "memlock=-1:-1"}, grant: []int{4, 5},
 			env:     map[string]string{"CUDA_VISIBLE_DEVICES": "0,1"},
 			wantEnv: map[string]string{"NVIDIA_VISIBLE_DEVICES": "4,5", "CUDA_VISIBLE_DEVICES": "4,5", "CUDA_DEVICE_ORDER": "PCI_BUS_ID"},
 		},

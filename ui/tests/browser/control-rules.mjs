@@ -245,21 +245,29 @@ export function controlFindings({ transient, dialogs: dialogSelector, centred: c
     .replace(/# ?\w+ ago|just now|# ?(秒|分钟|小时|天)前|刚刚/g, "#");
   return {
     findings, checked: { controls: controls.length, pressed, centred, footers },
-    controls: controls.map((el) => { const r = el.getBoundingClientRect(); return { role: el.getAttribute("role") ?? el.tagName.toLowerCase(), name: stable(label(el)), w: r.width, h: r.height, input: /^(INPUT|TEXTAREA)$/.test(el.tagName) }; }),
+    controls: controls.map((el) => {
+      const r = el.getBoundingClientRect(), rawName = label(el);
+      return { role: el.getAttribute("role") ?? el.tagName.toLowerCase(), name: stable(rawName), rawName,
+        w: r.width, h: r.height, input: /^(INPUT|TEXTAREA)$/.test(el.tagName) };
+    }),
   };
 }
 
 // The controls of one state on two builds: `before` is the target branch.
 // Each finding has an id, so one that was meant is confirmed like a style change.
-export function compareControls(before, after) {
-  const key = (one) => `${one.role === "a" ? "link" : one.role} "${one.name}"`;
+export function compareControls(before, after, { state, accepted = new Set() } = {}) {
+  const key = (one, name = one.name) => `${one.role === "a" ? "link" : one.role} "${name}"`;
   const waiting = new Map();
   // A name-less control cannot be told from the next one, so they are counted together.
   for (const one of after) waiting.set(key(one), [...(waiting.get(key(one)) ?? []), one]);
-  const findings = [], missing = new Map();
+  const findings = [], missing = new Map(), exact = new Map();
   for (const old of before) {
-    const now = waiting.get(key(old))?.shift();
-    if (!now) { missing.set(key(old), (missing.get(key(old)) ?? 0) + 1); continue; }
+    const name = key(old);
+    // A scoped removal uses the original count. If two names normalize alike,
+    // we cannot tell which one disappeared, so keep reporting the difference.
+    exact.set(name, exact.has(name) ? null : key(old, old.rawName));
+    const now = waiting.get(name)?.shift();
+    if (!now) { missing.set(name, (missing.get(name) ?? 0) + 1); continue; }
     const was = Math.min(old.w, old.h), is = Math.min(now.w, now.h);
     // A checkbox or switch takes the click on its label and around it too; a button is only what is drawn.
     if (/^(button|tab|combobox)$/.test(old.role) && is < 24 && is < was - 0.5) findings.push({ rule: "control-shrunk", element: key(old), detail: `${Math.round(is * 10) / 10}px, ${Math.round(was * 10) / 10}px on the target branch`, id: `control-shrunk ${key(old)}` });
@@ -269,7 +277,8 @@ export function compareControls(before, after) {
     const [, text] = name.match(/"(.*)"$/s) ?? [];
     const other = text && [...waiting].find(([one, left]) => left.length >= count && one.endsWith(`"${text}"`));
     if (other) { other[1].splice(0, count); continue; }
+    if (state && exact.get(name) && accepted.has(`${state} missing-control ${exact.get(name)}`)) continue;
     findings.push({ rule: "missing-control", element: name, detail: count > 1 ? `${count} of them are on the target branch only` : "on the target branch only", id: `missing-control ${name}` });
   }
-  return findings;
+  return findings.filter((one) => !accepted.has(one.id));
 }

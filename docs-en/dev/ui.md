@@ -137,8 +137,13 @@ of view (checked again in a 560px high window), and a console error or failed
 request that is not on the short list of expected ones. With a comparison it
 fails when a button or a whole state of the target branch is gone, and when a
 button shrank below 24px. A button removed on purpose goes into
-`ui/tests/browser/accepted-changes.json` under the id the report gives it. Every
-run first proves the rules on `rule-fixtures.mjs`.
+`ui/tests/browser/accepted-changes.json`. For a removal limited to one state,
+prefix the finding id with the state id and use the original label including
+its count. For example, `/inference-templates missing-control button "Chat0"`
+accepts the empty filter only on that page. A nonzero count, another state or
+multiple controls with the same normalized name still trigger a finding.
+An unprefixed id applies across all states. Every run first proves the rules
+on `rule-fixtures.mjs`.
 
 Locally:
 
@@ -498,7 +503,7 @@ Resource names that open a drawer use the native link button variant (`variant="
 
 <!-- translation-source-sha256: c02cb4e7a994471aaffe25f8b7e2128d3e5536f57f8753a09acd2a38ef8f2587 ## Pinned source and synchronization -->
 
-<!-- translation-source-sha256: 355633549d5e521d5929b5e2d17369435541fefa463b05d0f85675809d389598 ## Verification -->
+<!-- translation-source-sha256: 24b6071308b61e5a3713ff48e01144975266910fa52f9731c327c40fc84459f8 ## Verification -->
 
 <!-- translation-source-sha256: d86f4e3a2aabe31b9fbede7d9c9b870b2f4d08f212881bdaf4bf4bbd4d0cdccb ## Migration close-out checklist -->
 

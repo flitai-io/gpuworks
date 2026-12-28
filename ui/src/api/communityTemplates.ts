@@ -1,5 +1,6 @@
 import type { List } from "./http";
 import type { EvaluateResponse } from "./evaluate";
+import type { TemplateModelType } from "../modelInference";
 
 // Only the local resolver accepts a market URL. A successful parse returns
 // CommunityRelease, the same three fields used by the browser handoff.
@@ -27,16 +28,29 @@ export interface CommunityPlan extends CommunityRelease {
 // authority to import. Only the separate review can mint a preview ticket.
 export interface CommunityCatalogQuery {
   model_key?: string;
+  provider?: string[];
+  operation?: TemplateModelType[];
   hub?: string;
   q?: string;
-  source?: CommunityPlan["source"];
-  engine?: string;
-  gpu?: string;
+  source?: CommunityPlan["source"][];
+  engine?: string[];
+  gpu?: string[];
+  gpu_vendor?: string[];
   compatible_only?: boolean;
   // Supplying a page size distinguishes a paged read from the legacy list.
   limit: number;
   cursor?: string;
   index_revision?: number;
+}
+
+export function catalogParams(query: CommunityCatalogQuery, params = new URLSearchParams()) {
+  for (const key of ["hub", "model_key", "q", "source", "engine", "gpu", "gpu_vendor", "provider", "operation", "compatible_only", "limit", "cursor", "index_revision"] as const) {
+    const value = query[key];
+    if (Array.isArray(value)) {
+      for (const item of value) params.append(key, item);
+    } else if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return params;
 }
 
 export interface CommunityFit {
@@ -76,6 +90,9 @@ export interface CommunityCatalogItem extends CommunityReleaseSummary {
 export interface CommunityCatalogPage {
   items: CommunityCatalogItem[];
   engines?: string[];
+  provider_counts?: Record<string, number>;
+  gpu_vendor_counts?: Record<string, number>;
+  operation_counts?: Record<string, number>;
   total: number;
   page: number;
   previous_cursor?: string;

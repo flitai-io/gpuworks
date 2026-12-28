@@ -27,6 +27,16 @@ func TestImportOnlineSpecRefusesPrivateModelID(t *testing.T) {
 			t.Fatalf("overwrite %v: %v", overwrite, err)
 		}
 	}
+	official := communityInput("P2", "R21")
+	official.Model.ModelID = "acme/new-parent"
+	official.PublisherKind, official.OfficialProof = "official", []byte("verified")
+	official.ComponentModels = []InferenceModel{{ModelID: "acme/taken"}}
+	if _, _, err := s.StoreCommunitySpec(official); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("adopted a private component: %v", err)
+	}
+	if _, err := s.InferenceModelByModelID(official.Model.ModelID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("failed import left a parent behind: %v", err)
+	}
 	kept, err := s.InferenceModelByID(copied.TemplateID)
 	if err != nil || len(kept.Specs) != 1 || kept.Specs[0].Name != copied.SpecName {
 		t.Fatalf("the private copy changed: %+v, %v", kept, err)

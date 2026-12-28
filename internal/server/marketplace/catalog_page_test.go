@@ -3,6 +3,7 @@ package marketplace
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -40,6 +41,64 @@ func checkCatalogError(t *testing.T, err error, want string) {
 	}
 }
 
+func TestCommunityCatalogOperations(t *testing.T) {
+	db := testDB(t, ":memory:")
+	s := testService(t, db)
+	loadCatalog(t, s)
+	chat := `{"operations":[{"type":"openai.chat"},{"type":"openai.chat"},{"type":"openai.completions"}]}`
+	spec := func(name, engine, api string) store.InferenceSpecRow {
+		return store.InferenceSpecRow{Name: name, Engine: engine, Image: "model:v1", Quantization: "BF16",
+			WeightSources: "[]", GPUs: "{}", APIContract: api}
+	}
+	check(t, db.ReconcileInferenceCatalog([]store.InferenceModel{
+		{ModelID: "qwen/qwen3-8b", Specs: []store.InferenceSpecRow{
+			spec("bf16-vllm-nvidia-general", "vLLM", chat),
+			spec("h20-bf16-vllm", "vllm", chat),
+		}},
+		{ModelID: "baai/bge-reranker-v2-m3", Specs: []store.InferenceSpecRow{
+			spec("bf16-callable-hygon-6764e369", "callable", `{"routes":[{}]}`),
+		}},
+	}))
+	copies := &catalogCopies{Store: db}
+	p := NewPreviews(s, copies, &catalogInventory{})
+	read := func(q dto.CommunityCatalogQuery) dto.CommunityCatalogPage {
+		t.Helper()
+		page, err := p.CatalogPage(t.Context(), q, dto.CommunityCatalogAccess{})
+		check(t, err)
+		return page
+	}
+	q := dto.CommunityCatalogQuery{Limit: 1}
+	all := read(q)
+	if all.Total != 4 || !maps.Equal(all.OperationCounts, map[string]int{"openai.chat": 1, "openai.completions": 1, "other": 1}) {
+		t.Fatalf("count distinct plans across pages, excluding community namesakes: %+v", all)
+	}
+	q.Operations = []string{"openai.chat", "openai.completions"}
+	if got := read(q); got.Total != 1 || got.Items[0].Source != "official" || got.OperationCounts["other"] != 1 || !maps.Equal(got.ProviderCounts, all.ProviderCounts) {
+		t.Fatalf("operation union and independent counts: %+v", got)
+	}
+	q.Providers = []string{"baai"}
+	if got := read(q); got.Total != 0 || !maps.Equal(got.OperationCounts, map[string]int{"other": 1}) {
+		t.Fatalf("operation counts under a provider: %+v", got)
+	}
+	q.Providers = nil
+	q.Engines = []string{"callable"}
+	if got := read(q); got.Total != 0 || !maps.Equal(got.ProviderCounts, all.ProviderCounts) ||
+		!maps.Equal(got.GPUVendorCounts, all.GPUVendorCounts) || !maps.Equal(got.OperationCounts, all.OperationCounts) {
+		t.Fatalf("engine or model type moved an earlier filter: %+v", got)
+	}
+	q.Engines = nil
+	q.Sources = []string{"community"}
+	row := read(dto.CommunityCatalogQuery{Limit: 1, Sources: q.Sources}).Items[0]
+	copies.local = []marketstate.CommunityCurrent{{HubID: row.Hub, PlanID: row.PlanID, ReleaseID: row.ReleaseID, ManifestSHA: row.ManifestSHA, APIContract: chat}}
+	if got := read(q); got.Total != 1 || got.Items[0].PlanID != row.PlanID {
+		t.Fatalf("exact installed release: %+v", got)
+	}
+	copies.local[0].ManifestSHA = "other"
+	if got := read(q); got.Total != 0 {
+		t.Fatalf("mismatched release supplied an operation: %+v", got)
+	}
+}
+
 func TestCommunityCatalogPage(t *testing.T) {
 	ctx := t.Context()
 	db := testDB(t, ":memory:")
@@ -55,8 +114,55 @@ func TestCommunityCatalogPage(t *testing.T) {
 		check(t, err)
 		return page
 	}
-	q := dto.CommunityCatalogQuery{Limit: 1, Source: "community", Q: "Qwen", Engine: "vLLM", GPU: "H20", CompatibleOnly: true}
+	q := dto.CommunityCatalogQuery{Limit: 1, Sources: []string{"community"}, Q: "Qwen", Engines: []string{"vLLM"}, GPUs: []string{"H20"}, CompatibleOnly: true}
 	first := read(q)
+	mixed := dto.CommunityCatalogQuery{Limit: 1, GPUVendors: []string{"hygon"}, GPUs: []string{"H20"}}
+	h20 := read(dto.CommunityCatalogQuery{Limit: 1, GPUs: []string{"H20"}})
+	if got := read(mixed); got.Total != h20.Total+1 || !maps.Equal(got.GPUVendorCounts, h20.GPUVendorCounts) {
+		t.Fatalf("Hygon and H20 must be alternatives across pages: %+v", got)
+	}
+	if !maps.Equal(first.GPUVendorCounts, map[string]int{"nvidia": 2}) {
+		t.Fatalf("wrong vendor counts across pages: %v", first.GPUVendorCounts)
+	}
+	hardware := q
+	hardware.GPUVendors = []string{"ascend"}
+	if got := read(hardware); got.Total != 2 {
+		t.Fatalf("another brand excluded the selected H20: %d", got.Total)
+	}
+	hardware.GPUs = nil
+	if got := read(hardware); got.Total != 0 || !maps.Equal(got.ProviderCounts, first.ProviderCounts) || got.GPUVendorCounts["nvidia"] != 2 {
+		t.Fatalf("hardware choices must stay independent of the current hardware filter: %+v", got)
+	}
+	hardware.GPUVendors = []string{"nvidia"}
+	hardware.GPUs = []string{"H20"}
+	if got := read(hardware); got.Total != 2 {
+		t.Fatalf("matching both a brand and a watched chip duplicated rows: %d", got.Total)
+	}
+	if !maps.Equal(first.ProviderCounts, map[string]int{"qwen": 2}) {
+		t.Fatalf("counts must use all matching pages and omit other sources: %v", first.ProviderCounts)
+	}
+	multiple := dto.CommunityCatalogQuery{Limit: 1, Sources: []string{"community", "official"},
+		Engines: []string{"callable", "vllm"}, GPUs: []string{"A100", "H20"}}
+	if got := read(multiple); got.Total < 2 || got.ProviderCounts["qwen"] < 2 {
+		t.Fatalf("multi-value filters lost compatible plans: %+v", got)
+	}
+	byProvider := dto.CommunityCatalogQuery{Limit: 1, Providers: []string{"BAAI"}}
+	if got := read(byProvider); got.Total != 1 || got.Items[0].ModelKey != "baai/bge-reranker-v2-m3" ||
+		!maps.Equal(got.ProviderCounts, map[string]int{"baai": 1, "qwen": 3}) {
+		t.Fatalf("filtered after pagination: %+v", got)
+	}
+	byProvider.Sources = []string{"community"}
+	if got := read(byProvider); got.Total != 0 || !maps.Equal(got.ProviderCounts, first.ProviderCounts) {
+		t.Fatalf("provider/source intersection or empty options: %+v", got)
+	}
+	byProvider.Providers = []string{"baai", "qwen"}
+	if got := read(byProvider); got.Total != 2 || got.NextCursor == nil {
+		t.Fatalf("provider union lost publishers: %+v", got)
+	}
+	byProvider.Sources = nil
+	if got := read(byProvider); got.Total != 4 {
+		t.Fatalf("provider union lost plans: %+v", got)
+	}
 	if !slices.Equal(first.Engines, []string{"callable", "vllm"}) {
 		t.Fatalf("engine choices must include other sources and pages: %v", first.Engines)
 	}
@@ -67,7 +173,7 @@ func TestCommunityCatalogPage(t *testing.T) {
 	next.Cursor, next.IndexRevision = *first.NextCursor, first.IndexRevision
 	last := read(next)
 	a, b := first.Items[0], last.Items[0]
-	if got := read(dto.CommunityCatalogQuery{Limit: 100, ModelKey: a.ModelKey, Source: "community"}); got.Total != 2 {
+	if got := read(dto.CommunityCatalogQuery{Limit: 100, ModelKey: a.ModelKey, Sources: []string{"community"}}); got.Total != 2 {
 		t.Fatalf("related plans lost a publisher: %+v", got)
 	}
 	if got := read(dto.CommunityCatalogQuery{Limit: 100, ModelKey: "qwen"}); got.Total != 0 {
@@ -90,6 +196,8 @@ func TestCommunityCatalogPage(t *testing.T) {
 	for _, change := range []func(*dto.CommunityCatalogQuery){
 		func(x *dto.CommunityCatalogQuery) { x.Q = "another" },
 		func(x *dto.CommunityCatalogQuery) { x.ModelKey = a.ModelKey },
+		func(x *dto.CommunityCatalogQuery) { x.Providers = []string{"qwen"} },
+		func(x *dto.CommunityCatalogQuery) { x.Operations = []string{"openai.chat"} },
 		func(x *dto.CommunityCatalogQuery) { x.Cursor = "garbage" },
 		func(x *dto.CommunityCatalogQuery) { x.Limit = 0 },
 		func(x *dto.CommunityCatalogQuery) { x.IndexRevision = 0 },
@@ -118,7 +226,7 @@ func TestCommunityCatalogPage(t *testing.T) {
 		t.Fatal("mismatch hidden")
 	}
 	inv.cards = []chipmatch.GPU{{Name: "Lab Accelerator", Vendor: "nvidia", CC: 9}}
-	detected := dto.CommunityCatalogQuery{Limit: 20, GPU: "Lab Accelerator"}
+	detected := dto.CommunityCatalogQuery{Limit: 20, GPUs: []string{"Lab Accelerator"}}
 	if got := read(detected); got.Total != 1 || got.Items[0].GPUMatch.State != "match" {
 		t.Fatalf("visible chip outside planning catalog: %+v", got)
 	}
@@ -129,10 +237,10 @@ func TestCommunityCatalogPage(t *testing.T) {
 	if read(q).Items[0].GPUMatch.State != "unknown" {
 		t.Fatal("inventory leaked")
 	}
-	if read(dto.CommunityCatalogQuery{Limit: 20, Source: "official"}).Total != 2 {
+	if read(dto.CommunityCatalogQuery{Limit: 20, Sources: []string{"official"}}).Total != 2 {
 		t.Fatal("official plans")
 	}
-	for _, f := range []dto.CommunityCatalogQuery{{Limit: 10, Source: "community", GPU: "A100"}, {Limit: 10, Source: "community", Engine: "callable"}, {Limit: 10, Q: "not-present"}} {
+	for _, f := range []dto.CommunityCatalogQuery{{Limit: 10, Sources: []string{"community"}, GPUs: []string{"A100"}}, {Limit: 10, Sources: []string{"community"}, Engines: []string{"callable"}}, {Limit: 10, Q: "not-present"}} {
 		if read(f).Total != 0 {
 			t.Fatalf("filter ignored: %+v", f)
 		}
@@ -215,7 +323,7 @@ func TestCatalogSearchAcrossFieldsAndDevices(t *testing.T) {
 			}
 		}
 	}
-	q := dto.CommunityCatalogQuery{Q: "qwen", GPU: "5090", Limit: 10}
+	q := dto.CommunityCatalogQuery{Q: "qwen", GPUs: []string{"5090"}, Limit: 10}
 	page, err := p.CatalogPage(ctx, q, dto.CommunityCatalogAccess{})
 	check(t, err)
 	if page.Total != 1 || page.Items[0].Source != "official" {

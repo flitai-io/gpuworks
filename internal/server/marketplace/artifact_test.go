@@ -121,7 +121,7 @@ func TestStrictArchiveAndRepacking(t *testing.T) {
 	a, err := splitArtifact(raw)
 	check(t, err)
 	const asset = "models/qwen/qwen3-8b/assets/sampling.json"
-	for _, tc := range []string{"repack", "duplicate", "extra", "missing", "escape", "absolute", "symlink", "hardlink", "backslash", "oversize", "many", "extra-dir", "tail", "truncated", "xattr"} {
+	for _, tc := range []string{"repack", "duplicate", "second-header", "unbound-model", "extra", "missing", "escape", "absolute", "symlink", "hardlink", "backslash", "oversize", "many", "extra-dir", "tail", "truncated", "xattr"} {
 		t.Run(tc, func(t *testing.T) {
 			var buf bytes.Buffer
 			g, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
@@ -147,6 +147,10 @@ func TestStrictArchiveAndRepacking(t *testing.T) {
 			switch tc {
 			case "duplicate":
 				write(asset, tar.TypeReg, a.files[asset].Data)
+			case "second-header":
+				write("models/a/draft/model.yaml", tar.TypeReg, a.files[a.model].Data)
+			case "unbound-model":
+				write("models/a/draft/model.yaml", tar.TypeReg, []byte("model_id: a/draft\n"))
 			case "extra":
 				write("extra.txt", tar.TypeReg, nil)
 			case "escape":
@@ -177,6 +181,9 @@ func TestStrictArchiveAndRepacking(t *testing.T) {
 			}
 			check(t, g.Close())
 			repacked, err := splitArtifact(buf.Bytes())
+			if tc == "second-header" && err == nil {
+				t.Fatal("ambiguous primary model")
+			}
 			if err == nil {
 				_, err = x.verifyArtifact(testNow, repacked, buf.Bytes())
 			}

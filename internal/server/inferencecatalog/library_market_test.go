@@ -12,6 +12,41 @@ import (
 
 const signedYAML = "# flitai-release: v1 signature\n" + plainYAML
 
+func TestSingleCommunityDeployment(t *testing.T) {
+	doc := tunedCatalog()
+	doc.Models[0], doc.Models[1] = doc.Models[1], doc.Models[0]
+	in, err := SingleCommunitySpec(doc)
+	if err != nil || in.Model.ModelID != tunedID || len(in.ComponentModels) != 1 || in.ComponentModels[0].ModelID != draftID {
+		t.Fatalf("wrong primary or draft: %+v, %v", in, err)
+	}
+	for name, change := range map[string]func(*FlatCatalog){
+		"missing":    func(d *FlatCatalog) { d.Models = d.Models[:1] },
+		"duplicate":  func(d *FlatCatalog) { d.Models = append(d.Models, d.Models[1]) },
+		"extra":      func(d *FlatCatalog) { d.Models = append(d.Models, InferenceModel{ModelID: "other/model"}) },
+		"executable": func(d *FlatCatalog) { d.Models[1].Specs = d.Models[0].Specs },
+		"extra file": func(d *FlatCatalog) { d.Models[1].ReadmeEN = tunedReadme },
+		"no primary": func(d *FlatCatalog) { d.Models = d.Models[1:] },
+	} {
+		bad := tunedCatalog()
+		change(&bad)
+		if _, err := SingleCommunitySpec(bad); err == nil {
+			t.Fatalf("accepted %s", name)
+		}
+	}
+}
+
+func TestSharedDraftInTemplateEditor(t *testing.T) {
+	f := newLibraryFake(t)
+	draft := f.rows[draftID]
+	draft.Source = store.CommunitySpecSource
+	f.rows[draftID] = draft
+	doc := tunedCatalog()
+	doc.Models = doc.Models[:1]
+	if err := f.library().ValidateDocument(&doc); err != nil || len(doc.Models) != 1 {
+		t.Fatalf("failed to validate against installed draft: %v", err)
+	}
+}
+
 // A signed release decodes as an ordinary document whose signature is a
 // comment, so every way in must refuse it before it is decoded.
 func TestSignedReleaseGoesToTheMarketplaceImport(t *testing.T) {

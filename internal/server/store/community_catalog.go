@@ -75,6 +75,7 @@ type VerifiedCommunitySpec struct {
 	ReceivedFileSHA, ManifestSHA, PackageDigest string
 	Manifest, OfficialProof                     []byte
 	Model                                       InferenceModel
+	ComponentModels                             []InferenceModel
 	ExpectedRevision                            int64
 	DeploymentOnly                              bool
 }
@@ -133,22 +134,19 @@ func storeCommunitySpec(tx *gorm.DB, in VerifiedCommunitySpec) (CommunityRelease
 		return out, false, err
 	}
 
-	// Never save the incoming association or overwrite existing shared metadata.
-	model.Specs = nil
-	model.ID, model.Source, model.PackageDigest = 0, CommunitySpecSource, ""
-	model.ReadmeEN, model.ReadmeZHCN = "", ""
-	var parent InferenceModel
-	err := tx.Where("model_id = ?", model.ModelID).First(&parent).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		parent = model
-		err = tx.Create(&parent).Error
-	}
+	parent, err := communityParent(tx, model)
 	if err != nil {
 		return out, false, err
 	}
-
-	if err = (CatalogOwner{}).check(tx, parent.ID); err != nil {
-		return out, false, err
+	// The deployment resolver needs a shared model row even on a cluster
+	// whose built-in catalog predates this release. No extra spec or copy.
+	for _, dep := range in.ComponentModels {
+		if in.PublisherKind != "official" || len(dep.Specs) != 0 || dep.ModelID == "" || dep.ModelID == model.ModelID {
+			return out, false, ErrCommunityConflict
+		}
+		if _, err := communityParent(tx, dep); err != nil {
+			return out, false, err
+		}
 	}
 
 	var copyRow CommunityCopy
@@ -215,4 +213,22 @@ func storeCommunitySpec(tx *gorm.DB, in VerifiedCommunitySpec) (CommunityRelease
 		return out, false, ErrCommunityConflict
 	}
 	return out, false, nil
+}
+
+// A release may supply missing metadata, never replace a shared model or
+// adopt another owner's private model. A spec-less community row is hidden.
+func communityParent(tx *gorm.DB, model InferenceModel) (InferenceModel, error) {
+	var parent InferenceModel
+	err := tx.Where("model_id = ?", model.ModelID).First(&parent).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		parent = model
+		parent.Specs = nil
+		parent.ID, parent.Source, parent.PackageDigest = 0, CommunitySpecSource, ""
+		parent.ReadmeEN, parent.ReadmeZHCN = "", ""
+		err = tx.Create(&parent).Error
+	}
+	if err == nil {
+		err = (CatalogOwner{}).check(tx, parent.ID)
+	}
+	return parent, err
 }

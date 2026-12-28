@@ -21,14 +21,18 @@
     "size": "Weight size"
   },
   "related": {
-    "title": "More Plans",
-    "count_one": "{{count}} plan",
-    "count_other": "{{count}} plans",
+    "title": "More Profiles",
+    "search": "Search profiles, chips or weights",
+    "precision": "Precision",
+    "source": "Source",
+    "noMatch": "No profiles match these filters.",
+    "count_one": "{{count}} profile",
+    "count_other": "{{count}} profiles",
     "sameWeights": "Same weights and precision",
     "unknownWeights": "Unconfirmed weights",
     "unknownPrecision": "Unconfirmed precision",
-    "empty": "No other plans are available for this model.",
-    "failed": "Some plans could not be loaded. Try again.",
+    "empty": "No other profiles are available for this model.",
+    "failed": "Some profiles could not be loaded. Try again.",
     "missing": "The selected plan is unavailable. Return to the list and choose another plan."
   },
   "flow": {
@@ -372,7 +376,8 @@
     "detected": "Detected in this environment",
     "search": "Search vendor, model or architecture",
     "mine": "Chip models",
-    "noOnlineNode": "No chip models",
+    "choose": "Choose chips to watch",
+    "addWatch": "Watch another model",
     "watchedCount": "Watched ({{count}})",
     "clearWatched": "Clear",
     "emptyWatched": "No watched chips yet",
@@ -419,7 +424,7 @@
       "ARCH_ID_INVALID": "Use letters, digits, _, -, or ."
     }
   },
-  "filters": { "clear": "Clear filters", "title": "Filters", "modelType": "Model type", "all": "All", "other": "Other", "operationAria": "Filter by task type" },
+  "filters": { "clear": "Clear filters", "title": "Filters", "modelType": "Model type", "modelProvider": "Model provider", "moreProviders": "Show {{count}} more", "lessProviders": "Show less", "moreTypes_one": "Show {{count}} more type", "moreTypes_other": "Show {{count}} more types", "lessTypes": "Show fewer types", "noProviders": "No providers available", "all": "All", "other": "Other", "operationAria": "Filter by task type" },
   "columns": { "model": "Model", "inputModalities": "Input modalities", "weightVariants": "Weight artifacts", "vendor": "GPU vendor", "engine": "Engine" },
   "masterState": { "present": "Model files in place", "absent": "Model registered, files not in place" },
   "scenario": { "general": "General" },

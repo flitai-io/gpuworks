@@ -1,1 +1,23 @@
-[]
+[
+  "/inference-templates missing-control button \"Chat0\"",
+  "/inference-templates missing-control button \"文本补全0\"",
+  "/inference-templates missing-control button \"Completions0\"",
+  "/inference-templates missing-control button \"Embedding0\"",
+  "/inference-templates missing-control button \"Embeddings0\"",
+  "/inference-templates missing-control button \"Rerank0\"",
+  "/inference-templates missing-control button \"语音转写0\"",
+  "/inference-templates missing-control button \"Audio transcription0\"",
+  "/inference-templates missing-control button \"语音合成0\"",
+  "/inference-templates missing-control button \"Speech synthesis0\"",
+  "/inference-templates missing-control button \"图片生成0\"",
+  "/inference-templates missing-control button \"Image generation0\"",
+  "/inference-templates missing-control button \"图片编辑0\"",
+  "/inference-templates missing-control button \"Image editing0\"",
+  "/inference-templates missing-control button \"视频生成0\"",
+  "/inference-templates missing-control button \"Video generation0\"",
+  "/inference-templates missing-control button \"实时对话0\"",
+  "/inference-templates missing-control button \"Realtime0\"",
+  "/inference-templates missing-control button \"System One0\"",
+  "/inference-templates missing-control button \"其他0\"",
+  "/inference-templates missing-control button \"Other0\""
+]

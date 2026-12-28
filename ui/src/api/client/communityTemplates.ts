@@ -1,4 +1,5 @@
 import type { CommunityCatalogPage, CommunityCatalogQuery, CommunityResolvedDetail, CommunityResolveLinkRequest, CommunityRelease, CommunityPlan, CommunityCopy, CommunityImport, CommunityImportResult, CommunityPreview, CommunityReview } from "../communityTemplates";
+import { catalogParams } from "../communityTemplates";
 import { getJSON, localizedResponseError, sendJSON, type List } from "../http";
 
 const imports = "/api/v1/community/imports";
@@ -49,12 +50,7 @@ function plans(query?: CommunityCatalogQuery | AbortSignal, signal?: AbortSignal
   if (!query || !("limit" in query)) {
     return getJSON<List<CommunityPlan> & { last_verified_at: string | null }>(plansPath, query);
   }
-  const search = new URLSearchParams();
-  for (const key of ["hub", "model_key", "q", "source", "engine", "gpu", "compatible_only", "limit", "cursor", "index_revision"] as const) {
-    const value = query[key];
-    if (value !== undefined && value !== "") search.set(key, String(value));
-  }
-  return getJSON<CommunityCatalogPage>(plansPath + "?" + search, signal);
+  return getJSON<CommunityCatalogPage>(plansPath + "?" + catalogParams(query), signal);
 }
 
 export const community = {

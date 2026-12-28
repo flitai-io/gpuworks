@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { api, type CommunityCopy, type CommunityImport, type CommunityReview, type CommunityRisk } from "../../api";
+import { api, type CommunityCopy, type CommunityImport, type CommunityResolvedDetail, type CommunityReview, type CommunityRisk } from "../../api";
 import { APIError } from "../../apiError";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { formatTimeSec } from "../../i18n/datetime";
 import { Notice } from "../../ui-kit/Notice";
+import { Spinner } from "../../ui-kit/Spinner";
 import { message } from "../../ui-kit/feedback";
 import { Changes, Requirements, Risks } from "./CommunityReview";
 import { copyPath } from "./communityLinks";
@@ -25,11 +26,14 @@ function revealedRisks(failure: APIError, shown: CommunityRisk[]): CommunityRisk
   return risks.some(risk => !shown.some(known => known.id === risk.id)) ? risks : undefined;
 }
 
-export function Confirmation({ file, review, setSaving, recheck, onCancel, children, yaml, record }: {
+type ConfirmationProps = {
   record?: ReleaseRecord;
-  file?: File; review: CommunityReview; setSaving?: (value: boolean) => void; recheck: () => void;
-  onCancel?: () => void; children?: ReactNode; yaml?: string;
-}) {
+  setSaving?: (value: boolean) => void; recheck: () => void;
+  onCancel?: () => void; children?: ReactNode;
+} & ({ file: File; review: CommunityReview; detail?: never } |
+  { detail: CommunityResolvedDetail; review?: CommunityReview; file?: never });
+
+export function Confirmation({ file, review: ticket, setSaving, recheck, onCancel, children, detail, record }: ConfirmationProps) {
   const { t } = useTranslation("inferenceTemplates");
   const navigate = useNavigate();
   const [intent, choose] = useState<Intent>();
@@ -42,19 +46,25 @@ export function Confirmation({ file, review, setSaving, recheck, onCancel, child
   const [busy, setBusy] = useState<Intent>();
   const [retry, setRetry] = useState<Attempt>();
   const [error, setError] = useState("");
-  const [blockers, setBlockers] = useState(review.blockers ?? []);
+  const [serverBlockers, setServerBlockers] = useState<string[]>();
   const [invalid, setInvalid] = useState(false);
-  const [blocked, setBlocked] = useState(!review.can_deploy);
   const active = useRef(true);
   const pending = useRef(false);
   // Without a deadline the server alone decides whether the ticket still holds.
-  const deadline = review.deadline ?? Infinity;
+  const deadline = ticket?.deadline ?? Infinity;
   useEffect(() => {
     active.current = true;
     const timer = deadline === Infinity ? undefined : window.setTimeout(() => setInvalid(true), Math.max(0, deadline - performance.now()));
     return () => { active.current = false; window.clearTimeout(timer); };
   }, [deadline]);
 
+  if (!ticket) {
+    const loading = <Spinner label={t("flow.loading")} />;
+    return detail ? <ReleaseContent record={record} plan={detail} actions={loading}>{children}</ReleaseContent> : loading;
+  }
+  const review = ticket;
+  const blockers = serverBlockers ?? review.blockers ?? [];
+  const blocked = serverBlockers !== undefined || !review.can_deploy;
   const upgrade = review.expected_local_release_id !== null && review.expected_local_release_id !== review.release_id;
   const risks = revealed ? [...review.risks.filter(risk => risk.level !== "high"), ...revealed] : review.risks;
   const acknowledged = risks.every(risk => risk.level !== "high" || accepted.includes(risk.id));
@@ -123,9 +133,8 @@ export function Confirmation({ file, review, setSaving, recheck, onCancel, child
           setRevealed(found);
           setAccepted(ids => ids.filter(id => found.some(risk => risk.id === id)));
         } else if (failure.code === "DEPLOYMENT_BLOCKED") {
-          setBlocked(true);
           const reasons = failure.params?.blockers;
-          if (Array.isArray(reasons)) setBlockers(reasons.filter(reason => typeof reason === "string"));
+          setServerBlockers(Array.isArray(reasons) ? reasons.filter(reason => typeof reason === "string") : blockers);
         } else {
           setInvalid(true);
           setAccepted([]);
@@ -162,7 +171,7 @@ export function Confirmation({ file, review, setSaving, recheck, onCancel, child
   const saving = !!busy || launching;
   const checkAgain = <Button variant="secondary" disabled={frozen} onClick={recheck}>{t("market.recheck")}</Button>;
   return <>
-    <ReleaseContent record={record} plan={{...review, yaml: yaml ?? review.yaml}} actions={retry ? <Button onClick={() => choose(retry.metadata.intent)}>{t("flat.retry")}</Button> :
+    <ReleaseContent record={record} plan={{...review, yaml: detail?.yaml ?? review.yaml}} actions={retry ? <Button onClick={() => choose(retry.metadata.intent)}>{t("flat.retry")}</Button> :
       invalid ? checkAgain : <>
         <Button variant={available ? "primary" : "secondary"} disabled={!available} onClick={() => choose("configure")}>{both}</Button>
         <Button variant="secondary" disabled={!available} onClick={() => choose("deploy_only")}>{deploy}</Button>

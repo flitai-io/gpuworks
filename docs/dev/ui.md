@@ -137,8 +137,13 @@ of view (checked again in a 560px high window), and a console error or failed
 request that is not on the short list of expected ones. With a comparison it
 fails when a button or a whole state of the target branch is gone, and when a
 button shrank below 24px. A button removed on purpose goes into
-`ui/tests/browser/accepted-changes.json` under the id the report gives it. Every
-run first proves the rules on `rule-fixtures.mjs`.
+`ui/tests/browser/accepted-changes.json`. For a removal limited to one state,
+prefix the finding id with the state id and use the original label including
+its count. For example, `/inference-templates missing-control button "Chat0"`
+accepts the empty filter only on that page. A nonzero count, another state or
+multiple controls with the same normalized name still trigger a finding.
+An unprefixed id applies across all states. Every run first proves the rules
+on `rule-fixtures.mjs`.
 
 Locally:
 

@@ -79,6 +79,35 @@ func communityInput(plan, release string) VerifiedCommunitySpec {
 	}
 }
 
+func TestCommunityComponentMetadata(t *testing.T) {
+	s := newTestStore(t)
+	defer s.Close()
+	in := communityInput("P1", "R1")
+	in.ComponentModels = []InferenceModel{{ModelID: "acme/draft", DisplayTitle: "Draft"}}
+	if _, _, err := s.StoreCommunitySpec(in); !errors.Is(err, ErrCommunityConflict) {
+		t.Fatalf("accepted component metadata without an official proof: %v", err)
+	}
+	in.PublisherKind, in.OfficialProof = "official", []byte("verified")
+	in.ComponentModels[0].Specs = in.Model.Specs
+	if _, _, err := s.StoreCommunitySpec(in); !errors.Is(err, ErrCommunityConflict) {
+		t.Fatalf("accepted a second executable spec: %v", err)
+	}
+	in.ComponentModels[0].Specs = nil
+	if _, _, err := s.StoreCommunitySpec(in); err != nil {
+		t.Fatal(err)
+	}
+	second := communityInput("P2", "R2")
+	second.PublisherKind, second.OfficialProof = "official", []byte("verified")
+	second.ComponentModels = []InferenceModel{{ModelID: "acme/draft", DisplayTitle: "Different title"}}
+	if _, _, err := s.StoreCommunitySpec(second); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := s.ComponentInferenceModel("acme/draft")
+	if err != nil || draft.DisplayTitle != "Draft" || len(draft.Specs) != 0 {
+		t.Fatalf("shared component overwritten: %+v, %v", draft, err)
+	}
+}
+
 func TestCommunityStageCollectionRespectsOtherTenants(t *testing.T) {
 	s := newTestStore(t)
 	defer s.Close()

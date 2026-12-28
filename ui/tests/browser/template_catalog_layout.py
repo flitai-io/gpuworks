@@ -48,7 +48,7 @@ api.inferenceTemplate = async id => {
   const kunlun = model.specs.find(spec => spec.gpus.vendor === 'kunlunxin');
   const header = Array.from({length: 12}, (_, i) => 'Output tokens / request ' + i);
   const table = [header, header.map(() => '---'), header.map(() => '104.94 ms')];
-  return {...model, readme_en_content:table.map(row => '| ' + row.join(' | ') + ' |').join('\n'), specs:[...model.specs, {...kunlun, id:vendors.length, name:'MOCK-second-profile'}]};
+  return {...model, readme_en_content:table.map(row => '| ' + row.join(' | ') + ' |').join('\n'), specs:[...model.specs, {...kunlun, id:vendors.length, name:'MOCK-second-profile', engine:'sglang'}]};
 };
 const drawer = new URLSearchParams(location.search).has('drawer');
 const monitor = new URLSearchParams(location.search).has('monitor');
@@ -150,13 +150,13 @@ class TemplateCatalogLayout(unittest.TestCase):
                 with self.subTest(width=width, dark=dark):
                     page = self.render_page(width, dark)
                     expect(page.locator('[data-slot="table"]')).to_be_visible()
-                    expect(page.locator('.template-hardware-group > .vendor-logo')).to_have_count(6)
+                    expect(page.locator('.template-hardware-group .vendor-logo')).to_have_count(6)
                     for name in ('Black Forest Labs', 'Thinking Machines'):
                         label = page.locator('.template-organization-sidebar nav strong').filter(has_text=name)
                         expect(label).to_be_visible()
                         self.assertTrue(label.evaluate('el => el.scrollWidth <= el.clientWidth + 1'))
                     chip_label = page.locator('.template-hardware-filters > .template-filter-label').bounding_box()
-                    first_brand = page.locator('.template-hardware-group').first.bounding_box()
+                    first_brand = page.locator('.template-hardware-brands button').first.bounding_box()
                     self.assertLess(abs(chip_label['y'] - first_brand['y']), 8)
                     self.assertGreater(first_brand['x'], chip_label['x'] + chip_label['width'])
                     expect(page.get_by_text('Model type', exact=True)).to_be_visible()
@@ -217,7 +217,7 @@ class TemplateCatalogLayout(unittest.TestCase):
         page.mouse.click(box['x'] + box['width'] - 4, box['y'] + box['height']/2)
         expect(toggle).to_have_attribute('aria-expanded', 'true')
         expect(page.locator('.template-hardware-filters')).to_be_visible()
-        page.locator('.template-hardware-filters button').first.click()
+        page.locator('.template-hardware-group button').first.click()
         clear.click()
         expect(toggle).to_have_attribute('aria-expanded', 'true')
 
@@ -303,13 +303,127 @@ class TemplateCatalogLayout(unittest.TestCase):
     def open_related_plans(self, dark):
         page = self.render_page(1280, dark=dark)
         page.locator('[data-slot="table-body"] a[href^="/inference-templates/"]').first.click()
-        page.get_by_role('tab', name=re.compile('More Plans')).click()
+        page.get_by_role('tab', name=re.compile('More Profiles')).click()
         return page
+
+    def test_profile_filters_stay_above_scrolling_cards(self):
+        page = self.open_related_plans(False)
+        panel = page.locator('.template-related-filters .template-filter-panel')
+        rows = panel.locator('.template-filter-row')
+        expect(rows).to_have_count(4)
+        # The current NVIDIA profile is excluded. Both Kunlun profiles use one badge.
+        expect(panel.locator('.vendor-logo')).to_have_count(5)
+        expect(panel.locator('img[src^="/assets/engine-logos/"]')).to_have_count(2)
+        page.wait_for_function("""() => [...document.querySelectorAll('.template-related-filters img')]
+            .every(img => img.complete && img.naturalWidth > 0)""")
+        for width in (1280, 800):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_function("""wide => (document.querySelector('.template-related-filters').clientWidth > 600) === wide""",
+                                   arg=width == 1280)
+            columns = []
+            for row in rows.all():
+                label = row.locator('.template-filter-label').bounding_box()
+                chip = row.get_by_role('button', name='All', exact=True).bounding_box()
+                columns.append((label["x"], chip["x"]))
+                if width == 1280:
+                    self.assertGreater(chip["x"], label["x"] + label["width"])
+                    self.assertLess(abs(label["y"] - chip["y"]), 8)
+                else:
+                    self.assertEqual(chip["x"], label["x"])
+                    self.assertGreater(chip["y"], label["y"])
+            self.assertEqual(len(set(columns)), 1)
+            cards = page.locator('.template-related-results')
+            self.assertEqual(panel.bounding_box()['x'], cards.bounding_box()['x'])
+            self.assertEqual(panel.bounding_box()['width'], cards.bounding_box()['width'])
+        page.set_viewport_size({"width": 1024, "height": 740})
+        filters = page.locator('.template-related-filters')
+        results = page.locator('.template-related-results')
+        expect(filters).to_be_visible()
+        self.assertGreater(results.evaluate("el => el.scrollHeight - el.clientHeight"), 50)
+        top = filters.bounding_box()["y"]
+        first = results.get_by_role("link").first
+        before = first.bounding_box()["y"]
+        toggle = filters.locator('.template-filter-heading button[aria-expanded]')
+        results.evaluate("el => el.scrollTop = 80")
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        expect(rows.first).to_be_hidden()
+        expect(toggle.locator('[data-slot="badge"]')).to_have_count(0)
+        self.assertAlmostEqual(filters.bounding_box()["y"], top, delta=1)
+        self.assertLess(first.bounding_box()["y"], before - 40)
+        results.evaluate("el => el.scrollTop = 0")
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+        expect(rows.first).to_be_visible()
+        filters.locator('button[aria-pressed="false"]').first.click()
+        self.assertEqual(results.evaluate("el => el.scrollTop"), 0)
+        self.assertLess(results.get_by_role("link").count(), 6)
+
+    def test_profile_scroll_summary_preserves_choices_and_manual_toggle(self):
+        page = self.open_related_plans(False)
+        filters = page.locator('.template-related-filters')
+        toggle = filters.locator('.template-filter-heading button[aria-expanded]')
+        results = page.locator('.template-related-results')
+        panel = filters.locator('.template-filter-panel')
+        for width in (1440, 1280, 1024):
+            page.set_viewport_size({"width": width, "height": 740})
+            panel.get_by_role("button", name=re.compile("^vLLM")).click()
+            panel.get_by_role("button", name=re.compile("^FP8")).click()
+            expect(results.get_by_role("link")).to_have_count(5)
+            expect(toggle).to_have_text("Filters")
+            self.capture(page, f"profiles-expanded-{width}.png")
+            results.evaluate("el => el.scrollTop = 60")
+            expect(toggle).to_have_attribute("aria-expanded", "false")
+            expect(panel.locator('.template-filter-row').first).to_be_hidden()
+            expect(toggle.locator('[data-slot="badge"]')).to_have_text(["vLLM", "FP8"])
+            expect(toggle.locator('img[src^="/assets/engine-logos/"]')).to_be_visible()
+            self.capture(page, f"profiles-collapsed-{width}.png")
+            toggle.click()
+            expect(toggle).to_have_attribute("aria-expanded", "true")
+            expect(panel.get_by_role("button", name=re.compile("^vLLM"))).to_have_attribute("aria-pressed", "true")
+            expect(toggle).to_have_text("Filters")
+            toggle.click()
+            expect(toggle).to_have_attribute("aria-expanded", "false")
+            results.evaluate("el => el.scrollTop = 0")
+            expect(toggle).to_have_attribute("aria-expanded", "true")
+            expect(toggle).to_have_text("Filters")
+            filters.get_by_role("button", name="Clear filters").click()
+            expect(results.get_by_role("link")).to_have_count(6)
+
+    def test_profiles_that_fit_only_after_collapse_can_still_scroll_back(self):
+        page = self.open_related_plans(False)
+        results = page.locator('.template-related-results')
+        panel = page.locator('.template-related-filters .template-filter-panel')
+        toggle = panel.locator('button[aria-expanded]')
+        expect(results.get_by_role("link")).to_have_count(6)
+        page.set_viewport_size({"width": 1280, "height": 1024})
+        self.assertGreater(results.evaluate("el => el.scrollHeight - el.clientHeight"), 0)
+        results.evaluate("el => el.scrollTop = el.scrollHeight")
+        expect(panel.locator('.template-filter-row').first).to_be_hidden()
+        self.assertGreater(results.evaluate("el => el.scrollTop"), 0)
+        self.assertTrue(results.evaluate("el => el.lastElementChild.lastElementChild.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom"))
+        results.evaluate("el => el.scrollTop = 0")
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+
+    def test_short_screen_only_collapses_when_the_filter_bar_sticks(self):
+        page = self.open_related_plans(False)
+        page.set_viewport_size({"width": 800, "height": 540})
+        filters = page.locator('.template-related-filters')
+        toggle = filters.locator('.template-filter-heading button[aria-expanded]')
+        panel = filters.locator('.template-filter-panel')
+        page.evaluate("window.scrollTo(0, 30)")
+        panel.evaluate("el => el.scrollTop = 50")
+        self.assertGreater(panel.evaluate("el => el.scrollTop"), 0)
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+        page.locator('.template-related').evaluate("el => window.scrollBy(0, el.getBoundingClientRect().top + 80)")
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        expect(panel.locator('.template-filter-row').first).to_be_hidden()
+        page.evaluate("window.scrollTo(0, 0)")
+        expect(toggle).to_have_attribute("aria-expanded", "true")
 
     def test_detail_profile_list_uses_theme_surface_and_dividers(self):
         for dark in (False, True):
             with self.subTest(dark=dark):
                 page = self.open_related_plans(dark)
+                self.assert_kunlun_mark(page.locator('.template-related-filters .vendor-logo-kunlunxin .vendor-mark'), dark)
                 # The two Kunlun profiles now have separate cards. Each uses
                 # the theme's outer border and a subtler footer divider.
                 cards = page.get_by_role('link', name=re.compile('MOCK-kunlunxin-0')).locator('[data-slot="card"]')

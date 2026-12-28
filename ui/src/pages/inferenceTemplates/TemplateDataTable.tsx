@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { functionalUpdate, type ColumnDef, type HeaderContext, type PaginationState } from "@tanstack/react-table";
+import { flexRender, functionalUpdate, type ColumnDef, type HeaderContext, type PaginationState } from "@tanstack/react-table";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
 import type { LocalRow } from "./LocalRecordBar";
@@ -16,6 +16,7 @@ export type TemplateColumn<T> = ColumnDef<T> & {
   header: string;
   size: number;
   role?: "name";
+  compactDetails?: (row: T) => ReactNode;
 };
 
 type MarketPagination = PaginationState & {
@@ -47,7 +48,7 @@ function TemplateHeader<T>({ column, header, table }: HeaderContext<T, unknown>)
 }
 
 export function TemplateDataTable<T>({ tableId, columns, data, getRowId, toolbar, toolbarExtra, onRefresh,
-  loading, error, emptyDescription, compact, market }: {
+  loading, error, emptyDescription, compact: forceCompact, market }: {
   tableId: "template-library" | "template-market";
   columns: TemplateColumn<T>[];
   data: T[];
@@ -86,8 +87,17 @@ export function TemplateDataTable<T>({ tableId, columns, data, getRowId, toolbar
   const pageSize = market?.pageSize ?? prefs.pageSize ?? 20;
   const lastPage = Math.max(0, Math.ceil(data.length / pageSize) - 1);
   const pageIndex = market?.pageIndex ?? Math.min(localPage, lastPage);
+  // Measure the available panel, including when the sidebar opens. Preserve
+  // saved desktop column widths while rendering one flexible column here.
+  const defaultWidth = settings.reduce((total, column) => total + (prefs.hidden.includes(column.key) ? 0 : column.width), 0);
+  const compact = forceCompact || (width > 0 && width < defaultWidth);
   const definitions = useMemo<ColumnDef<T>[]>(() => columns.map(column => ({
     ...column,
+    size: compact ? 64 : column.size,
+    cell: compact && column.compactDetails ? context => <div className="grid min-w-0 grid-cols-1 gap-1 whitespace-normal [overflow-wrap:anywhere]">
+      {flexRender(column.cell, context)}
+      {column.compactDetails?.(context.row.original)}
+    </div> : column.cell,
     header: TemplateHeader<T>,
     meta: { label: column.header },
     minSize: column.minSize ?? 64,
@@ -106,7 +116,7 @@ export function TemplateDataTable<T>({ tableId, columns, data, getRowId, toolbar
     state: {
       pagination: { pageIndex, pageSize },
       columnOrder: [...names, ...prefs.order],
-      columnSizing: prefs.widths,
+      columnSizing: compact ? {} : prefs.widths,
       columnVisibility: Object.fromEntries(settings.map(c => [c.key, compact ? c.role === "name" : !prefs.hidden.includes(c.key)])),
       columnPinning: !compact && width > pinnedWidth + 240 ? { left: names } : {},
     },
