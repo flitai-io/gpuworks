@@ -50,6 +50,19 @@ test("the tenants offer gates the menu and landing page alongside its manage act
   assert.equal(navGroupsFor(navGroups, offered).flatMap((group) => group.items).some((item) => item.key === "/tenants"), true);
 });
 
+test("the accounts offer gates the menu alongside its read action", () => {
+  const accounts = navGroups.flatMap((group) => group.items).find((item) => item.key === "/accounts");
+  assert.ok(accounts);
+  const canRead = { state: "answered" as const, actions: new Set(["users.read"]) };
+  const offered = { ...canRead, offers: new Set(["accounts" as const]) };
+  const withoutOffer = navGroupsFor(navGroups, canRead);
+
+  assert.equal(isNavItemAllowed(accounts, canRead), false);
+  assert.equal(withoutOffer.flatMap((group) => group.items).some((item) => item.key === "/accounts"), false);
+  assert.equal(isNavItemAllowed(accounts, offered), true);
+  assert.equal(navGroupsFor(navGroups, offered).flatMap((group) => group.items).some((item) => item.key === "/accounts"), true);
+});
+
 // Folded, only the icons show, so two entries must never share one.
 test("no two entries share an icon", () => {
   const icons = navGroups.flatMap((group) => group.items.map((item) => (item.icon as { type: { displayName?: string; render?: { displayName?: string } } }).type));

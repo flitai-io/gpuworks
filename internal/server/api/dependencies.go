@@ -416,6 +416,10 @@ type apiHandlers struct {
 	// (tenancyInUse): tenants are never deleted, so once read it is never
 	// read again.
 	otherTenantSeen atomic.Bool
+	// otherUserSeen latches that the default tenant holds more than one
+	// account (accountsInUse): accounts are never deleted, so once read it is
+	// never read again.
+	otherUserSeen atomic.Bool
 	// extensionNav are the extensions' console menu entries, checked once
 	// by Router (extension.go).
 	extensionNav []dto.NavContribution

@@ -30,7 +30,7 @@ interface Snapshot {
   actionsListed?: boolean;
   /** True when the server offers the experience environment (manifest.experience_available). */
   experienceAvailable?: boolean;
-  /** The pages the server offers the viewer (manifest.tenants_available is "tenants"). */
+  /** The pages the server offers the viewer (manifest.tenants_available is "tenants", manifest.accounts_available is "accounts"). */
   offers?: ReadonlySet<ConsoleOffer>;
   /** True when the server has the console name the viewer's tenant (manifest.tenant_shown). */
   tenantShown?: boolean;
@@ -42,13 +42,18 @@ interface Snapshot {
 
 /**
  * ConsoleOffer names a page the console manifest offers the viewer by a
- * flag of its own: "tenants" is tenants_available.
+ * flag of its own: "tenants" is tenants_available, "accounts" is accounts_available.
  */
-export type ConsoleOffer = "tenants";
+export type ConsoleOffer = "tenants" | "accounts";
 
 /** offersOf are the pages manifest offers. */
-function offersOf(manifest: { tenants_available?: boolean }): ReadonlySet<ConsoleOffer> {
-  return manifest.tenants_available === true ? TENANTS_OFFERED : NO_OFFERS;
+function offersOf(manifest: { tenants_available?: boolean; accounts_available?: boolean }): ReadonlySet<ConsoleOffer> {
+  const tenants = manifest.tenants_available === true;
+  const accounts = manifest.accounts_available === true;
+  if (tenants && accounts) return TENANTS_AND_ACCOUNTS_OFFERED;
+  if (tenants) return TENANTS_OFFERED;
+  if (accounts) return ACCOUNTS_OFFERED;
+  return NO_OFFERS;
 }
 
 const knownAccess: ReadonlySet<string> = new Set<FeatureAccess>(["full", "read_only", "locked", "hidden"]);
@@ -60,6 +65,8 @@ const NO_BANNERS: readonly ConsoleBanner[] = [];
 const NO_ACTIONS: ReadonlySet<string> = new Set();
 const NO_OFFERS: ReadonlySet<ConsoleOffer> = new Set();
 const TENANTS_OFFERED: ReadonlySet<ConsoleOffer> = new Set<ConsoleOffer>(["tenants"]);
+const ACCOUNTS_OFFERED: ReadonlySet<ConsoleOffer> = new Set<ConsoleOffer>(["accounts"]);
+const TENANTS_AND_ACCOUNTS_OFFERED: ReadonlySet<ConsoleOffer> = new Set<ConsoleOffer>(["tenants", "accounts"]);
 let snapshot: Snapshot = { status: "idle", features: new Map(), banners: NO_BANNERS, actions: NO_ACTIONS };
 let generation = 0;
 const listeners = new Set<() => void>();

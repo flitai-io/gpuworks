@@ -3593,6 +3593,7 @@ Fields of `GET /api/v1/console/manifest`:
 | `banners[]` | Notices shown at the top of every page `{id, severity, message, link?, ack_key?}`; `severity` is `info` / `warning` / `danger` (any other value is returned as `info`), and `message` is a product message `{code, params?, message}`; a notice with `ack_key` can be acknowledged by the user, the console remembers the acknowledged keys per user and no longer shows a notice with the same key, and a new key from the source shows it again (`ack_key` is letters, digits and `._:-`, at most 128 characters; one that does not match is not returned) |
 | `experience_available` | Boolean (omitted when `false`); `true` when this server offers the experience environment. Omitted (`false`) on control-plane cluster members or builds without an experience launcher, so the console hides the Settings card without probing `/api/v1/experience` |
 | `tenants_available` | Boolean (omitted when `false`); `true` when the caller has `tenants.manage` and a tenant can be created now or a tenant besides the default exists. The console offers the tenants menu and page by it; omitted while no extension sets a tenant capacity and only the default tenant exists |
+| `accounts_available` | Boolean (omitted when `false`); `true` when the caller has `users.read` and multi-tenancy is in use, an external sign-in or action-restriction extension is active, or the default tenant already holds more than one account. The console offers the accounts menu and page by it; omitted on a single-admin open-source installation without IAM or multi-tenancy extensions |
 | `tenant_shown` | Boolean (omitted when `false`); `true` when the caller is outside the default tenant, or a tenant can be created now, or a tenant besides the default exists, whatever the role. The console shows by it the caller's tenant (the `tenant` of `/auth/me`) in the account menu; omitted while no extension sets a tenant capacity and only the default tenant exists |
 | `leader_change_notice` | Boolean (omitted when `false`); `true` for a platform administrator when the latest leader change of a control-plane cluster was unplanned and is at most 24 hours old by the server's clock; always omitted on a single server. Only while it is `true` does the console open `GET /api/v1/events` for the leader-change notice; the change itself is `leader_change` in the first frame |
 
@@ -3838,6 +3839,6 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d165e28fac9686bd08a6e4968e9add5a71fd8bf776c2829702a9e1fe306253c2 ## Route and Contract Maintenance -->
 
-<!-- translation-source-sha256: 7af03269fbdc9375ceee56d0e9c559a5b2a37512ff9acac17da656f363dfcb99 ### Console manifest and extension routes -->
+<!-- translation-source-sha256: 42baba21b82feda939d0c373d337a96be32e7d23fa55e2b85f07161dc0f4ccd8 ### Console manifest and extension routes -->
 
 <!-- translation-source-sha256: 3b39ae121cdbd7a4964c45d1deacffa4a4772f5ddd32c4530ca202ffcd247aef ### Whether GPU capacity is known -->

@@ -84,6 +84,16 @@ func (t *TenantStore) UserPage(offset, limit int) ([]User, int64, error) {
 	return out, total, nil
 }
 
+// HasMultipleUsers reports whether the tenant holds more than one account.
+// It reads at most two ids over idx_users_tenant without scanning the table.
+func (t *TenantStore) HasMultipleUsers(ctx context.Context) (bool, error) {
+	var ids []uint
+	if err := t.users(t.reader().WithContext(ctx)).Select("id").Limit(2).Pluck("id", &ids).Error; err != nil {
+		return false, err
+	}
+	return len(ids) > 1, nil
+}
+
 // FindUserByIdentity answers the account linked to (source, subject) when it
 // may sign in: ErrNotFound when no account is linked, and, with no account,
 // ErrTenantDisabled when its tenant is disabled, ErrUserDisabled when the

@@ -34,7 +34,7 @@ export default function TenantsPage() {
   if (!settled) return <Spinner label={t("title")} />;
   const offered = manifest.state === "answered" && manifest.offers?.has("tenants") === true;
   if (!actions.has("tenants.manage") || !offered) return <NotFoundPage />;
-  return <TenantList canReadUsers={actions.has("users.read")} />;
+  return <TenantList canReadUsers={actions.has("users.read") && manifest.offers?.has("accounts") === true} />;
 }
 
 function TenantList({ canReadUsers }: { canReadUsers: boolean }) {

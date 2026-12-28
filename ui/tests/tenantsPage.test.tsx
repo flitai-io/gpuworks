@@ -50,9 +50,13 @@ const acme = tenant(2, "acme", "Acme");
 const listOf = (items: Tenant[], extra: Partial<TenantPage> = {}): TenantPage =>
   ({ items, page: 1, page_size: 20, total: items.length, actions: { can_create: true }, create_refusal: null, ...extra });
 
-/** allow serves the manifest with actions; the server offers the page (tenants_available) with tenants.manage unless offered is false. */
-function allow(actions: string[], offered = actions.includes("tenants.manage")) {
-  manifestModule.consoleManifestApi.manifest = async () => ({ edition: "community", features: [], nav: [], banners: [], actions, ...(offered ? { tenants_available: true } : {}) });
+/** allow serves the manifest with actions; the server offers tenants/accounts with their required actions unless overridden. */
+function allow(actions: string[], offered = actions.includes("tenants.manage"), accountsOffered = offered && actions.includes("users.read")) {
+  manifestModule.consoleManifestApi.manifest = async () => ({
+    edition: "community", features: [], nav: [], banners: [], actions,
+    ...(offered ? { tenants_available: true } : {}),
+    ...(accountsOffered ? { accounts_available: true } : {}),
+  });
 }
 
 /** Serves the list from answers in turn (the last one repeats) and records each page asked for. */
@@ -90,6 +94,24 @@ test("the page lists the tenants the server answers, with their sign-in pages, a
   assert.deepEqual(asked, ["1/20"]);
   assert.equal((createButton() as HTMLButtonElement).disabled, false);
   assert.ok(screen.queryByRole("alert") === null, "no refusal while a tenant can be created");
+});
+
+test("the per-tenant accounts link shows only when the manifest grants users.read and accounts_available", async () => {
+  allow(["tenants.manage", "users.read"], true, false);
+  serveList(listOf([defaultTenant, acme]));
+  mount();
+  const table = await screen.findByRole("table");
+  assert.ok(await within(table).findByText("Acme"));
+  assert.equal(within(table).queryByRole("link", { name: tenantsText.accountsOf.replace("{{name}}", "Acme") }), null);
+  cleanup();
+
+  resetConsoleManifestForTest();
+  allow(["tenants.manage", "users.read"], true, true);
+  serveList(listOf([defaultTenant, acme]));
+  mount();
+  const offeredTable = await screen.findByRole("table");
+  const link = await within(offeredTable).findByRole("link", { name: tenantsText.accountsOf.replace("{{name}}", "Acme") });
+  assert.equal(link.getAttribute("href"), "/accounts?tenant_id=2");
 });
 
 test("until the manifest answers the page waits and reads nothing", async () => {

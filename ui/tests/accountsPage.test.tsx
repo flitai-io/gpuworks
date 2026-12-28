@@ -102,10 +102,11 @@ const tenants: Tenant[] = [
   { id: 2, slug: "acme", name: "Acme Labs", state: "enabled", disable: null, created_at: "2026-12-10T00:00:00Z", sign_in_path: "/t/acme/login", actions: { can_rename: true, can_disable: true, can_enable: false } },
 ];
 
-function allow(actions: string[], tenantsAvailable = false) {
+function allow(actions: string[], tenantsAvailable = false, accountsAvailable = actions.includes("users.read")) {
   manifestModule.consoleManifestApi.manifest = async () => ({
     edition: "community", features: [], nav: [], banners: [], actions,
     ...(tenantsAvailable ? { tenants_available: true } : {}),
+    ...(accountsAvailable ? { accounts_available: true } : {}),
   });
 }
 
@@ -128,6 +129,24 @@ function mount(initialPath = "/accounts", sessionTenantId = 1) {
 
 test("without users.read the page is not found and reads nothing", async () => {
   allow(["deployments.read"]);
+  let reads = 0;
+  api.userPage = async () => { reads++; return listOf([]); };
+  mount();
+  assert.ok(await screen.findByText(common.notFound.title));
+  assert.equal(reads, 0);
+});
+
+test("when the server does not offer accounts (no accounts_available) the page is not found and reads nothing", async () => {
+  allow(["users.read", "users.manage"], false, false);
+  let reads = 0;
+  api.userPage = async () => { reads++; return listOf([]); };
+  mount();
+  assert.ok(await screen.findByText(common.notFound.title));
+  assert.equal(reads, 0);
+});
+
+test("a manifest that cannot be read offers no accounts page and reads nothing", async () => {
+  manifestModule.consoleManifestApi.manifest = async () => { throw new Error("offline"); };
   let reads = 0;
   api.userPage = async () => { reads++; return listOf([]); };
   mount();

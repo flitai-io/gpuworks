@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -126,5 +127,43 @@ func TestUserPageReadsOverTheTenantsIndex(t *testing.T) {
 				t.Errorf("%s: plan %v sorts in a temporary B-tree", p.SQL, p.Plan)
 			}
 		}
+	}
+}
+
+func TestHasMultipleUsersUsesTenantIndex(t *testing.T) {
+	st := pagedStore(t)
+	ctx := context.Background()
+	if more, err := st.InTenant(DefaultTenantID).HasMultipleUsers(ctx); err != nil || more {
+		t.Fatalf("empty default tenant HasMultipleUsers = %v, %v; want false, nil", more, err)
+	}
+	if _, _, _, err := st.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Create(&Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Users in another tenant must not count toward the default tenant.
+	for _, name := range []string{"t2a", "t2b"} {
+		if err := st.DB().Create(&User{TenantID: 2, Username: name, Role: memberRole}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	plans := executedPlans(t, st.reader(), func() {
+		more, err := st.InTenant(DefaultTenantID).HasMultipleUsers(ctx)
+		if err != nil || more {
+			t.Fatalf("single-admin default tenant HasMultipleUsers = %v, %v; want false, nil", more, err)
+		}
+	})
+	if len(plans) != 1 || plans[0].scans("users") || !plans[0].uses("idx_users_tenant") {
+		t.Fatalf("HasMultipleUsers query plans = %+v, want single search over idx_users_tenant", plans)
+	}
+	if more, err := st.InTenant(2).HasMultipleUsers(ctx); err != nil || !more {
+		t.Fatalf("two-user tenant 2 HasMultipleUsers = %v, %v; want true, nil", more, err)
+	}
+	if err := st.DB().Create(&User{TenantID: DefaultTenantID, Username: "alice", Role: memberRole}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if more, err := st.InTenant(DefaultTenantID).HasMultipleUsers(ctx); err != nil || !more {
+		t.Fatalf("two-user default tenant HasMultipleUsers = %v, %v; want true, nil", more, err)
 	}
 }

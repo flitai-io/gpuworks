@@ -42,7 +42,8 @@ export default function AccountsPage() {
   const { t } = useTranslation("accounts");
   const { actions, settled, manifest } = useConsoleActions();
   if (!settled) return <Spinner label={t("title")} />;
-  if (!actions.has("users.read")) return <NotFoundPage />;
+  const offered = manifest.state === "answered" && manifest.offers?.has("accounts") === true;
+  if (!actions.has("users.read") || !offered) return <NotFoundPage />;
   const canManage = actions.has("users.manage");
   const showTenants = actions.has("tenants.manage") && manifest.state === "answered" && manifest.offers?.has("tenants") === true;
   return <AccountList canManage={canManage} showTenants={showTenants} />;

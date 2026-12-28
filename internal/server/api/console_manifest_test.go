@@ -51,12 +51,25 @@ func TestConsoleManifestOfACommunityServer(t *testing.T) {
 	if rec := rig.do("", "GET", "/api/v1/console/manifest", ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous = %d %s", rec.Code, rec.Body)
 	}
-	member := sessionFor(t, rig, "user")
-	for bearer, actions := range map[string]string{rig.session: actionsJSON(0), write: actionsJSON(0), read: readTokenActionsJSON(), member: actionsJSON(auth.LevelMember)} {
+	// Single-admin community server: no extensions and only the seeded admin,
+	// so neither tenants_available nor accounts_available is offered.
+	for bearer, actions := range map[string]string{rig.session: actionsJSON(0), write: actionsJSON(0), read: readTokenActionsJSON()} {
 		rec := rig.do(bearer, "GET", "/api/v1/console/manifest", "")
 		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"edition":"community","features":[],"nav":[],"banners":[],"actions":`+actions+`}` {
 			t.Fatalf("community manifest = %d %s", rec.Code, rec.Body)
 		}
+	}
+	// Once a second account exists in the default tenant, the member still
+	// receives only its member actions (no accounts_available), while the
+	// administrator's manifest begins offering accounts_available.
+	member := sessionFor(t, rig, "user")
+	rec := rig.do(member, "GET", "/api/v1/console/manifest", "")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"edition":"community","features":[],"nav":[],"banners":[],"actions":`+actionsJSON(auth.LevelMember)+`}` {
+		t.Fatalf("member manifest = %d %s", rec.Code, rec.Body)
+	}
+	rec = rig.do(rig.session, "GET", "/api/v1/console/manifest", "")
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"edition":"community","features":[],"nav":[],"banners":[],"actions":`+actionsJSON(0)+`,"accounts_available":true}` {
+		t.Fatalf("admin manifest with second user = %d %s", rec.Code, rec.Body)
 	}
 	if !strings.HasPrefix(actionsJSON(auth.LevelMember), `["deployments.read","deployments.create",`) {
 		t.Fatalf("a member's actions = %s", actionsJSON(auth.LevelMember))

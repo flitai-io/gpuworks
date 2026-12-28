@@ -126,6 +126,44 @@ func (a *apiHandlers) tenancyInUse(ctx context.Context, claims auth.Claims) bool
 	return true
 }
 
+// iamExtensionActive reports whether a compiled extension provides external
+// identity sign-in or pushes action restrictions, in which case account
+// management is offered even within a single default tenant.
+func (a *apiHandlers) iamExtensionActive() bool {
+	ext := a.d.Extensions
+	if ext.Accounts != nil || len(ext.SignIns) > 0 || ext.SignInsFunc != nil {
+		return true
+	}
+	return ext.Restrictions != nil && ext.Restrictions() != nil
+}
+
+// accountsInUse reports whether the console offers the accounts page to a
+// viewer with users.read: multi-tenancy is in use (tenantShown), an IAM or
+// external sign-in extension is active, or the default tenant already holds
+// more than one account. Accounts are never deleted, so finding a second
+// account is latched; a failed read offers nothing and is logged unless the
+// request went away, leaving the rest of the manifest answering.
+func (a *apiHandlers) accountsInUse(ctx context.Context, tenantShown bool) bool {
+	if a.d.Store == nil {
+		return false
+	}
+	if tenantShown || a.otherUserSeen.Load() || a.iamExtensionActive() {
+		return true
+	}
+	more, err := a.d.Store.InTenant(store.DefaultTenantID).HasMultipleUsers(ctx)
+	if err != nil {
+		if a.d.Log != nil && ctx.Err() == nil {
+			a.d.Log.Warn("console manifest: reading whether additional accounts exist failed", "error", err)
+		}
+		return false
+	}
+	if !more {
+		return false
+	}
+	a.otherUserSeen.Store(true)
+	return true
+}
+
 // platformChangeRefusal is the refusal the server's limit gives every
 // change to a tenant before its handler (ADR 0102), nil while it is not
 // limited. Creating and renaming are both changes.

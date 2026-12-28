@@ -511,7 +511,7 @@ func TestTheManifestOffersTheTenantsPage(t *testing.T) {
 			}
 			if rig.other != nil {
 				code, got = rig.do(http.MethodGet, "/api/v1/console/manifest", rig.other, "")
-				otherManifest := `{"edition":"community","features":[],"nav":[],"banners":[],"actions":` + tenantAdminActionsJSON(t) + `,"tenant_shown":true}`
+				otherManifest := `{"edition":"community","features":[],"nav":[],"banners":[],"actions":` + tenantAdminActionsJSON(t) + `,"accounts_available":true,"tenant_shown":true}`
 				if c.limit != featuregate.Full {
 					// A limited platform adds its platform object; the rest is as below.
 					got = platformRE.ReplaceAllString(got, "")

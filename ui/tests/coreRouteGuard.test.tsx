@@ -42,7 +42,11 @@ const adminActions = [...new Set(routes.map(({ action }) => action))];
 const memberActions = serverActionsForLevel("member");
 const deploymentsReadActions = routes.filter(({ level, method, path }) =>
   level === "member" && method === "GET" && path === "/api/v1/deployments").map(({ action }) => action);
-const manifest = (actions?: string[], tenantsAvailable = false) => Response.json({ edition: "community", features: [], nav: [], banners: [], actions, tenants_available: tenantsAvailable });
+const manifest = (actions?: string[], tenantsAvailable = false, accountsAvailable = false) => Response.json({
+  edition: "community", features: [], nav: [], banners: [], actions,
+  tenants_available: tenantsAvailable,
+  accounts_available: accountsAvailable,
+});
 type ManifestReply = () => Response | Promise<Response>;
 
 // Record every request apart from the shell's own endpoints. An unstubbed
@@ -101,7 +105,7 @@ for (const [path, heading, endpoint] of [
   ["/accounts", locale.accounts.title, "/api/v1/users"],
 ]) {
   test(`an administrator can open ${path} directly`, async () => {
-    const reads = serve(() => manifest(adminActions, path === "/tenants"), "admin");
+    const reads = serve(() => manifest(adminActions, path === "/tenants", path === "/accounts"), "admin");
     mount(path);
     await screen.findByRole("heading", { name: heading });
     await waitFor(() => assert.ok(reads.includes(endpoint), reads.join(", ")));
@@ -122,8 +126,21 @@ for (const [reason, actions, tenantsAvailable] of [
   });
 }
 
+for (const [reason, actions, accountsAvailable] of [
+  ["has no offer", adminActions, false],
+  ["has no read action", [], true],
+] as const) {
+  test(`an accounts page the server ${reason} is not found without reading accounts`, async () => {
+    const reads = serve(() => manifest([...actions], false, accountsAvailable), "admin");
+    mount("/accounts");
+    await screen.findByText(locale.common.notFound.title);
+    assert.equal(screen.queryByRole("heading", denied), null);
+    assert.deepEqual(reads, []);
+  });
+}
+
 for (const [path, actions = deploymentsReadActions] of [
-  ["/nodes"], ["/dashboard"], ["/settings"], ["/accounts"], ["/Nodes"], ["/%6eodes"],
+  ["/nodes"], ["/dashboard"], ["/settings"], ["/Nodes"], ["/%6eodes"],
   ["/networks/guide"], ["/evaluations/123"], ["/zstack"], ["/kubernetes"], ["/ai-store/ai-model?detail=7"],
   ["/monitor/d/123", memberActions.filter((action) => action !== "monitor.read")],
   ["/deploy", memberActions.filter((action) => action !== "deployments.create")],
@@ -221,6 +238,13 @@ for (const [state, reply] of [["failed", unavailable], ["without actions", manif
   test(`a manifest ${state} keeps the tenants page's 404 without reading tenants`, async () => {
     const reads = serve(reply);
     mount("/tenants");
+    await screen.findByText(locale.common.notFound.title);
+    assert.equal(screen.queryByRole("heading", denied), null);
+    assert.deepEqual(reads, []);
+  });
+  test(`a manifest ${state} keeps the accounts page's 404 without reading accounts`, async () => {
+    const reads = serve(reply);
+    mount("/accounts");
     await screen.findByText(locale.common.notFound.title);
     assert.equal(screen.queryByRole("heading", denied), null);
     assert.deepEqual(reads, []);

@@ -549,6 +549,27 @@ test("the menu shows Tenants only when the server offers the tenants page", asyn
   assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, tenantsLabel]);
 });
 
+const accountsManifest = (available: boolean) => () => new Response(
+  `{"edition":"community","features":[],"nav":[],"banners":[],"actions":["users.read","apikeys.read","logs.read","settings.read"]${available ? `,"accounts_available":true` : ""}}`,
+  { headers: { "Content-Type": "application/json" } },
+);
+
+test("the menu shows Accounts only when the server offers the accounts page", async () => {
+  const accountsLabel = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/accounts.json", import.meta.url), "utf8")).menu as string;
+  serve(accountsManifest(false));
+  await mountApp("/dashboard");
+  await waitFor(() => assert.equal(manifestReads, 1));
+  await waitFor(() => assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings]));
+  assert.equal(within(menu()).queryByRole("link", { name: accountsLabel }), null, "no accounts_available, no entry");
+  cleanup();
+
+  resetConsoleManifestForTest();
+  serve(accountsManifest(true));
+  await mountApp("/dashboard");
+  assert.ok(await within(menu()).findByRole("link", { name: accountsLabel }));
+  assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, accountsLabel]);
+});
+
 test("a manifest of a server that sends no actions reads as unread, not as granting none", async () => {
   const manifestModule = await import("../src/consoleManifest.ts");
   const { useConsoleActions } = await import("../src/extensions/featureAccess.ts");
