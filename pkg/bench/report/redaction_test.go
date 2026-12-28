@@ -397,3 +397,81 @@ func TestRedactArgumentsEdgeCases(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactArgumentRedactsKnownTokenShapesAndBearer(t *testing.T) {
+	snapshot, err := json.Marshal(map[string]any{
+		"target_kind": "external",
+		"base_url":    "https://ghp_SECRET123456@github.com/org/repo/sk-canary1234567890abcdef?token=QUERY_SECRET",
+		"argv": []string{
+			"--extra", "sk-canary1234567890abcdef",
+			"--hf", "hf_AbCdEfGhIjKlMnOpQrStUvWx",
+			"--hdr", "Bearer tok_canary",
+			"--basic", "Basic dXNlcjpwYXNz",
+			"--opt=sk-canary1234567890abcdef",
+			"--safe-sk", "sk-learn",
+			"--safe-hf", "hf_hub",
+			"--desc", "Basic configuration for single GPU",
+			"--mode", "use basic mode",
+			"--note", "basic auth disabled",
+		},
+		"env": map[string]string{
+			"CUSTOM_VAL":   "sk-canary1234567890abcdef",
+			"CUSTOM_HF":    "hf_AbCdEfGhIjKlMnOpQrStUvWx",
+			"CUSTOM_HDR":   "Bearer env_tok_canary",
+			"CUSTOM_BASIC": "Basic dXNlcjpwYXNz",
+			"JSON_HDR":     `{"hdr":"Bearer json_tok_canary"}`,
+			"PROSE":        "Basic configuration for single GPU; use basic mode; basic auth disabled",
+			"NORMAL":       "visible",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets := []string{
+		"ghp_SECRET123456", "QUERY_SECRET",
+		"sk-canary1234567890abcdef", "hf_AbCdEfGhIjKlMnOpQrStUvWx",
+		"tok_canary", "env_tok_canary", "json_tok_canary", "dXNlcjpwYXNz",
+	}
+	for _, format := range []string{"markdown", "html", "csv"} {
+		doc, err := Render(format, Run{TargetSnapshot: snapshot, Points: []Point{{Seq: 1, Success: 1, OutputTput: 1}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := string(doc.Body)
+		for _, secret := range secrets {
+			if strings.Contains(body, secret) {
+				t.Errorf("%s leaked %q", format, secret)
+			}
+		}
+		for _, safe := range []string{
+			"sk-learn", "hf_hub", "visible",
+			"Basic configuration for single GPU",
+			"use basic mode",
+			"basic auth disabled",
+		} {
+			if !strings.Contains(body, safe) {
+				t.Errorf("%s lost benign %q", format, safe)
+			}
+		}
+	}
+	// Direct unit check on redactInlineTokens for prose-safe Bearer/Basic handling.
+	for _, prose := range []string{
+		"Basic configuration for single GPU",
+		"use basic mode",
+		"basic auth disabled",
+		"bearer token required",
+	} {
+		if got := redactInlineTokens(prose); got != prose {
+			t.Errorf("redactInlineTokens(%q) = %q, want unchanged", prose, got)
+		}
+	}
+	for in, want := range map[string]string{
+		"Bearer tok":             "Bearer [REDACTED]",
+		"Basic dXNlcjpwYXNz":     "Basic [REDACTED]",
+		"Authorization: Basic x": "Authorization: Basic [REDACTED]",
+	} {
+		if got := redactInlineTokens(in); got != want {
+			t.Errorf("redactInlineTokens(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

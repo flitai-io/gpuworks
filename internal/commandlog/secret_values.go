@@ -45,7 +45,10 @@ func (c *secretCollector) addArgv(argv []string) {
 			c.addText(argv[i]) // a script, also when it begins with NAME=value
 			continue
 		}
-		word := strings.TrimPrefix(argv[i], "--env=")
+		word := argv[i]
+		if _, assignment, ok := cutEnvFlagPrefix(word); ok {
+			word = assignment
+		}
 		// A name with a blank or shell syntax in it is the start of a script
 		// or command line that is one word: its values are read one by one.
 		if name, value, ok := strings.Cut(word, "="); ok && !strings.ContainsAny(name, shellSyntax) && sensitiveName(strings.TrimLeft(name, "-")) {
@@ -113,8 +116,8 @@ func (c *secretCollector) addText(text string) {
 func (c *secretCollector) addShellValue(value string) {
 	quoted := strings.HasPrefix(value, "'") || strings.HasPrefix(value, `"`)
 	value = strings.Trim(value, `'"`)
-	if shellReference.MatchString(value) {
-		return // the variable's name, not its value
+	if value == redactedValue || shellReference.MatchString(value) {
+		return // already redacted or the variable's name, not its value
 	}
 	c.values = append(c.values, value)
 	if end := strings.IndexAny(value, ";&|)"); end > 0 && !quoted {

@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/url"
 	"regexp"
@@ -14,7 +15,84 @@ import (
 // "--admin-api-key", "--hf-token", "--password") without matching benign
 // token-count, token-id, or tokenizer flags ("--tokenizer",
 // "--max-num-batched-tokens", "--eos-token-id").
-var sensitiveFlag = regexp.MustCompile(`(?i)^--?(?:[a-z0-9]+[-_.])*(?:token|(?:secret|password|passwd|api[-_]?key|private[-_]?key(?:[-_]?pem)?|credential)s?|access[-_]?keys?(?:[-_.]id)?|authorization|auth|key)$`)
+var (
+	sensitiveFlag    = regexp.MustCompile(`(?i)^--?(?:[a-z0-9]+[-_.])*(?:token|(?:secret|password|passwd|passphrase|api[-_]?key|private[-_]?key(?:[-_]?pem)?|credential)s?|access[-_]?keys?(?:[-_.]id)?|authorization|auth|key)$`)
+	knownTokenShape  = regexp.MustCompile(`\b(?:hf_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,})`)
+	authHeaderToken  = regexp.MustCompile(`(?i)((?:proxy[-_])?authorization\s*:\s*(?:bearer|basic)[ \t]+)[^\s'"&,;)}\]]+`)
+	standaloneBearer = regexp.MustCompile(`(?i)\b(bearer)([ \t]+)([^\s'"&,;)}\]]+)`)
+	standaloneBasic  = regexp.MustCompile(`(?i)\b(basic)([ \t]+)([^\s'"&,;)}\]]+)`)
+)
+
+var reportBearerProseWords = map[string]bool{
+	"token": true, "tokens": true, "auth": true, "authentication": true,
+	"authorization": true, "scheme": true, "header": true, "headers": true,
+	"credential": true, "credentials": true, "mode": true, "format": true,
+	"type": true, "string": true, "value": true, "prefix": true, "flow": true,
+	"grant": true, "access": true, "only": true, "based": true,
+	"is": true, "are": true, "was": true, "for": true, "of": true, "in": true,
+	"to": true, "and": true, "or": true, "the": true, "a": true, "an": true,
+	"not": true, "required": true, "missing": true, "invalid": true,
+	"expired": true, "expected": true,
+}
+
+func redactInlineTokens(value string) string {
+	value = knownTokenShape.ReplaceAllString(value, "[REDACTED]")
+	value = authHeaderToken.ReplaceAllString(value, "${1}[REDACTED]")
+	value = standaloneBearer.ReplaceAllStringFunc(value, func(match string) string {
+		parts := standaloneBearer.FindStringSubmatch(match)
+		if parts[3] == "[REDACTED]" || parts[3] == "<redacted>" || reportBearerProseWords[strings.ToLower(strings.TrimRight(parts[3], ".:;,?!"))] {
+			return match
+		}
+		return parts[1] + parts[2] + "[REDACTED]"
+	})
+	return standaloneBasic.ReplaceAllStringFunc(value, func(match string) string {
+		parts := standaloneBasic.FindStringSubmatch(match)
+		if parts[3] == "[REDACTED]" || parts[3] == "<redacted>" || !looksLikeBasicCredential(parts[3]) {
+			return match
+		}
+		return parts[1] + parts[2] + "[REDACTED]"
+	})
+}
+
+func looksLikeBasicCredential(val string) bool {
+	if len(val) < 4 {
+		return false
+	}
+	hasUpper, hasLower, hasDigit, hasSymbol, internalUpper := false, false, false, false, false
+	for i := 0; i < len(val); i++ {
+		c := val[i]
+		switch {
+		case c >= 'A' && c <= 'Z':
+			hasUpper = true
+			if i > 0 {
+				internalUpper = true
+			}
+		case c >= 'a' && c <= 'z':
+			hasLower = true
+		case c >= '0' && c <= '9':
+			hasDigit = true
+		case c == '+' || c == '/' || c == '=' || c == '_' || c == '-':
+			hasSymbol = true
+		default:
+			return false
+		}
+	}
+	if !hasDigit && !hasSymbol && !(hasLower && internalUpper) {
+		return false
+	}
+	if !hasUpper && !hasLower && !hasSymbol {
+		return false
+	}
+	if len(val) >= 8 {
+		return true
+	}
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if decoded, err := enc.DecodeString(val); err == nil && strings.ContainsRune(string(decoded), ':') {
+			return true
+		}
+	}
+	return false
+}
 
 // Historical JSONL may predate collection-time redaction. Copy both slices so
 // every renderer sees safe errors without changing caller-owned detail records.
@@ -61,7 +139,7 @@ func sanitizedSnapshot(raw json.RawMessage) json.RawMessage {
 		switch key {
 		case "base_url":
 			if text, ok := value.(string); ok {
-				value = redactURL(text)
+				value = redactInlineTokens(redactURL(text))
 			}
 		case "argv", "entrypoint", "docker_args":
 			if list, ok := value.([]any); ok {
@@ -139,7 +217,7 @@ func redactArgument(arg string) string {
 		// Recognize the scheme independently: malformed userinfo must reach
 		// URL redaction before query '=' is mistaken for an argument assignment.
 		if parsed, err := url.Parse(scheme + "://placeholder"); err == nil && parsed.Host != "" {
-			return redactURL(arg)
+			return redactInlineTokens(redactURL(arg))
 		}
 	}
 	if key, value, ok := strings.Cut(arg, "="); ok {
@@ -157,7 +235,7 @@ func redactArgument(arg string) string {
 	if key, _, ok := strings.Cut(arg, ":"); ok && sensitiveEnv.MatchString(key) {
 		return key + ":[REDACTED]"
 	}
-	return redactURL(arg)
+	return redactInlineTokens(redactURL(arg))
 }
 
 func redactJSONArgument(arg string) (string, bool) {

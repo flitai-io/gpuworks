@@ -555,6 +555,9 @@ func TestMaskTargetSnapshot(t *testing.T) {
 		{`{"env":{"HF_TOKEN":"a","K":"v"}}`, `{"env":{"HF_TOKEN":"\u003credacted\u003e","K":"\u003credacted\u003e"}}`},
 		{`{"argv":["sh","-c","K=v serve"],"docker_args":["-e","OTHER=w"],"env":{"K":"","EMPTY":""}}`,
 			`{"argv":["sh","-c","K=\u003credacted\u003e"],"docker_args":["-e","OTHER=\u003credacted\u003e"],"env":{"K":"","EMPTY":""}}`},
+		{`{"base_url":"https://u:p@host.test/v1?token=SECRET&safe=1#frag"}`,
+			`{"base_url":"https://\u003credacted\u003e@host.test/v1?token=\u003credacted\u003e\u0026safe=1"}`},
+		{`{"base_url": "https://host.test/v1"}`, `{"base_url": "https://host.test/v1"}`},
 	} {
 		if got := string(maskTargetSnapshot(json.RawMessage(c.in))); got != c.want {
 			t.Errorf("mask %s = %s, want %s", c.in, got, c.want)

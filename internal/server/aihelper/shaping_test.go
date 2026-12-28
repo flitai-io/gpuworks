@@ -17,6 +17,9 @@ func TestSensitiveKeys(t *testing.T) {
 		"has_ssh_credential": true, // matches, but a bool is never redacted
 		"token_prefix":       false, "tokenizer_ref": false, "tokens_per_iteration": false, "secretary": false,
 		"public_key": false, "label_key": false, "key": false, "max_tokens_hint": false, "mytoken": false,
+		"api_key_name": false, "api_key_prefix": false, "api_key_id": false,
+		"ssh_key_fingerprint": false, "ssh_key_type": false, "ssh_key_path": false,
+		"private_key_pem": true, "ssh_key": true, "ssh_key_content": true, "secret_key_data": true, "api_key_value": true,
 	} {
 		if got := sensitiveKey.MatchString(key); got != want {
 			t.Errorf("sensitiveKey(%q) = %v, want %v", key, got, want)
@@ -43,7 +46,7 @@ func TestRedactFindsSecretsInsideValues(t *testing.T) {
 		"vers=4.1,username=u,password=p4ss,hard":       "vers=4.1,username=u,password=[redacted],hard",
 		"export HF_TOKEN=hf_abcdef; vllm serve m":      "export HF_TOKEN=[redacted]; vllm serve m",
 		"max_tokens=512 temperature=0.7":               "max_tokens=512 temperature=0.7",
-		"https://user:p4ssw0rd@host.example.com/m/":    "https://user:[redacted]@host.example.com/m/",
+		"https://user:p4ssw0rd@host.example.com/m/":    "https://[redacted]@host.example.com/m/",
 		"https://host.example.com:8443/m/":             "https://host.example.com:8443/m/",
 		"Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.x": "Authorization: Bearer [redacted]",
 	} {
@@ -109,6 +112,103 @@ func TestRedactMasksMultiValueAndPrefixedCredentialFlags(t *testing.T) {
 		`"numeric_second":["--api-key","[redacted]","[redacted]","-tp","4"]}`
 	if string(b) != want {
 		t.Fatalf("redacted = %s\nwant     = %s", b, want)
+	}
+}
+
+func TestRedactParityCanaries(t *testing.T) {
+	// URL query secrets, single-token userinfo, known token shapes, short strings,
+	// Bearer tok, and extra flags (--auth, --authorization, --key, -e/--env, -H/--header).
+	for _, tc := range []struct {
+		name    string
+		in      string
+		secrets []string
+		keep    []string
+	}{
+		{"url query token and api_key", "https://example.test/v1?token=Q_SECRET&api_key=K_SECRET&safe=1", []string{"Q_SECRET", "K_SECRET"}, []string{"example.test", "safe=1"}},
+		{"relative query token", "?token=REL_SECRET", []string{"REL_SECRET"}, []string{"?token="}},
+		{"single-token url userinfo", "https://ghp_SECRET123456@github.com/org/repo", []string{"ghp_SECRET123456"}, []string{"github.com/org/repo"}},
+		{"proxy url userinfo", "HTTP_PROXY=http://u:proxy_pass@host:8080", []string{"proxy_pass"}, []string{"host:8080"}},
+		{"sk token shape", "sk-canary1234567890abcdef", []string{"sk-canary1234567890abcdef"}, nil},
+		{"hf token shape", "hf_AbCdEfGhIjKlMnOpQrStUvWx", []string{"hf_AbCdEfGhIjKlMnOpQrStUvWx"}, nil},
+		{"short bearer", "Bearer tok", []string{"tok"}, []string{"Bearer"}},
+		{"basic base64 credential", "Basic dXNlcjpwYXNz", []string{"dXNlcjpwYXNz"}, []string{"Basic"}},
+		{"authorization env", "AUTHORIZATION=Bearer auth_tok", []string{"auth_tok"}, []string{"AUTHORIZATION="}},
+		{"quoted passphrase and numeric passwd", `passphrase="my secret" passwd=123456 max_tokens=512`, []string{"my secret", "123456"}, []string{"max_tokens=512"}},
+		{"json ssh_key inside string", `{"ssh_key":"JSON_SSH_SECRET","ssh_key_type":"ed25519"}`, []string{"JSON_SSH_SECRET"}, []string{"ed25519"}},
+		{"short string bypass", "token=a", []string{"=a"}, []string{"token="}},
+		{"auth and key flags", "cmd --auth A1 A2 --authorization B1 --key K1 --port 8000", []string{"A1", "A2", "B1", "K1"}, []string{"--port 8000"}},
+		{"docker env flags", `docker run -e HF_TOKEN=hf_s --env AUTHORIZATION="Bearer dt" --env=HTTP_PROXY=http://u:dp@host:8080 -e LOG_LEVEL=info`, []string{"hf_s", "dt", "dp"}, []string{"LOG_LEVEL=info", "host:8080"}},
+		{"header flags", `curl -H "Authorization: Bearer ht" --header 'X-API-Key: xk' -H "Accept: application/json"`, []string{"ht", "xk"}, []string{"Accept: application/json"}},
+	} {
+		got := redactString(tc.in)
+		for _, secret := range tc.secrets {
+			if strings.Contains(got, secret) {
+				t.Errorf("%s: redactString(%q) = %q leaked %q", tc.name, tc.in, got, secret)
+			}
+		}
+		for _, keep := range tc.keep {
+			if !strings.Contains(got, keep) {
+				t.Errorf("%s: redactString(%q) = %q lost benign %q", tc.name, tc.in, got, keep)
+			}
+		}
+	}
+
+	// Normal short non-secret prose and Basic/Bearer prose must remain intact.
+	for _, benign := range []string{
+		"ok", "vllm", "8000", "/model", "info", "sk-learn", "hf_hub", "port=80",
+		"Basic configuration for single GPU",
+		"use basic mode",
+		"basic auth disabled",
+		"bearer token required",
+	} {
+		if got := redactString(benign); got != benign {
+			t.Errorf("redactString(%q) = %q, want unchanged", benign, got)
+		}
+	}
+
+	// Map keys containing private_key, ssh_key, secret_key, api_key and argv flags.
+	var v any
+	raw := `{
+		"private_key_pem": "PEM_SECRET",
+		"ssh_key": "SSH_SECRET",
+		"ssh_key_content": "SSH_CONTENT_SECRET",
+		"secret_key_data": "SKEY_SECRET",
+		"api_key_value": "AKEY_SECRET",
+		"public_key": "ssh-ed25519 AAAA",
+		"argv": [
+			"cmd",
+			"--api-key", "K1", "K2",
+			"--hf-token", "hf_secret",
+			"--auth", "A1", "A2",
+			"--authorization", "BearerTok",
+			"--key", "KEY_SECRET",
+			"-e", "AUTHORIZATION=Bearer ev_tok",
+			"--env", "HTTP_PROXY=http://u:ev_pass@host:8080",
+			"-e", "LOG_LEVEL=info",
+			"-H", "Authorization: Bearer hdr_tok",
+			"--header", "X-API-Key: hdr_key",
+			"-H", "Content-Type: application/json",
+			"--port", "8000"
+		]
+	}`
+	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(redact(v))
+	got := string(b)
+	for _, secret := range []string{
+		"PEM_SECRET", "SSH_SECRET", "SSH_CONTENT_SECRET", "SKEY_SECRET", "AKEY_SECRET",
+		"K1", "K2", "hf_secret", "A1", "A2", "BearerTok", "KEY_SECRET",
+		"ev_tok", "ev_pass", "hdr_tok", "hdr_key",
+	} {
+		if strings.Contains(got, secret) {
+			t.Errorf("redact(v) leaked %q:\n%s", secret, got)
+		}
+	}
+	for _, keep := range []string{"ssh-ed25519 AAAA", "LOG_LEVEL=info", "Content-Type: application/json", `"--port","8000"`} {
+		if !strings.Contains(got, keep) {
+			t.Errorf("redact(v) lost benign %q:\n%s", keep, got)
+		}
 	}
 }
 

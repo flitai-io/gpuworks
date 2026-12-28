@@ -125,3 +125,96 @@ func TestRedactHidesEveryValueOfMultiValueFlagsInText(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactOwnArgvAndScriptHandleMultiValueAndLiteralSecrets(t *testing.T) {
+	if got := RedactOwnArgv([]string{"vllm", "serve", "--api-key", "K1", "K2", "--port", "8000"}); strings.Join(got, " ") != "vllm serve --api-key <redacted> <redacted> --port 8000" {
+		t.Errorf("RedactOwnArgv multi-value = %q", got)
+	}
+	if got := RedactOwnArgv([]string{"vllm", "serve", "--api-key", "-dash-k1", "K2", "--port", "8000"}); strings.Join(got, " ") != "vllm serve --api-key <redacted> <redacted> --port 8000" {
+		t.Errorf("RedactOwnArgv leading-dash multi-value = %q", got)
+	}
+	if got := RedactOwnArgv([]string{"sh", "-c", "vllm serve --api-key K1 K2 --hf-token hf_secret --port 8000"}); got[2] != "vllm serve --api-key <redacted> <redacted> --hf-token <redacted> --port 8000" {
+		t.Errorf("RedactOwnArgv shell script = %q", got[2])
+	}
+	if got := RedactOwnScript("vllm serve --hf-token hf_secret --api-key K1 K2 --port 8000"); got != "vllm serve --hf-token <redacted> --api-key <redacted> <redacted> --port 8000" {
+		t.Errorf("RedactOwnScript literal prefixed flag = %q", got)
+	}
+	if got := RedactOwnScript(`vllm serve --hf-token "$HF_TOKEN" --port 8000`); got != `vllm serve --hf-token "$HF_TOKEN" --port 8000` {
+		t.Errorf("RedactOwnScript shell ref = %q", got)
+	}
+	env := RedactEnv(map[string]string{
+		"HTTP_PROXY":          "http://u:pass@host:8080",
+		"AUTHORIZATION":       "Bearer auth_tok",
+		"PRIVATE_KEY_PEM":     "pem-secret",
+		"SSH_PRIVATE_KEY_PEM": "ssh-pem-secret",
+		"TOKEN_SHAPE":         "sk-canary1234567890abcdef",
+		"REPO_URL":            "https://ghp_SECRET123456@github.com/org/repo?token=SECRET",
+		"LOG_LEVEL":           "info",
+	})
+	for _, secret := range []string{"pass", "auth_tok", "pem-secret", "ssh-pem-secret", "sk-canary1234567890abcdef", "ghp_SECRET123456", "SECRET"} {
+		for k, v := range env {
+			if strings.Contains(v, secret) {
+				t.Errorf("RedactEnv leaked %q in %s=%q", secret, k, v)
+			}
+		}
+	}
+	if env["LOG_LEVEL"] != "info" {
+		t.Errorf("RedactEnv mutated benign key: %+v", env)
+	}
+	// JSON arguments with non-credential "*_tokens" count keys (like
+	// --speculative-config) must not be falsely redacted as JSON secrets.
+	specCfg := `{"method":"mtp","num_speculative_tokens":1,"enforce_eager":true}`
+	if got := RedactLaunchArgv([]string{"--speculative-config", specCfg}); len(got) != 2 || got[1] != specCfg {
+		t.Errorf("RedactLaunchArgv falsely redacted benign JSON arg: %q", got)
+	}
+}
+
+func TestRedactFlagOrderIdempotencyAndParity(t *testing.T) {
+	// Finding 1: redactFlagValues runs before knownTokenShape and allows
+	// <redacted> as a value atom, so multi-value secrets after a shaped token
+	// or already-redacted first value are still redacted, and Redact is idempotent.
+	for _, tc := range []struct{ in, want string }{
+		{"vllm serve --api-key sk-canary1234567890abcdef SECOND_KEY --port 8000", "vllm serve --api-key <redacted> <redacted> --port 8000"},
+		{"vllm serve --api-key <redacted> SECOND_KEY --port 8000", "vllm serve --api-key <redacted> <redacted> --port 8000"},
+		{"cmd -password secret1 -token tok1 --port 8000", "cmd -password <redacted> -token <redacted> --port 8000"},
+		{"multi-token prediction enabled; per-token cost", "multi-token prediction enabled; per-token cost"},
+		// Finding 2 & 4: prose-safe Bearer/Basic and unquoted AUTHORIZATION=Bearer
+		{"Bearer tok", "Bearer <redacted>"},
+		{"Basic dXNlcjpwYXNz", "Basic <redacted>"},
+		{"Authorization: Basic short", "Authorization: Basic <redacted>"},
+		{"AUTHORIZATION=Bearer auth_tok", "AUTHORIZATION=<redacted>"},
+		{"Basic configuration for single GPU", "Basic configuration for single GPU"},
+		{"use basic mode", "use basic mode"},
+		{"basic auth disabled", "basic auth disabled"},
+		{"bearer token required", "bearer token required"},
+		// Scheme-agnostic URL userinfo and multi-segment query/fragment secrets
+		{"socks5://u:p@proxy.test:1080 postgres://u:p@db.test/app redis://:p@cache.test:6379", "socks5://<redacted>@proxy.test:1080 postgres://<redacted>@db.test/app redis://<redacted>@cache.test:6379"},
+		{"https://host.test/v1?aws_secret_access_key=S1&apikey=S2&credentials=S3&safe=1#access_token=F1", "https://host.test/v1?aws_secret_access_key=<redacted>&apikey=<redacted>&credentials=<redacted>&safe=1#access_token=<redacted>"},
+		{`{"ssh_key":"SSH_VAL","api_key_name":"prod-key","ssh_key_fingerprint":"SHA256:abc"}`, `{"ssh_key":<redacted>,"api_key_name":"prod-key","ssh_key_fingerprint":"SHA256:abc"}`},
+	} {
+		got := Redact(tc.in)
+		if got != tc.want {
+			t.Errorf("Redact(%q)\n got  %q\n want %q", tc.in, got, tc.want)
+		}
+		if again := Redact(got); again != got {
+			t.Errorf("Redact not idempotent on %q: first=%q second=%q", tc.in, got, again)
+		}
+	}
+	// -e=AUTHORIZATION=Bearer dock_tok in argv
+	if got := RedactLaunchArgv([]string{"docker", "run", "-e=AUTHORIZATION=Bearer dock_tok", "-e=LOG_LEVEL=info"}); strings.Join(got, "|") != "docker|run|-e=AUTHORIZATION=<redacted>|-e=LOG_LEVEL=info" {
+		t.Errorf("RedactLaunchArgv -e= = %q", got)
+	}
+	// sensitiveName parity (positive and negative metadata cases)
+	for key, want := range map[string]bool{
+		"proxy_authorization": true, "passwd": true, "passphrase": true,
+		"ssh_key": true, "ssh_key_pem": true, "ssh_key_content": true,
+		"aws_access_key_id": true, "google_application_credentials": true,
+		"credential": true, "api_key_value": true, "secret_key": true,
+		"api_key_name": false, "api_key_prefix": false, "api_key_id": false,
+		"ssh_key_fingerprint": false, "ssh_key_type": false, "ssh_key_path": false,
+	} {
+		if got := sensitiveName(key); got != want {
+			t.Errorf("sensitiveName(%q) = %v, want %v", key, got, want)
+		}
+	}
+}
