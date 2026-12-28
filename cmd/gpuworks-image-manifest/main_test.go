@@ -84,8 +84,8 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 77 {
-		t.Fatalf("versions = %d, want 77", len(versions))
+	if len(versions) != 78 {
+		t.Fatalf("versions = %d, want 78", len(versions))
 	}
 	if v, ok := versions["rocm10.0-vllm0.33.0-r2"]; !ok || v.AutoSelect != "manual" || v.RegistryDigest != "sha256:6445d0621ea84a3a3c205b2ded4cecf83f3cb68f320af35716326f16c03cdc11" {
 		t.Fatalf("rocm10.0-vllm0.33.0-r2 = %+v (ok=%v), want the pinned manual catalog entry", v, ok)
@@ -669,6 +669,7 @@ func TestRunnerOmniSupportMatchesMatrix(t *testing.T) {
 		"cuda13.0-vllm-omni0.30.0-r4": new(true),
 		"hggc13.0-vllm0.23.0-r2":      new(true),
 		"hggc13.0-vllm0.34.0-r1":      nil,
+		"hggc13.0-vllm0.34.0-r2":      nil,
 	}
 	for _, series := range catalog.Series {
 		for _, version := range series.Versions {

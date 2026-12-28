@@ -371,6 +371,13 @@
           "engine_version": "0.34.0"
         },
         {
+          "image": "gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r2",
+          "reason": "catalog_match",
+          "compatible": true,
+          "engine": "vllm",
+          "engine_version": "0.34.0"
+        },
+        {
           "image": "gpuworks/gpuworks-runner:metal15.0-vllm0.31.0-r2",
           "reason": "catalog_match",
           "compatible": true,
