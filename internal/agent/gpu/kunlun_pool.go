@@ -72,7 +72,17 @@ func (p *KunlunProber) ChangeVFPool(ctx context.Context, req proto.VFPoolChange,
 	return proto.VFPoolResult{}, &proto.RPCError{Code: proto.ErrorVFPoolUnverified, Message: "driver did not confirm the VF layout"}
 }
 
+func (p *KunlunProber) invalidateCLI() {
+	if p.command != nil {
+		return
+	}
+	if exe, err := p.executable(); err == nil {
+		InvalidateVendorCLI(exe)
+	}
+}
+
 func (p *KunlunProber) refreshSeenAfterVFPool(ctx context.Context) {
+	p.invalidateCLI()
 	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	_, _ = p.probeFresh(refreshCtx)
@@ -88,7 +98,9 @@ func (p *KunlunProber) writeVFCount(bdf string, count int) error {
 		return err
 	}
 	_, err = f.WriteString(strconv.Itoa(count) + "\n")
-	return errors.Join(err, f.Close())
+	closeErr := f.Close()
+	p.invalidateCLI()
+	return errors.Join(err, closeErr)
 }
 
 func (p *KunlunProber) changePool(ctx context.Context, req proto.VFPoolChange, busy func(string) bool, write func(string, int) error) error {

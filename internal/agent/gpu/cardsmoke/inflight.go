@@ -32,13 +32,14 @@ type attemptCancel struct {
 
 // attemptLog is the in-flight and recently ended attempts by card.
 type attemptLog struct {
-	mu        sync.Mutex
-	inFlight  map[string]int
-	ended     map[string]time.Time
-	nextID    uint64
-	cancels   map[string]map[uint64]attemptCancel
-	yieldSeq  uint64
-	lastYield map[string]uint64
+	mu           sync.Mutex
+	inFlight     map[string]int
+	ended        map[string]time.Time
+	nextID       uint64
+	cancels      map[string]map[uint64]attemptCancel
+	yieldSeq     uint64
+	lastYield    map[string]uint64
+	lastYieldAll uint64
 }
 
 // Begin marks an attempt on the card as started and returns the function that
@@ -62,7 +63,7 @@ func (r *Runner) beginAttempt(ident string, cancel context.CancelFunc, startSeq 
 	var id uint64
 	var y *atomic.Bool
 	l.mu.Lock()
-	if cancel != nil && l.lastYield[ident] > startSeq {
+	if cancel != nil && max(l.lastYield[ident], l.lastYieldAll) > startSeq {
 		l.mu.Unlock()
 		cancel()
 		return func() {}, func() bool { return true }, true
@@ -124,7 +125,7 @@ func (r *Runner) yieldedSince(ident string, since uint64) bool {
 	}
 	r.attempts.mu.Lock()
 	defer r.attempts.mu.Unlock()
-	return r.attempts.lastYield[ident] > since
+	return max(r.attempts.lastYield[ident], r.attempts.lastYieldAll) > since
 }
 
 // yieldChecks cancels any cancellable background checks currently on idents.
@@ -212,27 +213,55 @@ func (r *Runner) WaitIdle(ctx context.Context, idents []string, limit time.Durat
 	}
 }
 
-// WaitIdleAll cancels all cancellable runtime checks currently in flight and
-// waits until no check is running on any card for at most limit. Used before
+// yieldAll cancels every cancellable background check currently in flight.
+// When bump is true it also advances lastYieldAll under attempts.mu so any
+// RunOnce, CheckNowSince, or wide-recheck wave that started before WaitIdleAll
+// is atomically suppressed when it reaches beginAttempt or yieldedSince.
+func (r *Runner) yieldAll(bump bool) {
+	l := &r.attempts
+	var toCancel []context.CancelFunc
+	l.mu.Lock()
+	if bump {
+		l.yieldSeq++
+		l.lastYieldAll = l.yieldSeq
+	}
+	for ident, entries := range l.cancels {
+		for _, entry := range entries {
+			entry.yielded.Store(true)
+			toCancel = append(toCancel, entry.cancel)
+		}
+		delete(l.cancels, ident)
+	}
+	l.mu.Unlock()
+	for _, cancel := range toCancel {
+		cancel()
+	}
+}
+
+// WaitIdleAll cancels all cancellable runtime checks currently in flight,
+// fences any in-progress check waves from starting new attempts, and waits
+// until no check is running on any card for at most limit. Used before
 // host-level device topology maintenance such as SR-IOV VF pool reconfiguration.
 func (r *Runner) WaitIdleAll(ctx context.Context, limit time.Duration) bool {
 	if r == nil {
 		return true
 	}
+	r.yieldAll(true)
 	deadline := time.Now().Add(limit)
 	for {
-		var idents []string
+		busy := false
 		r.attempts.mu.Lock()
-		for ident, n := range r.attempts.inFlight {
+		for _, n := range r.attempts.inFlight {
 			if n > 0 {
-				idents = append(idents, ident)
+				busy = true
+				break
 			}
 		}
 		r.attempts.mu.Unlock()
-		if len(idents) == 0 {
+		if !busy {
 			return true
 		}
-		r.yieldChecks(idents, true)
+		r.yieldAll(false)
 		if time.Now().After(deadline) {
 			return false
 		}

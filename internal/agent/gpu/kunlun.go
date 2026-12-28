@@ -205,20 +205,18 @@ func (p *KunlunProber) Available() bool {
 	return false
 }
 func (p *KunlunProber) Probe(ctx context.Context) ([]proto.GPUInfo, error) {
-	_, e := p.executable()
-	return probeCards(ctx, p.Vendor(), p.hostRoot, e == nil, p.list, &p.seen)
+	return p.probeWithFreshness(ctx, false)
 }
 
 func (p *KunlunProber) probeFresh(ctx context.Context) ([]proto.GPUInfo, error) {
-	_, e := p.executable()
-	return probeCards(ctx, p.Vendor(), p.hostRoot, e == nil, func(ctx context.Context) ([]proto.GPUInfo, error) {
-		return p.listWithFreshness(ctx, true)
-	}, &p.seen)
+	return p.probeWithFreshness(ctx, true)
 }
 
-// list is the cards xpu-smi lists, each with its health finding.
-func (p *KunlunProber) list(ctx context.Context) ([]proto.GPUInfo, error) {
-	return p.listWithFreshness(ctx, false)
+func (p *KunlunProber) probeWithFreshness(ctx context.Context, fresh bool) ([]proto.GPUInfo, error) {
+	_, e := p.executable()
+	return probeCards(ctx, p.Vendor(), p.hostRoot, e == nil, func(ctx context.Context) ([]proto.GPUInfo, error) {
+		return p.listWithFreshness(ctx, fresh)
+	}, &p.seen)
 }
 
 func (p *KunlunProber) listWithFreshness(ctx context.Context, fresh bool) ([]proto.GPUInfo, error) {

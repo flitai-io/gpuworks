@@ -57,19 +57,21 @@ func TestVFPoolChange(t *testing.T) {
 		t.Fatalf("got %d calls", calls)
 	}
 	for _, tc := range []struct {
-		code string
-		want string
+		code   string
+		status int
+		want   string
 	}{
-		{proto.ErrorVFPoolBusy, "VF_POOL_BUSY"},
-		{proto.ErrorVFPoolUnsupported, "VF_POOL_CHANGED"},
-		{proto.ErrorVFPoolUnverified, "VF_POOL_UNVERIFIED"},
+		{proto.ErrorVFPoolInvalid, http.StatusBadRequest, proto.ErrorVFPoolInvalid},
+		{proto.ErrorVFPoolBusy, http.StatusConflict, "VF_POOL_BUSY"},
+		{proto.ErrorVFPoolUnsupported, http.StatusConflict, "VF_POOL_CHANGED"},
+		{proto.ErrorVFPoolUnverified, http.StatusConflict, "VF_POOL_UNVERIFIED"},
 	} {
 		refusal = &proto.RPCError{Code: tc.code, Message: "agent refused"}
-		if body := post(`"from_count":0,"count":4`, 409); !strings.Contains(body, tc.want) {
+		if body := post(`"from_count":0,"count":4`, tc.status); !strings.Contains(body, tc.want) {
 			t.Fatalf("%s: %s", tc.code, body)
 		}
 	}
-	if calls != 4 {
+	if calls != 5 {
 		t.Fatalf("agent refusal retried, got %d calls", calls)
 	}
 }
