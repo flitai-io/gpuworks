@@ -19,7 +19,8 @@ All T-Head PPU-ZW810E specs consume the official [`Tencent-Hunyuan/Hy4.1-flash-I
 | `w4a8-sglang-hygon-k100ai-tp4-dfly21` | **4 × Hygon K100_AI (64 GiB)** | W4A8 INT8-MFMA + CPU FP8 Engram · BF16 KV **538K** · DFly2.1 (`draft=6`) | **4-card Hygon K100_AI low latency & top accuracy**: **101.8 tok/s** JSON, **99.9 tok/s** math (**110.7** math / **107.9** JSON at `draft=8`), **410.0 tok/s** at C=32, **96%** GSM8K-100 |
 | `w4a8-sglang-hygon-k100ai-tp4-dfly21-fp8kv` | **4 × Hygon K100_AI (64 GiB)** | W4A8 INT8-MFMA + CPU FP8 Engram · **847K FP8 LUT KV** · DFly2.1 (`draft=6`) | **4-card Hygon K100_AI extended context**: 256-entry L1-LUT FP8 Online Flash Sparse MLA expanding native HBM KV pool by +57% to **846,912 tokens**, **94%** GSM8K-100 |
 | `w4a8-sglang-hygon-k100ai-tp4-throughput` | **4 × Hygon K100_AI (64 GiB)** | W4A8 INT8-MFMA + CPU FP8 Engram · BF16 KV **465K** · No-DFly (`max_bs=64`) | **4-card Hygon K100_AI peak batch throughput**: **682.2 tok/s** E2E at C=64 (**834.1 tok/s** steady decode peak = **208.5 tok/s/card**, 4% KV usage) |
-| `int4-vllm-rtx4090-24g-tp4-pp2-throughput` | **8 × RTX 4090 (24 GB)** | INT4 · FP8 DS MLA · DFly × 3 | 256K throughput, up to 96 active sequences per replica |
+| `int4-vllm-rtx4090-48g-tp2-pp2-throughput` | **4 × RTX 4090 (48 GB)** | INT4 + FP8 MLA, 256K context | Short prompts, 16 running requests per replica |
+| `int4-vllm-rtx4090-48g-tp2-pp2-1m` | **4 × RTX 4090 (48 GB)** | INT4 + FP8 MLA, 1M context | Long prompts, low TTFT, 1 running request per replica || `int4-vllm-rtx4090-24g-tp4-pp2-throughput` | **8 × RTX 4090 (24 GB)** | INT4 · FP8 DS MLA · DFly × 3 | 256K throughput, up to 96 active sequences per replica |
 | `int4-vllm-rtx4090-24g-tp4-pp2-1m` | **8 × RTX 4090 (24 GB)** | INT4 · FP8 DS MLA · DFly × 5 | 1M context, one active sequence per replica |
 | `w4a8-vllm-ascend-910b-tp8-dfly21` | **8 × Ascend 910B (64 GiB)** | W4A8 + HBM INT8 Engram · BF16 KV **1.47M** · DFly2.1 (`K=5`) | **8-card Ascend 910B low latency + 1.40× 1M native BF16 KV**: **112.5 tok/s** JSON (`3.10×`), **90.8 tok/s** math, **125.7 tok/s** GSM8K peak (**140.9** at `K=7`), **12/12** GSM8K-12, **5/5** NIAH 4K–128K |
 | `w4a8-vllm-ascend-910b-tp4-dfly21` | **4 × Ascend 910B (64 GiB)** | W4A8 + CPU INT8 Engram · BF16 KV **1.42M** · DFly2.1 (`K=5`) | **4-card Ascend 910B half-node + 1.35× 1M native BF16 KV**: **91.7 tok/s** JSON, **76.7 tok/s** math, **12/12** GSM8K-12, **289.6 tok/s** at C=32; deploy `replicas=2` on 8 cards |
@@ -144,6 +145,45 @@ Single-node **4 × Hygon K100_AI** (`gfx928`, 64 GiB HBM2e/card, 832.2 GB/s meas
 | Reasoning / Tools / Code / Vision / NIAH 4K–64K | **All PASS (2/2 · 3/3 · 3/3 · 4/4 · 5/5)** | **All PASS (2/2 · 3/3 · 3/3 · 4/4 · 5/5)** | — |
 
 - On 4 × K100_AI, DFly2.1 boosts single-stream generation up to **3.53×** (`31.4 → 110.7 tok/s` at `draft=8`). The default latency spec uses `draft=6` to balance 100+ tok/s interactive speed with C=32 throughput; choose `w4a8-sglang-hygon-k100ai-tp4-throughput` for 32–64 concurrency workloads (**834.1 tok/s** steady decode peak).
+
+## Two replicas on RTX 4090 48 GB (2026-12-27)
+
+Both profiles use [Tencent INT4 weights](https://huggingface.co/tencent/Hy4.1-flash-INT4/tree/511b3709fccd1889fbc2f5abb8b957fbdbaf1872), the `v0.14.5-sm89` vLLM backport, FP8 MLA KV cache and DFly2.1. Both passed text and image requests.
+
+- Each TP2 × PP2 replica uses four 48 GB RTX 4090 cards. To reproduce the host totals below, select **two replicas** on one eight-GPU host. Keep each group of four cards within one NUMA node. Both profiles require the 48 GB variant.
+- The test host had two AMD EPYC 7K62 CPUs and PCIe 4.0 with no GPU peer access. Each replica keeps about 118 GiB of Engram tables in host RAM and has a 64 GiB shared memory limit. Check available RAM and locked memory limits before deployment.
+
+Each row covers one warm-up round and one measured round. Clients on the compute node sent independent random prompts to the two GPUWorks replicas in round-robin order. Prefix caching was enabled, with zero cached tokens reported. Concurrency counts simultaneous clients. Peak running and waiting requests were sampled separately and may include health probes.
+
+Output throughput divides all completion tokens by batch wall time, including prefill. TTFT includes queueing and ends at the first nonempty reasoning or content chunk. TPOT is the mean of each request’s time from first to last token divided by (output tokens − 1).
+
+### Short prompts at high concurrency (256K)
+
+`int4-vllm-rtx4090-48g-tp2-pp2-throughput` supports a 262,144-token context. Each replica runs up to 16 requests, schedules up to 576 tokens per batch and drafts 3 tokens per step.
+
+At 32 clients the host produced **1,092.43 tokens/s** with a mean TTFT of **2.792 seconds**. At 512 clients the host still ran at most 32 requests at once. Throughput rose by 14.4% while mean TTFT reached 192.436 seconds. Limit queue depth for interactive traffic.
+
+| Input | Output | Clients | Peak running | Peak waiting | Output tokens/s | Mean TTFT (s) | Mean TPOT (ms) | Batch time (s) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 1,024 | 1 | 1 | 0 | 85.83 | 0.465 | 11.206 | 11.931 |
+| 1,024 | 1,024 | 8 | 8 | 2 | 428.57 | 0.969 | 13.820 | 19.115 |
+| 1,024 | 1,024 | 16 | 16 | 9 | 712.75 | 1.566 | 16.393 | 22.987 |
+| 1,024 | 1,024 | 32 | 32 | 23 | 1,092.43 | 2.792 | 21.545 | 29.996 |
+| 1,024 | 1,024 | 64 | 32 | 46 | 1,143.80 | 15.798 | 22.436 | 57.297 |
+| 1,024 | 1,024 | 128 | 32 | 96 | 1,144.67 | 40.770 | 23.733 | 114.506 |
+| 1,024 | 1,024 | 256 | 32 | 224 | 1,162.64 | 94.051 | 24.654 | 225.472 |
+| 1,024 | 1,024 | 512 | 32 | 478 | 1,249.21 | 192.436 | 24.403 | 419.697 |
+
+### Long prompts with low time to first token (1M)
+
+`int4-vllm-rtx4090-48g-tp2-pp2-1m` has a 1,048,576-token context limit. **The longest measured input was 200,000 tokens.** Each replica runs one request, schedules up to 5,632 tokens per batch and drafts 5 tokens per step. The pre-start hook checks source digests, validates 16 CUDA cases and patches the Indexer in the writable container layer to reuse temporary score buffers.
+
+For a single request with 200,000 input and 220 output tokens, TTFT was **37.142 seconds** and TPOT was **13.476 ms**. With eight clients the two replicas ran at most two requests at a time, completing the batch in 180.507 seconds.
+
+| Input | Output | Clients | Peak running | Peak waiting | Output tokens/s | Mean TTFT (s) | Mean TPOT (ms) | Batch time (s) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 200,000 | 220 | 1 | 1 | 1 | 5.49 | 37.142 | 13.476 | 40.102 |
+| 200,000 | 220 | 8 | 2 | 7 | 9.75 | 103.842 | 12.919 | 180.507 |
 
 ## Eight 24 GB RTX 4090 GPUs (2026-12-28)
 
