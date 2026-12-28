@@ -84,10 +84,12 @@ for (const [id, key, text, length] of locale("en")) {
 // (a section title's ⓘ) is the HelpTip the rule asks for.
 const HELP_CALL = String.raw`t\(\s*["'\x60][^"'\x60]*[Hh]elp["'\x60]`;
 const INLINE = new RegExp(String.raw`extra=\{(?!\s*<HelpTip\b)[^\n]*${HELP_CALL}|<(?:p|span|div|Text|Typography\.Text|Typography\.Paragraph)\b[^>]*>[^<\n]*\{[^<\n]*${HELP_CALL}`);
+const extensions = join(root, "extensions");
 function* sources(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) { if (entry.name !== "i18n") yield* sources(path); }
+    // A separately built console copies its pages to extensions/<id>/; they are not this repository's code.
+    if (entry.isDirectory()) { if (entry.name !== "i18n" && dir !== extensions) yield* sources(path); }
     else if (entry.name.endsWith(".tsx")) yield path;
   }
 }
