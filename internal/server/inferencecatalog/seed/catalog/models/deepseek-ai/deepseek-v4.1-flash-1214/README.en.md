@@ -12,7 +12,7 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp4-sglang-nvidia-b200-tp4` | B200 / B300 / GB300 × 4 | SGLang `dev-dsv41` (image `gpuworks/gpuworks-runner:cuda13.0-sglang0.5.19.dsv41.1214.20260911-r1`): the upstream Blackwell low-latency command, EP4, DSpark speculative decoding (block 5), 1M context |
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20 (141 GB) × 4 | vLLM 0.34: TP4, Engram tables in host memory, 1M context; about 79 GiB of weights per GPU. An 8-GPU machine can run two replicas |
 | `fp4-vllm-nvidia-h200-dp8-ep` | H100 / H800 / H200 / H20 × 8 | vLLM 0.34, **throughput**: DP8 + EP8 (data-parallel attention with a KV cache per GPU, experts sharded by expert parallelism); the two Engram tables (188.8 GiB) are kept once in `/dev/shm` and shared by the eight replicas (`shm_bytes` 224 GiB); about 46 GiB of weights per GPU, up to 128 concurrent sequences per GPU. On H200 the eight GPUs hold about 260 million tokens of KV |
-| `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20 (141 GB) × 8 | vLLM 0.34, **low latency**: TP8, Engram tables on the GPUs, DSpark speculative decoding (`--speculative-config {"method":"dspark"}`), about 72 GiB of weights per GPU; fastest single stream, use the DP8 recipe above 64 concurrent requests |
+| `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20 (141 GB) × 8 | vLLM 0.35 (`cuda13.2-vllm0.35.0-r1`), **low latency**: TP8, Engram tables on the GPUs, DSpark speculative decoding with adaptive verification (up to 7 draft tokens, narrowing as concurrency grows), about 72 GiB of weights per GPU, up to 256 concurrent sequences; use it up to 64 concurrent requests. At 256 the DP8 recipe has more throughput, while this one is faster per request |
 | `fp4-vllm-nvidia-a100-tp8-dspark` | A100 / A800 80 GB × 8 | vLLM 0.35 (`cuda13.2-vllm0.35.0-r1`), **low latency**: TP8, Engram tables in host memory, DSpark speculative decoding whose draft width falls from 5 to 1 as concurrency grows; about 44 GiB of weights per GPU, up to 256 concurrent sequences. Use it up to 256 concurrent requests |
 | `fp4-vllm-nvidia-a100-dp8-ep` | A100 / A800 80 GB × 8 | vLLM 0.35, **throughput**: DP8 + EP8, one copy of the Engram tables in `/dev/shm` (`shm_bytes` 224 GiB), about 58 GiB of weights per GPU, memory share 0.95, about 76.7 million tokens of KV over the eight GPUs; for more than 256 concurrent requests where time to first token matters less |
 | `fp4-vllm-nvidia-a100-40g-2node-tp8pp2` | A100 40GB × 16, two nodes of 8 | vLLM 0.35: TP8 inside a node and PP2 across the two, layers 0–13 on the first node and 14–39 on the second; Engram tables in host memory, 4 GiB of KV per GPU, 128K context, up to 64 concurrent sequences; see below |
@@ -69,7 +69,26 @@ Container nodes (RunPod / Vast, no docker, udocker runtime), server and agent on
 - Choosing: on Blackwell, two-GPU vLLM has the better prefill and high-concurrency throughput, and four-GPU SGLang with DSpark is fastest for a single stream. On Hopper, use vLLM.
 - RTX PRO 6000 concurrent throughput depends on the GPU interconnect topology: the table comes from a machine whose four GPUs sit in pairs behind the same PCIe switch (`nvidia-smi topo -m` shows PIX). On machines where each GPU connects to the CPU directly (NODE) or across sockets (SYS), 16 streams reached only about 190–220 tok/s. Check the topology when choosing a machine.
 
-## Measurements: 8 × H200 (2026-12-17)
+## Measurements: 8 × H200, low latency on vLLM 0.35 (2026-12-28)
+
+8 × H200 SXM (all-to-all NVSwitch, 2 × Xeon Platinum 8568Y+, 2 TB memory), running vLLM 0.35.0 directly, with the same load tool and workloads as the next section. The current recipe is the mean of two passes, the rest are single passes; the 0.34 row is from 2026-12-17 on a machine of the same specification.
+
+**1K input / 1K output: output throughput (tok/s)**
+
+| `fp4-vllm-nvidia-h200-tp8-dspark` | 1 | 16 | 64 | 256 |
+| --- | ---: | ---: | ---: | ---: |
+| vLLM 0.34, fixed 5 draft tokens (previous recipe) | 318 | 1,628 | 3,039 | 3,258 |
+| vLLM 0.35, same flags | 321 | 2,043 | 3,884 | 4,099 |
+| **vLLM 0.35 + adaptive verification (current recipe)** | **393** | **2,484** | **4,603** | **7,997** |
+
+- Time to first token on the current recipe, P50: 102 ms at 1, 287 ms at 64, 410 ms at 256; P99 at 256 is about 6.7 s (36 s on the previous recipe). Long input, single stream: 32K 0.67 s, 128K 2.42 s.
+- Single-stream decode depends on the task (thinking off, temperature 0): extraction 1,110, code 870, math 739, Q&A 408, creative writing 328 tok/s.
+- Adaptive verification is slightly slower (4–10%) on text that is hard to predict, such as Q&A and creative writing. KV holds about 13.06M tokens, 8% less than with fixed drafts.
+- 98 of the first 100 GSM8K questions correct; the thinking switch, two-round tool calls and image input work.
+- The DP8 throughput recipe was tried on vLLM 0.35 and stays on 0.34: with the same flags it gives 9,407 / 14,253 tok/s at 256 / 512, 5% / 10% slower; with adaptive DSpark it gives 1,589 at 16, 3,954 at 64, 8,591 at 256 and 11,019 at 512, still slower under load.
+- Leave `--attention-config` unset: an explicit attention backend turns off the H200-specific attention in 0.35. H20 has not been measured.
+
+## Measurements: 8 × H200 (2026-12-17, vLLM 0.34)
 
 Vast 8 × H200 SXM (all-to-all NVSwitch, 2 × Xeon Platinum 8568Y+, 2 TB memory). The same vLLM command the platform generates ran directly on the machine, and load came from `gpuworks-agent bench` (the platform's benchmark implementation): random input with `ignore_eos` fixed-length output, three times the concurrency in requests per point (twice for 1K/8K). The baseline is `fp4-vllm-nvidia-h200-tp4-engram-host` (4 GPUs) above, on the same machine and workload.
 
@@ -78,7 +97,7 @@ Vast 8 × H200 SXM (all-to-all NVSwitch, 2 × Xeon Platinum 8568Y+, 2 TB memory)
 | Recipe | GPUs | 1 | 16 | 64 | 256 | 512 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | TP4 · Engram in host memory (baseline) | 4 | 134 (136/user) | 1,390 | 3,312 | 6,430 (TPOT 38.7 ms) | — |
-| `fp4-vllm-nvidia-h200-tp8-dspark` | 8 | **318 (309/user, TPOT 3.2 ms)** | **1,628** | 3,039 | 3,258 | — |
+| `fp4-vllm-nvidia-h200-tp8-dspark` (previous recipe) | 8 | **318 (309/user, TPOT 3.2 ms)** | **1,628** | 3,039 | 3,258 | — |
 | `fp4-vllm-nvidia-h200-dp8-ep` | 8 | — | 1,233 | **3,939** | **9,926** | **15,891 (TPOT 29.6 ms)** |
 
 **Other lengths on the DP8 recipe**
@@ -88,10 +107,10 @@ Vast 8 × H200 SXM (all-to-all NVSwitch, 2 × Xeon Platinum 8568Y+, 2 TB memory)
 | 8K input / 1K output: output / total throughput | 1,110 / 10,224 | 3,256 / 29,999 | 6,615 / **60,940** |
 | 1K input / 8K output: output throughput | 1,301 | 4,298 | **10,895** (TPOT 23.3 ms) |
 
-- Long-input time to first token on the TP8 DSpark recipe (single stream): 32K 0.77 s, 128K 3.03 s, 200K 4.85 s; DSpark accepts 1.65 extra draft tokens per step on average.
+- Long-input time to first token on the previous TP8 DSpark recipe (single stream): 32K 0.77 s, 128K 3.03 s, 200K 4.85 s; DSpark accepts 1.65 extra draft tokens per step on average.
 - Keeping the Engram tables on the GPUs in the DP8 recipe (`{"cpu_offload":false,"embedding_across_dp":true}`) is less than 1% faster than one shared copy in host memory (16,030 against 15,891 at 512), so the recipe uses host memory: it frees about 24 GiB per GPU, and H100 / H800 (80 GB) fit by memory as well (measured on H200 only).
 - 8-GPU TP without speculation scales badly with batch size (714 tok/s at 16): the single KV head is stored on every GPU and every layer all-reduces. Use DP8 for high concurrency and TP8 + DSpark for single users.
-- DSpark is faster up to 64 concurrent requests; from 256 the draft verification costs compute (DP8 + DSpark reaches only 11,155 at 512).
+- DSpark with a fixed draft width is faster up to 64 concurrent requests; from 256 the draft verification costs compute (DP8 + DSpark reaches only 11,155 at 512).
 - The MoE kernel stays at the default (humming): `--moe-backend marlin` is about 25% slower, the triton kernel does not support this model's activation, and `--all2all-backend deepep_low_latency` overflows its buffer at startup.
 - The 8-GPU recipes need Docker nodes: on docker-less udocker nodes a single PRoot tracer handles the system calls of all eight ranks and startup takes well over an hour; `embedding_across_dp` also passes file descriptors between processes, which does not work under PRoot.
 
@@ -105,7 +124,7 @@ Vast 8 × H200 SXM (all-to-all NVSwitch, 2 × Xeon Platinum 8568Y+, 2 TB memory)
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `fp4-vllm-nvidia-a100-tp8-dspark` | **232** | **1,339** | **2,273** | **3,199** | 4,250 | — |
 | `fp4-vllm-nvidia-a100-dp8-ep` | — | 763 | 2,148 | — | **4,440** | **6,157** (TPOT 73.6 ms) |
-| H200 TP8 DSpark (reference) | 318 | 1,628 | 3,039 | — | 3,258 | — |
+| H200 TP8 DSpark, vLLM 0.34 (reference) | 318 | 1,628 | 3,039 | — | 3,258 | — |
 | H200 DP8 EP (reference) | — | 1,233 | 3,939 | — | 9,926 | 15,891 |
 
 **Time to first token, P50 (1K / 1K)**: low latency 125 ms at 1, 268 ms at 64, 747 ms at 256; throughput 2.0 s at 64, 3.7 s at 256, 4.0 s at 512.

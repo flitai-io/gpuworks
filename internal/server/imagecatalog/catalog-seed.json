@@ -1,7 +1,7 @@
 {
   "schema_version": 10,
-  "catalog_version": "2026-12-27.a4a73714",
-  "sha256": "cdc52cea973f2681b5637b63f1622b23a31faa7001a17e665805285f1734520b",
+  "catalog_version": "2026-12-28.5e7bec13",
+  "sha256": "fdec349d1295617dbe481ad2353fcd7b772b77c3bc27dddaa1b5ee70c37ddb4a",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -1031,7 +1031,7 @@
           "download_size_bytes": 9998252547,
           "registry_digest": "sha256:2bc6605febd23ee04e059289f098f85346c403fb43c674df16279ed1aeb7d9ff",
           "auto_select": "manual",
-          "notes": "上游 vllm/vllm-openai:v0.35.0 的 amd64 平台清单原样发布（摘要相同）。CUDA 13.2，torch 2.14.0+cu132， Python 3.14，驱动需 ≥ 580。0.35.0 是第一个带 DeepSeek-V4.1 A100（SM80）专用核的正式版。 只手动选用，由 DeepSeek-V4.1-Flash-1214 模板的 A100 配方固定引用。 真机证据：2026-12-22 在 8 × A100-SXM4-80GB（NV12 全互联，驱动 620.70.10）上原生运行同一镜像里的 vLLM， TP8 + DSpark，GSM8K 全量 1277/1319，思考与并行工具调用正常。",
+          "notes": "上游 vllm/vllm-openai:v0.35.0 的 amd64 平台清单原样发布（摘要相同）。CUDA 13.2，torch 2.14.0+cu132， Python 3.14，驱动需 ≥ 580。0.35.0 是第一个带 DeepSeek-V4.1 A100（SM80）专用核的正式版。 只手动选用，由 DeepSeek-V4.1-Flash-1214 模板的 A100 配方和 H200 低延迟配方固定引用。 真机证据：2026-12-22 在 8 × A100-SXM4-80GB（NV12 全互联，驱动 620.70.10）上原生运行同一镜像里的 vLLM， TP8 + DSpark，GSM8K 全量 1277/1319，思考与并行工具调用正常。2026-12-28 在 8 × H200 SXM（驱动 595.112.07） 上同样原生运行，TP8 + DSpark 自适应验证，GSM8K 98/100，思考、工具调用与图片输入正常。",
           "vllm_omni": false
         },
         {

@@ -249,7 +249,7 @@ specs:
   display_name_en: H200 / H20 · FP4 · 8 GPUs · DSpark low latency
   scenario: latency
   engine: vllm
-  image: gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1
+  image: gpuworks/gpuworks-runner:cuda13.2-vllm0.35.0-r1
   weights:
     quantization: fp4
     sources:
@@ -267,7 +267,7 @@ specs:
   - --engram-config
   - '{"cpu_offload":false}'
   - --speculative-config
-  - '{"method":"dspark"}'
+  - '{"method":"dspark","num_speculative_tokens":7,"draft_sample_method":"probabilistic","rejection_sample_method":"block","enable_adaptive_verification":true}'
   - --max-num-seqs
   - '256'
   - --max-num-batched-tokens
@@ -286,6 +286,10 @@ specs:
     resolver: |
       # Tensor parallel over eight GPUs with the Engram tables on the GPUs:
       # about 72 GiB of weights per GPU, plus KV and DSpark draft graphs.
+      # Adaptive verification narrows the draft as the batch grows, so the
+      # recipe keeps scaling to 256 requests. Leave --attention-config unset:
+      # an explicit backend turns off the Hopper attention that runs the
+      # rank's own eight heads instead of padding them to 64.
       def resolve(gpu):
           if gpu.count != 8:
               return reject("this recipe requires exactly 8 GPUs per node")
