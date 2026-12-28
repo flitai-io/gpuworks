@@ -120,9 +120,6 @@ type compressor struct {
 	hashHead   [hashSize]uint32
 	hashPrev   [windowSize]uint32
 	hashOffset int
-
-	// hashMatch must be able to contain hashes for the maximum match length.
-	hashMatch [maxMatchLength - 1]uint32
 }
 
 func (d *compressor) fillDeflate(b []byte) int {
@@ -232,14 +229,6 @@ func (d *compressor) findMatch(pos int, prevHead int, prevLength int, lookahead 
 		}
 	}
 	return
-}
-
-func (d *compressor) writeStoredBlock(buf []byte) error {
-	if d.w.writeStoredHeader(len(buf), false); d.w.err != nil {
-		return d.w.err
-	}
-	d.w.writeBytes(buf)
-	return d.w.err
 }
 
 const hashmul = 0x1e35a7bd
