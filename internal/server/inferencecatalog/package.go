@@ -2,10 +2,10 @@ package inferencecatalog
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -92,7 +92,8 @@ func readPackageArchive(reader io.Reader, tolerant, userImport bool) (Archive, [
 		}
 		return nil
 	}
-	gz, err := gzip.NewReader(limited)
+	br := bufio.NewReader(limited)
+	gz, err := gzip.NewReader(br)
 	if err != nil {
 		if limitErr := exceed(); limitErr != nil {
 			return Archive{}, nil, limitErr
@@ -164,8 +165,11 @@ func readPackageArchive(reader io.Reader, tolerant, userImport bool) (Archive, [
 	if err := gz.Close(); err != nil && finalizeErr == nil {
 		finalizeErr = fmt.Errorf("close inference catalog package gzip: %w", err)
 	}
-	if _, err := io.Copy(io.Discard, limited); err != nil && finalizeErr == nil {
-		finalizeErr = fmt.Errorf("drain inference catalog package: %w", err)
+	trailing, drainTrailingErr := io.Copy(io.Discard, br)
+	if drainTrailingErr != nil && finalizeErr == nil {
+		finalizeErr = fmt.Errorf("drain inference catalog package: %w", drainTrailingErr)
+	} else if trailing > 0 && finalizeErr == nil {
+		finalizeErr = errors.New("inference catalog package contains trailing bytes")
 	}
 	if err := exceed(); err != nil {
 		return Archive{}, nil, err
@@ -180,7 +184,6 @@ func readPackageArchive(reader io.Reader, tolerant, userImport bool) (Archive, [
 	return Archive{Package: pkg, FS: files}, skipped, nil
 }
 
-// PackageDigest identifies the exact deterministic distribution archive.
 // CatalogVersion names a catalog package for display: its publication date
 // and the start of its digest, since the date alone may stay the same across
 // two different packages. The distribution index and the update view both use
@@ -198,26 +201,6 @@ func CatalogVersion(publishedAt, digest string) string {
 		return short
 	}
 	return date + "." + short
-}
-
-func PackageDigest(fsys fs.FS) (string, error) {
-	_, digest, err := LoadPackageDigest(fsys)
-	return digest, err
-}
-
-// LoadPackageDigest returns the validated projection and exact archive digest
-// after one semantic validation and a complete deterministic archive pass.
-// The projection is the tolerant one PackPackage validates: a stored official
-// package may hold specs this build skips, and it is digested as published.
-// Failure returns neither a projection nor a digest. Mutable filesystem callers
-// must retain their directory ownership and content checks around this read.
-func LoadPackageDigest(fsys fs.FS) (Package, string, error) {
-	hash := sha256.New()
-	pkg, err := packPackage(hash, fsys)
-	if err != nil {
-		return Package{}, "", err
-	}
-	return pkg, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 // MarshalModelYAML emits the canonical per-model document used inside a
@@ -328,23 +311,10 @@ func packPackage(writer io.Writer, fsys fs.FS) (pkg Package, err error) {
 	if err != nil {
 		return pkg, err
 	}
-	var files []string
-	if err := fs.WalkDir(fsys, ".", func(name string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if name == "." || entry.IsDir() {
-			return nil
-		}
-		if !entry.Type().IsRegular() {
-			return fmt.Errorf("inference catalog package contains non-regular file %s", name)
-		}
-		files = append(files, name)
-		return nil
-	}); err != nil {
+	files, err := collectPackageFiles(fsys)
+	if err != nil {
 		return pkg, err
 	}
-	sort.Strings(files)
 
 	counted := &countingWriter{writer: writer}
 	gz := gzip.NewWriter(counted)

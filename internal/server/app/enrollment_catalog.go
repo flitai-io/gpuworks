@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/server/enrollment"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/pkg/catalogasset"
@@ -76,8 +77,12 @@ func registerEnrollmentCatalog(router chi.Router, bundle *enrollmentBundle, st *
 			http.Error(w, "catalog package unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		sum := sha256.Sum256(archive.Bytes())
-		if hex.EncodeToString(sum[:]) != digest {
+		packed, _, err := inferencecatalog.ReadPackageArchiveTolerant(bytes.NewReader(archive.Bytes()))
+		if err != nil {
+			http.Error(w, "catalog package changed during transfer", http.StatusServiceUnavailable)
+			return
+		}
+		if _, err := inferencecatalog.VerifyPackageDigest(packed.FS, digest); err != nil {
 			http.Error(w, "catalog package changed during transfer", http.StatusServiceUnavailable)
 			return
 		}

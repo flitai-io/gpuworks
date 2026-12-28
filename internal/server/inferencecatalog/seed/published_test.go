@@ -2,8 +2,6 @@ package seed
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"io/fs"
 	"os"
 	"testing"
@@ -26,13 +24,15 @@ func TestPublishedSeedMatchesServerPackage(t *testing.T) {
 	if err := inferencecatalog.PackPackage(&stored, root); err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(published)
-	if !bytes.Equal(stored.Bytes(), published) || serverDigest != channelDigest || channelDigest != hex.EncodeToString(sum[:]) {
+	if !bytes.Equal(stored.Bytes(), published) || serverDigest != channelDigest {
 		t.Fatal("server and channel have different package identities")
 	}
 	archive, err := inferencecatalog.ReadPackageArchive(bytes.NewReader(published))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if unpackedDigest, err := inferencecatalog.PackageDigest(archive.FS); err != nil || unpackedDigest != channelDigest {
+		t.Fatalf("unpacked channel archive digest=%q, want %q: %v", unpackedDigest, channelDigest, err)
 	}
 	if manifest != archive.Package.Manifest || manifest.Models != len(archive.Package.Catalog.Models) {
 		t.Fatalf("channel manifest differs from the installable package: %+v", manifest)

@@ -108,8 +108,8 @@ func derive(dir fs.FS, req Request, trusted distribution.Keys) (Binding, []byte,
 	if err != nil {
 		return empty, nil, err
 	}
-	digest, err := ic.PackageDigest(a.FS)
-	if err != nil || digest != pub.PackageDigest || pub.SchemaVersion != a.Package.Manifest.SchemaVersion {
+	digest, err := ic.VerifyPackageDigest(a.FS, pub.PackageDigest)
+	if err != nil || pub.SchemaVersion != a.Package.Manifest.SchemaVersion {
 		return empty, nil, errors.New("native package digest or schema mismatch")
 	}
 	doc, _, err := a.SelectSpec(req.Model, req.Spec)

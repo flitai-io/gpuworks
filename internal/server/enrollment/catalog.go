@@ -66,17 +66,12 @@ func (c *Client) FetchCatalogPackage(ctx context.Context, certificatePEM, keyPEM
 	if err != nil {
 		return inferencecatalog.Archive{}, err
 	}
-	sum := sha256.Sum256(data)
-	if hex.EncodeToString(sum[:]) != digest {
-		return inferencecatalog.Archive{}, errors.New("catalog package content digest mismatch")
-	}
-	archive, err := inferencecatalog.ReadPackageArchive(bytes.NewReader(data))
+	archive, _, err := inferencecatalog.ReadPackageArchiveTolerant(bytes.NewReader(data))
 	if err != nil {
 		return inferencecatalog.Archive{}, errors.New("invalid catalog package archive")
 	}
-	canonical, err := inferencecatalog.PackageDigest(archive.FS)
-	if err != nil || canonical != digest {
-		return inferencecatalog.Archive{}, errors.New("catalog package is not the canonical archive")
+	if _, err := inferencecatalog.VerifyPackageDigest(archive.FS, digest); err != nil {
+		return inferencecatalog.Archive{}, errors.New("catalog package content digest mismatch")
 	}
 	if err := ctx.Err(); err != nil {
 		return inferencecatalog.Archive{}, err

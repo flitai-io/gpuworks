@@ -63,7 +63,7 @@ func (p *Previews) VerifyDeployment(ctx context.Context, request deployment.Revi
 	}
 	if err != nil || m.PlanID != copy.PlanID || m.PublisherID != copy.PublisherID || (m.Source == "official") != (copy.PublisherKind == "official") ||
 		m.ReleaseID != rel.ReleaseID || m.Version != rel.Version || m.SpecName != rel.OriginalSpecName ||
-		v.ManifestSHA != rel.ManifestSHA || v.ReceivedFileSHA != rel.ReceivedFileSHA || v.PackageDigest != rel.PackageDigest ||
+		v.ManifestSHA != rel.ManifestSHA || v.ReceivedFileSHA != rel.ReceivedFileSHA || !v.MatchesPackageDigest(rel.PackageDigest) ||
 		!bytes.Equal(v.Envelope, rel.Manifest) || !bytes.Equal(proof, rel.OfficialProof) {
 		return nil, previewError(ErrMismatch)
 	}

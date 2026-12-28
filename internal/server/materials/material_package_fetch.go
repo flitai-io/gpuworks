@@ -153,12 +153,11 @@ func InstallFetchedPackage(ctx context.Context, dataDir, digest string, body io.
 	if err != nil {
 		return err
 	}
-	actual, err := inferencecatalog.PackageDigest(archive.FS)
-	if err != nil {
+	if _, err := inferencecatalog.VerifyPackageDigest(archive.FS, digest); err != nil {
+		if errors.Is(err, inferencecatalog.ErrPackageDigestMismatch) {
+			return errors.New("the member answered with another package")
+		}
 		return err
-	}
-	if actual != digest {
-		return errors.New("the member answered with another package")
 	}
 	root, err := filepath.EvalSymlinks(dataDir)
 	if err != nil {
@@ -193,12 +192,8 @@ func InstallFetchedPackage(ctx context.Context, dataDir, digest string, body io.
 	if err := check(); err != nil {
 		return err
 	}
-	published, _, err := packages.PutRootContextWithProgress(ctx, catalog, archive.FS, check)
-	if err != nil {
+	if _, err := packages.PutRootContextForDigest(ctx, catalog, archive.FS, digest, check); err != nil {
 		return err
-	}
-	if published != digest {
-		return errors.New("the fetched package changed before publication")
 	}
 	_, err = packages.LoadRootContext(ctx, catalog, digest)
 	return errors.Join(err, check())

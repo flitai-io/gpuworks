@@ -161,15 +161,13 @@ func cleanOwnedPackageStage(parent *os.Root, name string, child *os.Root, info f
 
 func verifyRootPackage(ctx context.Context, root *os.Root, digest string) (inferencecatalog.Package, error) {
 	input := cancellableFS{FS: root.FS(), ctx: ctx}
-	// One pass validates and digests. The projection is the one the package
-	// store loads: a stored official package is digested as published and may
-	// hold specs this build skips.
-	pkg, actual, err := inferencecatalog.LoadPackageDigest(input)
+	// One pass validates and verifies content digest (canonical tree digest,
+	// with legacy Go 1.26 gzip-archive fallback). The projection is the one the
+	// package store loads: a stored official package is digested as published
+	// and may hold specs this build skips.
+	pkg, _, err := inferencecatalog.LoadAndVerifyPackageDigest(input, digest)
 	if err != nil {
 		return inferencecatalog.Package{}, err
-	}
-	if actual != digest {
-		return inferencecatalog.Package{}, fmt.Errorf("catalog package %s content digest is %s", digest, actual)
 	}
 	return pkg, nil
 }

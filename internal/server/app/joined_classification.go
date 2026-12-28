@@ -476,12 +476,8 @@ func publishJoinedCatalogPackage(ctx context.Context, root, cache *os.Root, data
 	if err != nil {
 		return err
 	}
-	actual, _, err := packages.PutRootContext(ctx, consumer, source.FS())
-	if err != nil {
+	if _, err := packages.PutRootContextForDigest(ctx, consumer, source.FS(), digest, nil); err != nil {
 		return err
-	}
-	if actual != digest {
-		return errors.New("joined catalog package differs from its current reference")
 	}
 	return errors.Join(materials.CheckDataRoot(dataDir, root),
 		materials.CheckOwnedDirectory(root, "catalog-packages", consumerInfo),

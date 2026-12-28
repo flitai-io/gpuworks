@@ -26,6 +26,20 @@ func PutRootContext(ctx context.Context, root *os.Root, fsys fs.FS) (digest stri
 // has been rechecked. Progress is not publication; final validation, durability
 // and rename checks still determine the returned digest and published flag.
 func PutRootContextWithProgress(ctx context.Context, root *os.Root, fsys fs.FS, progress func() error) (digest string, published bool, err error) {
+	return putRootContext(ctx, root, fsys, "", progress)
+}
+
+// PutRootContextForDigest publishes fsys under expectedDigest after verifying
+// that fsys matches expectedDigest (including pre-existing Go 1.26 digests).
+func PutRootContextForDigest(ctx context.Context, root *os.Root, fsys fs.FS, expectedDigest string, progress func() error) (published bool, err error) {
+	if !digestPattern.MatchString(expectedDigest) {
+		return false, errors.New("invalid catalog package root or digest")
+	}
+	_, published, err = putRootContext(ctx, root, fsys, expectedDigest, progress)
+	return published, err
+}
+
+func putRootContext(ctx context.Context, root *os.Root, fsys fs.FS, expectedDigest string, progress func() error) (digest string, published bool, err error) {
 	defer func() { err = errors.Join(err, ctx.Err()) }()
 	if root == nil || fsys == nil {
 		return "", false, errors.New("catalog package root or source is unavailable")
@@ -34,11 +48,17 @@ func PutRootContextWithProgress(ctx context.Context, root *os.Root, fsys fs.FS, 
 		return
 	}
 	source := cancellableFS{FS: fsys, ctx: ctx}
-	if _, err = inferencecatalog.LoadPackage(source); err != nil {
-		return
-	}
-	if digest, err = inferencecatalog.PackageDigest(source); err != nil {
-		return
+	if expectedDigest == "" {
+		if _, err = inferencecatalog.LoadPackage(source); err != nil {
+			return
+		}
+		if digest, err = inferencecatalog.PackageDigest(source); err != nil {
+			return
+		}
+	} else {
+		if _, digest, err = inferencecatalog.LoadAndVerifyPackageDigest(source, expectedDigest); err != nil {
+			return
+		}
 	}
 	if _, statErr := lstatPackageEntry(root, digest); statErr == nil {
 		var child *os.Root

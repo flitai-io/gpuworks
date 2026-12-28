@@ -25,6 +25,20 @@ type Verified struct {
 	Risks                                                      []officialspec.Exposure
 	Weights                                                    string
 	Verification                                               Verification
+	files                                                      fs.FS
+}
+
+// MatchesPackageDigest reports whether v matches expected under either the
+// canonical tree digest or a pre-existing Go 1.26 gzip-archive digest.
+func (v Verified) MatchesPackageDigest(expected string) bool {
+	if v.PackageDigest == expected {
+		return true
+	}
+	if v.files == nil || expected == "" {
+		return false
+	}
+	_, err := ic.VerifyPackageDigest(v.files, expected)
+	return err == nil
 }
 
 func validIdentity(hub string, m officialspec.Manifest) bool {
@@ -143,8 +157,12 @@ func (x snapshot) verifyArtifact(now time.Time, a artifact, data []byte) (Verifi
 	if err != nil || !reflect.DeepEqual(derived, m) {
 		return zero, ErrMismatch
 	}
+	var verifiedFiles fs.FS
+	if a.format != "yaml" {
+		verifiedFiles = a.files
+	}
 	return Verified{YAML: string(a.body), Manifest: m, Envelope: a.env, OfficialProof: env.Official, ReceivedFileSHA: digest(data), ManifestSHA: sha,
-		KeyID: env.KeyID, PackageDigest: pkgDigest, Format: a.format, Catalog: doc, Risks: risks, Weights: weights}, nil
+		KeyID: env.KeyID, PackageDigest: pkgDigest, Format: a.format, Catalog: doc, Risks: risks, Weights: weights, files: verifiedFiles}, nil
 }
 
 // VerifyOffline never makes a request. If no Hub was selected, the untrusted

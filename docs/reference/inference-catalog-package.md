@@ -26,7 +26,7 @@ models/<model-id>/assets/<small-file>
 
 **assets 只用于轻量文件。** 镜像、权重、框架库、venv 和共享运行时不能放入 assets，必须通过镜像、权重源或节点资产交付。
 
-目录包按内容摘要（digest）标识。server 校验包内路径安全、schema（文件结构和字段约束），并计算内容摘要；同一 digest 的包可以复用。缓存损坏后，不能继续以旧 digest 提供服务。
+目录包按内容摘要（digest）标识。server 校验包内路径安全、schema（文件结构和字段约束），并对排序后的规范化文件路径与原始文件内容计算 SHA-256 摘要（不依赖 gzip/flate 压缩流字节，跨 Go 工具链版本保持一致）；同一 digest 的包可以复用。校验已有包目录或历史索引时兼容既往 Go 1.26 归档摘要。缓存损坏后，不能继续以旧 digest 提供服务。
 
 `manifest.yaml` 的 `schema_version` 是包格式版本，当前为 3。server 读取不高于自己的版本、拒绝更高的版本；在发布渠道里看到更高的版本时把目录更新标为不兼容，不去下载。2 起档位带 `display_name_zh_cn` / `display_name_en`；3 标记含 `gpus.arch_id` 与 `tokenizer_ref` 的目录，只认 2 的 server 逐字段严格解析 `model.yaml`，读不了它们。认识 3 的 server 对官方目录包容错读取（见下文「官方目录包里读不懂的内容」），此后 `model.yaml` 新增字段不再提升版本，只有包的文件布局或清单发生变化时才提升。
 数据库保存 digest 和从包中提取的结构化记录，包的文件内容保存在包仓库中。

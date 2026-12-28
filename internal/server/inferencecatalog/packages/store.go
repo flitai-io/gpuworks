@@ -149,6 +149,21 @@ func (store *Store) PutLoaded(fsys fs.FS, digest string) (created bool, err erro
 	return store.publish(fsys, digest)
 }
 
+// PutVerified validates and persists fsys under expectedDigest after verifying
+// that fsys matches expectedDigest (including pre-existing Go 1.26 digests).
+func (store *Store) PutVerified(fsys fs.FS, expectedDigest string) (created bool, err error) {
+	if store == nil {
+		return false, errors.New("catalog package store is unavailable")
+	}
+	if !digestPattern.MatchString(expectedDigest) {
+		return false, fmt.Errorf("invalid catalog package digest %q", expectedDigest)
+	}
+	if _, err := inferencecatalog.VerifyPackageDigest(fsys, expectedDigest); err != nil {
+		return false, err
+	}
+	return store.publish(fsys, expectedDigest)
+}
+
 // publish writes a validated package under its digest, unless that digest is
 // already stored.
 func (store *Store) publish(fsys fs.FS, digest string) (created bool, err error) {
@@ -319,12 +334,11 @@ func (store *Store) PackContext(ctx context.Context, digest string, writer io.Wr
 		return err
 	}
 	root := filepath.Join(store.root, digest)
-	actual, err := inferencecatalog.PackageDigest(os.DirFS(root))
-	if err != nil {
+	if _, err := inferencecatalog.VerifyPackageDigest(os.DirFS(root), digest); err != nil {
+		if errors.Is(err, inferencecatalog.ErrPackageDigestMismatch) {
+			return err
+		}
 		return fmt.Errorf("open catalog package %s: %w", digest, err)
-	}
-	if actual != digest {
-		return fmt.Errorf("catalog package %s content digest is %s", digest, actual)
 	}
 	return inferencecatalog.PackPackage(writer, os.DirFS(root))
 }
@@ -380,15 +394,15 @@ func (store *Store) LoadContext(ctx context.Context, digest string) (inferenceca
 	}
 	root := filepath.Join(store.root, digest)
 	files := cancellableFS{FS: os.DirFS(root), ctx: ctx}
-	actual, err := inferencecatalog.PackageDigest(files)
+	// An official package is stored as published, so it may hold specs this
+	// build skips (PutOfficial). LoadAndVerifyPackageDigest validates tolerantly
+	// and verifies both canonical and legacy Go 1.26 digests.
+	pkg, _, err := inferencecatalog.LoadAndVerifyPackageDigest(files, digest)
 	if err != nil {
+		if errors.Is(err, inferencecatalog.ErrPackageDigestMismatch) {
+			return inferencecatalog.Package{}, err
+		}
 		return inferencecatalog.Package{}, fmt.Errorf("open catalog package %s: %w", digest, err)
 	}
-	if actual != digest {
-		return inferencecatalog.Package{}, fmt.Errorf("catalog package %s content digest is %s", digest, actual)
-	}
-	// An official package is stored as published, so it may hold specs this
-	// build skips (PutOfficial).
-	pkg, _, err := inferencecatalog.LoadPackageTolerant(files)
-	return pkg, err
+	return pkg, nil
 }

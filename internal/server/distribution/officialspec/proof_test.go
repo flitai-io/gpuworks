@@ -1,17 +1,22 @@
 package officialspec
 
 import (
+	"archive/tar"
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"sort"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/distribution"
 	ic "gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/legacyflate"
 )
 
 func keyPair(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
@@ -216,5 +221,75 @@ func TestOfficialAttachmentAndChannel(t *testing.T) {
 	}
 	if _, _, err := derive(dir, req, keys); err == nil {
 		t.Fatal("ignored signed native package digest")
+	}
+}
+
+func TestOfficialProofAcceptsLegacyGo126PackageDigest(t *testing.T) {
+	dir, req, keys, channelKey := channel(t, true)
+	payload, _, err := distribution.Open(dir[req.Channel+".json"].Data, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx, err := distribution.ParseIndex(payload, req.Channel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveBytes := dir[idx.TemplateCatalog.SHA256+".tar.gz"].Data
+	a, err := ic.ReadPackageArchive(bytes.NewReader(archiveBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	if err := fs.WalkDir(a.FS, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || name == "." || entry.IsDir() {
+			return err
+		}
+		names = append(names, name)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(names)
+	var legacyBuf bytes.Buffer
+	gz := legacyflate.NewGzipWriter(&legacyBuf)
+	tw := tar.NewWriter(gz)
+	for _, name := range names {
+		data, err := fs.ReadFile(a.FS, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(data)), ModTime: time.Unix(0, 0).UTC(), Typeflag: tar.TypeReg, Format: tar.FormatPAX}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	legacyDigest := hash(legacyBuf.Bytes())
+	if legacyDigest == idx.TemplateCatalog.PackageDigest {
+		t.Fatal("expected distinct legacy Go 1.26 digest")
+	}
+	idx.TemplateCatalog.PackageDigest = legacyDigest
+	payload, err = json.Marshal(idx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir[req.Channel+".json"].Data, err = distribution.Seal(payload, "channel", channelKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	binding, _, err := derive(dir, req, keys)
+	if err != nil {
+		t.Fatalf("derive rejected valid legacy Go 1.26 package digest: %v", err)
+	}
+	if binding.PackageDigest != legacyDigest {
+		t.Fatalf("binding.PackageDigest=%s, want %s", binding.PackageDigest, legacyDigest)
 	}
 }

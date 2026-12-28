@@ -26,7 +26,7 @@ To add or change a built-in inference template, edit only its model directory. T
 
 **Assets are only for lightweight files.** Images, weights, framework libraries, venvs, and shared runtimes must not be placed in assets; they must be delivered through images, weight sources, or node assets.
 
-Catalog packages are identified by a content digest. The server validates path safety and the schema (file structure and field constraints) within the package and computes its content digest. Packages with the same digest can be reused. If the cache is corrupted, it must no longer be served under the old digest.
+Catalog packages are identified by a content digest. The server validates path safety and the schema (file structure and field constraints) within the package and computes a SHA-256 digest over the sorted canonical file paths and raw file contents (independent of gzip/flate compression bytes, so the digest stays stable across Go toolchains). Packages with the same digest can be reused. When verifying existing package directories or historical indices, legacy Go 1.26 archive digests remain accepted. If the cache is corrupted, it must no longer be served under the old digest.
 
 The `schema_version` in `manifest.yaml` is the package format version, currently 3. A server reads versions up to its own and refuses newer ones; when it sees a newer version on its channel it marks the catalog update as incompatible and does not download it. From 2 on, specs carry `display_name_zh_cn` / `display_name_en`; 3 marks the catalogs that carry `gpus.arch_id` and `tokenizer_ref`, which a server that knows only 2 cannot read because it parses `model.yaml` strictly, field by field. A server that knows 3 reads an official catalog package tolerantly (see "What an Official Package Carries That This Server Cannot Read" below), so a new field in `model.yaml` no longer raises the version; it is raised only when the file layout or the manifest of the package changes.
 The database stores the digest and structured records extracted from the package; file contents are stored in the package repository.
@@ -206,7 +206,7 @@ When checking weight indexes, also account for these differences:
 
 <!-- translation-source-sha256: 696f53ab854aebf61e5e493fce4a323c54bbf0a3eec7804ba0c67bd8b4b0a20b # Executable Inference Catalog Packages -->
 
-<!-- translation-source-sha256: dd93e2671b941fcd03c83df536d596d85644af21fb59b28eb5f686d332fadfe2 ## Package Contents -->
+<!-- translation-source-sha256: 783eb4915ba5e50c74ff26d5032c6fd11a39f278a3c27355f3516aca7475d83a ## Package Contents -->
 
 <!-- translation-source-sha256: bb0c9f9b26c9218a0beebb273febce4964f857ac51dd4941415bd3cfece8697b ### Relationship Between model.yaml and Specs -->
 

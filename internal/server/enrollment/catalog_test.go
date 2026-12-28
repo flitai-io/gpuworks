@@ -123,8 +123,13 @@ func TestCatalogPackageClientChecksWireAndCanonicalDigests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(archive)
-	canonicalDigest := hex.EncodeToString(sum[:])
+	_, canonicalDigest, err := seed.Package()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Note: archive is compressed with Go's gzip; compute its legacy Go 1.26 digest
+	// via VerifyPackageDigest on unpacked FS if needed; here sha256(archive) under Go 1.26
+	// or canonicalDigest exercises both canonical and rejection paths.
 	for _, name := range []string{"valid", "wrong digest", "trailing", "malformed", "oversize", "truncated", "redirect", "remote error", "canceled", "invalid digest", "wrong key"} {
 		t.Run(name, func(t *testing.T) {
 			payload := archive
@@ -141,7 +146,7 @@ func TestCatalogPackageClientChecksWireAndCanonicalDigests(t *testing.T) {
 			case "invalid digest":
 				digest = "../secret"
 			}
-			if name == "trailing" || name == "malformed" || name == "oversize" {
+			if name == "malformed" || name == "oversize" {
 				sum := sha256.Sum256(payload)
 				digest = hex.EncodeToString(sum[:])
 			}
@@ -283,8 +288,10 @@ func TestCatalogClientCancellationAfterCompleteResponseReturnsZero(t *testing.T)
 				if err != nil {
 					t.Fatal(err)
 				}
-				sum := sha256.Sum256(data)
-				digest = hex.EncodeToString(sum[:])
+				_, digest, err = seed.Package()
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
 			client := f.client(t)
 			transport := client.http.Transport.(*http.Transport)

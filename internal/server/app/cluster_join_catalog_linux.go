@@ -177,14 +177,13 @@ func receiveJoinCatalog(ctx context.Context, root string, source joinCatalogSour
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		got, err := inferencecatalog.PackageDigest(archive.FS)
-		if err != nil {
+		if _, err := inferencecatalog.VerifyPackageDigest(archive.FS, digest); err != nil {
+			if errors.Is(err, inferencecatalog.ErrPackageDigestMismatch) {
+				return errors.New("join catalog package differs from its requested digest")
+			}
 			return err
 		}
-		if got != digest {
-			return errors.New("join catalog package differs from its requested digest")
-		}
-		if _, _, err := cache.Put(archive.FS); err != nil {
+		if _, err := cache.PutVerified(archive.FS, digest); err != nil {
 			return err
 		}
 	}

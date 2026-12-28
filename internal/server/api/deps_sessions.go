@@ -108,6 +108,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"CatalogPackages.PutLoaded":                memberNone,
 	"CatalogPackages.PutOfficial":              memberNone,
 	"CatalogPackages.PutReceived":              memberNone,
+	"CatalogPackages.PutVerified":              memberNone,
 	"CatalogPackages.ReadAsset":                memberNone,
 	"CatalogPackages.ReadAssetContext":         memberNone,
 	"CatalogPackages.ReadDocumentation":        memberNone,
