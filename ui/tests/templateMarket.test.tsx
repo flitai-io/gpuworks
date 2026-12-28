@@ -64,6 +64,11 @@ test("market composes filters and binds each cursor to the local search without 
   assert.ok(screen.getByText(/Catalog last verified/).closest(".resource-table-toolbar-right"));
   assert.equal(screen.getByRole("button", { name: "Filters" }).getAttribute("aria-expanded"), "true");
   assert.equal(screen.getAllByRole("textbox").length, 1);
+  for (const name of ["vLLM", "SGLang"]) {
+    const logo = screen.getByRole("button", { name }).querySelector("img");
+    assert.equal(logo?.getAttribute("src"), `/assets/engine-logos/${name.toLowerCase()}.svg`);
+    assert.equal(logo?.alt, "");
+  }
   await user.click(screen.getByRole("button", { name: "vLLM" }));
   await screen.findByText("author-a");
   await user.click(within(screen.getByRole("group", { name: /NVIDIA/i })).getByRole("button", { name: "H20" }));
@@ -88,6 +93,129 @@ test("market composes filters and binds each cursor to the local search without 
   assert.equal(paths.at(-1), "/api/v1/community/plans?q=qwen+5090&limit=20");
 });
 
+test("market provider selection includes other pages, resets the cursor and keeps search and source", async t => {
+  const requests: URLSearchParams[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requests.push(new URL(url, "http://localhost").searchParams);
+    return Response.json({ ...first, provider_counts: { "deepseek-ai": 1, qwen: 20 } });
+  });
+  const user = mount("&q=chat&source=official&provider=Qwen&cursor=next&index_revision=9");
+  await screen.findByText("author-a");
+  assert.deepEqual(requests[0].getAll("provider"), ["qwen"]);
+  assert.equal(requests[0].get("cursor"), "next");
+  const providers = within(screen.getByRole("group", { name: "Model provider" }));
+  assert.equal(providers.getByRole("button", { name: /^Qwen20$/ }).getAttribute("aria-pressed"), "true");
+  providers.getByRole("button", { name: /^DeepSeek1$/ }).focus();
+  await user.keyboard("{Enter}{Escape}");
+  await waitFor(() => assert.deepEqual(requests.at(-1)?.getAll("provider"), ["qwen", "deepseek-ai"]));
+  const query = requests.at(-1)!;
+  assert.ok(!query.has("cursor") && !query.has("index_revision"));
+  assert.equal(query.get("source"), "official");
+  assert.equal(query.get("q"), "chat");
+  await user.click(await screen.findByRole("button", { name: "Next page" }));
+  await waitFor(() => assert.equal(requests.at(-1)?.get("cursor"), "next"));
+  assert.deepEqual(requests.at(-1)?.getAll("provider"), ["qwen", "deepseek-ai"]);
+  await user.click(screen.getByRole("button", { name: "Clear filters" }));
+  await waitFor(() => assert.equal(requests.at(-1)?.has("provider"), false));
+  assert.equal(requests.at(-1)?.get("q"), "chat");
+});
+
+test("market chip vendors and watched models share a row, a cursor reset and a single All action", async t => {
+  const paths: URLSearchParams[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    paths.push(new URL(url, "http://localhost").searchParams);
+    return Response.json({ ...first, provider_counts: { qwen: 20 }, gpu_vendor_counts: { nvidia: 11, ascend: 9, amd: 0 } });
+  });
+  const user = mount("&cursor=next&index_revision=9&gpu_vendor=Ascend");
+  await screen.findByText("author-a");
+  const brands = within(screen.getByRole("group", { name: "Chip vendor" }));
+  assert.equal(brands.getByRole("button", { name: /Ascend/i }).getAttribute("aria-pressed"), "true");
+  assert.equal(brands.queryByRole("button", { name: /AMD/i }), null);
+  const chip = within(screen.getByRole("group", { name: /NVIDIA/i })).getByRole("button", { name: "H20" });
+  await user.click(chip);
+  await waitFor(() => assert.equal(paths.at(-1)?.get("gpu"), "NVIDIA H20"));
+  assert.deepEqual(paths.at(-1)?.getAll("gpu_vendor"), ["ascend"]);
+  assert.equal(paths.at(-1)?.has("cursor"), false);
+  await user.click(brands.getByRole("button", { name: /NVIDIA/i }));
+  await waitFor(() => assert.deepEqual(paths.at(-1)?.getAll("gpu_vendor"), ["ascend", "nvidia"]));
+  await user.click(within(chip.closest("section")!).getByRole("button", { name: "All" }));
+  await waitFor(() => assert.equal(paths.at(-1)?.has("gpu_vendor"), false));
+  assert.equal(paths.at(-1)?.has("gpu"), false);
+});
+
+test("only providers with matching plans are offered and a selected provider stays removable when collapsed", async t => {
+  const common = Object.fromEntries(Array.from({ length: 10 }, (_, index) => ["model-" + index, 2]));
+  t.mock.method(api.community, "plans", async () => ({
+    ...first, provider_counts: { ...common, qwen: 1, "deepseek-ai": 0 },
+  }));
+  const user = mount();
+  await screen.findByText("author-a");
+  const providers = within(screen.getByRole("group", { name: "Model provider" }));
+  assert.equal(providers.queryByRole("button", { name: /^Qwen/ }), null);
+  const more = providers.getByRole("button", { name: "Show 1 more" });
+  assert.equal(more.parentElement, providers.getByRole("button", { name: "All" }).parentElement);
+  await user.click(more);
+  assert.equal(providers.queryByRole("button", { name: /^DeepSeek/ }), null);
+  await user.click(providers.getByRole("button", { name: "Qwen1" }));
+  const before = providers.getAllByRole("button").map(button => button.textContent);
+  await user.click(screen.getByRole("button", { name: "vLLM" }));
+  await screen.findByText("author-a");
+  assert.deepEqual(providers.getAllByRole("button").map(button => button.textContent), before);
+  assert.equal(providers.getByRole("button", { name: "Qwen1" }).getAttribute("aria-pressed"), "true");
+  await user.click(providers.getByRole("button", { name: "Qwen1" }));
+  assert.equal(providers.getByRole("button", { name: "All" }).getAttribute("aria-pressed"), "true");
+});
+
+test("market types hide empty options even after selection and support clearing filters", async t => {
+  const paths: URLSearchParams[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    const params = new URL(url, "http://localhost").searchParams;
+    paths.push(params);
+    return Response.json({ ...first, operation_counts: params.has("engine") ? { "openai.embeddings": 0 } :
+      { "openai.chat": 2, "openai.embeddings": 3, "openai.rerank": 0 } });
+  });
+  const user = mount("&provider=qwen&cursor=next&index_revision=9");
+  await screen.findByText("author-a");
+  const types = within(screen.getByRole("group", { name: "Filter by task type" }));
+  assert.deepEqual(types.getAllByRole("button").map(b => b.textContent), ["All", "Chat2", "Embeddings3"]);
+  assert.equal(paths[0].has("operation"), false);
+  await user.click(types.getByRole("button", { name: "Embeddings3" }));
+  await user.click(types.getByRole("button", { name: "Chat2" }));
+  await waitFor(() => assert.deepEqual(paths.at(-1)?.getAll("operation"), ["openai.embeddings", "openai.chat"]));
+  assert.equal(paths.at(-1)?.has("cursor"), false);
+  assert.equal(paths.at(-1)?.get("provider"), "qwen");
+  await user.click(screen.getByRole("button", { name: "vLLM" }));
+  await waitFor(() => assert.deepEqual(types.getAllByRole("button").map(b => b.textContent), ["All", "Chat"]));
+  assert.ok(types.getByRole("button", { name: "Chat" }).hasAttribute("disabled"));
+  await user.click(screen.getByRole("button", { name: "Clear filters" }));
+  await waitFor(() => assert.equal(paths.at(-1)?.has("operation"), false));
+});
+
+test("more types expands in the badge row and keeps selected types visible after collapsing", async t => {
+  const keys = ["openai.chat", "openai.completions", "openai.embeddings", "openai.rerank", "openai.audio.transcribe",
+    "openai.audio.speech", "openai.image.generate", "openai.image.edit"];
+  t.mock.method(api.community, "plans", async () => ({ ...first, operation_counts: Object.fromEntries(keys.map(k => [k, 2])) }));
+  const user = mount();
+  await screen.findByText("author-a");
+  const types = within(screen.getByRole("group", { name: "Filter by task type" }));
+  assert.equal(types.queryByRole("button", { name: /^Image generation/ }), null);
+  await user.click(types.getByRole("button", { name: "Show 2 more types" }));
+  await user.click(types.getByRole("button", { name: /^Image generation/ }));
+  await user.click(types.getByRole("button", { name: "Show fewer types" }));
+  assert.equal(types.getByRole("button", { name: /^Image generation/ }).getAttribute("aria-pressed"), "true");
+  assert.ok(types.getByRole("button", { name: "Show 1 more type" }));
+});
+
+test("market splits dated release labels without losing the complete version", async t => {
+  const version = "nightly-2026-12-27.89e9bc51";
+  t.mock.method(api.community, "plans", async () => ({ ...first, items: [{ ...plan, version }, other] }));
+  mount();
+  const cell = await screen.findByTitle(version);
+  assert.ok(within(cell).getByText("nightly"));
+  assert.ok(within(cell).getByText("2026-12-27.89e9bc51"));
+  assert.equal(screen.getByTitle("v1").textContent, "v1");
+});
+
 test("retrying chip discovery preserves the filtered catalog and its search", async t => {
   const plans = t.mock.method(api.community, "plans", async () => first);
   const chips = t.mock.method(api, "inferenceTemplateChips", async () => ({ items: [] }));
@@ -100,7 +228,7 @@ test("retrying chip discovery preserves the filtered catalog and its search", as
   assert.equal(screen.queryByText(/Could not load chip models/), null);
   assert.equal((screen.getByRole("textbox") as HTMLInputElement).value, "qwen");
   assert.equal(plans.mock.callCount(), 1);
-  assert.equal(plans.mock.calls[0].arguments[0].source, "community");
+  assert.deepEqual(plans.mock.calls[0].arguments[0].source, ["community"]);
   assert.equal(chips.mock.callCount(), 2);
 });
 
@@ -133,9 +261,13 @@ test("market filters remain selectable on empty results and search does not need
   await user.type(screen.getByRole("textbox"), "qwen");
   await waitFor(() => assert.equal(plans.mock.calls.at(-1)?.arguments[0].q, "qwen"));
   const query = plans.mock.calls.at(-1)?.arguments[0];
-  assert.equal(query.source, "community");
-  assert.equal(query.engine, "sglang");
-  assert.equal(query.gpu, "H20");
+  assert.deepEqual(query.source, ["official", "community"]);
+  assert.deepEqual(query.engine, ["sglang"]);
+  assert.deepEqual(query.gpu, ["H20"]);
+  await user.click(screen.getByRole("button", { name: "vLLM" }));
+  await waitFor(() => assert.deepEqual(plans.mock.calls.at(-1)?.arguments[0].engine, ["sglang", "vllm"]));
+  await user.click(screen.getByRole("button", { name: "Official" }));
+  await waitFor(() => assert.deepEqual(plans.mock.calls.at(-1)?.arguments[0].source, ["community"]));
 });
 
 test("changed catalog restarts the same filtered search and expired pages disable release reads", async t => {
@@ -151,7 +283,7 @@ test("changed catalog restarts the same filtered search and expired pages disabl
   assert.equal(retried.cursor, undefined);
   assert.equal(retried.index_revision, undefined);
   assert.equal(retried.q, "abc");
-  assert.equal(retried.source, "official");
+  assert.deepEqual(retried.source, ["official"]);
   const button = within(screen.getByRole("table")).getByRole("button", { name: "H20" });
   assert.ok(button.hasAttribute("disabled") || button.getAttribute("aria-disabled") === "true");
   await user.click(screen.getByRole("button", { name: "Refresh catalog" }));

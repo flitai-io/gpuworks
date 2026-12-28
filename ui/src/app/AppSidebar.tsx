@@ -22,7 +22,7 @@ const LockedIcon = ConsoleIcon.locked;
 export default function AppSidebar() {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  const { state, toggle } = useSidebar();
+  const { state, toggle, isBreakpointCollapsed } = useSidebar();
   const navGroups = useConsoleNavGroups();
   const selected = selectedNavKey(pathname, navGroups);
   const collapsed = state === "collapsed";
@@ -31,6 +31,7 @@ export default function AppSidebar() {
     <Sidebar
       collapsible="icon"
       width="200px"
+      data-breakpoint-collapsed={isBreakpointCollapsed || undefined}
       ariaLabel={t("header.navigation")}
       // Same grey as the top bar and the frame, with no rule against the page:
       // the white page panel is the boundary (ui-guidelines 9.2).

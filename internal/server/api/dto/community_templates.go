@@ -45,16 +45,19 @@ type CommunityCatalogAccess struct {
 // Online catalog contract. It is separate from CommunityPlans (the original
 // unpaged response) and CommunityPreview (the only DTO carrying a ticket).
 type CommunityCatalogQuery struct {
-	ModelKey       string `json:"model_key,omitempty"`
-	Hub            string `json:"hub,omitempty"`
-	Q              string `json:"q,omitempty"`
-	Source         string `json:"source,omitempty"`
-	Engine         string `json:"engine,omitempty"`
-	GPU            string `json:"gpu,omitempty"`
-	CompatibleOnly bool   `json:"compatible_only,omitempty"`
-	Limit          int    `json:"limit"`
-	Cursor         string `json:"cursor,omitempty"`
-	IndexRevision  int64  `json:"index_revision,omitempty"`
+	ModelKey       string   `json:"model_key,omitempty"`
+	Providers      []string `json:"provider,omitempty"`
+	Operations     []string `json:"operation,omitempty"`
+	Hub            string   `json:"hub,omitempty"`
+	Q              string   `json:"q,omitempty"`
+	Sources        []string `json:"source,omitempty"`
+	Engines        []string `json:"engine,omitempty"`
+	GPUs           []string `json:"gpu,omitempty"`
+	GPUVendors     []string `json:"gpu_vendor,omitempty"`
+	CompatibleOnly bool     `json:"compatible_only,omitempty"`
+	Limit          int      `json:"limit"`
+	Cursor         string   `json:"cursor,omitempty"`
+	IndexRevision  int64    `json:"index_revision,omitempty"`
 }
 
 type CommunityGPU struct {
@@ -111,17 +114,20 @@ type CommunityCatalogItem struct {
 }
 
 type CommunityCatalogPage struct {
-	Items          []CommunityCatalogItem `json:"items"`
-	Engines        []string               `json:"engines,omitempty"`
-	Total          int                    `json:"total"`
-	IndexRevision  int64                  `json:"index_revision"`
-	Page           int                    `json:"page,omitempty"`
-	PreviousCursor *string                `json:"previous_cursor,omitempty"`
-	NextCursor     *string                `json:"next_cursor"`
-	LastCursor     *string                `json:"last_cursor,omitempty"`
-	LastVerifiedAt *time.Time             `json:"last_verified_at"`
-	Expired        bool                   `json:"expired"`
-	SyncFailed     bool                   `json:"sync_failed,omitempty"`
+	Items           []CommunityCatalogItem `json:"items"`
+	Engines         []string               `json:"engines,omitempty"`
+	ProviderCounts  map[string]int         `json:"provider_counts,omitempty"`
+	GPUVendorCounts map[string]int         `json:"gpu_vendor_counts,omitempty"`
+	OperationCounts map[string]int         `json:"operation_counts,omitempty"`
+	Total           int                    `json:"total"`
+	IndexRevision   int64                  `json:"index_revision"`
+	Page            int                    `json:"page,omitempty"`
+	PreviousCursor  *string                `json:"previous_cursor,omitempty"`
+	NextCursor      *string                `json:"next_cursor"`
+	LastCursor      *string                `json:"last_cursor,omitempty"`
+	LastVerifiedAt  *time.Time             `json:"last_verified_at"`
+	Expired         bool                   `json:"expired"`
+	SyncFailed      bool                   `json:"sync_failed,omitempty"`
 }
 
 // Unsigned display fields, joined only after checking all three IDs.

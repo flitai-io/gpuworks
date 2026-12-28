@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
@@ -33,7 +35,19 @@ func parseCatalogQuery(raw string) (dto.CommunityCatalogQuery, bool, error) {
 	}
 	paged := false
 	invalidPage := func() error { return productError(ErrorListPageInvalid, "invalid catalog limit or cursor", nil) }
+	multiple := map[string]*[]string{
+		"source": &q.Sources, "engine": &q.Engines, "gpu": &q.GPUs,
+		"provider": &q.Providers, "operation": &q.Operations, "gpu_vendor": &q.GPUVendors,
+	}
 	for name, values := range args {
+		if dest := multiple[name]; dest != nil {
+			paged = true
+			*dest, err = catalogFilterValues(name, values)
+			if err != nil {
+				return q, false, err
+			}
+			continue
+		}
 		if len(values) != 1 || len(values[0]) > 512 {
 			return q, false, listFilterError(name, "")
 		}
@@ -51,15 +65,6 @@ func parseCatalogQuery(raw string) (dto.CommunityCatalogQuery, bool, error) {
 				return q, false, listFilterError(name, v)
 			}
 			q.ModelKey = v
-		case "source":
-			if v != "community" && v != "official" {
-				return q, false, listFilterError(name, v)
-			}
-			q.Source = v
-		case "engine":
-			q.Engine = v
-		case "gpu":
-			q.GPU = v
 		case "compatible_only":
 			if v != "true" && v != "false" {
 				return q, false, listFilterError(name, v)
@@ -88,6 +93,40 @@ func parseCatalogQuery(raw string) (dto.CommunityCatalogQuery, bool, error) {
 		return q, false, invalidPage()
 	}
 	return q, paged, nil
+}
+
+// A selection is a set. Keep it stable in cursors regardless of click order.
+func catalogFilterValues(name string, values []string) ([]string, error) {
+	var keys []string
+	for _, raw := range values {
+		if len(raw) > 512 {
+			return nil, listFilterError(name, "")
+		}
+		v := strings.TrimSpace(raw)
+		switch name {
+		case "operation":
+			v = strings.ToLower(v)
+			if _, known := inferenceapi.Lookup(v); !known && v != "other" {
+				return nil, listFilterError(name, v)
+			}
+		case "provider", "gpu_vendor":
+			v = strings.ToLower(v)
+			if strings.Contains(v, "/") || inferencecatalog.ValidateModelID(v) != nil {
+				return nil, listFilterError(name, v)
+			}
+		case "source":
+			if v != "community" && v != "official" {
+				return nil, listFilterError(name, v)
+			}
+		case "engine":
+			v = strings.ToLower(v)
+		}
+		if v != "" {
+			keys = append(keys, v)
+		}
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys), nil
 }
 
 func (a *apiHandlers) communityPlanDetail(w http.ResponseWriter, r *http.Request) {

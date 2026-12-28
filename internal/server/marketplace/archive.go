@@ -110,15 +110,22 @@ func unpack(data []byte) (fstest.MapFS, string, error) {
 		if h.Typeflag != tar.TypeReg || len(files) >= maxFiles || h.Size < 0 || h.Size >= budget.N {
 			return nil, "", ErrArtifact
 		}
-		if path.Base(name) == "model.yaml" {
-			if model != "" || !strings.HasPrefix(name, "models/") {
-				return nil, "", ErrArtifact
-			}
-			model = name
-		}
 		raw, err := io.ReadAll(tr)
 		if err != nil || int64(len(raw)) != h.Size {
 			return nil, "", ErrArtifact
+		}
+		// Only the primary carries a release header. Other model documents
+		// must be bound as metadata by the same signed manifest.
+		if path.Base(name) == "model.yaml" {
+			if !strings.HasPrefix(name, "models/") {
+				return nil, "", ErrArtifact
+			}
+			if bytes.HasPrefix(raw, []byte(headerPrefix)) {
+				if model != "" {
+					return nil, "", ErrArtifact
+				}
+				model = name
+			}
 		}
 		files[name] = &fstest.MapFile{Data: raw, Mode: 0444}
 	}

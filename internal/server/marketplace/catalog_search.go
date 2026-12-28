@@ -44,6 +44,31 @@ func (p Plan) matchesPlanningGPU(input string, gpu chipmatch.GPU, known bool) bo
 	return p.matches(gpu)
 }
 
+type planningTarget struct {
+	name  string
+	gpu   chipmatch.GPU
+	known bool
+}
+
+func planningTargets(names []string, visible []chipmatch.GPU) []planningTarget {
+	targets := make([]planningTarget, 0, len(names))
+	for _, name := range names {
+		device, known := catalogDevice(name)
+		// A detected chip can be newer than the planning catalog. Only use
+		// exact names from the caller's visible, schedulable inventory.
+		if !known {
+			for _, gpu := range visible {
+				if strings.EqualFold(gpu.Name, name) {
+					device, known = gpu, true
+					break
+				}
+			}
+		}
+		targets = append(targets, planningTarget{name, device, known})
+	}
+	return targets
+}
+
 func catalogDevice(name string) (chipmatch.GPU, bool) {
 	if gpu, ok := searchDevices[strings.Join(strings.Fields(strings.ToLower(name)), " ")]; ok {
 		return gpu, true

@@ -25,6 +25,11 @@ func keyPair(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 
 func channel(t *testing.T, asset bool) (fstest.MapFS, Request, distribution.Keys, ed25519.PrivateKey) {
 	t.Helper()
+	return fixtureChannel(t, asset, false)
+}
+
+func fixtureChannel(t *testing.T, asset, draft bool) (fstest.MapFS, Request, distribution.Keys, ed25519.PrivateKey) {
+	t.Helper()
 	req := Request{"nightly", "catalog-1", "qwen/qwen3-8b", "h20-bf16-vllm", "flitai", "rel-fixture-a", "v1.0"}
 	sp := ic.InferenceSpec{
 		Name: req.Spec, Scenario: "balanced", Engine: "vllm", WeightBytes: 16397461266,
@@ -49,6 +54,18 @@ func channel(t *testing.T, asset bool) (fstest.MapFS, Request, distribution.Keys
 	other.Name = "other"
 	other.Assets = nil
 	catalog := ic.FlatCatalog{Models: []ic.InferenceModel{{ModelID: req.Model, Source: "user", DisplayTitle: "Qwen3-8B", ContextLength: 32768, Specs: []ic.InferenceSpec{sp, other}}}}
+	if draft {
+		target := &catalog.Models[0].Specs[0]
+		target.Args = append(target.Args, "--draft-model", "/models/draft")
+		target.Components = []ic.Component{
+			{Name: "target", Role: "primary", MountPath: "/models/target", Weights: sp.Weights, WeightBytes: sp.WeightBytes},
+			{Name: "draft", Role: "speculative_draft", ModelID: "a/draft", MountPath: "/models/draft", WeightBytes: 1024,
+				Weights: ic.Weights{Quantization: "bf16", Sources: []ic.WeightSource{{Provider: "modelscope", RepoID: "a/draft"}}}},
+		}
+		// The draft sorts first and has a deployment of its own. Only its
+		// metadata may be included in the selected release.
+		catalog.Models = append(catalog.Models, ic.InferenceModel{ModelID: "a/draft", DisplayTitle: "Draft", Specs: []ic.InferenceSpec{other}})
+	}
 	tree, err := ic.BuildPackageFS("2026-12-17T00:00:00Z", catalog, files)
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +93,46 @@ func channel(t *testing.T, asset bool) (fstest.MapFS, Request, distribution.Keys
 		t.Fatal(err)
 	}
 	return fstest.MapFS{req.Channel + ".json": {Data: signed}, name: {Data: archive.Bytes()}}, req, distribution.Keys{"channel": public}, private
+}
+
+func TestOfficialComponentProof(t *testing.T) {
+	for _, archive := range []bool{false, true} {
+		dir, req, keys, _ := fixtureChannel(t, archive, true)
+		binding, raw, err := derive(dir, req, keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m Manifest
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		if archive {
+			if len(m.Files) != 4 || m.Files[1].Path != "models/a/draft/model.yaml" {
+				t.Fatalf("missing draft metadata: %+v", m.Files)
+			}
+		} else if len(m.Files) != 1 || m.Files[0].Path != "model.yaml" {
+			t.Fatal("flat release must contain one file")
+		}
+		pub, key := keyPair(t)
+		proof, err := sign(dir, req, raw, "official", key, keys)
+		if err != nil || Verify(proof, binding, distribution.Keys{"official": pub}) != nil {
+			t.Fatalf("component proof failed: %v", err)
+		}
+		// The channel signer must independently commit to the draft, even
+		// when it is contained in the same YAML file as the primary.
+		index := 0
+		if archive {
+			index = 1
+		}
+		m.Files[index].SHA256 = hash([]byte("different metadata"))
+		changed, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sign(dir, req, changed, "official", key, keys); err == nil {
+			t.Fatal("signed a changed component document")
+		}
+	}
 }
 
 func TestOfficialProof(t *testing.T) {

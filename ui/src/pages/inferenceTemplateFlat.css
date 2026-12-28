@@ -8,11 +8,37 @@
   min-width: 0;
 }
 
+.template-related-filters {
+  container-type: inline-size;
+  position: sticky;
+  top: var(--app-header-height);
+  z-index: var(--layer-control);
+  max-height: 54svh;
+}
+.template-related-filters .template-filter-panel {
+  overflow-y: auto;
+  scroll-padding-top: 40px;
+  overscroll-behavior: contain;
+}
+.template-related-filters .template-filter-heading { position: sticky; top: 0; z-index: var(--layer-control); }
+@media (max-height: 639px) {
+  .template-related-body { overflow: visible; }
+}
+
 @media (min-height: 640px) {
   .template-record-page {
     height: calc(100svh - var(--app-header-height) - var(--app-frame-gap) - 54px);
     min-height: 0;
   }
+  /* Only the cards scroll. The filter controls stay below the tab strip
+     without covering a focused card when returning from a profile. */
+  .template-related-body :is([data-slot="page-columns"], [data-slot="page-primary"], [role="tabpanel"]), .template-related {
+    min-height: 0;
+    height: 100%;
+  }
+  .template-related { display: flex; flex-direction: column; }
+  .template-related-filters { position: static; flex: none; max-height: max(10rem, 54%); }
+  .template-related-results { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
 }
 
 .template-detail-loading {

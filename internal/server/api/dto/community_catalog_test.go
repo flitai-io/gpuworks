@@ -15,8 +15,12 @@ func TestCommunityCatalogWire(t *testing.T) {
 		value any
 		want  string
 	}{
-		{"query", CommunityCatalogQuery{Hub: "flitai", Q: "Qwen", Engine: "vllm", GPU: "H20", Source: "community", CompatibleOnly: true, Limit: 1, IndexRevision: 17, Cursor: "opaque"},
-			`{"hub":"flitai","q":"Qwen","source":"community","engine":"vllm","gpu":"H20","compatible_only":true,"limit":1,"cursor":"opaque","index_revision":17}`},
+		{"query", CommunityCatalogQuery{Hub: "flitai", Q: "Qwen", Engines: []string{"vllm"}, GPUs: []string{"H20"}, Sources: []string{"community"}, CompatibleOnly: true, Limit: 1, IndexRevision: 17, Cursor: "opaque"},
+			`{"hub":"flitai","q":"Qwen","source":["community"],"engine":["vllm"],"gpu":["H20"],"compatible_only":true,"limit":1,"cursor":"opaque","index_revision":17}`},
+		{"provider", CommunityCatalogQuery{Providers: []string{"baai", "qwen"}, Limit: 20},
+			`{"provider":["baai","qwen"],"limit":20}`},
+		{"operation", CommunityCatalogQuery{Operations: []string{"openai.chat", "other"}, Limit: 20},
+			`{"operation":["openai.chat","other"],"limit":20}`},
 		{"empty", CommunityCatalogPage{Items: []CommunityCatalogItem{}},
 			`{"items":[],"total":0,"next_cursor":null,"index_revision":0,"last_verified_at":null,"expired":false}`},
 		{"failed refresh", CommunityCatalogPage{Items: []CommunityCatalogItem{}, IndexRevision: 17, SyncFailed: true},
@@ -41,7 +45,7 @@ func TestCommunityCatalogWire(t *testing.T) {
 }
 
 func TestCommunityCatalogPaginationWire(t *testing.T) {
-	const raw = `{"items":[],"engines":["sglang","vllm"],"total":0,"page":1,"next_cursor":null,"index_revision":17,"last_verified_at":null,"expired":false}`
+	const raw = `{"items":[],"engines":["sglang","vllm"],"provider_counts":{"baai":1,"qwen":3},"gpu_vendor_counts":{"nvidia":4},"operation_counts":{"openai.chat":2},"total":0,"page":1,"next_cursor":null,"index_revision":17,"last_verified_at":null,"expired":false}`
 	var empty CommunityCatalogPage
 	roundTripMarketJSON(t, raw, &empty)
 	if empty.Page != 1 || empty.PreviousCursor != nil || empty.LastCursor != nil || !reflect.DeepEqual(empty.Engines, []string{"sglang", "vllm"}) {

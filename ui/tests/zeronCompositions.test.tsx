@@ -243,6 +243,27 @@ test("a pending confirmation cannot be dismissed and a non-Error failure shows t
   assert.equal(screen.queryByRole("alert"), null, "reopening clears the previous failure");
 });
 
+test("filter chips toggle several values independently and reset to All", async () => {
+  function Example() {
+    const [value, setValue] = useState<string[]>([]);
+    return <FilterChips multiple label="Capability" allLabel="All" value={value} onChange={setValue}
+      items={[{ value: "chat", label: "Chat" }, { value: "embed", label: "Embedding" }]} />;
+  }
+  mount(<Example />);
+  const user = userEvent.setup();
+  const buttons = screen.getAllByRole("button");
+  const pressed = () => buttons.filter(item => item.getAttribute("aria-pressed") === "true").map(item => item.textContent);
+  assert.deepEqual(pressed(), ["All"]);
+  await user.click(buttons[1]);
+  buttons[2].focus();
+  await user.keyboard("{Enter}");
+  assert.deepEqual(pressed(), ["Chat", "Embedding"]);
+  await user.click(buttons[1]);
+  assert.deepEqual(pressed(), ["Embedding"]);
+  await user.click(buttons[0]);
+  assert.deepEqual(pressed(), ["All"]);
+});
+
 test("filter chips mark the chosen one pressed, show counts and report presses", async () => {
   const chosen: string[] = [];
   function Example() {

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -49,8 +50,11 @@ type previewFile struct {
 // as the channel signer from an already validated single-spec catalog.
 // Only the platform can attest to the identity of a community publisher.
 // The exposures it returns follow this server's rules and can go beyond the
-// ones the signer declared.
+// ones the signer declared. On success doc is ordered with its primary first.
 func Reconstruct(doc ic.FlatCatalog, tree fs.FS, declared Manifest) (Manifest, []Exposure, string, error) {
+	if len(doc.Models) > 1 && declared.Source != "official" {
+		return Manifest{}, nil, "", errors.New("only official releases may include component models")
+	}
 	req := Request{Model: declared.ModelKey, Spec: declared.SpecName, Hub: declared.HubID,
 		ReleaseID: declared.ReleaseID, Version: declared.Version}
 	m, err := project(req, doc, tree)
@@ -71,33 +75,43 @@ func Reconstruct(doc ic.FlatCatalog, tree fs.FS, declared Manifest) (Manifest, [
 
 func project(req Request, doc ic.FlatCatalog, tree fs.FS) (Manifest, error) {
 	var m Manifest
-	if len(doc.Models) != 1 || len(doc.Models[0].Specs) != 1 {
-		return m, errors.New("expected one self-contained spec")
+	if err := ic.ValidateFlatCatalog(&doc); err != nil {
+		return m, err
+	}
+	if err := doc.OrderSingleDeployment(); err != nil {
+		return m, err
 	}
 	model := &doc.Models[0]
 	model.ReadmeEN, model.ReadmeZHCN = "", ""
 	sp := model.Specs[0]
-	if model.ModelID != req.Model || sp.Name != req.Spec || len(sp.Weights.Sources) == 0 {
-		return m, errors.New("selection or weights missing")
+	if model.ModelID != req.Model || sp.Name != req.Spec {
+		return m, errors.New("unexpected model or spec")
 	}
-	for _, src := range sp.Weights.Sources {
-		if (src.Provider != "huggingface" && src.Provider != "modelscope") || src.RepoID == "" {
-			return m, errors.New("non-public weights")
+	public := func(w ic.Weights) bool {
+		for _, src := range w.Sources {
+			if (src.Provider != "huggingface" && src.Provider != "modelscope") || src.RepoID == "" {
+				return false
+			}
 		}
+		return len(w.Sources) > 0
+	}
+	if !public(sp.Weights) {
+		return m, errors.New("non-public weights")
 	}
 	for _, c := range sp.Components {
-		if c.ModelID != "" && c.ModelID != req.Model {
-			return m, errors.New("cross-model dependency")
+		if !public(c.Weights) {
+			return m, errors.New("non-public component weights")
 		}
-	}
-	if err := ic.ValidateFlatCatalog(&doc); err != nil {
-		return m, err
 	}
 	wire, err := declaredModel(*model, tree)
 	if err != nil {
 		return m, err
 	}
-	flat, err := yaml.Marshal(ic.FlatCatalog{Models: []ic.InferenceModel{wire}})
+	// Bind all referenced metadata in the flat preview as well as the
+	// individual package files. Retain the publisher's asset declarations.
+	declared := ic.FlatCatalog{Models: slices.Clone(doc.Models)}
+	declared.Models[0] = wire
+	flat, err := yaml.Marshal(declared)
 	if err != nil {
 		return m, err
 	}

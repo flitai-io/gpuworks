@@ -24,8 +24,15 @@ export function TemplateName({ modelID, children }: { modelID: string; children:
   return <div className="flex w-full min-w-0 items-center gap-2">
     <OrganizationAvatar modelID={modelID} size={28} />
     <div className="min-w-0">
-      <div className="truncate">{children}</div>
+      <div className="min-w-0">{children}</div>
       <span className="resource-table-sub" title={modelID}>{modelID}</span>
     </div>
   </div>;
+}
+
+export function TemplateVersion({ version }: { version: string }) {
+  const dated = /^(nightly|release)-(\d{4}-\d{2}-\d{2}\.[\da-f]+)$/i.exec(version);
+  return <span className="block whitespace-normal [overflow-wrap:anywhere]" title={version}>
+    {dated ? <>{dated[1]}<span className="resource-table-sub">{dated[2]}</span></> : version}
+  </span>;
 }

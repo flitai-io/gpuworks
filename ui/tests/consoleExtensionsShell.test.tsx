@@ -137,6 +137,20 @@ const settingsCategories = () => { const nav = settingsNav(); return nav ? withi
 // The category the settings page shows is the menu link marked as the current page.
 const currentCategory = () => { const nav = settingsNav(); return nav ? within(nav).getAllByRole("link").find((link) => link.getAttribute("aria-current") === "page")?.textContent : undefined; };
 
+test("the compact sidebar constrains the rail only while collapsed", async t => {
+  const match = window.matchMedia;
+  t.mock.method(window, "matchMedia", (query: string) => ({ ...match(query), matches: query === "(max-width: 1279px)" }));
+  serve(() => Response.json({ edition: "community", features: [], nav: [], banners: [] }));
+  await mountApp("/audit");
+  const rail = menu().closest('[data-slot="sidebar"]')!;
+  assert.ok(rail.hasAttribute("data-breakpoint-collapsed"));
+  const user = userEvent.setup();
+  await user.click(within(menu()).getByRole("button", { name: common.header.expandNavigation }));
+  assert.equal(rail.hasAttribute("data-breakpoint-collapsed"), false);
+  await user.click(within(menu()).getByRole("button", { name: common.header.collapseNavigation }));
+  assert.ok(rail.hasAttribute("data-breakpoint-collapsed"));
+});
+
 test("with no extension the frame is the built-in one and reads the manifest once, for its banners", async () => {
   serve(() => Response.json({ edition: "community", features: [], nav: [], banners: [] }));
   await mountApp("/audit");

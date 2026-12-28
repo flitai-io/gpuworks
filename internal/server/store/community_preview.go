@@ -17,9 +17,23 @@ func (s *Store) communityPointers(ctx context.Context) *gorm.DB {
 const communityPointerFields = `c.copy_id, c.hub_id, c.plan_id, c.publisher_id, c.publisher_kind, c.revision, r.template_id, r.local_spec_name,
  r.release_id, r.version, m.model_id AS model_key, r.original_spec_name, r.manifest_sha, r.received_file_sha`
 
+// BuiltinContracts reads only the shared upstream specs. A user's own spec
+// with the same name cannot add a capability to a marketplace plan.
+func (s *Store) BuiltinContracts(ctx context.Context) ([]marketstate.BuiltinContract, error) {
+	var rows []marketstate.BuiltinContract
+	err := s.reader().WithContext(ctx).Table("inference_specs AS s").
+		Joins("JOIN inference_models AS m ON m.id = s.model_id").
+		Where("s.source = ? AND s.api_contract <> ''", "upstream").
+		Select("m.model_id AS model_key, s.name AS spec_name, s.engine, s.quantization, s.api_contract").
+		Scan(&rows).Error
+	return rows, err
+}
+
 func (s *Store) CommunityCopies(ctx context.Context) ([]marketstate.CommunityCurrent, error) {
 	var rows []marketstate.CommunityCurrent
-	err := s.communityPointers(ctx).Select(communityPointerFields).Order("c.hub_id, c.plan_id").Scan(&rows).Error
+	err := s.communityPointers(ctx).
+		Joins("LEFT JOIN inference_specs AS s ON s.model_id = r.template_id AND s.name = r.local_spec_name AND s.source = r.spec_source").
+		Select(communityPointerFields + ", s.api_contract").Order("c.hub_id, c.plan_id").Scan(&rows).Error
 	return rows, err
 }
 

@@ -158,8 +158,30 @@ func TestCommunityCatalogQuery(t *testing.T) {
 	if err != nil || !paged || q.ModelKey != "qwen/8b" {
 		t.Fatal("missing exact model filter")
 	}
+	q, paged, err = parseCatalogQuery("gpu_vendor=NVIDIA&gpu_vendor=ascend&gpu_vendor=nvidia&gpu=H100")
+	if err != nil || !paged || !slices.Equal(q.GPUVendors, []string{"ascend", "nvidia"}) || !slices.Equal(q.GPUs, []string{"H100"}) {
+		t.Fatalf("chip vendor or model: %+v, %v", q, err)
+	}
+	q, paged, err = parseCatalogQuery("provider=Qwen&provider=deepseek-ai&provider=qwen")
+	if err != nil || !paged || len(q.Providers) != 2 || q.Providers[0] != "deepseek-ai" || q.Providers[1] != "qwen" {
+		t.Fatalf("model providers: %+v, %v", q, err)
+	}
+	q, paged, err = parseCatalogQuery("operation=other&operation=openai.chat&operation=OpenAI.Chat")
+	if err != nil || !paged || !slices.Equal(q.Operations, []string{"openai.chat", "other"}) {
+		t.Fatalf("model types: %+v, %v", q, err)
+	}
+	for _, raw := range []string{"provider=", "provider=..", "provider=qwen&provider=a%2Fb", "provider=a+b", "operation=", "operation=openai.chat&operation=fake"} {
+		if _, _, err := parseCatalogQuery(raw); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+	q, paged, err = parseCatalogQuery("source=official&source=community&engine=vLLM&engine=SGLang&gpu=H20&gpu=A100&gpu=H20")
+	if err != nil || !paged || !slices.Equal(q.Sources, []string{"community", "official"}) ||
+		!slices.Equal(q.Engines, []string{"sglang", "vllm"}) || !slices.Equal(q.GPUs, []string{"A100", "H20"}) {
+		t.Fatalf("multiple market filters: %+v, %v", q, err)
+	}
 	q, paged, err = parseCatalogQuery("limit=1&source=community&gpu=H20&engine=vllm&compatible_only=true&cursor=x&index_revision=42")
-	if err != nil || !paged || !q.CompatibleOnly || q.Limit != 1 || q.IndexRevision != 42 || q.Source != "community" || q.GPU != "H20" || q.Engine != "vllm" {
+	if err != nil || !paged || !q.CompatibleOnly || q.Limit != 1 || q.IndexRevision != 42 || !slices.Equal(q.Sources, []string{"community"}) || !slices.Equal(q.GPUs, []string{"H20"}) || !slices.Equal(q.Engines, []string{"vllm"}) {
 		t.Fatal("lost filters")
 	}
 	for _, raw := range []string{"model_key=", "model_key=../x", "model_key=a&model_key=b", "limit=0", "limit=101", "cursor=x", "cursor=&index_revision=1", "index_revision=1", "limit=bad", "index_revision=-1&cursor=x", "compatible_only=1", "q=x&q=y", "source=all", "hub=f&hub=g", "gpu=%ff%", "endpoint=https://example.com", "release_id=x", "nodes=1"} {

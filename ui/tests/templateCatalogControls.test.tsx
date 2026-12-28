@@ -22,9 +22,9 @@ const wrap = (children: React.ReactNode) => <I18nextProvider i18n={i18n}>{childr
 
 test("hardware groups show one vendor logo for multiple models without explanatory legends", () => {
   const other = { vendor: "nvidia", name: "NVIDIA A100", display_name: "A100", cc: "8" };
-  const { container } = render(wrap(<TemplateHardwareFilters chips={[detected, other]} detectedKeys={new Set([chipKey(detected)])} value="" onChange={() => {}} />));
+  const { container } = render(wrap(<TemplateHardwareFilters chips={[detected, other]} detectedKeys={new Set([chipKey(detected)])} value={[]} onChange={() => {}} />));
   assert.equal(container.querySelectorAll('img[alt="NVIDIA"]').length, 1);
-  assert.ok(screen.getByRole("button", { name: "H100" }));
+  assert.ok(screen.getByRole("button", { name: "H100" }).querySelector('img[alt="NVIDIA"]'), "the logo wraps with its first chip");
   assert.ok(screen.getByRole("button", { name: "A100" }));
   assert.ok(screen.queryByText("Detected in this environment") === null);
   assert.ok(screen.queryByText("Hypothetical model") === null);
@@ -124,7 +124,7 @@ test("the hardware filter's brands follow the server's order once the dictionary
   const chips = [{ vendor: "example", name: "Example X1" }, { vendor: "amd", name: "AMD Radeon 8060S", arch_id: "gfx1151" }, detected];
   setVendorDictionary([]);
   try {
-    const { container } = render(wrap(<TemplateHardwareFilters chips={chips} detectedKeys={new Set<string>()} value="" onChange={() => {}} />));
+    const { container } = render(wrap(<TemplateHardwareFilters chips={chips} detectedKeys={new Set<string>()} value={[]} onChange={() => {}} />));
     const brands = () => [...container.querySelectorAll(".template-hardware-group .vendor-logo")].map((logo) => logo.className.replace(/.*vendor-logo-/, ""));
     assert.deepEqual(brands(), ["amd", "unknown", "nvidia"]);
     act(() => setVendorDictionary([...served.items, { id: "example", brand: "Example", frameworks: [], runtimes: [], features: [] }]));

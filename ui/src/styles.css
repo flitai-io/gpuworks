@@ -208,6 +208,11 @@
 .app-header-name { display: inline-block; max-width: 18em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 /* The side menu (Zeron Sidebar, AppSidebar.tsx) and the page share this row. */
 .app-body { display: flex; min-width: 0; }
+/* The labels disappear immediately at the compact breakpoint. Keep the icon
+   rail and its space in sync while the sidebar's width animation finishes. */
+.app-body > [data-breakpoint-collapsed] > :is([data-slot="sidebar-gap"], [data-slot="sidebar-panel-wrapper"]) {
+  max-width: var(--sidebar-width-collapsed);
+}
 /* Banners that only inform: one thin line above the top bar, staying with it (app/ConsoleBanners.tsx). */
 .console-top-banners { position: sticky; top: 0; z-index: 51; }
 .console-top-banner { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 30px; padding: 4px 40px 4px 16px; position: relative; border-bottom: 1px solid var(--border-subtle); background: var(--info-surface); color: var(--fg-default); font-size: var(--font-size-label); }
@@ -229,6 +234,7 @@
    follows; a logo wider than the box shrinks inside it. Sizing from the
    height also covers SVGs that declare only a viewBox. */
 .app-brand-logo { display: block; flex: none; width: auto; height: 24px; max-width: 160px; object-fit: contain; object-position: left center; }
+.app-header .app-brand-logo { max-width: min(160px, 100%); }
 .app-brand-sep { flex: none; width: 1px; height: 16px; background: var(--border); }
 .app-brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Shows the logo at its top bar size, inside a top-bar-high strip. */

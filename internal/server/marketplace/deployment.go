@@ -68,9 +68,9 @@ func (p *Previews) VerifyDeployment(ctx context.Context, request deployment.Revi
 		return nil, previewError(ErrMismatch)
 	}
 	if target.PrivateID == 0 {
-		rows, err := ic.ToFlatStoreModels(v.Catalog)
-		if err != nil || len(rows) != 1 || len(rows[0].Specs) != 1 || m.ModelKey != target.Model.ModelID ||
-			!target.MatchesCommunitySpec(rows[0].Specs[0]) {
+		in, err := ic.SingleCommunitySpec(v.Catalog)
+		if err != nil || m.ModelKey != target.Model.ModelID ||
+			!target.MatchesCommunitySpec(in.Model.Specs[0]) {
 			return nil, previewError(ErrMismatch)
 		}
 	}

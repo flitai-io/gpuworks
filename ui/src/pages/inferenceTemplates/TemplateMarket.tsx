@@ -4,6 +4,7 @@ import { useLocation, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, type CommunityCatalogItem, type CommunityCatalogPage, type CommunityCatalogQuery } from "../../api";
 import { APIError } from "../../apiError";
+import { catalogParams } from "../../api/communityTemplates";
 import { TemplateDataTable, type TemplateColumn } from "./TemplateDataTable";
 import { PAGE_SIZE_OPTIONS, loadColumnPrefs } from "../../components/resourceTable/columnPrefs";
 import { Badge } from "../../components/ui/badge";
@@ -19,26 +20,29 @@ import { OnlineRelease } from "./OnlineRelease";
 import { releaseQuery, requestedRelease } from "./communityLinks";
 import { Spinner } from "../../ui-kit/Spinner";
 import { chipDisplayLabel, chipKey, normalizeCatalogChip } from "../inferenceTemplateFlat";
-import { TemplateName } from "./TemplateName";
-import { TemplateFilterPanel } from "./TemplateFilterPanel";
+import { TemplateName, TemplateVersion } from "./TemplateName";
+import { filterLabel, readFilter, readOperations, TemplateFilterPanel } from "./TemplateFilterPanel";
 import { TemplateHardwareFilters } from "./TemplateHardwareFilters";
 import { TemplateChipPicker } from "./TemplateChipPicker";
 import { useTemplateChips } from "./useTemplateChips";
+import { useVendorName } from "../../vendorName";
 
 const emptyRows: CommunityCatalogItem[] = [];
 
 function readQuery(params: URLSearchParams): CommunityCatalogQuery {
-  const source = params.get("source");
   const cursor = params.get("cursor");
   return {
     limit: !cursor && !params.has("limit") ? loadColumnPrefs("template-market", []).pageSize ?? 20
       : PAGE_SIZE_OPTIONS.find(size => String(size) === params.get("limit")) ?? 20,
     hub: params.get("hub") || undefined,
     model_key: params.get("model_key") || undefined,
+    provider: readFilter(params, "provider"),
+    operation: readOperations(params),
     q: params.get("q") || undefined,
-    source: source === "community" || source === "official" ? source : undefined,
-    engine: params.get("engine") || undefined,
-    gpu: params.get("gpu") || undefined,
+    source: readFilter(params, "source").filter(key => key === "community" || key === "official"),
+    engine: readFilter(params, "engine").map(name => name.toLowerCase()),
+    gpu: readFilter(params, "gpu"),
+    gpu_vendor: readFilter(params, "gpu_vendor"),
     compatible_only: params.get("compatible_only") === "true" || undefined,
     cursor: cursor || undefined,
     index_revision: cursor ? Number(params.get("index_revision")) : undefined,
@@ -46,12 +50,7 @@ function readQuery(params: URLSearchParams): CommunityCatalogQuery {
 }
 
 function searchFor(query: CommunityCatalogQuery) {
-  const params = new URLSearchParams({ view: "market" });
-  params.set("limit", String(query.limit));
-  for (const key of ["hub", "model_key", "q", "source", "engine", "gpu", "compatible_only", "cursor", "index_revision"] as const) {
-    if (query[key]) params.set(key, String(query[key]));
-  }
-  return params;
+  return catalogParams(query, new URLSearchParams({ view: "market", limit: String(query.limit) }));
 }
 
 function PlanState({ plan }: { plan: CommunityCatalogItem }) {
@@ -73,6 +72,7 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
   setAddingChip: (open: boolean) => void;
 }) {
   const { t, i18n } = useTranslation("inferenceTemplates");
+  const vendorName = useVendorName();
   const [search, setSearch] = useSearchParams();
   const list = new URLSearchParams(search);
   list.delete("market_release");
@@ -103,10 +103,13 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
     loadChips(() => current).catch(() => { if (current) setChipError(true); });
     return () => { current = false; };
   }, [chipRetry]);
-  const gpu = query.gpu?.toLowerCase();
-  const active = gpu ? [...chips, ...savedCustomChips, ...catalogChips.map(normalizeCatalogChip)].find(chip =>
-    chip.name.toLowerCase() === gpu || chipDisplayLabel(chip).toLowerCase() === gpu) : undefined;
-  const visibleChips = active && !chips.includes(active) ? [...chips, active] : chips;
+  const pool = useMemo(() => [...chips, ...savedCustomChips, ...catalogChips.map(normalizeCatalogChip)],
+    [chips, savedCustomChips, catalogChips]);
+  const selected = (query.gpu ?? []).map(name => ({
+    name, chip: pool.find(chip => chip.name.toLowerCase() === name.toLowerCase() || chipDisplayLabel(chip).toLowerCase() === name.toLowerCase()),
+  }));
+  const active = selected.flatMap(item => item.chip ? [item.chip] : []);
+  const visibleChips = [...new Set([...chips, ...active])];
   const [retry, setRetry] = useState(0);
   const [changed, setChanged] = useState(false);
   const open = useCallback((plan: CommunityCatalogItem) => {
@@ -126,8 +129,7 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
   };
   const options = result?.data;
   const engines = new Set(options?.engines ?? options?.items.map(item => item.engine).filter(Boolean));
-  const engine = query.engine?.toLowerCase() ?? "";
-  if (engine) engines.add(engine);
+  for (const engine of query.engine ?? []) engines.add(engine);
   const apply = (patch: Partial<CommunityCatalogQuery>) => {
     window.clearTimeout(timer.current);
     setChanged(false);
@@ -165,12 +167,12 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
       </Badge>
     );
     return [
-      { id: "spec_name", role: "name", header: t("market.spec"), size: 255, cell: ({ row: { original: plan } }) => {
+      { id: "spec_name", role: "name", header: t("market.spec"), size: 292, cell: ({ row: { original: plan } }) => {
         const title = (i18n.language.startsWith("zh") ? plan.title_zh : plan.title_en)
           || plan.title_en || plan.title_zh || plan.model_key.split("/").pop();
         return <div className="grid min-w-0 grid-cols-1 justify-items-start gap-1">
           <TemplateName modelID={plan.model_key}>
-            <Button variant="link" className="max-w-full" labelClassName="truncate"
+            <Button variant="link" className="max-w-full" labelClassName="line-clamp-2 text-left whitespace-normal [overflow-wrap:anywhere]"
               ref={restoreFocus.current === releaseQuery(plan).toString() ? node => {
                 if (node && restoreFocus.current) {
                   restoreFocus.current = null;
@@ -181,22 +183,21 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
               title={title} disabled={expired} onClick={() => open(plan)}>{title}</Button>
           </TemplateName>
           {plan.recommended && <Badge size="sm" color="blue">{t("catalog.recommended")}</Badge>}
-          {compact && <>
-            <div className="flex flex-wrap items-center gap-2 text-label">{source(plan)} {plan.publisher_id} · {plan.version}</div>
-            <span className="text-label text-fg-muted">{plan.engine} · {plan.quantization}</span>
-            <div className="flex flex-wrap gap-2"><ClusterFitBadge fit={plan.gpu_match} /><PlanState plan={plan} /></div>
-          </>}
         </div>;
-      } },
-      { id: "publisher_id", header: t("market.publisher"), size: 176, cell: ({ row: { original: plan } }) =>
-        <div className="grid justify-items-start gap-1">{plan.publisher_id}{source(plan)}</div> },
-      { id: "engine", header: t("catalog.engine"), size: 125, cell: ({ row: { original: plan } }) =>
+      }, compactDetails: plan => <>
+        <div className="flex flex-wrap items-center gap-2 text-label">{source(plan)} {plan.publisher_id} · {plan.version}</div>
+        <span className="text-label text-fg-muted">{plan.engine} · {plan.quantization}</span>
+        <div className="flex flex-wrap gap-2"><ClusterFitBadge fit={plan.gpu_match} /><PlanState plan={plan} /></div>
+      </> },
+      { id: "publisher_id", header: t("market.publisher"), size: 120, cell: ({ row: { original: plan } }) =>
+        <div className="grid justify-items-start gap-1"><span className="max-w-full truncate" title={plan.publisher_id}>{plan.publisher_id}</span>{source(plan)}</div> },
+      { id: "engine", header: t("catalog.engine"), size: 100, cell: ({ row: { original: plan } }) =>
         <>{plan.engine}<span className="resource-table-sub">{plan.quantization}</span></> },
-      { id: "version", header: t("market.version"), size: 86, cell: ({ row: { original: plan } }) => plan.version },
-      { id: "gpu_match", header: t("catalog.fit"), size: 135, cell: ({ row: { original: plan } }) => <ClusterFitBadge fit={plan.gpu_match} /> },
-      { id: "install_state", header: t("catalog.version"), size: 155, cell: ({ row: { original: plan } }) => <PlanState plan={plan} /> },
+      { id: "version", header: t("market.version"), size: 160, cell: ({ row: { original: plan } }) => <TemplateVersion version={plan.version} /> },
+      { id: "gpu_match", header: t("catalog.fit"), size: 108, cell: ({ row: { original: plan } }) => <ClusterFitBadge fit={plan.gpu_match} /> },
+      { id: "install_state", header: t("catalog.version"), size: 120, cell: ({ row: { original: plan } }) => <PlanState plan={plan} /> },
     ];
-  }, [compact, expired, i18n.language, t, open]);
+  }, [expired, i18n.language, t, open]);
 
   if (selection !== null) {
     const items = data?.items ?? [];
@@ -227,24 +228,28 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
   }
   return <section className="grid min-w-0 gap-3">
     <TemplateFilterPanel open={filtersOpen} onOpenChange={setFiltersOpen}
-      summary={[active ? chipDisplayLabel(active) : query.gpu ?? ""]}
-      onClear={() => apply({ gpu: undefined, engine: undefined })}
-      engines={[...engines].sort()} engine={engine} onEngineChange={value => apply({ engine: value })}>
+      summary={[...(query.gpu_vendor ?? []).map(vendorName), ...selected.map(({ chip, name }) => chip ? chipDisplayLabel(chip) : name)]}
+      providers={{ counts: new Map(Object.entries(options?.provider_counts ?? {})), value: query.provider ?? [], onChange: provider => apply({ provider }) }}
+      operations={{ counts: new Map(Object.entries(options?.operation_counts ?? {})), value: query.operation ?? [], onChange: operation => apply({ operation }) }}
+      onClear={() => apply({ provider: undefined, gpu: undefined, gpu_vendor: undefined, operation: undefined, engine: undefined })}
+      engines={{ options: [...engines].sort(), value: query.engine ?? [], onChange: engine => apply({ engine }) }}>
       {chipError ? <Notice tone="warning" title={t("catalog.chipError")}
         action={<Button variant="ghost" onClick={retryChips}>{t("catalog.retryChips")}</Button>} /> :
-        <TemplateHardwareFilters chips={visibleChips} detectedKeys={detectedKeys} value={active ? chipKey(active) : ""}
-          onChange={key => {
-            const chip = visibleChips.find(item => chipKey(item) === key);
-            apply({ gpu: chip === active ? undefined : chip?.name });
-          }} />}
+        <TemplateHardwareFilters chips={visibleChips} detectedKeys={detectedKeys} value={active.map(chipKey)}
+          selectedVendors={query.gpu_vendor} vendorCounts={new Map(Object.entries(options?.gpu_vendor_counts ?? {}))}
+          onChoose={chipsReady ? () => setAddingChip(true) : undefined}
+          onChange={(keys, gpu_vendor) => apply({ gpu_vendor, gpu: keys.map(key => visibleChips.find(chip => chipKey(chip) === key)!.name) })} />}
     </TemplateFilterPanel>
     {addingChip && chipsReady && <TemplateChipPicker catalog={catalogChips} existing={chips} customChips={savedCustomChips}
       detectedKeys={detectedKeys} onClose={() => setAddingChip(false)} onApply={(selected, migrations, custom) => {
         const retained = saveChips(selected, custom);
-        if (active) {
-          const key = migrations?.[chipKey(active)] ?? chipKey(active);
-          if (!retained.has(key)) apply({ gpu: undefined });
-          else if (key !== chipKey(active)) apply({ gpu: selected.find(chip => chipKey(chip) === key)?.name });
+        if (active.length) {
+          const gpu = active.flatMap(chip => {
+            const key = migrations?.[chipKey(chip)] ?? chipKey(chip);
+            if (!retained.has(key)) return [];
+            return selected.find(item => chipKey(item) === key)?.name ?? chip.name;
+          });
+          if (gpu.length !== active.length || gpu.some((name, i) => name !== active[i].name)) apply({ gpu });
         }
         setAddingChip(false);
       }} />}
@@ -264,10 +269,10 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
           setSearch(searchFor({ ...query, cursor: cursor ?? undefined, index_revision: cursor ? data.index_revision : undefined }));
         } }}
       toolbar={<>
-        <FilterChips<"all" | "official" | "community"> label={t("market.source")} value={query.source ?? "all"}
-          items={[{ value: "all", label: t("catalog.all") }, { value: "official", label: t("market.official") },
-            { value: "community", label: t("market.community") }]}
-          onChange={value => apply({ source: value === "all" ? undefined : value })} />
+        <FilterChips<"official" | "community"> multiple label={t("market.source")} value={query.source ?? []} allLabel={t("catalog.all")}
+          items={[{ value: "official", label: filterLabel("source", "official", t("market.official")) },
+            { value: "community", label: filterLabel("source", "community", t("market.community")) }]}
+          onChange={source => apply({ source })} />
         <label className="flex cursor-pointer items-center gap-2 text-body">
           <Checkbox checked={!!query.compatible_only} onCheckedChange={value => apply({ compatible_only: value || undefined })} />
           {t("catalog.compatible")}
@@ -287,6 +292,6 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
         {t("views.lastVerified")} {options.last_verified_at ? formatTimeSec(options.last_verified_at) : t("market.unknown")}
       </span>}
       data={data?.items ?? emptyRows} loading={!current} error={current?.error} onRefresh={refresh}
-      emptyDescription={t(query.q || query.engine || query.gpu || query.compatible_only || query.source ? "catalog.filterEmpty" : "views.marketEmpty")} />
+      emptyDescription={t(query.q || query.engine?.length || query.gpu?.length || query.gpu_vendor?.length || query.provider?.length || query.operation?.length || query.compatible_only || query.source?.length ? "catalog.filterEmpty" : "views.marketEmpty")} />
   </section>;
 }

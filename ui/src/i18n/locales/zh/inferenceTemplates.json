@@ -21,14 +21,18 @@
     "size": "权重大小"
   },
   "related": {
-    "title": "更多方案",
-    "count_one": "{{count}} 个方案",
-    "count_other": "{{count}} 个方案",
+    "title": "更多档位",
+    "search": "搜索档位、芯片或权重",
+    "precision": "精度",
+    "source": "来源",
+    "noMatch": "没有符合筛选条件的档位。",
+    "count_one": "{{count}} 个档位",
+    "count_other": "{{count}} 个档位",
     "sameWeights": "相同权重与精度",
     "unknownWeights": "权重待确认",
     "unknownPrecision": "精度待确认",
-    "empty": "此模型暂无其他方案。",
-    "failed": "部分方案加载失败，请重试。",
+    "empty": "此模型暂无其他档位。",
+    "failed": "部分档位加载失败，请重试。",
     "missing": "找不到所选方案，请返回列表重新选择。"
   },
   "flow": {
@@ -372,7 +376,8 @@
     "detected": "环境已接入",
     "search": "搜索品牌、型号或架构",
     "mine": "芯片型号",
-    "noOnlineNode": "暂无芯片型号",
+    "choose": "选择关注芯片",
+    "addWatch": "添加关注型号",
     "watchedCount": "已关注（{{count}}）",
     "clearWatched": "清空",
     "emptyWatched": "暂未手动关注芯片",
@@ -419,7 +424,7 @@
       "ARCH_ID_INVALID": "仅支持字母、数字、_、-、."
     }
   },
-  "filters": { "clear": "清空筛选", "title": "筛选", "modelType": "模型类型", "all": "全部", "other": "其他", "operationAria": "按任务类型筛选" },
+  "filters": { "clear": "清空筛选", "title": "筛选", "modelType": "模型类型", "modelProvider": "模型厂商", "moreProviders": "展开更多 ({{count}})", "lessProviders": "收起", "moreTypes_one": "更多类型 ({{count}})", "moreTypes_other": "更多类型 ({{count}})", "lessTypes": "收起类型", "noProviders": "暂无可选厂商", "all": "全部", "other": "其他", "operationAria": "按任务类型筛选" },
   "columns": { "model": "模型", "inputModalities": "输入模态", "weightVariants": "权重制品", "vendor": "GPU 厂商", "engine": "引擎" },
   "masterState": { "present": "模型文件已就位", "absent": "模型已登记，文件未就位" },
   "scenario": { "general": "通用" },

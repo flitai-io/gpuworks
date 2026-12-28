@@ -161,7 +161,7 @@ export function TemplateDetail({ title, modelID, description, status, actions, s
             className="shrink-0" badge={item.count?.toString()} />)}
         </TabsList>
       </div>
-      <PageBody key={current.key} className={"max-w-none pt-4 " + (split ? "xl:overflow-hidden" : "")}>
+      <PageBody key={current.key} className={"max-w-none " + (current.key === "related" ? "template-related-body" : split ? "pt-4 xl:overflow-hidden" : "pt-4")}>
         <PageColumns asideWidth="25rem" asideSide="left" columnsAt="xl" className={split ? "gap-6 xl:h-full xl:items-stretch" : ""}>
           <PagePrimary className={split ? "xl:min-h-0 xl:overflow-y-auto xl:pr-3" : ""}>
             <TabPanel value={current.key} className="grid min-w-0 gap-4 [overflow-wrap:anywhere]">{current.body}</TabPanel>

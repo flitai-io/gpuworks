@@ -43,6 +43,12 @@ func (l *Library) PrivateModel(change *Change, catalog FlatCatalog, files fs.FS)
 		return nil, err
 	}
 	model.ModelID, model.Source = target, "user"
+	for i := range model.Specs[0].Components {
+		c := &model.Specs[0].Components[i]
+		if c.ModelID == source {
+			c.ModelID = target
+		}
+	}
 	model.ReadmeEN, model.ReadmeZHCN = "", ""
 	assets := map[string][]byte{}
 	for _, asset := range model.Specs[0].Assets {
@@ -94,7 +100,8 @@ func (l *Library) PrivateCopy(change *Change, rel store.CommunityRelease, limit 
 			return nil, err
 		}
 	}
-	if len(catalog.Models) != 1 || len(catalog.Models[0].Specs) != 1 || catalog.Models[0].Specs[0].Name != rel.OriginalSpecName {
+	if (len(catalog.Models) > 1 && len(rel.OfficialProof) == 0) || catalog.OrderSingleDeployment() != nil ||
+		catalog.Models[0].Specs[0].Name != rel.OriginalSpecName {
 		return nil, store.ErrCommunityConflict
 	}
 	model := &catalog.Models[0]

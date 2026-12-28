@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertTitle, AlertAction } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { TemplateFilterPanel } from "./inferenceTemplates/TemplateFilterPanel";
+import { filterLabel, readFilter, readOperations, TemplateFilterPanel } from "./inferenceTemplates/TemplateFilterPanel";
 import { SearchField } from "../ui-kit/SearchField";
 import { Spinner } from "../ui-kit/Spinner";
 import EmptyState from "../components/EmptyState";
 import { message, confirm } from "../ui-kit/feedback";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { useTemplateChips } from "./inferenceTemplates/useTemplateChips";
+import { useVendorName } from "../vendorName";
 import { FilterChips } from "../ui-kit/FilterChips";
 import { APIError } from "../apiError";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -35,7 +36,7 @@ import { DropdownContent, DropdownMenu, DropdownTrigger } from "../components/ui
 import { MenuItem } from "../components/ui/menu-item";
 import { TemplateChipPicker } from "./inferenceTemplates/TemplateChipPicker";
 import { chipDisplayLabel, chipKey, normalizeCatalogChip, resolveChipURLParam } from "./inferenceTemplateFlat.ts";
-import { specMatchesTemplateModelType, templateModelTypeLabelKey, templateModelTypes, type TemplateModelType } from "../modelInference";
+import { specMatchesTemplateModelType, templateModelTypes, type TemplateModelType } from "../modelInference";
 import { modelOrganizationKey, modelOrganizationName } from "./inferenceTemplatePresentation.ts";
 import { OrganizationAvatar } from "./inferenceTemplates/TemplateName";
 
@@ -52,6 +53,44 @@ export function loadAllInferenceTemplates(fetchPage = api.inferenceTemplates, ch
     ...(chip.arch_id ? { arch_id: [chip.arch_id] } : {}),
   } : undefined;
   return fetchAllPages(fetchPage, { extra }, pageSize).then(models => includeCopies ? models : models.map(catalogView));
+}
+
+// The server evaluates each complete chip predicate, including architecture
+// and exclusions. Union matching specs once, even if several cards run them.
+function mergeChipResults(pages: InferenceTemplate[][]) {
+  if (pages.length === 1) return pages[0];
+  const rows = new Map<number, InferenceTemplate>();
+  for (const page of pages) for (const model of page) {
+    const existing = rows.get(model.id);
+    if (!existing) rows.set(model.id, { ...model, specs: [...model.specs] });
+    else for (const spec of model.specs) {
+      if (!existing.specs.some(item => item.id === spec.id)) existing.specs.push(spec);
+    }
+  }
+  return [...rows.values()];
+}
+
+function useHardwareCatalog(active: DetectedTemplateChip[], models: InferenceTemplate[], includeCopies: boolean) {
+  // Reuse in-flight reads as choices change. A catalog refresh invalidates them.
+  const cache = useMemo(() => new Map<string, Promise<InferenceTemplate[]>>(), [models, includeCopies]);
+  const [result, setResult] = useState<{ active: DetectedTemplateChip[]; models?: InferenceTemplate[]; error?: string }>();
+  useEffect(() => {
+    let current = true;
+    const selected = new Set(active.map(chipKey));
+    for (const key of cache.keys()) if (!selected.has(key)) cache.delete(key);
+    if (!active.length) { setResult(undefined); return; }
+    const requests = active.map(chip => {
+      const key = chipKey(chip);
+      if (!cache.has(key)) cache.set(key, loadAllInferenceTemplates(api.inferenceTemplates, chip, includeCopies));
+      return cache.get(key)!;
+    });
+    void Promise.all(requests).then(
+      pages => { if (current) setResult({ active, models: mergeChipResults(pages) }); },
+      reason => { if (current) setResult({ active, error: (reason as Error).message }); },
+    );
+    return () => { current = false; };
+  }, [active, cache, includeCopies]);
+  return result?.active === active ? result : undefined;
 }
 
 interface OrganizationGroup { key: string; label: string; items: InferenceTemplate[] }
@@ -176,20 +215,24 @@ function TemplateCatalog({ view, addingChip, setAddingChip }: {
   const [copies, setCopies] = useState<CommunityCopy[]>([]);
   const [offlineFallback] = useState(() => view === "mine" && urlSearch.get("view") === "market");
   const selected = view === "mine" ? urlSearch.get("copy_id") : null;
-  const [origin, setOrigin] = useState(() => urlSearch.get("view") === "community" || urlSearch.get("view") === "market" || urlSearch.get("origin") === "imported" || (selected && !urlSearch.has("origin")) ? "imported" : urlSearch.get("origin") === "created" ? "created" : "all");
+  const [origins, setOrigins] = useState(() => {
+    if (offlineFallback || urlSearch.get("view") === "community" || (selected && !urlSearch.has("origin"))) return ["imported"];
+    return readFilter(urlSearch, "origin").filter(key => key === "created" || key === "imported");
+  });
+  const origin = origins.length === 1 ? origins[0] : "all";
   const [models, setModels] = useState<InferenceTemplate[]>([]);
   const { chips, chipsReady, savedCustomChips, catalogChips, detectedKeys, loadChips, saveChips } = useTemplateChips();
-  const [selectedChip, setSelectedChip] = useState(() => urlSearch.get("chip") || "");
-  const selectedChipRef = useRef(selectedChip);
-  selectedChipRef.current = selectedChip;
+  const [selectedChips, setSelectedChips] = useState(() => readFilter(urlSearch, "chip"));
+  const [chipVendors, setChipVendors] = useState(() => readFilter(urlSearch, "gpu_vendor"));
+  const vendorName = useVendorName();
+  const selectedChipRef = useRef(selectedChips);
+  selectedChipRef.current = selectedChips;
   const [sharedChipMissing, setSharedChipMissing] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(() => urlSearch.get("filters") !== "closed");
   const [query, setQuery] = useState(() => urlSearch.get("query") || "");
-  const [engine, setEngine] = useState(() => urlSearch.get("engine") || "");
-  const [operation, setOperation] = useState<TemplateModelType | "">(() => {
-    const value = urlSearch.get("operation") as TemplateModelType | null;
-    return value && templateModelTypes.includes(value) ? value : "";
-  });
+  const [engines, setEngines] = useState(() => readFilter(urlSearch, "engine"));
+  const [providers, setProviders] = useState(() => view === "mine" ? readFilter(urlSearch, "provider") : []);
+  const [operations, setOperations] = useState(() => readOperations(urlSearch));
   const [activeOrganization, setActiveOrganization] = useState(() => urlSearch.get("organization") || "");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -210,19 +253,12 @@ function TemplateCatalog({ view, addingChip, setAddingChip }: {
       setModels(catalog);
       setCopies(originals?.items ?? []);
       const currentSelected = selectedChipRef.current;
-      if (currentSelected) {
-        const migrated = hardware.migrations[currentSelected] ?? currentSelected;
-        const matched = await resolveChipURLParam(migrated, hardware.pool, api.resolveInferenceTemplateChip);
-        if (!mountedRef.current || reloadSeqRef.current !== seq) return;
-        if (selectedChipRef.current === currentSelected) {
-          if (matched) {
-            setSharedChipMissing(false);
-            setSelectedChip(chipKey(matched));
-          } else {
-            setSharedChipMissing(true);
-            setSelectedChip("");
-          }
-        }
+      if (currentSelected.length) {
+        const matched = await Promise.all(currentSelected.map(key =>
+          resolveChipURLParam(hardware.migrations[key] ?? key, hardware.pool, api.resolveInferenceTemplateChip)));
+        if (!isCurrent() || selectedChipRef.current !== currentSelected) return;
+        setSharedChipMissing(matched.some(chip => !chip));
+        setSelectedChips([...new Set(matched.flatMap(chip => chip ? [chipKey(chip)] : []))]);
       }
     } catch (reason) {
       if (mountedRef.current && reloadSeqRef.current === seq) {
@@ -242,61 +278,72 @@ function TemplateCatalog({ view, addingChip, setAddingChip }: {
   }, []);
   const catalogQuery = useMemo(() => {
     const next = new URLSearchParams({ view });
-    if (view === "mine" && (origin !== "all" || selected)) next.set("origin", origin);
+    if (view === "mine") {
+      for (const origin of origins) next.append("origin", origin);
+      if (selected && !origins.length) next.set("origin", "all");
+    }
     if (selected) next.set("copy_id", selected);
     if (view === "builtin" && activeOrganization) next.set("organization", activeOrganization);
     if (!filtersOpen) next.set("filters", "closed");
     if (query) next.set("query", query);
-    if (selectedChip) next.set("chip", selectedChip);
-    if (engine) next.set("engine", engine);
-    if (operation) next.set("operation", operation);
+    for (const chip of selectedChips) next.append("chip", chip);
+    for (const vendor of chipVendors) next.append("gpu_vendor", vendor);
+    for (const engine of engines) next.append("engine", engine);
+    for (const provider of providers) next.append("provider", provider);
+    for (const operation of operations) next.append("operation", operation);
     return next.toString();
-  }, [view, origin, selected, activeOrganization, filtersOpen, query, selectedChip, engine, operation]);
+  }, [view, origins, selected, activeOrganization, filtersOpen, query, selectedChips, chipVendors, engines, providers, operations]);
   useEffect(() => {
     if (catalogQuery !== urlSearch.toString()) setURLSearch(catalogQuery, { replace: true, state });
   }, [catalogQuery, urlSearch, setURLSearch, state]);
-  const activeChip = useMemo(() => {
-    const direct = chips.find((chip) => chipKey(chip) === selectedChip);
-    if (direct) return direct;
-    const fromCustom = savedCustomChips.find((chip) => chipKey(chip) === selectedChip);
-    if (fromCustom) return fromCustom;
-    const fromCatalog = catalogChips.map(normalizeCatalogChip).find((chip) => chipKey(chip) === selectedChip);
-    return fromCatalog;
-  }, [chips, savedCustomChips, catalogChips, selectedChip]);
-  // Include a shared-link catalog chip transiently in the filter pills without
-  // writing it to localStorage watched chips.
-  const filterChips = useMemo(
-    () => (activeChip && !chips.some((chip) => chipKey(chip) === chipKey(activeChip)) ? [...chips, activeChip] : chips),
-    [chips, activeChip],
-  );
-  const [hardwareCatalog, setHardwareCatalog] = useState<{ key: string; models?: InferenceTemplate[]; error?: string }>();
-  useEffect(() => {
-    if (!activeChip) { setHardwareCatalog(undefined); return; }
-    let active = true;
-    const key = chipKey(activeChip);
-    setHardwareCatalog({ key });
-    void loadAllInferenceTemplates(api.inferenceTemplates, activeChip, view === "mine").then(
-      (models) => { if (active) setHardwareCatalog({ key, models }); },
-      (reason) => { if (active) setHardwareCatalog({ key, error: (reason as Error).message }); },
-    );
-    return () => { active = false; };
-  }, [activeChip, models]);
-  const currentHardwareCatalog = activeChip && hardwareCatalog?.key === chipKey(activeChip) ? hardwareCatalog : undefined;
-  const catalogModels = useMemo<LibraryModel[]>(() => {
-    const rows = activeChip ? currentHardwareCatalog?.models || [] : models;
-    return view === "mine" ? libraryModels(rows, copies, origin) : modelsForView(rows, view);
-  }, [activeChip, currentHardwareCatalog, models, view, copies, origin]);
-  const catalogLoading = loading || Boolean(activeChip && !currentHardwareCatalog?.models && !currentHardwareCatalog?.error);
-  const catalogError = error || currentHardwareCatalog?.error;
-  const operationFacetModels = useMemo(() => catalogModels.filter((model) => {
+  const activeChips = useMemo(() => {
+    if (!selectedChips.length) return [];
+    const pool = [...chips, ...savedCustomChips, ...catalogChips.map(normalizeCatalogChip)];
+    return selectedChips.flatMap(key => pool.find(chip => chipKey(chip) === key) ?? []);
+  }, [chips, savedCustomChips, catalogChips, selectedChips]);
+  // A shared link can select an unwatched chip without changing the user's list.
+  const filterChips = [...chips, ...activeChips.filter(chip => !chips.includes(chip))];
+  const hardware = useHardwareCatalog(activeChips, models, view === "mine");
+  const library = useMemo(() => view === "mine" ? libraryModels(models, copies, "all") : modelsForView(models, view),
+    [models, copies, view]);
+  const catalogModels = useMemo<LibraryModel[]>(() => origin === "all" || view !== "mine" ? library :
+    libraryModels(models, copies, origin), [models, view, copies, origin, library]);
+  const matchedChips = useMemo(() => new Map(hardware?.models?.map(model =>
+    [model.id, new Set(model.specs.map(spec => spec.id))])), [hardware]);
+  const catalogLoading = loading || Boolean(activeChips.length && !hardware);
+  const catalogError = error || hardware?.error;
+  const { visible, providerCounts, vendorCounts, operationCounts } = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const inSearch = !needle || `${model.model_id} ${model.original?.spec_name ?? ""} ${model.original?.publisher_id ?? ""} ${model.display_title || ""} ${model.specs.flatMap((spec) => spec.weight_sources.map((source) => source.repo_id)).join(" ")}`.toLowerCase().includes(needle);
-    return inSearch && model.specs.some((spec) => !engine || spec.engine === engine);
-  }), [catalogModels, query, engine]);
-  const operationCounts = useMemo(() => Object.fromEntries(templateModelTypes.map((item) => [item, operationFacetModels.filter((model) => model.specs.some((spec) => (!engine || spec.engine === engine)
-    && specMatchesTemplateModelType(spec.api, item))).length])) as Record<TemplateModelType, number>, [engine, operationFacetModels]);
-  const visible = useMemo(() => operation ? operationFacetModels.filter((model) => model.specs.some((spec) => (!engine || spec.engine === engine)
-    && specMatchesTemplateModelType(spec.api, operation))) : operationFacetModels, [engine, operation, operationFacetModels]);
+    const visible: LibraryModel[] = [];
+    const providerCounts = new Map<string, number>();
+    const vendorCounts = new Map<string, number>();
+    const operationCounts = new Map<TemplateModelType, number>();
+    for (const model of catalogModels) {
+      const text = needle && [model.model_id, model.original?.spec_name, model.original?.publisher_id, model.display_title,
+        ...model.specs.flatMap(spec => spec.weight_sources.map(source => source.repo_id))].join(" ").toLowerCase();
+      if (needle && !text.includes(needle)) continue;
+      // Count each row using only the filters above it. Local hardware
+      // lookups must not temporarily empty or reorder the provider list.
+      const provider = modelOrganizationKey(model.model_id);
+      providerCounts.set(provider, (providerCounts.get(provider) ?? 0) + 1);
+      if (providers.length && !providers.includes(provider)) continue;
+      const vendors = model.specs.map(spec => spec.gpus.vendor.trim().toLowerCase());
+      for (const vendor of new Set(vendors)) {
+        if (vendor) vendorCounts.set(vendor, (vendorCounts.get(vendor) ?? 0) + 1);
+      }
+      const specs = !chipVendors.length && !activeChips.length ? model.specs :
+        model.specs.filter((spec, i) => chipVendors.includes(vendors[i]) || matchedChips.get(model.id)?.has(spec.id));
+      if (!specs.length) continue;
+      for (const type of templateModelTypes) {
+        if (specs.some(spec => specMatchesTemplateModelType(spec.api, type))) operationCounts.set(type, (operationCounts.get(type) ?? 0) + 1);
+      }
+      if (specs.some(spec => (!engines.length || engines.includes(spec.engine)) &&
+        (!operations.length || operations.some(type => specMatchesTemplateModelType(spec.api, type))))) {
+        visible.push(specs.length === model.specs.length ? model : { ...model, specs });
+      }
+    }
+    return { visible, providerCounts, vendorCounts, operationCounts };
+  }, [catalogModels, query, engines, providers, operations, chipVendors, activeChips, matchedChips]);
   const groups = useMemo<OrganizationGroup[]>(() => {
     const grouped = new Map<string, InferenceTemplate[]>();
     for (const model of visible) {
@@ -317,17 +364,12 @@ function TemplateCatalog({ view, addingChip, setAddingChip }: {
 
   const activeGroup = groups.find((group) => group.key === activeOrganization);
   const availableEngines = useMemo(() => {
-    const seen = new Set<string>();
-    for (const source of [modelsForView(models, view), catalogModels]) {
-      for (const model of source) {
-        for (const spec of model.specs) {
-          if (spec.engine) seen.add(spec.engine);
-        }
-      }
+    const seen = new Set(engines);
+    for (const model of library) {
+      for (const spec of model.specs) if (spec.engine) seen.add(spec.engine);
     }
-    if (engine) seen.add(engine);
     return [...seen].sort();
-  }, [models, catalogModels, engine, view]);
+  }, [library, engines]);
 
   const applyHypothetical = (
     selected: DetectedTemplateChip[],
@@ -336,10 +378,7 @@ function TemplateCatalog({ view, addingChip, setAddingChip }: {
   ) => {
     reloadSeqRef.current++;
     const retainedKeys = saveChips(selected, nextCustom);
-    setSelectedChip((current) => {
-      const target = (keyMigrations && keyMigrations[current]) || current;
-      return retainedKeys.has(target) ? target : "";
-    });
+    setSelectedChips(current => [...new Set(current.map(key => keyMigrations?.[key] ?? key).filter(key => retainedKeys.has(key)))]);
     setAddingChip(false);
   };
   if (selected) {
@@ -365,16 +404,14 @@ function TemplateCatalog({ view, addingChip, setAddingChip }: {
     {sharedChipMissing && <Alert status="info" className="mb-3"><AlertTitle>{t("chips.sharedChipMissing")}</AlertTitle><AlertAction><Button variant="ghost" size="sm" onClick={() => setSharedChipMissing(false)}>{t("actions.close", { ns: "common" })}</Button></AlertAction></Alert>}
 
     <TemplateFilterPanel open={filtersOpen} onOpenChange={setFiltersOpen}
-      summary={[activeChip ? chipDisplayLabel(activeChip) : "", operation && t(templateModelTypeLabelKey[operation])]}
-      onClear={() => { setSelectedChip(""); setOperation(""); setEngine(""); }}
-      engines={availableEngines} engine={engine} onEngineChange={setEngine}>
-      <TemplateHardwareFilters chips={filterChips} detectedKeys={detectedKeys} value={selectedChip}
-        onChange={key => setSelectedChip(current => current === key ? "" : key)} />
-      <div className="template-filter-row template-task-filter">
-        <span className="template-filter-label">{t("filters.modelType")}</span>
-        <FilterChips label={t("filters.operationAria")} value={operation} onChange={(value) => setOperation((current) => current === value ? "" : value)}
-          items={templateModelTypes.map((value) => ({ value, label: t(templateModelTypeLabelKey[value]), count: operationCounts[value] }))} />
-      </div>
+      summary={[...chipVendors.map(vendorName), ...activeChips.map(chip => chipDisplayLabel(chip))]}
+      operations={{ counts: operationCounts, value: operations, onChange: setOperations }}
+      providers={view === "mine" ? { counts: providerCounts, value: providers, onChange: setProviders } : undefined}
+      onClear={() => { setProviders([]); setChipVendors([]); setSelectedChips([]); setOperations([]); setEngines([]); }}
+      engines={{ options: availableEngines, value: engines, onChange: setEngines }}>
+      <TemplateHardwareFilters chips={filterChips} detectedKeys={detectedKeys} value={selectedChips}
+        vendorCounts={vendorCounts} selectedVendors={chipVendors} onChoose={chipsReady ? () => setAddingChip(true) : undefined}
+        onChange={(keys, vendors) => { setSelectedChips(keys); setChipVendors(vendors); }} />
     </TemplateFilterPanel>
 
     <section className={view === "mine" ? "template-catalog-card pt-3" : "template-catalog-card"}>
@@ -388,8 +425,9 @@ function TemplateCatalog({ view, addingChip, setAddingChip }: {
       {!catalogLoading && !catalogError && view === "mine" &&
         <LibraryTable models={visible} catalogQuery={catalogQuery} onRefresh={() => void reload()}
           toolbar={<>
-            <FilterChips label={t("market.source")} value={origin} onChange={setOrigin} items={[
-              { value: "all", label: t("filters.all") }, { value: "created", label: t("flow.created") }, { value: "imported", label: t("views.community") },
+            <FilterChips multiple label={t("market.source")} allLabel={t("filters.all")} value={origins} onChange={setOrigins} items={[
+              { value: "created", label: filterLabel("source", "user", t("flow.created")) },
+              { value: "imported", label: filterLabel("source", "imported", t("views.community")) },
             ]} />
             {searchInput}
           </>} />}

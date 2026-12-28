@@ -14,6 +14,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
+	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store/marketstate"
 )
@@ -55,6 +56,41 @@ func (x snapshot) listing(now time.Time) (planIndex, bool, error) {
 		return planIndex{}, false, ErrUntrusted
 	}
 	return index, true, nil
+}
+
+type catalogSpecKey struct{ model, spec, engine, quantization string }
+
+func specKey(model, spec, engine, quantization string) catalogSpecKey {
+	return catalogSpecKey{model, spec, strings.ToLower(engine), strings.ToLower(quantization)}
+}
+
+// The signed listing contains no operation declarations. Prefer an installed
+// copy of this exact release. Only official plans may use a corresponding
+// built-in spec. Unknowns still appear in the unfiltered list.
+func (plan Plan) operations(copy marketstate.CommunityCurrent, builtin map[catalogSpecKey]string) []string {
+	var raw string
+	if copy.ReleaseID == plan.ReleaseID && copy.ManifestSHA == plan.ManifestSHA {
+		raw = copy.APIContract
+	} else if plan.Source == "official" {
+		raw = builtin[specKey(plan.ModelKey, plan.SpecName, plan.Engine, plan.Quantization)]
+	}
+	var contract struct {
+		Operations []struct{ Type string }
+		Routes     []json.RawMessage
+	}
+	if raw == "" || json.Unmarshal([]byte(raw), &contract) != nil {
+		return nil
+	}
+	if len(contract.Operations) == 0 && len(contract.Routes) != 0 {
+		return []string{"other"}
+	}
+	var types []string
+	for _, op := range contract.Operations {
+		if def, ok := inferenceapi.Lookup(op.Type); ok && !slices.Contains(types, def.Type) {
+			types = append(types, def.Type)
+		}
+	}
+	return types
 }
 
 func (p *Previews) CatalogPage(ctx context.Context, q dto.CommunityCatalogQuery, access dto.CommunityCatalogAccess) (dto.CommunityCatalogPage, error) {
@@ -106,6 +142,24 @@ func (p *Previews) CatalogPage(ctx context.Context, q dto.CommunityCatalogQuery,
 	if err != nil {
 		return page, catalogError(err)
 	}
+	copies, err := p.db.CommunityCopies(ctx)
+	if err != nil {
+		return page, catalogError(err)
+	}
+	local := make(map[string]marketstate.CommunityCurrent)
+	for _, c := range copies {
+		if c.HubID == hub {
+			local[c.PlanID] = c
+		}
+	}
+	contracts, err := p.db.BuiltinContracts(ctx)
+	if err != nil {
+		return page, catalogError(err)
+	}
+	builtin := make(map[catalogSpecKey]string, len(contracts))
+	for _, c := range contracts {
+		builtin[specKey(c.ModelKey, c.SpecName, c.Engine, c.Quantization)] = c.APIContract
+	}
 	type match struct {
 		index int
 		fit   dto.CommunityFit
@@ -113,18 +167,15 @@ func (p *Previews) CatalogPage(ctx context.Context, q dto.CommunityCatalogQuery,
 	rows := make([]match, 0)
 	membership := sha256.New()
 	search := parseCatalogSearch(q.Q)
-	target, known := catalogDevice(q.GPU)
-	// A detected chip can be newer than the planning catalog. Only use
-	// exact names from the caller's visible, schedulable inventory.
-	if !known && q.GPU != "" {
-		for _, gpu := range gpus {
-			if strings.EqualFold(gpu.Name, q.GPU) {
-				target, known = gpu, true
-				break
-			}
-		}
-	}
+	targets := planningTargets(q.GPUs, gpus)
 	engines := make(map[string]struct{})
+	page.ProviderCounts = make(map[string]int)
+	page.GPUVendorCounts = make(map[string]int)
+	page.OperationCounts = make(map[string]int)
+	selected := make(map[string]bool, len(q.Providers))
+	for _, provider := range q.Providers {
+		selected[strings.ToLower(provider)] = true
+	}
 	for i, plan := range index.Plans {
 		if _, revoked := x.revoked[plan.ReleaseID]; revoked {
 			continue
@@ -133,17 +184,49 @@ func (p *Previews) CatalogPage(ctx context.Context, q dto.CommunityCatalogQuery,
 		if q.ModelKey != "" && q.ModelKey != plan.ModelKey {
 			continue
 		}
-		if q.Source != "" && q.Source != plan.Source || q.Engine != "" && !strings.EqualFold(q.Engine, plan.Engine) {
+		if len(q.Sources) > 0 && !slices.Contains(q.Sources, plan.Source) {
 			continue
 		}
 		if !search.matches(plan) {
 			continue
 		}
-		if q.GPU != "" && !plan.matchesPlanningGPU(q.GPU, target, known) {
-			continue
-		}
 		fit := plan.clusterFit(gpus)
 		if q.CompatibleOnly && fit.State != "match" {
+			continue
+		}
+		// Count options before applying their row. Later rows must not
+		// reorder earlier badges or move them under the pointer.
+		org, _, ok := strings.Cut(plan.ModelKey, "/")
+		if !ok || org == "" {
+			org = "other"
+		}
+		provider := strings.ToLower(org)
+		page.ProviderCounts[provider]++
+		if len(selected) > 0 && !selected[provider] {
+			continue
+		}
+		vendor := strings.ToLower(strings.TrimSpace(plan.GPUs.Vendor))
+		if vendor != "" {
+			page.GPUVendorCounts[vendor]++
+		}
+		// A brand and individual watched devices are alternatives. Each
+		// device still uses its full matching predicate and exclusions.
+		if (len(targets) > 0 || len(q.GPUVendors) > 0) && !slices.Contains(q.GPUVendors, vendor) &&
+			!slices.ContainsFunc(targets, func(target planningTarget) bool {
+				return plan.matchesPlanningGPU(target.name, target.gpu, target.known)
+			}) {
+			continue
+		}
+		operationMatch := len(q.Operations) == 0
+		for _, op := range plan.operations(local[plan.PlanID], builtin) {
+			page.OperationCounts[op]++
+			if slices.Contains(q.Operations, op) {
+				operationMatch = true
+			}
+		}
+		if !operationMatch || (len(q.Engines) > 0 && !slices.ContainsFunc(q.Engines, func(engine string) bool {
+			return strings.EqualFold(engine, plan.Engine)
+		})) {
 			continue
 		}
 		rows = append(rows, match{i, fit})
@@ -174,16 +257,6 @@ func (p *Previews) CatalogPage(ctx context.Context, q dto.CommunityCatalogQuery,
 	page.Items = make([]dto.CommunityCatalogItem, 0, end-start)
 	for _, row := range rows[start:end] {
 		page.Items = append(page.Items, catalogItem(hub, index.Plans[row.index], row.fit))
-	}
-	copies, err := p.db.CommunityCopies(ctx)
-	if err != nil {
-		return page, catalogError(err)
-	}
-	local := make(map[string]marketstate.CommunityCurrent)
-	for _, c := range copies {
-		if c.HubID == hub {
-			local[c.PlanID] = c
-		}
 	}
 	for i := range page.Items {
 		row := &page.Items[i]

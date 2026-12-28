@@ -464,8 +464,8 @@ test("public links and catalog selection use the same review and send only three
     ]);
     assert.deepEqual(relatedReads, []);
     if (path === market) {
-      await user.click(screen.getByRole("tab", { name: "更多方案" }));
-      await screen.findByText("此模型暂无其他方案。");
+      await user.click(screen.getByRole("tab", { name: "更多档位" }));
+      await screen.findByText("此模型暂无其他档位。");
       assert.deepEqual(relatedReads, [`GET ${relatedIndex}`, `GET ${relatedMarket}`]);
     }
     cleanup();

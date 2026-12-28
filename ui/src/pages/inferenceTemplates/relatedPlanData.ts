@@ -20,6 +20,43 @@ export type PlanCard = {
   recommended?: boolean;
 };
 
+export const profileFields = ["vendor", "engine", "precision", "context", "source"] as const;
+export type ProfileField = typeof profileFields[number];
+export type ProfileFilters = { query?: string } & Partial<Record<ProfileField, string[]>>;
+
+export function filterProfiles(cards: PlanCard[], filters: ProfileFilters) {
+  const choices = new Map(profileFields.map(field => [field, new Map<string, number>()]));
+  const terms = filters.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+  const visible: PlanCard[] = [];
+  for (const card of cards) {
+    const { profile, release } = card;
+    const fields = {
+      vendor: profile.gpus.vendor.toLowerCase(),
+      engine: profile.engine.toLowerCase(),
+      precision: profile.quantization?.trim().toUpperCase() || "UNKNOWN",
+      context: profile.context_length ? String(profile.context_length) : "",
+      source: release?.source ?? profile.source ?? "upstream",
+    };
+    if (terms.length) {
+      const text = [card.modelID, card.template, profile.name, profile.display_name_zh_cn, profile.display_name_en,
+        fields.vendor, profile.gpus.name, profile.gpus.arch_id, fields.engine, fields.precision, release?.publisher_id,
+        ...(profile.weight_sources ?? []).map(w => w.repo_id), ...(profile.weight_repo_ids ?? [])].join(" ").toLowerCase();
+      if (!terms.every(term => text.includes(term))) continue;
+    }
+    const misses = profileFields.filter(field => filters[field]?.length && !filters[field]?.includes(fields[field]));
+    if (!misses.length) visible.push(card);
+    // Count only actual matches under the other groups, so users can
+    // still add alternatives within a group without seeing empty options.
+    if (misses.length > 1) continue;
+    for (const field of misses.length ? misses : profileFields) {
+      const options = choices.get(field)!;
+      const key = fields[field];
+      if (key) options.set(key, (options.get(key) ?? 0) + 1);
+    }
+  }
+  return { visible, choices };
+}
+
 // Keep the verified page cursor with each link. A sibling is not necessarily
 // on the page or inside the hardware filters that opened the current detail.
 async function marketPlans(modelKey: string, hub: string | undefined, signal: AbortSignal) {
