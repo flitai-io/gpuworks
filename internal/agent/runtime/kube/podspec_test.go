@@ -130,8 +130,8 @@ func TestInstancePodPrivilegedNVIDIAVisibility(t *testing.T) {
 		wantEnv     map[string]string
 	}{
 		{
-			name: "memlock uses host indexes",
-			args: []string{"--ulimit", "memlock=-1:-1"}, grant: []int{4, 5},
+			name: "privileged with memlock uses host indexes",
+			args: []string{"--privileged", "--ulimit", "memlock=-1:-1"}, grant: []int{4, 5},
 			env:     map[string]string{"CUDA_VISIBLE_DEVICES": "0,1"},
 			wantEnv: map[string]string{"NVIDIA_VISIBLE_DEVICES": "4,5", "CUDA_VISIBLE_DEVICES": "4,5", "CUDA_DEVICE_ORDER": "PCI_BUS_ID"},
 		},
