@@ -1306,12 +1306,18 @@ specs:
   scenario: throughput
   engine: vllm
   image: docker.io/lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e
+  image_sources:
+  - docker.m.daocloud.io/lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e
+  - mirror.gcr.io/lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e
   weights:
     quantization: int4
     sources:
     - huggingface:
         repo_id: tencent/Hy4.1-flash-INT4
         revision: 511b3709fccd1889fbc2f5abb8b957fbdbaf1872
+    - modelscope:
+        repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
+        revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
   weight_bytes: 215401420050
   gpus:
     vendor: nvidia
@@ -1322,6 +1328,8 @@ specs:
   args:
   - --dtype
   - bfloat16
+  - --tensor-parallel-size
+  - '${TP_SIZE}'
   - --pipeline-parallel-size
   - '2'
   - --engram-config
@@ -1387,12 +1395,18 @@ specs:
   scenario: latency
   engine: vllm
   image: docker.io/lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e
+  image_sources:
+  - docker.m.daocloud.io/lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e
+  - mirror.gcr.io/lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e
   weights:
     quantization: int4
     sources:
     - huggingface:
         repo_id: tencent/Hy4.1-flash-INT4
         revision: 511b3709fccd1889fbc2f5abb8b957fbdbaf1872
+    - modelscope:
+        repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
+        revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
   weight_bytes: 215401420050
   gpus:
     vendor: nvidia
@@ -1411,6 +1425,8 @@ specs:
   args:
   - --dtype
   - bfloat16
+  - --tensor-parallel-size
+  - '${TP_SIZE}'
   - --pipeline-parallel-size
   - '2'
   - --engram-config

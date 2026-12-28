@@ -4,12 +4,18 @@ import (
 	"encoding/json"
 	"path"
 	"slices"
-	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/placement"
+	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestHy41RTX4090INT4Profiles(t *testing.T) {
@@ -23,16 +29,20 @@ func TestHy41RTX4090INT4Profiles(t *testing.T) {
 		{"1m", "latency", "1048576", "1", "5632", "0.90", 5},
 	} {
 		t.Run(p.name, func(t *testing.T) {
-			_, spec := catalogSpec(t, model, prefix+p.name)
-			if spec.Engine != "vllm" || spec.Scenario != p.scenario || !strings.Contains(spec.Image, "v0.14.5-sm89@sha256:") {
+			entry, spec := catalogSpec(t, model, prefix+p.name)
+			const image = "lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e"
+			if spec.Engine != "vllm" || spec.Scenario != p.scenario || spec.Image != "docker.io/"+image {
 				t.Fatalf("unexpected engine, scenario or image: %s %s %s", spec.Engine, spec.Scenario, spec.Image)
 			}
-			if spec.Weights.Quantization != "int4" || len(spec.Weights.Sources) != 1 {
-				t.Fatalf("unexpected weights: %+v", spec.Weights)
+			if !slices.Equal(spec.ImageSources, []string{"docker.m.daocloud.io/" + image, "mirror.gcr.io/" + image}) {
+				t.Errorf("expected mirrors of the pinned amd64 image, got %v", spec.ImageSources)
 			}
-			source := spec.Weights.Sources[0]
-			if source.RepoID != "tencent/Hy4.1-flash-INT4" || len(source.Revision) != 40 || source.Subfolder != "" {
-				t.Errorf("expected the full, pinned INT4 checkpoint, got %+v", source)
+			wantSources := []inferencecatalog.WeightSource{
+				{Provider: "huggingface", RepoID: "tencent/Hy4.1-flash-INT4", Revision: "511b3709fccd1889fbc2f5abb8b957fbdbaf1872"},
+				{Provider: "modelscope", RepoID: "Tencent-Hunyuan/Hy4.1-flash-INT4", Revision: "12e42c7617bb392c74dfbabe5178c8d9f8e4bd88"},
+			}
+			if spec.Weights.Quantization != "int4" || !slices.Equal(spec.Weights.Sources, wantSources) {
+				t.Fatalf("unexpected weights: %+v", spec.Weights)
 			}
 
 			// One replica is TP2 × PP2. The client requests two replicas for an eight-GPU host.
@@ -58,11 +68,13 @@ func TestHy41RTX4090INT4Profiles(t *testing.T) {
 				if err != nil || (match.Matched && plan.Reason == "") != tc.allowed {
 					t.Fatalf("placement %+v: match %v, reason %q, err %v", tc, match.Matched, plan.Reason, err)
 				}
-				if tc.allowed && plan.Variables["TP_SIZE"] != int64(2) {
+				if tc.allowed && plan.Variables[placement.VarTPSize] != int64(2) {
 					t.Errorf("expected TP2, got %v", plan.Variables)
 				}
 			}
+			checkHy41RTX4090DefaultPlacement(t, entry, spec)
 			for flag, value := range map[string]string{
+				"--tensor-parallel-size":   "${TP_SIZE}",
 				"--pipeline-parallel-size": "2", "--max-model-len": p.context,
 				"--max-num-seqs": p.seqs, "--max-num-batched-tokens": p.batch,
 				"--gpu-memory-utilization": p.mem, "--kv-cache-dtype": "fp8_ds_mla",
@@ -109,5 +121,60 @@ func TestHy41RTX4090INT4Profiles(t *testing.T) {
 				t.Error("the short prompt profile should not patch vLLM")
 			}
 		})
+	}
+}
+
+// Leave the parallelism and card selection unset, as on a fresh deployment form.
+func checkHy41RTX4090DefaultPlacement(t *testing.T, model inferencecatalog.InferenceModel, spec inferencecatalog.InferenceSpec) {
+	t.Helper()
+	st, err := store.Open(memdb.DSN(t, "hy41_default_placement"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	paths, err := json.Marshal([]proto.PathUsage{{Kind: "models", AvailableBytes: 2 << 40}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := &store.Node{UUID: "ada", GPUVendor: spec.GPUs.Vendor, PathUsage: string(paths)}
+	for i := range 8 {
+		node.GPUs = append(node.GPUs, store.GPU{
+			Index: i, Name: "NVIDIA GeForce RTX 4090", Vendor: node.GPUVendor,
+			ComputeCapability: "8.9", MemoryTotal: 48 << 30,
+		})
+	}
+	meta, err := json.Marshal(model.ModelConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch, err := deploy.Materialize(deploy.MaterializeInput{Engine: spec.Engine, TemplateArgs: spec.Args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := planning.Input{
+		Model: &store.Model{Name: model.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes},
+		Node:  node, Engine: spec.Engine, Quick: launch.Quick,
+		PlacementResolver: spec.Placement.Resolver, RuntimeWeightBytes: spec.RuntimeWeightBytes,
+	}
+	out := input.Evaluate(st)
+	if out.PlacementError != nil || !out.Result.OK || out.Result.Plan == nil || len(out.Result.Plan.GPUIndexes) != 4 {
+		t.Fatalf("expected a four-card replica, got %+v, placement error: %v", out.Result, out.PlacementError)
+	}
+	engine, err := deploy.SelectEngine(spec.Engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := len(out.Result.Plan.GPUIndexes)
+	tp := input.Parallel.Assigned(cards).TP
+	vars := placement.RuntimeVariables(out.Placement, cards, tp, deploy.DefaultModelMount)
+	cmd := builtinLaunchInput(engine, node.GPUVendor, spec,
+		launchOption{runtimeDriver: proto.RuntimePreferenceDocker}, cards, tp, vars)
+	resolved, err := deploy.ResolveLaunch(cmd)
+	if err != nil {
+		t.Fatalf("default placement: %v", err)
+	}
+	if !containsArgumentPair(resolved.Argv, "--tensor-parallel-size", "2") ||
+		!containsArgumentPair(resolved.Argv, "--pipeline-parallel-size", "2") {
+		t.Errorf("expected TP2 × PP2 without placement overrides, got %v", resolved.Argv)
 	}
 }

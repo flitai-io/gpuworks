@@ -148,9 +148,9 @@
 
 ## RTX 4090 48 GB 双副本实测（2026-12-27）
 
-两种规格均使用 [腾讯 INT4 权重](https://huggingface.co/tencent/Hy4.1-flash-INT4/tree/511b3709fccd1889fbc2f5abb8b957fbdbaf1872)、vLLM 回移植版 `v0.14.5-sm89`、FP8 MLA KV 缓存和 DFly2.1，均通过文本和图片请求验证。
+两种规格均可从 [Hugging Face](https://huggingface.co/tencent/Hy4.1-flash-INT4/tree/511b3709fccd1889fbc2f5abb8b957fbdbaf1872) 或 [ModelScope](https://modelscope.cn/models/Tencent-Hunyuan/Hy4.1-flash-INT4/files) 下载腾讯 INT4 权重。两处固定版本的 132 个权重分片逐一核对过 SHA-256，结果一致。实测使用 Hugging Face 权重、vLLM 回移植版 `v0.14.5-sm89`、FP8 MLA KV 缓存和 DFly2.1，两种规格均通过文本和图片请求验证。
 
-- **部署时**，每个副本用 4 张 48 GB 版 RTX 4090，TP2 × PP2。要复现下表的整机性能，在同一台八卡机器上选 **2 个副本**，每组四卡放在一个 NUMA 节点内。标准 24 GB 版 RTX 4090 不适用。
+- **部署时**，每个副本用 4 张 48 GB 版 RTX 4090。模板默认使用 TP2 × PP2，无需手动填写并行度。要复现下表的整机性能，在同一台八卡机器上选 **2 个副本**，每组四卡放在一个 NUMA 节点内。标准 24 GB 版 RTX 4090 不适用。
 - **测试主机**配备双路 AMD EPYC 7K62、PCIe 4.0，无卡间 P2P。每副本在主机内存中保留约 118 GiB 的 Engram 查表权重，配置 64 GiB 共享内存。部署前请核对主机可用内存及锁页额度。
 
 每档预热 1 轮、正式测试 1 轮。客户端在计算节点上轮询两个 GPUWorks 副本，发送独立的随机输入。前缀缓存开启，实测命中均为 0。并发列为同时发起请求的客户端数。运行和排队峰值分别采样，可能包含平台探活。
