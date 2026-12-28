@@ -55,7 +55,7 @@ func TestAnEditRemovesAKVTierItsTargetNoLongerOffers(t *testing.T) {
 		t.Fatalf("deployments = %v %v", deps, err)
 	}
 	id := deps[0].ID
-	if err := st.SetDeploymentState(id, store.DeployStopped); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), id, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	stored := strings.Replace(deps[0].QuickParams, "{", `{"kv_offloading_size":8,`, 1)

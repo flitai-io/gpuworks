@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"testing"
@@ -133,14 +134,10 @@ func TestTemplateDeploymentEstimatesKVCapacityFromTheCatalog(t *testing.T) {
 			preview.Breakdown.KVEstimateConfidence, preview.Breakdown.KVEstimateReason)
 	}
 
-	// The facts must persist on the model the template resolved, otherwise every
-	// later evaluation, launch and detail page would lose them again.
-	model, err := env.Store().FindModelBySourceID(modelID, "huggingface")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if model.Meta == "" {
-		t.Fatal("resolved model row carries no config.json facts")
+	// Evaluation is strictly read-only (ADR 0104): it must compute the same
+	// capacity repeatedly without inserting a model row yet.
+	if _, err := env.Store().FindModelBySourceID(modelID, "huggingface"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("evaluate must not persist model row, got err=%v", err)
 	}
 	second := evaluateTemplate(t, env, map[string]any{
 		"template_id": template.ID, "template_spec_source": "upstream", "template_spec_name": "nvidia-general",
@@ -149,6 +146,29 @@ func TestTemplateDeploymentEstimatesKVCapacityFromTheCatalog(t *testing.T) {
 	if second.Breakdown.EstimatedKVTokens != preview.Breakdown.EstimatedKVTokens {
 		t.Fatalf("second evaluation = %d tokens, want the same %d",
 			second.Breakdown.EstimatedKVTokens, preview.Breakdown.EstimatedKVTokens)
+	}
+
+	// Creating the deployment must persist the facts on the resolved model row,
+	// otherwise launch and the detail page would lose them.
+	payload, _ := json.Marshal(map[string]any{
+		"template_id": template.ID, "template_spec_source": "upstream", "template_spec_name": "nvidia-general",
+		"node_uuid": nodes[0].UUID, "engine": "vllm", "served_name": "kv-catalog",
+	})
+	resp, err := env.API(t).PostJSON("/api/v1/deployments", payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create deployment status=%d body=%s", resp.StatusCode, raw)
+	}
+	model, err := env.Store().FindModelBySourceID(modelID, "huggingface")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if model.Meta == "" {
+		t.Fatal("resolved model row carries no config.json facts")
 	}
 }
 

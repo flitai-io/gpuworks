@@ -35,6 +35,12 @@ type tableKind struct {
 	// (extapi.ModuleTableKinds): a plugin's push of it is refused whatever
 	// permissions it holds.
 	modulesOnly bool
+	// featureMarkers are optional core version markers this kind recognizes
+	// at read time beyond its base "pstate.<name>" marker.
+	featureMarkers map[string]int
+	// writeMarkers returns the optional featureMarkers a table uses, so
+	// they are persisted monotonically with the push and not before.
+	writeMarkers func(t extapi.Table) map[string]int
 
 	// owns checks every row of t names only what the pusher answers for
 	// (o); nil when access alone decides.

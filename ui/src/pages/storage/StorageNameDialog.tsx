@@ -1,6 +1,9 @@
 import { useState } from "react";
-import { Alert, Form, Input, Modal } from "antd";
 import { useTranslation } from "react-i18next";
+import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Input } from "../../components/ui/input";
+import { Notice } from "../../ui-kit/Notice";
 import { storageErrorText } from "../../storageDisplay";
 import { validEntryName } from "../../storageTypes";
 
@@ -17,6 +20,7 @@ export default function StorageNameDialog({ title, okText, initial = "", onSubmi
   onClose: () => void;
 }) {
   const { t } = useTranslation("storage");
+  const { t: tCommon } = useTranslation("common");
   const [name, setName] = useState(initial);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -36,26 +40,29 @@ export default function StorageNameDialog({ title, okText, initial = "", onSubmi
     }
   };
   return (
-    <Modal
-      open
-      title={title}
-      okText={okText}
-      cancelText={t("browse.cancel")}
-      okButtonProps={{ disabled: !valid || trimmed === initial, loading: busy }}
-      onOk={() => void submit()}
-      onCancel={onClose}
-    >
-      <Form layout="vertical" onFinish={() => void submit()}>
-        <Form.Item
-          label={t("browse.name")}
-          htmlFor="storage-entry-name"
-          validateStatus={touched && !valid ? "error" : undefined}
-          help={touched && !valid ? t("browse.nameInvalid") : undefined}
-        >
-          <Input id="storage-entry-name" autoFocus value={name} onChange={(e) => { setName(e.target.value); setTouched(true); }} />
-        </Form.Item>
-      </Form>
-      {error && <Alert type="error" showIcon message={error} />}
-    </Modal>
+    <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(480px, calc(100vw - 32px))" }} className="flex max-w-none flex-col gap-4">
+        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="storage-entry-name" className="text-body font-medium text-fg-default">{t("browse.name")}</label>
+            <Input
+              id="storage-entry-name"
+              autoFocus
+              disabled={busy}
+              aria-invalid={touched && !valid ? true : undefined}
+              value={name}
+              onChange={(e) => { setName(e.target.value); setTouched(true); }}
+            />
+            {touched && !valid && <span role="alert" className="text-label text-fg-danger">{t("browse.nameInvalid")}</span>}
+          </div>
+          {error && <Notice tone="danger" title={error} />}
+          <DialogFooter>
+            <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>{t("browse.cancel")}</Button>
+            <Button type="submit" variant="primary" loading={busy} disabled={!valid || trimmed === initial || busy}>{okText}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

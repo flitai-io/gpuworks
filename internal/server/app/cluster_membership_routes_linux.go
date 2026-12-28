@@ -41,7 +41,7 @@ func clusterMembershipService(st *store.Store, bundle *enrollmentBundle) *cluste
 		}
 		return out, nil
 	}
-	return clustermembers.New(clusterID, node, admissions, newMembershipChangeOn(node, st, clusterID), revocationDelivery(st, bundle))
+	return clustermembers.New(clusterID, node, admissions, newMembershipChangeOn(node, st, clusterID), revocationDelivery(st, bundle)).WithAudit(st.AppendClusterMemberAudit)
 }
 
 // isKeyLiveClusterMember reports whether the verified key fingerprint belongs

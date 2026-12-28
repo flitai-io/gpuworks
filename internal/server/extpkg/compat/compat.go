@@ -61,6 +61,7 @@ func knownCoreMarkers() map[string]int {
 	for _, kind := range append(extapi.TableKinds(), extapi.ModuleTableKinds()...) {
 		out["pstate."+kind] = 1
 	}
+	out["pstate."+extapi.KindActionRestrictions+".default_member"] = 1
 	return out
 }
 

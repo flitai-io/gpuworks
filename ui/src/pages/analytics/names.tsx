@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Tag, Typography } from "antd";
 import type { TFunction } from "i18next";
+import { Badge } from "../../components/ui/badge";
 import type { DeploymentInfo, KeyInfo } from "./usageModel";
 
 /** keyTitle names a token the way every analytics view does: a deleted one by its id, a keyless Playground, console batch or evaluation request by its user. */
@@ -21,17 +21,17 @@ export function deploymentTitle(t: TFunction, d: DeploymentInfo): string {
 export function NameCell({ title, sub, tags, monoSub }: { title: ReactNode; sub?: ReactNode; tags?: ReactNode; monoSub?: boolean }) {
   return (
     <div>
-      <div style={{ fontWeight: 500 }}>{title}{tags}</div>
-      {sub ? <Typography.Text type="secondary" style={{ fontSize: 12, fontFamily: monoSub ? "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" : undefined }}>{sub}</Typography.Text> : null}
+      <div className="flex flex-wrap items-center gap-2 font-medium"><span>{title}</span>{tags}</div>
+      {sub ? <span className={`text-label text-fg-muted${monoSub ? " font-mono" : ""}`}>{sub}</span> : null}
     </div>
   );
 }
 
 export function KeyCell({ t, info }: { t: TFunction; info: KeyInfo }) {
   const { title, sub } = keyTitle(t, info);
-  return <NameCell title={title} sub={sub} monoSub tags={info.revoked ? <Tag style={{ marginLeft: 8 }}>{t("names.revoked")}</Tag> : null} />;
+  return <NameCell title={title} sub={sub} monoSub tags={info.revoked ? <Badge size="sm">{t("names.revoked")}</Badge> : null} />;
 }
 
 export function DeploymentCell({ t, deployment }: { t: TFunction; deployment: DeploymentInfo }) {
-  return <NameCell title={deploymentTitle(t, deployment)} sub={deployment.served} tags={deployment.deleted ? <Tag color="warning" style={{ marginLeft: 8 }}>{t("names.deletedDeployment")}</Tag> : null} />;
+  return <NameCell title={deploymentTitle(t, deployment)} sub={deployment.served} tags={deployment.deleted ? <Badge size="sm" status="warning">{t("names.deletedDeployment")}</Badge> : null} />;
 }

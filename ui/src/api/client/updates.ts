@@ -10,9 +10,15 @@ export const updatesApi = {
     await fetch("/api/v1/updates/prefetch", { method: "POST" });
   },
   // The server reuses its last check for up to an hour; refresh asks the
-  // distribution channel again.
-  updates: (refresh = false) =>
-    sendJSON<UpdateStatus>("GET", refresh ? "/api/v1/updates?refresh=true" : "/api/v1/updates"),
+  // distribution channel again, and cacheOnly returns local version info plus
+  // any cached probe immediately without waiting on remote sources.
+  updates: (refresh = false, options?: { cacheOnly?: boolean; signal?: AbortSignal }) => {
+    const params = new URLSearchParams();
+    if (refresh) params.set("refresh", "true");
+    if (options?.cacheOnly) params.set("cache_only", "true");
+    const query = params.toString();
+    return sendJSON<UpdateStatus>("GET", query ? `/api/v1/updates?${query}` : "/api/v1/updates", undefined, options?.signal);
+  },
   setUpdateChannel: (channel: string) =>
     sendJSON<{ channel: string }>("PUT", "/api/v1/updates/channel", { channel }),
   setUpdateAutoCheck: (enabled: boolean) =>

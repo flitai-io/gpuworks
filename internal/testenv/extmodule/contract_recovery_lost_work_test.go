@@ -106,7 +106,7 @@ func TestALostNodeReadsWorkWithoutABreakUntilItsMovedRankRunsOnItAgain(t *testin
 		}
 		return running == 2
 	})
-	if err := e.Store().SetDeploymentNodeReplaceAfter(dep, 2); err != nil {
+	if err := e.Store().SetDeploymentNodeReplaceAfter(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep, 2); err != nil {
 		t.Fatal(err)
 	}
 	// Until the move is undone an engine the lead node starts does not get
@@ -177,7 +177,7 @@ func TestALostNodeReadsWorkWithoutABreakUntilItsMovedRankRunsOnItAgain(t *testin
 		return false
 	})
 	t.Logf("moved: %s", brief(dep))
-	if err := e.Store().SetDeploymentNodeReplaceAfter(dep, 600); err != nil {
+	if err := e.Store().SetDeploymentNodeReplaceAfter(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep, 600); err != nil {
 		t.Fatal(err)
 	}
 

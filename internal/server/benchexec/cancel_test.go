@@ -89,7 +89,7 @@ func (f *runsFake) GetBenchmarkRun(id uint) (*store.BenchmarkRun, error) {
 	return &run, nil
 }
 
-func (f *runsFake) CancelBenchmarkRun(id uint, reason string) error {
+func (f *runsFake) CancelBenchmarkRun(_ store.Audit, id uint, reason string) error {
 	f.step("cancel: " + reason)
 	switch {
 	case f.writeErr != nil:
@@ -112,7 +112,7 @@ func (f *runsFake) ListBenchmarkPoints(runID uint) ([]store.BenchmarkPoint, erro
 	return slices.Clone(f.points), nil
 }
 
-func (f *runsFake) DeleteBenchmarkRun(id uint) error {
+func (f *runsFake) DeleteBenchmarkRun(_ store.Audit, id uint) error {
 	f.step("delete")
 	switch {
 	case f.writeErr != nil:
@@ -189,7 +189,7 @@ func TestCancelOrder(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(f)
 			}
-			run, err := f.canceler().Cancel(runRequest(t), 7)
+			run, err := f.canceler().Cancel(runRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -208,12 +208,12 @@ func TestCancelOrder(t *testing.T) {
 // sync the call alone stops a node's.
 func TestCancelWithoutExecutionsOrSync(t *testing.T) {
 	f := newRunsFake("running", "server")
-	if _, err := NewCanceler(f, nil, nil, nil).Cancel(runRequest(t), 7); err != nil {
+	if _, err := NewCanceler(f, nil, nil, nil).Cancel(runRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7); err != nil {
 		t.Fatal(err)
 	}
 	f.wantCalls(t, "read", "cancel: canceled by user", "read")
 	f = newRunsFake("running", "node-1")
-	if _, err := NewCanceler(f, nil, f.call, nil).Cancel(runRequest(t), 7); err != nil {
+	if _, err := NewCanceler(f, nil, f.call, nil).Cancel(runRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7); err != nil {
 		t.Fatal(err)
 	}
 	f.wantCalls(t, "read", "cancel: canceled by user", callNode1, "read")
@@ -239,7 +239,7 @@ func TestCancelStoreFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRunsFake("running", "node-1")
 			tc.edit(f)
-			run, err := f.canceler().Cancel(runRequest(t), tc.id)
+			run, err := f.canceler().Cancel(runRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), tc.id)
 			if run != nil {
 				t.Fatalf("a refused cancel returned %+v", run)
 			}
@@ -288,7 +288,7 @@ func TestCancelUnconfirmed(t *testing.T) {
 			default:
 				steps = append(steps, callNode1, "sync node-1", "read")
 			}
-			_, err := canceler.Cancel(runRequest(t), 7)
+			_, err := canceler.Cancel(runRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7)
 			var product *messages.ProductError
 			if KindOf(err) != KindInternal || !errors.As(err, &product) || product.Code() != messages.ErrorBenchmarkCancelUnconfirmed {
 				t.Fatalf("refused with %v, want %s", err, messages.ErrorBenchmarkCancelUnconfirmed)

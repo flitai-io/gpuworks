@@ -21,7 +21,7 @@ def prepare(server, token, run_id, report, holder, agent_bin, artifacts):
     database = server.work / "server-data/gpuworks.db"
     now = datetime.now(timezone.utc).isoformat()
     with sqlite3.connect(database) as connection:
-        cursor = connection.execute("INSERT INTO users(username,password_hash,role,created_at,updated_at) SELECT ?,password_hash,'user',?,? FROM users WHERE username='admin'", (username, now, now))
+        cursor = connection.execute("INSERT INTO users(tenant_id,username,password_hash,role,created_at,updated_at) SELECT tenant_id,?,password_hash,'user',?,? FROM users WHERE username='admin'", (username, now, now))
         check(cursor.rowcount == 1, "terminal permission fixture did not create one user")
     data["username"] = username
     holder["terminal_contexts"], holder["terminal_pages"] = [], []

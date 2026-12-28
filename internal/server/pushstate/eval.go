@@ -54,10 +54,13 @@ type Combined struct {
 	bannersAdmin []Banner
 
 	// actionRows are the action restrictions merged by key
-	// (extapi.RestrictionKey), and actions their compiled form, which the
+	// (extapi.RestrictionKey / DefaultMemberRestrictionKey) for uninstall
+	// impact, actionCompiled are the per-owner rows fed to the compiler
+	// (used to detect changes), and actions their compiled form, which the
 	// management API reads per request; nil when no row is in force.
-	actionRows map[string]extapi.ActionRestriction
-	actions    *auth.ActionRestrictions
+	actionRows     map[string]extapi.ActionRestriction
+	actionCompiled []auth.RestrictionRow
+	actions        *auth.ActionRestrictions
 
 	// countRows are the count limits merged by key (extapi.CountLimitKey),
 	// and countLimits their compiled form, which the count limit checks

@@ -1,3 +1,4 @@
+import { chooseOption } from "./helpers/zeronSelect.ts";
 import assert from "node:assert/strict";
 import { fakeFleet } from "./helpers/fakeFleet.ts";
 import { fakeModels } from "./helpers/fakeModels.ts";
@@ -18,7 +19,7 @@ register(
 );
 
 // Bug: the server attributes an evaluate field error to container_mount_rows
-// (a Form.List, not a single control) and, sometimes, to fields the deploy
+// (a DeployList, not a single control) and, sometimes, to fields the deploy
 // page never gives a control at all (engine, quick_params_unset). Before this
 // fix, both kinds of error vanished silently: the mounts list never rendered
 // its list-level error, and useDeployEvaluation only fell back to the
@@ -102,13 +103,17 @@ await i18n.use(initReactI18next).init({
   defaultNS: "common",
   interpolation: { escapeValue: false },
 });
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal", "NodeFilter", "HTMLInputElement", "HTMLButtonElement", "ShadowRoot"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { MemoryRouter } = await import("react-router-dom");
 const { apiErrorText, APIError } = await import("../src/apiError.ts");
 const { api } = await import("../src/api.ts");
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployField, DeployList, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const ContainerOverridesEditor = (
   await import("../src/pages/deploy/ContainerOverridesEditor.tsx")
 ).default;
@@ -279,13 +284,12 @@ async function openDeployPage() {
   );
   // Evaluation waits for the required target accelerator, as a person picks it.
   const vendor = await screen.findByRole("combobox", { name: new RegExp(deployLocale.basic.targetVendor) });
-  fireEvent.mouseDown(vendor);
-  fireEvent.click(await screen.findByTitle(vendorLocale.nvidia));
+  await chooseOption(vendor, vendorLocale.nvidia);
 }
 
 test("a duplicate mount target is attributed to the mounts list, and the replica error to its own field", async () => {
   // The fixture's own two errors, unmodified: replicas has an ordinary
-  // control, container_mount_rows is the Form.List this fix teaches to show
+  // control, container_mount_rows is the DeployList this fix teaches to show
   // its own error.
   stub("evaluate", async () => ({
     ...baseAnswer,
@@ -307,7 +311,7 @@ test("a duplicate mount target is attributed to the mounts list, and the replica
 
   const replicasField = screen
     .getByText(deployLocale.catalog.replicas)
-    .closest(".ant-form-item");
+    .closest("[data-form-field]");
   assert.ok(
     replicasField?.textContent?.includes(replicasText),
     "the replica error sits beside the replicas control",
@@ -315,7 +319,7 @@ test("a duplicate mount target is attributed to the mounts list, and the replica
 
   const mountsSection = screen
     .getByText(deployLocale.containerOverrides.mounts)
-    .closest(".ant-form-item");
+    .closest("[data-form-field]");
   assert.ok(
     mountsSection?.textContent?.includes(mountText),
     "the mount duplicate error sits inside the mounts section, not dropped",
@@ -347,7 +351,7 @@ test("all conflicting environment variables show beside the environment list", a
   await screen.findByText(first, { exact: false });
   const envSection = screen
     .getByText(deployLocale.containerOverrides.environment)
-    .closest(".ant-form-item");
+    .closest("[data-form-field]");
   assert.ok(envSection?.textContent?.includes(first));
   assert.ok(envSection?.textContent?.includes(second));
 });
@@ -385,7 +389,7 @@ test("every refused docker arg shows beside the docker args field, not only the 
   await waitFor(() => assert.ok(screen.getByText(shmText)));
   const dockerField = screen
     .getByText(deployLocale.containerOverrides.dockerArgs)
-    .closest(".ant-form-item");
+    .closest("[data-form-field]");
   assert.ok(
     dockerField?.textContent?.includes(shmText),
     "the --shm-size error sits beside the docker args field",
@@ -406,7 +410,7 @@ test("every refused docker arg shows beside the docker args field, not only the 
 });
 
 test("an error attributed to a field the deploy page never controls (engine) falls back to the page-level line", async () => {
-  // engine has no Form.Item anywhere on the deploy page: useDeployEvaluation
+  // engine has no DeployField anywhere on the deploy page: useDeployEvaluation
   // must not drop this error just because the field name is non-empty. A
   // copy of the fixture, with only its errors[] replaced, keeps the response
   // shape the server actually sends.
@@ -436,7 +440,7 @@ test("an error attributed to a field the deploy page never controls (engine) fal
   // not have landed on any form field instead. Query and inspect the same
   // render: a new draft can hide the previous answer while it evaluates.
   await waitFor(() => {
-    const alert = screen.getByText(engineText).closest(".ant-alert-error");
+    const alert = screen.getByText(engineText).closest("[data-status=danger]");
     assert.ok(alert, "the unattributable error renders as the page-level alert");
   });
 });
@@ -497,15 +501,15 @@ test("the quick form offers no data-parallel card, and a degree the GPUs cannot 
   assert.deepEqual(cards, [], "no choice card offers data parallel");
 });
 
-test("ContainerOverridesEditor renders a list-level error set on the mounts Form.List", async () => {
-  let form: FormInstance | undefined;
+test("ContainerOverridesEditor renders a list-level error set on the mounts DeployList", async () => {
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm();
     form = instance;
     return (
-      <Form form={instance}>
+      <DeploymentForm form={instance}>
         <ContainerOverridesEditor />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -520,9 +524,9 @@ test("ContainerOverridesEditor renders a list-level error set on the mounts Form
   await waitFor(() => assert.ok(screen.getByText(message)));
   const mountsSection = screen
     .getByText(deployLocale.containerOverrides.mounts)
-    .closest(".ant-form-item");
+    .closest("[data-form-field]");
   assert.ok(
     mountsSection?.textContent?.includes(message),
-    "the list-level error renders inside the mounts Form.Item",
+    "the list-level error renders inside the mounts DeployField",
   );
 });

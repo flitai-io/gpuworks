@@ -34,7 +34,15 @@ func (replicatedRuntimeDatabase) open(ctx context.Context, path string, b *bus.B
 	if existing {
 		mode = runtimeOpenExisting
 	}
-	return openRuntimeDatabaseMode(ctx, path, b, mode, nil)
+	return openRuntimeDatabaseMode(ctx, path, b, mode, nil, OpenOptions{})
+}
+
+func (replicatedRuntimeDatabase) openExistingWith(ctx context.Context, path string, b *bus.Bus, existing bool, o OpenOptions) (*Store, error) {
+	mode := runtimeOpenServe
+	if existing {
+		mode = runtimeOpenExisting
+	}
+	return openRuntimeDatabaseMode(ctx, path, b, mode, nil, o)
 }
 
 // openWith is the single-member open with OpenWith's options.
@@ -43,7 +51,7 @@ func (d replicatedRuntimeDatabase) openWith(ctx context.Context, path string, b 
 	if err := checkRuntimeDirectoryPolicy(path, o.Policies...); err != nil {
 		return nil, err
 	}
-	st, err := d.open(ctx, path, b, false)
+	st, err := openRuntimeDatabaseMode(ctx, path, b, runtimeOpenServe, nil, o)
 	if err != nil {
 		return nil, err
 	}
@@ -57,10 +65,14 @@ func (d replicatedRuntimeDatabase) openWith(ctx context.Context, path string, b 
 }
 
 func (replicatedRuntimeDatabase) openForMigration(ctx context.Context, path string, b *bus.Bus, existing bool) (*Store, error) {
+	return (replicatedRuntimeDatabase{}).openForMigrationWith(ctx, path, b, existing, OpenOptions{})
+}
+
+func (replicatedRuntimeDatabase) openForMigrationWith(ctx context.Context, path string, b *bus.Bus, existing bool, o OpenOptions) (*Store, error) {
 	if !existing {
 		return nil, errors.New("offline migration requires an existing database")
 	}
-	return openRuntimeDatabaseMode(ctx, path, b, runtimeOpenOfflineMigration, nil)
+	return openRuntimeDatabaseMode(ctx, path, b, runtimeOpenOfflineMigration, nil, o)
 }
 
 // runtimeOpenMode is what a single-member open does once the database runs.
@@ -88,7 +100,7 @@ const (
 // maintenance open passes one, and only that open accepts root running the
 // process for the directory's owner. Every other open keeps the strict
 // owner check.
-func openRuntimeDatabaseMode(ctx context.Context, path string, b *bus.Bus, mode runtimeOpenMode, as *cluster.HelperAccount) (*Store, error) {
+func openRuntimeDatabaseMode(ctx context.Context, path string, b *bus.Bus, mode runtimeOpenMode, as *cluster.HelperAccount, o OpenOptions) (*Store, error) {
 	existing := mode != runtimeOpenServe
 	if isInMemoryDSN(path) || strings.HasPrefix(path, "file:") {
 		return nil, errors.New("dqlite runtime requires a database filesystem path, not a SQLite URI or in-memory DSN")
@@ -131,7 +143,7 @@ func openRuntimeDatabaseMode(ctx context.Context, path string, b *bus.Bus, mode 
 	if err != nil {
 		return nil, err
 	}
-	st, err := OpenReplicated(ctx, db.SQL, db.Scheduling, b, ReplicatedBackend())
+	st, err := OpenReplicatedWith(ctx, db.SQL, db.Scheduling, b, ReplicatedBackend(), o)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
@@ -152,8 +164,23 @@ func openRuntimeDatabaseMode(ctx context.Context, path string, b *bus.Bus, mode 
 	switch mode {
 	case runtimeOpenRead:
 		return st, nil
+	}
+	if err := checkAuditMarker(st.db.WithContext(ctx), o.Audit); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	pendingRestore, err := prepareAuditRestoreMarker(st.db.WithContext(ctx), filepath.Dir(path), o.Audit)
+	if err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	switch mode {
 	case runtimeOpenMaintenance:
 		if err := st.InitializeSchema(ctx); err != nil {
+			_ = st.Close()
+			return nil, err
+		}
+		if err := completeAuditRestoreMarker(ctx, st, pendingRestore); err != nil {
 			_ = st.Close()
 			return nil, err
 		}
@@ -163,15 +190,27 @@ func openRuntimeDatabaseMode(ctx context.Context, path string, b *bus.Bus, mode 
 			_ = st.Close()
 			return nil, fmt.Errorf("offline schema migration: %w", err)
 		}
+		if err := completeAuditRestoreMarker(ctx, st, pendingRestore); err != nil {
+			_ = st.Close()
+			return nil, err
+		}
 		return st, nil
 	case runtimeOpenExisting:
 		if err := st.CheckCurrentSchema(ctx); err != nil {
 			_ = st.Close()
 			return nil, fmt.Errorf("offline cluster initialization requires an existing current-schema database: %w", err)
 		}
+		if err := completeAuditRestoreMarker(ctx, st, pendingRestore); err != nil {
+			_ = st.Close()
+			return nil, err
+		}
 		return st, nil
 	}
 	if err := st.InitializeSchema(ctx); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	if err := completeAuditRestoreMarker(ctx, st, pendingRestore); err != nil {
 		_ = st.Close()
 		return nil, err
 	}
@@ -209,14 +248,18 @@ func retryStaleConnection(ctx context.Context, write func() error) error {
 }
 
 func (replicatedRuntimeDatabase) openEstablishedCluster(ctx context.Context, path string, b *bus.Bus, existing bool) (*Store, error) {
-	return openExpandedRuntimeDatabase(ctx, path, b, existing, false)
+	return openExpandedRuntimeDatabase(ctx, path, b, existing, false, OpenOptions{})
+}
+
+func (replicatedRuntimeDatabase) openEstablishedClusterWith(ctx context.Context, path string, b *bus.Bus, existing bool, o OpenOptions) (*Store, error) {
+	return openExpandedRuntimeDatabase(ctx, path, b, existing, false, o)
 }
 
 func (replicatedRuntimeDatabase) openLegacyExpanded(ctx context.Context, path string, b *bus.Bus, existing bool) (*Store, error) {
-	return openExpandedRuntimeDatabase(ctx, path, b, existing, true)
+	return openExpandedRuntimeDatabase(ctx, path, b, existing, true, OpenOptions{})
 }
 
-func openExpandedRuntimeDatabase(ctx context.Context, path string, b *bus.Bus, existing, legacy bool) (*Store, error) {
+func openExpandedRuntimeDatabase(ctx context.Context, path string, b *bus.Bus, existing, legacy bool, o OpenOptions) (*Store, error) {
 	if !existing {
 		return nil, errors.New("established cluster runtime requires existing native files")
 	}
@@ -241,7 +284,7 @@ func openExpandedRuntimeDatabase(ctx context.Context, path string, b *bus.Bus, e
 	if legacy {
 		st, err = openOwnedLegacyExpandedMemberStore(ctx, db, b, db.Close)
 	} else {
-		st, err = OpenOwnedJoinedMemberStore(ctx, db, b, db.Close)
+		st, err = OpenOwnedJoinedMemberStoreWith(ctx, db, b, db.Close, o)
 	}
 	if err != nil {
 		return nil, errors.Join(err, db.Close())

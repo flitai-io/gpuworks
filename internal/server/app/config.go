@@ -97,6 +97,8 @@ type Config struct {
 	OutsideTransport http.RoundTripper
 	// PeerRelay is machine-scoped archive relay policy, resolved at startup.
 	PeerRelay serverconfig.PeerRelay
+	// Compute containers is where the compute containers' SSH gateway listens.
+	ComputeContainers serverconfig.ComputeContainers
 	// Experience, when set, makes this server the experience environment's
 	// console (experience.go).
 	Experience *ExperienceConsole

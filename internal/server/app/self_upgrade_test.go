@@ -17,6 +17,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
+	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/version"
 )
 
@@ -320,7 +321,7 @@ func TestUpdateChannelIsKeptInServerYAML(t *testing.T) {
 	if channel, editable := settings.UpdateChannel(); channel != version.Channel || !editable {
 		t.Fatalf("default channel = %q editable %v, want the build's", channel, editable)
 	}
-	if err := settings.SetUpdateChannel("release"); err != nil {
+	if err := settings.SetUpdateChannel(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "release"); err != nil {
 		t.Fatal(err)
 	}
 	if channel, _ := settings.UpdateChannel(); channel != "release" {
@@ -331,14 +332,14 @@ func TestUpdateChannelIsKeptInServerYAML(t *testing.T) {
 		t.Fatalf("server.yaml = %+v, %v", file, err)
 	}
 	var settingsErr *api.ServerSettingsError
-	if err := settings.SetUpdateChannel("preview"); !errors.As(err, &settingsErr) || settingsErr.Code != api.ErrorUpdateChannelInvalid {
+	if err := settings.SetUpdateChannel(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "preview"); !errors.As(err, &settingsErr) || settingsErr.Code != api.ErrorUpdateChannelInvalid {
 		t.Fatalf("unknown channel = %v", err)
 	}
 	unconfigured := newServerSettings(Config{}, nil, nil)
 	if _, editable := unconfigured.UpdateChannel(); editable {
 		t.Fatal("a server without server.yaml cannot keep a channel")
 	}
-	if err := unconfigured.SetUpdateChannel("release"); !errors.As(err, &settingsErr) || settingsErr.Code != api.ErrorUpdateChannelReadOnly {
+	if err := unconfigured.SetUpdateChannel(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "release"); !errors.As(err, &settingsErr) || settingsErr.Code != api.ErrorUpdateChannelReadOnly {
 		t.Fatalf("read-only switch = %v", err)
 	}
 	// The next start reads the saved channel.
@@ -353,7 +354,7 @@ func TestAutoCheckUpdatesIsKeptInServerYAML(t *testing.T) {
 	if on, editable := settings.AutoCheckUpdates(); !on || !editable {
 		t.Fatalf("default = %v editable %v, want on", on, editable)
 	}
-	if err := settings.SetAutoCheckUpdates(false); err != nil {
+	if err := settings.SetAutoCheckUpdates(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), false); err != nil {
 		t.Fatal(err)
 	}
 	if on, _ := settings.AutoCheckUpdates(); on {
@@ -365,7 +366,7 @@ func TestAutoCheckUpdatesIsKeptInServerYAML(t *testing.T) {
 	}
 	unconfigured := newServerSettings(Config{}, nil, nil)
 	var settingsErr *api.ServerSettingsError
-	if err := unconfigured.SetAutoCheckUpdates(false); !errors.As(err, &settingsErr) || settingsErr.Code != api.ErrorUpdateAutoCheckReadOnly {
+	if err := unconfigured.SetAutoCheckUpdates(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), false); !errors.As(err, &settingsErr) || settingsErr.Code != api.ErrorUpdateAutoCheckReadOnly {
 		t.Fatalf("read-only switch = %v", err)
 	}
 	if on, editable := unconfigured.AutoCheckUpdates(); !on || editable {
@@ -375,7 +376,7 @@ func TestAutoCheckUpdatesIsKeptInServerYAML(t *testing.T) {
 	if on, _ := restarted.AutoCheckUpdates(); on {
 		t.Fatal("a restart forgot the switch")
 	}
-	if err := settings.SetAutoCheckUpdates(true); err != nil {
+	if err := settings.SetAutoCheckUpdates(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), true); err != nil {
 		t.Fatal(err)
 	}
 	if file, err := serverconfig.Load(serverconfig.Path(dir)); err != nil || file.AutoCheckUpdates != nil {

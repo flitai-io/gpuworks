@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ func TestAdminCreationRejectsWeakPasswordsWithoutCreatingUsers(t *testing.T) {
 		t.Run(password, func(t *testing.T) {
 			s := newTestStore(t)
 			t.Cleanup(func() { _ = s.Close() })
-			if _, _, _, err := s.EnsureAdmin("admin", password); err == nil {
+			if _, _, _, err := s.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", password); err == nil {
 				t.Errorf("weak initial password was accepted")
 			}
 			var count int64
@@ -27,19 +28,19 @@ func TestRejectedPasswordChangePreservesPasswordAndSessions(t *testing.T) {
 	s := newTestStore(t)
 	t.Cleanup(func() { _ = s.Close() })
 	const original = "Admin@2026"
-	if _, _, _, err := s.EnsureAdmin("admin", original); err != nil {
+	if _, _, _, err := s.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", original); err != nil {
 		t.Fatal(err)
 	}
 	u, ok := s.VerifyUser("admin", original)
 	if !ok {
 		t.Fatal("initial password rejected")
 	}
-	_, session, err := s.CreateManagementSession(u, time.Hour, 24*time.Hour)
+	_, session, err := s.CreateManagementSession(context.Background(), SystemAudit(AuditSourceSeed, "tests.prepare"), u, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, password := range []string{"123", "password", "GPUWorks"} {
-		if err := s.SetUserPassword("admin", password); err == nil {
+		if err := s.SetUserPassword(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", password); err == nil {
 			t.Errorf("weak replacement password was accepted")
 		}
 		current, valid := s.VerifyUser("admin", original)
@@ -62,13 +63,13 @@ func TestPasswordPolicyPreservesExistingWeakAccountLogin(t *testing.T) {
 	if err := s.DB().Create(&User{TenantID: DefaultTenantID, Username: "admin", PasswordHash: hash, Role: "admin"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, _, created, err := s.EnsureAdmin("admin", "123"); err != nil || created {
+	if _, _, created, err := s.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "123"); err != nil || created {
 		t.Fatalf("existing account was revalidated or recreated: created=%v err=%v", created, err)
 	}
 	if _, valid := s.VerifyUser("admin", "123"); !valid {
 		t.Fatal("existing weak password can no longer log in")
 	}
-	if err := s.SetUserPassword("admin", "sunrise over the quiet mountain"); err != nil {
+	if err := s.SetUserPassword(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "sunrise over the quiet mountain"); err != nil {
 		t.Fatal(err)
 	}
 	if _, valid := s.VerifyUser("admin", "123"); valid {

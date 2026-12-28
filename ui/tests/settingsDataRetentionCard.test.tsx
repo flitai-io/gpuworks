@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
-import { createI18n } from "./helpers/dom.ts";
+import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const closeChannels = trackMessageChannels();
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
 const { i18n, locale } = await createI18n(["settings"]);
+const { FeedbackHost } = await import("../src/ui-kit/feedback");
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
@@ -33,6 +36,7 @@ const limits = {
 const status: Status = {
   stores: [
     { kind: "metrics", file: "metrics.db", file_bytes: 3 * 1024 ** 3, hourly_rows: null, daily_rows: null, earliest_ms: Date.UTC(2026, 9, 19) },
+    { kind: "requests", file: "ux.db", file_bytes: 1024 ** 2, hourly_rows: null, daily_rows: null, earliest_ms: null },
     { kind: "usage", file: "main", file_bytes: null, hourly_rows: 1234, daily_rows: 56, earliest_ms: null },
     { kind: "gpu", file: "stats.db", file_bytes: 40 * 1024 ** 2, hourly_rows: 99, daily_rows: 3, earliest_ms: null },
     { kind: "scheduling", file: "stats.db", file_bytes: 40 * 1024 ** 2, hourly_rows: 4321, daily_rows: 7, earliest_ms: null },
@@ -46,7 +50,7 @@ function setup(load: View | Error = { value, limits, server_time_zone: "Asia/Sha
   api.dataRetention = async () => { if (load instanceof Error) throw load; return structuredClone(load); };
   api.dataRetentionStatus = async () => status;
   api.putDataRetention = async (v) => { puts.push(v); return { value: v, limits, server_time_zone: "Asia/Shanghai" }; };
-  render(<I18nextProvider i18n={i18n}><DataRetentionCard /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><DataRetentionCard /></I18nextProvider>);
   return { puts, user: userEvent.setup() };
 }
 
@@ -58,7 +62,7 @@ test("shortened lists only the values a draft lowers", () => {
 test("a load error is shown instead of the form", async () => {
   setup(new Error("server unreachable"));
   assert.ok(await screen.findByText(/server unreachable/));
-  assert.equal(screen.queryByRole("spinbutton"), null);
+  assert.equal(Boolean(screen.queryByRole("spinbutton")), false);
 });
 
 test("what each store holds is shown beside its retention, with the bounds the server sent", async () => {
@@ -67,6 +71,12 @@ test("what each store holds is shown beside its retention, with the bounds the s
   assert.ok(await screen.findByText(i18n.t("settings:dataRetention.rows", { hourly: (1234).toLocaleString(), daily: "56" }), { exact: false }));
   assert.equal(screen.getAllByText(i18n.t("settings:dataRetention.range.hours", { min: 24, max: 720 })).length, 2);
   assert.ok(screen.getByText(d.billing));
+  const note = screen.getByText(d.requestsNote);
+  const usage = screen.getByText(/ux\.db/);
+  for (const label of [d.fields.request_log_days, d.fields.request_log_max_mb]) {
+    assert.ok(screen.getByLabelText(label).compareDocumentPosition(note) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+  assert.ok(note.compareDocumentPosition(usage) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
   // The scheduling activity is always counted: its rows show, with no switch.
   assert.ok(screen.getByText(d.alwaysOn.scheduling));
   assert.ok(screen.getByText(i18n.t("settings:dataRetention.rows", { hourly: (4321).toLocaleString(), daily: "7" }), { exact: false }));
@@ -109,10 +119,6 @@ test("shortening asks first, names what shrinks, and cancelling saves nothing", 
   assert.ok(within(dialog).getByText(new RegExp(d.fields.logs_hours)));
   await user.click(within(dialog).getAllByRole("button", { name: locale.settings.common.cancel }).at(-1)!);
   assert.equal(puts.length, 0);
-  // antd keeps the cancelled dialog in the page through its exit animation,
-  // which never ends under jsdom, with pointer-events: none. Its buttons are
-  // there before the second save opens a dialog, so waiting for any confirm
-  // button could click the closing one (GWKS-964): wait for the new dialog.
   const closing = new Set(screen.queryAllByRole("dialog", { hidden: true }));
   await user.click(screen.getByRole("button", { name: locale.settings.common.save }));
   const reopened = await waitFor(() => {
@@ -134,3 +140,20 @@ test("reset puts the saved values back", async () => {
   await user.click(screen.getByRole("button", { name: d.reset }));
   assert.equal((screen.getByLabelText(d.fields.request_log_days) as HTMLInputElement).value, "7");
 });
+
+for (const action of ["Enter", "Tab"]) {
+  test(`the time zone picker keeps the selection on Escape and saves a keyboard choice with ${action}`, async () => {
+    const { puts, user } = setup();
+    const picker = await screen.findByRole("combobox", { name: d.groups.zone.title });
+    const save = screen.getByRole("button", { name: locale.settings.common.save }) as HTMLButtonElement;
+    picker.focus();
+    await user.keyboard("{Escape}");
+    assert.equal(save.disabled, true);
+    await user.keyboard("UTC");
+    assert.equal((picker as HTMLInputElement).value, "UTC");
+    await user.keyboard(`{${action}}`);
+    await user.click(save);
+    await waitFor(() => assert.equal(puts.length, 1));
+    assert.deepEqual(puts[0], { ...value, time_zone: "UTC" });
+  });
+}

@@ -47,7 +47,7 @@ func (s *Store) ImportSQLite(ctx context.Context, sourcePath, backupPath string)
 		return err
 	}
 	defer source.Close()
-	if _, err := inspectSQLiteImport(ctx, source); err != nil {
+	if _, err := inspectSQLiteImport(ctx, source, s.keepsAudit()); err != nil {
 		return fmt.Errorf("SQLite import source unsupported: %w", err)
 	}
 	if err := createSQLiteImportBackup(ctx, source, backupPath); err != nil {
@@ -58,7 +58,7 @@ func (s *Store) ImportSQLite(ctx context.Context, sourcePath, backupPath string)
 		return fmt.Errorf("SQLite import backup retained at %s: %w", backupPath, err)
 	}
 	defer backup.Close()
-	schema, err := inspectSQLiteImport(ctx, backup)
+	schema, err := inspectSQLiteImport(ctx, backup, s.keepsAudit())
 	if err != nil {
 		return fmt.Errorf("SQLite import backup validation failed at %s: %w", backupPath, err)
 	}

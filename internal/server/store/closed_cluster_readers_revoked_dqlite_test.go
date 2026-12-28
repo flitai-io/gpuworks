@@ -35,10 +35,10 @@ func TestClosedClusterReadersBesideARevokedLiveMember(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = tx.Rollback() }()
-		_, members, err := readClosedClusterDiscovery(t.Context(), tx, id, providerMember, providerKey, requesterKey, live)
+		_, members, err := readClosedClusterDiscovery(t.Context(), tx, id, providerMember, providerKey, requesterKey, live, false)
 		return members, err
 	}
-	if _, _, got, err := readClosedClusterFactsDB(t.Context(), st.db, id, provider, requester, proof(1)); err != nil || len(got) != 3 {
+	if _, _, got, err := readClosedClusterFactsDB(t.Context(), st.db, id, provider, requester, proof(1), false); err != nil || len(got) != 3 {
 		t.Fatalf("facts read with three admitted members: %d rows %v", len(got), err)
 	}
 	if members, err := discover(live[0], provider, requester); err != nil || len(members) != 3 {
@@ -48,7 +48,7 @@ func TestClosedClusterReadersBesideARevokedLiveMember(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, _, err := readClosedClusterFactsDB(t.Context(), st.db, id, provider, requester, proof(1)); err != nil {
+	if _, _, _, err := readClosedClusterFactsDB(t.Context(), st.db, id, provider, requester, proof(1), false); err != nil {
 		t.Fatalf("facts read beside a revoked live member: %v", err)
 	}
 	members, err := discover(live[0], provider, requester)
@@ -63,10 +63,10 @@ func TestClosedClusterReadersBesideARevokedLiveMember(t *testing.T) {
 
 	// The revoked member leads the database: it is not bound, so it is no
 	// provider of facts, and it cannot ask either.
-	if _, _, _, err := readClosedClusterFactsDB(t.Context(), st.db, id, revoked, requester, proof(3)); !errors.Is(err, ErrClusterAdmissionRejected) {
+	if _, _, _, err := readClosedClusterFactsDB(t.Context(), st.db, id, revoked, requester, proof(3), false); !errors.Is(err, ErrClusterAdmissionRejected) {
 		t.Fatalf("facts read with the revoked member as provider: %v", err)
 	}
-	if _, _, _, err := readClosedClusterFactsDB(t.Context(), st.db, id, provider, revoked, proof(1)); !errors.Is(err, ErrClusterAdmissionRejected) {
+	if _, _, _, err := readClosedClusterFactsDB(t.Context(), st.db, id, provider, revoked, proof(1), false); !errors.Is(err, ErrClusterAdmissionRejected) {
 		t.Fatalf("facts read for the revoked member: %v", err)
 	}
 	if members, err := discover(live[2], revoked, requester); err == nil || members != nil {

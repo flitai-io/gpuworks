@@ -192,7 +192,7 @@ func TestNodeEvictionLeavesWhatFillsNoReplica(t *testing.T) {
 	unreadable = false
 	r.wantUntouched()
 
-	if err := r.st.SetDeploymentState(r.deps["pinned"].ID, store.DeployStopped); err != nil {
+	if err := r.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), r.deps["pinned"].ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.st.TransitionInstances(r.deps["pool"].ID, []string{"pool-1"}, []string{proto.InstRunning}, proto.InstDraining, "leaving"); err != nil {

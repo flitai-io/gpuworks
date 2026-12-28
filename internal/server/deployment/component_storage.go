@@ -23,9 +23,13 @@ type templateComponent struct {
 // primary is the deployment's own model and goes through the create's model
 // checks already.
 func (s *Service) templateComponents(components []deploy.ComponentBinding) ([]templateComponent, error) {
+	return s.templateComponentsWithPending(components, nil)
+}
+
+func (s *Service) templateComponentsWithPending(components []deploy.ComponentBinding, pending map[string]map[int]*store.Model) ([]templateComponent, error) {
 	var out []templateComponent
 	for _, component := range components {
-		if component.Role == "primary" || component.StoreModelID == 0 {
+		if component.Role == "primary" {
 			continue
 		}
 		bound := []deploy.RankWeight{{StoreModelID: component.StoreModelID}}
@@ -33,12 +37,17 @@ func (s *Service) templateComponents(components []deploy.ComponentBinding) ([]te
 			bound = component.RankWeights
 		}
 		for _, weight := range bound {
-			if weight.StoreModelID == 0 {
-				continue // an evaluation's rank artifact not registered yet
+			var model *store.Model
+			if weight.StoreModelID != 0 {
+				var err error
+				if model, err = s.d.Store.GetModel(weight.StoreModelID); err != nil {
+					return nil, err
+				}
+			} else if byRank := pending[component.Name]; byRank != nil {
+				model = byRank[weight.Rank]
 			}
-			model, err := s.d.Store.GetModel(weight.StoreModelID)
-			if err != nil {
-				return nil, err
+			if model == nil {
+				continue
 			}
 			out = append(out, templateComponent{binding: component, model: model, rank: weight.Rank})
 		}
@@ -108,13 +117,15 @@ func (s *Service) planComponents(source *dto.ModelSource, primary *store.Model, 
 	for _, component := range components {
 		readers := uniqueNodes(component.nodesOf(nodes, rankNodes))
 		plan := componentPlan{templateComponent: component, nodes: len(readers)}
-		for _, node := range readers {
-			src, err := s.d.Store.ModelSourceOn(component.model.ID, node, store.SourceRules{Pinned: pinned})
-			if err != nil {
-				return nil, err
-			}
-			if src.Action == store.SourceReady {
-				plan.readyNodes++
+		if component.model.ID != 0 {
+			for _, node := range readers {
+				src, err := s.d.Store.ModelSourceOn(component.model.ID, node, store.SourceRules{Pinned: pinned})
+				if err != nil {
+					return nil, err
+				}
+				if src.Action == store.SourceReady {
+					plan.readyNodes++
+				}
 			}
 		}
 		switch {
@@ -151,7 +162,7 @@ func (s *Service) planComponents(source *dto.ModelSource, primary *store.Model, 
 // for every target, serve every target and accept new files: the default
 // storage first, then storage id order, as in ModelSourceOn.
 func (s *Service) primarySharedStorages(primary *store.Model, pinned []uint, nodes []*store.Node) ([]*store.Storage, error) {
-	if primary == nil {
+	if primary == nil || primary.ID == 0 {
 		return nil, nil
 	}
 	storages, err := s.d.Store.ListStorages()
@@ -196,6 +207,9 @@ func (s *Service) primarySharedStorages(primary *store.Model, pinned []uint, nod
 // sharedWriteUnderWay says a write of the model into the storage is under
 // way already, started by someone else.
 func (s *Service) sharedWriteUnderWay(model *store.Model, storage *store.Storage) (bool, error) {
+	if model == nil || model.ID == 0 {
+		return false, nil
+	}
 	row, err := s.d.Store.ModelFileAt(store.FileRef{ModelID: model.ID, StorageID: storage.ID})
 	if errors.Is(err, store.ErrNotFound) {
 		return false, nil
@@ -261,11 +275,11 @@ func (s *Service) startComponentDownloads(plans []componentPlan, targets []*stor
 // the nodes the draft lands on; empty until they are known, and when the
 // request names a storage the create would refuse (the form reports that
 // storage on its own).
-func (s *Service) evaluateComponentAcquisition(source *dto.ModelSource, primary *store.Model, bindings []deploy.ComponentBinding, pinned []uint, targets []*store.Node) []dto.AcquisitionComponent {
+func (s *Service) evaluateComponentAcquisition(source *dto.ModelSource, primary *store.Model, bindings []deploy.ComponentBinding, pending map[string]map[int]*store.Model, pinned []uint, targets []*store.Node) []dto.AcquisitionComponent {
 	if len(targets) == 0 {
 		return nil
 	}
-	components, err := s.templateComponents(bindings)
+	components, err := s.templateComponentsWithPending(bindings, pending)
 	if err != nil || len(components) == 0 {
 		return nil
 	}

@@ -3,11 +3,18 @@ import UnsupportedModel from "./UnsupportedModel";
 import RequestDrawer from "./RequestDrawer";
 import { composeRequest, declaredValues } from "./compose";
 import InputsForm from "./InputsForm";
-import { Button, Empty, Input, InputNumber, Progress, Select, Space, Tag, Typography, message } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import EmptyState from "../../components/EmptyState";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { AutoTextarea } from "../../ui-kit/AutoTextarea";
+import { message } from "../../ui-kit/feedback";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { Progress } from "../../ui-kit/Progress";
 import { invokeOperation, retrieveAsync } from "./api";
 import { modelsForOperation, operationOf } from "./operations";
 import type { PlaygroundCatalog } from "./types";
@@ -20,7 +27,10 @@ export default function VideoPage({ catalog }: { catalog: PlaygroundCatalog }) {
   const modelID = requested || models[0]?.id || "";
   const operation = operationOf(models.find((model) => model.id === modelID), "openai.video.generate");
   const [prompt, setPrompt] = useExampleInput(operation?.example_input?.prompt, "A sunrise over mountains");
-  const [seconds, setSeconds] = useState(4);
+  const secondsInput = useRef<HTMLInputElement>(null);
+  const [incomplete, setIncomplete] = useState(false);
+  const [seconds, setSeconds] = useState<number | null>(4);
+  const effectiveSeconds = seconds && seconds >= 1 ? Math.min(60, seconds) : 4;
   const [job, setJob] = useState<Record<string, unknown>>();
   const [videoURL, setVideoURL] = useState("");
   const [inputValues, setInputValues] = useState<Record<string, unknown>>({});
@@ -41,7 +51,7 @@ export default function VideoPage({ catalog }: { catalog: PlaygroundCatalog }) {
     setLoading(true); setJob(undefined); setVideoURL("");
     try {
       const defaults = Object.fromEntries((operation.inputs || []).filter((field) => field.default !== undefined).map((field) => [field.name, field.default]));
-      const secondsValue = operation.inputs?.find((field) => field.name === "seconds")?.default ?? seconds;
+      const secondsValue = operation.inputs?.find((field) => field.name === "seconds")?.default ?? effectiveSeconds;
       const created = await invokeOperation(operation, modelID, { prompt, ...defaults, seconds: secondsValue, ...declaredValues(operation, inputValues) }, controller.signal) as unknown;
       if (created instanceof Blob && operation.mode === "sync") {
         setVideoURL(URL.createObjectURL(created));
@@ -78,8 +88,9 @@ export default function VideoPage({ catalog }: { catalog: PlaygroundCatalog }) {
   const missingRequired = (operation?.inputs || []).some((field) => field.required && field.default === undefined && (inputValues[field.name] === undefined || inputValues[field.name] === ""));
   const status = String(job?.[operation?.async?.status_field || "status"] || "");
   const progress = Number(job?.progress || 0);
+  const percent = Number.isFinite(progress) ? Math.max(0, Math.min(100, progress)) : 0;
   const requestPreview = operation ? (() => {
-    const values = { ...declaredValues(operation, { seconds: operation.inputs?.find((field) => field.name === "seconds")?.default ?? seconds }), ...declaredValues(operation, inputValues) };
+    const values = { ...declaredValues(operation, { seconds: operation.inputs?.find((field) => field.name === "seconds")?.default ?? effectiveSeconds }), ...declaredValues(operation, inputValues) };
     for (const field of operation.inputs || []) {
       if (field.required && values[field.name] === undefined) {
         values[field.name] = field.kind === "image" ? "data:image/png;base64,AA==" : "data:application/octet-stream;base64,AA==";
@@ -88,10 +99,98 @@ export default function VideoPage({ catalog }: { catalog: PlaygroundCatalog }) {
     return composeRequest(operation, modelID, { prompt }, values);
   })() : {};
   if (requested && !operation) return <UnsupportedModel modelID={requested} models={catalog.models} />;
-  return <div className="playground-operation-page">
-    <Space wrap className="playground-operation-toolbar"><RequestDrawer operation={operation} model={modelID} body={requestPreview} onSend={(raw) => { void invokeOperation(operation!, modelID, JSON.parse(raw)).then((value) => { if (value instanceof Blob) setVideoURL(URL.createObjectURL(value)); else setJob(value as Record<string, unknown>); }); }} /><Select className="playground-model-select" value={modelID || undefined} placeholder={t("video.modelPlaceholder")} options={models.map((model) => ({ value: model.id, label: model.label }))} onChange={(value) => { const next = new URLSearchParams(search); next.set("model", value); setSearch(next, { replace: true }); }} /><InputNumber min={1} max={60} value={seconds} onChange={(value) => setSeconds(value || 4)} addonAfter={t("video.seconds")} /></Space>
-    {!models.length ? <Empty description={t("video.noModels")} /> : <div className="playground-operation-grid"><section><Typography.Title level={5}>{t("video.prompt")}</Typography.Title><Input.TextArea value={prompt} onChange={(event) => setPrompt(event.target.value)} autoSize={{ minRows: 6 }} />{operation && <InputsForm fields={(operation.inputs || []).filter((field) => field.name !== "seconds")} values={{ ...Object.fromEntries((operation.inputs || []).filter((field) => field.default !== undefined).map((field) => [field.name, field.default])), ...declaredValues(operation, inputValues) }} onChange={(name, value) => setInputValues((current) => ({ ...current, [name]: value }))} />}<Space><Button type="primary" loading={loading} disabled={!prompt.trim() || missingRequired} onClick={() => void generate()}>{t("video.generate")}</Button>{loading && <Button danger onClick={() => void cancel()}>{t("video.cancel")}</Button>}</Space></section><section><Space><Typography.Title level={5}>{t("video.result")}</Typography.Title>{status && <Tag>{status}</Tag>}</Space>{loading && <Progress percent={Number.isFinite(progress) ? progress : 0} status="active" />}{videoURL ? <video className="playground-generated-video" src={videoURL} controls /> : job ? <pre>{JSON.stringify(job, null, 2)}</pre> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("video.empty")} />}</section></div>}
-  </div>;
+  return (
+    <div className="playground-operation-page">
+      <div className="playground-operation-toolbar flex flex-wrap items-center gap-2">
+        <RequestDrawer
+          operation={operation}
+          model={modelID}
+          body={requestPreview}
+          onSend={(raw) => {
+            void invokeOperation(operation!, modelID, JSON.parse(raw)).then((value) => {
+              if (value instanceof Blob) setVideoURL(URL.createObjectURL(value));
+              else setJob(value as Record<string, unknown>);
+            });
+          }}
+        />
+        <div className="playground-model-select">
+          <OptionSelect
+            aria-label={t("video.modelPlaceholder")}
+            value={modelID || undefined}
+            placeholder={t("video.modelPlaceholder")}
+            options={models.map((model) => ({ value: model.id, label: model.label }))}
+            onChange={(value) => {
+              const next = new URLSearchParams(search);
+              next.set("model", value);
+              setSearch(next, { replace: true });
+            }}
+          />
+        </div>
+        <NumberInput
+          aria-label={t("video.seconds")}
+          className="w-36"
+          min={1}
+          max={60}
+          ref={secondsInput}
+          value={incomplete ? null : seconds}
+          onChange={(value) => {
+            const partial = value === null && !!secondsInput.current?.validity.badInput;
+            setIncomplete(partial);
+            if (!partial) setSeconds(value);
+          }}
+          onBlur={() => {
+            setIncomplete(false);
+            setSeconds((current) => (current == null || current < 1 ? 4 : Math.min(60, current)));
+          }}
+          unit={t("video.seconds")}
+        />
+      </div>
+      {!models.length ? (
+        <EmptyState description={t("video.noModels")} />
+      ) : (
+        <div className="playground-operation-grid">
+          <section>
+            <h5 className="m-0 text-body font-medium text-fg-default"><label htmlFor="playground-video-prompt">{t("video.prompt")}</label></h5>
+            <AutoTextarea id="playground-video-prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} minRows={6} />
+            {operation && (
+              <InputsForm
+                fields={(operation.inputs || []).filter((field) => field.name !== "seconds")}
+                values={{ ...Object.fromEntries((operation.inputs || []).filter((field) => field.default !== undefined).map((field) => [field.name, field.default])), ...declaredValues(operation, inputValues) }}
+                onChange={(name, value) => setInputValues((current) => ({ ...current, [name]: value }))}
+              />
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="primary" loading={loading} disabled={!prompt.trim() || missingRequired} onClick={() => void generate()}>
+                {t("video.generate")}
+              </Button>
+              {loading && (
+                <Button type="button" variant="destructive" onClick={() => void cancel()}>
+                  {t("video.cancel")}
+                </Button>
+              )}
+            </div>
+          </section>
+          <section>
+            <div className="flex flex-wrap items-center gap-2">
+              <h5 className="m-0 text-body font-medium text-fg-default">{t("video.result")}</h5>
+              {status && <Badge color="gray" size="sm">{status}</Badge>}
+            </div>
+            {loading && (
+              <div className="flex items-center gap-2">
+                <Progress value={percent} label={t("video.result")} />
+                <span className="text-body tabular-nums">{percent}%</span>
+              </div>
+            )}
+            {videoURL
+              ? <video className="playground-generated-video" src={videoURL} controls />
+              : job
+                ? <pre>{JSON.stringify(job, null, 2)}</pre>
+                : <EmptyState compact description={t("video.empty")} />}
+          </section>
+        </div>
+      )}
+    </div>
+  );
 }
 
 async function poll(operation: NonNullable<ReturnType<typeof operationOf>>, model: string, taskID: string, signal: AbortSignal, update: (job: Record<string, unknown>) => void): Promise<void> {

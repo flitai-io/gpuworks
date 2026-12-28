@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Button, InputNumber, Space, Typography, message } from "antd";
+import { message } from "../ui-kit/feedback";
+import { Button } from "../components/ui/button";
+import { NumberInput } from "../ui-kit/NumberInput";
 import { useTranslation } from "react-i18next";
 import { api, type Deployment } from "../api";
 import { useOrder } from "./useOrder";
@@ -34,23 +36,23 @@ export default function NodeReplacementEditor({ dep, onChanged }: { dep: Deploym
   };
   return (
     <section aria-label={t("nodeReplacement.title")}>
-      <Space size={8} wrap>
-        <InputNumber
-          size="small"
+      <div className="inline-flex items-center gap-2 flex-wrap">
+        <NumberInput
+          size="sm"
           min={0}
           max={MAX_MINUTES}
           value={minutes}
           onChange={setMinutes}
           aria-label={t("nodeReplacement.minutes")}
-          addonBefore={t("nodeReplacement.after")}
-          addonAfter={t("nodeReplacement.unit")}
+          lead={t("nodeReplacement.after")}
+          unit={t("nodeReplacement.unit")}
           style={{ width: 260 }}
         />
-        <Button size="small" loading={busy} disabled={minutes == null || Math.round(minutes * 60) === savedSec} onClick={() => void save()}>
+        <Button variant="tertiary" size="sm" loading={busy} disabled={minutes == null || Math.round(minutes * 60) === savedSec} onClick={() => void save()}>
           {t("nodeReplacement.save")}
         </Button>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("nodeReplacement.zeroNever")}</Typography.Text>
-      </Space>
+        <span className="text-fg-muted" style={{ fontSize: 12 }}>{t("nodeReplacement.zeroNever")}</span>
+      </div>
     </section>
   );
 }

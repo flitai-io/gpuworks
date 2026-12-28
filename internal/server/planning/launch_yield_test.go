@@ -88,7 +88,7 @@ func TestALaunchWaitsForTheDeploymentsThatShareItsCards(t *testing.T) {
 		t.Fatalf("never newcomer = %+v", yield)
 	}
 	// A never holder gives way to no one.
-	if err := st.SetDeploymentYieldPolicy(batch.ID, yieldpolicy.Policy{Yield: yieldpolicy.Never}); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), batch.ID, yieldpolicy.Policy{Yield: yieldpolicy.Never}); err != nil {
 		t.Fatal(err)
 	}
 	if yield := plan(yieldpolicy.Idle); yield != nil {

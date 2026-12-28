@@ -8,8 +8,9 @@ import type { EngineProfile, EvaluateResponse } from "../src/api.ts";
 
 const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
 const { api } = await import("../src/api.ts");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, useDeployWatch, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const useEvaluation = (await import("../src/pages/deploy/useDeployEvaluation.ts")).default;
 const RuntimeCommand = (await import("../src/pages/deploy/DeployRuntimeCommand.tsx")).default;
 const FeatureChoice = (await import("../src/pages/deploy/DeployFeatureChoice.tsx")).default;
@@ -20,21 +21,21 @@ const profiles = JSON.parse(fs.readFileSync(new URL("./fixtures/engines.json", i
 const vllm = profiles.find(profile => profile.name === "vllm")!;
 const profile = { ...vllm, param_specs: vllm.param_specs?.filter(spec => ["enable_request_metrics", "max_model_len", "dtype"].includes(spec.key)) };
 const originalEvaluate = api.evaluate;
-let form: import("antd").FormInstance;
+let form: DeployFormInstance;
 function Host({ metrics }: { metrics?: false }) {
-  [form] = Form.useForm();
-  const values = Form.useWatch([], { form, preserve: true }) || {};
+  form = useDeployForm({ engine: "vllm", enable_request_metrics: metrics });
+  const values = useDeployWatch([], { form, preserve: true }) || {};
   const evaluation = useEvaluation({
     form, signal: values,
     buildPayload: () => form.getFieldValue("engine") ? buildPayload(form.getFieldsValue(true), profile).payload : null,
     translate: (key, options) => i18n.t(key, options),
   });
   return <EngineDecidesContext.Provider value={effectiveEngineDecidesParamKeys(evaluation.result)}>
-    <Form form={form} initialValues={{ engine: "vllm", enable_request_metrics: metrics }}>
+    <DeploymentForm form={form}>
       <FeatureChoice spec={profile.param_specs!.find(spec => spec.key === "enable_request_metrics")!} disabled={values.command_mode === "manual"} />
       <RuntimeCommand result={evaluation.result} error={evaluation.error} loading={evaluation.evaluating} />
       <output data-testid="evaluation">{JSON.stringify({ pending: evaluation.evaluating, result: evaluation.result, error: evaluation.error })}</output>
-    </Form>
+    </DeploymentForm>
   </EngineDecidesContext.Provider>;
 }
 afterEach(() => { cleanup(); api.evaluate = originalEvaluate; });

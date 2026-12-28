@@ -51,6 +51,9 @@ type AuditChainCheck struct {
 // chainedAudit is what a storage that declares Chain must also be.
 type chainedAudit interface {
 	verifyAuditChain(ctx context.Context, after *AuditChainLink, limit int) (AuditChainCheck, error)
+	readAuditChainAfter(ctx context.Context, afterID uint64, limit int) ([]AuditChainRow, error)
+	resolveAuditExportRange(ctx context.Context, fromMS, toMS, nowMS int64) (fromID, toID uint64, err error)
+	readAuditChainRange(ctx context.Context, fromID, toID uint64, limit int) ([]AuditChainRow, uint64, error)
 }
 
 // VerifyAuditChain checks at most limit rows of the chain in the order of
@@ -74,6 +77,31 @@ func (s *Store) VerifyAuditChain(ctx context.Context, after *AuditChainLink, lim
 		return AuditChainCheck{}, messages.AuditStorageUnsupported(messages.AuditCapabilityChain)
 	}
 	return chain.verifyAuditChain(ctx, after, limit)
+}
+
+// VerifyAuditChainPage runs VerifyAuditChain using auditlog.ChainCheck so
+// auditaccess can orchestrate online verification without importing store.
+func (s *Store) VerifyAuditChainPage(ctx context.Context, afterID uint64, afterHash []byte, limit int) (auditlog.ChainCheck, error) {
+	var after *AuditChainLink
+	if afterID > 0 {
+		after = &AuditChainLink{ID: afterID, Hash: afterHash}
+	}
+	chk, err := s.VerifyAuditChain(ctx, after, limit)
+	if err != nil {
+		return auditlog.ChainCheck{}, err
+	}
+	out := auditlog.ChainCheck{
+		Checked: chk.Checked, TrimmedUnverified: chk.TrimmedUnverified, Done: chk.Done,
+		Breaks: chk.Breaks, FailedAnchors: chk.FailedAnchors, OldestAt: chk.OldestAt,
+		StartAnchorAt: chk.StartAnchorAt, StartAnchorAction: chk.StartAnchorAction, StartAnchorLeft: chk.StartAnchorLeft,
+	}
+	if chk.Start != nil {
+		out.StartID = chk.Start.ID
+	}
+	if chk.Last != nil {
+		out.LastID, out.LastHash = chk.Last.ID, chk.Last.Hash
+	}
+	return out, nil
 }
 
 func (m mainAuditStorage) verifyAuditChain(ctx context.Context, after *AuditChainLink, limit int) (AuditChainCheck, error) {

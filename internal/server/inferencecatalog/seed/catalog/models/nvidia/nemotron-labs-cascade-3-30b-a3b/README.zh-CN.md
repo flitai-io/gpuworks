@@ -21,3 +21,19 @@ NVIDIA 开源的 30B 总参数、3B 激活参数的混合 Mamba-2 + Attention + 
 
 - 该模型的 MoE 专家层采用非门控 `relu2` 激活（`is_act_and_mul=False`），当前 `vllm-ascend 0.34.0rc1` 尚未实现 NPU 侧非门控 `FusedMoE`，因此本模板暂仅提供 NVIDIA CUDA 档位。
 - Mamba-2 状态缓存默认保持 `float32` 精度（`--mamba-ssm-cache-dtype float32`）以保证长上下文数值稳定。
+
+## Apple 芯片（vllm-metal 0.35.0）
+
+2026-12-27 在 Mac Studio（M4 Max 16 核 CPU / 40 核 GPU，128 GB，macOS 26.5）上经 GPUWorks 部署与网关实测，环境包 `metal15.0-vllm0.35.0-r1`，档位 `mlx4-vllm-apple`。单路与并发均为每请求最多 512 token 输出、默认采样；预填充为冷启动（不复用前缀缓存）；GSM8K 为每题一次作答。
+
+| 指标 | 结果 |
+| --- | --- |
+| 单路 decode（代码 / 数学 / JSON / 中文对话） | 101 / 100–101 / 100–101 / 100 tok/s |
+| 4 / 8 / 16 路合计 | 209 / 268 / 315 tok/s |
+| 16 路 TTFT P50 | 1.06 s |
+| 冷预填 6.9K / 27.6K token | 1,458 / 1,263 tok/s |
+| GSM8K 前 100 题 | 92/100 |
+
+- 要求 macOS 15 及以上，M1–M5 均可。工具调用与思考内容经网关验证通过；权重已在节点上时，从点击部署到就绪约 27 秒。
+- 上下文默认限制为 65536，内存大的 Mac 可在部署时调高 `--max-model-len`。
+- 中文输出偏弱：实测的中文短答里出现过错字和事实错误，中文场景建议先用自己的问题试一遍。

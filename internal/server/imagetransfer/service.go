@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/imagetransfer/transfermodel"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/outbound"
 	"gpuworks.ai/gpuworks/internal/server/prepobs"
@@ -31,6 +33,20 @@ const (
 // ErrNotFound is returned by Store readers when an image, node, or image-node
 // ledger row does not exist.
 var ErrNotFound = transfermodel.ErrNotFound
+
+func imageNotFoundErr(imageID uint, err error) error {
+	if errors.Is(err, ErrNotFound) {
+		return messages.WrapProductError(messages.ErrorNotFound, fmt.Sprintf("image %d not found", imageID), map[string]any{"image_id": imageID}, err)
+	}
+	return err
+}
+
+func nodeNotFoundErr(uuid string, err error) error {
+	if errors.Is(err, ErrNotFound) {
+		return messages.WrapProductError(messages.ErrorNotFound, "node "+uuid+" not found", map[string]any{"node": uuid}, err)
+	}
+	return err
+}
 
 // ErrSessionsStopped is returned when the underlying transport has stopped
 // admitting session-scoped transfer work.

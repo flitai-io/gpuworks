@@ -102,6 +102,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"CatalogPackages.Prune":                    memberNone,
 	"CatalogPackages.PruneReceived":            memberNone,
 	"CatalogPackages.PruneUnreferenced":        memberNone,
+	"CatalogPackages.PublishedAt":              memberNone,
 	"CatalogPackages.Put":                      memberNone,
 	"CatalogPackages.PutArchive":               memberNone,
 	"CatalogPackages.PutLoaded":                memberNone,
@@ -182,7 +183,9 @@ var depsMemberGroups = map[string]memberGroup{
 	"Extensions.TenantCapacity":                memberNone, // pushed state's snapshot
 	"Extensions.RouteActions":                  memberNone,
 	"Extensions.SignInOnPage":                  memberNone, // the modules' own snapshot
+	"Extensions.SignInRoutes":                  memberNone, // router hands the modules its mounted SignIn route check
 	"Extensions.SignIns":                       memberNone,
+	"Extensions.SignInsFunc":                   memberNone, // the modules' live sign-in entries snapshot
 	"FetchModelMeta":                           memberNone,
 	"ForgetInitialCredentials":                 memberNone,
 	"Gateway.PlaygroundFilter":                 memberRead, // checks agent connectivity for distributed replicas
@@ -227,14 +230,20 @@ var depsMemberGroups = map[string]memberGroup{
 	"Monitor.Series":                           memberRead,
 	"Monitor.Signals":                          memberRead,
 	"Networks.Attach":                          memberNone,
+	"Networks.AttachAudited":                   memberNone,
 	"Networks.AttachNodes":                     memberNone,
+	"Networks.AttachNodesAudited":              memberNone,
 	"Networks.CanServe":                        memberNone,
 	"Networks.ComputeGroup":                    memberNone,
 	"Networks.CreateNetwork":                   memberNone,
+	"Networks.CreateNetworkAudited":            memberNone,
 	"Networks.Dedicated":                       memberNone,
 	"Networks.DeleteNetwork":                   memberNone,
+	"Networks.DeleteNetworkAudited":            memberNone,
 	"Networks.Detach":                          memberNone,
+	"Networks.DetachAudited":                   memberNone,
 	"Networks.EditHCAs":                        memberNone,
+	"Networks.EditHCAsAudited":                 memberNone,
 	"Networks.Endpoints":                       memberNone,
 	"Networks.FreshState":                      memberNone,
 	"Networks.NodeNetworks":                    memberNone,
@@ -246,9 +255,12 @@ var depsMemberGroups = map[string]memberGroup{
 	"Networks.State":                           memberNone,
 	"Networks.StoragePath":                     memberNone,
 	"Networks.UpdateLabel":                     memberNone,
+	"Networks.UpdateLabelAudited":              memberNone,
 	"Networks.UpdateManagementRoles":           memberNone,
 	"Networks.UpdateNetwork":                   memberNone,
+	"Networks.UpdateNetworkAudited":            memberNone,
 	"Networks.UpdateOverrides":                 memberNone,
+	"Networks.UpdateOverridesAudited":          memberNone,
 	"NodeCaps":                                 memberRead,
 	"NodeDoctor.Diagnose":                      memberCall,
 	"NodeInstaller.InstallSSH":                 memberCall,
@@ -275,7 +287,6 @@ var depsMemberGroups = map[string]memberGroup{
 	"Notices.MarkRead":                         memberNone,
 	"Notices.Refresh":                          memberNone,
 	"Online":                                   memberRead,
-	"OpenTerminal":                             memberCall,
 	"Orders.BeginTerm":                         memberNone,
 	"Orders.ConsumePlacementHint":              memberNone,
 	"Orders.EndTerm":                           memberNone,
@@ -308,6 +319,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Preparation.PreparationGeneration":        memberRead,
 	"Preparation.PreparationNodes":             memberRead,
 	"Providers.Add":                            memberNone,
+	"Providers.AddAudited":                     memberNone,
 	"Providers.AfterInstanceTerminal":          memberNone,
 	"Providers.ApplyToCluster":                 memberNone,
 	"Providers.AvailableKinds":                 memberNone,
@@ -322,6 +334,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Providers.ConfigureDrivers":               memberNone,
 	"Providers.CreateInstance":                 memberNone,
 	"Providers.DeleteInstance":                 memberNone,
+	"Providers.DeleteInstanceAudited":          memberNone,
 	"Providers.DriverCredentials":              memberCall, // hands out the driver, which installs over SSH (ConfigureDrivers)
 	"Providers.EditableCredentials":            memberNone,
 	"Providers.ForgetAccount":                  memberNone,
@@ -329,6 +342,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Providers.HPCSharedModelDir":              memberNone,
 	"Providers.ImportLegacyHostKeys":           memberNone,
 	"Providers.Install":                        memberCall, // installs the agent over SSH
+	"Providers.InstallAudited":                 memberCall, // installs the agent over SSH
 	"Providers.InstanceDetail":                 memberNone,
 	"Providers.KindCapabilities":               memberNone,
 	"Providers.ObservedAccountIssues":          memberNone,
@@ -352,9 +366,11 @@ var depsMemberGroups = map[string]memberGroup{
 	"Providers.SlurmApplyTargets":              memberNone,
 	"Providers.SlurmClusterNodeNames":          memberNone,
 	"Providers.Sync":                           memberNone,
+	"Providers.SyncAudited":                    memberNone,
 	"Providers.TestConnection":                 memberNone,
 	"Providers.TestSavedConnection":            memberNone,
 	"Providers.Update":                         memberNone,
+	"Providers.UpdateAudited":                  memberNone,
 	"Providers.ValidateLegacyHostKeys":         memberNone,
 	"Providers.WithStore":                      memberNone,
 	"ProxyV1.ServeHTTP":                        memberCall,
@@ -385,11 +401,44 @@ var depsMemberGroups = map[string]memberGroup{
 	"Telemetry.Export":                         memberNone,
 	"Telemetry.TestExport":                     memberNone,
 	"Telemetry.UpdateExport":                   memberNone,
-	"Terminal.Active":                          memberNone, // store only: admission and audit
-	"Terminal.Begin":                           memberNone, // store only: admission and audit
+	"Terminal.Open":                            memberCall,
+	"Terminal.Sessions.Active":                 memberNone, // store only: admission and audit
+	"Terminal.Sessions.Begin":                  memberNone, // store only: admission and audit
 	"UIHandler.ServeHTTP":                      memberNone,
 	"UsageReport.Counters":                     memberNone,
 	"UsageReport.Preview":                      memberRead, // the report counts online nodes from the session count
 	"UsageReport.SetEnabled":                   memberNone,
 	"UsageReport.Status":                       memberNone,
+	"ComputeContainers.AddKey":                 memberNone,
+	"ComputeContainers.AddPort":                memberNone,
+	"ComputeContainers.Allow":                  memberNone,
+	"ComputeContainers.Create":                 memberRead, // what the nodes reported, and whether one is connected
+	"ComputeContainers.CreateVolume":           memberNone,
+	"ComputeContainers.Delete":                 memberNone,
+	"ComputeContainers.DeleteSharedDir":        memberNone,
+	"ComputeContainers.DeleteVolume":           memberNone,
+	"ComputeContainers.RestoreVolume":          memberNone,
+	"ComputeContainers.Find":                   memberNone,
+	"ComputeContainers.Keep":                   memberNone,
+	"ComputeContainers.Keys":                   memberNone,
+	"ComputeContainers.List":                   memberRead, // what the nodes reported, and whether one is connected
+	"ComputeContainers.Offers":                 memberRead, // what the nodes reported, and whether one is connected
+	"ComputeContainers.OpenPort":               memberNone,
+	"ComputeContainers.Policy":                 memberNone,
+	"ComputeContainers.Quota":                  memberNone,
+	"ComputeContainers.RemoveKey":              memberNone,
+	"ComputeContainers.RemovePort":             memberNone,
+	"ComputeContainers.ResizeVolume":           memberNone,
+	"ComputeContainers.Restart":                memberNone,
+	"ComputeContainers.Save":                   memberNone,
+	"ComputeContainers.SaveSharedDir":          memberNone,
+	"ComputeContainers.SetPolicy":              memberNone,
+	"ComputeContainers.SetPortVisibility":      memberNone,
+	"ComputeContainers.SetQuota":               memberNone,
+	"ComputeContainers.SharedDirs":             memberNone,
+	"ComputeContainers.Show":                   memberRead, // what the nodes reported, and whether one is connected
+	"ComputeContainers.ShowVolumes":            memberNone,
+	"ComputeContainers.Start":                  memberRead, // what the nodes reported, and whether one is connected
+	"ComputeContainers.Stop":                   memberNone,
+	"ComputeContainers.Volumes":                memberNone,
 }

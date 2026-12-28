@@ -296,7 +296,7 @@ func TestAReturningNodeTakesItsRankBackOnlyBeforeTheMoveRan(t *testing.T) {
 func TestNoMoveWhenReplacementIsOffOrNoNodeFits(t *testing.T) {
 	f := newFailoverFixture(t, "failover-off", 3)
 	dep := f.multiNode(t, "failover-off")
-	if err := f.st.SetDeploymentNodeReplaceAfter(dep.ID, 0); err != nil {
+	if err := f.st.SetDeploymentNodeReplaceAfter(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 0); err != nil {
 		t.Fatal(err)
 	}
 	f.reconcile(t, dep.ID)
@@ -505,7 +505,7 @@ func TestAHintedReplicaStartsOnItsNamedNodeOnce(t *testing.T) {
 		named = f.nodes[1]
 	}
 	f.c.orders.HintPlacement(dep.ID, []string{named.UUID})
-	if err := f.st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); err != nil {
+	if err := f.st.ScaleDeploymentReplicas(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 1, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.settle(t, dep.ID, 2)
@@ -731,7 +731,7 @@ func TestAMultiNodeUnitsGraceStartsWithTheServer(t *testing.T) {
 	f := newFailoverFixture(t, "grace-restart", 2)
 	dep := f.multiNode(t, "grace-restart")
 	// Replacement off: only the reconnect grace acts on the lost rank.
-	if err := f.st.SetDeploymentNodeReplaceAfter(dep.ID, 0); err != nil {
+	if err := f.st.SetDeploymentNodeReplaceAfter(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 0); err != nil {
 		t.Fatal(err)
 	}
 	f.reconcile(t, dep.ID)

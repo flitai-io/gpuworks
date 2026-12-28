@@ -110,7 +110,7 @@ func (c *Cloning) Create(name string) (*store.Deployment, error) {
 		}
 	}
 	tenant, rowError := c.s.deploymentInserts(c.caller.Tenant)
-	created, err := tenant.CreateDeploymentWithRequirements(&clone, reqs)
+	created, err := tenant.CreateDeploymentWithRequirements(c.caller.Audit, &clone, reqs)
 	if err != nil {
 		return nil, rowError(err)
 	}

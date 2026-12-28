@@ -1,8 +1,11 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+
+	"gorm.io/gorm"
 )
 
 // SecurityPolicy holds the platform-wide security switches an administrator
@@ -83,4 +86,38 @@ func (s *Store) SetSecurityPolicy(policy SecurityPolicy) error {
 		return err
 	}
 	return s.SetSetting(SettingSecurityPolicy, string(b))
+}
+
+// SetSecurityPolicyAudited replaces the platform security policy in an audited
+// business write transaction, marking a unchanged when no switch changed.
+func (s *Store) SetSecurityPolicyAudited(ctx context.Context, a Audit, policy SecurityPolicy) error {
+	b, err := json.Marshal(policy)
+	if err != nil {
+		return err
+	}
+	return s.auditedTx(ctx, a, s.withBusinessWriteTx, func(tx *gorm.DB, rec *auditTx) error {
+		var row Setting
+		if err := tx.First(&row, "key = ?", string(SettingSecurityPolicy)).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		unchanged := false
+		if row.Value == "" {
+			unchanged = policy == (SecurityPolicy{})
+		} else if current, err := decodeSecurityPolicy(row.Value); err == nil {
+			unchanged = current == policy
+		}
+		if unchanged {
+			rec.unchanged()
+			return nil
+		}
+		rec.afterCommit(func() {
+			if s.Bus != nil {
+				s.Bus.PublishChange("setting", string(SettingSecurityPolicy), "updated")
+			}
+		})
+		if err := saveBusinessSetting(tx, SettingSecurityPolicy, string(b)); err != nil {
+			return err
+		}
+		return rec.ok(SettingAuditObject(SettingSecurityPolicy))
+	})
 }

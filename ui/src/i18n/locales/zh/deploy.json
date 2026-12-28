@@ -152,6 +152,7 @@
     "PLANNING_MANUAL_GPU_STARTUP": "预计每卡启动需要 {{required_gib}} GiB，超过 {{available_gib}} GiB 的预算。可按手动选卡继续部署，引擎可能因显存不足而启动失败。",
     "PLANNING_KV_BELOW_CONTEXT": "预计 KV 缓存可容纳 {{kv_tokens}} 个 token，少于最大上下文 {{max_model_len}}。实际容量受注意力结构和推理引擎实现影响，估算可能不准确。可以降低最大上下文，也可以按当前配置继续部署；引擎可能启动失败。",
     "PLANNING_GPUS_CROSS_CPU": "所选的 GPU {{pairs}} 之间跨 CPU（SYS），多卡并行会明显变慢。请指定同一 NUMA 节点上的卡，或换一台卡都在同一颗 CPU 下的节点。",
+    "PLANNING_FOREIGN_OCCUPANCY_STARTUP": "GPU {{gpus}} 外部占用 {{foreign_gib}} GiB，余 {{available_gib}} GiB，低于整卡所需 {{required_gib}} GiB，易显存不足。请释放外部进程、降利用率或改用 dGPU。",
     "IMAGE_PARTITION_PROFILE_UNBUILT": "镜像 CANN {{framework_version}} × {{arch}} 不在内嵌 dGPU 资产的已构建组合内；探针验证的是节点执行路径，镜像仍可能不兼容。",
     "IMAGE_PARTITION_PROFILE_UNVERIFIED": "镜像 CANN {{framework_version}} × {{arch}} 的 dGPU 资产尚未经预置真机环境验证。",
     "PD_CARD_NETWORK_UNREACHABLE": "$t(common:apiError.PD_CARD_NETWORK_BLOCKED)",
@@ -326,7 +327,6 @@
   },
   "page": {
     "title": "部署",
-    "description": "选择模型与计算节点，校验显存和网络条件后创建推理服务",
     "breadcrumb": {
       "services": "推理服务",
       "deploy": "部署"
@@ -339,6 +339,7 @@
       "standard": "标准部署",
       "expert": "专家部署"
     },
+    "modeLabel": "部署方式",
     "deployTemplate": "部署模板：{{name}}",
     "step": {
       "basic": "基础配置",
@@ -458,6 +459,7 @@
     "partition": "dGPU 显存（GiB）",
     "partitionHelp": "留空使用整卡",
     "fullGpu": "整卡",
+    "nativeVF": "SR-IOV · 固定 {{capacity}} · 物理卡 {{parent}}",
     "dgpuUnavailable": "当前节点没有可用的 dGPU 能力，部署将使用整卡",
     "dgpuUnavailablePool": "候选节点都没有可用的 dGPU 能力，部署将使用整卡",
     "experimentalBackendTitle": "正在使用实验性 dGPU 后端",
@@ -792,6 +794,7 @@
     "gpu": {
       "notEvaluated": "资源状态未评估",
       "resourcesUnavailable": "资源不可用：{{reason}}",
+      "templateMismatch": "此卡不符合所选模板的硬件要求，请换卡或更换模板。",
       "resourceReason": {
         "gpu_not_schedulable": "此 GPU 当前不可调度，请查看设备状态",
         "gpu_index_unavailable": "此 GPU 尚无有效设备编号",
@@ -812,6 +815,9 @@
       "degradedHealth": "{{health}}；健康 GPU 不足时才会使用",
       "schedulerSelected": "由调度器自动选择",
       "selectIndex": "选择 GPU {{index}}",
+      "vfGroup": "GPU {{index}} · dGPU",
+      "vfParent": "PF {{address}} · dGPU",
+      "vfIndex": "VF {{index}}",
       "cardFacts": "{{name}} · {{memory}} GiB"
     },
     "node": {
@@ -1163,8 +1169,8 @@
     "title": "编辑部署：{{name}}",
     "cloneTitle": "克隆部署：{{name}}",
     "description": {
-      "edit": "修改该部署的启动参数。模型、引擎、模板、名称等决定它是什么的字段不可更改。",
-      "from": "这是该部署配置的副本。改好需要的内容后，作为新部署创建。"
+      "edit": "模型、引擎、模板和名称不可修改",
+      "from": "基于该部署的配置副本，修改后创建为新部署"
     },
     "back": "返回部署",
     "backSource": "返回原部署",

@@ -163,11 +163,11 @@ def test_deployment_lifecycle(page, context, server, artifacts, report, locale,
     with page.expect_response(lambda r: urlsplit(r.url).path == DEPLOYMENTS + f"/{dep_id}/stop"
                               and r.request.method == "POST") as stopped:
         button(drawer, detail["stop"]).click()
-        popconfirm = page.locator(".ant-popconfirm")
+        popconfirm = page.locator("[data-slot=popover-content]")
         expect(popconfirm).to_be_visible(timeout=5000)
-        popconfirm.locator(".ant-btn-primary").click()
+        popconfirm.get_by_role("button").last.click()
     check(stopped.value.status == 200, f"stop HTTP {stopped.value.status}")
-    expect(page.locator(".ant-message").get_by_text(detail["stopped"], exact=True)).to_be_visible()
+    expect(page.get_by_role("status").get_by_text(detail["stopped"], exact=True)).to_be_visible()
     stopped_doc = wait_api(page, server, dep_id,
                            lambda d: d.get("desired_state") == "stopped"
                            and not any(i.get("state") in ("running", "starting")
@@ -185,7 +185,7 @@ def test_deployment_lifecycle(page, context, server, artifacts, report, locale,
                               and r.request.method == "POST") as started:
         button(drawer, detail["start"]).click()
     check(started.value.status == 200, f"start HTTP {started.value.status}")
-    expect(page.locator(".ant-message").get_by_text(detail["started"], exact=True)).to_be_visible()
+    expect(page.get_by_role("status").get_by_text(detail["started"], exact=True)).to_be_visible()
     running_doc = wait_api(page, server, dep_id,
                            lambda d: d.get("runtime_state") == "running"
                            and any(i.get("state") == "running" and i.get("container_id")
@@ -221,7 +221,7 @@ def test_deployment_lifecycle(page, context, server, artifacts, report, locale,
     try:
         page_rows = _page_rows_fixture(server, token, node, deployment["model_id"], report)
         exercise_list_states_10_1(page, server, report, deployments, token)
-        exercise_search_10_2(page, server, report, token)
+        exercise_search_10_2(page, server, report, token, deployments)
         exercise_sort_10_4(page, server, report, common)
         exercise_page_size_10_5(page, server, report, token, len(page_rows))
         exercise_pagination_10_6(page, server, report, token, common)
@@ -233,7 +233,7 @@ def test_deployment_lifecycle(page, context, server, artifacts, report, locale,
         # from, so the drawer is reopened here in the state it was left in.
         page.goto(server.base + f"/deployments?deployment={dep_id}")
         _settled_path(page)
-        expect(page.locator(".ant-drawer").first).to_be_visible(timeout=25000)
+        expect(page.locator("[role=dialog][data-placement=right]").first).to_be_visible(timeout=25000)
         page.wait_for_timeout(600)
     finally:
         # The rows are real deployments with real containers, so they are removed here even
@@ -252,7 +252,7 @@ def test_deployment_lifecycle(page, context, server, artifacts, report, locale,
                               and r.request.method == "DELETE") as deleted:
         confirm.click()
     check(deleted.value.status in (200, 202, 204), f"delete HTTP {deleted.value.status}")
-    expect(page.locator(".ant-message").get_by_text(delete["started"], exact=True)).to_be_visible()
+    expect(page.get_by_role("status").get_by_text(delete["started"], exact=True)).to_be_visible()
     deadline = time.time() + 90
     while time.time() < deadline:
         if page.request.get(server.base + DEPLOYMENTS + f"/{dep_id}").status == 404:
@@ -618,20 +618,20 @@ def exercise_history_22_2(page, server, report, deployment):
     page.goto(server.base + deep)
     _settled_path(page)
     page.wait_for_timeout(1200)
-    drawer = page.locator(".ant-drawer").first
+    drawer = page.locator("[role=dialog][data-placement=right]").first
     expect(drawer).to_be_visible(timeout=20000)
     check(urlsplit(page.url).query == f"deployment={dep_id}",
           f"the detail parameter did not survive: {urlsplit(page.url).query!r}")
     opened = _where(page)
     check(opened["selected"] == first["selected"],
           f"opening a detail changed the highlighted entry to {opened['selected']!r}")
-    drawer_title = drawer.locator(".ant-drawer-title").inner_text().strip()
+    drawer_title = drawer.locator("[data-slot=dialog-header] h2").inner_text().strip()
     check(bool(drawer_title), "the detail drawer rendered no title")
 
     page.reload()
     _settled_path(page)
     page.wait_for_timeout(1500)
-    reopened = page.locator(".ant-drawer").first
+    reopened = page.locator("[role=dialog][data-placement=right]").first
     expect(reopened).to_be_visible(timeout=20000)
     check(urlsplit(page.url).query == f"deployment={dep_id}",
           f"a reload dropped the detail parameter: {urlsplit(page.url).query!r}")
@@ -640,7 +640,7 @@ def exercise_history_22_2(page, server, report, deployment):
           f"a reload highlighted {after_reload['selected']!r} instead of {first['selected']!r}")
     check(after_reload["title"] == first["title"],
           f"a reload changed the title to {after_reload['title']!r}")
-    check(reopened.locator(".ant-drawer-title").inner_text().strip() == drawer_title,
+    check(reopened.locator("[data-slot=dialog-header] h2").inner_text().strip() == drawer_title,
           "a reload reopened a different detail than the address named")
 
     page.keyboard.press("Escape")
@@ -769,7 +769,7 @@ def exercise_keyboard_and_style_22_6(page, server, report, deployment_id):
     check(any(float(w.replace("px", "")) >= 1 for w in widths if w.endswith("px")),
           f"the focus ring has no measurable width: {widths}")
 
-    disabled = page.locator("button[disabled], button.ant-btn-disabled, [aria-disabled='true']")
+    disabled = page.locator("button[disabled], [aria-disabled='true']")
     disabled_count = disabled.count()
     disabled_evidence = []
     for index in range(min(disabled_count, 5)):
@@ -787,7 +787,7 @@ def exercise_keyboard_and_style_22_6(page, server, report, deployment_id):
     # one-off literal: the selected entry's colour is compared to itself after a reload.
     # The shell's nav is a NavMenu (components/ui/nav-menu.tsx) whose items mark the
     # current route with data-active="true" (nav-item.tsx:62), replacing antd's
-    # .ant-menu-item-selected.
+        # Navigation selection is exposed by the active link.
     selected = page.locator('[data-active="true"]').first
     colour_before = selected.evaluate("e => getComputedStyle(e).color")
     page.reload()
@@ -813,7 +813,7 @@ def exercise_keyboard_and_style_22_6(page, server, report, deployment_id):
     # drawer back the way it found it; the lifecycle steps after it delete from that drawer.
     page.goto(server.base + f"/deployments?deployment={deployment_id}")
     _settled_path(page)
-    expect(page.locator(".ant-drawer").first).to_be_visible(timeout=25000)
+    expect(page.locator("[role=dialog][data-placement=right]").first).to_be_visible(timeout=25000)
     page.wait_for_timeout(500)
     return report["keyboard_22_6"]
     return report["keyboard_22_6"]
@@ -1111,7 +1111,7 @@ def exercise_list_states_10_1(page, server, report, deployments, token):
           f"the header does not state the total {total}: {header[:140]!r}")
     report["list_total"] = total
 
-    search = page.locator(".ant-input-search input").first
+    search = page.get_by_role("searchbox", name=deployments["page"]["search"], exact=True)
     check(search.count() > 0, "the list rendered no search box")
     search.fill("zzz-no-deployment-matches-this-" + report["run_id"])
     search.press("Enter")
@@ -1135,7 +1135,7 @@ def exercise_list_states_10_1(page, server, report, deployments, token):
     return report["list_state_10_1"]
 
 
-def exercise_search_10_2(page, server, report, token):
+def exercise_search_10_2(page, server, report, token, deployments):
     """10.2: complete, partial, absent, wildcard and cleared searches.
 
     The list searches on the server (DeploymentsPage.tsx:99 puts q into the request), so a
@@ -1150,7 +1150,7 @@ def exercise_search_10_2(page, server, report, token):
     check(baseline, "no rows to search within")
     target = baseline[0]
     fragment = target[len(target) // 2:][:6] or target[-4:]
-    search = page.locator(".ant-input-search input").first
+    search = page.get_by_role("searchbox", name=deployments["page"]["search"], exact=True)
     check(search.count() > 0, "the list rendered no search box")
 
     def searched(value):
@@ -1534,12 +1534,12 @@ def exercise_refresh_contract_10_10(page, server, report, token, row_ids, locale
     check(first_button.count() == 1, "the filtered list rendered no row to open")
     opened_name = first_button.inner_text().strip()
     first_button.click()
-    drawer = page.locator(".ant-drawer-content").first
+    drawer = page.locator("[role=dialog][data-placement=right]").first
     expect(drawer).to_be_visible(timeout=20000)
     page.wait_for_timeout(800)
     with_drawer = parse_qs(urlsplit(page.url).query).get("deployment")
     check(with_drawer, f"opening a detail named no deployment: {page.url!r}")
-    page.locator(".ant-drawer-close").first.click()
+    page.locator("[data-slot=dialog-header] button:is([aria-label=Close],[aria-label=关闭])").first.click()
     page.wait_for_timeout(1200)
     rows_after_round_trip = _rows(page)
     check(_filter_is_active(page),
@@ -1632,7 +1632,7 @@ def _open_state_filter(page, locale, values, apply=True):
 
     - the trigger is the head cell's button, named after the column and carrying
       aria-pressed while its filter is set (ColumnFilter.tsx:41-42), not a
-      .ant-table-filter-trigger element;
+      column filter trigger element;
     - the option is a CheckboxItem labelled with the state's own text, not a menu item
       whose data-menu-id carries the value (ColumnFilter.tsx:53);
     - toggling an option applies it at once - the column is controlled through
@@ -1827,7 +1827,7 @@ def exercise_filters_10_3(page, server, report, token, deployments, locale):
     _, rows_now = _list_total(server, token, report)
     target = next((item["name"] for item in rows_now if item.get("name")), None)
     check(target, "no deployment name to search for")
-    search = page.locator(".ant-input-search input").first
+    search = page.get_by_role("searchbox", name=deployments["page"]["search"], exact=True)
     check(search.count() > 0, "the list rendered no search box")
     with page.expect_response(
             lambda r: "/api/v1/deployments" in r.url) as caught:
@@ -1980,11 +1980,11 @@ def exercise_row_actions_10_9(page, server, report, token, row_ids):
 
         scroll_before = page.evaluate("() => window.scrollY")
         button.first.click()
-        drawer = page.locator(".ant-drawer-content").first
+        drawer = page.locator("[role=dialog][data-placement=right]").first
         expect(drawer).to_be_visible(timeout=20000)
         page.wait_for_timeout(600)
 
-        title = drawer.locator(".ant-drawer-title")
+        title = drawer.locator("[data-slot=dialog-header] h2")
         check(title.count() == 1, "the drawer rendered no title")
         check(title.first.inner_text().strip() == name,
               f"clicking {name!r} opened a drawer titled "
@@ -2016,11 +2016,11 @@ def exercise_row_actions_10_9(page, server, report, token, row_ids):
                        "scroll_y": [scroll_before, scroll_after],
                        "address_query": parse_qs(opener.query).get("deployment")})
 
-        close = page.locator(".ant-drawer-close").first
+        close = page.locator("[data-slot=dialog-header] button:is([aria-label=Close],[aria-label=关闭])").first
         check(close.count() == 1, "the drawer rendered no close control")
         close.click()
         page.wait_for_timeout(900)
-        check(page.locator(".ant-drawer-content:visible").count() == 0,
+        check(page.locator("[role=dialog][data-placement=right]:visible").count() == 0,
               "the drawer stayed open after its close control was used")
 
     check(len({item["name"] for item in opened}) == len(opened),

@@ -10,6 +10,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store/pstate"
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
 
@@ -291,5 +292,197 @@ func TestTheUninstallPreviewCountsTheAccountsWhoseRowsLoosen(t *testing.T) {
 	actionRestrictionsKind.impact(nil, with, with, &im)
 	if im.UsersAffected != 0 {
 		t.Fatalf("an uninstall that changes nothing affects %d", im.UsersAffected)
+	}
+	// A default_member fallback row (UserID 0) is never counted in UsersAffected.
+	withFallback := &Combined{actionRows: map[string]extapi.ActionRestriction{
+		"2/default_member/": {TenantID: 2, DefaultMember: true, Allow: []string{"deployments.read"}},
+	}}
+	im = Impact{}
+	actionRestrictionsKind.impact(nil, withFallback, &Combined{}, &im)
+	if im.UsersAffected != 0 {
+		t.Fatalf("default_member row affected %d users, want 0", im.UsersAffected)
+	}
+}
+
+// Default-member fallback rows (ADR 0101 step 7):
+//   - bind members (and UserID 0) without an account row from the same owner;
+//   - never bind tenant admins;
+//   - an explicit account row replaces that owner's fallback row, and an admin
+//     override releasing the account row keeps it released (never falls back);
+//   - another owner's fallback row still applies;
+//   - overriding "<tenant>/default_member/<ext>" releases the fallback row;
+//   - rows survive restart and persist the core marker monotonically;
+//   - malformed combinations (user_id > 0 with default_member, or platform
+//     action on non-default tenant fallback row) are refused whole.
+func TestDefaultMemberActionRestrictionsLifecycle(t *testing.T) {
+	dsn := durableDSN(t)
+	st := openStore(t, dsn)
+	h := newHarness(t, st, newFakeClock("2026-12-01T00:00:00Z"), withModules(gatekeeper, warden)).load().run()
+	ctx := context.Background()
+
+	// Invalid rows are refused whole.
+	if _, w := h.try(gatekeeper.Pusher(), extapi.KindActionRestrictions, 1,
+		`{"rows":[{"allow":["deployments.read"],"default_member":true,"tenant_id":2,"user_id":7}]}`); w == nil || w.Code != extapi.ErrorStateRejected || w.Params["rule"] != extapi.RuleRelation {
+		t.Fatalf("user_id>0 with default_member = %+v, want PLUGIN_STATE_REJECTED relation", w)
+	}
+	if _, w := h.try(gatekeeper.Pusher(), extapi.KindActionRestrictions, 1,
+		`{"rows":[{"allow":["nodes.read"],"default_member":true,"tenant_id":2}]}`); w == nil || w.Code != extapi.ErrorWireInvalid || w.Params["rule"] != extapi.RuleRelation {
+		t.Fatalf("platform action on non-default tenant fallback = %+v, want PLUGIN_WIRE_INVALID relation", w)
+	}
+
+	// Push gatekeeper: tenant 2 hard row {read,create,update}, default_member {read}, account 7 {read,create}.
+	h.push(gatekeeper.Pusher(), extapi.KindActionRestrictions, 1,
+		`{"rows":[{"allow":["deployments.create","deployments.read","deployments.update"],"tenant_id":2},`+
+			`{"allow":["deployments.read"],"default_member":true,"tenant_id":2},`+
+			`{"allow":["deployments.create","deployments.read"],"tenant_id":2,"user_id":7}]}`)
+	// Push warden: tenant 2 default_member {read,create,update} (no account row for 7).
+	h.push(warden.Pusher(), extapi.KindActionRestrictions, 1,
+		`{"rows":[{"allow":["deployments.create","deployments.read","deployments.update"],"default_member":true,"tenant_id":2}]}`)
+
+	r := h.s.ActionRestrictions()
+	// Member 8 (no account row): gatekeeper fallback {read} ∩ warden fallback {read,create,update} = {read}.
+	if !r.AllowsForRole("user", 2, 8, auth.ActionDeploymentsRead) || r.AllowsForRole("user", 2, 8, auth.ActionDeploymentsCreate) {
+		t.Fatal("member without account row not bound by default_member")
+	}
+	// Member 7 (account row in gatekeeper): gatekeeper account {read,create} ∩ warden fallback {read,create,update} = {read,create}.
+	if !r.AllowsForRole("user", 2, 7, auth.ActionDeploymentsCreate) || r.AllowsForRole("user", 2, 7, auth.ActionDeploymentsUpdate) {
+		t.Fatal("member with account row did not override owner's default_member")
+	}
+	// Tenant admin 8 (no account row): gatekeeper hard {read,create,update} ONLY (exempt from default_member).
+	if !r.AllowsForRole(auth.RoleAdmin, 2, 8, auth.ActionDeploymentsUpdate) || r.AllowsForRole(auth.RoleAdmin, 2, 8, auth.ActionDeploymentsDelete) {
+		t.Fatal("tenant admin not governed by hard row alone")
+	}
+	// Tenant admin 7: still bound by own account row {read,create}.
+	if !r.AllowsForRole(auth.RoleAdmin, 2, 7, auth.ActionDeploymentsCreate) || r.AllowsForRole(auth.RoleAdmin, 2, 7, auth.ActionDeploymentsUpdate) {
+		t.Fatal("tenant admin not bound by own account row")
+	}
+
+	// Overriding gatekeeper's account row for user 7 must NOT fall back to gatekeeper's default_member:
+	// user 7 now gets gatekeeper.hard {read,create,update} ∩ warden.default_member {read,create,update}.
+	if _, err := h.s.Override(ctx, OverrideRequest{
+		Owner: "gatekeeper", Kind: extapi.KindActionRestrictions, Entry: "2/7/", Action: OverrideDelete, Reason: "loosen 7", ByUser: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r = h.s.ActionRestrictions()
+	if !r.AllowsForRole("user", 2, 7, auth.ActionDeploymentsUpdate) {
+		t.Fatal("overriding account row wrongly fell back to default_member")
+	}
+	if r.AllowsForRole("user", 2, 8, auth.ActionDeploymentsCreate) {
+		t.Fatal("overriding account 7 wrongly loosened member 8")
+	}
+
+	// Overriding gatekeeper's default_member row ("2/default_member/") releases it for member 8.
+	if _, err := h.s.Override(ctx, OverrideRequest{
+		Owner: "gatekeeper", Kind: extapi.KindActionRestrictions, Entry: "2/default_member/", Action: OverrideDelete, Reason: "loosen default", ByUser: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.s.ActionRestrictions(); !r.AllowsForRole("user", 2, 8, auth.ActionDeploymentsCreate) {
+		t.Fatal("overriding default_member row did not loosen member 8")
+	}
+
+	// Core marker pstate.actions.restrictions.default_member was persisted.
+	snap, err := st.LoadPushedState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundMarker := false
+	for _, m := range snap.Markers {
+		if m.Name == defaultMemberRestrictionMarker && m.Version == 1 {
+			foundMarker = true
+		}
+	}
+	if !foundMarker {
+		t.Fatalf("missing %s marker in %+v", defaultMemberRestrictionMarker, snap.Markers)
+	}
+
+	// Survives restart with the marker intact and enforced before any new push.
+	h.stop()
+	again := newHarness(t, openStore(t, dsn), newFakeClock("2026-12-01T01:00:00Z"), withModules(gatekeeper, warden)).load()
+	r = again.s.ActionRestrictions()
+	if r == nil || !r.AllowsForRole("user", 2, 8, auth.ActionDeploymentsCreate) || r.AllowsForRole("user", 2, 8, auth.ActionDeploymentsDelete) {
+		t.Fatal("after restart default_member state and overrides were not preserved")
+	}
+
+	// Raising the stored default_member marker to v2 causes pushstate.State.Load
+	// to refuse startup with PLUGIN_STATE_TOO_NEW.
+	if _, err := openStore(t, dsn).Store.WritePushedState(ctx, &pstate.Batch{
+		Markers: []pstate.Marker{{Name: defaultMemberRestrictionMarker, Version: 2, WrittenBy: "v28.0.0"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err = newHarness(t, openStore(t, dsn), newFakeClock("2026-12-01T02:00:00Z"), withModules(gatekeeper, warden)).s.Load(ctx)
+	if extapi.CodeOf(err) != extapi.ErrorStateTooNew {
+		t.Fatalf("load with v2 default_member marker = %v, want %s", err, extapi.ErrorStateTooNew)
+	}
+}
+
+// Neither a failed commit nor a stale push carrying a default_member row may
+// persist pstate.actions.restrictions.default_member or set storedMarkers;
+// a later non-default-member push must not inherit the failed push's marker,
+// and a later non-stale default_member push must still persist it.
+func TestDefaultMemberMarkerDoesNotLeakOnFailedOrStalePush(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t, "")
+	h := newHarness(t, st, newFakeClock("2026-12-01T00:00:00Z"), withModules(gatekeeper)).load().run()
+
+	hasStoredMarker := func() bool {
+		snap, err := st.LoadPushedState(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range snap.Markers {
+			if m.Name == defaultMemberRestrictionMarker {
+				return true
+			}
+		}
+		return false
+	}
+	inMemoryMarker := func() bool {
+		h.s.mu.Lock()
+		defer h.s.mu.Unlock()
+		return h.s.storedMarkers[defaultMemberRestrictionMarker]
+	}
+
+	// 1. Failed commit of a default_member push must not persist or retry its marker.
+	st.failTable.Store(&pstate.OwnerKind{Owner: "gatekeeper", Kind: extapi.KindActionRestrictions})
+	if _, w := h.try(gatekeeper.Pusher(), extapi.KindActionRestrictions, 1,
+		`{"rows":[{"allow":["deployments.read"],"default_member":true,"tenant_id":2}]}`); w == nil || w.Code != messages.ErrorPluginStateNotSaved {
+		t.Fatalf("failed commit = %+v, want %s", w, messages.ErrorPluginStateNotSaved)
+	}
+	if hasStoredMarker() || inMemoryMarker() {
+		t.Fatalf("failed commit leaked default_member marker: stored=%v mem=%v", hasStoredMarker(), inMemoryMarker())
+	}
+	// A subsequent plain (non-default-member) push commits cleanly without leaking the marker.
+	h.push(gatekeeper.Pusher(), extapi.KindActionRestrictions, 2,
+		`{"rows":[{"allow":["deployments.read"],"tenant_id":2}]}`)
+	if hasStoredMarker() || inMemoryMarker() {
+		t.Fatalf("plain push after failed commit leaked default_member marker: stored=%v mem=%v", hasStoredMarker(), inMemoryMarker())
+	}
+
+	// 2. Stale push of a default_member row must not persist or record the marker.
+	// Advance stored generation to 5 directly in the store with a non-default-member row.
+	direct := pstate.TableWrite{
+		Record:    pstate.Owner{Owner: "gatekeeper", Kind: extapi.KindActionRestrictions, Schema: 1, Generation: 5, Digest: "sha256:direct"},
+		DeleteAll: true,
+		Insert:    pstate.Rows{ActionRestrictions: []pstate.ActionRestriction{{Owner: "gatekeeper", TenantID: 2, Allow: pstate.ActionSet{"deployments.read"}}}},
+	}
+	if _, err := st.Store.WritePushedState(ctx, &pstate.Batch{Tables: []pstate.TableWrite{direct}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, w := h.try(gatekeeper.Pusher(), extapi.KindActionRestrictions, 3,
+		`{"rows":[{"allow":["deployments.read"],"default_member":true,"tenant_id":2}]}`); w == nil || w.Code != messages.ErrorPluginStateStale {
+		t.Fatalf("stale push = %+v, want %s", w, messages.ErrorPluginStateStale)
+	}
+	if hasStoredMarker() || inMemoryMarker() {
+		t.Fatalf("stale push leaked default_member marker: stored=%v mem=%v", hasStoredMarker(), inMemoryMarker())
+	}
+
+	// 3. A subsequent non-stale default_member push does persist and record the marker.
+	h.push(gatekeeper.Pusher(), extapi.KindActionRestrictions, 6,
+		`{"rows":[{"allow":["deployments.read"],"default_member":true,"tenant_id":2}]}`)
+	if !hasStoredMarker() || !inMemoryMarker() {
+		t.Fatalf("applied default_member push missing marker: stored=%v mem=%v", hasStoredMarker(), inMemoryMarker())
 	}
 }

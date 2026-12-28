@@ -215,3 +215,17 @@ type AuditCounters struct {
 	// what they changed.
 	Unreported uint64
 }
+
+// AuditTrimResult summarizes one bounded leader trim pass over audit_events.
+type AuditTrimResult struct {
+	AgeDeleted     int64
+	SizeDeleted    int64
+	More           bool
+	RetentionDays  int
+	Rows           *int64
+	LimitRows      *int64
+	WarnRows       *int64
+	NearLimit      bool
+	OldestAt       *int64
+	LastSizeTrimAt *int64
+}

@@ -148,15 +148,15 @@ tenant_table_skip='^(tenant_store[a-z_]*|cross_tenant[a-z_]*|tenant_guard[a-z_]*
 # tenantChildTables in internal/server/store/entities_tenant.go) grow with it.
 # acrossTenants, the cross-tenant handle, is a helper of every table: a
 # statement it issues is one of its listed call sites (cross_tenant_sites).
-tenant_handle_tables="users,user_identities,deployments,deleted_deployments,instances,api_keys,batches,batch_files,benchmark_runs,usage_hourly,usage_daily,management_sessions,platform_tokens,sign_in_tickets,mfa_factors,mfa_totp_factors,mfa_challenges,card_time_hourly,card_time_daily,quality_hourly,quality_daily,sched_deployment_hourly,sched_deployment_daily,private_origins,deployment_origins,community_operations,audit_events"
-tenant_handle_types="User,UserIdentity,Deployment,DeletedDeployment,Instance,APIKey,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily,ManagementSession,PlatformToken,SignInTicket,MFAFactor,TOTPFactor,MFAChallenge,CardTimeHourly,CardTimeDaily,QualityHourly,QualityDaily,SchedDeploymentHourly,SchedDeploymentDaily,PrivateOrigin,DeploymentOrigin,CommunityOperation,AuditEvent"
+tenant_handle_tables="users,user_identities,deployments,deleted_deployments,instances,api_keys,batches,batch_files,benchmark_runs,usage_hourly,usage_daily,management_sessions,platform_tokens,sign_in_tickets,mfa_factors,mfa_totp_factors,mfa_challenges,card_time_hourly,card_time_daily,quality_hourly,quality_daily,sched_deployment_hourly,sched_deployment_daily,private_origins,deployment_origins,community_operations,audit_events,compute_containers,compute_container_volumes,compute_container_images,user_ssh_keys"
+tenant_handle_types="User,UserIdentity,Deployment,DeletedDeployment,Instance,APIKey,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily,ManagementSession,PlatformToken,SignInTicket,MFAFactor,TOTPFactor,MFAChallenge,CardTimeHourly,CardTimeDaily,QualityHourly,QualityDaily,SchedDeploymentHourly,SchedDeploymentDaily,PrivateOrigin,DeploymentOrigin,CommunityOperation,AuditEvent,ComputeContainer,ComputeContainerVolume,ComputeContainerImage,UserSSHKey"
 # The cross-tenant query builders start their statement on acrossTenants
 # and are listed call sites themselves; a chain from one is the handle's.
 tenant_handle_across_builders="apiKeyByPrefix,liveInstancesQuery,ledgerDeploymentsQuery,yieldEventsQuery,recentScheduleEventsQuery,residencyBoundaryQuery,residencyRemovedQuery,residencyWindowQuery,residencyPriorQuery,activityReplayQuery,historyKindQuery,openBenchmarkRunsQuery,queuedBenchmarkRunsQuery"
-tenant_handle_helpers="users,identities,tenantUsers,tenantIdentities,tenantDeployments,tenantInstances,tenantDeletedDeployments,tenantAPIKeys,keys,tenantBatches,tenantBatchFiles,batches,batchFiles,tenantBenchmarkRuns,benchmarkRuns,tenantUsageDays,usageDayRows,usageIn,acrossTenants,$tenant_handle_across_builders,credentialAccounts,credentialAccountLinks,sessions,platformTokens,tenantSessions,tenantPlatformTokens,mfaFactors,totpFactors,mfaChallenges,tenantMFAFactors,tenantTOTPFactors,tenantMFAChallenges,tenantAuditEvents,auditEvents"
-tenant_handle_child_tables="deployment_node_requirements,lifecycle_schedules,instance_events,instance_model_files,api_key_deployments,batch_metadata,batch_result_segments,benchmark_points,notice_reads"
-tenant_handle_child_types="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile,APIKeyDeployment,BatchMetadata,BatchResultSegment,BenchmarkPoint,NoticeRead"
-tenant_handle_child_helpers="DeploymentNodeRequirement:acrossTenants,DeploymentNodeRequirement:requirementsOf,LifecycleSchedule:acrossTenants,LifecycleSchedule:schedulesOf,InstanceEvent:acrossTenants,InstanceEvent:eventsUnder,InstanceModelFile:acrossTenants,APIKeyDeployment:acrossTenants,APIKeyDeployment:grantsOf,APIKeyDeployment:grantsUnder,BatchMetadata:metadataOf,BatchMetadata:metadataUnder,BatchMetadata:acrossTenants,BatchResultSegment:segmentsOf,BatchResultSegment:segmentsUnder,BatchResultSegment:acrossTenants,BenchmarkPoint:pointsOf,BenchmarkPoint:acrossTenants,NoticeRead:noticeReadsOf,NoticeRead:acrossTenants$(printf '%s' "$tenant_handle_across_builders" | tr ',' '\n' | sed 's/^/,InstanceEvent:/' | tr -d '\n')"
+tenant_handle_helpers="users,identities,tenantUsers,tenantIdentities,tenantDeployments,tenantInstances,tenantDeletedDeployments,tenantAPIKeys,keys,tenantBatches,tenantBatchFiles,batches,batchFiles,tenantBenchmarkRuns,benchmarkRuns,tenantUsageDays,usageDayRows,usageIn,acrossTenants,$tenant_handle_across_builders,credentialAccounts,credentialAccountLinks,sessions,platformTokens,tenantSessions,tenantPlatformTokens,mfaFactors,totpFactors,mfaChallenges,tenantMFAFactors,tenantTOTPFactors,tenantMFAChallenges,tenantAuditEvents,auditEvents,tenantComputeContainers,computeContainers,computeContainerVolumes,sshKeys,heldClaims"
+tenant_handle_child_tables="deployment_node_requirements,lifecycle_schedules,instance_events,instance_model_files,api_key_deployments,batch_metadata,batch_result_segments,benchmark_points,notice_reads,compute_container_args,compute_container_envs,compute_container_mounts,compute_container_ports,compute_container_bound_cards,card_claims,user_compute_container_quotas"
+tenant_handle_child_types="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile,APIKeyDeployment,BatchMetadata,BatchResultSegment,BenchmarkPoint,NoticeRead,ComputeContainerArg,ComputeContainerEnv,ComputeContainerMount,ComputeContainerPort,ComputeContainerBoundCard,CardClaim,UserComputeContainerQuota"
+tenant_handle_child_helpers="DeploymentNodeRequirement:acrossTenants,DeploymentNodeRequirement:requirementsOf,LifecycleSchedule:acrossTenants,LifecycleSchedule:schedulesOf,InstanceEvent:acrossTenants,InstanceEvent:eventsUnder,InstanceModelFile:acrossTenants,APIKeyDeployment:acrossTenants,APIKeyDeployment:grantsOf,APIKeyDeployment:grantsUnder,BatchMetadata:metadataOf,BatchMetadata:metadataUnder,BatchMetadata:acrossTenants,BatchResultSegment:segmentsOf,BatchResultSegment:segmentsUnder,BatchResultSegment:acrossTenants,BenchmarkPoint:pointsOf,BenchmarkPoint:acrossTenants,NoticeRead:noticeReadsOf,NoticeRead:acrossTenants,ComputeContainerArg:computeContainerChildren,ComputeContainerArg:acrossTenants,ComputeContainerEnv:computeContainerChildren,ComputeContainerEnv:acrossTenants,ComputeContainerMount:computeContainerChildren,ComputeContainerMount:acrossTenants,ComputeContainerPort:computeContainerChildren,ComputeContainerPort:acrossTenants,ComputeContainerBoundCard:computeContainerChildren,ComputeContainerBoundCard:acrossTenants,CardClaim:computeContainerChildren,CardClaim:acrossTenants,CardClaim:heldClaims,UserComputeContainerQuota:quotaOf,UserComputeContainerQuota:acrossTenants$(printf '%s' "$tenant_handle_across_builders" | tr ',' '\n' | sed 's/^/,InstanceEvent:/' | tr -d '\n')"
 
 # tenant_table_hits prints "file:line:text" for every production store line
 # that names a table of tenant_handle_tables or tenant_handle_child_tables in
@@ -322,9 +322,9 @@ state_reads_skip='^internal/(testenv/|server/store/(account_state|migration_[a-z
 # `// Ownership:` line with them, and a child's parents with the tenant list.
 # A new entity type goes into a list here, into the ADRs, and gets its
 # comment, in the same change.
-ownership_tenant="User,UserIdentity,APIKey,ManagementSession,PlatformToken,SignInTicket,MFAFactor,TOTPFactor,MFAChallenge,Deployment,DeletedDeployment,Instance,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily,CardTimeHourly,CardTimeDaily,QualityHourly,QualityDaily,SchedDeploymentHourly,SchedDeploymentDaily,PrivateOrigin,DeploymentOrigin,CommunityOperation,AuditEvent"
-ownership_tenant_child="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile,BenchmarkPoint,BatchMetadata,BatchResultSegment,APIKeyDeployment,NoticeRead"
-ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,DebugSessionRecord,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,ProviderSSHHostKey,Storage,StorageNode,StorageNodeState,StorageCacheOperation,RetiredCacheDisposition,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant,Model,ModelFile,InferenceModel,InferenceSpecRow,ImageSeries,Image,ImageNode,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,UsageRolledDay,UsageRollupState,TerminalSession,MeteringPeriod,MeteringWriter,GPUHourly,GPUDaily,GPUNodeHourly,GPUNodeDaily,GPUModelHourly,GPUModelDaily,SchedReasonHourly,SchedReasonDaily,SchedCardHourly,SchedCardDaily,StatsRolledDay,StatsRollupState,StatsLocalImport,CommunityCopy,CommunityRelease,CommunitySync,CommunityReleaseDigest"
+ownership_tenant="User,UserIdentity,APIKey,ManagementSession,PlatformToken,SignInTicket,MFAFactor,TOTPFactor,MFAChallenge,Deployment,DeletedDeployment,Instance,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily,CardTimeHourly,CardTimeDaily,QualityHourly,QualityDaily,SchedDeploymentHourly,SchedDeploymentDaily,PrivateOrigin,DeploymentOrigin,CommunityOperation,AuditEvent,ComputeContainer,ComputeContainerVolume,ComputeContainerImage,UserSSHKey"
+ownership_tenant_child="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile,BenchmarkPoint,BatchMetadata,BatchResultSegment,APIKeyDeployment,NoticeRead,ComputeContainerArg,ComputeContainerEnv,ComputeContainerMount,ComputeContainerPort,ComputeContainerBoundCard,CardClaim,UserComputeContainerQuota"
+ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,DebugSessionRecord,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,ProviderSSHHostKey,Storage,StorageNode,StorageNodeState,StorageCacheOperation,RetiredCacheDisposition,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant,Model,ModelFile,InferenceModel,InferenceSpecRow,ImageSeries,Image,ImageNode,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,UsageRolledDay,UsageRollupState,TerminalSession,MeteringPeriod,MeteringWriter,GPUHourly,GPUDaily,GPUNodeHourly,GPUNodeDaily,GPUModelHourly,GPUModelDaily,SchedReasonHourly,SchedReasonDaily,SchedCardHourly,SchedCardDaily,StatsRolledDay,StatsRollupState,StatsLocalImport,CommunityCopy,CommunityRelease,CommunitySync,CommunityReleaseDigest,ComputeContainerSharedDir"
 ownership_cloud="CloudHost,CloudResourceLease"
 ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,ActionRestriction,CountLimit,TenantCapacity,NoticeParam,Down,Override,Clock,Marker"
 
@@ -359,8 +359,8 @@ measure() {
       | grep -v '\.test\.' | grep -v '^ui/src/i18n/' | drop_ui_overlays | grep -c . || true
     ;;
   ui_antd_import_files)
-    # Count source files, including re-exports, dynamic imports and subpaths.
-    grep -rlE "['\"]antd(/[^'\"]*)?['\"]" ui/src \
+    # Include all scoped packages, side effects, re-exports and subpaths.
+    grep -rlE "['\"](antd|@ant-design)(/[^'\"]*)?['\"]" ui/src \
       --include='*.ts' --include='*.tsx' 2>/dev/null \
       | grep -v '\.test\.' | drop_ui_overlays | grep -c . || true
     ;;
@@ -381,10 +381,27 @@ measure() {
         | drop_ui_overlays || true
     } | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|#)' | grep -c . || true
     ;;
+  ui_source_ant_names)
+    # Non-comment lines of product code that look up or write antd's class names.
+    grep -rnE '(^|[^A-Za-z0-9_@-])\.?ant-[a-z]' ui/src \
+      --include='*.ts' --include='*.tsx' 2>/dev/null \
+      | grep -vE '\.test\.tsx?:' | drop_ui_overlays \
+      | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*|\{/\*)' | grep -c . || true
+    ;;
+  e2e_ant_names)
+    # Non-comment lines of the browser cases that find controls by antd's class names.
+    grep -rnE '(^|[^A-Za-z0-9_@-])\.?ant-[a-z]' test/e2e --include='*.py' --include='*.mjs' 2>/dev/null \
+      | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//|\*)' | grep -c . || true
+    ;;
+  ui_files_over_600_lines)
+    # Zeron-managed files are not split here.
+    find ui/src -type f \( -name '*.ts' -o -name '*.tsx' \) -exec awk 'END { if (NR > 600) print FILENAME }' {} \; 2>/dev/null \
+      | grep -vE '\.test\.tsx?$|^ui/src/components/ui/' | drop_ui_overlays | grep -c . || true
+    ;;
   ui_untested_shared_files)
     untested_shared_ui | grep -c . || true
     ;;
-  ui_copy_*_strings | ui_copy_inline_help_refs | ui_common_locale_keys | ee_ui_internal_imports)
+  ui_copy_*_strings | ui_copy_inline_help_refs | ui_common_locale_keys | ee_ui_internal_imports | ui_raw_color | ui_raw_radius | ui_old_tables | ui_antd_sites | ui_antd_css_rules)
     echo "UI"
     ;;
   ui_bundle_gzip_kb)
@@ -568,7 +585,7 @@ measure() {
     elif ! "$uk_dir/structcount" -dir internal/server/store \
       -type "$ownership_tenant,APIKeyDeployment" \
       -measure uniquekeys \
-      -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash,Instance.UUID,Batch.ID,BatchFile.ID,CommunityOperation.TicketHash 2>"$uk_dir/err"; then
+      -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash,Instance.UUID,Batch.ID,BatchFile.ID,CommunityOperation.TicketHash,ComputeContainer.ID,ComputeContainerVolume.ID 2>"$uk_dir/err"; then
       sed 's/^/    /' "$uk_dir/err" >&2
       echo REFUSED
     fi
@@ -1311,9 +1328,6 @@ while IFS= read -r line || [ -n "$line" ]; do
     ;;
   esac
   echo "  $key $measured/$limit ($direction)"
-  if [ "$key" = "ui_antd_import_files" ] && [ "$measured" -eq 0 ]; then
-    echo "WARNING: antd 已清零：请在 scripts/arch-constraints.txt 加上 ui_raw_color / ui_raw_radius 计数规则，见 docs/dev/ui.md 的迁移收尾清单"
-  fi
   case "$direction" in
   max)
     if [ "$measured" -gt "$limit" ]; then
@@ -2095,6 +2109,29 @@ if [ -n "$malformed$unlisted$stale" ]; then
   failures=$((failures + 1))
 else
   echo "  ok: $(printf '%s\n' "$cross_tenant_code" | grep -c .) function(s) use the cross-tenant handle, each listed with its kind"
+fi
+
+# --- SQLite driver & unique-constraint discipline ----------------------------
+# SQLite must use github.com/glebarez/sqlite (never modernc.org/sqlite as a
+# driver; modernc.org/sqlite/lib error constants are fine). Unique-constraint
+# mapping in store must go through isUniqueConstraint (SQLite extended 2067),
+# never generic SQLITE_CONSTRAINT (19) or primary-key (1555).
+echo "sqlite driver and unique-constraint discipline:"
+modernc_driver=$(go list -e -f '{{.ImportPath}} {{range .Imports}}{{.}} {{end}}' ./internal/... ./pkg/... ./cmd/... 2>/dev/null | grep -E ' modernc\.org/sqlite( |$)' || true)
+if [ -n "$modernc_driver" ]; then
+  echo "  FAIL: do not import modernc.org/sqlite as a driver; use github.com/glebarez/sqlite" >&2
+  printf '%s\n' "$modernc_driver" | sed 's/^/    /' >&2
+  failures=$((failures + 1))
+else
+  echo "  ok: no modernc.org/sqlite driver import"
+fi
+broad_unique_codes=$(store_prod_files | xargs grep -nE '(Code\(\)[[:space:]]*==[[:space:]]*|case[[:space:]]([^:]*,[[:space:]]*)?)([A-Za-z0-9_]+\.)?(19|1555|SQLITE_CONSTRAINT_PRIMARYKEY|SQLITE_CONSTRAINT)([^A-Za-z0-9_]|$)|([^A-Za-z0-9_]|^)(SQLITE_CONSTRAINT_PRIMARYKEY|SQLITE_CONSTRAINT)([^A-Za-z0-9_]|$)' 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)
+if [ -n "$broad_unique_codes" ]; then
+  echo "  FAIL: do not match generic SQLite code 19 (SQLITE_CONSTRAINT) or primary-key 1555 (SQLITE_CONSTRAINT_PRIMARYKEY) in store; use isUniqueConstraint (2067)" >&2
+  printf '%s\n' "$broad_unique_codes" | sed 's/^/    /' >&2
+  failures=$((failures + 1))
+else
+  echo "  ok: store unique-constraint checks do not match generic 19 or PK 1555"
 fi
 
 # --- verdict ---------------------------------------------------------------

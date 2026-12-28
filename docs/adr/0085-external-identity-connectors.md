@@ -56,6 +56,8 @@
 
    入口按登录页列出：连接器的入口默认出现在每个租户的登录页上，编译模块可以用 `Host.SetSignInTenants` 收窄（ADR 0136 决策 4.4，2026-12-23 补充）。
 
+   **运行时动态身份源（2026-12-28 补充）**：编译模块在 `Init` 阶段调用 `Host.EnableDynamicSignIn` 并挂载一条参数化的 `AccessPublic` `SignIn` GET 起始路由（如 `/x/<module>/{source}/start`）后，可在运行时通过 `Host.SyncSignInSources` 原子更新本模块拥有的身份源集合、登录入口与按来源的租户登录页范围，无需重启服务端（即使启动时零身份源，核心也会接好登录与兑换链路）。动态入口在 `StartPattern` 指明所挂载的参数化路由模板、在 `Start` 给出 `/x/<module>/` 下匹配该模板的洁净具体路径（拒绝查询串、片段与 `..` 等路径穿越）；路由与核心登录入口读取最新快照并按功能门控与路由表失败关闭（fail-closed），跨模块来源名仍独占（`IDENTITY_SOURCE_CONFLICT`）。原有静态 `DeclareIdentitySources` / `OfferSignIn` 行为保持不变。模块另可经 `Host.AccessAddress` 读取站点已配置的访问地址，用于生成回调 URL 预填。
+
    登录页能显示的拒绝是核心定的一个封闭集合：`IDENTITY_TICKET_INVALID`、`IDENTITY_SOURCE_UNAVAILABLE`、`USER_DISABLED`、`IDENTITY_NOT_PROVISIONED`、`IDENTITY_USERNAME_TAKEN{username}`、`IDENTITY_SIGN_IN_FAILED{source, label}`、`SERVICE_UNAVAILABLE`；其他原因记日志，显示为 `SERVICE_UNAVAILABLE`。连接器回调以核心提供的「完成登录」或「拒绝登录」结尾（编译模块是 `app.Host` 的 `CompleteSignIn`、`RefuseSignIn`）：前者按决策 5 找到或建立账号，把浏览器送去兑换票据或带着拒绝送到登录页，后者给出 `IDENTITY_SIGN_IN_FAILED`。把签发结果变成跳转与拒绝 Cookie 的是核心里的一个函数，第 3 步插件包经核心代理时复用它。登录页只按这份答复渲染，不自己判断，也不读地址栏。
 
 7. **停用立即生效，掉线不停用。**
@@ -95,6 +97,6 @@
 第 1、2 步已实施（2026-11-27，第 2 步的 `api.AccessPublic` 与 `RouteSpec.SignIn` 由 [ADR 0088](0088-extension-public-routes-under-a-platform-limit.md) 实施），只覆盖编译模块；第 3、4 步未实施。顺序，每一步都带契约测试（编译模块走 `internal/testenv/extmodule`，插件包走假插件进程，ADR 0071 决策 21）：
 
 1. **已实施。** `user_identities`（迁移 252）与 `users.disabled_at`；停用的执行（会话、登录、平台令牌、API key）；管理员的停用、恢复、查看链接、链接与删除链接接口（`/api/v1/users…`，见 [API 参考](../reference/api.md#accounts账号与外部身份)）；`auth.local_password`。
-2. **已实施。** 浏览器绑定与 `GET /api/v1/auth/sign-in/start`；票据（迁移 253 的 `sign_in_tickets`，存在库里，集群任一成员都能兑换）与 `GET /api/v1/auth/complete`；登录被拒时写签名的一次性拒绝 Cookie、302 到 `/login`，`sign-in-options` 以 `refusal` 读回，可显示的拒绝是 `messages.SignInRefusals` 这个封闭集合；管理员不受连接器管辖的检查；`app.Host` 的 `DeclareIdentitySources`、`OfferSignIn`、`Accounts()`、`CompleteSignIn` 与 `RefuseSignIn`；连接器路由标为 `RouteSpec.SignIn`（`AccessPublic` 与平台受限时的分类见 ADR 0088）；`GET /api/v1/auth/sign-in-options` 与登录页入口；`auth.external.provision`（见[扩展点](../dev/extensions.md#身份连接器)与 [API 参考](../reference/api.md#通过身份连接器登录)）。编译模块现在可以实现跳转式连接器。
+2. **已实施。** 浏览器绑定与 `GET /api/v1/auth/sign-in/start`；票据（迁移 253 的 `sign_in_tickets`，存在库里，集群任一成员都能兑换）与 `GET /api/v1/auth/complete`；登录被拒时写签名的一次性拒绝 Cookie、302 到 `/login`，`sign-in-options` 以 `refusal` 读回，可显示的拒绝是 `messages.SignInRefusals` 这个封闭集合；管理员不受连接器管辖的检查；`app.Host` 的 `DeclareIdentitySources`、`OfferSignIn`、`EnableDynamicSignIn`、`SyncSignInSources`、`AccessAddress`、`Accounts()`、`CompleteSignIn` 与 `RefuseSignIn`；连接器路由标为 `RouteSpec.SignIn`（`AccessPublic` 与平台受限时的分类见 ADR 0088）；`GET /api/v1/auth/sign-in-options` 与登录页入口（支持运行时动态增删改来源与入口）；`auth.external.provision`（见[扩展点](../dev/extensions.md#身份连接器)与 [API 参考](../reference/api.md#通过身份连接器登录)）。编译模块现在可以实现静态与运行时动态管理的跳转式连接器。
 3. 插件包的 `write:accounts` 权限、`host.accounts` 宿主接口与清单的 `sign_in` 声明。
 4. 密码式连接器的同步校验接口。

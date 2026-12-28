@@ -187,7 +187,7 @@ def metric_value(page, label):
 def send_and_capture(page, composer, prompt, timeout=60000):
     """Send one Playground message and return its streaming request/response."""
     composer.fill(prompt)
-    send = page.locator(".playground-composer-actions button.ant-btn-primary")
+    send = page.locator(".playground-composer-actions").get_by_role("button").filter(has=page.locator("[data-slot=button-leading-icon]")).last
     expect(send).to_be_enabled()
     with page.expect_response(lambda r: urlsplit(r.url).path == CHAT
                               and r.request.method == "POST", timeout=timeout) as reply:
@@ -247,12 +247,12 @@ def compare_run(page, server, served_name, report, playground):
     page.goto(server.base + "/playground/chat?operation=openai.chat&model=" + served_name)
     expect(page.get_by_label(chat["inputAria"])).to_be_visible(timeout=30000)
     # The mode switch is a segmented control, not free text.
-    segmented = page.locator(".playground-chat-controls .ant-segmented-item").filter(has_text=chat["compare"]).first
+    segmented = page.locator(".playground-chat-controls [role=tab]").filter(has_text=chat["compare"]).first
     expect(segmented).to_be_visible(timeout=30000)
     segmented.click()
     # Switching modes asks first, because it starts a new conversation. The
     # prompt is an antd Popconfirm, so it is not a dialog role.
-    confirm = page.locator(".ant-popconfirm").filter(has_text=chat["toCompareConfirm"])
+    confirm = page.get_by_role("dialog").filter(has_text=chat["toCompareConfirm"])
     expect(confirm).to_be_visible(timeout=30000)
     confirm.get_by_role("button", name=chat["newConversation"]).first.click()
     expect(page.get_by_text(chat["columns"], exact=True).first).to_be_visible(timeout=30000)
@@ -304,10 +304,10 @@ def attachment_lifecycle(page, server, served_name, report, playground, artifact
     # composer's placeholder and hides the single-column send path.
     page.goto(server.base + "/playground/chat?operation=openai.chat&model=" + served_name)
     expect(page.get_by_label(chat["inputAria"])).to_be_visible(timeout=30000)
-    single = page.locator(".playground-chat-controls .ant-segmented-item").filter(has_text=chat["single"]).first
+    single = page.locator(".playground-chat-controls [role=tab]").filter(has_text=chat["single"]).first
     if single.count() and "selected" not in (single.get_attribute("class") or ""):
         single.click()
-        back = page.locator(".ant-popconfirm").filter(has_text=chat["toSingleConfirm"])
+        back = page.get_by_role("dialog").filter(has_text=chat["toSingleConfirm"])
         expect(back).to_be_visible(timeout=30000)
         back.get_by_role("button", name=chat["newConversation"]).first.click()
     expect(page.get_by_label(chat["inputAria"])).to_be_visible(timeout=30000)
@@ -329,14 +329,14 @@ def attachment_lifecycle(page, server, served_name, report, playground, artifact
     }""")
     check(not any(item["accept"] == "image/*" and item["disabled"] for item in probe),
           f"the image picker is disabled for this model: {probe}")
-    tags = page.locator(".playground-attachments .ant-tag")
+    tags = page.locator(".playground-attachments > *")
     check(tags.count() == 0, "the composer already held attachments")
     picker.set_input_files(str(one))
     expect(tags).to_have_count(1, timeout=30000)
     expect(tags.first).to_contain_text(chat["image"])
     expect(tags.first).to_contain_text("probe.png")
     # Removing the tag must drop it, so a dismissed attachment is not sent.
-    tags.first.locator(".ant-tag-close-icon").click()
+    tags.first.locator("button").click()
     expect(tags).to_have_count(0, timeout=30000)
     # The composer keeps at most six, dropping the excess rather than growing.
     picker.set_input_files(seven)
@@ -349,7 +349,7 @@ def attachment_lifecycle(page, server, served_name, report, playground, artifact
                   "closing it removed the attachment, and seven files were capped at six"})
     # Clear the deck so the send below is measured on its own.
     while tags.count():
-        tags.first.locator(".ant-tag-close-icon").click()
+        tags.first.locator("button").click()
     expect(tags).to_have_count(0, timeout=30000)
     picker.set_input_files(str(one))
     expect(tags).to_have_count(1, timeout=30000)
@@ -449,7 +449,7 @@ def preview_isolation(page, server, report, playground, expected_network):
         report["preview_probes"] = values
         # The confirmation is an antd modal-confirm; its own footer holds the
         # two buttons, so scope there rather than matching by role name alone.
-        confirm.locator(".ant-modal-confirm-btns button").first.click()
+        confirm.get_by_role("button", name=playground["preview"]["cancel"], exact=True).click()
         expect(confirm).to_have_count(0, timeout=30000)
     else:
         # With the network allowed the product opens the link instead of asking,
@@ -784,7 +784,7 @@ def test_playground_chat(page, context, server, artifacts, report, locale,
     report["last_step"] = "playground-operation-dispatch"
     # A confirmation left open by an earlier step would make the next preview's
     # assertion see two dialogs, so clear any before starting.
-    stray = page.locator(".ant-modal-confirm, .ant-modal")
+    stray = page.get_by_role("dialog")
     for _ in range(stray.count()):
         page.keyboard.press("Escape")
         page.wait_for_timeout(200)

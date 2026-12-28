@@ -48,15 +48,15 @@ func (s *Service) ProbeImagePath(ctx context.Context, imageID uint, targetUUID, 
 func (s *Service) ProbeImagePathResult(ctx context.Context, imageID uint, targetUUID, sourceUUID string) (proto.ImageSyncCopyResult, error) {
 	image, err := s.store.GetImage(imageID)
 	if err != nil {
-		return proto.ImageSyncCopyResult{}, err
+		return proto.ImageSyncCopyResult{}, imageNotFoundErr(imageID, err)
 	}
 	target, err := s.store.NodeByUUID(targetUUID)
 	if err != nil {
-		return proto.ImageSyncCopyResult{}, err
+		return proto.ImageSyncCopyResult{}, nodeNotFoundErr(targetUUID, err)
 	}
 	sourceNode, err := s.store.NodeByUUID(sourceUUID)
 	if err != nil {
-		return proto.ImageSyncCopyResult{}, err
+		return proto.ImageSyncCopyResult{}, nodeNotFoundErr(sourceUUID, err)
 	}
 	if !s.transport.Online(targetUUID) {
 		return proto.ImageSyncCopyResult{}, s.transport.NodeNotConnectedErr(targetUUID)
@@ -66,6 +66,9 @@ func (s *Service) ProbeImagePathResult(ctx context.Context, imageID uint, target
 	}
 	sourceRow, err := s.store.ImageNode(image.ID, sourceNode.ID)
 	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return proto.ImageSyncCopyResult{}, errors.New("selected source node does not have this image")
+		}
 		return proto.ImageSyncCopyResult{}, err
 	}
 	if sourceRow.State != ImageStatePresent {

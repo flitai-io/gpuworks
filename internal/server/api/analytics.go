@@ -24,7 +24,7 @@ type Analytics interface {
 	Retention() dto.DataRetentionView
 	// SetRetention validates and applies a new setting; an invalid value is
 	// a *store.DataRetentionError.
-	SetRetention(dto.DataRetention) (dto.DataRetentionView, error)
+	SetRetention(ctx context.Context, by store.Audit, req dto.DataRetention) (dto.DataRetentionView, error)
 	RetentionStatus(ctx context.Context) (dto.DataRetentionStatus, error)
 
 	// The statistics over a range. A query the service refuses is a
@@ -91,7 +91,7 @@ func (a *apiHandlers) putDataRetention(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	view, err := a.d.Analytics.SetRetention(req)
+	view, err := a.d.Analytics.SetRetention(r.Context(), a.audit(r), req)
 	var invalid *store.DataRetentionError
 	switch {
 	case errors.As(err, &invalid):

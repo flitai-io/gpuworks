@@ -5,7 +5,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -97,11 +96,9 @@ func (a *apiHandlers) retryUnit(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusConflict, ErrorUnitNotFailed, "the unit has no failed attempts to retry", map[string]any{"role": req.Role, "index": req.Index})
 		return
 	}
-	for _, inst := range attempts {
-		if err := a.d.Store.SetInstanceState(inst.UUID, proto.InstRemoving, "retry requested"); err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
-			return
-		}
+	if err := a.d.Store.RetryDeploymentUnit(a.audit(r), dep, deployment.InstanceUUIDs(attempts)); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
 	}
 	params := map[string]any{"role": req.Role, "unit": req.Index, "attempts": len(attempts)}
 	// Where the attempts given up on ran: they are removed after this.

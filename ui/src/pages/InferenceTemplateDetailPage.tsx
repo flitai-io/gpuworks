@@ -358,7 +358,7 @@ function CatalogDetail() {
       if (saving) { details.cancel(); return; }
       closeEditor();
     }}>
-      <DialogContent className="flex h-[min(82dvh,860px)] max-w-[960px] flex-col overflow-y-auto" closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving}>
+      <DialogContent nestedBackdrop className="flex h-[min(82dvh,860px)] max-w-[960px] flex-col overflow-y-auto" closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving}>
         <DialogHeader className="shrink-0 pr-8">
           <DialogTitle>{t("flat.editYAML")}</DialogTitle>
         </DialogHeader>

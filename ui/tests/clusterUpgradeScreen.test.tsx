@@ -21,7 +21,6 @@ async function i18nFor(lng: string) {
   return i18n;
 }
 const { cleanup, render, screen, waitFor, act } = await import("@testing-library/react");
-const { ConfigProvider } = await import("antd");
 const { default: ClusterUpgradeBoundary } = await import("../src/components/ClusterUpgradeScreen.tsx");
 const { notifyClusterUpgrade, resetClusterUpgradeForTest, CLUSTER_UPGRADE_PROGRESS_PATH } = await import("../src/clusterUpgrade.ts");
 const { apiResponseError } = await import("../src/apiError.ts");
@@ -46,9 +45,9 @@ const doc = (state: string, businessOpen: boolean, applied = 247, known = 248, o
 
 async function mount(lng = "en", reload = () => {}) {
   const i18n = await i18nFor(lng);
-  return render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}>
+  return render(<I18nextProvider i18n={i18n}>
     <ClusterUpgradeBoundary reload={reload}><button>Create deployment</button></ClusterUpgradeBoundary>
-  </ConfigProvider></I18nextProvider>);
+  </I18nextProvider>);
 }
 
 test("the console is shown untouched until an API answer carries the upgrade code", async () => {

@@ -82,7 +82,7 @@ func addLaunchSecrets(t *testing.T, rig *tokenRig) launchWorld {
 		RuntimeObservation: fmt.Sprintf(`{"container":{"status":"observed","env":{"MY_CRED":"%[1]s"},"args":["--env=MY_CRED=%[1]s"]},"image":{"status":"observed","env":{"MY_CRED":"%[1]s"}},`+
 			`"process":{"status":"observed","argv":["sh","-c","MY_CRED=%[1]s serve"],"env":{"MY_CRED":"%[1]s"}}}`, launchPlainCanary)})
 	must(err)
-	run, err := rig.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+	run, err := rig.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 		Name: "launch run", TargetKind: "instance", DeploymentID: dep.ID, InstanceUUID: w.instance, Model: "launch", LoadOrigin: "launch-node", State: "done",
 		TargetSnapshot: fmt.Sprintf(`{"engine":"vllm","entrypoint":["vllm"],"argv":["serve","--api-key","%s"],"env":{"MY_CRED":"%s"}}`, launchKeyCanary, launchPlainCanary),
 	}, store.BenchmarkConflictStart)
@@ -182,7 +182,7 @@ func TestLaunchSecretsAreMaskedForWhoMayNotEdit(t *testing.T) {
 func TestBenchmarkReportMasksEveryKeyOfAFlag(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
-	run, err := rig.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+	run, err := rig.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 		Name: "two keys", TargetKind: "external", Model: "m", LoadOrigin: "server", State: "done",
 		TargetSnapshot: `{"engine":"vllm","argv":["serve","--api-key","canary-first-key","canary-second-key","--port","8123"]}`,
 	}, store.BenchmarkConflictStart)
@@ -209,7 +209,7 @@ func TestBenchmarkReportMasksEveryKeyOfAFlag(t *testing.T) {
 //	go test ./internal/server/api -run '^TestCanceledBenchmarkMasksItsCommand$' -count=1
 func TestCanceledBenchmarkMasksItsCommand(t *testing.T) {
 	f := newBenchmarkAnswers(t)
-	run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+	run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 		Name: "canceled", TargetKind: "external", Model: "m", LoadOrigin: "server", State: "done",
 		TargetSnapshot: `{"engine":"vllm","argv":["serve","--api-key","canary-canceled-key","--port","8123"]}`,
 	}, store.BenchmarkConflictStart)
@@ -555,6 +555,9 @@ func TestMaskTargetSnapshot(t *testing.T) {
 		{`{"env":{"HF_TOKEN":"a","K":"v"}}`, `{"env":{"HF_TOKEN":"\u003credacted\u003e","K":"\u003credacted\u003e"}}`},
 		{`{"argv":["sh","-c","K=v serve"],"docker_args":["-e","OTHER=w"],"env":{"K":"","EMPTY":""}}`,
 			`{"argv":["sh","-c","K=\u003credacted\u003e"],"docker_args":["-e","OTHER=\u003credacted\u003e"],"env":{"K":"","EMPTY":""}}`},
+		{`{"base_url":"https://u:p@host.test/v1?token=SECRET&safe=1#frag"}`,
+			`{"base_url":"https://\u003credacted\u003e@host.test/v1?token=\u003credacted\u003e\u0026safe=1"}`},
+		{`{"base_url": "https://host.test/v1"}`, `{"base_url": "https://host.test/v1"}`},
 	} {
 		if got := string(maskTargetSnapshot(json.RawMessage(c.in))); got != c.want {
 			t.Errorf("mask %s = %s, want %s", c.in, got, c.want)

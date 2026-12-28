@@ -75,7 +75,7 @@ func TestPlaygroundSSEHeartbeatEmitsWhenIdleAndLeavesExternalV1Untouched(t *test
 	}); err != nil {
 		t.Fatal(err)
 	}
-	apiKey, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("proxy-test", 0)
+	apiKey, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "proxy-test", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

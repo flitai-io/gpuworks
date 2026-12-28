@@ -80,7 +80,7 @@ func TestRollingRestartKeepsAReplicaWhoseReplacementTheHeldCardWouldRefuse(t *te
 			if allow {
 				enableHeldCards(t, st, node.UUID)
 			}
-			if err := st.RequestRollingRestart(dep.ID, time.Now().UTC()); err != nil {
+			if err := st.RequestRollingRestart(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, time.Now().UTC()); err != nil {
 				t.Fatal(err)
 			}
 			if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {

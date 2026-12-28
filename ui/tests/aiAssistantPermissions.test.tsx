@@ -1,6 +1,7 @@
 // The assistant's permission modes and held changes: the mode the user picks
 // goes with every ask, changes the answer proposes wait on a card, and
 // "Run these changes" sends exactly those back as a confirmation.
+import { clickable } from "./helpers/zeronSelect.ts";
 import { dom, pendingFrameCount, createI18n } from "./helpers/dom.ts";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test as nodeTest } from "node:test";
@@ -106,7 +107,7 @@ const picker = () => screen.getByRole("combobox", { name: mode.label });
 async function pickMode(label: string) {
   const user = userEvent.setup();
   await user.click(picker());
-  await user.click(await screen.findByRole("option", { name: label }));
+  await user.click(await clickable(() => screen.queryByRole("option", { name: label })));
   await waitFor(() => assert.equal(picker().textContent, label));
   // The popup stays up briefly to acknowledge the choice; the next pick waits for it to go.
   await waitFor(() => assert.equal(picker().getAttribute("aria-expanded"), "false"));

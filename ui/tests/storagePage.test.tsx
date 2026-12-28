@@ -11,13 +11,13 @@ const { MemoryRouter, Route, Routes, useLocation } = await import("react-router-
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { api } = await import("../src/api.ts");
-const { ConfigProvider } = await import("antd");
+const { FeedbackHost, message: feedback } = await import("../src/ui-kit/feedback");
 const { APIError } = await import("../src/apiError.ts");
 const { default: StoragePage } = await import("../src/pages/StoragePage.tsx");
 
 const s = locale.storage;
 const originals = { ...api };
-afterEach(() => { cleanup(); Object.assign(api, originals); });
+afterEach(() => { cleanup(); feedback.destroy(); Object.assign(api, originals); });
 
 const nfsCache = nfsStorage({ id: 3, name: "team-cache", type: "nfs_cache", cache_path: "/data/cache", cache_max_bytes: 200 * 1024 ** 3, is_default: false, deployment_ids: [], nodes: { total: 3, ready: 3, on_shared_fs: 0, problems: [] }, model_count: 12 });
 const readOnly = nfsStorage({ id: 4, name: "library", enabled: false, writable: false, nodes: { total: 2, ready: 2, on_shared_fs: 0, problems: [] }, deployment_ids: [] });
@@ -39,13 +39,14 @@ function stubApi(options: { storages?: unknown[] | Error; admin?: boolean } = {}
 }
 
 function Where() { const l = useLocation(); return <div data-testid="where">{l.pathname}{l.search}</div>; }
-function renderPage(motion = true) {
+function renderPage(_motion = true) {
   const view = render(
-    <ConfigProvider theme={{ token: { motion } }}><I18nextProvider i18n={i18n}>
+    <I18nextProvider i18n={i18n}>
+      <FeedbackHost />
       <MemoryRouter initialEntries={["/storage"]}>
         <Routes><Route path="/storage" element={<><StoragePage /><Where /></>} /></Routes>
       </MemoryRouter>
-    </I18nextProvider></ConfigProvider>,
+    </I18nextProvider>,
   );
   return { view, user: userEvent.setup({ document: dom.window.document }) };
 }
@@ -56,12 +57,13 @@ const rowOf = async (name: string) => {
 // Confirm in the open popover that has the confirm button; a previous popover may still be fading out.
 const confirm = async (user: ReturnType<typeof userEvent.setup>, label: string) => {
   const ok = await waitFor(() => {
-    const found = [...document.querySelectorAll(".ant-popover:not(.ant-popover-hidden)")]
+    const found = [...document.querySelectorAll('[data-slot="popover-content"]')]
       .flatMap((pop) => within(pop as HTMLElement).queryAllByRole("button", { name: new RegExp(`${label}$`) }));
     assert.ok(found.length > 0);
     return found.at(-1) as HTMLElement;
   });
   await user.click(ok);
+  return ok as HTMLButtonElement;
 };
 
 test("while loading it shows a spinner; an empty system invites adding the first storage; a failed load offers retry", async () => {
@@ -148,7 +150,7 @@ test("the default storage's delete control is disabled and explains why", async 
   renderPage();
   const row = await rowOf("default");
   const button = within(row).getByRole("button", { name: s.actions.delete }) as HTMLButtonElement;
-  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute("aria-disabled"), "true");
   assert.equal(document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent, s.actions.deleteDefaultBlocked);
   fireEvent.click(button);
   assert.equal(calls.deleteStorage, undefined);
@@ -235,6 +237,12 @@ test("Storage settings opens a dialog with the control plane name and reserve, a
   assert.ok(screen.getByText(s.settings.controlPlaneId.replace("{{id}}", "cp-1")));
   await user.clear(name);
   await user.type(name, "renamed");
+  const reserve = screen.getByLabelText(s.settings.reserve) as HTMLInputElement;
+  await user.click(reserve);
+  Object.defineProperty(reserve, "validity", { configurable: true, value: { badInput: true } });
+  fireEvent.input(reserve, { target: { value: "" }, data: "e" });
+  await user.tab();
+  assert.equal(reserve.value, "50");
   await user.click(screen.getByRole("button", { name: s.settings.save }));
   await waitFor(() => assert.deepEqual(calls.updateStorageSettings, [[{ control_plane_name: "renamed", reserve_free_bytes: 50 * 1024 ** 3 }]]));
 });
@@ -284,8 +292,9 @@ test("offline nodes are counted apart and raise no warning; only online nodes wh
   renderPage();
   const row = await rowOf("default");
   assert.ok(within(row).getByText(s.health.summary.replace("{{ready}}", "7").replace("{{total}}", "7")));
+  assert.ok(within(row).getByRole("progressbar").parentElement?.className.includes("bg-success"));
   assert.ok(within(row).getByText(s.health.offline.replace("{{count}}", "5")));
-  assert.ok(row.querySelector(".anticon-exclamation-circle") === null, "no warning for offline nodes");
+  assert.equal(within(row).queryByRole("img", { name: /with problems/ }), null, "no warning for offline nodes");
 });
 
 
@@ -317,11 +326,12 @@ test("a local storage whose directory is on a shared filesystem on some nodes ha
 test("a suggestion sent from another page (a Slurm cluster's NAS) opens the add form filled with it", async () => {
   stubApi();
   render(
-    <ConfigProvider theme={{ token: { motion: false } }}><I18nextProvider i18n={i18n}>
+    <I18nextProvider i18n={i18n}>
+      <FeedbackHost />
       <MemoryRouter initialEntries={[{ pathname: "/storage", state: { addStorage: { name: "gpu-lab-models", type: "shared_dir", path: "/opt/gpuworks-models", label_key: "gpuworks.ai/slurm-cluster", label_value: "s-7" } } }]}>
         <Routes><Route path="/storage" element={<StoragePage />} /></Routes>
       </MemoryRouter>
-    </I18nextProvider></ConfigProvider>,
+    </I18nextProvider>,
   );
   const dialog = await screen.findByRole("dialog");
   assert.ok(within(dialog).getByText(s.form.addTitle));
@@ -329,4 +339,101 @@ test("a suggestion sent from another page (a Slurm cluster's NAS) opens the add 
   assert.ok(within(dialog).getByDisplayValue("/opt/gpuworks-models"));
   assert.ok(within(dialog).getByDisplayValue("gpuworks.ai/slurm-cluster"));
   assert.ok(within(dialog).getByDisplayValue("s-7"));
+});
+
+test("cancelling a storage deletion closes the confirmation without calling deleteStorage", async () => {
+  const calls = stubApi();
+  const { user } = renderPage();
+  const cache = await rowOf("team-cache");
+  await user.click(within(cache).getByRole("button", { name: s.actions.delete }));
+  const title = s.actions.deleteConfirm.replace("{{name}}", "team-cache");
+  const heading = await screen.findByText(title);
+  const popup = heading.closest('[data-slot="popover-content"]') as HTMLElement;
+  await user.click(within(popup).getByRole("button", { name: s.actions.cancel }));
+  await waitFor(() => assert.equal(screen.queryByText(title) === null, true));
+  assert.equal(calls.deleteStorage, undefined);
+});
+
+test("an in-flight storage delete marks the row button busy; a failed delete notice can be dismissed", async () => {
+  const calls = stubApi();
+  let releaseDelete: () => void = () => {};
+  api.deleteStorage = (async (...args: unknown[]) => {
+    (calls.deleteStorage ??= []).push(args);
+    await new Promise<void>((resolve) => { releaseDelete = resolve; });
+  }) as never;
+  const { user } = renderPage();
+  const cache = await rowOf("team-cache");
+  const deleteBtn = within(cache).getByRole("button", { name: s.actions.delete }) as HTMLButtonElement;
+  const before = calls.storages.length;
+  await user.click(deleteBtn);
+  const ok = await confirm(user, s.actions.delete);
+  await waitFor(() => assert.deepEqual(calls.deleteStorage, [[3]]));
+  assert.equal(ok.getAttribute("aria-busy"), "true");
+  assert.equal(ok.disabled, true);
+  const cancel = screen.getByRole("button", { name: s.actions.cancel }) as HTMLButtonElement;
+  assert.equal(cancel.disabled, true);
+  await user.keyboard("{Escape}");
+  fireEvent.click(ok);
+  assert.ok(ok.isConnected);
+  assert.deepEqual(calls.deleteStorage, [[3]]);
+  await waitFor(() => {
+    assert.equal(deleteBtn.disabled, true);
+    assert.equal(deleteBtn.getAttribute("aria-busy"), "true");
+  });
+  fireEvent.click(deleteBtn);
+  assert.equal(calls.deleteStorage.length, 1, "busy delete button rejects a second trigger");
+  releaseDelete();
+  await waitFor(() => assert.equal(ok.isConnected, false));
+  await waitFor(() => assert.equal(deleteBtn.disabled, false));
+  await waitFor(() => assert.ok(calls.storages.length > before));
+
+  api.deleteStorage = (async (...args: unknown[]) => {
+    (calls.deleteStorage ??= []).push(args);
+    throw new Error("delete refused");
+  }) as never;
+  await user.click(deleteBtn);
+  await confirm(user, s.actions.delete);
+  const heading = await screen.findByText(s.actions.failed);
+  const alert = heading.closest('[role="alert"]') as HTMLElement;
+  assert.ok(within(alert).getByText("delete refused"));
+  await user.click(within(alert).getByRole("button", { name: locale.common.actions.close }));
+  await waitFor(() => assert.equal(screen.queryByText(s.actions.failed) === null, true));
+});
+
+test("editing and saving a storage submits the update and reloads the list without opening its drawer", async () => {
+  const calls = stubApi();
+  api.updateStorage = (async (...args: unknown[]) => {
+    (calls.updateStorage ??= []).push(args);
+    return nfsStorage({ id: 2, name: "model-archive-2" });
+  }) as never;
+  const { user } = renderPage(false);
+  const archive = await rowOf("model-archive");
+  const before = calls.storages.length;
+  await user.click(within(archive).getByRole("button", { name: s.actions.edit }));
+  const dialog = await screen.findByRole("dialog", { name: s.form.editTitle.replace("{{name}}", "model-archive") });
+  const nameInput = within(dialog).getByLabelText(s.form.name) as HTMLInputElement;
+  await user.clear(nameInput);
+  await user.type(nameInput, "model-archive-2");
+  await user.click(within(dialog).getByRole("button", { name: new RegExp(`^${s.form.save}$`) }));
+  await waitFor(() => assert.deepEqual(calls.updateStorage, [[2, { name: "model-archive-2" }]]));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog") === null, true));
+  await waitFor(() => assert.ok(calls.storages.length > before));
+  assert.equal(screen.getByTestId("where").textContent, "/storage", "saving an edit stays on the list");
+});
+
+test("a pending settings save keeps both fields editable", async () => {
+  stubApi();
+  api.updateStorageSettings = () => new Promise(() => {});
+  const { user } = renderPage();
+  await user.click(await screen.findByRole("button", { name: new RegExp(`${s.page.settings}$`) }));
+  const name = await screen.findByLabelText(s.settings.controlPlaneName) as HTMLInputElement;
+  const reserve = screen.getByLabelText(s.settings.reserve) as HTMLInputElement;
+  const save = screen.getByRole("button", { name: s.settings.save });
+  await user.click(save);
+  assert.equal(save.getAttribute("aria-busy"), "true");
+  await user.clear(name);
+  await user.type(name, "next");
+  await user.clear(reserve);
+  await user.type(reserve, "42");
+  assert.deepEqual([name.value, reserve.value], ["next", "42"]);
 });

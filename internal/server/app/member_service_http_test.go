@@ -356,7 +356,7 @@ func TestMemberHealthFollowsTheNodeLeaderVerdict(t *testing.T) {
 	member, entry := memberHealthEntry(t, st, signer, refusals)
 	now := time.Now()
 	var node atomic.Pointer[cluster.NodeLeader]
-	node.Store(&cluster.NodeLeader{Known: true})
+	node.Store(&cluster.NodeLeader{Known: true, CaughtUp: true})
 	runtime := member.ha.(*memberRuntime)
 	runtime.forward = &memberForward{readiness: &memberReadiness{
 		node: func() cluster.NodeLeader { return *node.Load() },
@@ -368,10 +368,11 @@ func TestMemberHealthFollowsTheNodeLeaderVerdict(t *testing.T) {
 		node  cluster.NodeLeader
 		ready bool
 	}{
-		{"a node that knows its leader", cluster.NodeLeader{Known: true}, true},
-		{"a node within the hold", cluster.NodeLeader{Since: now.Add(-time.Second)}, true},
-		{"a node past the hold", cluster.NodeLeader{Since: now.Add(-3 * time.Second)}, false},
-		{"a node that stepped down for want of a majority", cluster.NodeLeader{Since: now, NoMajority: true}, false},
+		{"a node that knows its leader", cluster.NodeLeader{Known: true, CaughtUp: true}, true},
+		{"a node still catching up", cluster.NodeLeader{Known: true, CaughtUp: false}, false},
+		{"a node within the hold", cluster.NodeLeader{Since: now.Add(-time.Second), CaughtUp: true}, true},
+		{"a node past the hold", cluster.NodeLeader{Since: now.Add(-3 * time.Second), CaughtUp: true}, false},
+		{"a node that stepped down for want of a majority", cluster.NodeLeader{Since: now, NoMajority: true, CaughtUp: true}, false},
 		{"a node that is no voter", cluster.NodeLeader{Since: now.Add(-time.Hour), NonVoter: true}, true},
 	} {
 		node.Store(&tc.node)
@@ -406,7 +407,7 @@ func TestMemberHealthFollowsTheReadsVerdict(t *testing.T) {
 	probe.now = func() time.Time { return base }
 	runtime := member.ha.(*memberRuntime)
 	runtime.forward = &memberForward{readiness: &memberReadiness{
-		node:  func() cluster.NodeLeader { return cluster.NodeLeader{Known: true} },
+		node:  func() cluster.NodeLeader { return cluster.NodeLeader{Known: true, CaughtUp: true} },
 		hold:  2 * time.Second,
 		reads: probe,
 		now:   func() time.Time { return base },
@@ -561,7 +562,7 @@ func TestMemberHealthOnMinorityMemberAnswersPromptlyWithoutQuorumRPC(t *testing.
 	st.SetDatabaseLocalLeadership(func() cluster.LocalLeadership {
 		return cluster.LocalLeadership{Known: false}
 	})
-	runtime.forward.readiness.node = func() cluster.NodeLeader { return cluster.NodeLeader{Known: true} }
+	runtime.forward.readiness.node = func() cluster.NodeLeader { return cluster.NodeLeader{Known: true, CaughtUp: true} }
 	start = time.Now()
 	rec = requestMemberEntry(entry, http.MethodGet, "/api/v1/healthz", token)
 	elapsed = time.Since(start)

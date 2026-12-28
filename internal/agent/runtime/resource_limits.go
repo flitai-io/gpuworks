@@ -14,6 +14,8 @@ import (
 type ResourceLimits struct {
 	CPUMillis   int64
 	MemoryBytes int64
+	// PidsLimit caps the processes and threads (docker and nerdctl only).
+	PidsLimit int64
 }
 
 // Limited reports whether either limit is set.
@@ -29,6 +31,9 @@ func (r ResourceLimits) DockerArgs() []string {
 	if r.MemoryBytes > 0 {
 		memory := strconv.FormatInt(r.MemoryBytes, 10)
 		args = append(args, "--memory", memory, "--memory-swap", memory)
+	}
+	if r.PidsLimit > 0 {
+		args = append(args, "--pids-limit", strconv.FormatInt(r.PidsLimit, 10))
 	}
 	return args
 }

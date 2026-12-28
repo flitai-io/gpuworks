@@ -1,11 +1,13 @@
 {
   "title": "Networks",
-  "description": "Declare storage-sync, compute and serving networks, attach them to nodes or node labels, and see which interface each node resolves to.",
+  "description": "Define storage sync, compute and serving networks, and see each node's interfaces",
   "breadcrumb": {
     "resources": "Resources"
   },
-  "fallbackNote": "Dedicated networks come first. A role without one is carried by the management network: serving goes through the agent tunnel, storage sync and compute traffic use the address the node reaches the server from. Switch these roles off per node on the node's Networks tab.",
+  "fallbackNote": "Traffic without a dedicated network uses the management network.", "fallbackHelp": "Serving goes through the agent tunnel; storage sync and compute traffic use the address the node reaches the server from. It can be switched off per node on the node's Networks tab.",
   "empty": "No networks yet",
+  "search": "Search name, subnet, interface, node or label",
+  "noMatch": "No network matches this search",
   "role": {
     "storage_sync": "Storage sync",
     "compute": "Compute",

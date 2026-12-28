@@ -73,8 +73,10 @@ func (s *Service) evaluatePlan(env evaluatePlanEnv) (evaluatePlanResult, bool) {
 		if env.selection.Spec != nil {
 			specWeightBytes = env.selection.Spec.WeightBytes
 		}
-		if !s.target.Managed() {
-			s.persistCatalogWeight(env.model, specWeightBytes)
+		if env.model != nil && env.model.WeightBytes <= 0 && specWeightBytes > 0 {
+			m := *env.model
+			m.WeightBytes = specWeightBytes
+			env.model = &m
 		}
 		request := evaluationLaunchRequest(env, node)
 		request.RuntimeImageCached = out.nodeImageCached
@@ -83,6 +85,15 @@ func (s *Service) evaluatePlan(env evaluatePlanEnv) (evaluatePlanResult, bool) {
 
 		if items := previewPlan.Output.GPUCandidates; !IsAutomaticPlacement(req) && req.NNodes <= 1 && items != nil {
 			resp.GPUCandidates = &dto.GPUCandidates{NodeUUID: node.UUID, Items: make([]dto.GPUCandidate, 0, len(items))}
+			// The resource snapshot includes alternatives outside the current
+			// pin. Only a named spec stays fixed when the user changes cards.
+			incompatible := make(map[int]bool)
+			if validate := previewPlan.Input.ValidateGPU; env.selection.Match == "spec-name" && validate != nil {
+				for _, gpu := range node.OwnedGPUs() {
+					gpu.Vendor = node.VendorOf(gpu)
+					incompatible[gpu.Index] = validate(gpu) != nil
+				}
+			}
 			for _, item := range items {
 				card := dto.GPUCandidate{Index: item.Index, Available: item.Available}
 				if reason := item.Reason; reason != nil {
@@ -90,6 +101,9 @@ func (s *Service) evaluatePlan(env evaluatePlanEnv) (evaluatePlanResult, bool) {
 				}
 				if note := item.Note; note != nil {
 					card.Note = &dto.ScheduleReason{Code: note.Code, Params: note.Params}
+				}
+				if incompatible[item.Index] {
+					card = dto.GPUCandidate{Index: item.Index, Reason: &dto.ScheduleReason{Code: ReasonChipMismatch}}
 				}
 				resp.GPUCandidates.Items = append(resp.GPUCandidates.Items, card)
 			}

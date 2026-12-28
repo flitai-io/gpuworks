@@ -19,19 +19,19 @@ func TestPlacementWritesKeepAConcurrentChange(t *testing.T) {
 		write func(st *Store, id uint, from string) error
 	}{
 		{"operator placement", func(st *Store, id uint, from string) error {
-			return st.SetDeploymentPlacement(id, from, mine, "[9]", 9)
+			return st.SetDeploymentPlacement(testAudit(), id, from, mine, "[9]", 9)
 		}},
 		{"scheduled placement", func(st *Store, id uint, from string) error {
 			return st.ScheduleDeploymentPlacement(t.Context(), id, from, mine, "[9]", 9, moved)
 		}},
 		{"operator replica list", func(st *Store, id uint, from string) error {
-			return st.SetDeploymentReplicaUnits(id, ReplicaUnitsPatch{From: from, Placement: mine, NodeIDs: "[9]", NodeID: 9, Replicas: 1})
+			return st.SetDeploymentReplicaUnits(testAudit(), id, ReplicaUnitsPatch{From: from, Placement: mine, NodeIDs: "[9]", NodeID: 9, Replicas: 1})
 		}},
 		{"scheduled replica list", func(st *Store, id uint, from string) error {
 			return st.ScheduleDeploymentReplicaUnits(t.Context(), id, ReplicaUnitsPatch{From: from, Placement: mine, NodeIDs: "[9]", NodeID: 9, Replicas: 1}, moved)
 		}},
 		{"switch to automatic", func(st *Store, id uint, from string) error {
-			return st.SetDeploymentUnitsAuto(id, true, from, mine)
+			return st.SetDeploymentUnitsAuto(testAudit(), id, true, from, mine)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -40,7 +40,7 @@ func TestPlacementWritesKeepAConcurrentChange(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := st.SetDeploymentPlacement(dep.ID, read, others, "[1]", 1); err != nil {
+			if err := st.SetDeploymentPlacement(testAudit(), dep.ID, read, others, "[1]", 1); err != nil {
 				t.Fatal(err)
 			}
 			sub := st.Bus.Subscribe(16, "deployment")

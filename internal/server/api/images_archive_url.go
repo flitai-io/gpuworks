@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -56,6 +57,7 @@ func (a *apiHandlers) previewImageArchiveURL(w http.ResponseWriter, r *http.Requ
 	if tags == nil {
 		tags = []string{}
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, dto.ImageArchivePreview{
 		URL: normalized, SizeBytes: peek.SizeBytes, RepoTags: tags, Previewable: peek.Previewable,
 		MetadataByTag: peek.MetadataByTag,
@@ -147,9 +149,10 @@ func (a *apiHandlers) fetchImageForNode(w http.ResponseWriter, r *http.Request, 
 		}
 		row, err := a.d.PeerSync.SyncImageWithRate(r.Context(), imageID, chi.URLParam(r, "uuid"), req.SourceNode, req.RateLimitKiB)
 		if err != nil {
-			writeErr(w, http.StatusConflict, err)
+			writeTransferErr(w, err)
 			return
 		}
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditImageObject(imageID), store.AuditResultOK, "")
 		writeJSON(w, http.StatusAccepted, dto.ImageNodeSyncResponse{State: row.State, TransferID: row.TransferID, Message: row.Message})
 		return
 	}
@@ -174,9 +177,10 @@ func (a *apiHandlers) fetchImageForNode(w http.ResponseWriter, r *http.Request, 
 	}
 	row, err := a.d.ImageFetch.Pull(r.Context(), imageID, chi.URLParam(r, "uuid"), fetch)
 	if err != nil {
-		writeErr(w, http.StatusConflict, err)
+		writeTransferErr(w, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditImageObject(imageID), store.AuditResultOK, "")
 	writeJSON(w, http.StatusAccepted, dto.ImageNodeSyncResponse{State: row.State, TransferID: row.TransferID, Message: row.Message})
 }
 
@@ -196,11 +200,11 @@ func (a *apiHandlers) declaredArchiveURL(w http.ResponseWriter, imageID uint, ra
 	}
 	image, err := a.d.Store.GetImage(imageID)
 	if err != nil {
-		status := http.StatusInternalServerError
-		if err == store.ErrNotFound {
-			status = http.StatusNotFound
+		if errors.Is(err, store.ErrNotFound) {
+			writeProductError(w, http.StatusNotFound, messages.ErrorNotFound, fmt.Sprintf("image %d not found", imageID), map[string]any{"image_id": imageID})
+			return "", false
 		}
-		writeErr(w, status, err)
+		writeErr(w, http.StatusInternalServerError, err)
 		return "", false
 	}
 	for _, entry := range imageArchiveURLs(image) {

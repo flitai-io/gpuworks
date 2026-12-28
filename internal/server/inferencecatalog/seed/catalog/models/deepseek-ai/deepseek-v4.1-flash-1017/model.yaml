@@ -1215,6 +1215,99 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Ascend 910B (Atlas A2, 64 GiB per NPU; r3 kernels verified on 910B4 aarch64
+# driver 26.0.rc1), four 8-card nodes in 1P1D: two nodes run prefill (PCP8 x TP2)
+# and two nodes run decode (DP8 x TP2, 4 local DP ranks per node).
+# Connector caveat: pd_mode vllm-ascend-mooncake-hccl injects MooncakeConnectorV1
+# by default, but v0.32.0rc1 PCP8/DP8 requires MooncakeHybridConnector (rewritten
+# by the bundled launcher). On KV handoff failure MooncakeHybridConnector can fail
+# open with HTTP 200 rather than HTTP 500, so the mode's 500-based fallback does
+# not apply.
+- name: w8a8-vllm-ascend-910b-pcp8-1p1d-mooncake-dspark
+  display_name_zh_cn: 910B (A2) · INT8 W8A8 · 1P1D · 32 卡 · PCP8×TP2 · DSpark
+  display_name_en: 910B (A2) · INT8 W8A8 · 1P1D · 4 nodes, 32 NPUs · PCP8×TP2 · DSpark
+  scenario: throughput
+  engine: vllm
+  image: quay.io/gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r3@sha256:d4aa2da8f1cec4633070ef08dfde28b5d3f7f435c4f517c0d6370f86a57fb2be
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r3@sha256:d4aa2da8f1cec4633070ef08dfde28b5d3f7f435c4f517c0d6370f86a57fb2be
+  weights:
+    quantization: int8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8
+        revision: 12b85455a58c7df345c1abc43934624a76bac576
+  weight_bytes: 781477421602
+  # cpu_offload moves the two embed.weight + embed.scale shards to the host
+  # (101377628608 + 101380404312 bytes). Keep the engram-extra projections.
+  runtime_weight_bytes: 578719388682
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  assets:
+  - file: assets/dsv41-ascend-910b-1p1d.tar.gz
+    sha256: 3d11b61c62d7516378a690d6e93f93038e0f65142befa82ee2b82b0306cb0747
+    size_bytes: 3059
+    unpack_to: /opt/gpuworks/dsv41-ascend-910b-1p1d
+  entrypoint:
+  - python3
+  - /opt/gpuworks/dsv41-ascend-910b-1p1d/launch.py
+  # Shared engine-mode flags preserved by launch.py; role-specific topology,
+  # Engram sharing, compilation and MooncakeHybridConnector settings live in
+  # build/inference-templates/deepseek-v41-ascend-910b-1p1d/launch.py.
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --tokenizer-mode
+  - deepseek_v41
+  - --reasoning-parser
+  - deepseek_v41
+  - --tool-call-parser
+  - deepseek_v41
+  - --enable-auto-tool-choice
+  - --max-model-len
+  - '1048576'
+  env:
+    ENABLE_GENERAL_PATCHES: "1"
+    HCCL_BUFFSIZE: "1024"
+    HCCL_CONNECT_TIMEOUT: "1200"
+    HCCL_EXEC_TIMEOUT: "3600"
+    HCCL_INTRA_ROCE_ENABLE: "1"
+    HCCL_OP_EXPANSION_MODE: AIV
+    OMP_NUM_THREADS: "1"
+    PATCH_A2A_OPT: "1"
+    PATCH_INT8_AG_MIN_TOKENS: "512"
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    TASK_QUEUE_ENABLE: "1"
+    VLLM_ENGINE_READY_TIMEOUT_S: "36000"
+    VLLM_USE_V2_MODEL_RUNNER: "1"
+  shm_bytes: 274877906944
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 2 or gpu.count != 8:
+              return reject("Each role requires two nodes with eight Ascend 910B NPUs per node")
+          if gpu.pipeline_parallel not in (0, 1):
+              return reject("Each role requires a single pipeline stage")
+          if gpu.min_memory_gib < 60:
+              return reject("Each NPU requires at least 60 GiB of visible HBM")
+          return {"GPU_COUNT": gpu.count}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+  pd_mode: vllm-ascend-mooncake-hccl
+  # GPUWorks divides the 16 devices of each role over two nodes. launch.py
+  # maps prefill to PCP8 x TP2 and decode to DP8 x TP2 (four DP ranks per node).
+  pd_roles:
+    prefill: {tp: 16, nodes: 2, units: 1}
+    decode: {tp: 16, nodes: 2, units: 1}
 # Ascend 910B (A2), eight 64 GiB cards, TP8 with expert parallelism, W4A8.
 # Engram stays in host memory (--engram-config cpu_offload), so the checkpoint
 # does not have to fit on the cards: admission charges runtime_weight_bytes,

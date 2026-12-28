@@ -98,7 +98,7 @@ func TestCompiledExtensionRoutesAreRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := x.st.InTenant(store.DefaultTenantID).CreatePlatformToken(claims.UserID, "ci", store.PlatformTokenRead, nil)
+	token, _, err := x.st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), claims.UserID, "ci", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

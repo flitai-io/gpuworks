@@ -386,7 +386,7 @@ func setReplicas(t *testing.T, st *store.Store, depID uint, replicas int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ScaleDeploymentReplicas(depID, dep.Replicas, replicas, nil); err != nil {
+	if err := st.ScaleDeploymentReplicas(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), depID, dep.Replicas, replicas, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -483,7 +483,7 @@ func TestAStopEndsTheRecoveryOfAUnitTakenBack(t *testing.T) {
 			if to := f.c.failover.returnedTo(deploymentRow(t, f.st, dep.ID), "", 0); len(to) != 1 || to[1] != f.nodes[1].UUID {
 				t.Fatalf("the undoing is remembered as %v, want %s", to, f.nodes[1].UUID)
 			}
-			if err := f.st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+			if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 				t.Fatal(err)
 			}
 			f.settle(t, dep.ID, 3)
@@ -495,7 +495,7 @@ func TestAStopEndsTheRecoveryOfAUnitTakenBack(t *testing.T) {
 				f.restartController()
 			}
 			f.at = f.at.Add(time.Second)
-			if state, err := f.st.StartDeployment(dep.ID); err != nil || state != store.DeployActive {
+			if state, err := f.st.StartDeployment(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID); err != nil || state != store.DeployActive {
 				t.Fatalf("start = %v, %v", state, err)
 			}
 			f.settle(t, dep.ID, 4)

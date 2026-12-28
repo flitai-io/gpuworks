@@ -76,7 +76,7 @@ func (s *Service) readRelease(ctx context.Context, ref releaseReadKey, account u
 			return verifiedRelease{}, errTooFrequent
 		}
 		// One caller cancelling must not abort another caller's verification.
-		child, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		child, cancel := context.WithTimeout(context.Background(), releaseReadTimeout)
 		f = &releaseFlight{done: make(chan struct{}), cancel: cancel}
 		g.active[ref] = f
 		go func() {

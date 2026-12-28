@@ -1,3 +1,4 @@
+import { openSelect } from "./helpers/zeronSelect.ts";
 import { dom, createI18n } from "./helpers/dom.ts";
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
@@ -5,8 +6,12 @@ import React, { useState } from "react";
 import { I18nextProvider } from "react-i18next";
 import type { AcquisitionResult } from "../src/api";
 
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 const { render, cleanup, screen, fireEvent, waitFor } = await import("@testing-library/react");
-const { Form } = await import("antd");
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const Fields = (await import("../src/pages/deploy/DeployWeightSourceFields.tsx")).default;
 const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
 const { i18n, locale } = await createI18n(["deploy"]);
@@ -29,26 +34,26 @@ const acquisition: AcquisitionResult = {
 };
 
 function Host({ choices = acquisition }: { choices?: AcquisitionResult }) {
-  const [form] = Form.useForm();
+  const form = useDeployForm({ model_id: 1, engine: "sglang" });
   const [expert, setExpert] = useState(false);
   const [submitted, setSubmitted] = useState<Record<string, unknown>[]>([]);
-  return <Form form={form} initialValues={{ model_id: 1, engine: "sglang" }}
-    onFinish={() => setSubmitted(previous => [...previous, buildPayload(form.getFieldsValue(true)).payload])}>
+  return <DeploymentForm form={form}><form
+    onSubmit={event => { event.preventDefault(); setSubmitted(previous => [...previous, buildPayload(form.getFieldsValue(true)).payload]); }}>
     <button type="button" onClick={() => setExpert(!expert)}>{expert ? "Quick" : "Expert"}</button>
     {/* DeployPage conditionally mounts QuickForm; expert has no weight row. */}
     {!expert && <Fields acquisition={choices} modelSource="huggingface" />}
     <button type="submit">Create request</button>
     {submitted.length > 0 && <output data-testid="submitted">{JSON.stringify(submitted)}</output>}
-  </Form>;
+  </form></DeploymentForm>;
 }
 
 const host = (choices = acquisition) => <I18nextProvider i18n={i18n}><Host choices={choices} /></I18nextProvider>;
 const mount = (choices = acquisition) => render(host(choices));
 const storageLabel = (name: string) => `${name} (${locale.common.storageType.local})`;
 async function chooseB() {
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: locale.deploy.workbench.acquisition.saveTo }));
-  fireEvent.click(await screen.findByText(storageLabel("store-b"), { selector: ".ant-select-item-option-content span" }));
-  await screen.findByText(storageLabel("store-b"), { selector: ".ant-select-selection-item" });
+  await openSelect(screen.getByRole("combobox", { name: locale.deploy.workbench.acquisition.saveTo }));
+  await (await import("@testing-library/user-event")).default.setup().click(await screen.findByRole("option", { name: new RegExp(storageLabel("store-b").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }));
+  await screen.findByText(storageLabel("store-b"), { selector: "[data-slot=select-value]" });
 }
 async function submit() {
   const before = JSON.parse(screen.queryByTestId("submitted")?.textContent || "[]").length;
@@ -59,7 +64,7 @@ async function submit() {
 
 test("explicit save-to B survives the actual quick/expert unmount and request projection", async () => {
   mount();
-  await screen.findByText(storageLabel("store-a"), { selector: ".ant-select-selection-item" });
+  await screen.findByText(storageLabel("store-a"), { selector: "[data-slot=select-value]" });
   await chooseB();
   assert.deepEqual((await submit()).model_source, { provider: "huggingface", storage_id: 3 }, "user really chose B before switching");
   fireEvent.click(screen.getByRole("button", { name: "Expert" }));
@@ -82,15 +87,15 @@ const changedTargets: AcquisitionResult = {
 
 test("an automatic storage that disappears follows the new recommendation", async () => {
   const view = mount();
-  await screen.findByText(storageLabel("store-a"), { selector: ".ant-select-selection-item" });
+  await screen.findByText(storageLabel("store-a"), { selector: "[data-slot=select-value]" });
   view.rerender(host(changedTargets));
-  await screen.findByText(storageLabel("store-b"), { selector: ".ant-select-selection-item" });
+  await screen.findByText(storageLabel("store-b"), { selector: "[data-slot=select-value]" });
   assert.deepEqual((await submit()).model_source, { provider: "huggingface", storage_id: 3 });
 });
 
 test("a user's now-unavailable storage stays explicit and displays the stale-choice error", async () => {
   const view = mount();
-  await screen.findByText(storageLabel("store-a"), { selector: ".ant-select-selection-item" });
+  await screen.findByText(storageLabel("store-a"), { selector: "[data-slot=select-value]" });
   await chooseB();
   view.rerender(host({ ...acquisition, targets: [acquisition.targets![0], changedTargets.targets![1]] }));
   assert.equal((await screen.findByRole("alert")).textContent, locale.deploy.workbench.acquisition.storageGone);
@@ -99,13 +104,13 @@ test("a user's now-unavailable storage stays explicit and displays the stale-cho
 
 test("a preserved automatic storage still follows changed candidates after quick remount", async () => {
   const view = mount();
-  await screen.findByText(storageLabel("store-a"), { selector: ".ant-select-selection-item" });
+  await screen.findByText(storageLabel("store-a"), { selector: "[data-slot=select-value]" });
   fireEvent.click(screen.getByRole("button", { name: "Expert" }));
   view.rerender(host(changedTargets));
   fireEvent.click(screen.getByRole("button", { name: "Quick" }));
-  await screen.findByText(storageLabel("store-b"), { selector: ".ant-select-selection-item" });
+  await screen.findByText(storageLabel("store-b"), { selector: "[data-slot=select-value]" });
   assert.deepEqual((await submit()).model_source, { provider: "huggingface", storage_id: 3 });
   view.rerender(host({ ...acquisition, targets: [acquisition.targets![0], changedTargets.targets![1]] }));
-  await screen.findByText(storageLabel("store-a"), { selector: ".ant-select-selection-item" });
+  await screen.findByText(storageLabel("store-a"), { selector: "[data-slot=select-value]" });
   assert.deepEqual((await submit()).model_source, { provider: "huggingface", storage_id: 2 }, "the automatic remount choice was not reclassified as explicit");
 });

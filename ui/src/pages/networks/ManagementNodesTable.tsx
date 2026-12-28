@@ -1,7 +1,8 @@
+import { keepChoiceOnEscape } from "../../ui-kit/comboboxKeys";
 import { useMemo, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useNetworkTargetSearch } from "./useNetworkTargetSearch";
-import { Switch } from "../../components/ui/switch";
+import { Switch } from "../../ui-kit/Switch";
 import { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem } from "../../components/ui/combobox";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
@@ -109,9 +110,9 @@ export default function ManagementNodesTable({ nodes, stale, onChanged }: { node
   // A node's labels sit one step down: the row keeps the node, its address
   // and the role switches, which is what fits the 720px detail drawer.
   const labelsOf = (n: NetworkNode) => (
-    <dl className="network-node-details text-body" data-selectable={isAdmin}>
-      <div className="min-w-0">
-        <dt className="text-fg-muted">{t("management.labels")}</dt>
+    <dl className="detail-extra">
+      <div style={{ gridColumn: "1 / -1" }}>
+        <dt>{t("management.labels")}</dt>
         <dd>{labelPairs(n.labels).join(", ") || "—"}</dd>
       </div>
     </dl>
@@ -127,7 +128,7 @@ export default function ManagementNodesTable({ nodes, stale, onChanged }: { node
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 w-60">
           <Combobox multiple items={labelOptions.map(option => option.value)} value={labelFilter} onValueChange={setLabelFilter}>
-            <ComboboxInput showClear clearAriaLabel={tCommon("resourceTable.clearFilters")} triggerAriaLabel={t("management.labelFilter")} placeholder={t("management.labelFilter")} aria-label={t("management.labelFilter")} />
+            <ComboboxInput onKeyDown={keepChoiceOnEscape} showClear clearAriaLabel={tCommon("resourceTable.clearFilters")} triggerAriaLabel={t("management.labelFilter")} placeholder={t("management.labelFilter")} aria-label={t("management.labelFilter")} />
             <ComboboxContent><ComboboxList>{(pair: string) => <ComboboxItem key={pair} value={pair}>{pair}</ComboboxItem>}</ComboboxList></ComboboxContent>
           </Combobox>
         </div>
@@ -160,7 +161,7 @@ export default function ManagementNodesTable({ nodes, stale, onChanged }: { node
         </div>
       )}
       <ResourceTable<NetworkNode> tableId="network-management-nodes" rowKey="node_uuid"
-        columns={columns} data={visible} toolbar={search.searchBox} pageResetKey={JSON.stringify([search.query, labelFilter])}
+        columns={columns} data={visible} search={{ ...search.search, emptyDescription: t("management.noMatch") }} pageResetKey={JSON.stringify([search.query, labelFilter])}
         loading={search.loading} error={search.error} onRefresh={search.onRefresh}
         rowSelection={isAdmin ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)), preserveSelectedRowKeys: true, getCheckboxProps: () => ({ disabled: busy !== null }) } : undefined}
         emptyDescription={nodes.length === 0 ? t("detail.noNodes") : t("management.noMatch")}

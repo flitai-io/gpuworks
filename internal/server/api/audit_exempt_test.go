@@ -96,8 +96,9 @@ func TestAuditExemptRoutesChangeNothing(t *testing.T) {
 				t.Error(problem)
 			}
 			// The class proves by the source that no handler path calls a
-			// node. MCP reaches one only through the requests it makes.
-			if class := routeSessionClasses[route]; e.category == auditReadOnlyCompute && class != routeControlPlane && class != routeSessionDisplay && route != "POST /api/v1/mcp" {
+			// node. MCP reaches one only through the requests it makes;
+			// evaluate asks read-only image.exists (checksImage).
+			if class := routeSessionClasses[route]; e.category == auditReadOnlyCompute && !e.checksImage && class != routeControlPlane && class != routeSessionDisplay && route != "POST /api/v1/mcp" {
 				t.Errorf("a read-only computation has the session class %q, which may call a node", class)
 			}
 		})
@@ -132,6 +133,15 @@ func exemptRequests(t *testing.T, watch *effectWatch) map[string]exemptRequest {
 		t.Fatal(err)
 	}
 	_, slurm := enrolledSlurmNode(t, rig.tokenRig, "gpu-1")
+	evalFixture := deploymentFlatFixture()
+	if err := rig.st.ReconcileInferenceCatalog([]store.InferenceModel{evalFixture}); err != nil {
+		t.Fatal(err)
+	}
+	evalTemplate, err := rig.st.InferenceModelByModelID(evalFixture.ModelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evalBody := fmt.Sprintf(`{"template_id":%d,"template_spec_source":"upstream","template_spec_name":"fp8-balanced","engine":"vllm","node_uuid":"sweep-node","placement":{}}`, evalTemplate.ID)
 	watch.watchStore(t, rig.st)
 
 	upgrades, svc := newAgentUpgradeAPIRig(t)
@@ -177,6 +187,7 @@ func exemptRequests(t *testing.T, watch *effectWatch) map[string]exemptRequest {
 		"POST /api/v1/agent-upgrades/preview": as(upgrade, "", `{"scope":"all"}`),
 		"POST /api/v1/agent-upgrades/{id}/continue-preview": as(upgrade, fmt.Sprintf("/api/v1/agent-upgrades/%d/continue-preview", run.Record.ID), `{}`),
 		"POST /api/v1/deployments/{id}/units/suggest":       sweep("POST /api/v1/deployments/{id}/units/suggest"),
+		"POST /api/v1/evaluate":                             as(admin, "", evalBody),
 		"POST /api/v1/inference-templates/evaluate":         as(admin, "", evaluateCallableNoAPI),
 		"POST /api/v1/kube/precheck":                        sweep("POST /api/v1/kube/precheck"),
 		"POST /api/v1/networks/{id}/tests/estimate":         sweep("POST /api/v1/networks/{id}/tests/estimate"),

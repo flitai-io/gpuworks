@@ -108,6 +108,15 @@ func DecodeRequestAt(raw []byte, dest any, strict bool, root string) (field Requ
 		}
 		return RequestFieldError{}, false, err
 	}
+	// encoding/json treats a top-level null as a no-op into any struct, map,
+	// slice or primitive, leaving dest at its zero or pre-populated value.
+	// Management write requests expect a concrete JSON value of dest's type
+	// (GWKS-1238); open/self-decoding types such as json.RawMessage stay open.
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		if field, ok := nullRootError(reflect.TypeOf(dest), root); ok {
+			return field, true, nil
+		}
+	}
 	// encoding/json keeps the last of a key stated twice; a strict value is
 	// refused instead (DuplicateRequestField).
 	if strict {
@@ -173,7 +182,7 @@ func errorOf(raw []byte, dest any, err error, root string) (RequestFieldError, b
 	if !isType {
 		return RequestFieldError{}, false
 	}
-	field := typeErr.Field
+	field := normalizeTypeErrorField(reflect.TypeOf(dest), typeErr.Field)
 	if field == "" {
 		return RequestFieldError{}, false
 	}
@@ -231,19 +240,39 @@ func walkJSONFields(doc any, t reflect.Type, path string, unknown bool) (Request
 		if _, ok := doc.(string); !ok {
 			return wrong()
 		}
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		number, ok := doc.(json.Number)
 		if !ok {
 			return wrong()
 		}
-		// A fraction where a whole number goes (placement.tp 1.5) is named
-		// as such: "must be a JSON number" would not say what is wrong.
-		if _, err := number.Int64(); err != nil {
-			return RequestFieldError{Field: pathOrBody(path), Expected: "integer"}, true
+		if _, err := strconv.ParseInt(string(number), 10, t.Bits()); err != nil {
+			if errors.Is(err, strconv.ErrSyntax) {
+				// A fraction where a whole number goes (placement.tp 1.5) is named
+				// as such: "must be a JSON number" would not say what is wrong.
+				return RequestFieldError{Field: pathOrBody(path), Expected: "integer"}, true
+			}
+			return wrong()
+		}
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		number, ok := doc.(json.Number)
+		if !ok {
+			return wrong()
+		}
+		if _, err := strconv.ParseUint(string(number), 10, t.Bits()); err != nil {
+			// Negative integers fail ParseUint with ErrSyntax, while fractions
+			// fail ParseInt with ErrSyntax too; name fractions as integer and
+			// negative/out-of-range integers as number.
+			if _, intErr := strconv.ParseInt(string(number), 10, 64); errors.Is(intErr, strconv.ErrSyntax) {
+				return RequestFieldError{Field: pathOrBody(path), Expected: "integer"}, true
+			}
+			return wrong()
 		}
 	case reflect.Float32, reflect.Float64:
-		if _, ok := doc.(json.Number); !ok {
+		number, ok := doc.(json.Number)
+		if !ok {
+			return wrong()
+		}
+		if _, err := strconv.ParseFloat(string(number), t.Bits()); err != nil {
 			return wrong()
 		}
 	case reflect.Slice, reflect.Array:

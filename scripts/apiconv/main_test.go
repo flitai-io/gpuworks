@@ -28,6 +28,13 @@ func TestCheckReportsEachRuleOnFixture(t *testing.T) {
 	sort.Strings(got)
 	want := []string{
 		`envelope: response is a bare []violations.Row; answer {"items": [...]} (dto.List)`,
+		`error_field_name: error params "field" value "CreateRequest.ModelID" must be lowercase snake_case (no Go struct prefix)`,
+		`error_field_name: error params "field" value "ModelID" must be lowercase snake_case (no Go struct prefix)`,
+		`query_parse_error: ignored strconv.Atoi error on HTTP query parameter; validate and return 400`,
+		`query_parse_error: ignored strconv.ParseInt error on HTTP query parameter; validate and return 400`,
+		`query_parse_error: ignored strconv.ParseUint error on HTTP query parameter; validate and return 400`,
+		`query_parse_error: ignored time.ParseDuration error on HTTP query parameter; validate and return 400`,
+		`query_parse_error: query parameter passed to error-discarding parseUint; validate and return 400 FIELD_INVALID`,
 		`snake_case: field violations.Bad.Pascal encodes as "PascalCase"`,
 		`snake_case: field violations.Bad.Untagged encodes as "Untagged"`,
 		`snake_case: map key "BadKey"`,

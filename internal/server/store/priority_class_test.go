@@ -141,7 +141,7 @@ func TestPriorityClassLifecycle(t *testing.T) {
 
 	// A key bound to gold reads its binding back through the gateway's
 	// resolution, and the binding takes effect without waiting out a cache.
-	full, err := st.InTenant(DefaultTenantID).CreateAPIKey("k", 0)
+	full, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "k", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestPriorityClassLifecycle(t *testing.T) {
 	}
 	keys, _ := st.InTenant(DefaultTenantID).ListAPIKeys()
 	prefix := keys[0].Prefix
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{Class: priority.Normal, Ceiling: "gold", Policy: priority.PolicyWithinCeiling}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), prefix, APIKeyPriority{Class: priority.Normal, Ceiling: "gold", Policy: priority.PolicyWithinCeiling}); err != nil {
 		t.Fatal(err)
 	}
 	identity, _ = st.ResolveAPIKey(full)
@@ -165,26 +165,26 @@ func TestPriorityClassLifecycle(t *testing.T) {
 		t.Fatalf("bound identity = %+v", identity.Priority)
 	}
 	// Only the within-ceiling policy keeps a ceiling.
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{Class: priority.Normal, Ceiling: "gold", Policy: priority.PolicyFixed}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), prefix, APIKeyPriority{Class: priority.Normal, Ceiling: "gold", Policy: priority.PolicyFixed}); err != nil {
 		t.Fatal(err)
 	}
 	if identity, _ = st.ResolveAPIKey(full); identity.Priority.CeilingID != 0 || identity.Priority.Policy != priority.PolicyFixed {
 		t.Fatalf("fixed binding = %+v", identity.Priority)
 	}
 	// A ceiling below the key's own class (or the default's) is refused.
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{Class: priority.High, Ceiling: priority.Low}); !errors.Is(err, ErrPriorityClassInvalid) {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), prefix, APIKeyPriority{Class: priority.High, Ceiling: priority.Low}); !errors.Is(err, ErrPriorityClassInvalid) {
 		t.Fatalf("low ceiling = %v", err)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{Ceiling: priority.Low}); !errors.Is(err, ErrPriorityClassInvalid) {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), prefix, APIKeyPriority{Ceiling: priority.Low}); !errors.Is(err, ErrPriorityClassInvalid) {
 		t.Fatalf("ceiling below the default = %v", err)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{Class: priority.Normal, Ceiling: "gold", Policy: priority.PolicyWithinCeiling}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), prefix, APIKeyPriority{Class: priority.Normal, Ceiling: "gold", Policy: priority.PolicyWithinCeiling}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{Class: "platinum"}); !errors.Is(err, ErrPriorityClassInvalid) {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), prefix, APIKeyPriority{Class: "platinum"}); !errors.Is(err, ErrPriorityClassInvalid) {
 		t.Fatalf("unknown class = %v", err)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority("gw-none", APIKeyPriority{}); !errors.Is(err, ErrNotFound) {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), "gw-none", APIKeyPriority{}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown key = %v", err)
 	}
 
@@ -201,7 +201,7 @@ func TestPriorityClassLifecycle(t *testing.T) {
 	if table, _ = st.PriorityClassTable(); table.Default.Name != "gold" {
 		t.Fatalf("default = %+v", table.Default)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), prefix, APIKeyPriority{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DeletePriorityClass(testAudit(), "gold"); !errors.Is(err, ErrPriorityClassInUse) {
@@ -239,7 +239,7 @@ func TestPriorityClassesBound(t *testing.T) {
 	}
 	prefixOf := func(name string) string {
 		t.Helper()
-		if _, err := st.InTenant(DefaultTenantID).CreateAPIKey(name, 0); err != nil {
+		if _, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), name, 0); err != nil {
 			t.Fatal(err)
 		}
 		keys, err := st.InTenant(DefaultTenantID).ListAPIKeys()
@@ -255,16 +255,16 @@ func TestPriorityClassesBound(t *testing.T) {
 		return ""
 	}
 	classed, ceilinged, revoked := prefixOf("classed"), prefixOf("ceilinged"), prefixOf("revoked")
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(classed, APIKeyPriority{Class: "silver", Policy: priority.PolicyFixed}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), classed, APIKeyPriority{Class: "silver", Policy: priority.PolicyFixed}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(ceilinged, APIKeyPriority{Ceiling: "gold", Policy: priority.PolicyWithinCeiling}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), ceilinged, APIKeyPriority{Ceiling: "gold", Policy: priority.PolicyWithinCeiling}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(revoked, APIKeyPriority{Class: "bronze", Policy: priority.PolicyFixed}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(SystemAudit(AuditSourceSeed, "tests.prepare"), revoked, APIKeyPriority{Class: "bronze", Policy: priority.PolicyFixed}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(revoked); err != nil {
+	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), revoked); err != nil {
 		t.Fatal(err)
 	}
 	bound, err := st.PriorityClassesBound()
@@ -301,15 +301,15 @@ func TestPriorityClassesHeldByBatchesAndRuns(t *testing.T) {
 		{ID: "batch_running", Endpoint: "/v1/chat/completions", InputFileID: "file-a", CompletionWindow: "24h", Status: BatchInProgress, PriorityClass: "copper", CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
 		{ID: "batch_done", Endpoint: "/v1/chat/completions", InputFileID: "file-b", CompletionWindow: "24h", Status: BatchCompleted, PriorityClass: "tin", CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
 	} {
-		if err := st.InTenant(DefaultTenantID).CreateBatch(b, nil); err != nil {
+		if err := st.InTenant(DefaultTenantID).CreateBatch(testAudit(), b, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := second.CreateBatch(&Batch{ID: "batch_theirs", Endpoint: "/v1/chat/completions", InputFileID: "file-c", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: "nickel", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil); err != nil {
+	if err := second.CreateBatch(testAudit(), &Batch{ID: "batch_theirs", Endpoint: "/v1/chat/completions", InputFileID: "file-c", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: "nickel", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, run := range []*BenchmarkRun{{Name: "active", State: "running", PriorityClass: "iron"}, {Name: "done", State: "succeeded", PriorityClass: "zinc"}} {
-		if _, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(run, BenchmarkConflictStart); err != nil {
+		if _, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit(), run, BenchmarkConflictStart); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -342,21 +342,21 @@ func TestPriorityClassesHeldByBatchesAndRuns(t *testing.T) {
 func TestRowsNamingAGoneClassAreRefused(t *testing.T) {
 	st := newTestStore(t)
 	now := time.Now()
-	err := st.InTenant(DefaultTenantID).CreateBatch(&Batch{ID: "batch_gone", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: "gone", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil)
+	err := st.InTenant(DefaultTenantID).CreateBatch(testAudit(), &Batch{ID: "batch_gone", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: "gone", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil)
 	if !errors.Is(err, ErrPriorityClassGone) {
 		t.Fatalf("batch err = %v", err)
 	}
 	if _, err := st.InTenant(DefaultTenantID).GetBatch("batch_gone"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a refused batch was written: %v", err)
 	}
-	if _, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "gone", PriorityClass: "gone"}, BenchmarkConflictStart); !errors.Is(err, ErrPriorityClassGone) {
+	if _, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit(), &BenchmarkRun{Name: "gone", PriorityClass: "gone"}, BenchmarkConflictStart); !errors.Is(err, ErrPriorityClassGone) {
 		t.Fatalf("run err = %v", err)
 	}
 	// A class that exists, and none at all, are written.
-	if err := st.InTenant(DefaultTenantID).CreateBatch(&Batch{ID: "batch_high", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: priority.High, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil); err != nil {
+	if err := st.InTenant(DefaultTenantID).CreateBatch(testAudit(), &Batch{ID: "batch_high", Endpoint: "/v1/chat/completions", InputFileID: "f", CompletionWindow: "24h", Status: BatchValidating, PriorityClass: priority.High, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "none"}, BenchmarkConflictStart); err != nil {
+	if _, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit(), &BenchmarkRun{Name: "none"}, BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 }

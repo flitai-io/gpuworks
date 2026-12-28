@@ -2,7 +2,9 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -156,6 +158,12 @@ func deploymentIDOrZero(dep *plane.Deployment) uint {
 }
 
 func (p *Proxy) serveExternal(w http.ResponseWriter, r *http.Request, selected string, box *auth.Secretbox) {
+	// External AI configs are platform-configured providers and keys, visible
+	// and callable only in the default tenant.
+	if requestTenant(r.Context()) != plane.DefaultTenantID {
+		writeAPIError(w, r, ErrorExternalModelNotFound, nil)
+		return
+	}
 	tail := strings.TrimPrefix(r.URL.Path, "/api/v1/playground/v1")
 	if tail != "/chat/completions" {
 		writeAPIError(w, r, ErrorExternalRouteUnsupported, nil)
@@ -210,6 +218,9 @@ func (p *Proxy) serveExternal(w http.ResponseWriter, r *http.Request, selected s
 	}
 	r.Body = io.NopCloser(bytes.NewReader(encoded))
 	r.ContentLength = int64(len(encoded))
+	reqCtx, leaveCutoff := p.cutoff.enter(r.Context())
+	defer leaveCutoff()
+	origW := w
 	rp := &httputil.ReverseProxy{
 		Director: func(out *http.Request) {
 			out.URL.Scheme = base.Scheme
@@ -222,12 +233,53 @@ func (p *Proxy) serveExternal(w http.ResponseWriter, r *http.Request, selected s
 			out.Header.Set("Authorization", "Bearer "+key)
 			out.Header.Set("Content-Type", "application/json")
 		},
-		FlushInterval:  -1,
-		ModifyResponse: boundUpstreamError,
+		FlushInterval: -1,
+		ModifyResponse: func(resp *http.Response) error {
+			if err := boundUpstreamError(resp); err != nil {
+				return err
+			}
+			if resp.Body != nil {
+				resp.Body = &externalShutdownBody{
+					ReadCloser: resp.Body,
+					isStopping: func() bool {
+						return errors.Is(context.Cause(reqCtx), errServerStopping) || p.cutoff.stopping()
+					},
+					onShutdown: func() { noteServerShutdown(origW) },
+				}
+			}
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(context.Cause(r.Context()), errServerStopping) || p.cutoff.stopping() {
+				p.log.Warn("external playground request ended by server shutdown", "err", err)
+				noteServerShutdown(origW)
+				writeRefusal(w, r, refuseRetryable(ErrorServerRestarting, nil, restartRetryAfter, "stopping"))
+				flushResponseWriter(w)
+				return
+			}
+			if errors.Is(r.Context().Err(), context.Canceled) {
+				p.log.Debug("external playground client closed before response", "err", err)
+				return
+			}
 			p.log.Warn("external playground upstream error", "err", err)
 			writeAPIError(w, r, ErrorExternalUpstreamUnavailable, map[string]any{"detail": err.Error()})
 		},
 	}
-	rp.ServeHTTP(w, r)
+	rp.ServeHTTP(w, r.WithContext(reqCtx))
+}
+
+type externalShutdownBody struct {
+	io.ReadCloser
+	isStopping func() bool
+	onShutdown func()
+	noted      bool
+}
+
+func (b *externalShutdownBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && !b.noted && b.isStopping() {
+		b.noted = true
+		b.onShutdown()
+	}
+	return n, err
 }

@@ -96,7 +96,7 @@ func TestHealthCheckedDeploymentsListsOnlyTheOnesTurnedOn(t *testing.T) {
 	}
 	sub := st.Bus.Subscribe(4, "deployment")
 	defer sub.Close()
-	if err := st.SetDeploymentHealthCheck(on.ID, true, 15); err != nil {
+	if err := st.SetDeploymentHealthCheck(testAudit(), on.ID, true, 15); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.HealthCheckedDeployments()
@@ -111,7 +111,7 @@ func TestHealthCheckedDeploymentsListsOnlyTheOnesTurnedOn(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Error("turning the check on published no change")
 	}
-	if err := st.SetDeploymentHealthCheck(on.ID, false, 15); err != nil {
+	if err := st.SetDeploymentHealthCheck(testAudit(), on.ID, false, 15); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := st.HealthCheckedDeployments(); len(got) != 0 {

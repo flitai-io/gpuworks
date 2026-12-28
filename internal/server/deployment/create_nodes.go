@@ -85,7 +85,7 @@ func (c *createState) admitWeights() error {
 	// What the request names is what the deployment keeps: 0 leaves where a
 	// node saves a model it must fetch to the default order.
 	c.saveTo = c.s.previewSaveToStorageID(c.req.ModelSource, c.model, c.node)
-	c.components, err = c.s.templateComponents(c.selection.Components)
+	c.components, err = c.s.templateComponentsWithPending(c.selection.Components, c.selection.pendingComponentModels)
 	if err != nil {
 		return internal(err)
 	}

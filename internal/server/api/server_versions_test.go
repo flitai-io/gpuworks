@@ -14,14 +14,14 @@ import (
 )
 
 func TestUpgradeSelectionNeverTreatsAPartialPinAsLatest(t *testing.T) {
-	for _, input := range []string{"", "{}", " { } ", "null"} {
+	for _, input := range []string{"", "{}", " { } "} {
 		if req, ok := readUpgradeSelection(strings.NewReader(input)); !ok || req.Version != "" {
 			t.Fatal(input)
 		}
 	}
-	for _, input := range []string{`{"version":null}`, `{"release":"v1"}`, `{"version":"v1"}`, `{"channel":"nightly"}`, `{}{}`, `{}` + strings.Repeat("x", 5000)} {
+	for _, input := range []string{"null", "  null  ", `{"version":null}`, `{"release":"v1"}`, `{"version":"v1"}`, `{"channel":"nightly"}`, `{}{}`, `{}` + strings.Repeat("x", 5000)} {
 		if _, ok := readUpgradeSelection(strings.NewReader(input)); ok {
-			t.Fatalf("partial pin accepted: %s", input)
+			t.Fatalf("partial pin or null accepted: %s", input)
 		}
 	}
 }

@@ -1,9 +1,10 @@
 {
   "menu": "Tenants",
   "title": "Tenants",
-  "description": "Each tenant has its own accounts, and its users sign in on its own page.",
   "create": "Create tenant",
   "loadFailed": "Could not load the tenants.",
+  "search": "Search name or slug",
+  "noMatch": "No tenant matches the search.",
   "column": {
     "name": "Name",
     "slug": "Slug",
@@ -17,6 +18,8 @@
     "disabled": "Disabled"
   },
   "rename": "Rename",
+  "accounts": "Accounts",
+  "accountsOf": "Accounts of {{name}}",
   "renameTenant": "Rename {{name}}",
   "createDialog": {
     "title": "Create tenant",

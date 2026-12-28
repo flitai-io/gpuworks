@@ -1,5 +1,16 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
+import { useIcon } from "../lib/icon-context";
+import ResourceTable from "../components/resourceTable/ResourceTable";
+import { Input } from "../components/ui/input";
+import { Switch } from "../ui-kit/Switch";
+import { OptionSelect } from "../ui-kit/OptionSelect";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Typography, message } from "antd";
+import { message } from "../ui-kit/feedback";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { ConfirmPopover } from "../ui-kit/ConfirmPopover";
+import { Button } from "../components/ui/button";
+import { NumberInput } from "../ui-kit/NumberInput";
+import { Alert } from "../pages/DeploymentControls";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { Deployment } from "../api";
@@ -102,7 +113,9 @@ export default function ScheduleSection({ dep, schedules }: { dep: Deployment; s
   const { t: tCommon } = useTranslation("common");
   const { rows, error, load } = schedules;
   const [editing, setEditing] = useState<LifecycleSchedule | "new" | null>(null);
-  const [busyID, setBusyID] = useState<number | null>(null);
+  const Loader = useIcon("loader");
+  const [toggling, setToggling] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<number | null>(null);
   const actions = scheduleActions(dep);
 
   const toBody = (row: LifecycleSchedule, enabled: boolean): LifecycleScheduleRequest => ({
@@ -112,104 +125,108 @@ export default function ScheduleSection({ dep, schedules }: { dep: Deployment; s
     enabled,
   });
   const toggle = async (row: LifecycleSchedule, enabled: boolean) => {
-    setBusyID(row.id);
+    setToggling(row.id);
     try {
       await deploymentScheduleApi.update(dep.id, row.id, toBody(row, enabled));
       await load();
     } catch (e) {
-      message.error(t("automation.schedule.saveFailed", { detail: apiErrorText(tCommon, e) }));
+      message.error(<span className="block whitespace-normal [overflow-wrap:anywhere]">{t("automation.schedule.saveFailed", { detail: apiErrorText(tCommon, e) })}</span>);
     } finally {
-      setBusyID(null);
+      setToggling(null);
     }
   };
   const remove = async (row: LifecycleSchedule) => {
-    setBusyID(row.id);
+    setDeleting(row.id);
     try {
       await deploymentScheduleApi.delete(dep.id, row.id);
       message.success(t("automation.schedule.deleted"));
       await load();
     } catch (e) {
-      message.error(t("automation.schedule.deleteFailed", { detail: apiErrorText(tCommon, e) }));
+      message.error(<span className="block whitespace-normal [overflow-wrap:anywhere]">{t("automation.schedule.deleteFailed", { detail: apiErrorText(tCommon, e) })}</span>);
     } finally {
-      setBusyID(null);
+      setDeleting(null);
     }
   };
 
+  // Include cell padding and the longest named zone in this schedule.
+  const timeWidth = Math.max(184, ...(rows ?? []).map(row => 72 + (row.timezone?.length ?? 0) * 10));
   const actionText = (row: Pick<LifecycleSchedule, "action" | "sleep_level" | "replicas" | "role">) => scheduleOrderText(t, row);
 
   return (
     <section aria-label={t("automation.schedule.title")}>
-      <Space style={{ width: "100%", justifyContent: "space-between" }} align="start">
-        <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>{t("automation.schedule.hint")}</Typography.Paragraph>
-        <Button size="small" disabled={actions.length === 0} onClick={() => setEditing("new")}>{t("automation.schedule.add")}</Button>
-      </Space>
+      <div className="inline-flex items-start gap-2" style={{ width: "100%", justifyContent: "space-between" }}>
+        <p className="text-fg-muted" style={{ margin: 0, fontSize: 12 }}>{t("automation.schedule.hint")}</p>
+        <Button size="sm" variant="tertiary" disabled={actions.length === 0} onClick={() => setEditing("new")}>{t("automation.schedule.add")}</Button>
+      </div>
       {actions.length === 0 && (
-        <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 4 }}>
+        <p className="text-fg-muted" style={{ fontSize: 12, marginTop: 4 }}>
           {t("automation.schedule.noActions")}
           {scheduleRefusals(dep).map((reason) => (
             <span key={reason} style={{ display: "block" }}>{tCommon(`apiError.${reason}`, { engine: dep.engine, defaultValue: reason })}</span>
           ))}
-        </Typography.Paragraph>
+        </p>
       )}
-      {error && (
-        <Alert
-          style={{ marginTop: 8 }}
-          type="error"
-          showIcon
-          message={t("automation.schedule.loadFailed", { detail: error })}
-          action={<Button size="small" onClick={() => void load()}>{t("automation.retry")}</Button>}
+      <div className="mt-2">
+        <ResourceTable<LifecycleSchedule> embedded tableId="deployment-schedules"
+          rowKey="id"
+          loading={rows === null && !error}
+          data={rows ?? []}
+          pagination={false}
+          emptyDescription={t("automation.schedule.empty")}
+          error={error ? new Error(error) : null}
+          errorContent={error && (
+            <Alert
+              type="error"
+              showIcon
+              message={t("automation.schedule.loadFailed", { detail: error })}
+              action={<Button size="sm" variant="tertiary" onClick={() => void load()}>{t("automation.retry")}</Button>}
+            />
+          )}
+          columns={[
+            { title: t("automation.schedule.columns.order"), key: "order", width: 110, className: "whitespace-normal overflow-visible text-clip [overflow-wrap:anywhere]", render: (_: unknown, row) => actionText(row) },
+            { title: t("automation.schedule.columns.days"), key: "days", width: 220, minWidth: 220, className: "whitespace-nowrap", render: (_: unknown, row) => weekdaysText(t, row.weekdays) },
+            {
+              title: t("automation.schedule.columns.time"),
+              key: "time", width: timeWidth, minWidth: timeWidth, className: "whitespace-nowrap",
+              render: (_: unknown, row) => `${row.time} ${row.timezone || t("automation.schedule.serverZone")}`,
+            },
+            { title: t("automation.schedule.columns.next"), key: "next", width: 160, minWidth: 160, className: "whitespace-nowrap", render: (_: unknown, row) => (row.enabled && row.next_at ? formatTime(row.next_at) : "—") },
+            {
+              title: t("automation.schedule.columns.enabled"),
+              key: "enabled", width: 80,
+              render: (_: unknown, row) => (
+                <div className="inline-flex items-center gap-1">
+                  <Switch
+                    labelVisibility="sr-only"
+                    checked={row.enabled}
+                    disabled={toggling === row.id || deleting === row.id}
+                    aria-busy={toggling === row.id}
+                    label={t("automation.schedule.enabledOf", { order: actionText(row), time: row.time })}
+                    onCheckedChange={(on) => void toggle(row, on)}
+                  />
+                  {toggling === row.id && <span role="status"><Loader size={14} className="animate-spin" /></span>}
+                </div>
+              ),
+            },
+            {
+              key: "actions", width: 100, role: "actions",
+              render: (_: unknown, row) => (
+                <div className="inline-flex items-center gap-1">
+                  <TableAction icon="edit" label={t("automation.schedule.edit")} onClick={() => setEditing(row)} />
+                  <ConfirmPopover
+                    title={t("automation.schedule.deleteConfirm")}
+                    confirmText={t("automation.schedule.delete")}
+                    cancelText={t("detail.cancel")}
+                    destructive
+                    onConfirm={() => remove(row)}
+                    trigger={<TableAction icon="delete" label={t("automation.schedule.delete")} hint={toggling === row.id ? t("rowBusy", { ns: "settings" }) : undefined} disabled={toggling === row.id} loading={deleting === row.id} />}
+                  />
+                </div>
+              ),
+            },
+          ]}
         />
-      )}
-      <Table<LifecycleSchedule>
-        style={{ marginTop: 8 }}
-        size="small"
-        rowKey="id"
-        loading={rows === null && !error}
-        dataSource={rows ?? []}
-        pagination={false}
-        locale={{ emptyText: error ? "" : t("automation.schedule.empty") }}
-        columns={[
-          { title: t("automation.schedule.columns.order"), key: "order", render: (_: unknown, row) => actionText(row) },
-          { title: t("automation.schedule.columns.days"), key: "days", render: (_: unknown, row) => weekdaysText(t, row.weekdays) },
-          {
-            title: t("automation.schedule.columns.time"),
-            key: "time",
-            render: (_: unknown, row) => `${row.time} ${row.timezone || t("automation.schedule.serverZone")}`,
-          },
-          { title: t("automation.schedule.columns.next"), key: "next", render: (_: unknown, row) => (row.enabled && row.next_at ? formatTime(row.next_at) : "—") },
-          {
-            title: t("automation.schedule.columns.enabled"),
-            key: "enabled",
-            render: (_: unknown, row) => (
-              <Switch
-                size="small"
-                checked={row.enabled}
-                loading={busyID === row.id}
-                aria-label={t("automation.schedule.enabledOf", { order: actionText(row), time: row.time })}
-                onChange={(on) => void toggle(row, on)}
-              />
-            ),
-          },
-          {
-            title: "",
-            key: "actions",
-            render: (_: unknown, row) => (
-              <Space size={4}>
-                <Button size="small" onClick={() => setEditing(row)}>{t("automation.schedule.edit")}</Button>
-                <Popconfirm
-                  title={t("automation.schedule.deleteConfirm")}
-                  okText={t("automation.schedule.delete")}
-                  cancelText={t("detail.cancel")}
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => void remove(row)}
-                >
-                  <Button size="small" danger loading={busyID === row.id}>{t("automation.schedule.delete")}</Button>
-                </Popconfirm>
-              </Space>
-            ),
-          },
-        ]}
-      />
+      </div>
       {editing && (
         <ScheduleModal
           dep={dep}
@@ -273,6 +290,7 @@ function ScheduleModal({ dep, row, actions, onClose, onSaved }: {
   const [showInvalid, setShowInvalid] = useState(false);
 
   const save = async () => {
+    if (saving) return;
     if (invalid) {
       setShowInvalid(true);
       return;
@@ -315,116 +333,122 @@ function ScheduleModal({ dep, row, actions, onClose, onSaved }: {
   };
 
   return (
-    <Modal
-      open
-      title={row ? t("automation.schedule.editTitle") : t("automation.schedule.addTitle")}
-      onCancel={() => !saving && onClose()}
-      onOk={() => void save()}
-      okText={t("automation.schedule.save")}
-      cancelText={t("detail.cancel")}
-      okButtonProps={{ loading: saving }}
-      cancelButtonProps={{ disabled: saving }}
-      maskClosable={!saving}
-    >
-      <Space direction="vertical" size={12} style={{ width: "100%" }}>
-        <Field label={t("automation.schedule.field.action")}>
-          <Select<ScheduleAction>
-            style={{ width: "100%" }}
-            aria-label={t("automation.schedule.field.action")}
-            value={action}
-            onChange={setAction}
-            options={offered.map((value) => ({ value, label: t(`automation.schedule.actionName.${value}`) }))}
-          />
-        </Field>
-        <Field label={t("automation.schedule.field.weekdays")}>
-          <Space size={4} wrap role="group" aria-label={t("automation.schedule.field.weekdays")}>
-            {WEEK_ORDER.map((day) => {
-              const on = weekdays.includes(day);
-              return (
-                <Button
-                  key={day}
-                  size="small"
-                  type={on ? "primary" : "default"}
-                  aria-pressed={on}
-                  onClick={() => setWeekdays((current) => (on ? current.filter((value) => value !== day) : [...current, day]))}
-                >
-                  {t(`automation.schedule.weekday.${day}`)}
-                </Button>
-              );
-            })}
-          </Space>
-        </Field>
-        <Field label={t("automation.schedule.field.time")}>
-          <Input
-            type="time"
-            style={{ width: 140 }}
-            aria-label={t("automation.schedule.field.time")}
-            value={time}
-            onChange={(event) => setTime(event.target.value)}
-          />
-        </Field>
-        <Field label={t("automation.schedule.field.timezone")} hint={t("automation.schedule.timezoneHint")}>
-          <Input
-            aria-label={t("automation.schedule.field.timezone")}
-            placeholder={t("automation.schedule.serverZone")}
-            value={timezone}
-            onChange={(event) => setTimezone(event.target.value)}
-          />
-        </Field>
-        {action === "sleep" && (
-          <Field label={t("automation.schedule.field.sleep_level")}>
-            <Select<1 | 2>
+    <Dialog open disablePointerDismissal={saving} onOpenChange={(open, event) => {
+      if (!open && saving) event.cancel();
+      else if (!open) onClose();
+    }}>
+      <DialogContent nestedBackdrop className="flex flex-col"
+        onKeyDownCapture={event => {
+          // Select moves focus among options without committing until activation.
+          if (event.key === "Tab" && event.target instanceof HTMLElement && event.target.getAttribute("role") === "option") {
+            event.target.click();
+          }
+        }} closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving}>
+        <DialogHeader><DialogTitle>{row ? t("automation.schedule.editTitle") : t("automation.schedule.addTitle")}</DialogTitle></DialogHeader>
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto" style={{ width: "100%" }}>
+          <Field label={t("automation.schedule.field.action")}>
+            <OptionSelect
               style={{ width: "100%" }}
-              aria-label={t("automation.schedule.field.sleep_level")}
-              value={level}
-              onChange={setLevel}
-              options={[
-                { value: 1, label: t("automation.level.1") },
-                { value: 2, label: t("automation.level.2") },
-              ]}
+              aria-label={t("automation.schedule.field.action")}
+              value={action}
+              onChange={value => setAction(value as ScheduleAction)}
+              options={offered.map((value) => ({ value, label: t(`automation.schedule.actionName.${value}`) }))}
             />
           </Field>
-        )}
-        {action === "replicas" && pdRoles.length > 0 && (
-          <Field label={t("automation.schedule.field.role")} hint={t("automation.schedule.roleHint")}>
-            <Select<string>
-              style={{ width: "100%" }}
-              aria-label={t("automation.schedule.field.role")}
-              value={role}
-              onChange={setRole}
-              options={pdRoles.map((item) => ({ value: item.role, label: scheduleRoleName(t, item.role) }))}
+          <Field label={t("automation.schedule.field.weekdays")}>
+            <div className="inline-flex items-center gap-1 flex-wrap" role="group" aria-label={t("automation.schedule.field.weekdays")}>
+              {WEEK_ORDER.map((day) => {
+                const on = weekdays.includes(day);
+                return (
+                  <Button
+                    key={day}
+                    size="sm"
+                    variant={on ? "primary" : "tertiary"}
+                    aria-pressed={on}
+                    onClick={() => setWeekdays((current) => (on ? current.filter((value) => value !== day) : [...current, day]))}
+                  >
+                    {t(`automation.schedule.weekday.${day}`)}
+                  </Button>
+                );
+              })}
+            </div>
+          </Field>
+          <Field label={t("automation.schedule.field.time")}>
+            <Input
+              type="time"
+              style={{ width: 140 }}
+              aria-label={t("automation.schedule.field.time")}
+              value={time}
+              onChange={(event) => setTime(event.target.value)}
             />
           </Field>
-        )}
-        {action === "replicas" && (
-          <Field label={t("automation.schedule.field.replicas")}>
-            <InputNumber
-              min={bound?.minimum}
-              max={bound?.maximum}
-              precision={0}
-              aria-label={t("automation.schedule.field.replicas")}
-              value={replicas}
-              onChange={setReplicas}
+          <Field label={t("automation.schedule.field.timezone")} hint={t("automation.schedule.timezoneHint")}>
+            <Input
+              aria-label={t("automation.schedule.field.timezone")}
+              placeholder={t("automation.schedule.serverZone")}
+              value={timezone}
+              onChange={(event) => setTimezone(event.target.value)}
             />
           </Field>
-        )}
-        <Space size={8}>
-          <Switch checked={enabled} onChange={setEnabled} aria-label={t("automation.schedule.field.enabled")} />
-          <Typography.Text>{t("automation.schedule.field.enabled")}</Typography.Text>
-        </Space>
-        {showInvalid && invalid && <Alert type="warning" showIcon message={invalid} />}
-        {error && <Alert type="error" showIcon message={error} />}
-      </Space>
-    </Modal>
+          {action === "sleep" && (
+            <Field label={t("automation.schedule.field.sleep_level")}>
+              <OptionSelect
+                style={{ width: "100%" }}
+                aria-label={t("automation.schedule.field.sleep_level")}
+                value={String(level)}
+                onChange={value => setLevel(Number(value) as 1 | 2)}
+                options={[
+                  { value: "1", label: t("automation.level.1") },
+                  { value: "2", label: t("automation.level.2") },
+                ]}
+              />
+            </Field>
+          )}
+          {action === "replicas" && pdRoles.length > 0 && (
+            <Field label={t("automation.schedule.field.role")} hint={t("automation.schedule.roleHint")}>
+              <OptionSelect
+                style={{ width: "100%" }}
+                aria-label={t("automation.schedule.field.role")}
+                value={role}
+                onChange={setRole}
+                options={pdRoles.map((item) => ({ value: item.role, label: scheduleRoleName(t, item.role) }))}
+              />
+            </Field>
+          )}
+          {action === "replicas" && (
+            <Field label={t("automation.schedule.field.replicas")}>
+              <NumberInput
+                min={bound?.minimum}
+                max={bound?.maximum}
+                precision={0}
+                aria-label={t("automation.schedule.field.replicas")}
+                value={replicas}
+                onChange={setReplicas}
+              />
+            </Field>
+          )}
+          <div className="inline-flex items-center gap-2">
+            <Switch checked={enabled} onCheckedChange={setEnabled} labelVisibility="sr-only" label={t("automation.schedule.field.enabled")} />
+            <span>{t("automation.schedule.field.enabled")}</span>
+          </div>
+          {showInvalid && invalid && <Alert type="warning" showIcon message={invalid} />}
+          {error && <Alert type="error" showIcon message={error} />}
+        </div>
+        <DialogFooter>
+          <Button variant="tertiary" disabled={saving} onClick={onClose}>{t("detail.cancel")}</Button>
+          <Button variant="primary" loading={saving} onClick={() => void save()}>{t("automation.schedule.save")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div>
-      <Typography.Text strong style={{ display: "block", marginBottom: 4 }}>{label}</Typography.Text>
+      <span className="font-semibold" style={{ display: "block", marginBottom: 4 }}>{label}</span>
       {children}
-      {hint && <Typography.Text type="secondary" style={{ display: "block", fontSize: 12, marginTop: 2 }}>{hint}</Typography.Text>}
+      {hint && <span className="text-fg-muted" style={{ display: "block", fontSize: 12, marginTop: 2 }}>{hint}</span>}
     </div>
   );
 }

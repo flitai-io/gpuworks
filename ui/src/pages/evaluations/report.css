@@ -7,10 +7,10 @@
 .report-archive :is(td,th), #all-points .full-metric { padding: 6px 10px; border-bottom: 1px solid #ddd; text-align: start; white-space: nowrap }
 #all-points { position: relative }
 .offline-table-controls { position: absolute; inset: 7px 12px auto auto; z-index: 1; font: 13px/1.5 system-ui,sans-serif }
-#all-points:not(:has(#full-point-columns:checked)) :is(.full-metric,.full-only,.offline-full-heading),
-#all-points:has(#full-point-columns:checked) :is(.preview-only,colgroup,.offline-preview-heading,.ant-table-measure-row),
+#all-points:not(:has(#full-point-columns:checked)) :is(.full-metric,.full-only),
+#all-points:has(#full-point-columns:checked) .preview-only,
 #all-points:has(#full-point-columns:checked) tr > :is(th,td):not(.full-metric) { display: none !important }
-#all-points:has(#full-point-columns:checked) :is(.ant-table-content,.ant-table-body) { overflow-x: auto !important }
+#all-points:has(#full-point-columns:checked) [data-slot="table-container"] { overflow-x: auto !important }
 #all-points:has(#full-point-columns:checked) table { width: max-content !important; table-layout: auto !important }
 #all-points tr[data-offline-selected] > td { background: #fff7e6 !important }
 [data-report-curve] [role=radiogroup] label:has(input:checked) { background: white !important; color: #172033 !important }

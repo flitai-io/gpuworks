@@ -12,12 +12,11 @@ import (
 func TestSamplerStrideSequence(t *testing.T) {
 	sm := sampler{budget: 2}
 	normal := okReq("n", 1, 1)
-	var got []int32 // 0 = not kept, else the weight
+	key := cntKey{bucket: floorBucket(normal.ReceivedMS), dep: normal.DeploymentID}
+	var got []int32 // 0 = not kept on this step, else the emitted weight
 	for range 14 {
-		keep, w := sm.keep(&normal, 100)
-		if !keep {
-			w = 0
-		}
+		var w int32
+		sm.observe(normal, key, 100, nil, func(r uxrecord.Request) { w = r.Weight })
 		got = append(got, w)
 	}
 	// Budget 2 at weight 1; stride 2 for two rows; then stride 4 for two
@@ -30,12 +29,31 @@ func TestSamplerStrideSequence(t *testing.T) {
 	// the stride.
 	bad := normal
 	bad.Status = 503
-	if keep, w := sm.keep(&bad, 100); !keep || w != 1 {
-		t.Fatalf("anomaly: keep=%v w=%d", keep, w)
+	var badW int32
+	if dropped := sm.observe(bad, key, 100, nil, func(r uxrecord.Request) { badW = r.Weight }); dropped != 0 || badW != 1 {
+		t.Fatalf("anomaly: dropped=%d w=%d", dropped, badW)
 	}
-	// A new second starts over.
-	if keep, w := sm.keep(&normal, 101); !keep || w != 1 {
-		t.Fatalf("new second: keep=%v w=%d", keep, w)
+	// Trailing skipped normal records (fewer than stride 8) are held until
+	// the second rolls over, then emitted as a single row with weight 3 when
+	// no fold target exists.
+	var tailDropped uint64
+	for range 3 {
+		var emitted []int32
+		tailDropped += sm.observe(normal, key, 100, nil, func(r uxrecord.Request) { emitted = append(emitted, r.Weight) })
+		if len(emitted) != 0 {
+			t.Fatalf("tail step unexpectedly emitted %v", emitted)
+		}
+	}
+	if tailDropped != 2 {
+		t.Fatalf("tail dropped = %d, want 2 (1 held + 2 discarded)", tailDropped)
+	}
+	// A new second drains the trailing 3 before starting fresh at weight 1.
+	var nextSec []int32
+	if dropped := sm.observe(normal, key, 101, nil, func(r uxrecord.Request) { nextSec = append(nextSec, r.Weight) }); dropped != 0 {
+		t.Fatalf("new second dropped = %d, want 0", dropped)
+	}
+	if fmt.Sprint(nextSec) != "[3 1]" {
+		t.Fatalf("new second emitted weights = %v, want [3 1]", nextSec)
 	}
 }
 
@@ -119,8 +137,8 @@ func TestSamplingBudgetKeepsAnomaliesAndWeights(t *testing.T) {
 	if len(seen) != len(anomalies) {
 		t.Fatalf("anomalies kept %v, want all %d", seen, len(anomalies))
 	}
-	if normalWeight > normals || normalWeight <= normals-int64(maxWeight) {
-		t.Fatalf("normal weights sum %d, want within one stride (%d) of %d", normalWeight, maxWeight, normals)
+	if normalWeight != normals {
+		t.Fatalf("normal weights sum %d, want exact %d (maxWeight=%d)", normalWeight, normals, maxWeight)
 	}
 	if normalRows >= 100 {
 		t.Fatalf("kept %d normal rows of %d: sampling did not engage", normalRows, normals)
@@ -155,5 +173,147 @@ func TestSamplingBudgetKeepsAnomaliesAndWeights(t *testing.T) {
 		if r.Weight != 1 {
 			t.Fatalf("new second row %s weight %d", r.ID, r.Weight)
 		}
+	}
+}
+
+// Regression test for GWKS-1277: across multiple seconds with trailing
+// skipped normal requests, interleaved deployments, and 5-minute bucket
+// boundaries, the sum of row weights for each deployment and bucket equals
+// Coverage().Total (range_total) with no tail loss.
+func TestSamplingWeightsCloseAcrossSecondsDeploymentsAndBuckets(t *testing.T) {
+	c := newClock(day0)
+	opts := testOpts(c)
+	opts.RowsPerSecond = 5
+	s, _ := openTest(t, opts)
+
+	bucket0 := floorBucket(ms(day0) - 10*60_000)
+	bucket1 := bucket0 + bucketMS
+	counts := map[uint]int64{}
+
+	// 4 seconds of interleaved traffic over two deployments and two buckets,
+	// deliberately choosing counts that leave non-zero skipped remainders at
+	// the end of every second.
+	for sec := range 4 {
+		c.Set(day0.Add(time.Duration(sec) * time.Second))
+		ts := bucket0 + int64(sec)*1000
+		if sec >= 2 {
+			ts = bucket1 + int64(sec)*1000
+		}
+		for i := range 53 {
+			dep := uint(1)
+			if i%3 == 0 {
+				dep = 2
+			}
+			s.Observe(okReq(fmt.Sprintf("s%d-r%d", sec, i), dep, ts+int64(i)))
+			counts[dep]++
+		}
+		// Ensure second-end rollover happens inside the writer before the next
+		// second's records arrive, plus a final flush on the last second.
+		if sec == 1 || sec == 3 {
+			mustSync(t, s, false)
+		}
+	}
+
+	var totalRows uint64
+	for _, dep := range []uint{1, 2} {
+		rows := allRequests(t, s, RequestQuery{DeploymentID: dep, Limit: MaxRequestLimit})
+		totalRows += uint64(len(rows))
+		var weightSum int64
+		for _, r := range rows {
+			weightSum += int64(r.Weight)
+		}
+		cov, err := s.Coverage(context.Background(), dep, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cov.Total != counts[dep] {
+			t.Fatalf("dep %d coverage.Total = %d, want %d", dep, cov.Total, counts[dep])
+		}
+		if weightSum != cov.Total {
+			t.Fatalf("dep %d sum(weight) = %d, want range_total %d", dep, weightSum, cov.Total)
+		}
+		// Check each 5-minute bucket closes individually as well.
+		for _, b := range []int64{bucket0, bucket1} {
+			bRows := allRequests(t, s, RequestQuery{DeploymentID: dep, FromMS: b, ToMS: b + bucketMS - 1, Limit: MaxRequestLimit})
+			var bSum int64
+			for _, r := range bRows {
+				bSum += int64(r.Weight)
+			}
+			bCov, err := s.Coverage(context.Background(), dep, b, b+bucketMS-1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bSum != bCov.Total {
+				t.Fatalf("dep %d bucket %d sum(weight) = %d, want %d", dep, b, bSum, bCov.Total)
+			}
+		}
+	}
+	st := s.Stats()
+	if st.RowsWritten != totalRows || st.RowsWritten+st.SampledAway != st.Observed {
+		t.Fatalf("stats closure broken: %+v (totalRows=%d)", st, totalRows)
+	}
+}
+
+// Verifies that anomaly rows keep Weight==1 (never mutated by foldTail) and
+// that a mid-second Sync followed by additional skipped normal records in the
+// same second + Close still drains pending tails with exact weight closure.
+func TestSamplingAnomaliesUntouchedAndMidSecondSyncCloseClosure(t *testing.T) {
+	c := newClock(day0)
+	opts := testOpts(c)
+	opts.RowsPerSecond = 2
+	s, path := openTest(t, opts)
+	ts := ms(day0) - 60_000
+
+	// Fill budget (2 rows) with anomalies only so lastNormal has no entry yet,
+	// then send 1 skipped normal -> mid-second Sync must emit it as its own
+	// normal row rather than folding into an anomaly.
+	a1 := okReq("anom-500", 1, ts)
+	a1.Status = 500
+	a2 := okReq("anom-closed", 1, ts+1)
+	a2.Outcome = uxrecord.OutcomeClientClosed
+	s.Observe(a1)
+	s.Observe(a2)
+	s.Observe(okReq("norm-1", 1, ts+2))
+	mustSync(t, s, false)
+
+	// Same second (clock unchanged), after Sync cleared w.rows & lastNormal:
+	// send 3 more normal records (stride=2 -> 1st held, 2nd emitted weight=2,
+	// 3rd held), then Sync again -> 3rd folds into 2nd (weight=3).
+	s.Observe(okReq("norm-2", 1, ts+3))
+	s.Observe(okReq("norm-3", 1, ts+4))
+	s.Observe(okReq("norm-4", 1, ts+5))
+	mustSync(t, s, false)
+
+	// Still same second, lastNormal is empty again: send 1 normal record
+	// (stride=2 -> held in pending) and Close() directly (no explicit Sync).
+	s.Observe(okReq("norm-5", 1, ts+6))
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	st := s.Stats()
+	if st.Observed != 7 || st.RowsWritten+st.SampledAway != st.Observed {
+		t.Fatalf("stats after Close = %+v, want Observed=7 and RowsWritten+SampledAway==Observed", st)
+	}
+
+	// Re-open the database to verify persisted rows and exact closure.
+	reopened, err := Open(path, opts)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer reopened.Close()
+	rows := allRequests(t, reopened, RequestQuery{DeploymentID: 1, Limit: MaxRequestLimit})
+	var weightSum int64
+	for _, r := range rows {
+		if (r.ID == "anom-500" || r.ID == "anom-closed") && r.Weight != 1 {
+			t.Fatalf("anomaly %s weight = %d, want 1", r.ID, r.Weight)
+		}
+		weightSum += int64(r.Weight)
+	}
+	cov, err := reopened.Coverage(context.Background(), 1, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cov.Total != 7 || weightSum != cov.Total {
+		t.Fatalf("reopened sum(weight)=%d range_total=%d, want both 7", weightSum, cov.Total)
 	}
 }

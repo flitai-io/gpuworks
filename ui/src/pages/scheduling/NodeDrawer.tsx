@@ -31,7 +31,7 @@ function NodeDetail({ uuid }: { uuid: string }) {
   return <>
     {board.error && <Notice tone="warning" title={t("page.refreshFailed", { detail: board.error.message })} action={retry}/>}
     <section aria-label={node.name}>
-      <Container className="memory-chart rounded-2xl">
+      <Container className="memory-chart">
         <ContainerHeader className="py-2">
           <h2 className="text-title font-semibold">{t("nodeChart.memory")}</h2>
           <div className="flex items-center gap-2">
@@ -39,7 +39,7 @@ function NodeDetail({ uuid }: { uuid: string }) {
             <span className="text-label text-fg-muted">{t("nodeChart.gpuCount", { count: node.gpus.length })}</span>
           </div>
         </ContainerHeader>
-        <ContainerBody className="rounded-xl p-0"><GpuResidencyTable node={node}/></ContainerBody>
+        <ContainerBody className="p-0"><GpuResidencyTable node={node}/></ContainerBody>
       </Container>
     </section>
     <ResidencyTimeline nodes={[node]}/>

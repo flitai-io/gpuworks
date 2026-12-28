@@ -11,6 +11,8 @@
         } catch { /* Storage can be unavailable; the public theme stays light. */ }
         document.documentElement.dataset.theme = mode;
         document.documentElement.classList.toggle("dark", mode === "dark");
+        // Zeron follows the operating system when neither class is set.
+        document.documentElement.classList.toggle("light", mode === "light");
         document.documentElement.style.colorScheme = mode;
       })();
     </script>

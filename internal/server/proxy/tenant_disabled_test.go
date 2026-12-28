@@ -24,11 +24,11 @@ func TestGatewayRefusesADisabledTenantsKeyWithTenantDisabled(t *testing.T) {
 	if err := rig.st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	owner, err := rig.st.InTenant(2).CreateLocalUser("tess", "", "tenant-two-password-2026")
+	owner, err := rig.st.InTenant(2).CreateLocalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "tess", "", "tenant-two-password-2026")
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := rig.st.InTenant(2).CreateAPIKey("tess", owner.ID)
+	key, err := rig.st.InTenant(2).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "tess", owner.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestGatewayRefusesADisabledTenantsKeyWithTenantDisabled(t *testing.T) {
 	if err := identify(key); err != nil {
 		t.Fatalf("the key before the disable = %v", err)
 	}
-	if _, err := rig.st.DisableTenant(context.Background(), 2, store.LockReasonPolicy); err != nil {
+	if _, err := rig.st.DisableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2, store.LockReasonPolicy); err != nil {
 		t.Fatal(err)
 	}
 	send := func(handler http.HandlerFunc, method, path, body, key string) *httptest.ResponseRecorder {
@@ -69,7 +69,7 @@ func TestGatewayRefusesADisabledTenantsKeyWithTenantDisabled(t *testing.T) {
 	if hits := rig.upstreamHits.Load(); hits != 0 {
 		t.Fatalf("a disabled tenant's request reached an engine (%d hits)", hits)
 	}
-	if _, err := rig.st.EnableTenant(context.Background(), 2); err != nil {
+	if _, err := rig.st.EnableTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 2); err != nil {
 		t.Fatal(err)
 	}
 	if err := identify(key); err != nil {

@@ -68,7 +68,7 @@ function mountPareto(data: ReportChartData) {
 		chart.setOption(buildParetoOption(data.pareto, point.seq, labels));
 		if (!interactive) return;
 		const values = [`#${point.seq} · ${point.loadLabel}`, `${format(point.x)} tok/s/user`, `${format(point.y)} tok/s`, `${format(point.successRate)}%`];
-		card?.querySelectorAll<HTMLElement>(".ant-descriptions-item-content").forEach((cell, i) => {
+		card?.querySelectorAll<HTMLElement>("[data-slot='detail-list-value']").forEach((cell, i) => {
 			if (values[i] !== undefined) cell.textContent = values[i];
 		});
 		for (const row of document.querySelectorAll<HTMLElement>("#all-points tr[data-seq]")) {

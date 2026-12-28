@@ -205,6 +205,7 @@ var clientInventory = map[string]string{
 	"provider/vast/vast.go:New":                                             "marked: rpccontext.MarkRequest before its one send",
 	"provider/zstack/cloud/apiclient/client.go:newClientWithPolicy":         "marked: rpccontext.MarkRequest before its one send",
 	"provider/zstack/cloud/apiclient/client_connection.go:requestUsesProxy": "marked: the proxy decision of the client that marks before its one send",
+	"portgateway/proxy.go:Gateway.newProxy":                                 "data plane: a browser's traffic to a port of a compute container, through the node's tunnel",
 	"proxy/pd_bootstrap.go:Proxy.bootstrapEngineID":                         "reads: GET of an engine's identity",
 	"proxy/proxy.go:New":                                                    "data plane: the gateway's inference traffic, outside the management API's ledgers",
 	"selfinstall/deps.go:Deps.client":                                       "reads: downloads of the server's dependencies at install",

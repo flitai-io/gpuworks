@@ -90,6 +90,8 @@ func TestDecodeJSONBodyRefusesByFieldPath(t *testing.T) {
 		{"wrong type deep", `{"roles":{"prefill":{"units":[{"gpus":["0"]}]}}}`, ErrorRequestFieldType, "roles.prefill.units[0].gpus[0]", "number"},
 		{"wrong type of an object", `{"roles":[]}`, ErrorRequestFieldType, "roles", "object"},
 		{"body of the wrong type", `[1]`, ErrorRequestFieldType, "body", "object"},
+		{"body is null", `null`, ErrorRequestFieldType, "body", "object"},
+		{"body is padded null", "  null\n", ErrorRequestFieldType, "body", "object"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec, _, ok := decodeProbe(t, tc.body, jsonBody{})
@@ -163,6 +165,9 @@ func TestDecodeJSONBodyOptional(t *testing.T) {
 	}
 	if rec, _, ok := decodeProbe(t, `{"bogus":1}`, jsonBody{Optional: true}); ok || answerOf(t, rec).Code != ErrorRequestFieldUnknown {
 		t.Fatalf("an optional body with an unknown key = %v %s", ok, rec.Body)
+	}
+	if rec, _, ok := decodeProbe(t, `null`, jsonBody{Optional: true}); ok || answerOf(t, rec).Code != ErrorRequestFieldType || answerOf(t, rec).Params["field"] != "body" {
+		t.Fatalf("an optional body that is null = %v %s", ok, rec.Body)
 	}
 }
 

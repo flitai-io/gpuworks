@@ -14,6 +14,7 @@ func TestResultOf(t *testing.T) {
 		{"no finish reason", Request{Status: 200}, ResultCompleted},
 		{"at the output limit", Request{Status: 200, FinishReason: "length"}, ResultLength},
 		{"client left", Request{Status: 200, Outcome: OutcomeClientClosed, FinishReason: "length"}, ResultClientClosed},
+		{"client left before response headers", Request{Status: 0, Outcome: OutcomeClientClosed}, ResultClientClosed},
 		{"connection cut", Request{Status: 200, Outcome: OutcomeTruncated}, ResultInterrupted},
 		{"never answered", Request{Status: 502, Outcome: OutcomeUpstreamError}, ResultError},
 		{"error status", Request{Status: 400}, ResultError},

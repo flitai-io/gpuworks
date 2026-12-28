@@ -154,10 +154,9 @@ def test_deployment_wizard_create(page, context, server, artifacts, report,
     # 2.1: label, placeholder and required surfaces are read from the live
     # controls, and the default is asserted as the control's own value - never
     # from the placeholder text a user is meant to type over.
-    name_item = page.locator(".ant-form-item").filter(
-        has=page.locator(".ant-form-item-label").get_by_text(labels["basic"]["name"], exact=True))
+    name_item = page.locator("[data-form-field=name]")
     expect(name_item).to_have_count(1)
-    check(name_item.locator(".ant-form-item-required").count() == 1,
+    check(name_item.locator("[aria-required=true]").count() == 1,
           "the display name control does not publish its required state")
     check(" ".join(labels["basic"]["name"].split()) in " ".join(name_item.inner_text().split()),
           "the display name control does not render its label")
@@ -200,17 +199,17 @@ def test_deployment_wizard_create(page, context, server, artifacts, report,
     # state off the control rather than assuming one.
     pool = page.locator(".deploy-node-pool").first
     expect(pool).to_have_count(1)
-    mode_switch = pool.get_by_role("radiogroup").first
+    mode_switch = pool.get_by_role("tablist", name=labels["workbench"]["node"]["title"], exact=True)
     expect(mode_switch).to_be_visible()
-    mode_radios = mode_switch.get_by_role("radio")
-    expect(mode_radios).to_have_count(2)
+    mode_tabs = mode_switch.get_by_role("tab")
+    expect(mode_tabs).to_have_count(2)
     auto_label = labels["workbench"]["node"]["auto"]
     manual_label = labels["workbench"]["node"]["manual"]
     mode_options = [
         {"value": "auto", "label": auto_label,
-         "selected": mode_radios.nth(0).is_checked(), "disabled": mode_radios.nth(0).is_disabled()},
+         "selected": mode_tabs.nth(0).get_attribute("aria-selected") == "true", "disabled": mode_tabs.nth(0).is_disabled()},
         {"value": "manual", "label": manual_label,
-         "selected": mode_radios.nth(1).is_checked(), "disabled": mode_radios.nth(1).is_disabled()}]
+         "selected": mode_tabs.nth(1).get_attribute("aria-selected") == "true", "disabled": mode_tabs.nth(1).is_disabled()}]
     for option in mode_options:
         expect(mode_switch.get_by_text(option["label"], exact=True).first).to_be_visible()
     check([item["selected"] for item in mode_options].count(True) == 1,
@@ -221,9 +220,7 @@ def test_deployment_wizard_create(page, context, server, artifacts, report,
         "selected": [item["value"] for item in mode_options if item["selected"]][0]}
 
     def pick_mode(label, description, gone):
-        # rc-segmented draws each position as a label + radio + titled div, so
-        # the visible label is clicked rather than an invented accessible name.
-        mode_switch.get_by_text(label, exact=True).first.click()
+        mode_switch.get_by_role("tab", name=label, exact=True).click()
         expect(pool.get_by_text(description, exact=True)).to_be_visible()
         # The region the other mode owned must be gone, not merely hidden behind
         # this one: a stale value from the mode switched away from is exactly
@@ -387,7 +384,7 @@ def test_deployment_wizard_create(page, context, server, artifacts, report,
     # times out waiting for one title, the recorded state says which one was
     # actually there instead of leaving it to inference.
     page.wait_for_timeout(2000)
-    dialogs = page.locator(".ant-modal")
+    dialogs = page.locator("[role=dialog][data-placement=center]")
     report["precheck"] = {
         "url": page.url,
         "modals": dialogs.count(),
@@ -437,7 +434,7 @@ def test_deployment_wizard_create(page, context, server, artifacts, report,
         # The error must sit on this control's own form item, not merely exist
         # somewhere on the page: a rule attached to the wrong field would still
         # draw this message.
-        explain = name_item.locator(".ant-form-item-explain-error")
+        explain = name_item.locator("[data-slot=field-error]")
         expect(explain).to_have_count(1)
         refusals[kind] = {"typed": typed, "error_visible": error.count() > 0,
                           "error_on_name_item": explain.count() == 1,
@@ -802,18 +799,14 @@ def switch_mode(page, labels, mode):
     explicitly rather than by assuming which surface the previous step left.
     """
     target = labels["page"]["mode"][mode]
-    # rc-segmented draws a hidden radio input under a visible item label, so the
-    # visible label is what a deployer actually clicks.
-    switch = page.locator(".ant-segmented").filter(
-        has=page.get_by_role("radio", name=target, exact=True))
+    switch = page.get_by_role("tablist").filter(has=page.get_by_role("tab", name=target, exact=True))
     expect(switch).to_have_count(1)
-    item = switch.locator(".ant-segmented-item").filter(
-        has=page.locator(".ant-segmented-item-label").get_by_text(target, exact=True))
+    item = switch.get_by_role("tab", name=target, exact=True)
     expect(item).to_have_count(1)
-    if "ant-segmented-item-selected" not in (item.get_attribute("class") or ""):
+    if item.get_attribute("aria-selected") != "true":
         item.click()
     if mode == "expert":
-        until(page, lambda: page.get_by_role("tab").count() > 0,
+        until(page, lambda: page.locator(".deploy-expert-card").get_by_role("tab").count() > 0,
               "the expert tabs did not mount", 30)
     return mode
 
@@ -842,14 +835,14 @@ def assert_clear_restores_default(page, server, fixture, labels, report, key, op
     page.get_by_role("tab", name=labels["page"]["step"][tab], exact=True).click()
     # The panel mounts after the tab is chosen, so the state is only read once the
     # active pane is there rather than while the previous one is still mounted.
-    expect(page.locator(".ant-tabs-tabpane-active").first).to_be_visible(timeout=20000)
+    expect(page.get_by_role("tabpanel").first).to_be_visible(timeout=20000)
     if group:
         # An advanced group draws its keys inside a collapsed panel, so the
         # section header is opened before the key is looked for.
-        section = page.locator(".ant-collapse-item").filter(
+        section = page.get_by_role("region").filter(
             has=page.locator("#" + key))
         if section.count() == 0:
-            for header in page.locator(".ant-collapse-header").all():
+            for header in page.locator("h3 button[aria-expanded]").all():
                 if header.get_attribute("aria-expanded") == "false":
                     header.click()
                     page.wait_for_timeout(200)
@@ -878,33 +871,19 @@ def assert_clear_restores_default(page, server, fixture, labels, report, key, op
           return top ? {tag: top.tagName, cls: String(top.className),
                         text: (top.textContent || '').slice(0, 40)} : null;
         }""", key)
-    # The rendered value and the clear icon belong to the select wrapper, not to
-    # the input whose id the dictionary key rides on, and rc-select nests
-    # .ant-select-selector inside .ant-select with the clear icon as a sibling of
-    # the selector, so the wrapper is matched on its whole class token.
-    select = control.locator(
-        "xpath=ancestor::div[contains(concat(' ',normalize-space(@class),' '),' ant-select ')][1]")
+    select = control.locator("xpath=ancestor::*[@data-form-field][1]")
     expect(select).to_have_count(1)
-    shown_before = select.locator(".ant-select-selection-item")
+    shown_before = select.locator("[data-slot=select-value]:not([data-placeholder])")
     before_pick = " ".join(shown_before.first.inner_text().split()) if shown_before.count() else ""
 
-    # The control is opened from the keyboard: rc-select keeps the real input
-    # under the rendered value and floats the option list in a body portal, so
-    # neither the input nor a control-scoped option locator is the thing to aim
-    # at, and the fixed header overlaps the top of the scroll area. ArrowDown
-    # opens the list on the live ARIA tree and the active option is walked by
-    # its own id, which is what the rest of this check reads anyway.
+    # The listbox owns focus until the selected option is committed.
     control.focus()
     control.press("ArrowDown")
-    expect(control).to_have_attribute("aria-expanded", "true", timeout=20000)
+    expect(page.get_by_role("listbox")).to_be_visible(timeout=20000)
 
     def active_option_text():
-        active_id = control.get_attribute("aria-activedescendant")
-        if not active_id:
-            return None
-        return page.evaluate(
-            "(id) => { const el = document.getElementById(id);"
-            " return el ? el.textContent : null; }", active_id)
+        active = page.locator("[role=option][data-highlighted]")
+        return active.inner_text() if active.count() else None
 
     option_label = None
     for _ in range(40):
@@ -915,11 +894,12 @@ def assert_clear_restores_default(page, server, fixture, labels, report, key, op
         if text and " ".join(text.split()).lower().startswith(option.lower()):
             option_label = " ".join(text.split())
             break
-        control.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
     check(option_label is not None, f"the {key} option {option!r} is not offered")
-    control.press("Enter")
+    page.keyboard.press("Enter")
+    expect(control).to_be_focused()
     expect(control).to_have_attribute("aria-expanded", "false", timeout=20000)
-    chosen = select.locator(".ant-select-selection-item")
+    chosen = select.locator("[data-slot=select-value]:not([data-placeholder])")
     expect(chosen).to_have_count(1, timeout=20000)
     selected = " ".join(chosen.first.inner_text().split())
     # The row renders the dictionary label while the wire value is the option
@@ -932,7 +912,7 @@ def assert_clear_restores_default(page, server, fixture, labels, report, key, op
 
     report["last_step"] = "param-clear-" + key
     select.hover()
-    clear = select.locator(".ant-select-clear")
+    clear = select.get_by_role("button", name=re.compile("^(Remove|移除)$"))
     expect(clear).to_have_count(1, timeout=20000)
     # The clear icon only becomes the hit target once the hover has settled over
     # the control that owns it, so it is hovered directly and then clicked with
@@ -940,8 +920,8 @@ def assert_clear_restores_default(page, server, fixture, labels, report, key, op
     expect(clear).to_be_visible(timeout=20000)
     clear.hover()
     clear.click(timeout=20000)
-    expect(select.locator(".ant-select-selection-item")).to_have_count(0, timeout=20000)
-    check(select.locator(".ant-select-selection-item").count() == 0,
+    expect(select.locator("[data-slot=select-value]:not([data-placeholder])")).to_have_count(0, timeout=20000)
+    check(select.locator("[data-slot=select-value]:not([data-placeholder])").count() == 0,
           f"{key} still shows a selection after its clear was used")
     # Whether the product re-evaluates on its own is a fact this records, not a
     # condition it waits on.
@@ -991,8 +971,8 @@ def assert_searchable_select(page, server, fixture, labels, report, model_name):
     hit = matched.value
     check(hit.status == 200, f"the partial search failed: HTTP {hit.status}")
     check(f"q={partial}" in hit.url, f"the search term did not reach the server: {hit.url}")
-    expect(page.locator(".ant-select-item-option").first).to_be_visible(timeout=20000)
-    matched_rows = page.locator(".ant-select-item-option").count()
+    expect(page.get_by_role("option").first).to_be_visible(timeout=20000)
+    matched_rows = page.get_by_role("option").count()
     check(matched_rows >= 1, "the partial term matched nothing in a registered model")
     report["search_partial"] = {"term": partial, "url": hit.url, "status": hit.status,
                                 "rows": matched_rows}
@@ -1003,9 +983,9 @@ def assert_searchable_select(page, server, fixture, labels, report, model_name):
                               and f"q={missing}" in r.url) as empty_search:
         field.fill(missing)
     check(empty_search.value.status == 200, "the no-match search failed")
-    until(page, lambda: page.locator(".ant-select-item-option").count() == 0,
+    until(page, lambda: page.get_by_role("option").count() == 0,
           "the no-match term left stale options", 30)
-    check(page.locator(".ant-select-item-option").count() == 0,
+    check(page.get_by_role("option").count() == 0,
           "the no-match term still listed options")
     report["search_no_match"] = {"term": missing, "rows": 0,
                                  "url": empty_search.value.url}
@@ -1014,9 +994,9 @@ def assert_searchable_select(page, server, fixture, labels, report, model_name):
     with page.expect_response(lambda r: urlsplit(r.url).path == "/api/v1/models") as restored:
         field.fill("")
     check(restored.value.status == 200, "the cleared search failed")
-    until(page, lambda: page.locator(".ant-select-item-option").count() >= 1,
+    until(page, lambda: page.get_by_role("option").count() >= 1,
           "clearing the search did not restore the list", 30)
-    restored_rows = page.locator(".ant-select-item-option").count()
+    restored_rows = page.get_by_role("option").count()
     check(restored_rows >= matched_rows,
           f"clearing the search restored fewer rows than the partial term: {restored_rows} < {matched_rows}")
     report["search_restored"] = {"rows": restored_rows, "url": restored.value.url}
@@ -1051,33 +1031,28 @@ def assert_each_strategy_option(page, server, token, labels, report, dep_id):
         pool = page.locator(".deploy-node-pool").first
         expect(pool).to_have_count(1)
         # An automatic draft is the only one that offers a strategy.
-        pool.get_by_role("radiogroup").first.get_by_text(
+        pool.get_by_role("tablist", name=labels["workbench"]["node"]["title"], exact=True).get_by_text(
             labels["workbench"]["node"]["auto"], exact=True).first.click()
         expect(pool.get_by_text(labels["workbench"]["node"]["autoPoolDescription"],
                                exact=True)).to_be_visible()
-        fold = page.locator(".ant-collapse-header").filter(
-            has=page.get_by_text(labels["workbench"]["node"]["placementOptions"],
-                                 exact=True))
+        fold = page.get_by_role("button", name=labels["workbench"]["node"]["placementOptions"], exact=True)
         expect(fold).to_have_count(1)
-        field = page.locator(".ant-form-item").filter(
-            has=page.locator(".ant-form-item-label").get_by_text(
-                labels["workbench"]["node"]["strategy"], exact=True))
-        expect(field).to_have_count(1)
-        if field.get_by_role("radio").count() == 0:
-            # antd keeps the collapsed panel in the DOM but hidden; the radios
-            # only become addressable once the fold is opened.
+        if fold.get_attribute("aria-expanded") != "true":
             fold.click()
             expect(fold).to_have_attribute("aria-expanded", "true")
+        field = page.locator("[data-form-field=placement_strategy]")
+        expect(field).to_have_count(1)
+        expect(field).to_contain_text(labels["workbench"]["node"]["strategy"])
         expect(field.get_by_role("radio")).to_have_count(2)
         return field
 
     def pick(field, value):
         # Addressed by the value the option publishes, never by position.
-        radio = field.locator(f'.ant-radio-wrapper:has(input[value="{value}"])')
+        radio = field.get_by_role("radio", name=re.compile("^" + re.escape(labels["workbench"]["node"]["strategy" + value.capitalize()])))
         expect(radio).to_have_count(1)
         radio.click()
-        checked = [field.get_by_role("radio").nth(i).get_attribute("value")
-                   for i in range(2) if field.get_by_role("radio").nth(i).is_checked()]
+        checked = [key for key in ("spread", "binpack")
+                   if field.get_by_role("radio", name=re.compile("^" + re.escape(labels["workbench"]["node"]["strategy" + key.capitalize()]))).is_checked()]
         check(checked == [value], f"the {value} option was not the one selected: {checked!r}")
 
     review_button = lambda: page.get_by_role("button").filter(
@@ -1123,7 +1098,7 @@ def assert_each_strategy_option(page, server, token, labels, report, dep_id):
         "^" + re.escape(labels["edit"]["apply"]["none"]["label"])))
     if save_only.count():
         save_only.first.check()
-    confirm = dialog.locator(".ant-modal-footer").get_by_role("button").last
+    confirm = dialog.get_by_role("button").filter(has=page.locator("[data-slot=button-label]")).last
     expect(confirm).to_be_visible()
     with page.expect_response(lambda r: urlsplit(r.url).path == path
                               and r.request.method == "PUT") as saved:
@@ -1185,7 +1160,7 @@ def assert_keyboard_selection(page, server, labels, report, fixture, dep_id):
     # node_uuid inside the manual branch), so the mode is chosen first.
     pool = page.locator(".deploy-node-pool").first
     expect(pool).to_have_count(1, timeout=30000)
-    pool.get_by_role("radiogroup").first.get_by_text(
+    pool.get_by_role("tablist", name=labels["workbench"]["node"]["title"], exact=True).get_by_text(
         labels["workbench"]["node"]["manual"], exact=True).first.click()
     picker = page.locator('[id="node_uuid"]').filter(visible=True)
     expect(picker).to_have_count(1)
@@ -1197,10 +1172,10 @@ def assert_keyboard_selection(page, server, labels, report, fixture, dep_id):
 
     report["last_step"] = "picker-keyboard-open"
     page.keyboard.press("ArrowDown")
-    options = page.locator(".ant-select-item-option")
+    options = page.get_by_role("option")
     until(page, lambda: options.count() > 0, "the option list did not open from the keyboard", 30)
     opened = options.count()
-    active_option = page.locator(".ant-select-item-option-active")
+    active_option = page.locator("[role=option][data-highlighted]")
     until(page, lambda: active_option.count() >= 1, "no option became active", 30)
     first_active = " ".join(active_option.first.inner_text().split())
     # Moving is only observable when the list holds more than the one node this
@@ -1216,22 +1191,19 @@ def assert_keyboard_selection(page, server, labels, report, fixture, dep_id):
                                       "after_arrow": moved_active}
     # Choosing: Enter takes the active option and closes the portal.
     page.keyboard.press("Enter")
-    until(page, lambda: page.locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden)").count() == 0,
+    until(page, lambda: page.get_by_role("listbox").count() == 0,
           "Enter did not close the option list", 30)
-    # The rendered value belongs to the select wrapper, not to the input the id
-    # rides on, so it is read from the wrapper.
-    wrapper = picker.locator(
-        "xpath=ancestor::div[contains(concat(' ',normalize-space(@class),' '),' ant-select ')][1]")
-    chosen = wrapper.locator(".ant-select-selection-item")
-    until(page, lambda: chosen.count() >= 1, "Enter did not select an option", 30)
-    selected = " ".join(chosen.first.inner_text().split())
+    expect(picker).to_be_focused()
+    wrapper = picker.locator("xpath=ancestor::*[@data-form-field][1]")
+    expect(picker).not_to_have_value("")
+    selected = picker.input_value().strip()
     check(selected != "", "Enter left an empty selection")
     # Focus: the closed portal must leave the keyboard somewhere sensible.
     focus = page.evaluate("""() => {
         const a = document.activeElement;
         if (!a) return {tag: null};
         return {tag: a.tagName, id: a.id || null,
-                inOptionList: Boolean(a.closest(".ant-select-dropdown")),
+                inOptionList: Boolean(a.closest("[role=listbox]")),
                 inBody: a === document.body};
     }""")
     check(not focus["inOptionList"],
@@ -1243,11 +1215,11 @@ def assert_keyboard_selection(page, server, labels, report, fixture, dep_id):
     # Clearing what the keyboard chose keeps the draft usable. The wrapper owns
     # the hover state and the clear icon, so both are addressed there.
     wrapper.hover()
-    clear = wrapper.locator(".ant-select-clear")
+    clear = wrapper.locator("[data-slot=combobox-clear]")
     cleared = False
     if clear.count():
         clear.click(timeout=20000)
-        until(page, lambda: wrapper.locator(".ant-select-selection-item").count() == 0,
+        until(page, lambda: picker.input_value() == "",
               "the keyboard choice could not be cleared", 30)
         cleared = True
     return {"opened": opened, "selected": selected, "focus": focus, "cleared": cleared}

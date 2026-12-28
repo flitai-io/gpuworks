@@ -30,7 +30,7 @@ func TestManagementRoutesReturnRetryable503DuringSessionMigrationGrace(t *testin
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := auth.NewTokenSigner("session-grace-secret", time.Hour)

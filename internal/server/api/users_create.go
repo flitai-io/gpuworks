@@ -56,7 +56,7 @@ func (a *apiHandlers) createUser(w http.ResponseWriter, r *http.Request) {
 	if req.Password != "" && a.localPasswordRefused(w) {
 		return
 	}
-	u, err := tenant.CreateLocalUser(req.Username, req.DisplayName, req.Password)
+	u, err := tenant.CreateLocalUser(a.audit(r), req.Username, req.DisplayName, req.Password)
 	switch {
 	case errors.Is(err, store.ErrUsernameInvalid):
 		writeProductError(w, http.StatusBadRequest, ErrorUsernameInvalid,
@@ -104,7 +104,7 @@ func (a *apiHandlers) resetUserPassword(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	actor, _ := a.claimsFromRequest(r)
-	u, err := tenant.ResetUserPassword(actor.UserID, id, req.Password)
+	u, err := tenant.ResetUserPassword(a.audit(r), actor.UserID, id, req.Password)
 	switch {
 	case errors.Is(err, auth.ErrPasswordPolicy):
 		writePasswordPolicyError(w, err)

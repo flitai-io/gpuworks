@@ -44,9 +44,13 @@ type writerState struct {
 	ready map[string]struct{}
 
 	rows []uxrecord.Request
-	grid map[gridKey]int64
-	cnt  map[cntKey]cntVal
-	lat  map[cntKey]*uxrecord.LatencySums
+	// lastNormal maps (5-minute bucket, deployment) to the index in rows of
+	// the most recently kept normal record in this unflushed batch, so
+	// trailing skipped weights can fold into it without adding an extra row.
+	lastNormal map[cntKey]int
+	grid       map[gridKey]int64
+	cnt        map[cntKey]cntVal
+	lat        map[cntKey]*uxrecord.LatencySums
 
 	lastRetain time.Time
 	// finalErr is the error of the flush Close ran.
@@ -74,6 +78,7 @@ func (s *Store) initWriter() error {
 	s.w = writerState{
 		sampler:    sampler{budget: s.opts.RowsPerSecond},
 		ready:      make(map[string]struct{}, len(days)),
+		lastNormal: map[cntKey]int{},
 		grid:       map[gridKey]int64{},
 		cnt:        map[cntKey]cntVal{},
 		lat:        map[cntKey]*uxrecord.LatencySums{},
@@ -95,7 +100,7 @@ func (s *Store) run() {
 		select {
 		case r := <-s.queue:
 			s.handle(r)
-			if len(s.w.rows) >= maxPendingRows {
+			if len(s.w.rows)+len(s.w.sampler.pending) >= maxPendingRows {
 				_ = s.flush()
 			}
 		case <-ticker.C:
@@ -168,19 +173,35 @@ func (s *Store) handle(r uxrecord.Request) {
 		acc.Merge(sums)
 	}
 
-	keep, weight := w.sampler.keep(&r, s.opts.Now().Unix())
-	if !keep {
-		s.sampledAway.Add(1)
-		return
+	if dropped := w.sampler.observe(r, ck, s.opts.Now().Unix(), w.foldTail, w.keepRow); dropped > 0 {
+		s.sampledAway.Add(dropped)
 	}
-	r.Weight = weight
-	w.rows = append(w.rows, r)
+}
+
+func (w *writerState) foldTail(key cntKey, count int32) bool {
+	idx, ok := w.lastNormal[key]
+	if !ok {
+		return false
+	}
+	w.rows[idx].Weight += count
+	return true
+}
+
+func (w *writerState) keepRow(kept uxrecord.Request) {
+	idx := len(w.rows)
+	w.rows = append(w.rows, kept)
+	if !anomalous(&kept, keepSlowMS) {
+		w.lastNormal[cntKey{floorBucket(kept.ReceivedMS), kept.DeploymentID}] = idx
+	}
 }
 
 // flush writes everything pending in one transaction. The pending data is
 // discarded either way; a failed transaction is counted, not retried.
 func (s *Store) flush() error {
 	w := &s.w
+	if dropped := w.sampler.drain(w.foldTail, w.keepRow); dropped > 0 {
+		s.sampledAway.Add(dropped)
+	}
 	if len(w.rows) == 0 && len(w.grid) == 0 && len(w.cnt) == 0 && len(w.lat) == 0 {
 		return nil
 	}
@@ -196,6 +217,7 @@ func (s *Store) flush() error {
 		s.partitions.Add(int64(len(created)))
 	}
 	w.rows = w.rows[:0]
+	clear(w.lastNormal)
 	clear(w.grid)
 	clear(w.cnt)
 	clear(w.lat)

@@ -30,7 +30,7 @@ import uuid
 from playwright.sync_api import expect, sync_playwright
 from http_model_fixture import ModelDirectory
 from local_browser_fixture import Artifacts, LocalServer, ROOT, digest
-from platform_token_read_revoke import button, check, modal_geometry, theme_color
+from platform_token_read_revoke import button, check, modal_geometry, theme_color, theme_shadow_color
 
 MODELS = "/api/v1/models"
 PREVIEW = MODELS + "/preview-url"
@@ -57,7 +57,7 @@ def place_model_reference(server, model_id):
     try:
         name = "e2e-ref-" + str(model_id)
         conn.execute(
-            "INSERT INTO deployments (name, model_id, served_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO deployments (tenant_id, owner_account_id, name, model_id, served_name, created_at, updated_at) VALUES (1, 0, ?, ?, ?, ?, ?)",
             (name, model_id, name, "2026-10-24 00:00:00", "2026-10-24 00:00:00"))
         conn.commit()
         left = conn.execute("SELECT COUNT(*) FROM deployments WHERE model_id = ?", (model_id,)).fetchone()[0]
@@ -126,7 +126,7 @@ def exercise_register_dialog(page, trigger, title, parent_name, field_label, sav
         return dialog
 
     dialog = open_dialog()
-    assert_dialog_shell(page, dialog, dialog.get_by_label(field_label, exact=True), button(dialog, save_label))
+    assert_dialog_shell(page, dialog, dialog.get_by_role("combobox", name=field_label, exact=True), button(dialog, save_label))
     dialog = assert_nested_dismissals(
         dialog, parent, open_dialog,
         [("cancel", cancel_button(cancel_label)), ("escape", escape),
@@ -165,9 +165,10 @@ def test_model_registration(page, context, server, fixture, artifacts, report, l
     page.on("console", lambda message: console_errors.append({"path": urlsplit(message.location.get("url", "")).path, "text": message.text}) if message.type == "error" else None)
     page.on("response", lambda r: failures.append({"path": urlsplit(r.url).path, "status": r.status}) if r.status >= 400 else None)
     artifacts.start_trace(context)
-    # Choose the product's list view through its real segmented control.
-    page.get_by_role("img", name=k["view"]["list"], exact=True).click()
-    expect(page.get_by_role("radio", name=k["view"]["list"], exact=True)).to_be_checked()
+    # Choose the product's list view through its real view tabs.
+    list_view = page.get_by_role("tab", name=k["view"]["list"], exact=True)
+    list_view.click()
+    expect(list_view).to_have_attribute("aria-selected", "true")
     # Empty state repeats the same action; the header's first occurrence is stable document order.
     trigger = button(page, k["action"]["register"]).first
     expect(trigger).to_be_visible()
@@ -175,13 +176,14 @@ def test_model_registration(page, context, server, fixture, artifacts, report, l
         page, trigger, k["action"]["register"], k["page"]["title"],
         k["column"]["source"], k["register"]["confirm"], k["action"]["cancel"],
         mutations, report["evidence"])
-    source = dialog.get_by_label(k["column"]["source"], exact=True)
+    source = dialog.get_by_role("combobox", name=k["column"]["source"], exact=True)
     source.click()
-    page.get_by_text(k["source"]["url"], exact=True).click()
+    page.get_by_role("option", name=k["source"]["url"], exact=True).click()
+    expect(dialog.get_by_role("combobox", name=k["column"]["source"], exact=True)).to_be_focused()
     report["last_step"] = "register-modal-width"
     expect(dialog).to_have_css("width", "720px", timeout=12000)
     report["register_modal_width"] = True
-    url = dialog.get_by_label(k["register"]["directoryURL"], exact=True)
+    url = dialog.get_by_role("textbox", name=k["register"]["directoryURL"], exact=True)
     expect(url).to_have_value("")
     from http_register_inventory import exercise_http_register_inventory
     report["register_inventory"] = exercise_http_register_inventory(dialog, k)
@@ -204,14 +206,16 @@ def test_model_registration(page, context, server, fixture, artifacts, report, l
     url.press("Tab")
     page.keyboard.press("Shift+Tab")
     expect(url).to_be_focused()
-    theme_color(url, "borderColor", "primary")
+    theme_color(url, "borderColor", "focus-ring")
+    theme_shadow_color(url, "boxShadow", "focus-ring")
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
     expect(trigger).to_be_focused()
     check(mutations == [], "Esc sent a mutation")
     trigger.click()
     source.click()
-    page.get_by_text(k["source"]["url"], exact=True).click()
+    page.get_by_role("option", name=k["source"]["url"], exact=True).click()
+    expect(dialog.get_by_role("combobox", name=k["column"]["source"], exact=True)).to_be_focused()
     url.fill(fixture.url + "/")
     report["active_evidence_layer"] = "preview"
     with page.expect_response(lambda r: urlsplit(r.url).path == PREVIEW and r.request.method == "POST") as preview_response:
@@ -224,12 +228,23 @@ def test_model_registration(page, context, server, fixture, artifacts, report, l
           and not urlsplit(preview.url).query and preview.json() == expected_preview, "preview request/metadata mismatch")
     expect(dialog.get_by_text(k["register"]["urlParsed"], exact=True)).to_be_visible()
     report["last_step"] = "register-parsed-columns"
-    parsed = dialog.locator(".ant-alert-success .ant-descriptions")
+    parsed = dialog.locator("[data-slot=alert][data-status=success] [data-slot=detail-list]")
     expect(parsed).to_have_count(1, timeout=12000)
-    arch_row = parsed.locator(".ant-descriptions-row").filter(has_text="Qwen3ForCausalLM")
-    expect(arch_row).to_have_count(1, timeout=12000)
-    expect(arch_row).to_contain_text("bfloat16", timeout=12000)
-    expect(arch_row).not_to_contain_text(fixture.url, timeout=12000)
+    # Facts renders one list item per label/value pair. Check the actual grid rows.
+    boxes = []
+    for label, value in ((k["register"]["directoryURLLabel"], fixture.url),
+                         (k["detail"]["architecture"], "Qwen3ForCausalLM"),
+                         (k["detail"]["precision"], "bfloat16")):
+        item = parsed.locator("[data-slot=detail-list-item]").filter(has=page.get_by_text(label, exact=True))
+        expect(item).to_have_count(1)
+        expect(item.locator("[data-slot=detail-list-value]")).to_have_text(value)
+        expect(item).to_be_visible()
+        boxes.append(item.bounding_box())
+    directory, architecture, precision = boxes
+    check(directory["y"] + directory["height"] <= architecture["y"]
+          and architecture["y"] == precision["y"]
+          and architecture["x"] + architecture["width"] <= precision["x"],
+          f"expected URL above adjacent architecture and precision columns, got {boxes}")
     report["register_parsed_columns"] = True
     expect(dialog.get_by_text("Qwen3ForCausalLM", exact=True)).to_be_visible()
     expect(dialog.get_by_text("bfloat16", exact=True)).to_be_visible()
@@ -237,8 +252,8 @@ def test_model_registration(page, context, server, fixture, artifacts, report, l
     expect(dialog.get_by_text(f"{len(fixture.files['model.safetensors']) / 1024:.1f} KiB", exact=True)).to_be_visible()
     expect(dialog.get_by_text(fixture.url, exact=True)).to_be_visible()
     expect(url).to_have_value(fixture.url)
-    name = dialog.get_by_label(k["column"]["name"], exact=True)
-    source_id = dialog.get_by_label(k["register"]["modelID"], exact=True)
+    name = dialog.get_by_role("textbox", name=k["column"]["name"], exact=True)
+    source_id = dialog.get_by_role("textbox", name=k["register"]["modelID"], exact=True)
     expect(name).to_have_value("tiny-model")
     expect(source_id).to_have_value(expected_preview["source_id"])
     check(model_list(page, server) == [], "preview persisted a model")
@@ -293,9 +308,10 @@ def test_model_registration(page, context, server, fixture, artifacts, report, l
 
         page.route("**" + REGISTER, hold_first)
         submit.click()
-        inflight = dialog.locator(".ant-modal-footer button.ant-btn-primary")
-        expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
-        inflight.click()
+        inflight = dialog.locator("button[aria-busy=true]")
+        expect(inflight).to_have_attribute("aria-busy", "true")
+        expect(inflight).to_be_disabled()
+        inflight.click(force=True)
         check(len(held) == 1, "a second click sent another register POST")
         with page.expect_response(lambda r: urlsplit(r.url).path == REGISTER and r.request.method == "POST") as rejected:
             held[0].continue_()
@@ -347,7 +363,7 @@ def test_model_registration(page, context, server, fixture, artifacts, report, l
     detail = page.get_by_role("dialog", name=k["detail"]["title"], exact=True)
     expect(detail).to_be_in_viewport()
     report["last_step"] = "register-detail-heading"
-    heading = detail.locator("h4.ant-typography")
+    heading = detail.get_by_role("heading", level=4, name=target_name, exact=True)
     expect(heading).to_have_count(1, timeout=12000)
     expect(heading).to_have_text(target_name, timeout=12000)
     report["register_detail_heading"] = True
@@ -388,9 +404,14 @@ def test_model_registration(page, context, server, fixture, artifacts, report, l
     check(blocked_body.get("code") == "MODEL_IN_USE", f"reference block code {blocked_body}")
     check(blocked_response.request.post_data is None and not urlsplit(blocked_response.url).query,
           "reference block sent a body or query")
-    blocked_reason = common["apiError"]["MODEL_IN_USE"].split("{{")[0].strip()
-    expect(page.get_by_text(re.compile(re.escape(blocked_reason))).first).to_be_visible()
+    # The refusal names the deployments using the model; one still running rules out deleting both.
+    in_use = page.get_by_role("dialog", name=k["inUse"]["title"].replace("{{name}}", target_name), exact=True)
+    expect(in_use).to_be_visible()
+    expect(in_use.get_by_text(k["inUse"]["running"], exact=True)).to_be_visible()
+    expect(in_use.get_by_role("link", name=f"e2e-ref-{created['id']}", exact=True)).to_be_visible()
     expect(deletion).not_to_be_visible()
+    button(in_use.locator(".flex.justify-end"), common["actions"]["close"]).click()
+    expect(in_use).not_to_be_visible()
     check(page.request.get(server.base + path).status == 200, "reference block deleted the model")
     check(model_db_count(server, "SELECT COUNT(*) FROM deployments WHERE model_id = ?", (created["id"],)) == 1,
           "reference block removed the deployment")
@@ -404,7 +425,7 @@ def test_model_registration(page, context, server, fixture, artifacts, report, l
     pending_body = pending_response.json()
     check(pending_response.status == 409 and "cache deletion is awaiting confirmation" in pending_body.get("error", ""),
           f"deleting file did not keep the model {pending_response.status} {pending_body}")
-    expect(page.get_by_text(re.compile(r"cache deletion is awaiting confirmation")).first).to_be_visible()
+    expect(page.get_by_text(common["apiError"]["CACHE_DELETION_PENDING"]).first).to_be_visible()
     expect(deletion).not_to_be_visible()
     check(page.request.get(server.base + path).status == 200, "cache-deletion refusal removed the model")
     check(model_db_count(server, "SELECT COUNT(*) FROM model_files WHERE model_id = ? AND state = ?",
@@ -424,16 +445,17 @@ def test_model_registration(page, context, server, fixture, artifacts, report, l
     trigger.click()
     dialog = page.get_by_role("dialog", name=k["action"]["register"], exact=True)
     expect(dialog).to_be_visible()
-    dialog.get_by_label(k["column"]["source"], exact=True).click()
-    page.get_by_text(k["source"]["url"], exact=True).click()
+    dialog.get_by_role("combobox", name=k["column"]["source"], exact=True).click()
+    page.get_by_role("option", name=k["source"]["url"], exact=True).click()
+    expect(dialog.get_by_role("combobox", name=k["column"]["source"], exact=True)).to_be_focused()
     expect(dialog).to_have_css("width", "720px", timeout=12000)
-    url = dialog.get_by_label(k["register"]["directoryURL"], exact=True)
+    url = dialog.get_by_role("textbox", name=k["register"]["directoryURL"], exact=True)
     url.fill(fixture.url + "/")
     with page.expect_response(lambda r: urlsplit(r.url).path == PREVIEW and r.request.method == "POST") as minimum_preview:
         button(dialog, k["register"]["parseDirectory"]).click()
     check(minimum_preview.value.status == 200, "minimum preview failed")
-    name = dialog.get_by_label(k["column"]["name"], exact=True)
-    source_id = dialog.get_by_label(k["register"]["modelID"], exact=True)
+    name = dialog.get_by_role("textbox", name=k["column"]["name"], exact=True)
+    source_id = dialog.get_by_role("textbox", name=k["register"]["modelID"], exact=True)
     expect(name).to_have_value("tiny-model")
     expect(source_id).to_have_value(expected_preview["source_id"])
     name.fill("")
@@ -463,7 +485,7 @@ def test_model_registration(page, context, server, fixture, artifacts, report, l
         detail_trigger.click()
     check(minimum_detail.value.status == 200 and minimum_detail.value.json().get("name") == "tiny-model", "minimum detail mismatch")
     detail = page.get_by_role("dialog", name=k["detail"]["title"], exact=True)
-    expect(detail.locator("h4.ant-typography")).to_have_text("tiny-model", timeout=12000)
+    expect(detail.get_by_role("heading", level=4, name="tiny-model", exact=True)).to_have_text("tiny-model", timeout=12000)
     expect(detail.get_by_text("Qwen3ForCausalLM", exact=True)).to_be_visible()
     page.wait_for_function("el => el.contains(document.activeElement)", arg=detail.element_handle())
     page.keyboard.press("Escape")

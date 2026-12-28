@@ -59,6 +59,7 @@ func TestNodeSessionReconnectingIsARefusalBeforeWork(t *testing.T) {
 		d.CallNode = func(_ context.Context, uuid, _ string, _ any) (json.RawMessage, error) {
 			return nil, messages.NodeSessionReconnectingRefusal(uuid)
 		}
+		d.ComputeContainers = computeContainersOn(d.Store)
 		d.CardHealth = &fakeCardHealth{}
 		d.NodeRuntime = reconnectingRuntimeStub{}
 		d.NodeStreams = reconnectingStreamsStub{}
@@ -70,10 +71,10 @@ func TestNodeSessionReconnectingIsARefusalBeforeWork(t *testing.T) {
 		d.NodeCaps = func(string) []string {
 			return []string{proto.CapStorageFiles, proto.CapCardChecks, proto.CapWebterm}
 		}
-		d.OpenTerminal = func(nodeUUID, _, _ string, _, _ uint16, _ int) (net.Conn, error) {
+		d.Terminal.Open = func(nodeUUID, _, _ string, _, _ uint16, _ int) (net.Conn, error) {
 			return nil, messages.NodeSessionReconnectingRefusal(nodeUUID)
 		}
-		d.Terminal = webterm.New(d.Store.WebTermRepo())
+		d.Terminal.Sessions = webterm.New(d.Store.WebTermRepo())
 	})
 
 	// Seed an instance, a local storage, and a shared NFS storage on an
@@ -135,6 +136,13 @@ func TestNodeSessionReconnectingIsARefusalBeforeWork(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var admin store.User
+	if err := st.DB().Where("role = ?", "admin").Take(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	cc := seedComputeContainer(t, st, store.DefaultTenantID, admin.ID, node.ID, "reconnect")
+	reportComputeContainer(t, st, cc, proto.ComputeContainerRunning)
+
 	cases := []struct {
 		route  string
 		method string
@@ -156,6 +164,7 @@ func TestNodeSessionReconnectingIsARefusalBeforeWork(t *testing.T) {
 		{"GET /api/v1/nodes/{uuid}/health-checks/detail", http.MethodGet, "/api/v1/nodes/1/health-checks/detail?pcie_bdf=0000:01:00.0&check=runtime", ""},
 		{"PATCH /api/v1/nodes/{uuid}/runtime", http.MethodPatch, "/api/v1/nodes/1/runtime", `{"runtime":"auto"}`},
 		{"GET /api/v1/nodes/{uuid}/terminal", http.MethodGet, "/api/v1/nodes/1/terminal", ""},
+		{"GET /api/v1/compute-containers/{id}/terminal", http.MethodGet, "/api/v1/compute-containers/" + cc.ID + "/terminal", ""},
 		{"POST /api/v1/nodes/{uuid}/upgrade", http.MethodPost, "/api/v1/nodes/1/upgrade", `{}`},
 		{"POST /api/v1/storages", http.MethodPost, "/api/v1/storages", `{"name":"nfs-create-probe","type":"nfs","export":"10.0.0.1:/models","all_nodes":true,"probe_node":"1"}`},
 		{"POST /api/v1/storages/probe", http.MethodPost, "/api/v1/storages/probe", `{"name":"nfs-probe","type":"nfs","export":"10.0.0.1:/models","node_uuid":"1"}`},

@@ -17,21 +17,21 @@ def _exact(value):
 def exercise_storage_create_inventory(dialog, t, type_labels):
     """Labels, control types, defaults, range text, and the local-only condition."""
     note = t["form"]["typeHelp"]["local"]
-    help_text = dialog.locator("div.ant-typography-secondary").filter(has_text=note)
+    help_text = dialog.get_by_text(note, exact=True)
     expect(help_text).to_have_count(1)
     expect(help_text).to_be_visible()
     expect(help_text).to_have_text(note)
-    expect(help_text).to_have_class(re.compile(r"\bant-typography-secondary\b"))
+    expect(help_text).to_have_class(re.compile(r"\btext-fg-muted\b"))
 
-    expect(dialog.locator(".ant-radio-button-wrapper")).to_have_count(7)
-    expect(dialog.locator(".ant-radio-group")).to_have_count(2)
-    type_group = dialog.locator(f'.ant-radio-group[aria-label="{t["form"]["type"]}"]')
+    expect(dialog.get_by_role("radio")).to_have_count(7)
+    expect(dialog.get_by_role("radiogroup")).to_have_count(2)
+    type_group = dialog.locator(f'[role=radiogroup][aria-label="{t["form"]["type"]}"]')
     expect(type_group).to_have_count(1)
     check(type_group.get_attribute("aria-required") != "true", "the type is required")
-    expect(type_group.locator(".ant-radio-button-wrapper")).to_have_count(4)
+    expect(type_group.get_by_role("radio")).to_have_count(4)
     for kind in TYPES:
         label = type_labels[kind]
-        wrapper = type_group.locator(".ant-radio-button-wrapper").filter(has_text=_exact(label))
+        wrapper = type_group.get_by_role("radio", name=label, exact=True)
         expect(wrapper).to_have_count(1)
         expect(wrapper).to_be_visible()
         radio = type_group.get_by_role("radio", name=label, exact=True)
@@ -40,7 +40,7 @@ def exercise_storage_create_inventory(dialog, t, type_labels):
     name = dialog.get_by_label(t["form"]["name"], exact=True)
     expect(name).to_be_visible()
     expect(name).to_be_empty()
-    expect(name).to_have_attribute("type", "text")
+    expect(name).to_have_js_property("type", "text")
     check(name.get_attribute("aria-required") != "true", "the name is marked required")
     check(name.get_attribute("maxlength") is None, "the name has a maximum length")
     check(name.get_attribute("placeholder") is None, "the name has a placeholder")
@@ -49,7 +49,7 @@ def exercise_storage_create_inventory(dialog, t, type_labels):
     directory = dialog.get_by_label(t["form"]["path"], exact=True)
     expect(directory).to_be_visible()
     expect(directory).to_be_empty()
-    expect(directory).to_have_attribute("type", "text")
+    expect(directory).to_have_js_property("type", "text")
     check(directory.get_attribute("aria-required") != "true", "the directory is marked required")
     check(directory.get_attribute("maxlength") is None, "the directory has a maximum length")
     expect(dialog.get_by_text(t["form"]["pathHelp"], exact=True)).to_be_visible()
@@ -60,34 +60,34 @@ def exercise_storage_create_inventory(dialog, t, type_labels):
     expect(dialog.locator("#storage-options")).to_have_count(0)
     expect(dialog.locator("#storage-cache-path")).to_have_count(0)
     expect(dialog.locator("#storage-cache-max")).to_have_count(0)
-    expect(dialog.locator(".ant-steps")).to_have_count(0)
+    expect(dialog.locator("[aria-current=step]")).to_have_count(0)
     expect(button(dialog, t["form"]["probe"])).to_have_count(0)
     expect(dialog.get_by_role("checkbox")).to_have_count(0)
     expect(dialog.get_by_role("textbox", name=t["form"]["scope"]["labelKey"], exact=True)).to_have_count(0)
     expect(dialog.get_by_role("alert")).to_have_count(0)
 
-    scope_group = dialog.locator(f'.ant-radio-group[aria-label="{t["form"]["scope"]["title"]}"]')
+    scope_group = dialog.locator(f'[role=radiogroup][aria-label="{t["form"]["scope"]["title"]}"]')
     expect(scope_group).to_have_count(1)
     check(scope_group.get_attribute("aria-required") != "true", "the scope is required")
-    expect(scope_group.locator(".ant-radio-button-wrapper")).to_have_count(3)
+    expect(scope_group.get_by_role("radio")).to_have_count(3)
     for key in SCOPES:
         label = t["form"]["scope"][key]
-        wrapper = scope_group.locator(".ant-radio-button-wrapper").filter(has_text=_exact(label))
+        wrapper = scope_group.get_by_role("radio", name=label, exact=True)
         expect(wrapper).to_have_count(1)
         expect(wrapper).to_be_visible()
         radio = scope_group.get_by_role("radio", name=label, exact=True)
         expect(radio).to_be_checked(checked=key == "all")
-    scope_help = dialog.locator("span.ant-typography-secondary").filter(has_text=t["form"]["scope"]["allHelp"])
+    scope_help = dialog.get_by_text(t["form"]["scope"]["allHelp"], exact=True)
     expect(scope_help).to_have_count(1)
     expect(scope_help).to_be_visible()
     expect(scope_help).to_have_text(t["form"]["scope"]["allHelp"])
 
     expect(dialog.get_by_role("spinbutton")).to_have_count(0)
-    expect(dialog.locator(".ant-input-group-addon")).to_have_count(0)
+    expect(dialog.locator("[data-slot=input-group-addon]")).to_have_count(0)
     combo = dialog.get_by_role("combobox", name=t["form"]["scope"]["overrideNodes"], exact=True)
     expect(combo).to_have_count(1)
     expect(combo).to_be_visible()
-    expect(dialog.locator(".ant-select-selection-item")).to_have_count(0)
+    expect(dialog.locator("[data-slot=combobox-chip]")).to_have_count(0)
     return {
         "type_help": note,
         "button_radios": 7,

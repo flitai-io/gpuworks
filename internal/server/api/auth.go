@@ -67,6 +67,7 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	finish, wait := a.loginThrottle.begin(time.Now().UTC(), a.loginClientIP(r), account)
 	if wait > 0 {
 		loginThrottled(w, wait)
+		a.auditThrottledSignIn(r, tenant.ID, username)
 		return
 	}
 	// A slug no tenant has is answered as a wrong password, after the same
@@ -88,11 +89,13 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, store.ErrNotFound) {
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
 		writeProductError(w, http.StatusUnauthorized, ErrorInvalidCredentials, "invalid username or password", nil)
+		a.auditRefusedAccount(r, auth.AuditSignIn, err)
 		return
 	}
 	if writeAccountRefusal(w, err) {
 		// Only someone who proved the account's password learns this.
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
+		a.auditRefusedAccount(r, auth.AuditSignIn, err)
 		return
 	}
 	if err != nil {
@@ -107,86 +110,16 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
 		writeProductError(w, http.StatusForbidden, ErrorLocalPasswordDisabled,
 			"this server signs users in through an identity source; local passwords are limited to local administrators", nil)
+		a.auditRefusedSignIn(r, auth.AuditSignIn, u, ErrorLocalPasswordDisabled)
 		return
 	}
 	// The second step, after the password and the policy, so only
 	// someone who proved the password learns the account has factors.
-	if a.beginSecondStep(w, a.d.Store.InTenant(tenant.ID), u, finish) {
+	if a.beginSecondStep(w, r, a.d.Store.InTenant(tenant.ID), u, finish) {
 		return
 	}
 	finish(store.CheckAccepted, time.Now().UTC())
-	a.startSession(w, r, u)
-}
-
-// startSession makes the management session of u, whose sign-in is
-// complete, and answers it: the opaque cookie for the browser and a Bearer
-// token for other clients, bound to the same revocable session.
-func (a *apiHandlers) startSession(w http.ResponseWriter, r *http.Request, u *store.User) {
-	policy := a.currentSessionPolicy()
-	credential, session, err := a.d.Store.CreateManagementSession(u, policy.IdleTimeout, policy.MaxLifetime)
-	if err != nil {
-		// Disabled or locked between the password check and the session.
-		if writeAccountRefusal(w, err) {
-			a.usageCounters().Inc(usagereport.KindLogin, "failed")
-			return
-		}
-		a.writeManagementAuthError(w, err)
-		return
-	}
-	// A refusal of an earlier sign-in through an identity source has
-	// nothing left to say once a session exists.
-	a.clearSignInRefusal(w, r)
-	// Preserve the Bearer response for non-browser clients, bound to the same
-	// revocable session. The browser receives only an opaque cookie.
-	token, err := a.d.AuthSigner.Sign(auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: session.TokenHash})
-	if err != nil {
-		_ = a.d.Store.DeleteManagementSession(session.TokenHash)
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	a.setManagementCookie(w, r, credential, session.AbsoluteExpiresAt)
-	noteCredential(w, auth.SessionRef(session.TokenHash), true)
-	a.usageCounters().Inc(usagereport.KindLogin, "ok")
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": map[string]any{
-		"id": u.ID, "username": u.Username, "role": u.Role,
-	}})
-}
-
-func (a *apiHandlers) logout(w http.ResponseWriter, r *http.Request) {
-	if !a.requireManagementOrigin(w, r) {
-		return
-	}
-	if a.d.Store == nil {
-		writeUnavailable(w, ErrorAuthNotConfigured, "management auth is not configured", nil)
-		return
-	}
-	// Revoke every presented credential, even if a stale Authorization header
-	// would otherwise hide the browser cookie under normal Bearer precedence.
-	hashes := []string{}
-	if cookie, err := r.Cookie(a.sessionCookie()); err == nil && len(cookie.Value) == 64 {
-		hashes = append(hashes, store.HashToken(cookie.Value))
-	}
-	if hash, err := a.managementSessionHash(r); err == nil && (len(hashes) == 0 || hashes[0] != hash) {
-		hashes = append(hashes, hash)
-	}
-	if len(hashes) > 0 {
-		noteCredential(w, auth.SessionRef(hashes[0]), false)
-	}
-	for _, hash := range hashes {
-		if a.d.Store == nil {
-			break
-		}
-		if err := a.d.Store.DeleteManagementSession(hash); err != nil {
-			// An earlier credential may already be revoked: not a 503
-			// (ADR 0147 decision 2).
-			writeErr(w, http.StatusInternalServerError, err)
-			return
-		}
-	}
-	http.SetCookie(w, &http.Cookie{Name: a.sessionCookie(), Value: "", Path: "/", HttpOnly: true, MaxAge: -1, SameSite: http.SameSiteLaxMode, Secure: a.managementCookieSecure(r)})
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]string{"status": "logged_out"})
+	a.startSession(w, r, u, auth.AuditSignIn)
 }
 
 func (a *apiHandlers) me(w http.ResponseWriter, r *http.Request) {

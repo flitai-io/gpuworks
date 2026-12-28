@@ -73,6 +73,28 @@ func (r *auditTx) ok(objs ...AuditObject) error {
 	return r.record(auditlog.ResultOK, "", objs...)
 }
 
+// okRetention records an audit.retention_set change carrying the previous and
+// new retention days in the same transaction as the setting update.
+func (r *auditTx) okRetention(obj AuditObject, before, after int) error {
+	if !r.s.keepsAudit() {
+		return nil
+	}
+	if r.s.audit.inner {
+		return errAuditBound
+	}
+	e, err := r.audit.event(time.Now().UTC(), obj, auditlog.ResultOK, "")
+	if err != nil {
+		return err
+	}
+	b, a := before, after
+	e.RetentionDaysBefore, e.RetentionDaysAfter = &b, &a
+	if err := e.Normalize(); err != nil {
+		return err
+	}
+	r.events = append(r.events, e)
+	return nil
+}
+
 // refused records that the write, which goes on, did not change obj for the
 // reason code: an item of a batch.
 func (r *auditTx) refused(code string, obj AuditObject) error {

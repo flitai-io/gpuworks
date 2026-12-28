@@ -236,7 +236,7 @@ func TestAMemberServesAFileFromTheMemberThatHoldsIt(t *testing.T) {
 	replicas.fetchBytes = nil
 	legacy := f
 	legacy.SHA256 = ""
-	if err := r.repo.CreateFile(legacy); err != nil {
+	if err := r.repo.CreateFile(Audit{}, legacy); err != nil {
 		t.Fatal(err)
 	}
 	refuse("open a file nobody is known to hold", messages.ErrorBatchFileLost, 404)

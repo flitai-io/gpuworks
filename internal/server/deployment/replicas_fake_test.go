@@ -161,7 +161,7 @@ func (f *replicaFake) CheckReplicaCounts(_ *store.Deployment, from, to int) erro
 	return f.countErr
 }
 
-func (f *replicaFake) ScaleDeploymentReplicas(id uint, from, replicas int, drain []string) error {
+func (f *replicaFake) ScaleDeploymentReplicas(_ store.Audit, id uint, from, replicas int, drain []string) error {
 	f.step(fmt.Sprintf("scale %d to %d", from, replicas))
 	if f.beforeWrite != nil {
 		f.beforeWrite()
@@ -218,7 +218,7 @@ func (f *replicaFake) apply(t *testing.T, want ReplicasWanted, limit *messages.P
 	if err != nil {
 		t.Fatal(err)
 	}
-	return change.Apply(lifecycleRequest(t), want, limit, actor)
+	return change.Apply(lifecycleRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), want, limit, actor)
 }
 
 func (f *replicaFake) wantNothingWritten(t *testing.T) {

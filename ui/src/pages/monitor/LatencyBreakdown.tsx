@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { Alert, Button, Tooltip, Typography } from "antd";
+import { Tooltip } from "../../components/ui/tooltip";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { api, usePolling, type MonitorRange } from "../../api";
@@ -10,6 +10,7 @@ import type {
 } from "../../monitorRequestsApi";
 import { colors } from "../../theme/tokens";
 import InfoTitle from "./InfoTitle";
+import RetryNotice from "./RetryNotice";
 import { SEGMENT_STYLE, segmentLabel } from "./RequestRow";
 import { formatMS, type SegmentKind } from "./requestShape";
 
@@ -82,7 +83,6 @@ export default function LatencyBreakdown({
   pd?: boolean;
 }) {
   const { t } = useTranslation("monitoring");
-  const { t: tCommon } = useTranslation("common");
   const fetcher = useCallback(
     () => api.monitorLatency(deploymentId, range),
     [deploymentId, range],
@@ -100,26 +100,10 @@ export default function LatencyBreakdown({
       <InfoTitle title={t("latency.title")} help={t("latency.help")} />
       <MemberCoverageNotice coverages={[data]} className="monitor-coverage-notice" />
       {error && (
-        <Alert
-          type="error"
-          showIcon
-          style={{ marginTop: 8 }}
-          message={t("latency.loadFailed")}
-          description={error.message}
-          action={
-            <Button size="small" onClick={() => refetch()}>
-              {tCommon("actions.retry")}
-            </Button>
-          }
-        />
+        <RetryNotice className="mt-2" title={t("latency.loadFailed")} reason={error.message} onRetry={() => void refetch()} />
       )}
       {!error && data && !e2e && (
-        <Typography.Text
-          type="secondary"
-          style={{ display: "block", marginTop: 12 }}
-        >
-          {t("latency.empty")}
-        </Typography.Text>
+        <span className="mt-3 block text-fg-subtle">{t("latency.empty")}</span>
       )}
       {e2e && data && (
         <>
@@ -127,13 +111,13 @@ export default function LatencyBreakdown({
             <span className="monitor-latency-mean">
               {formatMS(e2e.mean_ms)}
             </span>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <span className="text-label text-fg-subtle">
               {t("latency.total", {
                 p50: formatMS(e2e.p50_ms),
                 p95: formatMS(e2e.p95_ms),
                 count: data.requests,
               })}
-            </Typography.Text>
+            </span>
           </div>
           <div
             className="monitor-latency-bar"
@@ -177,9 +161,8 @@ export default function LatencyBreakdown({
               return (
                 <Tooltip
                   key={segment.kind}
-                  title={detail}
-                  trigger={["hover", "focus"]}
-                  mouseEnterDelay={0.1}
+                  content={detail}
+                  delayDuration={100}
                 >
                   <span
                     role="listitem"

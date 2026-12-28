@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
-import { createI18n } from "./helpers/dom.ts";
+import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const closeChannels = trackMessageChannels();
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
 const { i18n, locale } = await createI18n(["settings"]);
+const { FeedbackHost } = await import("../src/ui-kit/feedback");
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const apiModule = await import("../src/api.ts");
@@ -49,11 +52,11 @@ function stub(load: () => Promise<Status>) {
 
 function renderCard() {
   const user = userEvent.setup();
-  render(<I18nextProvider i18n={i18n}><ExperienceCard /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><ExperienceCard /></I18nextProvider>);
   return user;
 }
 const toggle = () => screen.getByRole("switch", { name: m.title });
-const confirm = () => screen.getByRole("button", { name: /^(OK|确 ?定)$/ });
+const confirm = () => screen.getByRole("button", { name: locale.common.actions.confirm });
 
 afterEach(() => {
   cleanup();
@@ -66,16 +69,16 @@ test("a server without the environment shows no card", async () => {
   stub(async () => { loaded = true; throw new APIError("EXPERIENCE_UNAVAILABLE", undefined, "none", 404); });
   renderCard();
   await waitFor(() => assert.ok(loaded));
-  assert.equal(screen.queryByText(m.title), null);
-  assert.equal(screen.queryByRole("switch"), null);
+  assert.equal(Boolean(screen.queryByText(m.title)), false);
+  assert.equal(Boolean(screen.queryByRole("switch")), false);
 });
 
 test("off, the card is its title and switch; turning it on starts the environment", async () => {
   const api = stub(async () => off);
   const user = renderCard();
   await waitFor(() => assert.equal(toggle().getAttribute("aria-checked"), "false"));
-  assert.ok(screen.getByText(m.title));
-  assert.equal(screen.queryByText(m.address), null);
+  assert.ok(screen.getByRole("heading", { name: m.title }));
+  assert.equal(Boolean(screen.queryByText(m.address)), false);
   assert.equal(screen.queryByRole("button", { name: m.reset }), null);
   await user.click(toggle());
   await waitFor(() => assert.deepEqual(api.calls, ["on"]));
@@ -85,6 +88,7 @@ test("off, the card is its title and switch; turning it on starts the environmen
   assert.equal(link.getAttribute("target"), "_blank");
   assert.ok(screen.getByText("admin"));
   assert.ok(screen.getByText("5d706bcd0e1b2eaa"));
+  for (const name of [m.user, m.password]) assert.ok(screen.getByRole("button", { name: i18n.t("copy.named", { ns: "common", name }) }));
   assert.ok(screen.getByText(m.portHint.replace("{{port}}", "8810")));
 });
 
@@ -92,8 +96,8 @@ test("while the environment starts the card says so and shows no account yet", a
   stub(async () => ({ ...off, enabled: true, password: "5d706bcd0e1b2eaa" }));
   renderCard();
   assert.ok(await screen.findByText(m.starting));
-  assert.ok(toggle().classList.contains("ant-switch-loading"));
-  assert.equal(screen.queryByText("5d706bcd0e1b2eaa"), null);
+  assert.ok((toggle().closest('[data-slot="switch"]')?.getAttribute("aria-busy") === "true"));
+  assert.equal(Boolean(screen.queryByText("5d706bcd0e1b2eaa")), false);
 });
 
 test("an environment that stopped by itself says why", async () => {
@@ -111,7 +115,7 @@ test("reset and a new password each ask first, then call the console", async () 
   await waitFor(() => assert.deepEqual(api.calls, ["reset"]));
   await user.click(screen.getByRole("button", { name: m.changePassword }));
   assert.ok(await screen.findByText(m.passwordConfirm));
-  const buttons = screen.getAllByRole("button", { name: /^(OK|确 ?定)$/ });
+  const buttons = screen.getAllByRole("button", { name: locale.common.actions.confirm });
   await user.click(buttons[buttons.length - 1]);
   await waitFor(() => assert.deepEqual(api.calls, ["reset", "password"]));
   assert.ok(await screen.findByText("rotated00000000"));

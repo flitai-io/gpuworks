@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -10,12 +11,20 @@ import (
 // SlurmClusterRepo adapts *Store's Slurm cluster queries and writes to
 // slurmmodel value projections without leaking GORM entities.
 type SlurmClusterRepo struct {
-	st *Store
+	st      *Store
+	ctx     context.Context
+	audit   Audit
+	audited bool
 }
 
 // SlurmClusterRepo returns the store-backed repository for slurmcluster.
 func (s *Store) SlurmClusterRepo() *SlurmClusterRepo {
 	return &SlurmClusterRepo{st: s}
+}
+
+// WithAudit returns a copy of r that records management writes with by.
+func (r *SlurmClusterRepo) WithAudit(ctx context.Context, by Audit) *SlurmClusterRepo {
+	return &SlurmClusterRepo{st: r.st, ctx: ctx, audit: by, audited: true}
 }
 
 // SlurmClusterModel projects a store SlurmCluster row into a slurmmodel.Cluster.
@@ -99,10 +108,16 @@ func (r *SlurmClusterRepo) SlurmClusterByAnyToken(token string) (slurmmodel.Clus
 }
 
 func (r *SlurmClusterRepo) CreateSlurmCluster(c slurmmodel.Cluster) (slurmmodel.Cluster, error) {
+	if r.audited {
+		return slurmEntry(r.st.CreateSlurmClusterAudited(r.ctx, r.audit, SlurmClusterOf(c)))
+	}
 	return slurmEntry(r.st.CreateSlurmCluster(SlurmClusterOf(c)))
 }
 
 func (r *SlurmClusterRepo) UpdateSlurmCluster(c slurmmodel.Cluster) (slurmmodel.Cluster, error) {
+	if r.audited {
+		return slurmEntry(r.st.UpdateSlurmClusterAudited(r.ctx, r.audit, SlurmClusterOf(c)))
+	}
 	return slurmEntry(r.st.UpdateSlurmCluster(SlurmClusterOf(c)))
 }
 
@@ -272,5 +287,8 @@ func (d *SlurmClusterDeletion) DeleteSlurmNode(uuid string) error {
 }
 
 func (d *SlurmClusterDeletion) DeleteSlurmCluster(uuid string) error {
+	if d.audited {
+		return d.refusal(d.st.DeleteSlurmClusterAudited(d.ctx, d.audit, uuid))
+	}
 	return d.refusal(d.st.DeleteSlurmCluster(uuid))
 }

@@ -88,11 +88,11 @@ func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialI
 	// follow ctx, which ends only once the hub of the business generation is
 	// marked (markServerStopping).
 	ctx, cancel := cancelAfter(ctx, func() {
+		a.markServerStopping()
 		if runtime, ok := a.ha.(*memberRuntime); ok {
 			// Not in the mark: a member that fails did not stop as planned.
 			runtime.changes.Load().AnnounceStop()
 		}
-		a.markServerStopping()
 	})
 	defer cancel()
 	log := a.logger()

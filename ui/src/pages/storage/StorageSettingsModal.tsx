@@ -1,12 +1,18 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Form, Input, InputNumber, Modal, Space, Spin, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
+import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Input } from "../../components/ui/input";
+import { Notice } from "../../ui-kit/Notice";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { Spinner } from "../../ui-kit/Spinner";
+import { message } from "../../ui-kit/feedback";
 import { api, usePolling } from "../../api";
 import { storageErrorText } from "../../storageDisplay";
 
 const GIB = 1024 ** 3;
 
-function SettingsForm({ isAdmin }: { isAdmin: boolean }) {
+function SettingsForm({ isAdmin, onBusyChange }: { isAdmin: boolean; onBusyChange: (busy: boolean) => void }) {
   const { t } = useTranslation("storage");
   const settings = usePolling(api.storageSettings, 0);
   const [name, setName] = useState("");
@@ -20,8 +26,11 @@ function SettingsForm({ isAdmin }: { isAdmin: boolean }) {
     // Zero means "the default": the smaller of 10% of each disk and 50 GiB.
     setReserveGiB(loaded.reserve_free_bytes ? Math.round((loaded.reserve_free_bytes / GIB) * 10) / 10 : null);
   }, [loaded]);
+  useEffect(() => () => onBusyChange(false), [onBusyChange]);
   const save = async () => {
+    if (saving) return;
     setSaving(true);
+    onBusyChange(true);
     setError(null);
     try {
       await api.updateStorageSettings({ control_plane_name: name.trim(), reserve_free_bytes: Math.round((reserveGiB ?? 0) * GIB) });
@@ -31,26 +40,39 @@ function SettingsForm({ isAdmin }: { isAdmin: boolean }) {
       setError(storageErrorText(t, e));
     } finally {
       setSaving(false);
+      onBusyChange(false);
     }
   };
   if (settings.error) {
-    return <Alert type="error" showIcon message={t("settings.loadFailed")} description={settings.error.message} action={<Button size="small" onClick={() => void settings.refetch()}>{t("settings.retry")}</Button>} />;
+    return (
+      <Notice
+        tone="danger"
+        title={t("settings.loadFailed")}
+        action={<Button variant="secondary" size="sm" onClick={() => void settings.refetch()}>{t("settings.retry")}</Button>}
+      >
+        {settings.error.message}
+      </Notice>
+    );
   }
-  if (!loaded) return <Spin aria-label={t("settings.loading")} />;
+  if (!loaded) return <div className="flex justify-center p-4"><Spinner label={t("settings.loading")} /></div>;
   return (
-    <>
-      {error && <Alert type="error" showIcon message={t("settings.saveFailed")} description={error} style={{ marginBottom: 12 }} />}
-      <Form layout="vertical" onFinish={() => void save()}>
-        <Form.Item label={t("settings.controlPlaneName")} htmlFor="storage-cp-name" help={t("settings.controlPlaneNameHelp")}>
+    <div className="flex flex-col gap-3">
+      {error && <Notice tone="danger" title={t("settings.saveFailed")}>{error}</Notice>}
+      <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="storage-cp-name" className="text-body font-medium text-fg-default">{t("settings.controlPlaneName")}</label>
           <Input id="storage-cp-name" value={name} disabled={!isAdmin} onChange={(e) => setName(e.target.value)} />
-        </Form.Item>
-        <Form.Item label={t("settings.reserve")} htmlFor="storage-reserve" help={t("settings.reserveHelp")}>
-          <Space><InputNumber id="storage-reserve" min={0} value={reserveGiB} disabled={!isAdmin} onChange={setReserveGiB} placeholder={t("settings.reserveDefault")} style={{ width: 260 }} /><span>GiB</span></Space>
-        </Form.Item>
-        <Typography.Text type="secondary" style={{ display: "block", marginBottom: 8 }}>{t("settings.controlPlaneId", { id: loaded.control_plane_id })}</Typography.Text>
-        {isAdmin && <Button type="primary" htmlType="submit" loading={saving}>{t("settings.save")}</Button>}
-      </Form>
-    </>
+          <span className="text-label text-fg-muted">{t("settings.controlPlaneNameHelp")}</span>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="storage-reserve" className="text-body font-medium text-fg-default">{t("settings.reserve")}</label>
+          <NumberInput id="storage-reserve" min={0} value={reserveGiB} disabled={!isAdmin} onChange={setReserveGiB} placeholder={t("settings.reserveDefault")} unit="GiB" style={{ width: 260 }} />
+          <span className="text-label text-fg-muted">{t("settings.reserveHelp")}</span>
+        </div>
+        <span className="text-label text-fg-muted">{t("settings.controlPlaneId", { id: loaded.control_plane_id })}</span>
+        {isAdmin && <div><Button variant="primary" type="submit" loading={saving}>{t("settings.save")}</Button></div>}
+      </form>
+    </div>
   );
 }
 
@@ -60,9 +82,14 @@ function SettingsForm({ isAdmin }: { isAdmin: boolean }) {
  */
 export default function StorageSettingsModal({ open, isAdmin, onClose }: { open: boolean; isAdmin: boolean; onClose: () => void }) {
   const { t } = useTranslation("storage");
+  const { t: tCommon } = useTranslation("common");
+  const [busy, setBusy] = useState(false);
   return (
-    <Modal title={t("settings.title")} open={open} onCancel={onClose} footer={null} destroyOnHidden>
-      <SettingsForm isAdmin={isAdmin} />
-    </Modal>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
+      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(520px, calc(100vw - 32px))" }} className="flex max-w-none flex-col gap-4">
+        <DialogHeader><DialogTitle>{t("settings.title")}</DialogTitle></DialogHeader>
+        {open && <SettingsForm isAdmin={isAdmin} onBusyChange={setBusy} />}
+      </DialogContent>
+    </Dialog>
   );
 }

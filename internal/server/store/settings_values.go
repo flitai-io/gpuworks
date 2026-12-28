@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -50,6 +51,8 @@ func CheckSettingValue(key SettingKey, raw string) error {
 		_, err = decodeStoragePolicy(raw)
 	case SettingContainerResources:
 		_, err = decodeContainerResourcePolicy(raw)
+	case SettingComputeContainers:
+		_, err = ccrow.DecodePolicy(raw)
 	case SettingBenchmarkQueue:
 		_, err = decodeBenchmarkQueuePolicy(raw)
 	case SettingControlPlane:

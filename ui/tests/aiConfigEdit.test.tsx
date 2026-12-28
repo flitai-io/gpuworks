@@ -4,11 +4,20 @@ import { afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { list } from "./helpers/listPage.ts";
+import { chooseOption } from "./helpers/zeronSelect.ts";
 
-const { i18n, locale } = await createI18n(["settings", "common"], "en");
+// The console Switch captures the pointer on press; jsdom has no pointer capture or Web Animations API.
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
+if (!("getAnimations" in dom.window.Element.prototype)) {
+  Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
+}
+
+const { i18n, locale } = await createI18n(["settings", "common", "deployments"], "en");
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
 const AICard = (await import("../src/pages/settings/AIConfigCard.tsx")).default;
 
 const ai = locale.settings.ai as Record<string, any>;
@@ -95,12 +104,14 @@ function stubAPI(rows: ReturnType<typeof stored>[]) {
 const fakes: { restore(): void }[] = [];
 afterEach(() => {
   cleanup();
+  message.destroy();
   while (fakes.length) fakes.pop()!.restore();
 });
 
 function renderCard() {
   return render(
     <I18nextProvider i18n={i18n}>
+      <FeedbackHost />
       <AICard />
     </I18nextProvider>,
   );
@@ -140,6 +151,9 @@ test("editing a service prefills it and changes only what was edited", async () 
   assert.equal(key.getAttribute("placeholder"), ai.keyKeep);
   await user.clear(name);
   await user.type(name, "renamed");
+  await user.keyboard("{Enter}");
+  assert.equal(fake.calls.updated.length, 0);
+  assert.ok(dialog.isConnected);
   await user.click(within(dialog).getByRole("button", { name: common.save }));
   await waitFor(() => assert.equal(fake.calls.updated.length, 1));
   const { id, body } = fake.calls.updated[0];
@@ -159,6 +173,7 @@ test("a new key typed on an edit is sent, and the row follows it", async () => {
   await user.click(screen.getByRole("button", { name: common.edit }));
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByLabelText(ai.upstreamKey), "sk-replaced");
+  assert.ok(!within(dialog).getByLabelText(ai.upstreamKey).getAttribute("value"), "a typed key must not be serialized");
   await user.click(within(dialog).getByRole("button", { name: common.save }));
   await waitFor(() => assert.equal(fake.calls.updated.length, 1));
   assert.equal(fake.calls.updated[0].body.api_key, "sk-replaced");
@@ -304,10 +319,15 @@ test("the default service's own dialog does not offer to unset it", async () => 
   // primary is the service in use, and the table lists it first.
   await user.click(screen.getAllByRole("button", { name: common.edit })[0]);
   const dialog = await screen.findByRole("dialog");
-  const toggle = within(dialog).getByRole("switch", { name: ai.setDefault }) as HTMLButtonElement;
+  const toggle = within(dialog).getByRole("switch", { name: ai.setDefault });
   assert.equal(toggle.getAttribute("aria-checked"), "true");
-  assert.equal(toggle.disabled, true);
+  assert.equal(toggle.hasAttribute("data-disabled"), true);
   assert.ok(within(dialog).getByText(ai.defaultLocked));
+  toggle.focus();
+  await user.keyboard(" ");
+  assert.equal(toggle.getAttribute("aria-checked"), "true");
+  await user.click(within(dialog).getByRole("button", { name: common.save }));
+  await waitFor(() => assert.equal(fake.calls.updated[0]?.body.is_default, true));
 });
 
 // Moving the assistant to another service stays available: that is the way the
@@ -320,10 +340,10 @@ test("a service that is not in use can still be made the default", async () => {
   await screen.findByText("spare");
   await user.click(screen.getAllByRole("button", { name: common.edit })[1]);
   const dialog = await screen.findByRole("dialog");
-  const toggle = within(dialog).getByRole("switch", { name: ai.setDefault }) as HTMLButtonElement;
+  const toggle = within(dialog).getByRole("switch", { name: ai.setDefault });
   assert.equal(toggle.getAttribute("aria-checked"), "false");
-  assert.equal(toggle.disabled, false);
-  assert.equal(within(dialog).queryByText(ai.defaultLocked), null);
+  assert.equal(toggle.hasAttribute("data-disabled"), false);
+  assert.equal(Boolean(within(dialog).queryByText(ai.defaultLocked)), false);
   // And the save carries it, so the move happens as the switch says it will.
   await user.click(toggle);
   await user.click(within(dialog).getByRole("button", { name: common.save }));
@@ -341,13 +361,13 @@ test("deleting the service in use says which one the assistant moved to", async 
   const user = userEvent.setup({ document: dom.window.document });
   await screen.findByText("primary");
   await user.click(screen.getAllByRole("button", { name: common.delete })[0]);
-  const buttons = await screen.findAllByRole("button", { name: common.delete });
-  await user.click(buttons[buttons.length - 1]);
+  const popover = (await screen.findByText(ai.deleteConfirm.replace("{{name}}", "primary"))).closest("[data-slot=popover-content]") as HTMLElement;
+  await user.click(within(popover).getByRole("button", { name: common.delete }));
   await waitFor(() => assert.deepEqual(fake.calls.deleted, [1]));
   // The replacement is named: the row that took over is where the assistant's
   // reads now go, and the operator is told so instead of inferring it.
   assert.ok(await screen.findByText(ai.deletedPromoted.replace("{{name}}", "spare")));
-  await waitFor(() => assert.equal(screen.queryByText("primary"), null));
+  await waitFor(() => assert.equal(Boolean(screen.queryByText("primary")), false));
   assert.ok(screen.getByText("spare"));
 });
 
@@ -360,20 +380,18 @@ test("deleting a spare service says only that it was deleted", async () => {
   const user = userEvent.setup({ document: dom.window.document });
   await screen.findByText("spare");
   await user.click(screen.getAllByRole("button", { name: common.delete })[1]);
-  const buttons = await screen.findAllByRole("button", { name: common.delete });
-  await user.click(buttons[buttons.length - 1]);
+  const popover = (await screen.findByText(ai.deleteConfirm.replace("{{name}}", "spare"))).closest("[data-slot=popover-content]") as HTMLElement;
+  await user.click(within(popover).getByRole("button", { name: common.delete }));
   await waitFor(() => assert.deepEqual(fake.calls.deleted, [2]));
   assert.ok(await screen.findByText(ai.deleted));
-  await waitFor(() => assert.equal(screen.queryByText("spare"), null));
+  await waitFor(() => assert.equal(Boolean(screen.queryByText("spare")), false));
   // The service in use is untouched.
   assert.ok(screen.getByText("primary"));
 });
 
 /** chooseProxy picks a proxy mode from the dialog's proxy select. */
-async function chooseProxy(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, label: string) {
-  await user.click(within(dialog).getByLabelText(ai.proxy));
-  const options = await screen.findAllByText(label);
-  await user.click(options[options.length - 1]);
+async function chooseProxy(_user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, label: string) {
+  await chooseOption(within(dialog).getByRole("combobox", { name: ai.proxy }), label);
 }
 
 async function openAdd(fake: ReturnType<typeof stubAPI>) {
@@ -390,11 +408,10 @@ async function openAdd(fake: ReturnType<typeof stubAPI>) {
 // The preset table is the server's: choosing a preset fills its address,
 // model and image switch from the dictionary, so the two cannot disagree.
 test("choosing a preset fills the server's address, model and image switch", async () => {
-  const { user, dialog } = await openAdd(stubAPI([]));
+  const { dialog } = await openAdd(stubAPI([]));
   const image = within(dialog).getByRole("switch", { name: ai.imageInput });
   assert.equal(image.getAttribute("aria-checked"), "true");
-  await user.click(within(dialog).getByLabelText(ai.preset));
-  await user.click(await screen.findByText(ai.presetName.bailian));
+  await chooseOption(within(dialog).getByRole("combobox", { name: ai.preset }), ai.presetName.bailian);
   await waitFor(() =>
     assert.equal((within(dialog).getByLabelText(ai.baseUrl) as HTMLInputElement).value, "https://dashscope.aliyuncs.com/compatible-mode/v1"),
   );
@@ -420,7 +437,7 @@ test("the dialog waits for the preset dictionary and offers a retry when it fail
   })();
   assert.ok(await within(dialog).findByText(ai.presetsFailed.replace("{{detail}}", "gateway timeout")));
   assert.equal(screen.queryByRole("status", { name: ai.presetsLoading }), null);
-  assert.equal(within(dialog).queryByLabelText(ai.name), null);
+  assert.equal(Boolean(within(dialog).queryByLabelText(ai.name)), false);
   assert.equal((within(dialog).getByRole("button", { name: common.add }) as HTMLButtonElement).disabled, true);
   await user.click(within(dialog).getByRole("button", { name: ai.retry }));
   assert.ok(await within(dialog).findByLabelText(ai.name));
@@ -433,7 +450,7 @@ test("a custom proxy is asked for, required, and sent with the test and the save
   // Management is the default and says where its proxy comes from.
   assert.ok(within(dialog).getByText(ai.proxyModeHint.management));
   assert.ok(within(dialog).getByText(ai.proxyMode.management));
-  assert.equal(within(dialog).queryByLabelText(ai.proxyUrl), null);
+  assert.equal(Boolean(within(dialog).queryByLabelText(ai.proxyUrl)), false);
   await chooseProxy(user, dialog, ai.proxyMode.custom);
   const proxy = await within(dialog).findByLabelText(ai.proxyUrl);
   await user.type(within(dialog).getByLabelText(ai.name), "via-proxy");
@@ -537,4 +554,30 @@ test("the image check sets the switch from what the model answered", async () =>
   await user.click(within(dialog).getByRole("button", { name: common.save }));
   await waitFor(() => assert.equal(fake.calls.updated.length, 1));
   assert.equal(fake.calls.updated[0].body.image_input, true);
+});
+
+test("manual input and preset changes clear corrected connection errors", async () => {
+  const { dialog, user } = await openAdd(stubAPI([]));
+  const view = within(dialog);
+  await chooseOption(view.getByRole("combobox", { name: ai.preset }), ai.presetName.custom);
+  await user.click(view.getByRole("button", { name: ai.test }));
+  assert.ok(await view.findByText(ai.baseUrlRequired));
+  assert.ok(view.getByText(ai.modelRequired));
+  await user.type(view.getByLabelText(ai.model), "custom");
+  assert.equal(Boolean(view.queryByText(ai.modelRequired)), false);
+  await chooseOption(view.getByRole("combobox", { name: ai.preset }), ai.presetName.bailian);
+  assert.equal(Boolean(view.queryByText(ai.baseUrlRequired)), false);
+});
+
+test("an empty stored preset explains why saving is blocked", async () => {
+  const fake = stubAPI([stored({ preset: "" })]);
+  fakes.push(fake);
+  renderCard();
+  const user = userEvent.setup({ document: dom.window.document });
+  await screen.findByText("primary");
+  await user.click(screen.getByRole("button", { name: common.edit }));
+  const view = within(await screen.findByRole("dialog"));
+  await user.click(view.getByRole("button", { name: common.save }));
+  assert.ok(view.getByText(i18n.t("yieldPolicy.error.required", { ns: "deployments", field: ai.preset })));
+  assert.equal(fake.calls.updated.length, 0);
 });

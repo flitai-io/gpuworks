@@ -1,13 +1,9 @@
-import {
-  Alert,
-  Button,
-  Form,
-  Input,
-  Popconfirm,
-  Space,
-  Typography,
-} from "antd";
-import { EditOutlined, UndoOutlined } from "@ant-design/icons";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { Button } from "../../components/ui/button";
+import { Alert } from "../../pages/DeploymentControls";
+import { AutoTextarea } from "../../ui-kit/AutoTextarea";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
 import type {
   EvaluateResponse,
   EvaluateRankCommand,
@@ -43,8 +39,8 @@ export default function DeployRuntimeCommand({
   error: string | null;
 }) {
   const { t } = useTranslation("deploy");
-  const form = Form.useFormInstance();
-  const commandMode = Form.useWatch("command_mode", { form, preserve: true });
+  const form = useDeployFormInstance();
+  const commandMode = useDeployWatch("command_mode", { form, preserve: true });
   const manual = commandMode === "manual";
   // A PD draft previews one launch per rank of every role unit (decode
   // first, then prefill; a multi-node unit's follower ranks after its own);
@@ -113,44 +109,40 @@ export default function DeployRuntimeCommand({
     <section className="deploy-runtime-command">
       <div className="deploy-runtime-command-heading">
         <div>
-          <Typography.Text strong>{t("runtimeCommand.title")}</Typography.Text>
-          <Typography.Text type="secondary">
+          <strong>{t("runtimeCommand.title")}</strong>
+          <span className="text-fg-muted">
             {t("runtimeCommand.description")}
-          </Typography.Text>
+          </span>
           {result && (
-            <Typography.Text type="warning">
+            <span className="text-fg-warning">
               {result.requested_api_port
                 ? t("runtimeCommand.dynamicBindingsFixedPort", { port: result.requested_api_port })
                 : t("runtimeCommand.dynamicBindings")}
-            </Typography.Text>
+            </span>
           )}
         </div>
-        <Space>
+        <span className="inline-flex items-center gap-2">
           {!manual ? (
-            <Popconfirm
+            <ConfirmPopover
+              key={String(canEdit)}
               title={t("runtimeCommand.enterTitle")}
-              description={t("runtimeCommand.enterDescription")}
-              okText={t("runtimeCommand.enter")}
+              confirmText={t("runtimeCommand.enter")}
               cancelText={t("shared.cancel")}
               onConfirm={enterManualMode}
-              disabled={!canEdit}
-            >
-              <Button icon={<EditOutlined />} disabled={!canEdit}>
+              trigger={<Button disabled={!canEdit} variant="tertiary" leadingIcon={ConsoleIcon.edit}>
                 {t("runtimeCommand.edit")}
-              </Button>
-            </Popconfirm>
+              </Button>}
+            >{t("runtimeCommand.enterDescription")}</ConfirmPopover>
           ) : (
-            <Popconfirm
+            <ConfirmPopover
               title={t("runtimeCommand.returnTitle")}
-              description={t("runtimeCommand.returnDescription")}
-              okText={t("runtimeCommand.discardAndReturn")}
+              confirmText={t("runtimeCommand.discardAndReturn")}
               cancelText={t("runtimeCommand.continueEditing")}
               onConfirm={returnToForm}
-            >
-              <Button icon={<UndoOutlined />}>
+              trigger={<Button variant="tertiary" leadingIcon={ConsoleIcon.history}>
                 {t("runtimeCommand.return")}
-              </Button>
-            </Popconfirm>
+              </Button>}
+            >{t("runtimeCommand.returnDescription")}</ConfirmPopover>
           )}
           <CopyButton
             type="default"
@@ -162,13 +154,10 @@ export default function DeployRuntimeCommand({
                 : generatedPreview
             }
           />
-        </Space>
+        </span>
       </div>
       {multiRank && (
-        <Alert
-          type="info"
-          showIcon
-          message={
+        <Alert type="info" showIcon message={
             manual
               ? t("catalog.sharedManualCommand")
               : draft
@@ -176,8 +165,7 @@ export default function DeployRuntimeCommand({
                 : draftUnavailable
                   ? warningText(t, draftUnavailable)
                   : t("catalog.multiRankManualUnavailable")
-          }
-          description={
+          } description={
             manual &&
             variables.length > 0 && (
               <p className="deploy-manual-variables">
@@ -187,25 +175,17 @@ export default function DeployRuntimeCommand({
                 ))}
               </p>
             )
-          }
-        />
+          } />
       )}
       {manual && (
         <>
-          <Alert
-            type="warning"
-            showIcon
-            message={t("runtimeCommand.manualWarning")}
-          />
-          <Form.Item
+          <Alert type="warning" showIcon message={t("runtimeCommand.manualWarning")} />
+          <DeployField
             name="container_cmd"
             rules={[{ required: true, whitespace: true, message: t("runtimeCommand.required") }]}
           >
-            <Input.TextArea
-              autoSize={{ minRows: 3, maxRows: 10 }}
-              className="deploy-command-editor"
-            />
-          </Form.Item>
+            <AutoTextarea className="deploy-command-editor" minRows={3} maxRows={10} />
+          </DeployField>
           {portWarnings.map((warning) => (
             <Notice
               key={warningKey(warning)}
@@ -238,8 +218,8 @@ export default function DeployRuntimeCommand({
           return (
             <div className="deploy-rank-launch" key={index}>
               {launches.length > 1 && (
-                <Space>
-                  <Typography.Text>rank {rank}</Typography.Text>
+                <span className="inline-flex items-center gap-2">
+                  <span>rank {rank}</span>
                   {"node_rank" in launch && !("pd_label" in launch) && (
                     <span>
                       {[
@@ -257,7 +237,7 @@ export default function DeployRuntimeCommand({
                     label={t("catalog.copyRank", { rank })}
                     text={copied}
                   />
-                </Space>
+                </span>
               )}
               <pre>{text.command}</pre>
               {text.environment && (

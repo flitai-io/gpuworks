@@ -45,11 +45,11 @@ def form(page, t, editing=False):
 
 
 def type_control(dialog, t, kind):
-    return dialog.get_by_role('tab', name=t['type'][kind], exact=True)
+    return dialog.get_by_role('radio', name=t['type'][kind], exact=True)
 
 
 def expect_type(control, selected=True):
-    expect(control).to_have_attribute('aria-selected', 'true' if selected else 'false')
+    expect(control).to_have_attribute('aria-checked', 'true' if selected else 'false')
 
 
 def choose_type(dialog, t, kind):
@@ -251,24 +251,23 @@ def exercise_create_inflight(page, dialog, t, name, roles, body, bad_http, conso
 # → 精确POST+独立GET → 刷新打开编辑确认类型/角色回填 → UI删除+GET404+列表恢复；仅定义，无网络运行时声明。
 def exercise_minimum_network(page, server, t, name, network_id, result):
     """Minimum host-ethernet create: empty optionals, list row, and one small attach button."""
-    resolved_title = t['detail']['resolved'].replace('{{count}}', '0')
+    resolved_title = t['detail']['loadedNodes'].replace('{{count}}', '0')
     resolved = page.get_by_role('dialog')
     expect(resolved.get_by_role('heading', name=resolved_title, exact=True)).to_be_visible()
     table = resolved.locator('.resource-table')
     expect(table).to_have_count(1)
     expect(table.locator('table')).to_have_count(1)
     expect(table.locator('thead')).to_have_css('height', '36px')
-    attach = button(page, t['actions']['attach'])
+    attach = button(page, t['detail']['attachNodes'])
     expect(attach).to_have_count(1)
     expect(attach).to_be_visible()
     expect(attach).to_have_css('height', '28px')
-    cidr = resolved.get_by_role('rowheader', name=t['selector']['cidr'], exact=True).locator('..')
-    interface = resolved.get_by_role('rowheader', name=t['selector']['interface'], exact=True).locator('..')
-    expect(cidr).to_have_count(1)
-    expect(interface).to_have_count(1)
-    expect(cidr).to_contain_text('—')
-    expect(interface).to_contain_text('—')
-    expect(page.get_by_text(t['detail']['noAttachments'], exact=True)).to_be_visible()
+    for key in ('cidr', 'interface'):
+        item = resolved.locator('[data-slot=detail-list-item]').filter(has=page.get_by_text(t['selector'][key], exact=True))
+        expect(item).to_have_count(1)
+        expect(item.locator('[data-slot=detail-list-label]')).to_have_text(t['selector'][key])
+        expect(item.locator('[data-slot=detail-list-value]')).to_have_text('—')
+    expect(table.get_by_text(t['detail']['noNodes'], exact=True)).to_be_visible()
     result['last_step'] = 'selector-table'
     page.goto(server.base + '/networks')
     expect(page.get_by_role('heading', name=t['title'], exact=True)).to_be_visible()
@@ -278,7 +277,6 @@ def exercise_minimum_network(page, server, t, name, network_id, result):
     expect(row.get_by_text(t['selector']['none'], exact=True)).to_be_visible()
     edit = button(row, t['actions']['edit'])
     expect(edit).to_have_count(1)
-    expect(edit).to_have_class(re.compile(r'\bant-btn-text\b'))
     edit.click()
     editing = form(page, t, True)
     expect(editing.get_by_role('textbox', name=t['form']['name'], exact=True)).to_have_value(name)
@@ -301,7 +299,6 @@ def exercise_minimum_network(page, server, t, name, network_id, result):
         'detail_cidr_empty': True,
         'detail_interface_empty': True,
         'not_attached': True,
-        'edit_button_text': True,
         'edit_backfill': True,
         'edit_password_fields': 0,
         'resolved_table_header_36': True,
@@ -359,7 +356,13 @@ def exercise_full_optional(page, server, t, name, evidence):
 
 def exercise_role_tooltip(page, dialog, t):
     """One tooltip on a role Accelerator RDMA cannot carry, then restore ethernet."""
+    # The message nests the type names: $t(networks:typeGroup.accelerator) and below.
     reason = t['form']['roleNotOnType']
+    while (nested := re.search(r'\$t\(networks:([\w.]+)\)', reason)):
+        value = t
+        for part in nested[1].split('.'):
+            value = value[part]
+        reason = reason.replace(nested[0], value)
     label = t['role']['storage_sync']
     choose_type(dialog, t, 'accelerator_rdma')
     span = dialog.get_by_label(f'{label}: {reason}', exact=True)
@@ -419,7 +422,7 @@ def test_type_role_combination(page, server, result, locale, key, baseline, bad_
     result["create_inventory"] = exercise_network_create_inventory(dialog, t)
     evidence.append({"layer": "ui", "create_inventory": result["create_inventory"]})
     expect_type(type_control(dialog, t, TYPES[0]))
-    expect(dialog.get_by_role('tab')).to_have_count(len(TYPES))
+    expect(dialog.get_by_role('radio')).to_have_count(len(TYPES))
     expect(dialog.get_by_role('checkbox')).to_have_count(3)
     for role in ROLES:
         expect(role_control(dialog, t, role)).not_to_be_checked()

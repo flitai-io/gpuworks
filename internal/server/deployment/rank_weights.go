@@ -77,10 +77,12 @@ func checkRankWeightsPD(selection templateSelection, pd bool) error {
 // group never mixes commits or mirrors.
 func (s *Service) resolveRankWeights(selection *templateSelection, rank0 *store.Model, template string) error {
 	selection.RankWeights = nil
+	selection.pendingRankModels = nil
 	if !deploy.RankScopedSubfolder(template) || rank0 == nil {
 		return nil
 	}
 	ranks := max(selection.WeightRanks, 1)
+	selection.pendingRankModels = map[int]*store.Model{0: rank0}
 	selection.RankWeights = append(selection.RankWeights, deploy.RankWeight{Rank: 0, Subfolder: rank0.ArtifactSubfolder, StoreModelID: rank0.ID})
 	for rank := 1; rank < ranks; rank++ {
 		source := weightSource{Provider: rank0.Source, RepoID: rank0.SourceID, Revision: rank0.Revision, Subfolder: deploy.ExpandRankSubfolder(template, rank)}
@@ -89,6 +91,7 @@ func (s *Service) resolveRankWeights(selection *templateSelection, rank0 *store.
 			return fmt.Errorf("rank %d weights %s: %w", rank, source.Subfolder, err)
 		}
 		s.applyCatalogEstimationConfig(selection, model)
+		selection.pendingRankModels[rank] = model
 		selection.RankWeights = append(selection.RankWeights, deploy.RankWeight{Rank: rank, Subfolder: model.ArtifactSubfolder, StoreModelID: model.ID})
 	}
 	return nil
@@ -111,6 +114,10 @@ func (s *Service) resolveComponentModel(selection *templateSelection, component 
 		return fmt.Errorf("component %s weights: %w", component.Name, err)
 	}
 	component.StoreModelID = model.ID
+	if selection.pendingComponentModels == nil {
+		selection.pendingComponentModels = map[string]map[int]*store.Model{}
+	}
+	selection.pendingComponentModels[component.Name] = map[int]*store.Model{0: model}
 	if !scoped {
 		return nil
 	}
@@ -122,6 +129,7 @@ func (s *Service) resolveComponentModel(selection *templateSelection, component 
 		if err != nil {
 			return fmt.Errorf("component %s rank %d weights %s: %w", component.Name, rank, source.Subfolder, err)
 		}
+		selection.pendingComponentModels[component.Name][rank] = rankModel
 		component.RankWeights = append(component.RankWeights, deploy.RankWeight{Rank: rank, Subfolder: rankModel.ArtifactSubfolder, StoreModelID: rankModel.ID})
 	}
 	return nil
@@ -174,10 +182,14 @@ func (s *Service) weightTargets(selection templateSelection, model *store.Model,
 	out := make([]weightTarget, 0, len(selection.RankWeights))
 	for _, weight := range selection.RankWeights {
 		rankModel := model
-		if weight.StoreModelID != model.ID {
-			var err error
-			if rankModel, err = s.d.Store.GetModel(weight.StoreModelID); err != nil {
-				return nil, err
+		if weight.Rank != 0 {
+			if pending := selection.pendingRankModels[weight.Rank]; pending != nil {
+				rankModel = pending
+			} else if weight.StoreModelID != model.ID {
+				var err error
+				if rankModel, err = s.d.Store.GetModel(weight.StoreModelID); err != nil {
+					return nil, err
+				}
 			}
 		}
 		nodes := targets

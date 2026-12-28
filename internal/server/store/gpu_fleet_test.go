@@ -126,3 +126,25 @@ func TestNodeCardLayoutsReadsTopologyAndCardNames(t *testing.T) {
 		t.Fatalf("empty = %v %v", empty, err)
 	}
 }
+
+func TestOnlineGPUGroupsNativeVFRequiresDocker(t *testing.T) {
+	s := newTestStore(t)
+	n, err := s.RegisterNode("vf", HashToken("test"), "vf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := GPU{NodeID: n.ID, Name: "P800 OAM VF", Vendor: "kunlunxin", ArchID: "kl3", PhysicalFunctionBDF: "0000:07:00.0", MemoryTotal: 24 << 30}
+	if err := s.db.Create(&g).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, driver := range []string{"nerdctl", "docker"} {
+		n.State, n.OS, n.Arch, n.RuntimeDriver = NodeStateOnline, "linux", "amd64", driver
+		if err := s.db.Model(n).Select("State", "OS", "Arch", "RuntimeDriver").Updates(n).Error; err != nil {
+			t.Fatal(err)
+		}
+		groups, err := s.OnlineGPUGroups()
+		if err != nil || len(groups) != 1 || (groups[0].Cards == 1) != n.CardTakesWork(g) || n.CardTakesWork(g) != (driver == "docker") {
+			t.Fatalf("%s: %+v %v", driver, groups, err)
+		}
+	}
+}

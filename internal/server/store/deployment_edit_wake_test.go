@@ -27,7 +27,7 @@ func TestEditDeploymentWakeWritesItsOrderWithIt(t *testing.T) {
 		next := *read
 		next.QuickParams = `{"max_model_len":4096}`
 		before := time.Now().UTC().Add(-time.Second)
-		if _, err := st.EditDeployment(read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyNone, Wake: true, WakeRecord: wake}); err != nil {
+		if _, err := st.EditDeployment(testAudit(), read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyNone, Wake: true, WakeRecord: wake}); err != nil {
 			t.Fatal(err)
 		}
 		at, ok, err := st.LatestWakeOrderAt(read.ID, []string{"ew-asleep"}, before)
@@ -57,7 +57,7 @@ func TestEditDeploymentWakeWritesItsOrderWithIt(t *testing.T) {
 		read, _ = st.GetDeployment(read.ID)
 		next := *read
 		next.QuickParams = `{"max_model_len":4096}`
-		if _, err := st.EditDeployment(read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: "sideways", Wake: true, WakeRecord: wake}); err == nil {
+		if _, err := st.EditDeployment(testAudit(), read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: "sideways", Wake: true, WakeRecord: wake}); err == nil {
 			t.Fatal("unknown apply accepted")
 		}
 		if rows, _ := st.DeploymentEventsByCode(read.ID, []string{EventWakeOrdered}, 10); len(rows) != 0 {
@@ -71,7 +71,7 @@ func TestEditDeploymentWakeWritesItsOrderWithIt(t *testing.T) {
 		st, read := editFixture(t, DeployActive, Instance{UUID: "ew-awake", State: proto.InstRunning, DesiredStateJSON: `{"uuid":"ew-awake","desired_sleep":0}`})
 		next := *read
 		next.QuickParams = `{"max_model_len":4096}`
-		if _, err := st.EditDeployment(read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyNone, Wake: true, WakeRecord: wake}); err != nil {
+		if _, err := st.EditDeployment(testAudit(), read, readReqs(t, st, read.ID), DeploymentEdit{Next: &next, Apply: EditApplyNone, Wake: true, WakeRecord: wake}); err != nil {
 			t.Fatal(err)
 		}
 		if rows, _ := st.DeploymentEventsByCode(read.ID, []string{EventWakeOrdered}, 10); len(rows) != 0 {

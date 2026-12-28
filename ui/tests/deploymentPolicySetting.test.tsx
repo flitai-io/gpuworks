@@ -1,3 +1,4 @@
+import { checkSettingsHelp } from "./helpers/settingsHelp.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { afterEach, test } from "node:test";
@@ -26,6 +27,7 @@ await i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
+const { FeedbackHost } = await import("../src/ui-kit/feedback");
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEventModule = await import("@testing-library/user-event");
 const userEvent = userEventModule.default ?? userEventModule;
@@ -58,7 +60,7 @@ function stubAPI(settingsValue: Record<string, unknown> | Error, putError?: Erro
 
 function renderCard() {
   render(
-    <I18nextProvider i18n={i18n}>
+    <I18nextProvider i18n={i18n}><FeedbackHost />
       <DeploymentPolicyCard />
     </I18nextProvider>,
   );
@@ -76,6 +78,7 @@ test("shows the stored start timeout and saves only that field", async () => {
     await waitFor(() => assert.equal(card.input().value, "1800"));
 
     const user = userEvent.setup({ document: dom.window.document });
+    await checkSettingsHelp(user, i18n.t("common:helpTip.label"), text("startTimeoutHint").replace("{{min}}", "60").replace("{{max}}", "86400"), text("startTimeoutHelp"));
     await user.clear(card.input());
     await user.type(card.input(), "3600");
     await user.click(card.save());
@@ -159,7 +162,7 @@ test("shows the stored headroom and saves it beside the start timeout", async ()
     assert.equal(headroomInputs().floor.value, "4");
     assert.ok(screen.getByText(text("foreignHeadroom")));
     assert.ok(screen.getByText(text("foreignHeadroomHint")));
-    assert.equal(screen.queryByText(settingsLocale.deployment.warning.noForeignHeadroom), null);
+    assert.equal(Boolean(screen.queryByText(settingsLocale.deployment.warning.noForeignHeadroom)), false);
 
     const user = userEvent.setup({ document: dom.window.document });
     await user.clear(headroomInputs().pct);
@@ -183,7 +186,7 @@ test("keeping no headroom is allowed, warned about, and stored as zeros", async 
     await user.clear(headroomInputs().pct);
     await user.type(headroomInputs().pct, "0");
     // A floor still stands: something is kept, so nothing to warn about.
-    assert.equal(screen.queryByText(settingsLocale.deployment.warning.noForeignHeadroom), null);
+    assert.equal(Boolean(screen.queryByText(settingsLocale.deployment.warning.noForeignHeadroom)), false);
     await user.clear(headroomInputs().floor);
     await user.type(headroomInputs().floor, "0");
     assert.ok(await screen.findByText(settingsLocale.deployment.warning.noForeignHeadroom));
@@ -220,7 +223,7 @@ test("a server that serves no headroom is not asked to store one", async () => {
   try {
     const card = renderCard();
     await waitFor(() => assert.equal(card.input().value, "1800"));
-    assert.equal(screen.queryByText(text("foreignHeadroom")), null);
+    assert.equal(Boolean(screen.queryByText(text("foreignHeadroom"))), false);
     const user = userEvent.setup({ document: dom.window.document });
     await user.click(card.save());
     await waitFor(() => assert.deepEqual(stub.puts, [{ key: "deployment", value: { start_timeout_sec: 1800 } }]));

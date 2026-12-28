@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -45,6 +46,9 @@ const (
 	// ActionRetentionSet is the only action whose event carries the
 	// retention days.
 	ActionRetentionSet = "audit.retention_set"
+	// ActionRestore records that a backup restored the database to an earlier
+	// chain head (ADR 0104 decision 9).
+	ActionRestore = "audit.restore"
 )
 
 // The length limits of the text fields, in bytes.
@@ -189,21 +193,21 @@ func NormalizeBatch(events []Event) ([]Event, error) {
 	return batch, nil
 }
 
-func knownActorKind(kind string) bool {
-	switch kind {
-	case ActorSession, ActorPlatformToken, ActorAPIKey, ActorSystem, ActorExtension, ActorEnrollmentToken, ActorClusterMember:
-		return true
-	}
-	return false
+// ActorKinds lists the kinds of actor.
+func ActorKinds() []string {
+	return []string{ActorSession, ActorPlatformToken, ActorAPIKey, ActorSystem, ActorExtension, ActorEnrollmentToken, ActorClusterMember}
 }
+
+// Results lists the results.
+func Results() []string { return []string{ResultOK, ResultRefused, ResultFailed} }
+
+func knownActorKind(kind string) bool { return slices.Contains(ActorKinds(), kind) }
 
 func actorHasUser(kind string) bool {
 	return kind == ActorSession || kind == ActorPlatformToken || kind == ActorAPIKey
 }
 
-func knownResult(result string) bool {
-	return result == ResultOK || result == ResultRefused || result == ResultFailed
-}
+func knownResult(result string) bool { return slices.Contains(Results(), result) }
 
 // cleanText replaces invalid UTF-8 and control characters, then cuts the text
 // to at most limit bytes without splitting a character.

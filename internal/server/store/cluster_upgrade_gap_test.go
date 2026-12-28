@@ -182,17 +182,17 @@ func TestAJoinedMemberWaitsForAMigrationBelowTheHighestApplied(t *testing.T) {
 	if err := st.db.Exec(`DELETE FROM schema_migrations WHERE version = ?`, below.Version).Error; err != nil {
 		t.Fatal(err)
 	}
-	if class, err := classifyJoinedSchemaClass(ctx, st.db, expected); err != nil || class != joinedSchemaPending {
+	if class, err := classifyJoinedSchemaClass(ctx, st.db, expected, false); err != nil || class != joinedSchemaPending {
 		t.Fatalf("schema without migration %d: class %d, %v; want pending", below.Version, class, err)
 	}
-	if legacy, err := classifyJoinedSchema(ctx, st.db, expected); !errors.Is(err, ErrSchemaUpgradePending) || legacy {
+	if legacy, err := classifyJoinedSchema(ctx, st.db, expected, false); !errors.Is(err, ErrSchemaUpgradePending) || legacy {
 		t.Fatalf("owner of the schema: legacy %v, %v; want ErrSchemaUpgradePending", legacy, err)
 	}
 	// A marker under another name is still not this executable's schema.
 	if err := st.db.Exec(`UPDATE schema_migrations SET name = 'from_another_branch' WHERE version = ?`, plainMigrations[len(plainMigrations)-1].Version).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := classifyJoinedSchemaClass(ctx, st.db, expected); !errors.Is(err, ErrSchemaIncompatible) {
+	if _, err := classifyJoinedSchemaClass(ctx, st.db, expected, false); !errors.Is(err, ErrSchemaIncompatible) {
 		t.Fatalf("a marker under another name: %v; want ErrSchemaIncompatible", err)
 	}
 }

@@ -11,6 +11,8 @@ All T-Head PPU-ZW810E specs consume the official [`Tencent-Hunyuan/Hy4.1-flash-I
 | `int4-sglang-ppu-810e-tp8-dfly21` | **8 × PPU-ZW810E (96 GiB)** | INT4 W4A16 + HBM Engram · BF16 KV **1.07M** · DFly2.1 (`draft=8`) | **Fastest single-stream + full 1M native BF16 KV**: **307.4 tok/s** JSON (3.68×), **226.5 tok/s** math, **1,550.2 tok/s** at C=64 (`61.0 tok/s/req`) |
 | `int4-sglang-ppu-810e-tp4-dfly21` | **4 × PPU-ZW810E (96 GiB)** | INT4 W4A16 + HBM Engram · BF16 KV **546K** · DFly2.1 (`draft=8`) | **Half-node / highest per-GPU efficiency**: **289.1 tok/s** JSON, **231.8 tok/s** math, **1,292.0 tok/s** at C=64 (**323 tok/s/GPU**, +67% efficiency vs TP8); deploy `replicas=2` on an 8-card node |
 | `int4-sglang-ppu-810e-tp8-throughput` | **8 × PPU-ZW810E (96 GiB)** | INT4 W4A16 + HBM Engram · BF16 KV **1.08M** · No-DFly | **Ultra-high concurrency**: **2,004.0 tok/s** E2E at C=64 (**2,735 tok/s** steady peak), **2,704.5 tok/s** E2E at C=256 (**6,074.0 tok/s** steady decode peak, 14% KV usage) |
+| `int4-sglang-ppu-810e-tp4-dfly21-1m-stream` | **4 × PPU-ZW810E (96 GiB)** | INT4 W4A16 + host Engram · BF16 KV **1,048,832** | Concurrent long prompts with steadier streaming on one node |
+| `int4-sglang-ppu-810e-tp8-dfly21-1m-fast-decode` | **8 × PPU-ZW810E (96 GiB)** | INT4 W4A16 + HBM Engram · BF16 KV **1,048,832** | Concurrent long prompts with steadier streaming on one node |
 | `w4a8-sglang-hygon-bw-tp8-dfly21` | **8 × Hygon BW (64 GiB)** | W4A8 + CPU FP8 Engram · BF16 KV **651K** · DFly2.1 (`draft=6`) | **8-card Hygon BW low latency + >1K tok/s C=32**: **166.4 tok/s** C=1 code (**203.0** math / **177.1** code at `draft=8`), **1,012.4 tok/s** at C=32, **94%** GSM8K-100 |
 | `w4a8-sglang-hygon-bw-tp8-dfly21-fp8kv` | **8 × Hygon BW (64 GiB)** | W4A8 + CPU FP8 Engram · **Native 1M FP8 LUT KV (1.02M)** · DFly2.1 | **8-card Hygon BW native 1M context**: 256-entry L1 LUT Split-K Sparse MLA with 1,023,488-token HBM KV pool, **829.5 tok/s** at C=32, **91%** GSM8K-100 |
 | `w4a8-sglang-hygon-bw-tp4-dfly21` | **4 × Hygon BW (64 GiB)** | W4A8 + CPU FP8 Engram · BF16 KV **459K** · DFly2.1 (`draft=6`) | **4-card deployment & 2×4-card DP2 throughput**: **811.0 tok/s** single instance at C=32; `replicas=2` on 8 cards delivers **1,719.6 tok/s** at C=64 and **9,108.9 tok/s** 4K×16 prefill |
@@ -29,7 +31,7 @@ All T-Head PPU-ZW810E specs consume the official [`Tencent-Hunyuan/Hy4.1-flash-I
 
 - **Bit-exact SAIL DeepGEMM W4A16 nopad MoE**: repacks official `compressed-tensors` `pack-quantized` INT4 routed experts (`group_size=128`) into Marlin layout with bit-exact 4× scale expansion (`group_size=128 -> 32`, `0.0000` max error, `1.000000` cosine) and dispatches via `m_grouped_gemm_w4a16_nopad` (`SGLANG_SAIL_DEEPGEMM_MOE_TP_FUSED=0`, 1.65×–2.74× faster than fused W4A16 on PPU-ZW810E).
 - **SM 8.0 native FP8/INT4 linear dequantization & INT8 IndexPool**: converts block-FP8 (`128×128`) attention projections and compact DFly2.1 `logit_correction` linears on GPU at load time via a 256-entry IEEE E4M3FN lookup table into BF16 (`acblas` BF16 Tensor Cores); replaces SM 8.9 `float8e4nv` instructions in `FlashIndexPool` with symmetric INT8 (`[-127, 127]` + FP32 scale) plus short-context extend dense window bypass (`GPUWORKS_HY4_DENSE_INDEX_SKIP=1`).
-- **HBM-resident Engram + SM 8.0 single-pass fused iHC**: keeps TP-sharded Engram tables in HBM3 (`29.5 GiB/card` on 8 cards, `~54 GiB/card` on 4 cards) for zero PCIe latency and fast weight load while still reserving `1.07M–1.08M` native BF16 KV tokens on 8 cards (`546K` on 4 cards); unlocks `hy4_ihc_single_pass` on SM 8.0 (1.36×–2.21× faster than unfused iHC).
+- **Engram placement and fused iHC**. The original three PPU profiles and the long-context TP8 profile keep TP-sharded Engram in HBM3. The long-context TP4 profile maps the table to host memory to leave room for BF16 KV. All use `hy4_ihc_single_pass` on SM 8.0 (1.36×–2.21× faster than unfused iHC).
 - **Eliminates per-step Gloo broadcast stalls & scales prefill**: pairs `--scheduler-recv-interval 10`, `GLOO_SOCKET_IFNAME=lo`, and `--chunked-prefill-size 16384` to cut multi-rank synchronization skew (+17%–41% at C=4–32, +35.7% 64K cold prefill).
 
 ## Measured on T-Head PPU-ZW810E (2026-12-24)
@@ -67,10 +69,33 @@ Single-socket **T-Head PPU-ZW810E** (SM 8.0, 96 GiB HBM3/card, 2.06 TB/s copy BW
 - **NIAH 4K / 16K / 32K / 64K / 128K**: 100% exact recall (verified up to 136,066 prompt tokens on 4-card).
 - **GSM8K-12 (`no_think`, `temp=0`)**: **12 / 12 (100.0%)**.
 
+## Concurrent long prompts on ZW810E (2026-12-26)
+
+When several long prompts arrive together, prefilling later prompts can stall streams that have already emitted a token. Both new profiles set `--prefill-decode-interval-min-bs` to 1, so one active decode can defer further prefill. The interval counts scheduler steps. Tokens per step depend on DFly draft acceptance. The prefill chunk size, prefill/decode interval and DFly draft token count are **4,096 / 64 / 8** on TP4 and **16,384 / 128 / 8** on TP8. EP matches TP. Both retain the native image input path.
+
+- The **1,048,576-token** context covers input and generation together. The engine reports a maximum input of 1,048,570 tokens. Up to 64 running requests share a BF16 KV pool of 1,048,832 tokens. Available space depends on the other live sequences.
+- The new TP4 profile maps the Engram table to host memory, about 118 GiB for the table alone. Allow additional RAM for loading weights and the OS. Under specific Linux transparent huge page policies it defers each rank's huge page hint until after first touch, leaving host settings unchanged. The new TP8 profile keeps the table in HBM. Both configure 64 GiB of container shared memory and require 96 GiB HBM per card. The 0.88 fraction gives GPUWorks a planning budget of 84.48 GiB. Both request 84 GiB within that budget. Runtime scratch space contributes to the higher sampled peaks below.
+- At 200K input and concurrency 4, mean TPOT fell by **98.1%** on TP4 and **99.2%** on TP8 versus the published DFly profiles on the same cards. Mean per-request completion time fell by **21.2%** and **36.7%**. Prefill still dominates TTFT and batch time. Prefer the published profiles for short batches. At 8K and 32 clients, output throughput changed from 157.5 to 101.3 tok/s on TP4 and from 150.1 to 117.2 tok/s on TP8.
+
+| Profile | Input | Clients | TTFT s | TPOT ms | Mean E2E s | Batch s | Output tok/s | Peak GiB/card |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Published TP4 DFly | 200,000 | 1 | 76.13 | 7.14 | 77.70 | 77.70 | 2.832 | 91.29 |
+| Long TP4 | 200,000 | 1 | 77.61 | 4.28 | 78.55 | 78.55 | 2.801 | 83.87 |
+| Published TP8 DFly | 200,000 | 1 | 78.45 | 4.66 | 79.47 | 79.47 | 2.768 | 91.35 |
+| Published TP8 throughput | 200,000 | 1 | 78.43 | 14.27 | 81.55 | 81.55 | 2.698 | 91.52 |
+| Long TP8 | 200,000 | 1 | 78.45 | 3.56 | 79.23 | 79.23 | 2.777 | 89.62 |
+| Published TP4 DFly | 200,000 | 4 | 191.67 | 264.64 | 249.63 | 308.29 | 2.854 | 91.29 |
+| Long TP4 | 200,000 | 4 | 195.71 | 5.07 | 196.82 | 314.59 | 2.797 | 83.87 |
+| Published TP8 DFly | 200,000 | 4 | 197.75 | 539.96 | 316.00 | 316.68 | 2.779 | 91.35 |
+| Published TP8 throughput | 200,000 | 4 | 197.68 | 549.45 | 318.01 | 318.01 | 2.767 | 91.52 |
+| Long TP8 | 200,000 | 4 | 199.11 | 4.12 | 200.01 | 318.00 | 2.767 | 89.63 |
+
+All runs used the same INT4 revision and image on one host, with a fixed card set per TP size. All six TP4 card pairs used ICN. The TP8 set spanned NUMA domains with 11 ICN and 17 SYS pairs. Compare within each topology. A local streaming client sent the same seeded random token IDs to `/generate` at temperature 0 with EOS ignored and 220 output tokens. Prefix caching stayed on with zero token hits. Each case ran one warm-up batch and two timed batches, one simultaneous request per client. TTFT runs from dispatch to the first generated token. TPOT averages each request's first-to-last token time divided by 219. Batch time is the two-run mean. Output throughput divides total output by the sum of the two batch times including prefill. Memory is the sampled peak per card. The longest tested input was 200K. This run did not exercise a full window or repeat image tests.
+
 ## Deployment notes
 
-- Keep all GPUs of a replica within one ICN interconnect domain (single socket on 16-card dual-socket PPU-ZW810E servers).
-- Persistent JIT and RTC caches are mounted at `/root/.cache/sglang` and `/root/.cache/ppu_rtccache`. The very first cold start compiles `flashinfer/topk` and SAIL DeepGEMM W4A16 kernels once (~6–8 minutes); subsequent restarts reuse the cache and come online in ~75–90 seconds.
+- Prefer one ICN domain per replica. If the cards span domains, benchmark the intended placement.
+- Persistent JIT and RTC caches are mounted at `/root/.cache/sglang` and `/root/.cache/ppu_rtccache`. For the three original PPU profiles, the very first cold start compiles `flashinfer/topk` and SAIL DeepGEMM W4A16 kernels once (~6–8 minutes); subsequent restarts reuse the cache and come online in ~75–90 seconds. Host table initialization can add substantial time for the new TP4 profile.
 - On 8-card nodes prioritizing mixed concurrency with DFly2.1 enabled, either deploy `int4-sglang-ppu-810e-tp4-dfly21` with `replicas=2` (~2,584 tok/s DFly decode) or set `--speculative-num-draft-tokens 6` on `int4-sglang-ppu-810e-tp8-dfly21` (measured `206.8 tok/s` C=1 code and `2,172 tok/s` steady peak at C=64).
 
 

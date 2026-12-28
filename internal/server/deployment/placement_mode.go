@@ -36,7 +36,7 @@ func UnitsPlacementMode(dep *store.Deployment) string {
 // to automatic drops the PD units' pinned cards, which the platform then
 // picks; a placement changed since it was read is KindConflict and nothing is
 // written. It answers the deployment as stored.
-func (s *Settings) SetPlacementMode(req dto.PlacementModeRequest) (*store.Deployment, error) {
+func (s *Settings) SetPlacementMode(a store.Audit, req dto.PlacementModeRequest) (*store.Deployment, error) {
 	if req.Mode != placementModeAuto && req.Mode != placementModeManual {
 		return nil, invalid(productError(messages.ErrorFieldInvalid, "mode is auto or manual", map[string]any{"field": "mode"}))
 	}
@@ -52,7 +52,7 @@ func (s *Settings) SetPlacementMode(req dto.PlacementModeRequest) (*store.Deploy
 		}
 		placement = encoded
 	}
-	if err := s.c.store.SetDeploymentUnitsAuto(s.dep.ID, auto, s.dep.Placement, placement); err != nil {
+	if err := s.c.store.SetDeploymentUnitsAuto(a, s.dep.ID, auto, s.dep.Placement, placement); err != nil {
 		if errors.Is(err, store.ErrStateChanged) {
 			return nil, replicasChangedMeanwhile()
 		}

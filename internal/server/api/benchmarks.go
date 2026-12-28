@@ -294,7 +294,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	// caller's tenant's and records the caller as its creator (ADR 0099
 	// decision 1).
 	claims, _ := a.claimsFromRequest(r)
-	run, err := a.inTenant(r).CreateBenchmarkRunContext(r.Context(), &store.BenchmarkRun{CreatedBy: claims.UserID, Name: req.Name, TargetKind: req.TargetKind, DeploymentID: req.DeploymentID, InstanceUUID: instanceUUID, BaseURL: req.BaseURL, APIKey: encryptedKey, Model: req.Model, LoadOrigin: req.LoadOrigin, PriorityClass: req.PriorityClass, NumGPUs: req.NumGPUs, Dataset: string(req.Dataset), Mode: req.Mode, Search: string(req.Search), TokenizerRef: req.TokenizerRef, TargetSnapshot: targetSnapshot, KeepDetail: req.KeepDetail, DetailCapMB: req.DetailCapMB}, policy)
+	run, err := a.inTenant(r).CreateBenchmarkRunContext(r.Context(), a.audit(r), &store.BenchmarkRun{CreatedBy: claims.UserID, Name: req.Name, TargetKind: req.TargetKind, DeploymentID: req.DeploymentID, InstanceUUID: instanceUUID, BaseURL: req.BaseURL, APIKey: encryptedKey, Model: req.Model, LoadOrigin: req.LoadOrigin, PriorityClass: req.PriorityClass, NumGPUs: req.NumGPUs, Dataset: string(req.Dataset), Mode: req.Mode, Search: string(req.Search), TokenizerRef: req.TokenizerRef, TargetSnapshot: targetSnapshot, KeepDetail: req.KeepDetail, DetailCapMB: req.DetailCapMB}, policy)
 	var conflict *store.BenchmarkConflictError
 	if errors.As(err, &conflict) {
 		writeBenchmarkConflict(w, req.LoadOrigin, conflict)
@@ -389,6 +389,7 @@ func (a *apiHandlers) probeBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeBenchmarkProbeError(w, err, normalizedURL)
 		return
 	}
+	a.appendAudit(r, store.AuditObject{})
 	writeJSON(w, 200, json.RawMessage(raw))
 }
 
@@ -441,6 +442,7 @@ func (a *apiHandlers) listBenchmarkModels(w http.ResponseWriter, r *http.Request
 			writeProductError(w, 409, ErrorBenchmarkModelsEmpty, "models endpoint returned no models", nil)
 			return
 		}
+		a.appendAudit(r, store.AuditObject{})
 		writeJSON(w, 200, out)
 		return
 	}
@@ -457,6 +459,7 @@ func (a *apiHandlers) listBenchmarkModels(w http.ResponseWriter, r *http.Request
 			out.Models = append(out.Models, m.ID)
 		}
 	}
+	a.appendAudit(r, store.AuditObject{})
 	writeJSON(w, 200, out)
 }
 
@@ -498,5 +501,6 @@ func (a *apiHandlers) importBenchmarkTokenizer(w http.ResponseWriter, r *http.Re
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	a.appendAudit(r, store.AuditObject{})
 	writeJSON(w, http.StatusOK, map[string]string{"tokenizer_ref": benchrun.ArtifactTokenizerRef(name), "name": name})
 }

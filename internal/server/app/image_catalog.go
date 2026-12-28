@@ -153,7 +153,7 @@ func outsideSources(st *store.Store, readPrivateHosts func() []string, profile d
 
 func (a *App) configuredMarketplace(st *store.Store, files *packages.Store, generation bool, readPrivateHosts func() []string) api.CommunityMarketplace {
 	cfg := marketplace.OfflineConfig{Directory: filepath.Join(a.cfg.DataDir, "marketplace"), ReadOnly: generation,
-		Imports: marketplace.NewLocalImports(st, files, a.log)}
+		Imports: marketplace.NewLocalImports(st, files, a.log), Log: a.log}
 	transport := outbound.TransportWithPrivateHosts(func() (proto.NetworkConfig, error) { return planning.ControlPlaneNetwork(st) }, readPrivateHosts)
 	previews, err := marketplace.OpenRepository(context.Background(), st, deployment.CommunityInventory{Store: st}, cfg, transport)
 	if err != nil {

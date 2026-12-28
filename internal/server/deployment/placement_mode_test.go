@@ -60,7 +60,7 @@ func TestSetPlacementMode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSettingsFake()
 			f.dep.NNodes, f.dep.Placement, f.dep.UnitsAuto = tc.nnodes, tc.placement, tc.from
-			dep, err := f.settings(t).SetPlacementMode(dto.PlacementModeRequest{Mode: tc.mode})
+			dep, err := f.settings(t).SetPlacementMode(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.PlacementModeRequest{Mode: tc.mode})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -100,13 +100,13 @@ func TestSetPlacementModeKeepsAConcurrentChange(t *testing.T) {
 		return f, f.settings(t)
 	}
 	f, settings := change(false)
-	_, err := settings.SetPlacementMode(dto.PlacementModeRequest{Mode: "auto"})
+	_, err := settings.SetPlacementMode(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.PlacementModeRequest{Mode: "auto"})
 	restartRefusal{kind: KindConflict, code: messages.ErrorReplicasChanged, text: "the replicas changed since the request was read; read them again"}.check(t, err)
 	if f.dep.UnitsAuto || f.dep.Placement != others {
 		t.Fatalf("stored auto %v placement %s, want the other write kept", f.dep.UnitsAuto, f.dep.Placement)
 	}
 	f, settings = change(true)
-	if _, err := settings.SetPlacementMode(dto.PlacementModeRequest{Mode: "manual"}); err != nil || f.dep.UnitsAuto || f.dep.Placement != others {
+	if _, err := settings.SetPlacementMode(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.PlacementModeRequest{Mode: "manual"}); err != nil || f.dep.UnitsAuto || f.dep.Placement != others {
 		t.Fatalf("to manual: err %v auto %v placement %s, want it switched and the placement kept", err, f.dep.UnitsAuto, f.dep.Placement)
 	}
 }

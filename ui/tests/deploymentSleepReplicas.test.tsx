@@ -64,6 +64,7 @@ class Events {
 Object.defineProperty(globalThis, "EventSource", { value: Events, configurable: true });
 
 const { selectInstance } = await import("./helpers/selectInstance.ts");
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { api } = await import("../src/api.ts");
 const { default: DeploymentsPage } = await import("../src/pages/DeploymentsPage.tsx");
 
@@ -125,7 +126,7 @@ function deployment(overrides: Record<string, unknown> = {}) {
 
 async function openDetail(search = "?deployment=1") {
   render(
-    <I18nextProvider i18n={i18n}>
+    <I18nextProvider i18n={i18n}><FeedbackHost />
       <MemoryRouter initialEntries={[`/deployments${search}`]}>
         <DeploymentsPage />
       </MemoryRouter>
@@ -150,18 +151,11 @@ function sleepable(overrides: Record<string, unknown> = {}) {
   });
 }
 
-// The dialog's title reads like the drawer's own sleep button, so find the
-// one inside a dialog. Its confirm button is found by its label: after a
-// refused order the loading icon's leave motion, which never ends in jsdom,
-// stays in the button's accessible name.
+// The sleep mode dialog opens over the drawer, which is a dialog too; it is
+// the one named by its own title.
+const sleepDialog = () => screen.findByRole("dialog", { name: locale.sleepMode.titleQuick });
 async function confirmSleepMode() {
-  let confirm: HTMLElement | undefined;
-  await waitFor(() => {
-    const modal = screen.getAllByText(locale.sleepMode.titleQuick).map((el) => el.closest(".ant-modal") as HTMLElement | null).find((el): el is HTMLElement => !!el);
-    assert.ok(modal, "sleep mode dialog open");
-    confirm = within(modal).getByText(locale.sleepMode.confirm).closest("button") as HTMLElement;
-  });
-  fireEvent.click(confirm as HTMLElement);
+  fireEvent.click(within(await sleepDialog()).getByRole("button", { name: locale.sleepMode.confirm }));
 }
 
 test("a sleepable replica's panel sleeps that replica in the chosen mode", async () => {
@@ -172,6 +166,14 @@ test("a sleepable replica's panel sleeps that replica in the chosen mode", async
   await openDetail();
   selectInstance("inst-b");
   const panel = document.getElementById("instance-inst-b") as HTMLElement;
+  fireEvent.click(within(screen.getByRole("group", { name: locale.detailLayout.replicaControls })).getByRole("button", { name: locale.replica.sleep }));
+  // Escape leaves the question, not the drawer under it, and orders nothing.
+  const asked = await sleepDialog();
+  await waitFor(() => assert.ok(asked.contains(document.activeElement), "the question has the focus"));
+  fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+  await waitFor(() => assert.equal(Boolean(screen.queryByRole("dialog", { name: locale.sleepMode.titleQuick })), false));
+  assert.ok(drawer());
+  assert.deepEqual(orders, []);
   fireEvent.click(within(screen.getByRole("group", { name: locale.detailLayout.replicaControls })).getByRole("button", { name: locale.replica.sleep }));
   await confirmSleepMode();
   await waitFor(() => assert.deepEqual(orders, [["inst-b", 1, "wait", undefined]]));
@@ -413,5 +415,7 @@ test("a refused sleep order leaves the last sleep failure shown", async () => {
   fireEvent.click(within(drawer()).getByRole("button", { name: locale.sleep.quickAction }));
   await confirmSleepMode();
   await screen.findByText(i18n.t("sleep.failed", { detail: i18n.t("common:apiError.DEPLOYMENT_DELETING") }));
-  assert.ok(within(drawer()).getByText("engine refused to offload"));
+  // The question stays open to try again; the drawer is under it.
+  fireEvent.click(within(await sleepDialog()).getByRole("button", { name: locale.sleepMode.cancel }));
+  await waitFor(() => assert.ok(within(drawer()).getByText("engine refused to offload")));
 });

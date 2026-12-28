@@ -15,6 +15,7 @@ const { MemoryRouter } = await import("react-router-dom");
 const { act, cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { default: VectorPage } = await import("../src/pages/playground/VectorPage.tsx");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
 
 const catalog: PlaygroundCatalog = {
   models: [{ id: "vector-model", label: "vector-model", capability: "embedding", sleeping: false, public_data_plane: true, operations: [
@@ -25,12 +26,13 @@ const catalog: PlaygroundCatalog = {
 const originalFetch = globalThis.fetch;
 afterEach(() => {
   cleanup();
+  message.destroy();
   globalThis.fetch = originalFetch;
   dom.window.localStorage.clear();
 });
 
 function renderAt(component: React.ReactElement, path: string) {
-  return render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[path]}>{component}</MemoryRouter></I18nextProvider>);
+  return render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[path]}><FeedbackHost />{component}</MemoryRouter></I18nextProvider>);
 }
 
 function jsonResponse(value: unknown, status = 200): Response {
@@ -38,7 +40,7 @@ function jsonResponse(value: unknown, status = 200): Response {
 }
 
 function scoreRows() {
-  return screen.queryAllByRole("listitem", { hidden: true });
+  return screen.queryAllByRole("listitem", { hidden: true }).filter(item => item.closest(".playground-vector-scores") !== null);
 }
 
 test("Vector search normalizes scores, keeps duplicate rows and only embeds edited documents again", async () => {
@@ -98,12 +100,12 @@ test("Vector model selector lists only models that declare the active operation"
   async function options() {
     const select = screen.getByRole("combobox");
     await user.click(select);
-    const labels = screen.getAllByRole("option").map(option => option.getAttribute("aria-label") || option.textContent);
+    const labels = (await screen.findAllByRole("option")).map(option => option.getAttribute("aria-label") || option.textContent);
     await user.keyboard("{Escape}");
     return labels;
   }
   assert.deepEqual(await options(), [dual.label, "openai.embeddings"]);
-  await user.click(screen.getByRole("radio", { name: "Rerank" }).closest("label")!);
+  await user.click(screen.getByRole("tab", { name: "Rerank" }));
   assert.deepEqual(await options(), [dual.label, "openai.rerank"]);
 });
 
@@ -189,7 +191,7 @@ test("Vector Chinese semantic-search defaults use the password scenario independ
     assert.equal(fields.length, 8);
     for (const field of fields) assert.doesNotMatch(field.value, /^\s*\d+[.、．]/);
     assert.equal(valueOf("文档 6"), "已经开出的发票如果抬头有误，可以在「发票记录」找到原票，选择「更正重开」，再填写正确名称。");
-    await userEvent.setup().click(screen.getByRole("radio", { name: "重排" }).closest("label")!);
+    await userEvent.setup().click(screen.getByRole("tab", { name: "重排" }));
     assert.equal(valueOf(question), "发票上的公司名字写错了怎么办？");
     assert.match(valueOf("文档 1"), /^首次开具电子发票/);
   } finally {
@@ -259,7 +261,7 @@ test("Vector rerank preserves a custom question and discards an in-flight respon
     renderAt(<VectorPage catalog={catalog} />, "/playground/vector");
     await act(async () => { await i18n.changeLanguage("en"); });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("radio", { name: "Rerank" }).closest("label")!);
+    await user.click(screen.getByRole("tab", { name: "Rerank" }));
     const field = (name: string) => screen.getByRole("textbox", { name }) as HTMLTextAreaElement;
     assert.equal(field("Query").value, vectorExamples.rerank.query.en);
     fireEvent.change(field("Query"), { target: { value: "my question" } });
@@ -435,7 +437,7 @@ test("Vector request preview identifies the query and honors declared defaults i
   await waitFor(() => assert.equal(scoreRows().length, 8));
   assert.equal(bodies[1].dimensions, 2);
   assert.deepEqual(bodies[2], preview);
-  await user.click(screen.getByRole("radio", { name: "Rerank" }).closest("label")!);
+  await user.click(screen.getByRole("tab", { name: "Rerank" }));
   await user.click(screen.getByRole("button", { name: "Rank documents" }));
   await waitFor(() => assert.equal(scoreRows().length, 1));
   assert.equal(bodies[3].top_n, 1);
@@ -475,7 +477,7 @@ test("Vector shows empty and loading states, handles an aborted fetch and recove
 
 test("Vector keyboard users can add and remove documents and name the embedding method", async () => {
   renderAt(<VectorPage catalog={catalog} />, "/playground/vector");
-  assert.equal(screen.getByRole("radiogroup", { name: i18n.t("vector.method") }) !== null, true);
+  assert.equal(screen.getByRole("tablist", { name: i18n.t("vector.method") }) !== null, true);
   const user = userEvent.setup();
   const add = screen.getByRole("button", { name: "Add document" });
   add.focus();
@@ -501,7 +503,7 @@ test("Embedding modes follow the selected model's example and keep independent e
   await user.click(screen.getByText("Vector output"));
   assert.equal(field("Input").value, "query: first");
   await user.click(screen.getByRole("combobox"));
-  await user.click(await screen.findByText("second", { selector: ".ant-select-item-option-content" }));
+  await user.click(await screen.findByRole("option", { name: "second" }));
   assert.equal(field("Input").value, "query: second");
   await user.click(screen.getByText("Semantic search"));
   assert.equal(field("Query").value, "My question");
@@ -521,4 +523,27 @@ test("The raw embedding sample follows the language until edited", async () => {
   } finally {
     await act(async () => { await i18n.changeLanguage("en"); });
   }
+});
+
+test("Vector blocks duplicate clicks while loading and supports keyboard tab switching", async () => {
+  let resolveFirst!: (response: Response) => void;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    return new Promise<Response>(resolve => { resolveFirst = resolve; });
+  }) as typeof fetch;
+  renderAt(<VectorPage catalog={catalog} />, "/playground/vector");
+  const user = userEvent.setup();
+  const embeddingTab = screen.getByRole("tab", { name: "Embedding" });
+  embeddingTab.focus();
+  await user.keyboard("{ArrowRight}{Enter}");
+  const rank = await screen.findByRole("button", { name: "Rank documents" }) as HTMLButtonElement;
+  await user.click(rank);
+  assert.equal(calls, 1);
+  assert.equal(rank.disabled, true);
+  await user.click(rank);
+  assert.equal(calls, 1, "in-flight rerank ignores duplicate click");
+  await act(async () => { resolveFirst(jsonResponse([{ index: 0, score: 0.9 }])); });
+  await waitFor(() => assert.equal(rank.disabled, false));
+  assert.equal(scoreRows().length, 1);
 });

@@ -1,0 +1,33 @@
+{
+  "requestReason": {
+    "format": "格式不正确",
+    "too_many": "数量过多",
+    "too_long": "过长",
+    "reserved": "平台保留",
+    "duplicate": "重复",
+    "range": "超出允许范围",
+    "conflict": "与其他设置冲突"
+  },
+  "quotaKind": {
+    "gpus": "GPU",
+    "compute_containers": "容器数"
+  },
+  "nodeReason": {
+    "closed": "管理员没有向算力容器开放合适的节点",
+    "offline": "合适的节点都离线",
+    "agent": "合适节点的 agent 或容器运行时不支持算力容器",
+    "batch": "合适节点的 GPU 由 Slurm 分配，不能用于算力容器",
+    "cordoned": "合适的节点暂停接收新任务",
+    "storage": "存储或模型在合适的节点上未就绪",
+    "cards": "没有节点拥有这么多该型号的 GPU",
+    "unmeasured": "合适节点的 CPU 或内存尚未测得",
+    "cards_named": "所选节点没有所选的 GPU",
+    "not_selected": "所选节点不合适"
+  },
+  "sshKeyReason": {
+    "format": "不是单行 OpenSSH 公钥",
+    "options": "不能带选项",
+    "type": "不支持这种密钥类型",
+    "weak": "密钥太短，不够安全"
+  }
+}

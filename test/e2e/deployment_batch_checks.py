@@ -10,7 +10,7 @@ DISPLAY_SUFFIX = ' · <b>中文 & "quoted"</b>'
 
 def created_notice(page, labels, report):
     report['last_step'] = 'deployment-created-notice'
-    notice = page.locator('.ant-message-success').filter(has_text=labels['action']['created'])
+    notice = page.get_by_role('status').filter(has_text=labels['action']['created'])
     expect(notice).to_have_count(1, timeout=12000)
     expect(notice).to_be_visible(timeout=12000)
     expect(notice).to_have_text(labels['action']['created'], timeout=12000)
@@ -19,11 +19,11 @@ def created_notice(page, labels, report):
 
 def rejected_notice(page, message, labels, report):
     report['last_step'] = 'deployment-rejected-notice'
-    notice = page.locator('.ant-message-error').filter(has_text=message)
+    notice = page.get_by_role('alert').filter(has_text=message)
     expect(notice).to_have_count(1, timeout=12000)
     expect(notice).to_be_visible(timeout=12000)
     expect(notice).to_have_text(message, timeout=12000)
-    expect(page.locator('.ant-message-success').filter(
+    expect(page.get_by_role('status').filter(
         has_text=labels['action']['created'])).to_have_count(0, timeout=12000)
     report['create_rejection_notice'] = {'text': message, 'visible': True, 'false_success': False}
 

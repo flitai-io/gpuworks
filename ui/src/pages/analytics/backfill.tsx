@@ -1,7 +1,7 @@
-import { Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { AnalyticsRange } from "../../analyticsApi";
 import { HelpTip } from "../../ui-kit/HelpTip";
+import { Note } from "./Panel";
 
 /**
  * leadingBackfilled is how many leading buckets began before live accumulation did: those hold figures filled in
@@ -22,5 +22,5 @@ export function leadingBackfilled(range: AnalyticsRange): number {
 export default function BackfillNote({ range, kind }: { range: AnalyticsRange; kind: "usage" | "quality" }) {
   const { t } = useTranslation("analytics");
   if (leadingBackfilled(range) === 0) return null;
-  return <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("backfill.note")} <HelpTip content={t(`backfill.${kind}Help`)} /></Typography.Paragraph>;
+  return <Note>{t("backfill.note")} <HelpTip content={t(`backfill.${kind}Help`)} /></Note>;
 }

@@ -18,3 +18,11 @@ Observed output audio duration 7.28–9.36 s.
 | 4 | 8 | 1.640 s | 2.372 req/s | 1.636 s | 1.749 s | 3.373 s |
 
 In the measurement, concurrency 1 submitted 5 and kept 5, concurrency 4 submitted 8 and kept 8. No requests failed or were excluded at these points. Warm-up ran separately. C1 ran first; C4 reused the runtime state left by C1 and had no separate warm-up. P50 summarizes the small samples shown in the table.
+
+### Apple silicon · MLX 8bit (`mlx8-mlx-audio-apple`)
+
+Measured on 2026-12-27 on an M4 Max with the image `gpuworks/gpuworks-runner:metal15.0-mlx-audio0.5.9-r1`, through the GPUWorks gateway: all nine voices read the same Chinese sentence correctly, checked by speech recognition, and a style description clearly changes tone, pitch and pace.
+
+- The request fields differ from the NVIDIA profiles: `instruct` for the style, `lang_code` for the language (`Auto`, `Chinese`, `English` and so on) and `voice` for the voice. The engine does not know `instructions` and `language`; it accepts them without an error and ignores them.
+- The voice has to be one from the list; the console uses `Vivian` when none is chosen.
+- The model sometimes keeps going after the text ends. The profile sends the model's own sampling defaults, with which this happened in about 6% of requests on short French, Portuguese, Italian and Chinese sentences. Use `max_tokens` to cap the length: one second of audio is about 12.5 tokens.

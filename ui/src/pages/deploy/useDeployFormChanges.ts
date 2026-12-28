@@ -1,4 +1,4 @@
-import type { FormInstance } from "antd";
+import { type DeployFormInstance } from "../../ui-kit/form/DeployForm";
 import type { ImageCatalogEntry, InferenceTemplateIndexItem } from "../../api";
 import type { ImageSelectionMode } from "./deployHelpers";
 
@@ -7,7 +7,7 @@ export default function useDeployFormChanges({
   templates,
   images,
 }: {
-  form: FormInstance;
+  form: DeployFormInstance;
   templates: InferenceTemplateIndexItem[];
   images: ImageCatalogEntry[];
 }) {

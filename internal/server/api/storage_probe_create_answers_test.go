@@ -174,20 +174,21 @@ func TestStorageProbeDefinitionRefusalAnswers(t *testing.T) {
 }
 
 // storageProbeFailures is why a sound definition could not be probed, with
-// the whole body both routes answer: 409 whatever failed, a read of the
-// server's own store included. The node named is node.
+// the whole body both routes answer: 404 when a named node does not exist,
+// 409 for any other probe failure. The node named is node.
 var storageProbeFailures = []struct {
-	name  string
-	noRPC bool
-	node  string
-	edit  func(*storageDefining)
-	want  string
-	steps []string
+	name   string
+	noRPC  bool
+	node   string
+	edit   func(*storageDefining)
+	status int
+	want   string
+	steps  []string
 }{
 	{name: "no node RPC before the node is looked up", noRPC: true, node: "nobody",
 		want: storageNoRPC},
-	{name: "unknown node", node: "nobody",
-		want: `{"code":"CONFLICT","error":"not found"}`},
+	{name: "unknown node", node: "nobody", status: http.StatusNotFound,
+		want: `{"code":"NOT_FOUND","error":"unknown node nobody","params":{"node":"nobody"}}`},
 	{name: "named node unreadable", node: "second", edit: func(f *storageDefining) { f.breakReads("nodes") },
 		want: `{"code":"CONFLICT","error":"injected read failure"}`},
 	{name: "named node offline", node: " second ", edit: func(f *storageDefining) { f.offline["second"] = true },
@@ -223,7 +224,11 @@ func TestStorageProbeAndCreateWithoutAProbeAnswers(t *testing.T) {
 				if tc.edit != nil {
 					tc.edit(f)
 				}
-				f.wantPost(route.path, fmt.Sprintf(`{"name":"fresh","type":"nfs","export":"nfs.test:/fresh",%q:%q}`, route.node, tc.node), http.StatusConflict, tc.want)
+				wantStatus := tc.status
+				if wantStatus == 0 {
+					wantStatus = http.StatusConflict
+				}
+				f.wantPost(route.path, fmt.Sprintf(`{"name":"fresh","type":"nfs","export":"nfs.test:/fresh",%q:%q}`, route.node, tc.node), wantStatus, tc.want)
 				f.wantSteps(tc.steps...)
 				if after := f.names(); !slices.Equal(after, before) {
 					t.Fatalf("storages = %q, were %q", after, before)

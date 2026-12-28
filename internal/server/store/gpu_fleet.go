@@ -31,7 +31,7 @@ type OnlineGPUGroup struct {
 // SQL does the grouping and Go decides which groups count: the rows are
 // further split by exactly the facts Node.CardTakesWork reads — the card's
 // own and the host's — and each split is put to the same rules
-// (cardTakesWork and accelerator.RuntimeMismatchFor), which live nowhere
+// (cardTakesWork and cardRuntimeRefusal), which live nowhere
 // else. The splits add at most a handful of rows per node and model.
 func (s *Store) OnlineGPUGroups() ([]OnlineGPUGroup, error) {
 	var rows []struct {
@@ -42,6 +42,7 @@ func (s *Store) OnlineGPUGroups() ([]OnlineGPUGroup, error) {
 		Stopped      bool
 		Allowed      bool
 		HolderHeld   bool
+		Native       bool
 		OS           string
 		Arch         string
 		Runtime      string
@@ -51,14 +52,14 @@ func (s *Store) OnlineGPUGroups() ([]OnlineGPUGroup, error) {
 		g.arch_id AS arch_id, g.compute_capability AS compute_capability,
 		g.ownership AS ownership, g.health_status AS health_status, g.foreign_processes <> '' AS held,
 		g.scheduling_stopped AS stopped, g.scheduling_allowed_at IS NOT NULL AS allowed,
-		g.scheduling_held_by <> '' AS holder_held,
+		g.scheduling_held_by <> '' AS holder_held, COALESCE(g.physical_function_bdf,'') <> '' AS native,
 		n.os AS os, n.arch AS arch, n.runtime_driver AS runtime,
 		COUNT(*) AS count, MAX(g.memory_total) AS max_memory
 		FROM gpus g JOIN nodes n ON n.id = g.node_id
 		WHERE n.state = ?
 		GROUP BY n.id, n.framework, g.vendor, g.name, g.arch_id, g.compute_capability,
 			g.ownership, g.health_status, g.foreign_processes <> '',
-			g.scheduling_stopped, g.scheduling_allowed_at IS NOT NULL, g.scheduling_held_by <> '',
+			g.scheduling_stopped, g.scheduling_allowed_at IS NOT NULL, g.scheduling_held_by <> '', COALESCE(g.physical_function_bdf,'') <> '',
 			n.os, n.arch, n.runtime_driver`, NodeStateOnline).Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -88,7 +89,7 @@ func (s *Store) OnlineGPUGroups() ([]OnlineGPUGroup, error) {
 		host := accelerator.HostRuntime{OS: row.OS, Arch: row.Arch, Driver: row.Runtime}
 		vendor := accelerator.GPUVendor(row.Vendor, row.Name, row.ArchID, row.ComputeCapability, row.Framework)
 		if cardTakesWork(row.Ownership, row.HealthStatus, row.Held, row.Stopped, row.Allowed, row.HolderHeld) &&
-			accelerator.RuntimeMismatchFor(vendor, host) == nil {
+			cardRuntimeRefusal(vendor, host, row.Native) == nil {
 			out[i].Cards += row.Count
 		} else {
 			out[i].Unusable += row.Count

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Form, InputNumber, Modal, Select, Spin, Typography, message } from "antd";
+import { Button } from "../../components/ui/button";
 import { useTranslation } from "react-i18next";
 import { api, type Model } from "../../api";
 import { LIVE_AGENT_STATES } from "../../peerSync";
@@ -9,6 +9,13 @@ import { storageErrorText, storageTypeLabel } from "../../storageDisplay";
 import { canWriteStorage, isModelFileReady, storageTypeInfo, type ModelLocationRef, type Storage } from "../../storageTypes";
 import { preferredWritable, useStorages } from "./useStorages";
 import { nodeDisplayName } from "../../nodeDisplay";
+import { message } from "../../ui-kit/feedback";
+import { DisabledScope } from "../../ui-kit/DisabledScope";
+import { Notice } from "../../ui-kit/Notice";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { Spinner } from "../../ui-kit/Spinner";
+import { PlaceSelect } from "./PlaceSelect";
+import { Labeled, TaskDialog, useLast } from "./TaskDialog";
 
 interface CopySource {
   key: string;
@@ -43,6 +50,8 @@ function copySources(model: Model, storages: Storage[]): CopySource[] {
  */
 export function ModelCopyModal({ model, onClose, onDone }: { model: Model | null; onClose: () => void; onDone: () => void }) {
   const { t } = useTranslation("models");
+  const { t: tCommon } = useTranslation("common");
+  const shown = useLast(model);
   const { manifest } = useConsoleActions();
   const canReadNodes = manifestGrants(manifest, "nodes.read");
   const { storages, loading, error, reload } = useStorages(!!model);
@@ -78,7 +87,7 @@ export function ModelCopyModal({ model, onClose, onDone }: { model: Model | null
   const ready = !!source && !!target && !sameShared && (targetShared || (canReadNodes && !!targetNode));
 
   const submit = async () => {
-    if (!model || !source || !target || !ready) return;
+    if (!model || !source || !target || !ready || submitting) return;
     const from: ModelLocationRef = { storage_id: source.storageId, ...(source.nodeUuid ? { node_uuid: source.nodeUuid } : {}) };
     const to: ModelLocationRef = { storage_id: target.id, ...(targetShared ? {} : { node_uuid: targetNode }) };
     setSubmitting(true);
@@ -95,18 +104,18 @@ export function ModelCopyModal({ model, onClose, onDone }: { model: Model | null
   };
 
   const way = !source || !target ? null : !sourceIsShared && !targetShared ? "copy.wayDirect" : "copy.wayServerPicks";
-  return <Modal title={t("copy.title", { name: model?.name || model?.source_id || "" })} open={!!model} onCancel={onClose} onOk={() => void submit()} confirmLoading={submitting} okText={t("copy.start")} cancelText={t("action.cancel")} okButtonProps={{ disabled: !ready }} destroyOnHidden>
-    {loading ? <div style={{ textAlign: "center", padding: 16 }}><Spin /></div>
-      : error ? <Alert type="error" showIcon message={t("copy.storageLoadFailed", { detail: error.message })} action={<Button size="small" onClick={reload}>{t("action.retry")}</Button>} />
-      : sources.length === 0 ? <Alert type="warning" showIcon message={t("copy.noSources")} />
-      : <Form layout="vertical">
-        <Form.Item label={t("copy.source")}>
-          <Select aria-label={t("copy.source")} style={{ width: "100%" }} placeholder={t("copy.sourcePlaceholder")} value={sourceKey} onChange={setSourceKey} options={sources.map((s) => ({ value: s.key, label: s.label }))} />
-        </Form.Item>
-        <Form.Item label={t("copy.targetStorage")}>
-          <Select
-            aria-label={t("copy.targetStorage")}
-            style={{ width: "100%" }}
+  return <TaskDialog open={!!model} title={t("copy.title", { name: shown?.name || shown?.source_id || "" })} busy={submitting} okText={t("copy.start")} cancelText={t("action.cancel")}
+    okDisabled={!ready} onOk={() => void submit()} onClose={onClose}>
+    {loading ? <div className="flex justify-center p-4"><Spinner label={tCommon("picker.loading")} /></div>
+      : error ? <Notice tone="danger" title={t("copy.storageLoadFailed", { detail: error.message })} action={<Button variant="secondary" size="sm" onClick={reload}>{t("action.retry")}</Button>} />
+      : sources.length === 0 ? <Notice tone="warning" title={t("copy.noSources")} />
+      : <DisabledScope disabled={submitting}>
+        <Labeled label={t("copy.source")}>
+          <PlaceSelect label={t("copy.source")} placeholder={t("copy.sourcePlaceholder")} value={sourceKey} onChange={setSourceKey} options={sources.map((s) => ({ value: s.key, label: s.label }))} />
+        </Labeled>
+        <Labeled label={t("copy.targetStorage")}>
+          <PlaceSelect
+            label={t("copy.targetStorage")}
             placeholder={t("copy.targetStoragePlaceholder")}
             value={targetStorageId}
             onChange={(id) => { setTargetStorageId(id); setTargetNode(undefined); }}
@@ -116,8 +125,8 @@ export function ModelCopyModal({ model, onClose, onDone }: { model: Model | null
               return { value: s.id, disabled: !canWriteStorage(s) || same, label: `${s.name} · ${storageTypeLabel(t, s.type)}${note}` };
             })}
           />
-        </Form.Item>
-        {canReadNodes && target && !targetShared && <Form.Item label={t("copy.targetNode")}>
+        </Labeled>
+        {canReadNodes && target && !targetShared && <Labeled label={t("copy.targetNode")}>
           {/* Nodes with a live agent, searched on the server: the fleet is not listed whole. */}
           <NodePicker
             aria-label={t("copy.targetNode")}
@@ -129,12 +138,12 @@ export function ModelCopyModal({ model, onClose, onDone }: { model: Model | null
             optionDisabled={(n) => notTarget(n.uuid)}
             notFoundContent={t("copy.noTargetNodes")}
           />
-        </Form.Item>}
-        <Form.Item label={t("copy.rateLimit")} extra={t("copy.rateHelp")}>
-          <InputNumber aria-label={t("copy.rateLimit")} min={0} value={rateMiB} onChange={setRateMiB} style={{ width: 160 }} />
-        </Form.Item>
-        {way && <Typography.Paragraph type="secondary" role="status">{t(way)}</Typography.Paragraph>}
-        {startError && <Alert type="error" showIcon message={startError} />}
-      </Form>}
-  </Modal>;
+        </Labeled>}
+        <Labeled label={t("copy.rateLimit")} hint={t("copy.rateHelp")}>
+          <NumberInput aria-label={t("copy.rateLimit")} min={0} value={rateMiB} onChange={setRateMiB} style={{ width: 160 }} />
+        </Labeled>
+        {way && <p className="m-0 text-fg-muted" role="status">{t(way)}</p>}
+        {startError && <Notice tone="danger" title={startError} />}
+      </DisabledScope>}
+  </TaskDialog>;
 }

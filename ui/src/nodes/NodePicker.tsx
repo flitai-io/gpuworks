@@ -1,9 +1,11 @@
-import { forwardRef, useMemo, useState, type AriaAttributes, type CSSProperties, type ReactNode } from "react";
+import { keepChoiceOnEscape } from "../ui-kit/comboboxKeys";
+import { forwardRef, useMemo, useRef, useState, type AriaAttributes, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, usePolling, type Node, type NodeFilter } from "../api";
 import { nodeDisplayName } from "../nodeDisplay";
 import { useNodeLookup } from "./useNodeLookup";
 import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxClear, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxValue, useComboboxAnchor } from "../components/ui/combobox";
+import { useDisabled } from "../ui-kit/DisabledScope";
 import { Spinner } from "../ui-kit/Spinner";
 
 /** How many nodes one search offers; typing narrows the list on the server. */
@@ -55,7 +57,7 @@ const NodePicker = forwardRef<HTMLInputElement, Props>(function NodePicker({
   optionTitle,
   unknownLabel = (uuid) => uuid,
   placeholder,
-  disabled,
+  disabled: ownDisabled,
   allowClear,
   style,
   notFoundContent,
@@ -68,7 +70,11 @@ const NodePicker = forwardRef<HTMLInputElement, Props>(function NodePicker({
   id,
 }, ref) {
   const { t } = useTranslation("common");
+  const disabled = useDisabled(ownDisabled);
   const [search, setSearch] = useState("");
+  const [open, setOpen] = useState(false);
+  // Locked while its list is open: the list goes, and does not come back by itself.
+  if (disabled && open) { setOpen(false); setSearch(""); }
   const anchor = useComboboxAnchor();
   const filterKey = JSON.stringify([filter.state ?? [], filter.label ?? [], filter.q ?? ""]);
   const page = usePolling(
@@ -101,6 +107,12 @@ const NodePicker = forwardRef<HTMLInputElement, Props>(function NodePicker({
   // Past maxCount the unchosen nodes cannot be added; chosen ones can still be removed.
   const full = mode === "multiple" && maxCount != null && selected.length >= maxCount;
   const aria = { id, "aria-label": ariaLabel, "aria-invalid": ariaInvalid, "aria-describedby": ariaDescribedBy, "aria-required": ariaRequired };
+  // A selected node kept for its label need not be a result of this search.
+  const searching = mode !== "multiple" && !!search.trim();
+  const matches = searching ? items?.map(node => node.uuid) ?? [] : undefined;
+  const first = matches?.find(uuid => !byValue.get(uuid)?.disabled);
+  const highlighted = useRef<string | undefined>(undefined);
+  const firstOption = useRef<HTMLDivElement>(null);
   const list = <ComboboxContent anchor={mode === "multiple" ? anchor : undefined}>
     {/* Typing searches the server, so nothing filters here; an empty page says why. */}
     <ComboboxEmpty>{page.loading ? <Spinner label={t("picker.loading")} /> : notFoundContent ?? t("dataTable.empty")}</ComboboxEmpty>
@@ -108,7 +120,7 @@ const NodePicker = forwardRef<HTMLInputElement, Props>(function NodePicker({
     {page.loading && options.length > 0 && <div className="px-3 py-1.5 text-body" data-slot="node-picker-loading"><Spinner label={t("picker.loading")} /></div>}
     <ComboboxList>{(uuid: string) => {
       const option = byValue.get(uuid);
-      return <ComboboxItem key={uuid} value={uuid} title={option?.title || undefined} disabled={option?.disabled || (full && !selected.includes(uuid))}>{labelOf(uuid)}</ComboboxItem>;
+      return <ComboboxItem ref={uuid === first ? firstOption : undefined} key={uuid} value={uuid} title={option?.title || undefined} disabled={option?.disabled || (full && !selected.includes(uuid))}>{labelOf(uuid)}</ComboboxItem>;
     }}</ComboboxList>
   </ComboboxContent>;
   const common = {
@@ -118,7 +130,8 @@ const NodePicker = forwardRef<HTMLInputElement, Props>(function NodePicker({
     size: CONTROL_SIZE[size ?? "middle"],
     itemToStringLabel: labelOf,
     onInputValueChange: (text: string, details: { reason: string }) => { if (details.reason === "input-change") setSearch(text); },
-    onOpenChange: (open: boolean) => { if (!open) setSearch(""); },
+    open,
+    onOpenChange: (next: boolean) => { setOpen(next && !disabled); if (!next) setSearch(""); },
   };
   return (
     <div className="node-picker min-w-0" style={style}>
@@ -126,17 +139,37 @@ const NodePicker = forwardRef<HTMLInputElement, Props>(function NodePicker({
         <Combobox<string, true> {...common} multiple value={selected} onValueChange={(next) => emit(next, next)}>
           <ComboboxChips ref={anchor} className="w-full min-w-0">
             <ComboboxValue>{(chosen: string[]) => <>
-              {chosen.map((uuid) => <ComboboxChip key={uuid} removeAriaLabel={t("picker.remove", { name: labelOf(uuid) })}>{labelOf(uuid)}</ComboboxChip>)}
-              <ComboboxChipsInput ref={ref} {...aria} placeholder={chosen.length ? undefined : placeholder} />
-              {allowClear && chosen.length > 0 && <ComboboxClear aria-label={t("picker.clear")} />}
+              {chosen.map((uuid) => <ComboboxChip key={uuid} showRemove={!disabled} removeAriaLabel={t("picker.remove", { name: labelOf(uuid) })}>{labelOf(uuid)}</ComboboxChip>)}
+              <ComboboxChipsInput ref={ref} {...aria} onKeyDown={keepChoiceOnEscape} placeholder={chosen.length ? undefined : placeholder} />
+              {allowClear && !disabled && chosen.length > 0 && <ComboboxClear aria-label={t("picker.clear")} />}
             </>}</ComboboxValue>
           </ComboboxChips>
           {list}
         </Combobox>
       ) : (
-        <Combobox<string> {...common} value={selected[0] ?? null} onValueChange={(next) => emit(next == null ? [] : [next], next ?? undefined)}>
-          <ComboboxInput ref={ref} {...aria} className="w-full" placeholder={placeholder} disabled={disabled}
-            showClear={!!allowClear && selected.length > 0} clearAriaLabel={t("picker.clear")} triggerAriaLabel={t("picker.open")} />
+        <Combobox<string> {...common} filteredItems={matches}
+          onItemHighlighted={(uuid, details) => { highlighted.current = details.reason === "none" ? undefined : uuid; }}
+          value={selected[0] ?? null} onValueChange={(next) => emit(next == null ? [] : [next], next ?? undefined)}>
+          <ComboboxInput ref={ref} {...aria} onKeyDown={(event) => {
+            keepChoiceOnEscape(event);
+            if (event.key !== "Enter") return;
+            if (event.nativeEvent.isComposing || event.keyCode === 229) {
+              event.preventBaseUIHandler();
+              return;
+            }
+            if (!searching) return;
+            event.preventDefault();
+            if (page.loading || page.error || !first) {
+              event.preventBaseUIHandler();
+              return;
+            }
+            // Keep arrow navigation. With no usable highlight, pick as a click would.
+            const active = highlighted.current;
+            if (active && matches?.includes(active) && !byValue.get(active)?.disabled) return;
+            event.preventBaseUIHandler();
+            firstOption.current?.click();
+          }} className="w-full" placeholder={placeholder} disabled={disabled}
+            showClear={!!allowClear && !disabled && selected.length > 0} clearAriaLabel={t("picker.clear")} triggerAriaLabel={t("picker.open")} />
           {list}
         </Combobox>
       )}

@@ -75,7 +75,7 @@ export default function SlurmUninstallModal({ cluster, onClose, onChanged, onDel
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !running) onClose(); }}>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={running} style={{ width: "min(760px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }} className="flex max-h-[calc(100dvh-32px)] flex-col gap-4">
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={running} style={{ width: "min(760px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" }} className="flex flex-col gap-4">
         <DialogHeader><DialogTitle>{t("uninstall.title", { name: cluster.name })}</DialogTitle></DialogHeader>
         <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto">
           <p>{t("uninstall.intro")}</p>

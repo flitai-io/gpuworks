@@ -30,6 +30,7 @@ await i18n.use(initReactI18next).init({
 
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
+const { Popover, PopoverContent, PopoverTrigger } = await import("../src/components/ui/popover.tsx");
 const { default: ResourceTable, compareSortValues } = await import("../src/components/resourceTable/ResourceTable.tsx");
 const { parseColumnPrefs, arrangeColumns, defaultColumnPrefs, storageKey } = await import("../src/components/resourceTable/columnPrefs.ts");
 import { sortColumn } from "./helpers/sortColumn";
@@ -209,6 +210,23 @@ test("a server-sorted list hands the sort to its owner instead of sorting the pa
   assert.deepEqual(firstCells(), ["node-03", "node-02", "node-01"], "the rows stay as the server sent them");
 });
 
+test("a help mark sits beside a sortable title, not in its button, and does not open the sort menu", async () => {
+  const help = React.createElement("button", { type: "button", "aria-label": "About GPUs" });
+  renderTable({ columns: columns().map((column) => (column.key === "gpus" ? { ...column, help } : column)), data: rows.slice(0, 3) });
+  const mark = screen.getByRole("button", { name: "About GPUs" });
+  assert.equal(mark.parentElement?.closest("button") === null, true);
+  await userEvent.setup().click(mark);
+  assert.equal(screen.queryByRole("menu") === null, true);
+  await sortColumn("GPUs", "Descending");
+  assert.equal(screen.getByRole("columnheader", { name: "GPUs" }).getAttribute("aria-sort"), "descending");
+});
+
+test("a list paged by its owner offers no sort it would only apply to the loaded page", () => {
+  renderTable({ data: rows.slice(0, 3), pagination: { current: 1, pageSize: 3, total: 30 } });
+  assert.equal(screen.queryByRole("button", { name: "GPUs" }) === null, true);
+  assert.ok(screen.getByRole("columnheader", { name: "GPUs" }));
+});
+
 test("loading shows no false empty state; an error offers a keyboard-operable retry", async () => {
   renderTable({ data: [], loading: true, emptyDescription: "Nothing here" });
   assert.ok(screen.getByRole("status"));
@@ -331,6 +349,8 @@ test("fixed cells retain their opaque surface through selection and deselection"
     for (const cell of pinned) assert.equal(cell.style.backgroundColor, "var(--surface-floating)");
   };
   assertOpaque();
+  await userEvent.setup().click(within(row).getByRole("button", { name: "Expand row" }));
+  assert.equal(screen.getByText("Details").parentElement?.getAttribute("data-row-detail"), "selectable");
   for (let repeat = 0; repeat < 2; repeat++) {
     await userEvent.setup().click(checkbox);
     assert.equal(row.getAttribute("data-state"), "selected");
@@ -351,11 +371,34 @@ test("row presentation and expandable details survive refresh without nested act
   assert.equal(screen.getAllByRole("button", { name: "Collapse row" }).length, 1);
 });
 
+// React hands a row the clicks in a popover opened from one of its cells; they
+// are not clicks on the row, and neither is a press on a button in it.
+test("a click opens the row's detail only when it is on the row itself", async () => {
+  const opened: string[] = [];
+  const user = userEvent.setup();
+  renderTable({
+    data: rows.slice(0, 1), pagination: false,
+    onRow: (row) => ({ onClick: () => opened.push(row.name) }),
+    columns: [
+      { key: "name", title: "Name", render: (_: unknown, row: Row) => <span>{row.name}</span> },
+      { key: "why", title: "Why", render: () => <Popover><PopoverTrigger render={<button type="button">Why</button>} /><PopoverContent><p>Because</p></PopoverContent></Popover> },
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "Why" }));
+  await user.click(await screen.findByText("Because"));
+  assert.deepEqual(opened, []);
+  assert.ok(screen.getByText("Because"), "the popover is still there to read and copy from");
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByText("node-01"));
+  assert.deepEqual(opened, ["node-01"]);
+});
+
 // A table wider than its container scrolls sideways; the detail under a row must not scroll away with it.
 test("an expanded row's detail sits in a container pinned to the visible width, alone in a cell that spans every column", async () => {
   renderTable({ data: rows.slice(0, 2), pagination: false, expandable: { expandedRowRender: (row) => <div>Details {row.name}</div> } });
   await userEvent.setup().click(screen.getAllByRole("button", { name: "Expand row" })[0]);
   const holder = screen.getByText("Details node-01").parentElement as HTMLElement;
+  assert.equal(holder.getAttribute("data-row-detail"), "");
   assert.equal(holder.tagName, "DIV");
   // Sticky at the cell's 12px padding and as wide as the scroll container less that padding on both sides.
   assert.deepEqual([...holder.classList].sort(), ["left-3", "sticky", "w-[calc(100cqw-1.5rem)]"]);
@@ -593,4 +636,97 @@ test("filter chips alone still render the toolbar that contains them", () => {
   const table = renderTable({ columnSettings: false, columns: filtered });
   const toolbar = table.container.querySelector(".resource-table-toolbar") as HTMLElement;
   assert.ok(within(toolbar).getByRole("group", { name: "Filtered" }));
+});
+
+test("search narrows a client-side list by every word, returns to page one and can be cleared", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  const search = { label: "Search nodes", emptyDescription: "No node matches", text: (row: Row) => [row.name, row.state] };
+  render(tableElement({ search }));
+  await user.click(screen.getByRole("button", { name: "Next page" }));
+  const box = screen.getByRole("searchbox", { name: "Search nodes" });
+  await user.type(box, "ONLINE node-0");
+  assert.ok(screen.getByText("node-02"));
+  assert.equal(screen.queryByText("node-01") === null, true, "node-01 is offline");
+  assert.equal(screen.queryByText("node-11") === null, true);
+  assert.ok(screen.getByText("Page 1 of 1"));
+  await user.clear(box);
+  await user.type(box, "nothing here");
+  const empty = screen.getByText("No node matches");
+  assert.ok(empty);
+  await user.click(screen.getAllByRole("button", { name: "Clear" })[0]);
+  assert.equal((box as HTMLInputElement).value, "");
+  assert.ok(screen.getByText("node-01"));
+});
+
+test("search keeps chosen rows it hides, and an empty list still says it is empty", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  const search = { label: "Search nodes", emptyDescription: "No node matches", text: (row: Row) => [row.name] };
+  let chosen: React.Key[] = [1];
+  const { rerender } = render(tableElement({ search, rowSelection: { selectedRowKeys: chosen, onChange: (keys) => { chosen = keys; } } }));
+  await user.type(screen.getByRole("searchbox", { name: "Search nodes" }), "node-05");
+  await user.click(screen.getByRole("checkbox", { name: "Select 5" }));
+  assert.deepEqual(chosen, [1, 5]);
+  rerender(tableElement({ search, data: [], emptyDescription: "No nodes yet" }));
+  assert.ok(screen.getByText("No nodes yet"));
+});
+
+test("search refuses server pagination, where it would only see one page", () => {
+  const search = { label: "Search", emptyDescription: "None", text: (row: Row) => [row.name] };
+  const original = console.error; console.error = () => {};
+  try { assert.throws(() => render(tableElement({ search, pagination: { current: 1, pageSize: 20, total: 100 } })), /server pagination/); }
+  finally { console.error = original; }
+});
+
+// These also drive the search box itself: ui/src/ui-kit/SearchField.tsx.
+test("a search the owner answers is asked once typing rests, at once on Enter, and works with server pages", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  const asked: string[] = [];
+  function Owner() {
+    const [value, setValue] = React.useState("");
+    return tableElement({ data: value ? [] : rows.slice(0, 20), pagination: { current: 1, pageSize: 20, total: value ? 0 : 45 },
+      search: { label: "Search nodes", emptyDescription: "No node matches", value, onChange: (next) => { asked.push(next); setValue(next); } } });
+  }
+  render(<Owner />);
+  const box = screen.getByRole("searchbox", { name: "Search nodes" }) as HTMLInputElement;
+  await user.type(box, "gone");
+  assert.deepEqual(asked, [], "nothing is asked while typing");
+  await waitFor(() => assert.deepEqual(asked, ["gone"]));
+  assert.ok(screen.getByText("No node matches"));
+  await user.type(box, "-x{Enter}");
+  assert.deepEqual(asked, ["gone", "gone-x"]);
+  await user.click(screen.getAllByRole("button", { name: "Clear" })[0]);
+  assert.deepEqual(asked, ["gone", "gone-x", ""], "clearing does not wait");
+  assert.equal(box.value, "");
+  assert.ok(screen.getByText("node-01"));
+});
+
+test("an instant owner search hears each change, and the box follows a value the owner sets", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  const asked: string[] = [];
+  const search = (value: string) => ({ label: "Search nodes", emptyDescription: "None", instant: true, value, onChange: (next: string) => { asked.push(next); } });
+  const { rerender } = render(tableElement({ search: search("") }));
+  const box = screen.getByRole("searchbox", { name: "Search nodes" }) as HTMLInputElement;
+  await user.type(box, "ab");
+  assert.deepEqual(asked, ["a", "ab"]);
+  rerender(tableElement({ search: search("from-link") }));
+  assert.equal(box.value, "from-link");
+});
+
+test("an embedded table has no column settings, and a pager only past ten rows", () => {
+  const { rerender } = render(tableElement({ embedded: true, data: rows.slice(0, 10) }));
+  assert.equal(screen.queryByRole("button", { name: "Next page" }) === null, true);
+  assert.equal(screen.queryByRole("button", { name: "Column settings" }) === null, true);
+  assert.equal(document.querySelector(".resource-table-toolbar") === null, true);
+  rerender(tableElement({ embedded: true, data: rows.slice(0, 11) }));
+  assert.ok(screen.getByText("Page 1 of 1"));
+  assert.equal(firstCells().length, 11, "a page still holds twenty");
+  rerender(tableElement({ embedded: true, data: rows.slice(0, 21) }));
+  assert.ok(screen.getByText("Page 1 of 2"));
+});
+
+test("the header has the look of Zeron's DataTable: the table's own surface at medium weight", () => {
+  const { container } = renderTable({ rowSelection: { selectedRowKeys: [] } });
+  assert.equal(container.innerHTML.includes("surface-raised"), false, "no grey header");
+  assert.equal(container.querySelector("thead")!.innerHTML.includes("font-semibold"), false);
+  assert.equal(container.querySelector("[data-slot=table-container]")!.className.includes("bg-surface-floating"), true);
 });

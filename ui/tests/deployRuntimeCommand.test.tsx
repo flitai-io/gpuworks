@@ -21,9 +21,10 @@ const locale = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/deploy
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en: { deploy: locale } }, defaultNS: "deploy", interpolation: { escapeValue: false } });
 const { cleanup, render, screen } = await import("@testing-library/react");
-const { Form } = await import("antd");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
-let currentForm: import("antd").FormInstance;
+let currentForm: DeployFormInstance;
 const userEvent = (await import("@testing-library/user-event")).default;
 const DeployRuntimeCommand = (await import("../src/pages/deploy/DeployRuntimeCommand.tsx")).default;
 const { shellQuote } = await import("../src/pages/deploy/shellQuote.ts");
@@ -44,9 +45,9 @@ const launch = {
   pre_start_script: script, image: "sglang:test", warnings: [], effective_params: {}, template_deviated: false,
 } as EvaluateResponse;
 function ReviewForm({children}: {children: React.ReactNode}) {
-  const [form] = Form.useForm();
+  const form = useDeployForm();
   currentForm = form;
-  return <Form form={form}>{children}</Form>;
+  return <DeploymentForm form={form}>{children}</DeploymentForm>;
 }
 function show(result: EvaluateResponse | null, loading = false, error: string | null = null) {
   return render(<I18nextProvider i18n={i18n}><ReviewForm><DeployRuntimeCommand result={result} loading={loading} error={error} /></ReviewForm></I18nextProvider>);

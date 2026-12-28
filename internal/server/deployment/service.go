@@ -114,6 +114,7 @@ type Service struct {
 type Caller struct {
 	Tenant  store.TenantID
 	Account uint
+	Audit   store.Audit
 }
 
 // errNoCaller refuses a write for a caller that names no account or tenant.

@@ -25,9 +25,10 @@ import (
 const defaultPackageFetchTimeout = 30 * time.Second
 
 type Store struct {
-	root      string
-	mu        sync.RWMutex
-	materials *memberdata.Materials
+	root        string
+	mu          sync.RWMutex
+	materials   *memberdata.Materials
+	publishedAt map[string]string
 }
 
 // SetMaterials wires cluster on-demand package fetching (ADR 0148 decision 5).
@@ -207,7 +208,11 @@ func (store *Store) Remove(digest string) error {
 	if store == nil || !digestPattern.MatchString(digest) {
 		return errors.New("invalid catalog package digest")
 	}
-	return os.RemoveAll(filepath.Join(store.root, digest))
+	err := os.RemoveAll(filepath.Join(store.root, digest))
+	store.mu.Lock()
+	delete(store.publishedAt, digest)
+	store.mu.Unlock()
+	return err
 }
 
 // Prune removes content-addressed packages that are no longer referenced by
@@ -240,6 +245,9 @@ func (store *Store) Prune(referenced []string) ([]string, error) {
 		if err := os.RemoveAll(filepath.Join(store.root, name)); err != nil {
 			return removed, fmt.Errorf("remove unreferenced catalog package %s: %w", name, err)
 		}
+		store.mu.Lock()
+		delete(store.publishedAt, name)
+		store.mu.Unlock()
 		removed = append(removed, name)
 	}
 	sort.Strings(removed)
@@ -319,6 +327,38 @@ func (store *Store) PackContext(ctx context.Context, digest string, writer io.Wr
 		return fmt.Errorf("catalog package %s content digest is %s", digest, actual)
 	}
 	return inferencecatalog.PackPackage(writer, os.DirFS(root))
+}
+
+// PublishedAt returns the stored package manifest's published_at timestamp
+// without hashing or parsing every model file in the immutable package
+// directory. It only reads local disk so status views never block on peer
+// fetches.
+func (store *Store) PublishedAt(digest string) (string, error) {
+	if store == nil || !digestPattern.MatchString(digest) {
+		return "", errors.New("invalid catalog package digest")
+	}
+	store.mu.RLock()
+	if publishedAt, ok := store.publishedAt[digest]; ok {
+		store.mu.RUnlock()
+		return publishedAt, nil
+	}
+	store.mu.RUnlock()
+
+	raw, err := os.ReadFile(filepath.Join(store.root, digest, "manifest.yaml"))
+	if err != nil {
+		return "", err
+	}
+	manifest, err := inferencecatalog.ReadPackageManifestTolerant(raw)
+	if err != nil {
+		return "", err
+	}
+	store.mu.Lock()
+	if store.publishedAt == nil {
+		store.publishedAt = make(map[string]string)
+	}
+	store.publishedAt[digest] = manifest.PublishedAt
+	store.mu.Unlock()
+	return manifest.PublishedAt, nil
 }
 
 // Load returns the validated package projection for an immutable digest.

@@ -14,15 +14,17 @@ import (
 // account that asks for it (ADR 0099 decision 3).
 
 func (s *Store) CreateDeployment(d *Deployment) (*Deployment, error) {
-	return s.CreateDeploymentWithRequirements(d, nil)
+	return s.CreateDeploymentWithRequirements(testAudit(), d, nil)
 }
 
-func (s *Store) CreateDeploymentWithRequirements(d *Deployment, reqs nodelabel.Requirements) (*Deployment, error) {
-	return s.fixtureTenant(d).CreateDeploymentWithRequirements(d, reqs)
+func (s *Store) CreateDeploymentWithRequirements(a Audit, d *Deployment, reqs nodelabel.Requirements) (*Deployment, error) {
+	return s.fixtureTenant(d).CreateDeploymentWithRequirements(a, d, reqs)
 }
 
 func (s *Store) CreateDeploymentFromTemplate(d *Deployment, reqs nodelabel.Requirements, modelID uint, operations, inputModalities string) (*Deployment, error) {
-	return s.fixtureTenant(d).CreateDeploymentFromTemplate(d, reqs, modelID, operations, inputModalities)
+	return s.fixtureTenant(d).CreateDeploymentFromTemplate(testAudit(), d, reqs, TemplateDeploymentSpec{
+		ModelID: modelID, Operations: operations, InputModalities: inputModalities,
+	})
 }
 
 func (s *Store) fixtureTenant(d *Deployment) *TenantStore {

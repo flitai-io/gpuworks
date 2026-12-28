@@ -12,6 +12,7 @@ package api
 // nothing, starts nothing and hands out nothing that brings a machine in;
 // one that does belongs in platformChangingReads.
 const platformLimitRoutes = `
+change GET /api/v1/compute-containers/{id}/terminal
 change GET /api/v1/kube/clusters/{uuid}/manifest
 change GET /api/v1/nodes/{uuid}/terminal
 change GET /api/v1/slurm/clusters/{uuid}/script
@@ -54,6 +55,13 @@ read GET /api/v1/benchmarks/{id}/report
 read GET /api/v1/community/copies
 read GET /api/v1/community/plans
 read GET /api/v1/community/plans/{plan_id}
+read GET /api/v1/compute-container-policy
+read GET /api/v1/compute-container-shared-dirs
+read GET /api/v1/compute-container-volumes
+read GET /api/v1/compute-containers
+read GET /api/v1/compute-containers/offers
+read GET /api/v1/compute-containers/{id}
+read GET /api/v1/compute-containers/{id}/logs
 read GET /api/v1/dashboard/attention
 read GET /api/v1/dashboard/summary
 read GET /api/v1/data-retention
@@ -172,6 +180,7 @@ read GET /api/v1/settings
 read GET /api/v1/slurm/clusters
 read GET /api/v1/slurm/defaults
 read GET /api/v1/ssh-key
+read GET /api/v1/ssh-keys
 read GET /api/v1/storages
 read GET /api/v1/storages/settings
 read GET /api/v1/storages/usage
@@ -187,6 +196,7 @@ read GET /api/v1/terminal/sessions
 read GET /api/v1/usage-report
 read GET /api/v1/usage-report/preview
 read GET /api/v1/users
+read GET /api/v1/users/{id}/compute-container-quota
 read GET /api/v1/users/{id}/identities
 read GET /api/v1/x/sample/things
 read POST /api/v1/ai/ask
@@ -260,8 +270,10 @@ recovery POST /api/v1/users/{id}/revoke-admin
 recovery POST /api/v1/users/{id}/revoke-api-keys
 recovery PUT /api/v1/updates/auto-check
 recovery PUT /api/v1/updates/channel
+reducing DELETE /api/v1/compute-containers/{id}
 reducing DELETE /api/v1/deployments/{id}
 reducing DELETE /api/v1/nodes/{uuid}
+reducing POST /api/v1/compute-containers/{id}/stop
 reducing POST /api/v1/deployments/{id}/stop
 reducing PUT /api/v1/deployments/{id}/replicas
 reducing PUT /api/v1/nodes/{uuid}/gpus/scheduling

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -444,6 +445,86 @@ func TestClientCancelDuringPendingForwardIsNotCountedAsLeaderChange(t *testing.T
 	}
 	if got := follower.forward.refusals.snapshot()[refusalLeaderUnreachable]; got != beforeUnreachable {
 		t.Fatalf("client cancel incremented %s: %d -> %d", refusalLeaderUnreachable, beforeUnreachable, got)
+	}
+}
+
+// When the client disconnects before the leader responds (and the forward was
+// not superseded by a leader change), handleForwardError must not write a
+// synthetic 503 so the access log records 499 / client_closed instead of 503.
+func TestHandleForwardErrorClientCancelRecords499Not503(t *testing.T) {
+	for _, tracked := range []bool{false, true} {
+		name := "untracked"
+		if tracked {
+			name = "pending_forward"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newMemberForward(nil, newBusinessRefusals(), nil, nil, nil)
+			var logs strings.Builder
+			ctx, cancel := context.WithCancel(context.Background())
+			h := accessLogHandler(slog.New(slog.NewTextHandler(&logs, nil)), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				req := r
+				if tracked {
+					var finish func()
+					req, finish = f.beginForward(req)
+					defer finish()
+					req = f.trackPendingForward(req, 1)
+				}
+				cancel()
+				f.handleForwardError(1, w, req, context.Canceled)
+			}))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://example.invalid/api/v1/nodes", nil).WithContext(ctx))
+			cancel()
+			if rec.Body.Len() != 0 {
+				t.Fatalf("client cancel wrote synthetic body %q (status=%d), want nothing written", rec.Body.String(), rec.Code)
+			}
+			out := logs.String()
+			if !strings.Contains(out, "status=499") || !strings.Contains(out, "outcome=client_closed") {
+				t.Fatalf("access log = %q, want status=499 and outcome=client_closed", out)
+			}
+			if strings.Contains(out, "status=503") {
+				t.Fatalf("access log recorded synthetic 503: %q", out)
+			}
+		})
+	}
+}
+
+// When the request context expires with context.DeadlineExceeded (not
+// context.Canceled), handleForwardError must still answer 503 rather than
+// returning silently (which would look like an empty 200 OK).
+func TestHandleForwardErrorClientDeadlineExceededWrites503(t *testing.T) {
+	for _, tracked := range []bool{false, true} {
+		name := "untracked"
+		if tracked {
+			name = "pending_forward"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newMemberForward(nil, newBusinessRefusals(), nil, nil, nil)
+			var logs strings.Builder
+			ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+			defer cancel()
+			h := accessLogHandler(slog.New(slog.NewTextHandler(&logs, nil)), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				req := r
+				if tracked {
+					var finish func()
+					req, finish = f.beginForward(req)
+					defer finish()
+					req = f.trackPendingForward(req, 1)
+				}
+				f.handleForwardError(1, w, req, context.DeadlineExceeded)
+			}))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://example.invalid/api/v1/nodes", nil).WithContext(ctx))
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("status = %d body=%q, want 503", rec.Code, rec.Body.String())
+			}
+			var payload struct {
+				Code string `json:"code"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil || payload.Code != messages.ErrorClusterMemberNotReady {
+				t.Fatalf("body = %q, want code %s", rec.Body.String(), messages.ErrorClusterMemberNotReady)
+			}
+		})
 	}
 }
 

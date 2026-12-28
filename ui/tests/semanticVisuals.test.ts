@@ -73,7 +73,6 @@ test("log surfaces select text with the dark theme's tint in both themes", () =>
 const notSelectableText: Record<string, string> = {
   ".playground-column-number": "a 24px column badge holding one digit",
   ".instance-progress-unknown span": "an indeterminate progress bar",
-  ".deploy-gpu-grid button.is-picked": "a picked GPU toggle button",
   ".playground-stream-cursor": "the streaming cursor block",
   ".scheduling-swatch.is-awake": "a legend swatch", ".scheduling-bar > span.is-awake": "a capacity bar segment",
   ".scheduling-swatch.is-sleeping": "a legend swatch", ".scheduling-bar > span.is-sleeping": "a capacity bar segment",
@@ -189,4 +188,11 @@ test("a question on the brand-blue bubble stays visible when selected, and its w
     const page = `#${channels(zeronTokens[theme].brand).map((v, i) => Math.round(v * Number(brand) / 100 + channels(fill)[i] * (1 - Number(brand) / 100)).toString(16).padStart(2, "0")).join("")}`;
     assert.ok(against(page, fill) < 1.3, `${theme} page tint on the bubble: ${against(page, fill)}`);
   }
+});
+
+test("monitor grids and code blocks retain standalone styles without obsolete component overrides", () => {
+  const css = fs.readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /\.ant(?:-\w|icon)/);
+  assert.match(css, /^\.code-block\s*\{[^}]*overflow-x:\s*auto/m);
+  assert.match(css, /\.monitor-service-top,\s*\.monitor-service-row2\s*\{[^}]*display:\s*grid/);
 });

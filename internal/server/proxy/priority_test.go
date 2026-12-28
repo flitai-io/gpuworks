@@ -110,7 +110,7 @@ func newPriorityRig(t testing.TB) *priorityRig {
 
 func (r *priorityRig) key(t testing.TB, binding store.APIKeyPriority) string {
 	t.Helper()
-	full, err := r.st.InTenant(store.DefaultTenantID).CreateAPIKey("k-"+string(binding.Policy)+binding.Class+binding.Ceiling, 0)
+	full, err := r.st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "k-"+string(binding.Policy)+binding.Class+binding.Ceiling, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func (r *priorityRig) key(t testing.TB, binding store.APIKeyPriority) string {
 	}
 	for _, k := range keys {
 		if k.ID == identity.KeyID {
-			if err := r.st.InTenant(store.DefaultTenantID).SetAPIKeyPriority(k.Prefix, binding); err != nil {
+			if err := r.st.InTenant(store.DefaultTenantID).SetAPIKeyPriority(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), k.Prefix, binding); err != nil {
 				t.Fatal(err)
 			}
 		}

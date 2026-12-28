@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -53,7 +54,7 @@ func newUsersTenantRig(t *testing.T) usersTenantRig {
 		user   uint
 		into   *uint
 	}{{2, rig.worker.ID, &rig.workerLink}, {store.DefaultTenantID, rig.alice.ID, &rig.aliceLink}} {
-		link, err := st.InTenant(l.tenant).LinkIdentity(l.user, "acme", "corp:"+itoa(l.user))
+		link, err := st.InTenant(l.tenant).LinkIdentity(store.SystemAudit(store.AuditSourceSeed, fixtureAction), l.user, "acme", "corp:"+itoa(l.user))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,7 +78,7 @@ func createAccount(t *testing.T, st *store.Store, tenant store.TenantID, usernam
 
 func sessionCookie(t *testing.T, st *store.Store, u *store.User) *http.Cookie {
 	t.Helper()
-	raw, _, err := st.CreateManagementSession(u, time.Hour, 2*time.Hour)
+	raw, _, err := st.CreateManagementSession(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), u, time.Hour, 2*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

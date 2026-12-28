@@ -295,10 +295,93 @@ func TestDashboardSummaryGroupsMixedNodeCardsByTheirOwnVendor(t *testing.T) {
 	}
 }
 
+func TestDashboardSummaryCountsSplitSRIOVCardOnceByVendor(t *testing.T) {
+	const splitPF = "0000:a5:00.0"
+	gpus := []store.GPU{
+		{Index: 0, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:03:00.0", MemoryTotal: 96 << 30},
+		{Index: 1, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:05:00.0", MemoryTotal: 96 << 30},
+		{Index: 2, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:63:00.0", MemoryTotal: 96 << 30},
+		{Index: 3, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:65:00.0", MemoryTotal: 96 << 30},
+		{Index: 4, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:83:00.0", MemoryTotal: 96 << 30},
+		{Index: 5, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:85:00.0", MemoryTotal: 96 << 30},
+		{Index: 6, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a3:00.0", MemoryTotal: 96 << 30},
+		{Index: 7, Vendor: accelerator.VendorKunlunxin, PCIeBDF: splitPF, Ownership: accelerator.CardHeldElsewhere, MemoryTotal: 96 << 30},
+		{Index: 8, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.1", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30},
+		{Index: 9, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.2", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30},
+		{Index: 10, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.3", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30},
+		{Index: 11, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.4", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30},
+	}
+	node := store.Node{
+		GPUCount:  8,
+		GPUVendor: accelerator.VendorKunlunxin,
+		Labels:    `{"pool":"oam"}`,
+		GPUs:      gpus,
+	}
+	got := summarizeNodes([]store.Node{node}, "pool")
+	if got.Nodes.GPUs != 8 || got.Nodes.VRAMGiB != 768 {
+		t.Fatalf("nodes summary = %+v, want 8 GPUs and 768 GiB", got.Nodes)
+	}
+	if len(got.ByVendor) != 1 || got.ByVendor[0].Key != accelerator.VendorKunlunxin || got.ByVendor[0].GPUs != 8 || got.ByVendor[0].VRAMGiB != 768 {
+		t.Fatalf("by_vendor = %+v, want kunlunxin with 8 GPUs and 768 GiB", got.ByVendor)
+	}
+	if len(got.ByLabel) != 1 || got.ByLabel[0].GPUs != 8 || got.ByLabel[0].VRAMGiB != 768 {
+		t.Fatalf("by_label = %+v, want 8 GPUs and 768 GiB", got.ByLabel)
+	}
+}
+
+func TestDashboardSummaryUnusableGPUsDoesNotExceedPhysicalCardsOnSplitNode(t *testing.T) {
+	const splitPF = "0000:a5:00.0"
+	base := store.Node{
+		GPUCount:      1,
+		GPUVendor:     accelerator.VendorKunlunxin,
+		OS:            "linux",
+		Arch:          "amd64",
+		RuntimeDriver: "docker",
+		Labels:        `{"pool":"oam"}`,
+	}
+
+	// All 4 VFs of a single split physical card unhealthy: 1 physical GPU, at most 1 unusable.
+	allBad := base
+	allBad.GPUs = []store.GPU{
+		{Index: 0, Vendor: accelerator.VendorKunlunxin, PCIeBDF: splitPF, Ownership: accelerator.CardHeldElsewhere, MemoryTotal: 96 << 30},
+		{Index: 1, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.1", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30, HealthStatus: accelerator.HealthError},
+		{Index: 2, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.2", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30, HealthStatus: accelerator.HealthError},
+		{Index: 3, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.3", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30, HealthStatus: accelerator.HealthError},
+		{Index: 4, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.4", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30, HealthStatus: accelerator.HealthError},
+	}
+	gotAllBad := summarizeNodes([]store.Node{allBad}, "pool")
+	if gotAllBad.Nodes.GPUs != 1 || gotAllBad.Nodes.UnusableGPUs != 1 {
+		t.Fatalf("all-bad split node: gpus=%d unusable=%d, want 1 and 1", gotAllBad.Nodes.GPUs, gotAllBad.Nodes.UnusableGPUs)
+	}
+	if len(gotAllBad.ByVendor) != 1 || gotAllBad.ByVendor[0].GPUs != 1 || gotAllBad.ByVendor[0].UnusableGPUs != 1 {
+		t.Fatalf("all-bad by_vendor = %+v, want 1 GPU and 1 unusable", gotAllBad.ByVendor)
+	}
+	if len(gotAllBad.ByLabel) != 1 || gotAllBad.ByLabel[0].GPUs != 1 || gotAllBad.ByLabel[0].UnusableGPUs != 1 {
+		t.Fatalf("all-bad by_label = %+v, want 1 GPU and 1 unusable", gotAllBad.ByLabel)
+	}
+
+	// Half the VFs unhealthy while siblings remain workable: physical card still takes work.
+	partial := base
+	partial.GPUs = []store.GPU{
+		{Index: 0, Vendor: accelerator.VendorKunlunxin, PCIeBDF: splitPF, Ownership: accelerator.CardHeldElsewhere, MemoryTotal: 96 << 30},
+		{Index: 1, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.1", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30, HealthStatus: accelerator.HealthError},
+		{Index: 2, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.2", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30, HealthStatus: accelerator.HealthError},
+		{Index: 3, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.3", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30},
+		{Index: 4, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.4", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30},
+	}
+	gotPartial := summarizeNodes([]store.Node{partial}, "pool")
+	if gotPartial.Nodes.GPUs != 1 || gotPartial.Nodes.UnusableGPUs != 0 {
+		t.Fatalf("partial split node: gpus=%d unusable=%d, want 1 and 0", gotPartial.Nodes.GPUs, gotPartial.Nodes.UnusableGPUs)
+	}
+	if len(gotPartial.ByVendor) != 1 || gotPartial.ByVendor[0].UnusableGPUs != 0 || len(gotPartial.ByLabel) != 1 || gotPartial.ByLabel[0].UnusableGPUs != 0 {
+		t.Fatalf("partial groups: by_vendor=%+v by_label=%+v, want 0 unusable", gotPartial.ByVendor, gotPartial.ByLabel)
+	}
+}
+
 func TestDashboardSummaryOfAnEmptyFleet(t *testing.T) {
 	n := newNetworkAPI(t)
 	raw := n.memberGet("/api/v1/dashboard/summary")
-	const want = `{"current_metrics":{"utilization_pct":null,"temperature_c":null,"power_watts":null,"memory_used_bytes":null,"vram_used_bytes":null,"vram_total_bytes":null},"nodes":{"total":0,"online":0,"offline":0,"connecting":0,"gpus":0,"unusable_gpus":0,"vram_gib":0,"memory_gib":0},"deployments":{"total":0,"running":0,"warming":0,"sleeping":0,"pending":0,"other":0,"sleepable":0},"cards":{"nodes":0,"online_nodes":0,"cards":0,"awake":0,"asleep":0,"free":0,"held_outside":0,"unhealthy":0,"offline":0,"contention":{"waiting_wakes":0,"held_requests":0,"yields_last_hour":0},"allocated":0},"tasks":{"batches":null,"benchmarks":0,"benchmarks_queued":0},"by_vendor":[],"label_keys":[],"label_key":"","by_label":[]}`
+	const want = `{"current_metrics":{"utilization_pct":null,"temperature_c":null,"power_watts":null,"memory_used_bytes":null,"vram_used_bytes":null,"vram_total_bytes":null},"nodes":{"total":0,"online":0,"offline":0,"connecting":0,"gpus":0,"unusable_gpus":0,"vram_gib":0,"memory_gib":0},"deployments":{"total":0,"running":0,"warming":0,"sleeping":0,"pending":0,"other":0,"sleepable":0},"cards":{"nodes":0,"online_nodes":0,"cards":0,"awake":0,"asleep":0,"free":0,"compute_container":0,"held_outside":0,"unhealthy":0,"offline":0,"contention":{"waiting_wakes":0,"held_requests":0,"yields_last_hour":0},"allocated":0},"tasks":{"batches":null,"benchmarks":0,"benchmarks_queued":0},"by_vendor":[],"label_keys":[],"label_key":"","by_label":[]}`
 	if string(raw) != want+"\n" && string(raw) != want {
 		t.Fatalf("empty summary\n got: %s\nwant: %s", raw, want)
 	}
@@ -466,8 +549,8 @@ func TestDashboardSummaryCountsUnnamedStatesAsOther(t *testing.T) {
 	if got.Deployments != want {
 		t.Errorf("deployments = %+v, want %+v", got.Deployments, want)
 	}
-	if got.Cards == nil || got.Cards.Allocated != got.Cards.Awake+got.Cards.Asleep {
-		t.Errorf("cards = %+v, want allocated = awake + asleep", got.Cards)
+	if got.Cards == nil || got.Cards.Allocated != got.Cards.Awake+got.Cards.Asleep+got.Cards.ComputeContainer {
+		t.Errorf("cards = %+v, want allocated = awake + asleep + compute container", got.Cards)
 	}
 }
 
@@ -494,7 +577,7 @@ func TestDashboardSummaryWireJSONWithUnknownCardsAndEveryBucket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const wantCards = `{"nodes":2,"online_nodes":2,"cards":8,"awake":3,"asleep":2,"free":2,"held_outside":0,"unhealthy":1,"offline":0,"contention":{"waiting_wakes":0,"held_requests":0,"yields_last_hour":0},"allocated":5}`
+	const wantCards = `{"nodes":2,"online_nodes":2,"cards":8,"awake":3,"asleep":2,"free":2,"compute_container":0,"held_outside":0,"unhealthy":1,"offline":0,"contention":{"waiting_wakes":0,"held_requests":0,"yields_last_hour":0},"allocated":5}`
 	if string(cards) != wantCards {
 		t.Fatalf("cards wire JSON\n got: %s\nwant: %s", cards, wantCards)
 	}

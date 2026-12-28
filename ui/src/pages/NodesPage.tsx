@@ -1,16 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
-import { PlusOutlined } from "@ant-design/icons";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "../components/ui/button";
+import { Card } from "../components/ui/card";
+import { Checkbox } from "../components/ui/checkbox";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import {
-  Button,
-  Card,
-  Checkbox,
-  Input,
-  Modal,
-  Select,
-  Space,
-  Typography,
-  message,
-} from "antd";
+  Combobox, ComboboxChips, ComboboxChip, ComboboxChipsInput, ComboboxClear, ComboboxContent, ComboboxEmpty,
+  ComboboxGroup, ComboboxItem, ComboboxLabel, ComboboxList, useComboboxAnchor,
+} from "../components/ui/combobox";
+import { keepChoiceOnEscape, selectOnTab } from "../ui-kit/comboboxKeys";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
+import { message } from "../ui-kit/feedback";
 import {
   api,
   useEvents,
@@ -82,6 +81,9 @@ export default function NodesPage() {
   // The server pages, searches and filters by label: at a thousand nodes the
   // page used to fetch and render all of them every few seconds.
   const [search, setSearch] = useState("");
+  const labelAnchor = useComboboxAnchor();
+  const [highlightedLabel, setHighlightedLabel] = useState<string>();
+  const [labelQuery, setLabelQuery] = useState("");
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
   const [sort, setSort] = useState<ServerSort | null>(null);
   // The source filter lives in the address, so an external platform's node
@@ -114,8 +116,10 @@ export default function NodesPage() {
   useEvents("agent_upgrade", refresh);
   const [detail, setDetail] = useState<Node | null>(null);
   const [scheduling, setScheduling] = useState<Node | null>(null);
+  const cancelDelete = useRef<HTMLButtonElement>(null);
   const [confirmingDelete, setConfirmingDelete] = useState<Node | null>(null);
   const [forceDelete, setForceDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [inUse, setInUse] = useState<{ node: Node; force: boolean; deployments: DeploymentReference[]; deletable: boolean; agentUninstalled: boolean } | null>(null);
   const [editingLabels, setEditingLabels] = useState<Node | null>(null);
@@ -189,9 +193,16 @@ export default function NodesPage() {
     [data?.labels],
   );
 
+  const shownLabels = labelOptions.map(group => ({
+    ...group, options: group.options.filter(option => option.label.toLowerCase().includes(labelQuery.toLowerCase())),
+  })).filter(group => group.options.length > 0);
+
+  const firstLabel = !labelQuery && !highlightedLabel ? shownLabels[0]?.options[0]?.value : undefined;
+
   // uninstalledBefore: an earlier attempt's refusal said the agent was
   // already uninstalled, so this one only removes the record.
   const deleteNode = async (node: Node, force = forceDelete, withStoppedDeployments = false, uninstalledBefore = false) => {
+    setDeleteError("");
     setDeleting(true);
     try {
       const result = await api.deleteNode(node.uuid, force, { withStoppedDeployments });
@@ -215,9 +226,9 @@ export default function NodesPage() {
           return;
         }
       }
-      message.error(
-        t("message.deleteFailed", { detail: (e as Error).message }),
-      );
+      const error = t("message.deleteFailed", { detail: (e as Error).message });
+      if (confirmingDelete) setDeleteError(error);
+      else message.error(error);
     } finally {
       setDeleting(false);
     }
@@ -227,6 +238,7 @@ export default function NodesPage() {
   // modal keeps the two-step confirmation the old Popconfirm provided. The
   // same shape DeploymentsPage uses for its delete flow.
   const requestDelete = (node: Node) => {
+    setDeleteError("");
     setForceDelete(false);
     setConfirmingDelete(node);
   };
@@ -249,23 +261,22 @@ export default function NodesPage() {
     <>
       <PageHeader
         title={t("page.title")}
-        description={t("page.description")}
         extra={
-          <Space>
-            <Typography.Text type="secondary">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-fg-muted">
               {t("page.count", {
                 filtered: data?.total ?? 0,
                 total: data?.all ?? 0,
               })}
-            </Typography.Text>
+            </span>
             <Button
-              type="primary"
-              icon={<PlusOutlined />}
+              variant="primary"
+              leadingIcon={ConsoleIcon.add}
               onClick={() => setAddOpen(true)}
             >
               {t("action.add")}
             </Button>
-          </Space>
+          </div>
         }
       />
       <div className="empty:hidden mb-4"><RejectedAgentsNotice onAddNode={isAdmin ? () => setAddOpen(true) : undefined} /></div>
@@ -287,10 +298,10 @@ export default function NodesPage() {
             onChange: (keys) => setSelectedNodeUUIDs(keys.map(String)),
           } : undefined}
           toolbarExtra={<>
-            {isAdmin && selectedNodeUUIDs.length > 0 && <Space>
-              <Typography.Text>{t("batchUpgrade.selectedCount", { count: selectedNodeUUIDs.length })}</Typography.Text>
-              <Button type="link" onClick={() => setSelectedNodeUUIDs([])}>{t("batchUpgrade.clearSelection")}</Button>
-            </Space>}
+            {isAdmin && selectedNodeUUIDs.length > 0 && <div className="flex flex-wrap items-center gap-2">
+              <span>{t("batchUpgrade.selectedCount", { count: selectedNodeUUIDs.length })}</span>
+              <Button variant="link" onClick={() => setSelectedNodeUUIDs([])}>{t("batchUpgrade.clearSelection")}</Button>
+            </div>}
             <AgentUpgradeManager isAdmin={isAdmin} requestedRunID={upgradeRunID} selectedNodeUUIDs={selectedNodeUUIDs} upgradeAllRequest={upgradeAllRequest} onStarted={onUpgradeStarted} />
           </>}
           sort={sort}
@@ -305,15 +316,9 @@ export default function NodesPage() {
             if (next.length) params.set("source", next.join(",")); else params.delete("source");
             setSearchParams(params, { replace: true });
           }}
+          search={{ label: t("page.search"), value: search, onChange: setSearch, emptyDescription: t("empty.filtered") }}
           toolbar={
             <>
-              <Input.Search
-                allowClear
-                style={{ width: 260 }}
-                placeholder={t("page.search")}
-                aria-label={t("page.search")}
-                onSearch={(value) => setSearch(value.trim())}
-              />
               <OptionSelect
                 prefix={<span className="text-body">{t("fleet.filter")}</span>}
                 aria-label={t("fleet.filter")}
@@ -321,20 +326,49 @@ export default function NodesPage() {
                 options={(fleetGroup === "align" ? [...fleetGroups, "align"] : fleetGroups).map(value => ({ value, label: t(`fleet.status.${value}`) }))}
                 onChange={group => navigate({ search: fleetSearch(group) })}
               />
-              <Select
-                mode="multiple"
-                allowClear
-                style={{ minWidth: 240 }}
+              <Combobox<string, true>
+                multiple autoHighlight filter={null}
+                items={shownLabels.flatMap(group => group.options.map(option => option.value))}
+                onItemHighlighted={setHighlightedLabel}
                 value={labelFilter}
-                onChange={(next: string[]) => setLabelFilter(next)}
-                aria-label={t("labelFilter.aria")}
-                placeholder={t("labelFilter.placeholder")}
-                notFoundContent={t("labelFilter.none")}
-                options={labelOptions}
-                prefix={<Typography.Text type="secondary">{t("labelFilter.label")}</Typography.Text>}
-              />
+                onValueChange={next => { setLabelFilter(next); setLabelQuery(""); }}
+                inputValue={labelQuery}
+                onInputValueChange={(text, details) => { if (details.reason === "input-change" || details.reason === "clear-press") setLabelQuery(text); }}
+                onOpenChange={(open, details) => {
+                  if (details.reason === "item-press") details.cancel();
+                  else if (!open) { setLabelQuery(""); setHighlightedLabel(undefined); }
+                }}
+              >
+                <ComboboxChips ref={labelAnchor} className="min-w-[240px]">
+                  <span className="text-fg-muted">{t("labelFilter.label")}</span>
+                  {labelFilter.map(pair => <ComboboxChip key={pair} showRemove removeAriaLabel={t("common:picker.remove", { name: pair })}>{pair}</ComboboxChip>)}
+                  <ComboboxChipsInput aria-label={t("labelFilter.aria")} onKeyDown={event => {
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventBaseUIHandler();
+                    else if (event.key === "Tab") selectOnTab(event, loading);
+                    else if (event.key === "Enter" && firstLabel && event.currentTarget.getAttribute("aria-expanded") === "true") {
+                      const pair = firstLabel;
+                      event.preventDefault();
+                      event.preventBaseUIHandler();
+                      setLabelFilter(labelFilter.includes(pair) ? labelFilter.filter(value => value !== pair) : [...labelFilter, pair]);
+                      setLabelQuery("");
+                    } else keepChoiceOnEscape(event);
+                  }}
+                    placeholder={labelFilter.length ? undefined : t("labelFilter.placeholder")} />
+                  {(labelFilter.length > 0 || labelQuery !== "") && <ComboboxClear keepMounted aria-label={t("common:picker.clear")} />}
+                  {!labelFilter.length && !labelQuery && <ConsoleIcon.chevronDown aria-hidden size={16} className="pointer-events-none shrink-0 text-fg-muted" />}
+                </ComboboxChips>
+                <ComboboxContent anchor={labelAnchor}>
+                  <ComboboxEmpty>{t("labelFilter.none")}</ComboboxEmpty>
+                  <ComboboxList>
+                    {shownLabels.map(group => <ComboboxGroup key={group.label}>
+                      <ComboboxLabel>{group.label}</ComboboxLabel>
+                      {group.options.map(option => <ComboboxItem key={option.value} value={option.value} className={option.value === firstLabel ? "bg-hover text-fg-default" : undefined} title={option.label}>{option.label}</ComboboxItem>)}
+                    </ComboboxGroup>)}
+                  </ComboboxList>
+                </ComboboxContent>
+              </Combobox>
               {accessAddressStates.length > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded border border-border bg-surface-muted px-2 py-1 text-xs text-body">
+                <span className="inline-flex items-center gap-1.5 rounded border border-border bg-surface-raised px-2 py-1 text-xs text-body">
                   <span>{accessAddressStates.map((st) => t(`settings:accessAddress.states.${st}`, { defaultValue: st })).join(", ")}</span>
                   <button
                     type="button"
@@ -355,9 +389,8 @@ export default function NodesPage() {
           emptyDescription={t(reservingRunID ? "empty.inBatch" : filtering ? "empty.filtered" : "empty.all")}
           emptyKind="nodes"
           emptyAction={
-            <Button type="primary" {...(reservingRunID ? { href: `/nodes?agent_run=${reservingRunID}` } : { onClick: () => setAddOpen(true) })}>
-              {t(reservingRunID ? "fleet.progress" : "action.add")}
-            </Button>
+            reservingRunID ? <Button asChild><a href={`/nodes?agent_run=${reservingRunID}`}>{t("fleet.progress")}</a></Button>
+              : <Button onClick={() => setAddOpen(true)}>{t("action.add")}</Button>
           }
         />
       </Card>
@@ -373,29 +406,28 @@ export default function NodesPage() {
         onUpgrade={(node) => void upgrades.start(node)}
         onClose={() => setDetail(null)}
       />
-      <Modal
-        open={!!confirmingDelete}
-        title={t("delete.confirm")}
-        okText={t("action.delete")}
-        cancelText={t("action.cancel")}
-        okButtonProps={{ danger: true, "aria-label": t("action.delete"), "aria-busy": deleting }}
-        confirmLoading={deleting}
-        cancelButtonProps={{ disabled: deleting }}
-        closable={!deleting}
-        maskClosable={!deleting}
-        keyboard={!deleting}
-        onOk={() => confirmingDelete && !deleting && deleteNode(confirmingDelete)}
-        onCancel={() => !deleting && setConfirmingDelete(null)}
-      >
-        <p>{confirmingDelete && nodeDisplayName(confirmingDelete)}</p>
-        <p>{t("delete.description")}</p>
-        <p>{t("delete.uninstallDescription")}</p>
-        {confirmingDelete?.has_ssh_credential === false && <p role="alert">{t("delete.noSSHDescription")}</p>}
-        <Checkbox checked={forceDelete} disabled={deleting} onChange={(event) => setForceDelete(event.target.checked)}>
-          {t("delete.force")}
-        </Checkbox>
-        {forceDelete && <p role="alert">{t("delete.forceWarning")}</p>}
-      </Modal>
+      <Dialog open={!!confirmingDelete} onOpenChange={open => { if (!open && !deleting) setConfirmingDelete(null); }}>
+        <DialogContent initialFocus={cancelDelete} closeButtonLabel={t("common:actions.close")} closeButtonDisabled={deleting} className="flex flex-col gap-4">
+          <DialogHeader><DialogTitle>{t("delete.confirm")}</DialogTitle></DialogHeader>
+          <div className="min-h-0 space-y-3 overflow-y-auto">
+            <p>{confirmingDelete && nodeDisplayName(confirmingDelete)}</p>
+            <p>{t("delete.description")}</p>
+            <p>{t("delete.uninstallDescription")}</p>
+            {confirmingDelete?.has_ssh_credential === false && <p role="alert">{t("delete.noSSHDescription")}</p>}
+            <label className="flex items-center gap-2">
+              <Checkbox checked={forceDelete} disabled={deleting} onCheckedChange={value => setForceDelete(value === true)} />
+              {t("delete.force")}
+            </label>
+            {deleteError && <p role="alert" className="text-body text-fg-danger">{deleteError}</p>}
+            {forceDelete && <p role="alert">{t("delete.forceWarning")}</p>}
+          </div>
+          <DialogFooter>
+            <Button ref={cancelDelete} variant="secondary" disabled={deleting} onClick={() => setConfirmingDelete(null)}>{t("action.cancel")}</Button>
+            <Button variant="destructive" aria-label={t("action.delete")} loading={deleting}
+              onClick={() => confirmingDelete && !deleting && deleteNode(confirmingDelete)}>{t("action.delete")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {inUse && <NodeInUseDialog name={nodeDisplayName(inUse.node)} deployments={inUse.deployments} deletable={inUse.deletable} agentUninstalled={inUse.agentUninstalled}
         onDeleteWith={() => deleteNode(inUse.node, inUse.force || inUse.agentUninstalled, true, inUse.agentUninstalled)} onClose={() => setInUse(null)} />}
       {scheduling && (

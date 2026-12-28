@@ -26,10 +26,10 @@ const inkling2MiniDSpark = `{"method":"dspark","num_speculative_tokens":7,"draft
 
 func TestInkling2MiniSpecsPinTheNightlyAndTheCheckpoint(t *testing.T) {
 	model, _ := catalogSpec(t, inkling2MiniModel, inkling2MiniSpecs[0])
-	// The vLLM specs, the Apple silicon one (inkling2_mini_mlx_test.go) and
-	// the V100 one (volta_vllm_test.go).
-	if len(model.Specs) != len(inkling2MiniSpecs)+2 {
-		t.Fatalf("specs = %d, want %d", len(model.Specs), len(inkling2MiniSpecs)+2)
+	// The vLLM specs, the two Apple silicon ones (Splash and mlx-vlm,
+	// inkling2_mini_mlx_test.go) and the V100 one (volta_vllm_test.go).
+	if len(model.Specs) != len(inkling2MiniSpecs)+3 {
+		t.Fatalf("specs = %d, want %d", len(model.Specs), len(inkling2MiniSpecs)+3)
 	}
 	if model.ContextLength != 1048576 || !slices.Equal(model.InputModalities, []string{"text", "image"}) {
 		t.Errorf("context = %d, modalities = %v", model.ContextLength, model.InputModalities)
@@ -63,9 +63,10 @@ func TestInkling2MiniSpecsPinTheNightlyAndTheCheckpoint(t *testing.T) {
 }
 
 // RTX 3090 and RTX 4090 refuse the checkpoint's quantization method
-// (minimum capability 9.0), so no spec may match Ampere or Ada; the 5090
-// spec matches only the card it was measured on, and the recipe-sourced
-// spec covers Hopper and data-centre Blackwell.
+// (minimum capability 9.0), so no spec may match Ampere or Ada; the spec
+// measured on the RTX 5090 covers the Blackwell cards with the same kernels
+// (12.0; its resolver refuses the ones too small), and the recipe-sourced spec
+// covers Hopper and data-centre Blackwell.
 func TestInkling2MiniSpecsMatchOnlyTheirCards(t *testing.T) {
 	cards := []struct {
 		name string
@@ -85,7 +86,7 @@ func TestInkling2MiniSpecsMatchOnlyTheirCards(t *testing.T) {
 		{"NVIDIA GB10", 12.1},
 	}
 	want := map[string][]string{
-		"nvfp4-vllm-nvidia-rtx-5090":         {"NVIDIA GeForce RTX 5090"},
+		"nvfp4-vllm-nvidia-rtx-5090":         {"NVIDIA GeForce RTX 5090", "NVIDIA GeForce RTX 5080", "NVIDIA RTX PRO 6000 Blackwell Server Edition"},
 		"nvfp4-vllm-nvidia-hopper-blackwell": {"NVIDIA H100 80GB HBM3", "NVIDIA H20", "NVIDIA B200", "NVIDIA B300 SXM6 AC"},
 	}
 	for name, matches := range want {

@@ -73,7 +73,7 @@ func TestStorageReferencesUseReaderAndDistinctProjection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	dep, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "reader", ServedName: "reader", ModelID: model.ID},
+	dep, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "reader", ServedName: "reader", ModelID: model.ID},
 		nodelabel.Requirements{nodelabel.KeyStorage: {strconv.FormatUint(uint64(target.ID), 10)}})
 	if err != nil {
 		t.Fatal(err)

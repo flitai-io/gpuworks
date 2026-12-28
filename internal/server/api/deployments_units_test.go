@@ -98,7 +98,7 @@ func TestRetryUnitRefusals(t *testing.T) {
 			t.Fatalf("%s = %d %s, want %d %s", tc.name, rec.Code, rec.Body.String(), tc.status, tc.code)
 		}
 	}
-	if err := st.SetDeploymentState(dep.ID, "stopped"); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, "stopped"); err != nil {
 		t.Fatal(err)
 	}
 	if rec := pdOpsRequest(h.retryUnit, http.MethodPost, dep.ID, `{"role":"decode","index":0}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ErrorUnitRetryNotActive) {

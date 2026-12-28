@@ -117,7 +117,7 @@ func TestADatabaseWithAuditEventsIsRefusedWithoutThem(t *testing.T) {
 		"schema comparison":     over(func(s *Store) error { return s.CheckCurrentSchema(ctx) }),
 		"cluster comparison":    over(func(s *Store) error { return s.CheckClusterCompatibility(ctx, identity) }),
 		"joined classification": over(func(s *Store) error {
-			_, err := classifyJoinedSchema(ctx, s.db, identity)
+			_, err := classifyJoinedSchema(ctx, s.db, identity, false)
 			return err
 		}),
 		"backup inspection": func(_ *testing.T, path string) error {

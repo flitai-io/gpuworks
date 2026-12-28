@@ -87,6 +87,10 @@ func (a *Adapter[Row]) mapErr(err error) error {
 		return hub.ErrSessionsStopped
 	}
 	if a.notFoundErr != nil && errors.Is(err, imagetransfer.ErrNotFound) {
+		var product *messages.ProductError
+		if errors.As(err, &product) {
+			return messages.WrapProductError(product.Code(), product.Error(), product.Params(), a.notFoundErr)
+		}
 		return a.notFoundErr
 	}
 	return err

@@ -82,10 +82,21 @@ func (c *Conn) handleRPC(ctx context.Context, env proto.Envelope) {
 		c.handleUpgradeRPC(env.ID)
 		return
 	}
-	result, err := c.handlers.OnRPC(ctx, req.Method, req.Params)
+	result, err := c.rpc(ctx, req.Method, req.Params)
 	resp := rpcRespBody{Result: result}
 	if err != nil {
 		resp = rpcErrorBody(err)
 	}
 	_ = c.send(proto.TRPCResp, env.ID, resp)
+	if req.Method == proto.RPCNodeVFPool && vfPoolNeedsStatusRefresh(err) {
+		c.requestStatus(ctx)
+	}
+}
+
+func vfPoolNeedsStatusRefresh(err error) bool {
+	if err == nil {
+		return true
+	}
+	var rpcErr *proto.RPCError
+	return errors.As(err, &rpcErr) && rpcErr.Code == proto.ErrorVFPoolUnverified
 }

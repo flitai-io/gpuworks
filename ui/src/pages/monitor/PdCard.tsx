@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
-import { Card, Space, Tag, Tooltip, Typography } from "antd";
+import { Badge } from "../../components/ui/badge";
+import { Tooltip } from "../../components/ui/tooltip";
 import { useTranslation } from "react-i18next";
 import type { MonitorDeploymentPd } from "../../api";
 import Dash from "./Dash";
 import InfoTitle from "./InfoTitle";
+import Panel from "./Panel";
 
 function pct(value: number | null): ReactNode {
   return value == null ? <Dash /> : `${value.toFixed(1)}%`;
@@ -19,17 +21,15 @@ function num(value: number | null, digits = 0): ReactNode {
 // seeing.
 function count(value: number | null): ReactNode {
   if (value == null) return <Dash />;
-  return value > 0 ? <Typography.Text type="danger">{Math.round(value)}</Typography.Text> : "0";
+  return value > 0 ? <span className="text-fg-danger">{Math.round(value)}</span> : "0";
 }
 
 function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <Space direction="vertical" size={0}>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {label}
-      </Typography.Text>
-      <Typography.Text strong>{value}</Typography.Text>
-    </Space>
+    <div className="flex flex-col">
+      <span className="text-label text-fg-subtle">{label}</span>
+      <span className="font-semibold text-fg-muted">{value}</span>
+    </div>
   );
 }
 
@@ -47,9 +47,8 @@ export default function PdCard({ pd }: { pd: MonitorDeploymentPd }) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3);
   return (
-    <Card
-      size="small"
-      style={{ marginBottom: 16 }}
+    <Panel
+      className="mb-4"
       title={<InfoTitle title={t("deployment.pd.title")} help={t("deployment.pdHelp")} />}
       data-testid="pd-card"
     >
@@ -76,10 +75,8 @@ export default function PdCard({ pd }: { pd: MonitorDeploymentPd }) {
             <Stat
               label={t("deployment.pd.kvTransfer")}
               value={
-                <Tooltip title={t("deployment.pd.kvNotExposed")}>
-                  <Typography.Text type="secondary" style={{ fontWeight: "normal" }} tabIndex={0}>
-                    {t("deployment.pd.kvNotExposedShort")}
-                  </Typography.Text>
+                <Tooltip content={t("deployment.pd.kvNotExposed")}>
+                  <span className="font-normal text-fg-subtle" tabIndex={0}>{t("deployment.pd.kvNotExposedShort")}</span>
                 </Tooltip>
               }
             />
@@ -87,17 +84,15 @@ export default function PdCard({ pd }: { pd: MonitorDeploymentPd }) {
         </div>
       </div>
       {topReasons.length > 0 && (
-        <div style={{ marginTop: 8 }}>
-          <Typography.Text type="secondary">{t("deployment.pd.topFallbackReasons")}: </Typography.Text>
-          <Space size={4} wrap>
+        <div className="mt-2 flex flex-wrap items-center gap-1">
+          <span className="text-fg-subtle">{t("deployment.pd.topFallbackReasons")}: </span>
             {topReasons.map(([reason, count]) => (
-              <Tag key={reason}>
+              <Badge key={reason} size="sm">
                 {reason} · {count}
-              </Tag>
+              </Badge>
             ))}
-          </Space>
         </div>
       )}
-    </Card>
+    </Panel>
   );
 }

@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Skeleton, Tabs } from "antd";
 import { Trans, useTranslation } from "react-i18next";
 import { api, type DataRetention } from "../../api";
 import type { Granularity } from "../../analyticsApi";
+import { manifestGrants, useConsoleActions } from "../../extensions/featureAccess";
 import PageHeader from "../../components/PageHeader";
+import { TabItem, Tabs, TabsList } from "../../ui-kit/Tabs";
 import { downloadCsv, type CsvModel } from "./csv";
 import { ExportContext } from "./exportContext";
 import GpuTab from "./GpuTab";
 import GpuTimeTab from "./GpuTimeTab";
+import { LoadingRows } from "./Loading";
 import QualityTab from "./QualityTab";
 import Toolbar, { type DeploymentOption } from "./Toolbar";
-import { TAB_KEYS, isTabKey, type TabKey, type TabProps } from "./types";
+import { TAB_KEYS, analyticsTabAction, isTabKey, type TabKey, type TabProps } from "./types";
 import UsageTab from "./UsageTab";
 import { compactDate, isQuickKey, quickRange, usableZone, type QuickKey } from "./zoned";
 
@@ -33,6 +35,8 @@ function positiveInt(value: string | null): number | undefined {
 // refresh shows the same view.
 export default function AnalyticsPage({ now = Date.now }: { now?: () => number }) {
   const { t } = useTranslation("analytics");
+  const { manifest } = useConsoleActions();
+  const tabs = TAB_KEYS.filter((key) => manifestGrants(manifest, analyticsTabAction(key)));
   const { tab: tabParam } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -148,9 +152,11 @@ export default function AnalyticsPage({ now = Date.now }: { now?: () => number }
             onRefresh={() => { setAnchor(now()); setReload((n) => n + 1); }}
           />
       } />
-      <Tabs activeKey={tab} onChange={changeTab} items={TAB_KEYS.map((key) => ({ key, label: t(`tabs.${key}`) }))} />
+      <Tabs value={tab} onValueChange={changeTab} variant="underline" className="mb-4">
+        <TabsList activationMode="manual" aria-label={t("title")} className="mx-0 my-0">{tabs.map((key) => <TabItem key={key} value={key} label={t(`tabs.${key}`)} />)}</TabsList>
+      </Tabs>
       <ExportContext.Provider value={exportRegistration}>
-        {!retentionSettled ? <Skeleton active paragraph={{ rows: 8 }} /> : (
+        {!retentionSettled ? <LoadingRows /> : (
           <>
             {tab === "usage" && <UsageTab {...props} />}
             {tab === "quality" && <QualityTab {...props} />}

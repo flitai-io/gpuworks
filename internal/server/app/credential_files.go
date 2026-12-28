@@ -72,9 +72,12 @@ func protectedCredentialPolicy(cfg Config, log *slog.Logger) (securefile.Policy,
 	return policy, nil
 }
 
-// storeOptions are the options every store of this server opens with.
+// BaseStoreOptions are the store.OpenOptions shared by serve and maintenance commands (ADR 0104).
+func BaseStoreOptions(ext Extensions, policy securefile.Policy) store.OpenOptions {
+	return store.OpenOptions{Policies: []securefile.Policy{policy}, Extensions: MigrationSets(ext), Audit: AuditEnabled(ext), AuditStorage: ext.AuditStorage}
+}
 func storeOptions(cfg Config, policy securefile.Policy) store.OpenOptions {
-	return store.OpenOptions{Policies: []securefile.Policy{policy}, Extensions: MigrationSets(cfg.Extensions), Audit: AuditEnabled(cfg.Extensions)}
+	return BaseStoreOptions(cfg.Extensions, policy)
 }
 
 // admitCredentialStore is the part of openCredentialStore that follows the

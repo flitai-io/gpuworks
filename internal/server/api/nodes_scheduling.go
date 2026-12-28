@@ -47,7 +47,7 @@ func (a *apiHandlers) setNodeScheduling(w http.ResponseWriter, r *http.Request) 
 		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "scheduling must be schedulable, cordoned or draining", map[string]any{"field": "scheduling", "detail": req.Scheduling})
 		return
 	}
-	node, err := a.d.Store.SetNodeScheduling(chi.URLParam(r, "uuid"), scheduling)
+	node, err := a.d.Store.SetNodeSchedulingAudited(r.Context(), a.audit(r), chi.URLParam(r, "uuid"), scheduling)
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -85,7 +85,7 @@ func (a *apiHandlers) setCardScheduling(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	uuid := chi.URLParam(r, "uuid")
-	_, err := a.d.Store.SetCardScheduling(uuid, ident, to)
+	_, err := a.d.Store.SetCardSchedulingAudited(r.Context(), a.audit(r), uuid, ident, to)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)
@@ -132,7 +132,7 @@ func (a *apiHandlers) nodeReplicaList() *deployment.NodeReplicas {
 // evictNode answers POST /nodes/{uuid}/evict with the leaders it set draining
 // (deployment.NodeEvictor).
 func (a *apiHandlers) evictNode(w http.ResponseWriter, r *http.Request) {
-	evicted, err := deployment.NewNodeEvictor(a.d.Store, a.deploymentUnitMatch).Evict(chi.URLParam(r, "uuid"), a.operatorName(r))
+	evicted, err := deployment.NewNodeEvictor(a.d.Store, a.deploymentUnitMatch).EvictAudited(r.Context(), a.audit(r), chi.URLParam(r, "uuid"), a.operatorName(r))
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

@@ -54,6 +54,49 @@ func TestRetryTransportClientCancelDoesNotCoolHealthyInstance(t *testing.T) {
 	}
 }
 
+func TestRetryTransportUpstreamCancelWithLiveClientRetriesAndCountsFailure(t *testing.T) {
+	b := newBalancer(nil)
+	candidates := []candidate{
+		{instanceUUID: "primary", nodeUUID: "node-primary", modelName: "model"},
+		{instanceUUID: "backup", nodeUUID: "node-backup", modelName: "model"},
+	}
+	first, _ := b.pickFailover(candidates, nil, func(string) bool { return true }, admission{})
+	if first == nil || first.c.instanceUUID != "primary" {
+		t.Fatalf("initial target=%v, want primary", first)
+	}
+	attempt := &routeAttempt{
+		candidates: candidates, current: first, tried: map[string]bool{"primary": true},
+		attempts: 1, modelName: "model", policy: "failover", started: time.Now(),
+	}
+	calls := 0
+	transport := &retryTransport{
+		base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			calls++
+			if calls == 1 {
+				return nil, context.Canceled
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("ok"))}, nil
+		}),
+		balancer: b,
+		hub:      readinessTestHub{online: map[string]bool{"node-primary": true, "node-backup": true}},
+	}
+	req := httptest.NewRequest(http.MethodPost, "http://proxy/v1/chat", strings.NewReader(`{"model":"model"}`))
+	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(`{"model":"model"}`)), nil }
+	req = req.WithContext(context.WithValue(req.Context(), attemptKey, attempt))
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("RoundTrip error = %v, want retry to backup to succeed", err)
+	}
+	defer resp.Body.Close()
+	if calls != 2 || attempt.current == nil || attempt.current.c.instanceUUID != "backup" {
+		t.Fatalf("calls=%d current=%v, want 2 calls and backup", calls, attempt.current)
+	}
+	if state := b.states["primary"]; state == nil || state.failStreak != 1 {
+		t.Fatalf("primary state = %+v, want failStreak=1 (outcomeConnFailure)", state)
+	}
+	attempt.current.release(outcomeOK)
+}
+
 func TestRetryTransportRetriesTunnelFailureUsingFailoverPolicy(t *testing.T) {
 	b := newBalancer(nil)
 	candidates := []candidate{

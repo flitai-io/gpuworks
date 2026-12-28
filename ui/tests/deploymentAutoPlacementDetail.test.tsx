@@ -18,6 +18,7 @@ const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["deployments", "deploy"]);
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
 const { ReplicasEditor } = await import("../src/pages/DeploymentReplicaActions.tsx");
@@ -74,7 +75,7 @@ async function pick(combobox: HTMLElement, name: string) {
 // ---- who places the deployment -------------------------------------------
 
 function mountMode(dep: Deployment, onChanged = () => {}) {
-  render(<I18nextProvider i18n={i18n}><PlacementModeControl dep={dep} onChanged={onChanged} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><PlacementModeControl dep={dep} onChanged={onChanged} /></I18nextProvider>);
   return userEvent.setup();
 }
 
@@ -99,7 +100,7 @@ test("a manual deployment says so and offers the switch to automatic", () => {
 });
 
 test("a deployment with no placement mode (single node) shows nothing", () => {
-  const { container } = render(<I18nextProvider i18n={i18n}><PlacementModeControl dep={deployment({ nnodes: 1, units: undefined })} onChanged={() => {}} /></I18nextProvider>);
+  const { container } = render(<I18nextProvider i18n={i18n}><FeedbackHost /><PlacementModeControl dep={deployment({ nnodes: 1, units: undefined })} onChanged={() => {}} /></I18nextProvider>);
   assert.equal(container.textContent, "");
 });
 
@@ -145,7 +146,7 @@ test("a refused switch stays in the dialog with the server's reason and refreshe
 // ---- scaling an automatically placed multi-node deployment ----------------
 
 function mountReplicas(dep: Deployment, onChanged = () => {}) {
-  render(<I18nextProvider i18n={i18n}><ReplicasEditor dep={dep} onChanged={onChanged} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><ReplicasEditor dep={dep} onChanged={onChanged} /></I18nextProvider>);
   return userEvent.setup();
 }
 
@@ -188,6 +189,9 @@ test("a manual deployment keeps its list editor with the suggested replica", asy
 test("growing offers a slot per rank of each new replica, all scheduled automatically until named", async () => {
   stubScale();
   await openAuto();
+  setCount("9");
+  assert.equal(screen.queryAllByText(up.scale.automatic).length, 0);
+  assert.equal((save() as HTMLButtonElement).disabled, true);
   setCount("3");
   assert.ok(screen.getByText(up.scale.autoNote));
   // The rank order rule is behind the help mark beside the note.
@@ -266,6 +270,69 @@ test("no group of nodes for the new replica is the server's own explanation", as
   await within(screen.getByRole("dialog")).findByText(i18n.t("deployments:replica.scaleFailed", { detail: "No group of nodes can take this deployment (of 4 nodes): 1 offline · 3 lack free GPUs · largest group sharing a network and GPU architecture: 1" }));
 });
 
+test("auto replicas dialog disables apply when unchanged or empty, and closes on Cancel or Escape without scaling", async () => {
+  stubScale();
+  const user = await openAuto();
+  assert.equal((save() as HTMLButtonElement).disabled, true);
+  setCount("");
+  assert.equal((save() as HTMLButtonElement).disabled, true);
+  setCount("2");
+  assert.equal((save() as HTMLButtonElement).disabled, false);
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: locale.deployments.detail.cancel }));
+  await waitFor(() => assert.equal(Boolean(screen.queryByRole("dialog")), false));
+  assert.deepEqual(scaled, []);
+
+  await user.click(screen.getByRole("button", { name: rep.editUnits }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.keyDown(dialog, { key: "Escape", code: "Escape", keyCode: 27 });
+  await waitFor(() => assert.equal(Boolean(screen.queryByRole("dialog")), false));
+  assert.deepEqual(scaled, []);
+});
+
+test("while scaling is in flight, duplicate apply sends once and Cancel, Close or Escape cannot dismiss until done", async () => {
+  let resolveScale: () => void = () => {};
+  const pending = new Promise<unknown>((resolve) => { resolveScale = () => resolve(deployment()); });
+  stubScale(() => pending);
+  let changed = 0;
+  const user = mountReplicas(deployment({ placement_mode: "auto" }), () => { changed += 1; });
+  await user.click(screen.getByRole("button", { name: rep.editUnits }));
+  const dialog = await screen.findByRole("dialog");
+  setCount("2");
+  const applyBtn = save() as HTMLButtonElement;
+  fireEvent.click(applyBtn);
+  fireEvent.click(applyBtn);
+  assert.equal(scaled.length, 1);
+  assert.equal(applyBtn.getAttribute("aria-busy"), "true");
+  assert.equal(applyBtn.disabled, true);
+  const cancelBtn = within(dialog).getByRole("button", { name: locale.deployments.detail.cancel }) as HTMLButtonElement;
+  const closeBtn = within(dialog).getByRole("button", { name: locale.common.actions.close }) as HTMLButtonElement;
+  assert.equal(cancelBtn.disabled, true);
+  assert.equal(closeBtn.disabled, true);
+  fireEvent.click(cancelBtn);
+  fireEvent.click(closeBtn);
+  fireEvent.keyDown(dialog, { key: "Escape", code: "Escape", keyCode: 27 });
+  assert.ok(screen.getByRole("dialog"));
+  assert.equal(changed, 0);
+  resolveScale();
+  await waitFor(() => assert.equal(Boolean(screen.queryByRole("dialog")), false));
+  assert.equal(changed, 1);
+});
+
+test("polling refreshes with a new deployment reference keep the unsaved replica count and named nodes", async () => {
+  stubScale();
+  const base = deployment({ placement_mode: "auto" });
+  const rendered = render(<I18nextProvider i18n={i18n}><FeedbackHost /><ReplicasEditor dep={base} onChanged={() => {}} /></I18nextProvider>);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: rep.editUnits }));
+  await screen.findByRole("dialog");
+  setCount("2");
+  await pick(slot(1, 1), "node-c");
+  rendered.rerender(<I18nextProvider i18n={i18n}><FeedbackHost /><ReplicasEditor dep={{ ...base }} onChanged={() => {}} /></I18nextProvider>);
+  assert.equal((screen.getByLabelText(locale.deployments.detail.replicas) as HTMLInputElement).value, "2");
+  assert.equal(screen.getAllByText(up.scale.specified).length, 1);
+  assert.equal(screen.getAllByText(up.scale.automatic).length, 1);
+});
+
 // ---- scaling an automatically placed PD deployment ------------------------
 
 const fixtureModes = fixturePdModes("vllm");
@@ -273,7 +340,7 @@ const fixtureModes = fixturePdModes("vllm");
 function mountPd(dep: Deployment, onChanged = () => {}) {
   stubFleet();
   api.engines = (async () => list([{ name: "vllm", sleep: { supported: false }, quick_form_keys: [], param_specs: [], pd_modes: fixtureModes }])) as unknown as typeof api.engines;
-  render(<I18nextProvider i18n={i18n}><DeploymentPdScaleModal open dep={dep} onClose={() => {}} onChanged={onChanged} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><DeploymentPdScaleModal open dep={dep} onClose={() => {}} onChanged={onChanged} /></I18nextProvider>);
   return userEvent.setup();
 }
 
@@ -298,9 +365,7 @@ test("an automatic PD deployment's new unit may go without a node and is tagged 
   assert.deepEqual(calls[0], {
     roles: {
       decode: { units: [{ node_uuid: "n-a" }, {}] },
-      prefill: { units: [{ node_uuid: "n-b" }] },
     },
-    fallback: "decode",
   });
 });
 
@@ -345,4 +410,18 @@ test("an unplaceable new PD unit is the server's explanation inside the dialog",
   await user.click(addUnit("decode"));
   await user.click(saveRoles());
   await within(screen.getByRole("dialog")).findByText(i18n.t("deployments:detail.pd.scale.failed", { detail: "No group of nodes can take this deployment (of 2 nodes): 2 lack free GPUs · largest group sharing a network and GPU architecture: 0" }));
+});
+
+test("Tab caps automatic scaling before applying the replica count", async () => {
+  stubScale();
+  const user = await openAuto();
+  const input = screen.getByLabelText(locale.deployments.detail.replicas) as HTMLInputElement;
+  await user.clear(input);
+  await user.type(input, "9");
+  assert.equal((save() as HTMLButtonElement).disabled, true);
+  assert.equal(screen.queryAllByText(up.scale.automatic).length, 0);
+  await user.tab();
+  assert.equal(input.value, "8");
+  await user.click(save());
+  await waitFor(() => assert.deepEqual(scaled, [{ replicas: 8 }]));
 });

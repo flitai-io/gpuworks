@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
 
-from platform_token_read_revoke import button, check
+from platform_token_read_revoke import button, check, theme_color
 
 _PLACEHOLDER = "-----BEGIN OPENSSH PRIVATE KEY-----"
 
@@ -24,7 +24,7 @@ def exercise_ssh_import_inventory(modal, ssh, mutations):
     expect(field).to_have_attribute("placeholder", _PLACEHOLDER)
     check(field.get_attribute("maxlength") is None, "the private key has a maximum length")
     check(field.get_attribute("aria-required") is None, "the private key is marked required")
-    check(modal.locator(".ant-form-item-required, .ant-input-number, .ant-slider").count() == 0,
+    check(modal.locator("[aria-required=true], [role=spinbutton], [role=slider]").count() == 0,
           "the import dialog has a unit or a required mark")
     submit = button(modal, ssh["import"])
     expect(submit).to_be_disabled()
@@ -64,7 +64,7 @@ def exercise_ssh_import_conflict(page, modal, card, ssh, base, key_path, rotate_
     check(field.input_value() == private_pem, "the open import draft changed")
     expect(modal).to_be_visible()
     expect(card.get_by_text(previous_fingerprint, exact=True)).to_be_visible()
-    check(modal.locator(".ant-alert-error").count() == 0, "the import dialog shows a conflict")
+    check(modal.get_by_role("alert").count() == 0, "the import dialog shows a conflict")
     return {
         "other_session": 200,
         "previous_fingerprint": previous_fingerprint,
@@ -77,7 +77,11 @@ def exercise_ssh_import_conflict(page, modal, card, ssh, base, key_path, rotate_
 def exercise_ssh_rotate_minimum(page, card, ssh, initial, category, base, key_path, rotate_path):
     """Rotate through the UI with no fields. The button, POST, card, reload and GET agree."""
     rotate = button(card, ssh["rotate"])
-    expect(card.locator("button.ant-btn-dangerous").filter(has_text=ssh["rotate"])).to_have_count(1)
+    expect(rotate).to_have_count(1)
+    background = rotate.locator('[data-slot="button-background"]')
+    expect(background).to_be_visible()
+    theme_color(background, "backgroundColor", "destructive-action")
+    theme_color(rotate, "color", "fg-on-destructive-action")
     seen = []
 
     def on_request(request):
@@ -86,13 +90,13 @@ def exercise_ssh_rotate_minimum(page, card, ssh, initial, category, base, key_pa
 
     page.on("request", on_request)
     rotate.click()
-    popconfirm = page.locator(".ant-popconfirm")
+    popconfirm = page.get_by_role("dialog")
     expect(popconfirm).to_be_visible(timeout=5000)
     expect(popconfirm).to_contain_text(ssh["rotateConfirm"])
     expect(popconfirm).to_contain_text(ssh["rotateWarning"])
     with page.expect_response(lambda response: urlsplit(response.url).path == rotate_path
                               and response.request.method == "POST") as posted:
-        popconfirm.locator(".ant-btn-primary").click()
+        popconfirm.locator("button:last-child").click()
     page.remove_listener("request", on_request)
     check(posted.value.status == 200, f"rotate HTTP {posted.value.status}")
     check(len(seen) == 1 and not seen[0].post_data, "rotate did not send one empty POST")

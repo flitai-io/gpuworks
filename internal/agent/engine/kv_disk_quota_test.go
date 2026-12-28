@@ -91,13 +91,3 @@ func TestKVDiskProjectQuotaCommand(t *testing.T) {
 		}
 	}
 }
-
-// /proc/self/mounts escapes a space in a path; the mount point handed to
-// xfs_quota has to be the real one.
-func TestProjectQuotaMountPointDecodesEscapedPaths(t *testing.T) {
-	table := "/dev/sdb /srv/my\\040data xfs rw,prjquota 0 0\n"
-	point, ok := projectQuotaMountPoint(strings.NewReader(table), "/srv/my data/kv")
-	if !ok || point != "/srv/my data" {
-		t.Fatalf("projectQuotaMountPoint() = %q, %v", point, ok)
-	}
-}

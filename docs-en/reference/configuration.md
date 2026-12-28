@@ -100,6 +100,56 @@ For HTTPS behind a reverse proxy, list the proxy's source address in `trusted_pr
 
 Login is rate-limited separately by client address and account: after 5 failures are recorded, it returns 429 `LOGIN_THROTTLED`, with `Retry-After` indicating the number of seconds before the next attempt is allowed. Subsequent failures use exponential backoff from 1 second to 15 minutes; failure records expire after 30 minutes of inactivity. A successful login clears only that account's records, not failures for other accounts sharing the client address. Unknown accounts receive the same treatment, and forged untrusted forwarding headers cannot change the source address. Both the number of records and concurrent password checks are capped. State is kept in the current server process; endpoints with multiple replicas should also configure shared rate limiting at the reverse proxy.
 
+### SSH gateway for compute containers
+
+All compute containers share one SSH entry. Turn it on in `server.yaml` and restart; without the section there is none:
+
+```yaml
+compute_containers:
+  ssh_listen: ["0.0.0.0:2222"]
+  ssh_address: gpu.example.com:2222
+```
+
+`ssh_listen` lists the IP:port addresses the server accepts on; they cannot use a port of the server itself. `ssh_address` is the
+host and port users type, for a domain, a virtual IP or a forwarded port. Without it the listen address is shown, or the machine's
+own address when it listens on all of them. In a control-plane cluster every member listens on its own address with the same host
+key, so set `ssh_address` to the virtual IP.
+
+If the port cannot be bound the server runs on, logs the reason and tries again every 30 seconds.
+
+### HTTP ports of compute containers
+
+Web pages in a container (Jupyter, TensorBoard and so on) each have an address of their own and never share the console's origin.
+Choose one of two ways; with neither they cannot be opened from outside:
+
+```yaml
+compute_containers:
+  http_address: https://*.apps.example.com
+```
+
+**Wildcard domain**: every port has a host name, such as `https://8888-cc-0123456789ab.apps.example.com`, which the server answers on the
+addresses it listens on already. Point `*.apps.example.com` at the server and have a certificate cover it: that of `tls_cert_file`, or the
+one of the proxy in front. A proxy has to keep the `Host` header and forward WebSockets.
+
+```yaml
+compute_containers:
+  http_listen: 0.0.0.0:20000-20099
+  http_address: https://gpu.example.com
+```
+
+**Port pool**: for a site without a wildcard domain. Every HTTP port of a running container takes one and gives it back when the container
+stops; at most 2000. When it starts again it gets the same port, or another one if a container took that meanwhile. With `tls_cert_file` the server uses that certificate on them too. `http_address` is the scheme and host users see;
+without it the listen address is shown. Open the whole range in the firewall. When the pool is used up, a new port waits for a free one.
+Browsers send the cookies of a host name to all of its ports, so with a pool the page of one container receives the cookies a user has from
+that of another (never the platform's). Use a wildcard domain where the owners of containers do not trust each other.
+Give `http_address` a host name other than the console's, one more DNS record for the same machine: under the same name, the page of a
+container can write a cookie with the name of the console's sign-in, and the user has to sign in again. A port of the pool that
+the server could not listen on is given to no container.
+
+Whoever reaches the address of a public port can open it. A private port is opened from the console; connections that are open end within
+30 seconds of signing out, of the account being disabled or of losing access. The platform takes its own cookies out of what it forwards to
+the container.
+
 ### Peer Relay Resource Limits
 
 Model and image relays share the current server process budget. Configure it in `server.yaml` and restart to apply:
@@ -452,6 +502,10 @@ The following names appear in the code but are not user-configurable settings. D
 <!-- translation-source-sha256: a67a1033ec1ce77ff2a7d80d0c4d2571e85a4d823a9dab535dc7fbf11b89093d ## Server Configuration File server.yaml -->
 
 <!-- translation-source-sha256: 934362a313ec8d5e8788abc767afd37e33f00874ee7c6dd78642341ef2950964 ### Management Sessions -->
+
+<!-- translation-source-sha256: c4512679907acfb406911aa1fb5d19966eb88c37d215161a85f0a855458a2f28 ### SSH gateway for compute containers -->
+
+<!-- translation-source-sha256: 41fc5724ede8b7c8bfdf798d781ee11faedf81e0cbefe773858be1d349bcd4e4 ### HTTP ports of compute containers -->
 
 <!-- translation-source-sha256: b4b7537ec834f28badc079be352e1fbbd35c58bfe41c8f0d8b432a738119d30e ### Peer Relay Resource Limits -->
 

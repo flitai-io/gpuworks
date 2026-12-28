@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -66,7 +67,7 @@ type DeploymentEdit struct {
 // the commit. It returns how many instances the write retired: every replica
 // for EditApplyAll, the failed attempts for EditApplyRolling (whose replicas
 // are then replaced one at a time), none for EditApplyNone.
-func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements, edit DeploymentEdit) (int, error) {
+func (s *Store) EditDeployment(a Audit, read *Deployment, readReqs nodelabel.Requirements, edit DeploymentEdit) (int, error) {
 	if read == nil || edit.Next == nil || edit.Next.ID != read.ID {
 		return 0, errors.New("edit deployment: next must be the deployment read")
 	}
@@ -85,9 +86,8 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 	// One time for the write: the configuration change and the rolling
 	// restart it asks for are the same moment.
 	now := time.Now().UTC()
-	var tenant TenantID
 	var retired []Instance
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		var current Deployment
 		if err := acrossTenants(tx).db.First(&current, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -95,7 +95,7 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 			}
 			return err
 		}
-		tenant = current.TenantID
+		tenant := current.TenantID
 		if !sameEditBasis(&current, read) {
 			return ErrStateChanged
 		}
@@ -111,13 +111,6 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 		if !sameRequirements(currentReqs, readReqs) {
 			return ErrStateChanged
 		}
-		// An edit that starts, wakes, adds replicas or names a unit of a
-		// multi-node or PD placement the deployment does not have (more units,
-		// or units moved: the running one drains and the new one would wait)
-		// is new work, which a disabled tenant does not start (ADR 0100
-		// decision 5); a restart it applies is refused by the restart's own
-		// write below. An edit of the configuration alone, or with fewer of the
-		// same units, is served.
 		if edit.Start && current.State == DeployStopped || edit.Wake || max(edit.Next.Replicas, 1) > max(current.Replicas, 1) ||
 			unitsAdded(current.Placement, edit.Next.Placement) {
 			if err := tenantRefusalTx(tx, current.TenantID); err != nil {
@@ -172,21 +165,28 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 		default:
 			err = errors.New("edit deployment: unknown apply " + string(edit.Apply))
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		updated := current
+		updated.Name = edit.Next.Name
+		rec.afterCommit(func() {
+			s.announceTransition(retired, proto.InstRemoving, deploymentRestartMessage)
+			if wake.ev.ID != 0 {
+				if wake.ev.Kind == EventKindSchedule {
+					s.scheduleEvents.Add(1)
+				}
+				s.observe(wake.ev, wake.cards)
+			}
+			s.publishDeployment(tenant, id, "edit")
+			if edit.Requirements != nil {
+				s.publishDeployment(tenant, id, DeploymentChangeRequirements)
+			}
+		})
+		return rec.ok(DeploymentAuditObject(&updated))
 	})
 	if err != nil {
 		return 0, err
-	}
-	s.announceTransition(retired, proto.InstRemoving, deploymentRestartMessage)
-	if wake.ev.ID != 0 {
-		if wake.ev.Kind == EventKindSchedule {
-			s.scheduleEvents.Add(1)
-		}
-		s.observe(wake.ev, wake.cards)
-	}
-	s.publishDeployment(tenant, id, "edit")
-	if edit.Requirements != nil {
-		s.publishDeployment(tenant, id, DeploymentChangeRequirements)
 	}
 	return len(retired), nil
 }

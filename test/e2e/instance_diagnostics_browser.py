@@ -76,9 +76,9 @@ def prove_refused_delete(page, dialog, server, dep_id, delete, report):
     page.route("**" + path, hold_delete)
     refused = None
     try:
-        ok = dialog.locator(".ant-modal-footer .ant-btn-primary")
+        ok = dialog.locator("button[aria-busy=true]")
         ok.click()
-        expect(ok).to_have_class(re.compile(r"\bant-btn-loading\b"))
+        expect(ok).to_have_attribute("aria-busy", "true")
         ok.click()
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline and not held:
@@ -341,7 +341,7 @@ def select_control(page, control, value):
     expect(control).to_have_attribute("aria-expanded", "true")
     list_id = control.get_attribute("aria-controls")
     check(bool(list_id) and " " not in list_id, "range control must identify its own popup list")
-    popup = page.locator(".ant-select-dropdown").filter(has=page.locator("[id=" + json.dumps(list_id) + "]"))
+    popup = page.get_by_role("listbox").and_(page.locator("[id=" + json.dumps(list_id) + "]"))
     expect(popup).to_have_count(1)
     option = popup.get_by_text(value, exact=True)
     expect(option).to_be_visible()
@@ -375,7 +375,7 @@ def gauges(page, drawer, panel, server, data, report, text):
         check(time.monotonic() < deadline, "real collector did not deliver engine gauges")
         page.wait_for_timeout(150)
     panel.get_by_role("tab", name=text["instance"]["tab"]["metrics"], exact=True).click()
-    expect(panel.locator(".ant-statistic")).to_have_count(5)
+    expect(panel.locator("[data-slot=metric-card]")).to_have_count(5)
     # The drawer has a separate deployment-wide metric panel above instances.
     # It legitimately polls the same instance gauges. Move its own control to
     # the annual window (30-minute cadence), so its default 15m timer cannot
@@ -415,10 +415,10 @@ def gauges(page, drawer, panel, server, data, report, text):
         checked_ranges.append(key)
     # Statistic's current precision=0 formatter truncates its decimal digits.
     for title, value, unit in [("running", "2", ""), ("waitingRequests", "3", ""), ("gpuCache", "37", "%")]:
-        card = panel.locator(".ant-statistic").filter(has=page.get_by_text(text["instanceMetrics"][title], exact=True))
-        expect(card.locator(".ant-statistic-content-value")).to_have_text(value)
+        card = panel.locator("[data-slot=metric-card]").filter(has=page.get_by_text(text["instanceMetrics"][title], exact=True))
+        expect(card.locator("[data-slot=metric-card-value-row] > :first-child")).to_have_text(value)
         if unit:
-            expect(card.locator(".ant-statistic-content-suffix")).to_have_text(unit)
+            expect(card.locator("[data-slot=metric-card-value-row] > :last-child")).to_have_text(unit)
     unavailable = text["instanceMetrics"]["metricUnavailable"]
     expect(panel.get_by_text("— " + unavailable, exact=True)).to_have_count(2)
     report["evidence"].append({"layer": "request", "metric_ranges": checked_ranges,
@@ -443,14 +443,15 @@ def gauges(page, drawer, panel, server, data, report, text):
     select_control(page, control, custom_label)
     page.wait_for_timeout(600)
     check(not pending, "choosing Custom issued a metric query before the range was confirmed")
-    # The select keeps showing the active window while the custom pair is still a draft;
-    # what appears is the range picker the Custom entry reveals.
-    picker = panel.locator(".ant-picker-range")
+    # What appears is the range picker the Custom entry opens.
+    picker = panel.get_by_role("button", name=re.compile(rf"^{re.escape(custom_label)}: "))
     expect(picker).to_have_count(1)
     expect(picker).to_be_visible()
-    # Dismiss the revealed picker by choosing a quick window again: no custom pair was ever
-    # confirmed, so the draft must be abandoned rather than saved. The quick choice is the
-    # only request this stage is allowed to produce.
+    # Closing it unconfirmed abandons the draft: the picker goes and the window in view stays,
+    # without a request. The quick choice after it is the only one this stage may produce.
+    page.keyboard.press("Escape")
+    expect(picker).to_have_count(0)
+    check(not pending, "closing the unconfirmed picker issued a metric query")
     pending.clear()
     replies = fixture.capture_gauges(page, inst["uuid"], RANGES["15m"],
         lambda: select_range(page, panel, text["timeRange"]["ariaLabel"], text["timeRange"]["15m"]))
@@ -503,17 +504,17 @@ def launch_facts(page, panel, server, data, report, text):
     actual = fixture.inspect(container)
     image = json.loads(fixture.docker("image", "inspect", actual["Image"]))[0]
     expected, expected_image = fixture.assert_launch(loaded.value.json(), actual, image)
-    facts = panel.locator(".ant-collapse-item").filter(has=page.get_by_role("button").filter(has=page.get_by_text(labels["title"], exact=True))).first
+    facts = panel.locator("[data-index]").filter(has=page.get_by_role("button").filter(has=page.get_by_text(labels["title"], exact=True))).first
     for layer, values in [("container", expected), ("image", expected_image)]:
         facts.get_by_role("button").filter(has=page.get_by_text(labels["layer"][layer], exact=True)).click()
-        block = facts.locator(".ant-collapse-item").filter(has_text=labels["layer"][layer]).last
+        block = facts.locator("[data-index]").filter(has_text=labels["layer"][layer]).last
         fields = {"container_id": "containerId", "image_id": "imageId", "entrypoint": "entrypoint",
                   "cmd": "arguments", "env": "containerConfigEnv" if layer == "container" else "imageConfigEnv",
                   "mounts": "mounts", "devices": "devices", "volumes": "volumes"}
         for field, label in fields.items():
             if field not in values:
                 continue
-            cell = block.locator(".ant-descriptions-row").filter(has=page.get_by_text(labels["field"][label], exact=True)).locator(".ant-descriptions-item-content")
+            cell = block.locator("[data-slot=detail-list-item]").filter(has=page.get_by_text(labels["field"][label], exact=True)).locator("[data-slot=detail-list-value]")
             value = values[field]
             if (isinstance(value, dict) or isinstance(value, list) and value) and field not in {"entrypoint", "cmd"}:
                 rendered = cell.inner_text()
@@ -566,10 +567,10 @@ def log_follow_and_modes(page, panel, server, data, report, text):
     pre = panel.locator("pre")
     expect(pre).to_have_count(1)
     hint = panel.get_by_text(text["instance"]["logsHistoryHint"], exact=True)
-    control = panel.locator(".ant-tabs-extra-content")
+    control = panel.locator("[data-slot=select-trigger]").locator("..")
     range_label = text["timeRange"]["ariaLabel"]
     follow = control.get_by_role("checkbox", name=text["instance"]["followLogs"], exact=True)
-    shown = control.locator(".ant-select-selection-item")
+    shown = control.locator("[data-slot=select-value]")
 
     report["step"] = "log view control surface before any mode change"
     expect(control).to_have_count(1)
@@ -801,7 +802,7 @@ def test_instance_diagnostics(page, context, server, artifacts, report, locale, 
         route.fulfill(status=403, content_type="application/json",
                       body='{"code":"FORBIDDEN","error":"injected stream refusal"}')
 
-    drawer.locator(".ant-drawer-close").click()
+    drawer.locator("button[aria-label=Close]").click()
     expect(page.get_by_role("dialog", name=data["name"], exact=True)).to_have_count(0)
     report["last_step"] = "stream-drawer-closed"
     page.route("**" + stream_path, refuse_stream)
@@ -827,7 +828,7 @@ def test_instance_diagnostics(page, context, server, artifacts, report, locale, 
     report["stream_refusal"] = {"reported": True, "retry_visible": True, "recovered": True,
                                 "injected": len(refused)}
     report["last_step"] = "refused-stream-recovered"
-    drawer.locator(".ant-drawer-close").click()
+    drawer.locator("button[aria-label=Close]").click()
     expect(page.get_by_role("dialog", name=data["name"], exact=True)).to_have_count(0)
     drawer, panel = open_instance(page, server, data, report)
 
@@ -893,7 +894,7 @@ def test_instance_diagnostics(page, context, server, artifacts, report, locale, 
     request_contract(filtered.value, log_path, {**history_params, "instance": inst["uuid"]})
     check([x for x in filtered.value.json()["items"] if x["line"] == line] == [hit],
           "retired instance filter changed the persisted marker")
-    expect(page.locator(".ant-select-auto-complete").get_by_role("combobox")).to_have_value(inst["uuid"])
+    expect(page.locator("input[role=combobox]")).to_have_value(inst["uuid"])
     # Filters are intentionally unsaved; reloading resets to default 24h/all
     # instances. The exact stored row must still come from a fresh browser GET.
     lower_search = int(time.time() * 1000) - 86400000

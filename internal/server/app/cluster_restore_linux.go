@@ -199,7 +199,7 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 		}
 	}
 	floor := restoredGenerationFloor(bundle.info.Generation, now)
-	rejoin, revoked, generation, err := restoreClusterImage(ctx, single+".dqlite", name, filepath.Join(unpacked, filepath.FromSlash(clusterBackupDatabaseName)), expected, memberKey, data, served, replicas, floor)
+	rejoin, revoked, generation, err := restoreClusterImage(ctx, single+".dqlite", name, filepath.Join(unpacked, filepath.FromSlash(clusterBackupDatabaseName)), expected, memberKey, data, served, replicas, floor, AuditEnabled(cfg.Extensions))
 	if err != nil {
 		return result, err
 	}
@@ -304,13 +304,13 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 // copies in place of the image's material index, revokes every admission but
 // the restoring member's, and writes the restored cluster's generation, at
 // least floor.
-func restoreClusterImage(ctx context.Context, dir, name, image string, expected store.ClusterIdentity, memberKey, data, served string, replicas map[string]string, floor uint64) (rejoin, revoked []string, generation uint64, resultErr error) {
+func restoreClusterImage(ctx context.Context, dir, name, image string, expected store.ClusterIdentity, memberKey, data, served string, replicas map[string]string, floor uint64, audit bool) (rejoin, revoked []string, generation uint64, resultErr error) {
 	db, err := cluster.OpenSingleDatabase(ctx, dir, name)
 	if err != nil {
 		return nil, nil, 0, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, db.Close()) }()
-	st, err := store.OpenReplicated(ctx, db.SQL, db.Scheduling, bus.New(), store.ReplicatedBackend())
+	st, err := store.OpenReplicatedWith(ctx, db.SQL, db.Scheduling, bus.New(), store.ReplicatedBackend(), store.OpenOptions{Audit: audit})
 	if err != nil {
 		return nil, nil, 0, err
 	}

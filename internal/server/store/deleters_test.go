@@ -225,6 +225,8 @@ type deleteCase struct {
 	// ids answers the ids of the items keys, which the registry's columns
 	// hold; nil when the keys are the ids.
 	ids func(t *testing.T, s *Store, keys []string) []uint
+	// named: the ids are strings, the keys themselves.
+	named bool
 }
 
 // deleteCases are the cases of the registered resources; a resource
@@ -395,6 +397,10 @@ func nodeWithEverythingThatGoes(t *testing.T, s *Store, node Node) {
 			t.Fatal(err)
 		}
 	}
+	// A compute container waiting for cards there, placed nowhere yet.
+	seedComputeContainerRow(t, s, fmt.Sprintf("cc-%012d", i), func(w *ComputeContainer) {
+		w.State, w.WaitNodeID, w.WantNodeID = proto.ComputeContainerWaiting, node.ID, node.ID
+	})
 	if err := s.DB().Create(&Instance{TenantID: DefaultTenantID, UUID: fmt.Sprintf("rule-leaving-%d", i), DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRemoving, GPUIndexes: "[0]"}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +413,7 @@ func slurmListName(id uint) string { return fmt.Sprintf("rule-compute-%d", id) }
 // fateRows counts, for each table the deletion deletes or unlinks rows of,
 // the rows that still point at ids. The Slurm list names a node by its name
 // in the entry, the one nodeWithEverythingThatGoes gave it.
-func fateRows(t *testing.T, s *Store, d deleter, ids []uint) map[string]int64 {
+func fateRows(t *testing.T, s *Store, d deleter, ids any) map[string]int64 {
 	t.Helper()
 	out := map[string]int64{}
 	for _, f := range d.Tables {
@@ -415,9 +421,9 @@ func fateRows(t *testing.T, s *Store, d deleter, ids []uint) map[string]int64 {
 			continue
 		}
 		var keys any = ids
-		if f.Table == "slurm_gpu_nodes" {
-			names := make([]string, len(ids))
-			for i, id := range ids {
+		if nodes, ok := ids.([]uint); ok && f.Table == "slurm_gpu_nodes" {
+			names := make([]string, len(nodes))
+			for i, id := range nodes {
 				names[i] = slurmListName(id)
 			}
 			keys = names
@@ -482,7 +488,13 @@ func TestEveryDeleteFollowsTheRule(t *testing.T) {
 				if c.ids != nil {
 					ids = func(keys []string) []uint { return c.ids(t, s, keys) }
 				}
-				goneIDs, keptIDs := ids(deletable), ids(refused)
+				keyed := func(keys []string) any {
+					if c.named {
+						return keys
+					}
+					return ids(keys)
+				}
+				goneIDs, keptIDs := keyed(deletable), keyed(refused)
 				seeded, keptBefore := fateRows(t, s, d, goneIDs), fateRows(t, s, d, keptIDs)
 				sub := s.Bus.Subscribe(4096, c.topics...)
 				defer sub.Close()

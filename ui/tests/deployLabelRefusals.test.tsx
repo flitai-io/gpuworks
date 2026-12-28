@@ -6,7 +6,7 @@ import { createI18n, dom } from "./helpers/dom.ts";
 import { nodes, evaluation } from "./helpers/refusedLabels.ts";
 const { i18n } = await createI18n(["deploy", "nodes"], "en");
 const { cleanup, render, screen, fireEvent } = await import("@testing-library/react");
-const { Form } = await import("antd");
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const NodeSection = (await import("../src/pages/deploy/DeployNodeSection.tsx")).default;
 const { api } = await import("../src/api.ts");
 const { installFleet } = await import("./helpers/fakeFleet.ts");
@@ -17,11 +17,11 @@ async function renderCard(result = evaluation, loading = false) {
   const fake = installFleet(api as never, nodes as never);
   const fleet = await fake.nodeFacets({ state: ["online"] });
   function Harness() {
-    const [form] = Form.useForm();
-    return <Form form={form} initialValues={{ node_selection_mode: "auto", target_vendor: "nvidia", node_labels: { runtime_type: "sandbox" } }}>
+    const form = useDeployForm({ node_selection_mode: "auto", target_vendor: "nvidia", node_labels: { runtime_type: "sandbox" } });
+    return <DeploymentForm form={form}>
       <NodeSection fleet={fleet} knownNodes={new Map()} eligibleNodes={result.eligible_nodes} selection={undefined as never}
         modelReady result={result} loading={loading} onNodeMode={() => {}} />
-    </Form>;
+    </DeploymentForm>;
   }
   render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>);
 }
@@ -36,7 +36,7 @@ test("label-matched refusal leads the cluster list, explains the zero stage, and
   assert.ok(screen.getByText(/Node conditions matched; hardware requirements rejected/));
   const more = screen.getByRole("button", { name: /13 other rejected nodes/ });
   fireEvent.click(more);
-  assert.equal(document.querySelectorAll(".deploy-node-refusals li").length, 14);
+  assert.equal(document.querySelectorAll(".deploy-node-refusals li:not([hidden] *)").length, 14);
   for (let i = 0; i < 13; i++) assert.ok(screen.getByText(`other-${i}`));
 });
 
@@ -65,7 +65,7 @@ test("zero matches and mixed subsequent failures never claim the labels passed h
   await renderCard(mixed);
   assert.equal(screen.queryByText(/hardware requirements rejected/), null);
   assert.ok(screen.getByText(/The evaluated nodes failed subsequent checks or resource planning/));
-  assert.match(document.querySelector(".deploy-node-refusals li")!.textContent!, /offline/i);
+  assert.match(document.querySelector(".deploy-node-refusals li:not([hidden] *)")!.textContent!, /offline/i);
 });
 
 test("all condition matches remain expandable beyond the first five", async () => {
@@ -73,9 +73,9 @@ test("all condition matches remain expandable beyond the first five", async () =
   all.eligible_nodes.forEach((node) => { node.requirements_match = true; });
   await renderCard(all);
   assert.ok(screen.getByText(/Cluster: 14 → Node conditions: 14 → Hardware and scheduling conditions: 0/));
-  assert.equal(document.querySelectorAll(".deploy-node-refusals li").length, 5);
+  assert.equal(document.querySelectorAll(".deploy-node-refusals li:not([hidden] *)").length, 5);
   fireEvent.click(screen.getByRole("button", { name: /and 9 more nodes turned down/ }));
-  assert.equal(document.querySelectorAll(".deploy-node-refusals li").length, 14);
+  assert.equal(document.querySelectorAll(".deploy-node-refusals li:not([hidden] *)").length, 14);
 });
 
 test("server GPU facts retain unknown, mixed-card and non-CC predicate differences", async () => {

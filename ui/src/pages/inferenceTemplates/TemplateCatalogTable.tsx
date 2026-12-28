@@ -98,6 +98,7 @@ export function TemplateCatalogTable({ models, catalogQuery, onRefresh }: {
       render: (_, model) => model.can_export && <TemplateExportButton model={model} compact />,
     });
   }
+  // No table search: the page's own box above searches every organization, not only the one listed here.
   return <ResourceTable tableId="inference-template-catalog" rowKey="model_id" columns={columns} data={models}
-    onRefresh={onRefresh} pagination={false} emptyDescription={t("flat.empty")} filteredEmptyDescription={t("flat.empty")} />;
+    onRefresh={onRefresh} emptyDescription={t("flat.empty")} filteredEmptyDescription={t("flat.empty")} />;
 }

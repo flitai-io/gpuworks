@@ -15,6 +15,11 @@ import (
 // binds its actual Raft membership to authorization reads. The session keeps
 // ownership of the pools; callers must close the session after all Store use.
 func OpenJoinedMemberStore(ctx context.Context, db *cluster.Database, b *bus.Bus) (*Store, error) {
+	return OpenJoinedMemberStoreWith(ctx, db, b, OpenOptions{})
+}
+
+// OpenJoinedMemberStoreWith is OpenJoinedMemberStore with OpenOptions (such as Audit).
+func OpenJoinedMemberStoreWith(ctx context.Context, db *cluster.Database, b *bus.Bus, o OpenOptions) (*Store, error) {
 	if db == nil || db.ID == 0 {
 		return nil, errors.New("joined member store requires a running member")
 	}
@@ -22,7 +27,7 @@ func OpenJoinedMemberStore(ctx context.Context, db *cluster.Database, b *bus.Bus
 	if clusterID == "" || pin == "" {
 		return nil, ErrClusterIdentityConflict
 	}
-	st, err := OpenReplicated(ctx, db.SQL, db.Scheduling, b, ReplicatedBackend())
+	st, err := OpenReplicatedWith(ctx, db.SQL, db.Scheduling, b, ReplicatedBackend(), o)
 	if err != nil {
 		return nil, err
 	}
@@ -41,14 +46,19 @@ func OpenJoinedMemberStore(ctx context.Context, db *cluster.Database, b *bus.Bus
 // the callback after closing SQL pools. Opening never initializes schema,
 // recovers terminal work, removes join markers, or grants business readiness.
 func OpenOwnedJoinedMemberStore(ctx context.Context, db *cluster.Database, b *bus.Bus, closeOwner func() error) (*Store, error) {
-	return openOwnedMemberStore(ctx, db, b, closeOwner, false)
+	return openOwnedMemberStore(ctx, db, b, closeOwner, false, OpenOptions{})
+}
+
+// OpenOwnedJoinedMemberStoreWith is OpenOwnedJoinedMemberStore with OpenOptions.
+func OpenOwnedJoinedMemberStoreWith(ctx context.Context, db *cluster.Database, b *bus.Bus, closeOwner func() error, o OpenOptions) (*Store, error) {
+	return openOwnedMemberStore(ctx, db, b, closeOwner, false, o)
 }
 
 func openOwnedLegacyExpandedMemberStore(ctx context.Context, db *cluster.Database, b *bus.Bus, closeOwner func() error) (*Store, error) {
-	return openOwnedMemberStore(ctx, db, b, closeOwner, true)
+	return openOwnedMemberStore(ctx, db, b, closeOwner, true, OpenOptions{})
 }
 
-func openOwnedMemberStore(ctx context.Context, db *cluster.Database, b *bus.Bus, closeOwner func() error, legacy bool) (*Store, error) {
+func openOwnedMemberStore(ctx context.Context, db *cluster.Database, b *bus.Bus, closeOwner func() error, legacy bool, o OpenOptions) (*Store, error) {
 	if db == nil || db.ID == 0 || db.SQL == nil || db.Scheduling == nil || closeOwner == nil {
 		return nil, errors.New("owned joined member store requires a running member and close owner")
 	}
@@ -57,7 +67,7 @@ func openOwnedMemberStore(ctx context.Context, db *cluster.Database, b *bus.Bus,
 	if !validClusterDigest(clusterID, 16) || !validClusterDigest(pin, 32) || !validClusterDigest(key, 32) {
 		return nil, ErrClusterIdentityConflict
 	}
-	st, err := OpenReplicated(ctx, db.SQL, db.Scheduling, b, ReplicatedBackend())
+	st, err := OpenReplicatedWith(ctx, db.SQL, db.Scheduling, b, ReplicatedBackend(), o)
 	if err != nil {
 		return nil, err
 	}

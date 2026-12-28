@@ -3,7 +3,6 @@ package api
 import (
 	"io"
 	"net/http"
-	"strconv"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -23,7 +22,10 @@ func (a *apiHandlers) evaluateInferenceTemplates(w http.ResponseWriter, r *http.
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	overwrite, _ := strconv.ParseBool(r.URL.Query().Get("overwrite"))
+	overwrite, ok := parseOptionalQueryBool(w, r, "overwrite")
+	if !ok {
+		return
+	}
 	result := dto.InferenceTemplateEvaluation{Errors: []messages.Issue{}, Warnings: []messages.Issue{}}
 	found := a.callerTemplateLibrary(r, false).Evaluate(raw, overwrite)
 	if found.Signed {

@@ -46,13 +46,10 @@ let manifestAnswer: () => Promise<ConsoleManifest> = async () => communityManife
 consoleManifestApi.manifest = () => manifestAnswer();
 
 const common = locale("common");
-const auth = locale("auth").displayName;
 // The two-step verification entry every account has, after the password one.
 const mfaEntry: string = locale("auth").mfa.menuItem;
-const originalFetch = globalThis.fetch;
 afterEach(() => {
   cleanup();
-  globalThis.fetch = originalFetch;
   manifestAnswer = async () => communityManifest;
   resetConsoleManifestForTest();
 });
@@ -73,174 +70,49 @@ function Shell({ initial }: { initial: Me }) {
   );
 }
 
-// The /auth/me answers the server gives: a local account may name itself, a
-// linked one and a platform token may not.
-const local: Me = { id: 2, username: "member", display_name: "", role: "user", local_admin: false, can_set_display_name: true, password_policy: { min_length: 8, max_length: 128 } };
-const linked: Me = { ...local, display_name: "Mia Member", can_set_display_name: false };
-
-type Sent = { url: string; method?: string; body: unknown };
-/** fetch answers each request with the next of answers, holding one back until release() when asked. */
-function answer(answers: Array<{ status: number; body: unknown }>, sent: Sent[], hold = false) {
-  let release = () => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    sent.push({ url: String(input), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    if (hold) await held;
-    const next = answers.shift() ?? { status: 500, body: {} };
-    return new Response(JSON.stringify(next.body), { status: next.status, headers: { "Content-Type": "application/json" } });
-  }) as typeof fetch;
-  return release;
-}
+// The /auth/me answers the server gives: local admin, an unnamed account, and
+// a synced external account with a display name. None exposes a self-service
+// display-name edit entry in the header account menu.
+const localAdmin: Me = { id: 1, username: "admin", display_name: "", role: "admin", local_admin: true, password_policy: { min_length: 8, max_length: 128 } };
+const unnamedMember: Me = { id: 2, username: "member", display_name: "", role: "user", local_admin: false, password_policy: { min_length: 8, max_length: 128 } };
+const linked: Me = { ...unnamedMember, display_name: "Mia Member" };
 
 const menuButton = (name: string) => screen.getByRole("button", { name: common.header.account.replace("{{name}}", name) });
-// While the dialog is open the header is outside the accessibility tree, so a check that it is unchanged looks past that.
-const headerBehindDialog = (name: string) => screen.getByRole("button", { name: common.header.account.replace("{{name}}", name), hidden: true });
-// The dialog is labelled "Display name" too, so the field is found by its role.
-const field = () => screen.getByRole("textbox", { name: auth.label }) as HTMLInputElement;
-const fieldErrors = () => [...document.querySelectorAll('[data-slot="field-error"]')].map((e) => e.textContent);
 
-async function openForm(initial: Me = local) {
-  render(<Shell initial={initial} />);
+test("local admin sees username in header and no self-service display name menu item", async () => {
+  render(<Shell initial={localAdmin} />);
   const user = userEvent.setup({ delay: null });
-  await user.click(menuButton(initial.display_name || initial.username));
-  await user.click(await screen.findByRole("menuitem", { name: auth.menuItem }));
-  await screen.findByText(auth.description);
-  return user;
-}
+  await user.click(menuButton("admin"));
+  const menu = await screen.findByRole("menu");
+  assert.deepEqual(
+    within(menu).getAllByRole("menuitem").map((item) => item.textContent),
+    [common.header.changePassword, mfaEntry, common.header.logout],
+  );
+  assert.equal(within(menu).queryByText("Username: admin"), null, "without a display name the header already shows the username");
+});
 
-test("a local account sees the entry; a named account is called by its name with the username in the menu", async () => {
-  render(<Shell initial={local} />);
+test("an account without a display name falls back to its username and gets no display name edit entry", async () => {
+  render(<Shell initial={unnamedMember} />);
   const user = userEvent.setup({ delay: null });
   await user.click(menuButton("member"));
   const menu = await screen.findByRole("menu");
-  assert.deepEqual(within(menu).getAllByRole("menuitem").map((item) => item.textContent), [auth.menuItem, common.header.changePassword, mfaEntry, common.header.logout]);
+  assert.deepEqual(
+    within(menu).getAllByRole("menuitem").map((item) => item.textContent),
+    [common.header.changePassword, mfaEntry, common.header.logout],
+  );
   assert.equal(within(menu).queryByText("Username: member"), null, "without a display name the header already shows the username");
 });
 
-test("an account the server does not let name itself gets no entry, and is still told its username", async () => {
+test("a synced account with a display name is called by it in the header, with the username shown in the menu", async () => {
   render(<Shell initial={linked} />);
   const user = userEvent.setup({ delay: null });
   await user.click(menuButton("Mia Member"));
   const menu = await screen.findByRole("menu");
   assert.ok(within(menu).getByText("Username: member"));
-  assert.deepEqual(within(menu).getAllByRole("menuitem").map((item) => item.textContent), [common.header.changePassword, mfaEntry, common.header.logout]);
-});
-
-test("saving sends the value, shows the server's answer in the header and closes", async () => {
-  const sent: Sent[] = [];
-  answer([{ status: 200, body: { ...local, display_name: "Mia" } }], sent);
-  const user = await openForm();
-  assert.equal(field().value, "");
-  await user.type(field(), "  Mia ");
-  await user.click(screen.getByRole("button", { name: auth.submit }));
-  await waitFor(() => assert.ok(menuButton("Mia")));
-  assert.deepEqual(sent, [{ url: "/api/v1/auth/display-name", method: "PUT", body: { display_name: "  Mia " } }]);
-  await waitFor(() => assert.equal(screen.queryByText(auth.description), null));
-  await user.click(menuButton("Mia"));
-  assert.ok(await screen.findByText("Username: member"));
-});
-
-test("an empty value clears the name and the header goes back to the username", async () => {
-  const sent: Sent[] = [];
-  answer([{ status: 200, body: { ...local, display_name: "" } }], sent);
-  const user = await openForm({ ...local, display_name: "Mia" });
-  assert.equal(field().value, "Mia");
-  await user.clear(field());
-  await user.click(screen.getByRole("button", { name: auth.submit }));
-  await waitFor(() => assert.ok(menuButton("member")));
-  assert.deepEqual(sent.map((s) => s.body), [{ display_name: "" }]);
-});
-
-test("while saving the form cannot be sent twice or closed", async () => {
-  const sent: Sent[] = [];
-  const release = answer([{ status: 200, body: { ...local, display_name: "Mia" } }], sent, true);
-  const user = await openForm();
-  await user.type(field(), "Mia");
-  await user.click(screen.getByRole("button", { name: auth.submit }));
-  await waitFor(() => assert.ok(field().disabled));
-  assert.ok((screen.getByRole("button", { name: common.actions.cancel }) as HTMLButtonElement).disabled);
-  await user.keyboard("{Escape}");
-  assert.ok(screen.getByText(auth.description), "Escape does not close a form that is saving");
-  release();
-  await waitFor(() => assert.ok(menuButton("Mia")));
-  assert.equal(sent.length, 1);
-});
-
-test("the server's refusal of the value lands on the field, with its limit", async () => {
-  answer([{ status: 400, body: { code: "DISPLAY_NAME_INVALID", error: "invalid", params: { max: 128 } } }], []);
-  const user = await openForm();
-  await user.type(field(), "Mia");
-  await user.click(screen.getByRole("button", { name: auth.submit }));
-  await waitFor(() => assert.deepEqual(fieldErrors(), [common.apiError.DISPLAY_NAME_INVALID.replace("{{max}}", "128")]));
-  assert.ok(headerBehindDialog("member"), "the header is unchanged");
-  assert.equal(document.querySelector('[data-slot="alert"]'), null);
-});
-
-test("a refusal because the account was linked meanwhile is shown above the form, and the menu follows the server again", async () => {
-  const sent: Sent[] = [];
-  answer([
-    { status: 403, body: { code: "DISPLAY_NAME_SET_BY_IDENTITY_SOURCE", error: "linked" } },
-    { status: 200, body: { ...local, can_set_display_name: false } },
-  ], sent);
-  const user = await openForm();
-  await user.type(field(), "Mia");
-  await user.click(screen.getByRole("button", { name: auth.submit }));
-  await waitFor(() => assert.ok(document.querySelector('[data-slot="alert"]')?.textContent?.includes(common.apiError.DISPLAY_NAME_SET_BY_IDENTITY_SOURCE)));
-  assert.deepEqual(fieldErrors(), []);
-  await waitFor(() => assert.deepEqual(sent.map((s) => s.url), ["/api/v1/auth/display-name", "/api/v1/auth/me"]));
-  await user.type(field(), "!");
-  await waitFor(() => assert.equal(document.querySelector('[data-slot="alert"]'), null));
-  await user.click(screen.getByRole("button", { name: common.actions.cancel }));
-  await user.click(menuButton("member"));
-  const menu = await screen.findByRole("menu");
-  await waitFor(() => assert.deepEqual(within(menu).getAllByRole("menuitem").map((item) => item.textContent), [common.header.changePassword, mfaEntry, common.header.logout]));
-});
-
-test("another refusal is shown above the form without reading the account again", async () => {
-  const sent: Sent[] = [];
-  answer([{ status: 403, body: { code: "PLATFORM_READ_ONLY", error: "read-only" } }], sent);
-  const user = await openForm();
-  await user.type(field(), "Mia");
-  await user.click(screen.getByRole("button", { name: auth.submit }));
-  await waitFor(() => assert.ok(document.querySelector('[data-slot="alert"]')?.textContent?.includes(common.apiError.PLATFORM_READ_ONLY)));
-  assert.equal(sent.length, 1);
-});
-
-test("a failed request is shown above the form", async () => {
-  globalThis.fetch = (async () => { throw new TypeError("network down"); }) as typeof fetch;
-  const user = await openForm();
-  await user.type(field(), "Mia");
-  await user.click(screen.getByRole("button", { name: auth.submit }));
-  await waitFor(() => assert.ok(document.querySelector('[data-slot="alert"]')));
-  assert.ok(headerBehindDialog("member"));
-});
-
-test("the keyboard opens the entry, submits with Enter and cancels with Escape", async () => {
-  const sent: Sent[] = [];
-  answer([{ status: 200, body: { ...local, display_name: "Kai" } }], sent);
-  render(<Shell initial={local} />);
-  const user = userEvent.setup({ delay: null });
-  menuButton("member").focus();
-  await user.keyboard("{Enter}");
-  const entry = await screen.findByRole("menuitem", { name: auth.menuItem });
-  entry.focus();
-  await user.keyboard("{Enter}");
-  await screen.findByText(auth.description);
-  field().focus();
-  await user.keyboard("Ka{Escape}");
-  await waitFor(() => assert.equal(screen.queryByText(auth.description), null));
-  assert.equal(sent.length, 0, "Escape sends nothing");
-
-  menuButton("member").focus();
-  await user.keyboard("{Enter}");
-  (await screen.findByRole("menuitem", { name: auth.menuItem })).focus();
-  await user.keyboard("{Enter}");
-  await screen.findByText(auth.description);
-  assert.equal(field().value, "", "a cancelled edit is not kept");
-  field().focus();
-  await user.keyboard("Kai{Enter}");
-  await waitFor(() => assert.ok(menuButton("Kai")));
-  assert.deepEqual(sent.map((s) => s.body), [{ display_name: "Kai" }]);
+  assert.deepEqual(
+    within(menu).getAllByRole("menuitem").map((item) => item.textContent),
+    [common.header.changePassword, mfaEntry, common.header.logout],
+  );
 });
 
 test("the menu names the tenant the session is in, as /auth/me gives it, when the manifest says to name it", async () => {

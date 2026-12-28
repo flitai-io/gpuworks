@@ -34,7 +34,7 @@ func sqliteInstallation(t *testing.T, key string) (dataDir, nodeUUID string) {
 	if err != nil {
 		t.Fatalf("open SQLite: %v", err)
 	}
-	if _, _, created, err := st.EnsureAdmin("admin", conversionAdminPassword); err != nil || !created {
+	if _, _, created, err := st.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", conversionAdminPassword); err != nil || !created {
 		t.Fatalf("admin: created=%v err=%v", created, err)
 	}
 	nodeUUID = "d863dd5d296cc7d3c6f2ba805af60805"
@@ -346,7 +346,7 @@ func TestConvertRuntimeSQLiteMigratesAnOlderSchemaFirst(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if missing, err := sqliteMissingMigrations(dbPath); err != nil || missing != 2 {
+	if missing, err := sqliteMissingMigrations(dbPath, false); err != nil || missing != 2 {
 		t.Fatalf("fixture misses %d migrations (%v); want 2", missing, err)
 	}
 

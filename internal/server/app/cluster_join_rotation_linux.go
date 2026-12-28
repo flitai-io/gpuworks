@@ -454,6 +454,11 @@ func createStagingJoinIdentity(ctx context.Context, root, stagingDir string, tar
 // retrying address-conflict 403 refusals (and 503 revocation_undelivered) up
 // to joinRotationClockSkewWindow to tolerate up to 30s clock skew between the
 // recovery responder and the leader plus up to 30s for the release worker.
+//
+// It also retries 500 CLUSTER_WRITE_OUTCOME_UNKNOWN, the server's answer to
+// whatever fails once it released the previous admission (ADR 0147 decision
+// 2). Sending the claim again is safe: the invitation is consumed in the
+// transaction that admits this key, and recovery is asked after every attempt.
 func claimWithClockSkewBackoff(ctx context.Context, client *enrollment.Client, token string, stagingKey []byte, info ClusterJoinInfo) (dto.ClusterCertificateResponse, error) {
 	deadline := time.Now().Add(joinRotationClockSkewWindow)
 	for {
@@ -465,16 +470,24 @@ func claimWithClockSkewBackoff(ctx context.Context, client *enrollment.Client, t
 			return dto.ClusterCertificateResponse{}, err
 		}
 		// Check whether the exchange actually committed before a transport error.
-		if rec, recErr := client.RecoverForOrigin(ctx, stagingKey, info.Address, info.EnrollmentOrigin); recErr == nil {
+		rec, recErr := client.RecoverForOrigin(ctx, stagingKey, info.Address, info.EnrollmentOrigin)
+		if recErr == nil {
 			return rec, nil
 		}
 		var statusErr *enrollment.StatusError
 		if errors.As(err, &statusErr) {
 			retryableConflict := statusErr.Code == http.StatusForbidden && statusErr.ProductCode == api.ErrorClusterAdmissionRejected
 			retryableRevocation := statusErr.Code == http.StatusServiceUnavailable
-			if retryableConflict || retryableRevocation {
+			retryableUnknown := statusErr.Code == http.StatusInternalServerError && statusErr.ProductCode == messages.ErrorClusterWriteOutcomeUnknown
+			if retryableConflict || retryableRevocation || retryableUnknown {
 				if time.Now().After(deadline) {
 					if retryableConflict {
+						// An earlier attempt may have consumed the invitation for
+						// this key. Without recovery's verdict the refusal is not
+						// final, and the caller must keep the staging key.
+						if isRetryableRotationStatus(recErr) {
+							return dto.ClusterCertificateResponse{}, recErr
+						}
 						return dto.ClusterCertificateResponse{}, joinRotationRefused("previous_admission_in_use", err)
 					}
 					return dto.ClusterCertificateResponse{}, err

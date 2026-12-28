@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { message } from "antd";
 import { useTranslation } from "react-i18next";
 import { storageErrorText } from "../../storageDisplay";
+import { message } from "../../ui-kit/feedback";
 
 /**
  * Runs one storage action at a time: remembers which one is busy, turns a

@@ -33,6 +33,9 @@ import (
 // must restate the last answer rather than send none: none reads as "free",
 // and a card somebody else is using would be offered for a deployment.
 type cardOccupancy struct {
+	// computeContainerCards reads the cards compute containers hold (card_compute_containers.go).
+	computeContainerCards atomic.Pointer[computeContainerCardsReader]
+	vfMaintenance
 	mu   sync.Mutex
 	last map[string][]proto.CardProcess
 	// freeRounds counts the readings in a row that found a card in last
@@ -542,7 +545,8 @@ func (c *nodeCards) cardsInUse() (cards map[string]int, partitionsOnly map[strin
 		}
 		return out
 	}
-	ours := count(held.Idents, held.Indexes)
+	idents, indexes := c.occupancy.heldByComputeContainers()
+	ours := count(slices.Concat(held.Idents, idents), slices.Concat(held.Indexes, indexes))
 	partitions := count(held.Partitions, held.PartitionIndexes)
 	partitionsOnly = map[string]bool{}
 	for ident, slots := range ours {

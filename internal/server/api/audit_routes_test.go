@@ -2,21 +2,20 @@ package api
 
 import (
 	"context"
-	"encoding/hex"
+	"crypto/tls"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/batch"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
-	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // The route coverage of audit events (ADR 0104 decisions 2 and 4). Every write
@@ -36,12 +35,86 @@ type auditCase struct {
 	// places; for the settings route it begins with the key.
 	storage string
 	deps    func(*Deps)
+	depsT   func(*testing.T, *Deps)
 	// afterEffect: the write takes effect outside the main database, so its
 	// event is appended afterwards and cannot take the write back.
 	afterEffect bool
+	// action is what the event names on a route without an entry in
+	// auditRouteNames or an action of ADR 0101.
+	action string
+	// signIn is set for a sign-in: nobody is signed in when it is sent.
+	signIn *auditSignInCase
+	// contentType overrides the default "application/json" Content-Type header.
+	contentType string
+	// apiKey authenticates the request with an API key instead of a session
+	// (the /v1 batch and file routes, ADR 0104 decision 4).
+	apiKey func(t *testing.T, rig *tokenRig) auditAPIKey
+	// enrollment is set for cluster enrollment routes: authenticated by an
+	// enrollment token, naming the cluster as actor.
+	enrollment string
+	// send overrides the default httptest.ResponseRecorder dispatch (e.g. for
+	// WebSocket upgrades) and returns the response and the client address the
+	// server saw.
+	send func(t *testing.T, run auditCaseRun) (*httptest.ResponseRecorder, string)
+	// noQuery omits the query sentinel for routes whose contract forbids any
+	// query string; the header sentinels are still sent.
+	noQuery bool
+	// customize adjusts the request headers (e.g. multipart Content-Type,
+	// Idempotency-Key, If-Match) before the request is dispatched.
+	customize func(*http.Request)
 	// request prepares what the write needs, and returns its path and body
-	// and the object the event must name.
+	// and the object the event must name. It may sign the rig in as someone
+	// else.
 	request func(t *testing.T, rig *tokenRig) (path, body string, object auditCaseObject)
+	// objectID reads the created object's id from the answer, when the server
+	// generated it (such as an API key's prefix).
+	objectID func(*testing.T, *httptest.ResponseRecorder) string
+	// objectFrom reads the created object's id and name from the answer, when
+	// the server generated both.
+	objectFrom func(*testing.T, *httptest.ResponseRecorder, *auditCaseObject)
+	// customRouter serves the request on an alternate router (such as
+	// ClusterEnrollmentRouter) instead of the core router.
+	customRouter func(*testing.T, *tokenRig) http.Handler
+	// tls sets a completed TLS handshake on the request.
+	tls bool
+	// prepareReq adjusts the built request (for example replacing the bearer
+	// credential) and returns any expected event column overrides.
+	prepareReq func(*testing.T, *tokenRig, *http.Request) map[string]string
+	// also are the objects of the further events the write leaves, in their
+	// order. They differ from the first event in nothing else.
+	also []auditCaseObject
+	// alsoIDs resolves dynamically generated IDs for the corresponding entries
+	// of also after the request succeeds.
+	alsoIDs func(t *testing.T, st *store.Store, rec *httptest.ResponseRecorder) []string
+}
+
+type auditAPIKey struct {
+	fullKey, prefix string
+	userID          uint
+	username        string
+}
+
+// auditSignInCase is what differs for a sign-in. Its actor is the account that
+// is the object, and its credential the session it opens.
+type auditSignInCase struct {
+	cookie string // sent with it
+	// noSession: the answer is right and opens no session.
+	noSession bool
+	// done reports whether the answer is that of a success; nil is any 2xx.
+	done func(*httptest.ResponseRecorder) bool
+	// before are the tables that an earlier transaction of the request writes
+	// and that stay written when the event cannot be stored.
+	before []string
+}
+
+func (c auditCase) succeeded(rec *httptest.ResponseRecorder) bool {
+	if c.signIn != nil && c.signIn.done != nil {
+		return c.signIn.done(rec)
+	}
+	if c.send != nil && rec.Code == http.StatusSwitchingProtocols {
+		return true
+	}
+	return rec.Code >= 200 && rec.Code <= 299
 }
 
 // auditCaseObject is the object of an event. A zero tenant is the default one.
@@ -163,45 +236,109 @@ func TestEveryWriteRouteAppendsAuditEvent(t *testing.T) {
 // auditCaseRun is one case on a store of its own that keeps its events in the
 // main database.
 type auditCaseRun struct {
-	st     *store.Store
-	rig    *tokenRig
-	object auditCaseObject
-	req    *http.Request
+	st        *store.Store
+	rig       *tokenRig
+	h         http.Handler
+	object    auditCaseObject
+	apiKey    *auditAPIKey
+	req       *http.Request
+	wantActor map[string]string
 }
 
-// auditCaseRuns numbers the stores, so that each run of a test has its own.
-var auditCaseRuns atomic.Int64
+// auditTestStorePool recycles cleanly reset in-memory audit stores across the
+// hundreds of audit case runs, avoiding repeated SQLite schema compilation.
+var auditTestStorePool = store.NewInMemoryTestPool(store.OpenOptions{Audit: true})
 
 // newAuditCaseRun prepares the request of c, which send sends.
 func newAuditCaseRun(t *testing.T, route string, c auditCase) auditCaseRun {
 	t.Helper()
-	st, err := store.OpenWith(memdb.DSN(t, fmt.Sprintf("audit%d", auditCaseRuns.Add(1))), bus.New(), store.OpenOptions{Audit: true})
+	st, err := auditTestStorePool.Acquire(bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	_ = captureLog(t)
+	return newAuditCaseRunOn(t, st, route, c)
+}
+
+// newAuditCaseRunOn is newAuditCaseRun over a store the test opened.
+func newAuditCaseRunOn(t *testing.T, st *store.Store, route string, c auditCase) auditCaseRun {
+	t.Helper()
 	var with []func(*Deps)
 	if c.deps != nil {
 		with = append(with, c.deps)
 	}
+	if c.depsT != nil {
+		with = append(with, func(d *Deps) { c.depsT(t, d) })
+	}
 	rig := newTokenRigOn(t, st, with...)
+	var h http.Handler
+	if c.customRouter != nil {
+		h = c.customRouter(t, rig)
+	}
 	path, body, object := c.request(t, rig)
+	if h == nil {
+		h = rig.h
+	}
+	var key *auditAPIKey
+	if c.apiKey != nil {
+		k := c.apiKey(t, rig)
+		key = &k
+	}
 	method, _, _ := strings.Cut(route, " ")
-	req := httptest.NewRequest(method, path+"?audit_sentinel="+auditSentinel, strings.NewReader(body))
+	target := path
+	if !c.noQuery {
+		query := "?"
+		if strings.Contains(path, "?") {
+			query = "&"
+		}
+		target = path + query + "audit_sentinel=" + auditSentinel
+	}
+	contentType := "application/json"
+	if c.contentType != "" {
+		contentType = c.contentType
+	}
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	if c.tls {
+		req.TLS = &tls.ConnectionState{HandshakeComplete: true}
+	}
 	for name, value := range map[string]string{
-		"Authorization": "Bearer " + rig.session, "Content-Type": "application/json",
+		"Authorization": "Bearer " + rig.session, "Content-Type": contentType,
 		"X-Audit-Sentinel": auditSentinel, "User-Agent": auditSentinel, "X-Forwarded-For": auditSentinel,
 	} {
 		req.Header.Set(name, value)
 	}
-	return auditCaseRun{st: st, rig: rig, object: object, req: req}
+	if key != nil {
+		req.Header.Set("Authorization", "Bearer "+key.fullKey)
+	}
+	if c.customize != nil {
+		c.customize(req)
+	}
+	if c.signIn != nil {
+		req.Header.Del("Authorization")
+		req.Header.Set("Cookie", c.signIn.cookie)
+	}
+	if c.enrollment != "" {
+		req.Header.Del("Authorization")
+	}
+	var wantActor map[string]string
+	if c.prepareReq != nil {
+		wantActor = c.prepareReq(t, rig, req)
+	}
+	return auditCaseRun{st: st, rig: rig, h: h, object: object, apiKey: key, req: req, wantActor: wantActor}
 }
 
 func (r auditCaseRun) send() *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	r.rig.h.ServeHTTP(rec, r.req)
+	r.h.ServeHTTP(rec, r.req)
 	return rec
+}
+
+func (r auditCaseRun) dispatch(t *testing.T, c auditCase) (*httptest.ResponseRecorder, string) {
+	if c.send != nil {
+		return c.send(t, r)
+	}
+	return r.send(), ""
 }
 
 // auditRollbackProblems is what is wrong when the event of c cannot be stored:
@@ -216,8 +353,8 @@ func auditRollbackProblems(t *testing.T, route string, c auditCase) []string {
 		t.Fatal(err)
 	}
 	before := auditedTables(t, run.st)
-	rec := run.send()
-	succeeded := rec.Code >= 200 && rec.Code <= 299
+	rec, _ := run.dispatch(t, c)
+	succeeded := c.succeeded(rec)
 	var problems []string
 	if c.afterEffect {
 		counters, _ := run.st.AuditCounters()
@@ -227,31 +364,18 @@ func auditRollbackProblems(t *testing.T, route string, c auditCase) []string {
 	} else if succeeded {
 		problems = append(problems, fmt.Sprintf("the write succeeded without its event: %d", rec.Code))
 	}
-	for table, rows := range auditedTables(t, run.st) {
-		if rows != before[table] {
+	after := auditedTables(t, run.st)
+	for table, rows := range after {
+		if prev, existed := before[table]; (!existed || rows != prev) && (c.signIn == nil || !slices.Contains(c.signIn.before, table)) {
+			problems = append(problems, table+" changed although the event was not stored")
+		}
+	}
+	for table := range before {
+		if _, ok := after[table]; !ok && (c.signIn == nil || !slices.Contains(c.signIn.before, table)) {
 			problems = append(problems, table+" changed although the event was not stored")
 		}
 	}
 	return problems
-}
-
-// auditedTables are the rows of every table but the sessions, which each
-// request renews.
-func auditedTables(t *testing.T, st *store.Store) map[string]string {
-	t.Helper()
-	var names []string
-	if err := st.DB().Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('management_sessions', 'sqlite_sequence')`).Scan(&names).Error; err != nil {
-		t.Fatal(err)
-	}
-	out := map[string]string{}
-	for _, name := range names {
-		var rows []map[string]any
-		if err := st.DB().Table(name).Find(&rows).Error; err != nil {
-			t.Fatal(err)
-		}
-		out[name] = fmt.Sprint(rows)
-	}
-	return out
 }
 
 // auditCaseProblems runs c against route, and is what is wrong with the events
@@ -264,9 +388,15 @@ func auditCaseProblems(t *testing.T, route string, c auditCase, change func(*sto
 		change(st)
 	}
 	had, missed := len(auditRows(t, st)), unreported(st)
-	rec := run.send()
-	if rec.Code < 200 || rec.Code > 299 {
+	rec, clientAddr := run.dispatch(t, c)
+	if !c.succeeded(rec) {
 		return []string{fmt.Sprintf("the write did not succeed: %d %s", rec.Code, rec.Body)}
+	}
+	if c.objectID != nil {
+		object.id = c.objectID(t, rec)
+	}
+	if c.objectFrom != nil {
+		c.objectFrom(t, rec, &object)
 	}
 
 	claims, err := rig.signer.Verify(rig.session)
@@ -277,13 +407,58 @@ func auditCaseProblems(t *testing.T, route string, c auditCase, change func(*sto
 		object.tenant = store.DefaultTenantID
 	}
 	method, pattern, _ := strings.Cut(route, " ")
-	problems := auditEventProblems(auditRows(t, st)[had:], map[string]string{
+	action := c.action
+	if action == "" {
+		action = auditRouteAction(method, pattern)
+	}
+	want := map[string]string{
 		"tenant_id": fmt.Sprint(object.tenant), "actor_kind": store.AuditActorSession,
 		"actor_user_id": fmt.Sprint(claims.UserID), "actor_name": claims.Username,
-		"action": auditRouteAction(method, pattern), "object_kind": object.kind, "object_id": object.id, "object_name": object.name,
+		"action": action, "object_kind": object.kind, "object_id": object.id, "object_name": object.name,
 		"result": store.AuditResultOK, "code": "", "on_behalf_of": "", "client_addr": "192.0.2.1", "peer_addr": "",
 		"credential_ref": auth.SessionRef(claims.SessionID),
-	})
+	}
+	if clientAddr != "" {
+		want["client_addr"] = clientAddr
+	}
+	if c.signIn != nil {
+		want["actor_user_id"], want["actor_name"], want["credential_ref"] = object.id, object.name, ""
+		if !c.signIn.noSession {
+			want["credential_ref"] = auth.SessionRef(store.HashToken(sessionOf(t, rec).Value))
+		}
+	}
+	if run.apiKey != nil {
+		want["actor_kind"] = store.AuditActorAPIKey
+		want["actor_user_id"] = fmt.Sprint(run.apiKey.userID)
+		want["actor_name"] = run.apiKey.username
+		want["credential_ref"] = run.apiKey.prefix
+	}
+	if c.enrollment != "" {
+		want["actor_kind"], want["actor_user_id"], want["actor_name"], want["credential_ref"] = store.AuditActorEnrollmentToken, "", c.enrollment, ""
+	}
+	maps.Copy(want, run.wantActor)
+	also := slices.Clone(c.also)
+	if c.alsoIDs != nil {
+		ids := c.alsoIDs(t, st, rec)
+		for i := 0; i < len(also) && i < len(ids); i++ {
+			also[i].id = ids[i]
+		}
+	}
+	rows := auditRows(t, st)[had:]
+	var problems []string
+	if len(rows) == 1+len(also) {
+		for i, object := range also {
+			other := maps.Clone(want)
+			tenant := object.tenant
+			if tenant == 0 {
+				tenant = store.DefaultTenantID
+			}
+			other["tenant_id"], other["object_kind"], other["object_id"], other["object_name"] = fmt.Sprint(tenant), object.kind, object.id, object.name
+			problems = append(problems, auditEventProblems(rows[i+1:i+2], other)...)
+		}
+		rows = rows[:1]
+	}
+	problems = append(problems, auditEventProblems(rows, want)...)
 	if n := unreported(st) - missed; n != 0 {
 		problems = append(problems, fmt.Sprintf("the request was counted as unreported %d times", n))
 	}
@@ -292,71 +467,11 @@ func auditCaseProblems(t *testing.T, route string, c auditCase, change func(*sto
 
 // auditRouteAction is the action the event of a covered route names.
 func auditRouteAction(method, pattern string) string {
-	act, ok := coreRouteAction(method, pattern)
-	if !ok {
-		return "" // no event has an empty action, so the case fails
+	if name := auditRouteNames[method+" "+pattern]; name != "" {
+		return name
 	}
-	return act.Name()
-}
-
-// auditRows are the stored events, oldest first, each column as text. NULL is
-// empty; a BLOB is its bytes and their hexadecimal form.
-func auditRows(t *testing.T, st *store.Store) []map[string]string {
-	t.Helper()
-	var raw []map[string]any
-	if err := st.DB().Table("audit_events").Order("id").Find(&raw).Error; err != nil {
-		t.Fatal(err)
-	}
-	rows := make([]map[string]string, 0, len(raw))
-	for _, columns := range raw {
-		row := map[string]string{}
-		for name, value := range columns {
-			switch v := value.(type) {
-			case nil:
-				row[name] = ""
-			case []byte:
-				row[name] = string(v) + hex.EncodeToString(v)
-			default:
-				row[name] = fmt.Sprint(v)
-			}
-		}
-		rows = append(rows, row)
-	}
-	return rows
-}
-
-// auditEventProblems is what is wrong with the events one write left, which
-// must be a single one with the columns of want.
-func auditEventProblems(rows []map[string]string, want map[string]string) []string {
-	var problems []string
-	if len(rows) != 1 {
-		problems = append(problems, fmt.Sprintf("the write left %d events, want 1: %v", len(rows), rows))
-	}
-	for _, row := range rows {
-		for column, value := range want {
-			if got, ok := row[column]; !ok || got != value {
-				problems = append(problems, fmt.Sprintf("%s = %q, want %q", column, got, value))
-			}
-		}
-		if row["request_id"] == "" {
-			problems = append(problems, "the event has no request id")
-		}
-		for column, value := range row {
-			if strings.Contains(value, auditSentinel) || strings.Contains(value, hex.EncodeToString([]byte(auditSentinel))) {
-				problems = append(problems, fmt.Sprintf("%s holds a part of the request: %q", column, value))
-			}
-		}
-	}
-	sort.Strings(problems)
-	return problems
-}
-
-// expectProblem fails unless one of problems contains want.
-func expectProblem(t *testing.T, problems []string, want string) {
-	t.Helper()
-	if !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, want) }) {
-		t.Errorf("problems = %q, want one with %q", problems, want)
-	}
+	act, _ := coreRouteAction(method, pattern)
+	return act.Name() // no event has an empty action, so a case without one fails
 }
 
 // The coverage test fails what it is there to find.
@@ -411,9 +526,14 @@ func TestAuditCoverageFailsAGap(t *testing.T) {
 		})
 	}
 	// A route that succeeds and says nothing, as one whose event is forgotten.
-	expectProblem(t, auditCaseProblems(t, "POST /api/v1/auth/logout", auditCase{
+	expectProblem(t, auditCaseProblems(t, "POST /api/v1/nodes", auditCase{
+		customRouter: func(_ *testing.T, _ *tokenRig) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			})
+		},
 		request: func(*testing.T, *tokenRig) (string, string, auditCaseObject) {
-			return "/api/v1/auth/logout", "", auditCaseObject{}
+			return "/api/v1/nodes", `{"name":"node-a","server_url":"https://127.0.0.1:8080"}`, auditCaseObject{}
 		},
 	}, nil), "left 0 events")
 	expectProblem(t, auditEventProblems([]map[string]string{{"request_id": "a"}, {"request_id": "b"}}, nil), "left 2 events")

@@ -239,7 +239,7 @@ func TestCommunityRetireHistoricalDeployment(t *testing.T) {
 	}
 	_, err = r.db.CreateInstance(&store.Instance{UUID: "still-draining", DeploymentID: dep.ID, NodeID: 1})
 	requireImport(t, err)
-	requireImport(t, r.db.SetDeploymentState(dep.ID, store.DeployStopped))
+	requireImport(t, r.db.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped))
 	expectImport(t, remove(), 409, messages.ErrorCommunityInUse)
 	requireImport(t, r.db.DeleteInstance("still-draining"))
 	expectImport(t, remove(), 204, "")

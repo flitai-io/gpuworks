@@ -6,13 +6,15 @@ import { createI18n, dom } from "./helpers/dom.ts";
 
 const { i18n, locale } = await createI18n(["deploy"], "en");
 const { cleanup, render, screen, waitFor, act } = await import("@testing-library/react");
-const { Form, Input, message } = await import("antd");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, useDeployWatch, DeployField, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
+const { Input } = await import("../src/components/ui/input.tsx");
+const { message, FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { default: useDeploySubmit } = await import("../src/pages/deploy/useDeploySubmit.ts");
 const { default: DeploySubmitBar } = await import("../src/pages/deploy/DeploySubmitBar.tsx");
 const { default: DeploySubmissionError } = await import("../src/pages/deploy/DeploySubmissionError.tsx");
 const { APIError } = await import("../src/apiError.ts");
 const { api } = await import("../src/api.ts");
-type FormInstance = import("antd").FormInstance;
 type EvaluateResponse = import("../src/api.ts").EvaluateResponse;
 const originalCreate = api.createDeployment;
 afterEach(() => { cleanup(); message.destroy(); api.createDeployment = originalCreate; });
@@ -26,26 +28,26 @@ const evaluated = {
 function mount(result: EvaluateResponse = evaluated) {
   const requests: unknown[] = [];
   const rejections: unknown[] = [];
-  let form: FormInstance;
+  let form: DeployFormInstance;
   let pending: Promise<void> | undefined;
   api.createDeployment = (async (body: unknown) => { requests.push(body); return { id: 1 }; }) as never;
   function Harness() {
-    [form] = Form.useForm();
+    form = useDeployForm({ model_id: 3, node_selection_mode: "auto", nnodes: 1 });
     const { submit, submitting, submitError } = useDeploySubmit({ form, nodes: [], evalErr: null,
       evaluating: false, evalResult: result, onCreated: () => {} });
-    return <Form form={form} initialValues={{ model_id: 3, node_selection_mode: "auto", nnodes: 1 }}>
-      <Form.Item name="name" label="Deployment name" rules={[{ required: true, message: "Enter a deployment name" }]}>
+    return <DeploymentForm form={form}>
+      <DeployField name="name" label="Deployment name" rules={[{ required: true, message: "Enter a deployment name" }]}>
         <Input />
-      </Form.Item>
+      </DeployField>
       <DeploySubmitBar submitting={submitting} disabled={false} submit={() => {
         // Observe the promise the actual button discards, without turning a
         // broken implementation into a process-level unhandled rejection.
         pending = submit().catch((error) => { rejections.push(error); });
       }} />
       <DeploySubmissionError error={submitError} />
-    </Form>;
+    </DeploymentForm>;
   }
-  render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><Harness /></I18nextProvider>);
   const click = async () => {
     await act(async () => {
       screen.getByRole("button", { name: locale.deploy.page.deploy as string }).click();
@@ -60,7 +62,7 @@ test("required-field rejection stays in the form and a corrected draft can creat
   await harness.click();
   await waitFor(() => assert.equal(screen.getByText("Enter a deployment name").textContent, "Enter a deployment name"));
   assert.deepEqual(harness.requests, []);
-  assert.deepEqual(harness.rejections, [], "the Deploy button must not leak AntD validation rejection");
+  assert.deepEqual(harness.rejections, [], "the Deploy button must not leak form validation rejection");
   await act(async () => { harness.getForm().setFieldValue("name", "corrected"); });
   await harness.click();
   assert.equal(harness.requests.length, 1);
@@ -93,9 +95,9 @@ test("an unexpected validation exception still propagates to the caller", async 
 });
 
 
-test("an object with only errorFields is not treated as a known AntD rejection", async () => {
+test("an object with only errorFields is not treated as a known form rejection", async () => {
   const harness = mount();
-  const unexpected = { errorFields: [], detail: "not an AntD validation entity" };
+  const unexpected = { errorFields: [], detail: "not a form validation entity" };
   harness.getForm().validateFields = async () => { throw unexpected; };
   await harness.click();
   assert.deepEqual(harness.requests, []);
@@ -137,7 +139,7 @@ test("manual multi-node deployment can submit fixed degrees after a failed recom
   const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
   const originalEvaluate = api.evaluate;
   const created: Record<string, unknown>[] = [];
-  let form: FormInstance;
+  let form: DeployFormInstance;
   // The rank's scheduler reason reads as the deploy form words a node's refusal.
   const refusal = "Cannot recommend parallelism on b: This node needs 2 free GPU(s) (TP 2 × PP 2), but only 1 meet the requirements (40 GiB per GPU). Release GPUs or adjust the parallelism. Specify TP and PP to use a fixed configuration.";
   api.createDeployment = (async (body: Record<string, unknown>) => { created.push(body); return { id: 1 }; }) as never;
@@ -154,24 +156,24 @@ test("manual multi-node deployment can submit fixed degrees after a failed recom
       parallelism: { ...body.placement, gpus_per_node: 1, nodes: 2 } };
   }) as never;
   function Harness() {
-    [form] = Form.useForm();
-    const values = Form.useWatch([], { form, preserve: true });
+    form = useDeployForm({ model_id: 3, name: "wait", nnodes: 2, units_placement: "manual",
+      distributed_nodes: ["a", "b"], node_selection_mode: "multi" });
+    const values = useDeployWatch([], { form, preserve: true });
     // As the deploy page translates: common by default.
     const evaluation = useDeployEvaluation({ form, signal: values, translate: (key, options) => i18n.t(key, { ns: "common", ...options }),
       buildPayload: () => buildPayload(form.getFieldsValue(true)).payload });
     const { submit } = useDeploySubmit({ form, nodes: [], evalErr: evaluation.error, evaluating: evaluation.evaluating,
       evalResult: evaluation.result, onCreated: () => {} });
-    return <Form form={form} initialValues={{ model_id: 3, name: "wait", nnodes: 2, units_placement: "manual",
-      distributed_nodes: ["a", "b"], node_selection_mode: "multi" }}>
-      <Form.Item name="tp"><Input /></Form.Item><Form.Item name="pp"><Input /></Form.Item>
+    return <DeploymentForm form={form}>
+      <DeployField name="tp"><Input /></DeployField><DeployField name="pp"><Input /></DeployField>
       <span data-testid="page-error">{evaluation.error}</span>
       <button type="button" disabled={evaluation.evaluating || !!evaluation.error || !evaluation.result} onClick={submit}>submit fixed</button>
-    </Form>;
+    </DeploymentForm>;
   }
   try {
-    render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>);
+    render(<I18nextProvider i18n={i18n}><FeedbackHost /><Harness /></I18nextProvider>);
     const shown = await screen.findByText(refusal);
-    assert.ok(shown.closest(".ant-form-item")?.querySelector("#tp"), "Expected the refusal beside the TP control");
+    assert.ok(shown.closest("[data-form-field]")?.querySelector("#tp"), "Expected the refusal beside the TP control");
     assert.equal(screen.getByTestId("page-error").textContent, "", "the refusal belongs beside TP, not on the page");
     await waitFor(() => assert.equal((screen.getByRole("button") as HTMLButtonElement).disabled, false));
     // Nothing to confirm: the unavailable recommendation cannot be submitted.
@@ -232,15 +234,15 @@ test("a preview superseded during form validation cannot create a deployment", a
   api.createDeployment = (async (body: unknown) => { created.push(body); return { id: 1 }; }) as never;
   let submit: () => Promise<void>;
   function Harness({ evaluating }: { evaluating: boolean }) {
-    const [form] = Form.useForm();
+    const form = useDeployForm({ model_id: 3, name: "example", node_selection_mode: "auto" });
     const action = useDeploySubmit({ form, nodes: [], evalErr: null,
       evaluating, evalResult: evaluated, onCreated: () => {} });
     submit = action.submit;
-    return <Form form={form} initialValues={{ model_id: 3, name: "example", node_selection_mode: "auto" }}>
-      <Form.Item name="name" rules={[{ validator: () => validating.promise }]}><Input /></Form.Item>
-    </Form>;
+    return <DeploymentForm form={form}>
+      <DeployField name="name" rules={[{ validator: () => validating.promise }]}><Input /></DeployField>
+    </DeploymentForm>;
   }
-  const page = (busy: boolean) => <I18nextProvider i18n={i18n}><Harness evaluating={busy} /></I18nextProvider>;
+  const page = (busy: boolean) => <I18nextProvider i18n={i18n}><FeedbackHost /><Harness evaluating={busy} /></I18nextProvider>;
   const view = render(page(false));
   let pending: Promise<void>;
   await act(async () => { pending = submit!(); });

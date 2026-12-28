@@ -315,6 +315,8 @@ var registry = []Path{
 		Reason: "this member's staging and state while it joins a cluster"},
 	{Name: "stats.db", Kind: KindMemberLocalByDesign,
 		Reason: "every member samples the analytics series from the replicated database, so each copy is whole; the summaries move to the replicated database (ADR 0120 decision 4.3)"},
+	{Name: "usage-spool/", Kind: KindMemberLocalByDesign,
+		Reason: "this member's write-ahead spool of un-flushed token usage records for crash recovery; replayed idempotently through FlushTokenUsage on restart and removed once committed to the main database (GWKS-1276)"},
 	{Name: "diagnostics/", Kind: KindMemberLocalByDesign,
 		Reason: "this process's stall dumps and working files, collected into this member's bundles (ADR 0120 decision 3)"},
 	{Name: "diagnostics/debug/", Kind: KindMemberLocalByDesign,

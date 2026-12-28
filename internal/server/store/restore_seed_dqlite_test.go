@@ -50,11 +50,11 @@ func TestNativeRestoredInvitedMemberQualifiesAsTheSeed(t *testing.T) {
 
 	expected := ClusterIdentity{ClusterID: id.ClusterID, CAFingerprint: id.CAFingerprint, Protocol: id.Protocol}
 	raftDir := path + ".dqlite"
-	if _, err := observeEstablishedRuntimeSnapshot(ctx, st.db, expected, invited.KeyFingerprint, invited.Address, raftDir); err != nil {
+	if _, err := observeEstablishedRuntimeSnapshot(ctx, st.db, expected, invited.KeyFingerprint, invited.Address, raftDir, false); err != nil {
 		t.Fatalf("the restored member restarting without a join directory: %v", err)
 	}
 	// The previous seed's key stays refused.
-	if _, err := observeEstablishedRuntimeSnapshot(ctx, st.db, expected, admissions[0].KeyFingerprint, admissions[0].Address, raftDir); !errors.Is(err, ErrClusterAdmissionRejected) {
+	if _, err := observeEstablishedRuntimeSnapshot(ctx, st.db, expected, admissions[0].KeyFingerprint, admissions[0].Address, raftDir, false); !errors.Is(err, ErrClusterAdmissionRejected) {
 		t.Fatalf("the revoked previous seed: %v; want the admission refused", err)
 	}
 	// A join directory beside it would make it a joined member, which the
@@ -62,7 +62,7 @@ func TestNativeRestoredInvitedMemberQualifiesAsTheSeed(t *testing.T) {
 	if err := os.Mkdir(path+".join", 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := observeEstablishedRuntimeSnapshot(ctx, st.db, expected, invited.KeyFingerprint, invited.Address, raftDir); !errors.Is(err, ErrClusterAdmissionRejected) {
+	if _, err := observeEstablishedRuntimeSnapshot(ctx, st.db, expected, invited.KeyFingerprint, invited.Address, raftDir, false); !errors.Is(err, ErrClusterAdmissionRejected) {
 		t.Fatalf("the restored seed with a join directory: %v; want the admission refused", err)
 	}
 }

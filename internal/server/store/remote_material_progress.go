@@ -17,7 +17,7 @@ import (
 // the members have, as during an installation's start: the requester must be
 // one of the bound members and the cluster must be serving. The counts are a
 // read of existing rows; they grant nothing.
-func ReadRemoteMaterialProgress(ctx context.Context, expected ClusterIdentity, provider cluster.Member, providerKey, requesterKey, databaseName string, dial func(context.Context, string) (net.Conn, error)) (sources int, receipts int64, err error) {
+func ReadRemoteMaterialProgress(ctx context.Context, expected ClusterIdentity, provider cluster.Member, providerKey, requesterKey, databaseName string, dial func(context.Context, string) (net.Conn, error), audit bool) (sources int, receipts int64, err error) {
 	if err := ctx.Err(); err != nil {
 		return 0, 0, err
 	}
@@ -29,7 +29,7 @@ func ReadRemoteMaterialProgress(ctx context.Context, expected ClusterIdentity, p
 	}
 	_, err = cluster.ReadRemoteExistingReadSnapshot(ctx, provider, databaseName, dial, func(ctx context.Context, tx *sql.Tx, first cluster.QuorumProof) error {
 		var err error
-		sources, receipts, err = readClosedClusterMaterialProgress(ctx, tx, expected, provider, providerKey, requesterKey, first.Members)
+		sources, receipts, err = readClosedClusterMaterialProgress(ctx, tx, expected, provider, providerKey, requesterKey, first.Members, audit)
 		return err
 	})
 	if err != nil {
@@ -38,8 +38,8 @@ func ReadRemoteMaterialProgress(ctx context.Context, expected ClusterIdentity, p
 	return sources, receipts, nil
 }
 
-func readClosedClusterMaterialProgress(ctx context.Context, tx *sql.Tx, expected ClusterIdentity, provider cluster.Member, providerKey, requesterKey string, native []cluster.Member) (int, int64, error) {
-	_, members, err := readClosedClusterDiscovery(ctx, tx, expected, provider, providerKey, requesterKey, native)
+func readClosedClusterMaterialProgress(ctx context.Context, tx *sql.Tx, expected ClusterIdentity, provider cluster.Member, providerKey, requesterKey string, native []cluster.Member, audit bool) (int, int64, error) {
+	_, members, err := readClosedClusterDiscovery(ctx, tx, expected, provider, providerKey, requesterKey, native, audit)
 	if err != nil {
 		return 0, 0, err
 	}

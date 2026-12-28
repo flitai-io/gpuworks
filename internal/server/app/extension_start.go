@@ -12,6 +12,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/accounts"
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/auditaccess"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/holdpass"
@@ -59,6 +60,7 @@ type extensionSet struct {
 	// accounts are the identity sources the modules declared and the
 	// sign-in entries they offer (extension_accounts.go).
 	accounts *accounts.Registry
+	audit    *auditaccess.Reader // Host.AuditEvents
 	// finish is the API's sign-in finisher, set when the router is built
 	// (api.ExtensionDeps.Finish); Host.CompleteSignIn and RefuseSignIn use
 	// it while serving requests.
@@ -111,12 +113,15 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 			a.proxy.Close()
 		}
 	}()
-	acctReg := accounts.NewRegistry(newAccountStore(a.store), cfg.AuthExternalProvision, a.log.With("component", "accounts"))
+	acctReg := accounts.NewRegistry(a.store.AccountsStore(), cfg.AuthExternalProvision, a.log.With("component", "accounts"))
 	if a.settings != nil {
 		acctReg.SetProvisionReader(a.settings.AuthExternalProvision)
 	}
 	set := &extensionSet{holds: holdpass.NewScoped(applySchedulingHolds(a.termStore), a.log.With("component", "scheduling_holds"), holdPassFloor),
 		accounts: acctReg}
+	if set.audit, err = auditaccess.NewReader(a.store.AuditReader, master); err != nil {
+		return err
+	}
 	set.recovery = store.NewRecoveryCounts(store.RecoveryRule{Count: planning.RecoverableByNode, Attempts: a.ctrl.Retries().MaxAttempts, Returned: a.ctrl.Retries().ReturnedRanks}, store.NodeWorkMaxAge)
 	set.work = store.NewNodeWorkWatch(a.store, a.log.With("component", "node_work"), store.NodeWorkFloor, store.NodeWorkMaxAge, set.recovery)
 	set.services = append(set.services, leaderterm.Every("extension_node_work",
@@ -187,19 +192,23 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		deps.Extensions.CountLimits = countLimitsView{a.countLimits()}
 	}
 	deps.Extensions.Dynamic = set.routes
-	// An entry is offered only for a declared source.
-	if set.accounts.Declared() {
+	// An entry is offered only for a declared or dynamic source.
+	if set.accounts.SignInEnabled() {
 		red, err := newSignInRedeemer(a.store, master)
 		if err != nil {
 			return err
 		}
-		for _, o := range set.accounts.Entries() {
-			deps.Extensions.SignIns = append(deps.Extensions.SignIns,
-				api.SignInOption{Source: o.Source, Label: o.Label, Icon: o.Icon, Start: o.Start, Module: o.Module})
+		readEntries := func() (out []api.SignInOption) {
+			for _, o := range set.accounts.Entries() {
+				out = append(out, api.SignInOption{Source: o.Source, Label: o.Label, Icon: o.Icon, Start: o.Start, StartPattern: o.StartPattern, Module: o.Module})
+			}
+			return out
 		}
-		deps.Extensions.SignInOnPage = set.accounts.OnPage
-		deps.Extensions.Accounts = red
-		deps.Extensions.Finish = &set.finish
+		deps.Extensions.SignIns = readEntries()
+		if set.accounts.DynamicSignInEnabled() {
+			deps.Extensions.SignInsFunc, deps.Extensions.SignInRoutes = readEntries, set.accounts.SetRouteChecker
+		}
+		deps.Extensions.SignInOnPage, deps.Extensions.Accounts, deps.Extensions.Finish = set.accounts.OnPage, red, &set.finish
 	}
 	a.ext = set
 	if limiter := set.platform; limiter != nil {

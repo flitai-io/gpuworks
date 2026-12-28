@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"net"
 	"time"
 )
 
@@ -14,11 +15,12 @@ const (
 	refusalFromAddr
 	refusalOfCluster
 	publicRouteFromAddr // no refusal: see AppendPublicAudit
+	throttledFromAddr   // no event: see ThrottledAccount
 )
 
 // RefusalKey is whose rate a refused or failed event counts against. Only the
-// functions below make one. Every key but a cluster's and a public route's
-// names a tenant.
+// functions below make one. Every key but a cluster's, a public route's
+// and a throttled sign-in's names a tenant.
 type RefusalKey struct {
 	kind   refusalKeyKind
 	tenant TenantID
@@ -50,6 +52,16 @@ func RefusalFromAddr(t TenantID, group string) RefusalKey {
 // known cluster.
 func RefusalOfCluster(id uint) RefusalKey {
 	return RefusalKey{kind: refusalOfCluster, id: id}
+}
+
+// clientAddrGroup is the address group a client is limited by: an IPv4 address
+// itself, an IPv6 address its /64.
+func clientAddrGroup(ip string) string {
+	addr := net.ParseIP(ip)
+	if addr == nil || addr.To4() != nil {
+		return ip
+	}
+	return addr.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 // AppendPublicAudit records that a route nobody signs in to succeeded, as
@@ -96,6 +108,7 @@ const (
 	refusalsSignIn
 	refusalsEnrollment
 	publicRoutes
+	throttledSignIns
 	refusalBudgets // how many there are
 )
 
@@ -118,6 +131,7 @@ var refusalRates = [refusalBudgets]struct {
 	refusalsSignIn:     {refusalRate{30, 5 * time.Second}, refusalRate{60, time.Second}},
 	refusalsEnrollment: {refusalRate{}, refusalRate{30, 5 * time.Second}},
 	publicRoutes:       {refusalRate{}, refusalRate{60, 2 * time.Second}},
+	throttledSignIns:   {refusalRate{}, refusalRate{60, time.Second}},
 }
 
 func (k RefusalKey) budget() (refusalBudget, bool) {
@@ -130,6 +144,8 @@ func (k RefusalKey) budget() (refusalBudget, bool) {
 		return refusalsEnrollment, true
 	case publicRouteFromAddr:
 		return publicRoutes, true
+	case throttledFromAddr:
+		return throttledSignIns, true
 	}
 	return 0, false
 }

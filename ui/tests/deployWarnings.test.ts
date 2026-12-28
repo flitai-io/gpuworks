@@ -61,3 +61,36 @@ test("warning rendering localizes persisted inference-template scenario paramete
     params: { scenario: String.fromCodePoint(0x4f4e, 0x5ef6, 0x8fdf) },
   }), "scenario=Low Latency");
 });
+
+test("PLANNING_FOREIGN_OCCUPANCY_STARTUP prefixes rank, node, role and unit when present", () => {
+  const t = ((key: string, options?: Record<string, unknown>) => {
+    if (key === "pd.role.decode") return "Decode";
+    if (key === "startupUnit") return `Unit ${options?.unit}`;
+    if (key === "startupRank") return `${options?.node} rank ${options?.rank}`;
+    if (key === "warning.PLANNING_FOREIGN_OCCUPANCY_STARTUP") {
+      return `GPU ${options?.gpus} foreign ${options?.foreign_gib} GiB`;
+    }
+    return key;
+  }) as never;
+  assert.equal(
+    warningText(t, {
+      code: "PLANNING_FOREIGN_OCCUPANCY_STARTUP",
+      params: { gpus: "0", foreign_gib: "122.5", required_gib: "77.2", available_gib: "17.9" },
+    }),
+    "GPU 0 foreign 122.5 GiB",
+  );
+  assert.equal(
+    warningText(t, {
+      code: "PLANNING_FOREIGN_OCCUPANCY_STARTUP",
+      params: { gpus: "1", foreign_gib: "70.0", required_gib: "44.0", available_gib: "10.0", node: "pd-b", rank: 1 },
+    }),
+    "pd-b rank 1 · GPU 1 foreign 70.0 GiB",
+  );
+  assert.equal(
+    warningText(t, {
+      code: "PLANNING_FOREIGN_OCCUPANCY_STARTUP",
+      params: { gpus: "1", foreign_gib: "70.0", required_gib: "44.0", available_gib: "10.0", node: "pd-b", rank: 0, role: "decode", unit: 1 },
+    }),
+    "Decode · Unit 2 · pd-b rank 0 · GPU 1 foreign 70.0 GiB",
+  );
+});

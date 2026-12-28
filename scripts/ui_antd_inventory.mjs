@@ -5,7 +5,8 @@
 //   node scripts/ui_antd_inventory.mjs                 human summary
 //   node scripts/ui_antd_inventory.mjs --json          full inventory + page attribution
 //   node scripts/ui_antd_inventory.mjs --write [path]  regenerate the snapshot (default ui/antd-inventory.json)
-//   node scripts/ui_antd_inventory.mjs --check [path]  fail when a file's antd usage grew against the snapshot
+//   node scripts/ui_antd_inventory.mjs --check [path]  reject dependencies, imports and selectors, even after --write
+//   node scripts/ui_antd_inventory.mjs --count sites|antRules   one total, for its budget
 //   node scripts/ui_antd_inventory.mjs --affected <file...>   menu pages to re-check, JSON array
 //   node scripts/ui_antd_inventory.mjs --base <ref>           same, for `git diff --name-only <ref>` + untracked;
 //                                                             locale JSON that only adds error texts walks nothing (ADR 0086)
@@ -134,7 +135,7 @@ function scanScript(code) {
   }
   for (const b of runtime) {
     const name = escapeRe(b.local);
-    const jsx = countMatches(code, new RegExp(`<${name}(?=[\\s>/.])`, "g"));
+    const jsx = countMatches(code, new RegExp(`<${name}(?=[\\s>/.<])`, "g"));
     const calls = countMatches(code, new RegExp(`(?<![\\w.$])${name}\\.\\w+\\s*\\(`, "g"));
     components[b.imported] += jsx + calls;
   }
@@ -360,29 +361,26 @@ function affectedPages(changed, attribution) {
   return [...out].sort();
 }
 
-// --- snapshot check --------------------------------------------------------
-
-function checkSnapshot(current, snapshot) {
-  const problems = [];
-  const before = snapshot.files || {};
-  for (const [file, now] of Object.entries(current.files)) {
-    const was = before[file];
-    if (!was) {
-      const what = [];
-      if (now.imports?.length || now.types?.length) what.push("antd");
-      if (now.icons) what.push("@ant-design/icons");
-      if (now.antRules) what.push(`${now.antRules} .ant-* rule(s)`);
-      problems.push(`${file}: new antd usage (${what.join(", ")})`);
-      continue;
+// The inventory attributes usage to menu pages. The ban also covers test
+// hosts, side-effect imports, re-exports, aliases and packages without JSX.
+function forbiddenFiles(all) {
+  const tests = join(uiRoot, "tests");
+  const files = [...all, ...(existsSync(tests) ? walk(tests) : [])];
+  const violations = new Set();
+  for (const path of files) {
+    if (!/\.(?:[cm]?[jt]sx?|css|py|html)$/.test(path)) continue;
+    const text = stripComments(readFileSync(path, "utf8"));
+    if (/["'`~](?:antd(?:\/|["'`])|@ant-design\/)|(?:^|[^\w-])(?:ant-[a-z]|anticon\b)/m.test(text)) {
+      violations.add(rel(path));
     }
-    if ((now.sites || 0) > (was.sites || 0)) problems.push(`${file}: antd usage sites ${was.sites || 0} -> ${now.sites}`);
-    const known = new Set([...(was.imports || []), ...(was.types || [])]);
-    const added = [...(now.imports || []), ...(now.types || [])].filter((n) => !known.has(n));
-    if (added.length) problems.push(`${file}: newly imports ${added.join(", ")} from antd`);
-    if ((now.icons || 0) > (was.icons || 0)) problems.push(`${file}: @ant-design/icons imports ${was.icons || 0} -> ${now.icons}`);
-    if ((now.antRules || 0) > (was.antRules || 0)) problems.push(`${file}: .ant-* rules ${was.antRules || 0} -> ${now.antRules}`);
   }
-  return problems;
+  for (const name of ["package.json", "package-lock.json"]) {
+    const path = join(uiRoot, name);
+    if (!existsSync(path)) continue;
+    const text = readFileSync(path, "utf8");
+    if (/"(?:[^"]*node_modules\/|npm:)?(?:antd(?=["@/])|@ant-design\/)/.test(text)) violations.add(rel(path));
+  }
+  return [...violations];
 }
 
 // --- output ----------------------------------------------------------------
@@ -392,16 +390,6 @@ function snapshotOf(inv) {
 }
 
 const stable = (o) => `${JSON.stringify(o, null, 2)}\n`;
-
-// The snapshot keeps one line per file, so a migration MR's diff shows
-// exactly the files it touched.
-function snapshotText(snap) {
-  const block = (obj) =>
-    Object.entries(obj)
-      .map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`)
-      .join(",\n");
-  return `{\n  "components": {\n${block(snap.components)}\n  },\n  "files": {\n${block(snap.files)}\n  },\n  "summary": ${JSON.stringify(snap.summary)}\n}\n`;
-}
 
 function printSummary(inv, attribution) {
   const s = inv.summary;
@@ -495,8 +483,14 @@ async function main(argv) {
   const inv = buildInventory(all);
   if (flag("--write") >= 0) {
     const out = resolve(repoRoot, optionalPath(flag("--write")));
-    writeFileSync(out, snapshotText(snapshotOf(inv)));
+    writeFileSync(out, stable(snapshotOf(inv)));
     console.log(`wrote ${rel(out)} (${inv.summary.antdFiles} antd files, ${inv.summary.sites} sites)`);
+    return 0;
+  }
+  if (flag("--count") >= 0) {
+    const total = inv.summary[argv[flag("--count") + 1]];
+    if (total === undefined) throw new Error("--count needs sites or antRules");
+    console.log(total);
     return 0;
   }
   if (flag("--check") >= 0) {
@@ -505,17 +499,17 @@ async function main(argv) {
       console.error(`missing ${rel(path)}; create it with: node scripts/ui_antd_inventory.mjs --write`);
       return 1;
     }
-    const problems = checkSnapshot(inv, JSON.parse(readFileSync(path, "utf8")));
-    if (problems.length) {
-      console.error(`antd usage grew against ${rel(path)}:`);
-      for (const p of problems) console.error(`  ${p}`);
-      console.error("Migrate to Zeron / ui-kit instead (icons: ui/src/ui-kit/consoleIcons.ts).");
-      console.error("If the growth is intended, record it: node scripts/ui_antd_inventory.mjs --write");
+    const problems = new Set([...Object.keys(inv.files), ...forbiddenFiles(all)]);
+    if (problems.size) {
+      console.error("antd, @ant-design packages and their CSS classes are forbidden:");
+      for (const file of problems) console.error("  " + file);
       return 1;
     }
-    const stale = snapshotText(snapshotOf(inv)) !== readFileSync(path, "utf8");
-    console.log(`antd inventory: no file grew its antd usage (${inv.summary.antdFiles} files, ${inv.summary.sites} sites)`);
-    if (stale) console.log(`  NOTE: usage shrank; refresh the snapshot with: node scripts/ui_antd_inventory.mjs --write`);
+    if (stable(snapshotOf(inv)) !== readFileSync(path, "utf8")) {
+      console.error("Expected an empty inventory in " + rel(path));
+      return 1;
+    }
+    console.log("antd inventory: no dependencies, imports or selectors");
     return 0;
   }
   const attribution = buildAttribution(all);

@@ -223,6 +223,37 @@ func (s *Setting[T]) SaveThrough(ctx context.Context, v T, write Write) error {
 	return write(ctx, s.spec.Key, raw, func() { s.saved(v, raw) })
 }
 
+// ReplaceWrite is Write for a compare-and-set replace (ReplaceThrough).
+type ReplaceWrite func(ctx context.Context, key, raw string, unchanged func(raw string, found bool) bool, committed func()) error
+
+// ReplaceThrough is Replace by write: v is in effect in this process when write
+// calls committed, not when it returns.
+func (s *Setting[T]) ReplaceThrough(ctx context.Context, v T, unchanged func(current T) bool, write ReplaceWrite) error {
+	raw, err := s.spec.Codec.Encode(v)
+	if err != nil {
+		return err
+	}
+	var decodeErr error
+	refused := false
+	err = write(ctx, s.spec.Key, raw, func(stored string, found bool) bool {
+		current := s.spec.Fallback
+		if found {
+			if current, decodeErr = s.spec.Codec.Decode(stored); decodeErr != nil {
+				return false
+			}
+		}
+		refused = !unchanged(current)
+		return !refused
+	}, func() { s.saved(v, raw) })
+	switch {
+	case decodeErr != nil:
+		return decodeErr
+	case refused:
+		return ErrChanged
+	}
+	return err
+}
+
 // Replace writes v when unchanged accepts the stored value (Fallback when the
 // row does not exist), checked in the same transaction, and returns
 // ErrChanged otherwise; a stored value that does not decode is

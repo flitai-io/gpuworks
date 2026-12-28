@@ -13,6 +13,7 @@ const { default: userEvent } = await import("@testing-library/user-event");
 const { default: DraftTable, draftNodeApplies } = await import("../src/pages/storage/StorageCacheDraftTable.tsx");
 const { default: TargetsEditor } = await import("../src/pages/storage/StorageTargetsEditor.tsx");
 const { default: PolicyFields } = await import("../src/pages/storage/StorageCachePolicyFields.tsx");
+const { chooseOption } = await import("./helpers/zeronSelect.ts");
 const s = locale.storage;
 afterEach(cleanup);
 const GIB = 1024 ** 3;
@@ -43,13 +44,16 @@ test("policy controls preserve explicit zero, inheritance and custom TiB values"
   assert.ok(Number.isNaN(value));
   await user.type(screen.getByRole("spinbutton", { name: s.cachePolicy.limit }), "2");
   assert.equal(value, 2 * GIB);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: s.cachePolicy.unit }));
-  await user.click((await screen.findAllByText("TiB")).at(-1)!);
+  await chooseOption(screen.getByRole("combobox", { name: s.cachePolicy.unit }), "TiB");
   assert.equal(value, 2 * GIB, "changing display unit preserves capacity");
   const input = screen.getByRole("spinbutton", { name: s.cachePolicy.limit });
   await user.clear(input);
   await user.type(input, "1");
   assert.equal(value, 1024 * GIB);
+  fireEvent.wheel(input, { deltaY: 120 });
+  assert.ok(document.activeElement === input);
+  await user.keyboard("0");
+  assert.equal(value, 10 * 1024 * GIB);
   fireEvent.click(screen.getByRole("radio", { name: s.cachePolicy.inherit }));
   assert.equal(value, undefined);
 });
@@ -64,8 +68,7 @@ test("a fractional TiB limit displays the typed number", async () => {
   render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>);
   const user = userEvent.setup({ document: dom.window.document });
   fireEvent.click(screen.getByRole("radio", { name: s.cachePolicy.custom }));
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: s.cachePolicy.unit }));
-  await user.click((await screen.findAllByText("TiB")).at(-1)!);
+  await chooseOption(screen.getByRole("combobox", { name: s.cachePolicy.unit }), "TiB");
   const input = screen.getByRole("spinbutton", { name: s.cachePolicy.limit }) as HTMLInputElement;
   await user.type(input, "1.2");
   assert.equal(input.value, "1.2");
@@ -85,13 +88,11 @@ test("switching a small cache limit to TiB preserves its displayed capacity and 
   const input = screen.getByRole("spinbutton", { name: s.cachePolicy.limit }) as HTMLInputElement;
   assert.equal(input.value, "2");
   for (let repeat = 0; repeat < 2; repeat++) {
-    await user.click(screen.getByRole("combobox", { name: s.cachePolicy.unit }));
-    await user.click((await screen.findAllByText("TiB")).at(-1)!);
+    await chooseOption(screen.getByRole("combobox", { name: s.cachePolicy.unit }), "TiB");
     assert.equal(input.value, "0.001953125");
     await user.click(screen.getByRole("radio", { name: s.cachePolicy.custom }));
     assert.equal(input.value, "0.001953125", "blur must not round the converted value to zero");
-    await user.click(screen.getByRole("combobox", { name: s.cachePolicy.unit }));
-    await user.click((await screen.findAllByText("GiB")).at(-1)!);
+    await chooseOption(screen.getByRole("combobox", { name: s.cachePolicy.unit }), "GiB");
     assert.equal(input.value, "2");
   }
   assert.deepEqual(updates, [], "unit switches change display only, not the byte draft");
@@ -104,8 +105,7 @@ for (const bytes of [1, 2 * GIB + 1, 2 * 1024 ** 4 - 1]) {
     const user = userEvent.setup({ document: dom.window.document });
     const input = screen.getByRole("spinbutton", { name: s.cachePolicy.limit }) as HTMLInputElement;
     for (const [name, factor] of [["TiB", 1024 ** 4], ["GiB", GIB]] as const) {
-      await user.click(screen.getByRole("combobox", { name: s.cachePolicy.unit }));
-      await user.click((await screen.findAllByText(name)).at(-1)!);
+      await chooseOption(screen.getByRole("combobox", { name: s.cachePolicy.unit }), name);
       await user.click(screen.getByRole("radio", { name: s.cachePolicy.custom }));
       assert.equal(Math.round(Number(input.value) * factor), bytes, "display must round-trip to exactly the saved integer bytes");
       assert.ok(Number(input.value) > 0, "a positive byte limit must never display as unlimited or zero");
@@ -123,7 +123,7 @@ test("batch selection spans pages and modifies only the chosen field while prese
   await user.click(screen.getByRole("button", { name: s.cacheDraft.selectFiltered.replace("{{count}}", "26") }));
   await user.click(screen.getByRole("button", { name: s.cacheDraft.batch }));
   const editor = screen.getByRole("dialog");
-  await user.click(within(editor).getByLabelText(s.cacheDraft.changeLimit));
+  await user.click(within(editor).getByRole("checkbox", { name: s.cacheDraft.changeLimit }));
   fireEvent.click(within(editor).getByRole("radio", { name: s.cachePolicy.unlimited }));
   await user.click(within(editor).getByRole("button", { name: s.cacheDraft.apply }));
   assert.equal(value().nodes.length, 26);
@@ -170,7 +170,7 @@ test("switching to labels keeps legacy membership visible until explicitly remov
   }
   render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>);
   fireEvent.click(screen.getByRole("radio", { name: s.form.scope.labels }));
-  assert.equal((screen.getByRole("radio", { name: s.form.scope.mixed }) as HTMLInputElement).checked, true);
+  assert.equal(screen.getByRole("radio", { name: s.form.scope.mixed }).getAttribute("aria-checked"), "true");
   assert.equal(latest!.allNodes, false);
   const picker = screen.getByRole("combobox", { name: s.form.scope.chooseNodes });
   fireEvent.keyDown(picker, { key: "Backspace", code: "Backspace", keyCode: 8 });

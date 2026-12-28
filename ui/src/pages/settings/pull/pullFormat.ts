@@ -1,5 +1,8 @@
 import { APIError, apiErrorText, pullSettingErrorDetail, type APIErrorTranslator } from "../../../apiError";
 import type { NodeRequirementsMap } from "../../../api";
+import { parseRequirementPicks, requirementPicks, type RequirementParseResult } from "../../../nodes/nodeRequirements";
+
+export { parseRequirementPicks, requirementPicks, type RequirementParseResult };
 
 /**
  * hostOf is the registry host of an endpoint or a credential: the address
@@ -13,24 +16,9 @@ export function hostOf(address: string): string {
   return at >= 0 ? rest.slice(at + 1) : rest;
 }
 
-/** requirementPicks flattens a node selector into the "key=value" picks the selector control shows. */
-export function requirementPicks(requirements: NodeRequirementsMap | undefined): string[] {
-  return Object.entries(requirements ?? {}).flatMap(([key, values]) => values.map((value) => `${key}=${value}`));
-}
-
-/** picksToRequirements is the inverse: values of one key are alternatives, a pick without "=" is dropped. */
-export function picksToRequirements(picks: string[]): NodeRequirementsMap {
-  const out: NodeRequirementsMap = {};
-  for (const raw of picks) {
-    const split = raw.indexOf("=");
-    if (split <= 0) continue;
-    const key = raw.slice(0, split).trim();
-    const value = raw.slice(split + 1).trim();
-    if (!key || !value) continue;
-    const values = out[key] ?? [];
-    if (!values.includes(value)) out[key] = [...values, value];
-  }
-  return out;
+/** picksToRequirements parses "key=value" picks into requirements and reports malformed picks instead of dropping them. */
+export function picksToRequirements(picks: string[]): RequirementParseResult {
+  return parseRequirementPicks(picks);
 }
 
 /** requirementChips is one short text per selector key; an empty selector has none (it means every node). */

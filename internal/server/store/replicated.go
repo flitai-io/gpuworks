@@ -41,8 +41,17 @@ func (d replicatedDialect) Initialize(db *gorm.DB) error {
 // authorized initializer before serving an uninitialized database. backend is
 // the database the pools connect to: the Store classifies their errors by it.
 func OpenReplicated(ctx context.Context, normal, scheduling *sql.DB, b *bus.Bus, backend RuntimeBackend) (*Store, error) {
+	return OpenReplicatedWith(ctx, normal, scheduling, b, backend, OpenOptions{})
+}
+
+// OpenReplicatedWith is OpenReplicated with OpenOptions (such as Audit and
+// AuditStorage).
+func OpenReplicatedWith(ctx context.Context, normal, scheduling *sql.DB, b *bus.Bus, backend RuntimeBackend, o OpenOptions) (*Store, error) {
 	if normal == nil || scheduling == nil || normal == scheduling {
 		return nil, errors.New("replicated storage requires separate normal and local-only scheduling pools")
+	}
+	if err := o.validateAudit(); err != nil {
+		return nil, err
 	}
 	if err := normal.PingContext(ctx); err != nil {
 		return nil, fmt.Errorf("connect replicated storage: %w", err)
@@ -56,7 +65,7 @@ func OpenReplicated(ctx context.Context, normal, scheduling *sql.DB, b *bus.Bus,
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db, schedulingDB: local, Bus: b, storeState: &storeState{backend: backend, writerGuard: guard}}, nil
+	return &Store{db: db, schedulingDB: local, Bus: b, storeState: &storeState{backend: backend, writerGuard: guard, audit: newAuditState(o)}}, nil
 }
 
 // bindReplicated opens a handle on one pool of the replicated database.

@@ -155,10 +155,25 @@ func (s *Store) chainAuditRows(tx *gorm.DB, rows []*AuditEvent) error {
 		byTenant[row.TenantID] = append(byTenant[row.TenantID], row)
 	}
 	for _, tenant := range tenants {
-		for batch := range slices.Chunk(byTenant[tenant], auditInsertBatch) {
-			if err := s.InTenant(tenant).mark(tx).Create(batch).Error; err != nil {
-				return fmt.Errorf("insert audit events: %w", err)
+		rows := byTenant[tenant]
+		for start := 0; start < len(rows); {
+			hasAnchor := rows[start].AnchorHash != nil
+			end := start + 1
+			for end < len(rows) && (rows[end].AnchorHash != nil) == hasAnchor {
+				end++
 			}
+			for batch := range slices.Chunk(rows[start:end], auditInsertBatch) {
+				db := s.InTenant(tenant).mark(tx)
+				if !hasAnchor {
+					// go-dqlite binds []byte(nil) as an empty BLOB rather than
+					// SQL NULL, which violates chk_audit_events_anchor.
+					db = db.Omit("anchor_hash")
+				}
+				if err := db.Create(batch).Error; err != nil {
+					return fmt.Errorf("insert audit events: %w", err)
+				}
+			}
+			start = end
 		}
 	}
 	return nil

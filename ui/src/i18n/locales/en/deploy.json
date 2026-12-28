@@ -152,6 +152,7 @@
     "PLANNING_MANUAL_GPU_STARTUP": "Estimated startup memory is {{required_gib}} GiB per GPU, above the {{available_gib}} GiB budget. You can deploy on the selected GPUs, but the engine may run out of memory at startup.",
     "PLANNING_KV_BELOW_CONTEXT": "The estimated KV cache capacity is {{kv_tokens}} tokens, below the maximum context of {{max_model_len}}. Actual capacity depends on the attention architecture and inference engine, so the estimate may be inaccurate. You can lower the maximum context or continue with the current settings; the engine may fail to start.",
     "PLANNING_GPUS_CROSS_CPU": "GPUs {{pairs}} talk across CPUs (SYS), which slows multi-GPU parallelism. Pick cards on one NUMA node, or a node whose cards all sit under one CPU.",
+    "PLANNING_FOREIGN_OCCUPANCY_STARTUP": "GPU {{gpus}} has {{foreign_gib}} GiB held outside ({{available_gib}} GiB free), below {{required_gib}} GiB whole-card startup need. Release outside workloads, lower utilization, or use dGPU.",
     "IMAGE_PARTITION_PROFILE_UNBUILT": "Image CANN {{framework_version}} × {{arch}} is not in the built dGPU asset matrix; the probe only verifies the node execution path, the image itself may still be incompatible.",
     "IMAGE_PARTITION_PROFILE_UNVERIFIED": "The dGPU assets for image CANN {{framework_version}} × {{arch}} have not been verified on real hardware yet.",
     "PD_CARD_NETWORK_UNREACHABLE": "$t(common:apiError.PD_CARD_NETWORK_BLOCKED)",
@@ -326,7 +327,6 @@
   },
   "page": {
     "title": "Deploy",
-    "description": "Select a model and compute nodes, validate VRAM and network conditions, then create an inference service",
     "breadcrumb": {
       "services": "Inference Services",
       "deploy": "Deploy"
@@ -339,6 +339,7 @@
       "standard": "Standard Deploy",
       "expert": "Expert Deploy"
     },
+    "modeLabel": "Deployment mode",
     "deployTemplate": "Deploy Template: {{name}}",
     "step": {
       "basic": "Basic Configuration",
@@ -458,6 +459,7 @@
     "partition": "dGPU Memory (GiB)",
     "partitionHelp": "Leave blank to use the full GPU",
     "fullGpu": "Full GPU",
+    "nativeVF": "SR-IOV · {{capacity}} fixed · PF {{parent}}",
     "dgpuUnavailable": "The selected node has no ready dGPU capability; the deployment will use the full GPU",
     "dgpuUnavailablePool": "No candidate node has a ready dGPU capability; the deployment will use the full GPU",
     "experimentalBackendTitle": "Using an experimental dGPU backend",
@@ -792,6 +794,7 @@
     "gpu": {
       "notEvaluated": "Resource availability has not been evaluated",
       "resourcesUnavailable": "Resources unavailable: {{reason}}",
+      "templateMismatch": "This device does not match the selected template. Choose another device or template.",
       "resourceReason": {
         "gpu_not_schedulable": "This GPU is not schedulable; check its device state",
         "gpu_index_unavailable": "This GPU has no usable device index",
@@ -812,6 +815,9 @@
       "degradedHealth": "{{health}}; used only when the healthy GPUs are not enough",
       "schedulerSelected": "Selected automatically by the scheduler",
       "selectIndex": "Select GPU {{index}}",
+      "vfGroup": "GPU {{index}} · dGPU",
+      "vfParent": "PF {{address}} · dGPU",
+      "vfIndex": "VF {{index}}",
       "cardFacts": "{{name}} · {{memory}} GiB"
     },
     "node": {
@@ -1163,8 +1169,8 @@
     "title": "Edit deployment: {{name}}",
     "cloneTitle": "Clone deployment: {{name}}",
     "description": {
-      "edit": "Change the launch parameters of this deployment. What it is (model, engine, template, names) stays fixed.",
-      "from": "A copy of the deployment's configuration. Change what you need, then create it as a new deployment."
+      "edit": "The model, engine, template and names cannot be changed",
+      "from": "A copy of this deployment's configuration; edit it and create a new deployment"
     },
     "back": "Back to deployment",
     "backSource": "Back to the source deployment",

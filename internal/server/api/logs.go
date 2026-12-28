@@ -26,7 +26,13 @@ func (a *apiHandlers) instanceLogs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	node, err := a.d.Store.NodeByID(inst.NodeID)
+	a.streamContainerLogs(w, r, inst.NodeID, uuid)
+}
+
+// streamContainerLogs follows the logs of the container ref names (an
+// instance's uuid or a compute container's id) on node nodeID.
+func (a *apiHandlers) streamContainerLogs(w http.ResponseWriter, r *http.Request, nodeID uint, ref string) {
+	node, err := a.d.Store.NodeByID(nodeID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -41,12 +47,12 @@ func (a *apiHandlers) instanceLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := a.d.NodeStreams.OpenLogtail(r.Context(), node.UUID, uuid)
+	conn, err := a.d.NodeStreams.OpenLogtail(r.Context(), node.UUID, ref)
 	if err != nil {
 		// The open can wait several seconds for the agent's data lane: the
 		// node's row is read after it, so an agent that registered meanwhile
 		// is not answered as one long gone.
-		if fresh, readErr := a.d.Store.NodeByID(inst.NodeID); readErr == nil {
+		if fresh, readErr := a.d.Store.NodeByID(nodeID); readErr == nil {
 			node = fresh
 		}
 		if nodeAwayForLong(node, time.Now().UTC()) {

@@ -146,7 +146,9 @@ export function OutboundHostAccess({ access }: { access: OutboundHostAccessState
     {t("outboundAccess.internationalHost", { hosts: access.internationalHosts.join(", ") })}
   </p>;
   if (!access.admin) return <p className="text-sm text-fg-muted">{t("outboundAccess.adminOnly")} {settings}</p>;
-  if (access.pending && !access.policy) return <p role="status" className="text-sm text-fg-muted">{t("outboundAccess.checking")}</p>;
+  // The first check lasts a moment. A visible line would push the button below it down and back up,
+  // and a click made in between would miss it.
+  if (access.pending && !access.policy) return <p role="status" className="sr-only">{t("outboundAccess.checking")}</p>;
   if (!access.policy && !access.error) return null;
   if (access.policy && !access.policy.restrict_private_hosts && !access.error) return null;
   const retry = <button type="button" className="underline" disabled={access.pending} onClick={access.retry}>{t("outboundAccess.retry")}</button>;

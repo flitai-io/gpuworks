@@ -20,6 +20,17 @@ func (s *Service) StartSharedDownloadOn(m *store.Model, storage *store.Storage, 
 	if len(owner) > 0 {
 		deploymentID = owner[0]
 	}
+	return s.startSharedDownloadOn(context.Background(), nil, m, storage, writerUUID, deploymentID)
+}
+
+// StartSharedDownloadOnAudited is StartSharedDownloadOn for an operator's
+// management request, recording the model's audit event in the same write
+// transaction.
+func (s *Service) StartSharedDownloadOnAudited(ctx context.Context, by store.Audit, m *store.Model, storage *store.Storage, writerUUID string) (*store.Node, error) {
+	return s.startSharedDownloadOn(ctx, &by, m, storage, writerUUID, 0)
+}
+
+func (s *Service) startSharedDownloadOn(ctx context.Context, audit *store.Audit, m *store.Model, storage *store.Storage, writerUUID string, deploymentID uint) (*store.Node, error) {
 	ref := store.FileRef{ModelID: m.ID, StorageID: storage.ID}
 	current, readErr := s.d.Store.ModelFileAt(ref)
 	if readErr != nil && !errors.Is(readErr, store.ErrNotFound) {
@@ -37,8 +48,8 @@ func (s *Service) StartSharedDownloadOn(m *store.Model, storage *store.Storage, 
 			if s.d.CallNode == nil {
 				return nil, conflict(errors.New("the previous download writer must acknowledge cancellation before retry"))
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			_, err = s.d.CallNode(ctx, oldWriter.UUID, proto.RPCModelDownloadStop, proto.ModelCopyStopParams{Key: store.ModelFileKey(current.ID), TransferID: current.TransferID})
+			stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			_, err = s.d.CallNode(stopCtx, oldWriter.UUID, proto.RPCModelDownloadStop, proto.ModelCopyStopParams{Key: store.ModelFileKey(current.ID), TransferID: current.TransferID})
 			cancel()
 			if err != nil {
 				return nil, conflict(err)
@@ -51,7 +62,13 @@ func (s *Service) StartSharedDownloadOn(m *store.Model, storage *store.Storage, 
 					return nil, conflict(productError(messages.ErrorFieldInvalid, "cancel the running transfer before choosing another writer", map[string]any{"field": "node_uuids", "detail": "cancel the running transfer before choosing another writer"}))
 				}
 				if deploymentID == 0 {
-					if err := s.d.Store.SetDownloadDeployment(current.ID, current.TransferID, 0); err != nil {
+					var err error
+					if audit != nil {
+						err = s.d.Store.ClearDownloadDeploymentAudited(ctx, *audit, m, current.ID, current.TransferID)
+					} else {
+						err = s.d.Store.SetDownloadDeployment(current.ID, current.TransferID, 0)
+					}
+					if err != nil {
 						return nil, err
 					}
 				}
@@ -84,7 +101,11 @@ func (s *Service) StartSharedDownloadOn(m *store.Model, storage *store.Storage, 
 	if _, err := planning.ModelWeightsFetch(s.d.Store, s.networks().Resolve, writer, m); err != nil {
 		return nil, conflict(err)
 	}
-	_, err = s.d.Store.PrepareSharedModelDownload(ref, store.SharedModelRelPath(m), writer.ID, deploymentID, current)
+	if audit != nil {
+		_, err = s.d.Store.PrepareSharedModelDownloadAudited(ctx, *audit, m, ref, store.SharedModelRelPath(m), writer.ID, deploymentID, current)
+	} else {
+		_, err = s.d.Store.PrepareSharedModelDownload(ref, store.SharedModelRelPath(m), writer.ID, deploymentID, current)
+	}
 	if err != nil {
 		if errors.Is(err, store.ErrModelDownloadInactive) {
 			return nil, conflict(productError(messages.ErrorFieldInvalid, "the download changed; refresh before retrying", map[string]any{"field": "node_uuids", "detail": "the download changed; refresh before retrying"}))

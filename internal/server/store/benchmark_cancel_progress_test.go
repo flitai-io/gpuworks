@@ -18,7 +18,7 @@ func TestCancelBenchmarkRunClosesProgressSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: initial}, BenchmarkConflictStart)
+			run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit(), &BenchmarkRun{LoadOrigin: "server", State: initial}, BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -30,7 +30,7 @@ func TestCancelBenchmarkRunClosesProgressSnapshot(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(run.ID, "operator canceled"); err != nil {
+			if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit(), run.ID, "operator canceled"); err != nil {
 				t.Fatal(err)
 			}
 			got, err := st.GetBenchmarkRun(run.ID)
@@ -47,7 +47,7 @@ func TestCancelBenchmarkRunClosesProgressSnapshot(t *testing.T) {
 			if initial == "running" && (progress.PointIndex != 2 || progress.Completed != 3 || string(progress.Warmup) != `[{"error":"warmup evidence"}]`) {
 				t.Fatalf("cancellation lost evidence: %+v", progress)
 			}
-			if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(run.ID, "repeated cancel"); err != nil {
+			if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit(), run.ID, "repeated cancel"); err != nil {
 				t.Fatal(err)
 			}
 			repeated, _ := st.GetBenchmarkRun(run.ID)
@@ -64,13 +64,15 @@ func TestCancelBenchmarkRunRetainsLatestConcurrentProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "running"}, BenchmarkConflictStart)
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit(), &BenchmarkRun{LoadOrigin: "server", State: "running"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
 	read, release := pauseBenchmarkRunRead(t, st)
 	done := make(chan error, 1)
-	go func() { done <- st.InTenant(DefaultTenantID).CancelBenchmarkRun(run.ID, "operator canceled") }()
+	go func() {
+		done <- st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit(), run.ID, "operator canceled")
+	}()
 	waitBenchmarkRunRead(t, read)
 	if err := st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: "running", PointIndex: 2, Completed: 9}); err != nil {
 		release()
@@ -99,13 +101,15 @@ func TestQueuedFailureWinsStaleCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "queued"}, BenchmarkConflictStart)
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit(), &BenchmarkRun{LoadOrigin: "server", State: "queued"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
 	read, release := pauseBenchmarkRunRead(t, st)
 	done := make(chan error, 1)
-	go func() { done <- st.InTenant(DefaultTenantID).CancelBenchmarkRun(run.ID, "late user cancel") }()
+	go func() {
+		done <- st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit(), run.ID, "late user cancel")
+	}()
 	waitBenchmarkRunRead(t, read)
 	_, err = st.AdmitBenchmarkRuns(BenchmarkAdmissionRound{
 		Now: time.Now().UTC(), MaxWait: time.Hour,

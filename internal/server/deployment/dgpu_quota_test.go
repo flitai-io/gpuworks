@@ -118,6 +118,8 @@ func (s quotaStoreFake) InstancesForNode(nodeID uint) ([]store.Instance, error) 
 	return append(s.f.instances(s.f.dep.ID), s.f.other...), nil
 }
 
+func (s quotaStoreFake) CardClaimsForNode(uint) (map[int]string, error) { return nil, nil }
+
 func (s quotaStoreFake) GetDeployment(id uint) (*store.Deployment, error) { return s.f.deployment(id) }
 
 func (s quotaStoreFake) GetModel(uint) (*store.Model, error) { return nil, store.ErrNotFound }
@@ -134,7 +136,7 @@ func (s quotaStoreFake) NodeByID(id uint) (*store.Node, error) {
 
 func (s quotaStoreFake) DeploymentPolicy() store.DeploymentPolicy { return store.DeploymentPolicy{} }
 
-func (s quotaStoreFake) SetDeploymentDGPUQuota(id uint, vramLimitBytes int64, live []string) error {
+func (s quotaStoreFake) SetDeploymentDGPUQuota(_ store.Audit, id uint, vramLimitBytes int64, live []string) error {
 	s.f.calls = append(s.f.calls, "write")
 	if s.f.writeErr != nil {
 		return s.f.writeErr
@@ -213,7 +215,7 @@ func (f *quotaFake) change(t *testing.T, limitGiB float64) (*DGPUQuotaChange, er
 	if err != nil {
 		t.Fatal(err)
 	}
-	return quota.Change(t.Context(), dto.DeploymentDGPUQuotaRequest{VRAMLimitGiB: limitGiB})
+	return quota.Change(t.Context(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dto.DeploymentDGPUQuotaRequest{VRAMLimitGiB: limitGiB})
 }
 
 // Every refusal carries its Kind, code and params, and writes nothing. A

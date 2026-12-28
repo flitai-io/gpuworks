@@ -32,6 +32,18 @@ export default [
     },
   },
   {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/ui-kit/Select.tsx", "src/ui-kit/Switch.tsx"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          regex: "(^|/)ui/(select|switch)([.][jt]sx?)?$",
+          message: "Import Select and Switch from ui-kit to preserve keyboard and pointer behavior.",
+        }],
+      }],
+    },
+  },
+  {
     files: ["src/clipboard.ts"],
     rules: { "no-restricted-properties": "off" },
   },

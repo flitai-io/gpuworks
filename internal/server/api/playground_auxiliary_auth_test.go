@@ -23,7 +23,7 @@ func TestPlaygroundTokenizeIsGuardedAsThePlaygroundChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := auth.NewTokenSigner("playground-auxiliary-secret", 24*time.Hour)
@@ -44,11 +44,11 @@ func TestPlaygroundTokenizeIsGuardedAsThePlaygroundChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	readOnly, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(admin.ID, "reader", store.PlatformTokenRead, nil)
+	readOnly, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin.ID, "reader", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writer, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(admin.ID, "writer", store.PlatformTokenWrite, nil)
+	writer, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin.ID, "writer", store.PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

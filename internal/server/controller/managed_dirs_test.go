@@ -51,7 +51,7 @@ func TestDeletingADeploymentReleasesItsManagedDirectories(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := st.SetDeploymentState(dep.ID, store.DeployDeleting); err != nil {
+			if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployDeleting); err != nil {
 				t.Fatal(err)
 			}
 			hub := &releasingHub{distributedTestHub: distributedTestHub{updates: map[string][]proto.StateUpdate{}}}

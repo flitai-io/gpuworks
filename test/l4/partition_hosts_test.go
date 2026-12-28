@@ -480,11 +480,8 @@ func archivePartitionEvidence(t *testing.T, name, content string) {
 	t.Helper()
 	dir := strings.TrimSpace(os.Getenv("GPUWORKS_L4_ARTIFACT_DIR"))
 	if dir == "" {
-		_, file, _, ok := runtime.Caller(0)
-		if !ok {
-			t.Fatal("resolve L4 artifact directory")
-		}
-		dir = filepath.Join(filepath.Dir(file), "..", "..", "artifacts", "partition-framework-l4")
+		// Outside any checkout, so a run leaves nothing behind to be committed.
+		dir = filepath.Join(os.TempDir(), "gpuworks-l4-evidence")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -492,4 +489,5 @@ func archivePartitionEvidence(t *testing.T, name, content string) {
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("evidence written to %s", filepath.Join(dir, name))
 }

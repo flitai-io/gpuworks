@@ -77,7 +77,7 @@ func TestMigration327SeedsQualityBackfillDoneFromUsageState(t *testing.T) {
 // event id strictly before the boundary.
 func TestLastEventIDBeforeUsesCoveringIndex(t *testing.T) {
 	st := newTestStore(t)
-	dep, err := st.InTenant(DefaultTenantID).createDeployment(&Deployment{OwnerAccountID: 1, Name: "ev", ServedName: "ev", State: DeployActive}, nil, nil)
+	dep, err := st.InTenant(DefaultTenantID).createDeployment(testAudit(), &Deployment{OwnerAccountID: 1, Name: "ev", ServedName: "ev", State: DeployActive}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestGPUHeatByModelWithNodesFilterSelectsNodeTable(t *testing.T) {
 func TestImportDeduplicatesByImportIDAndDeletesStaleDailyRows(t *testing.T) {
 	st := newTestStore(t)
 	ctx := context.Background()
-	dep, err := st.InTenant(DefaultTenantID).createDeployment(&Deployment{OwnerAccountID: 1, Name: "d", ServedName: "d", State: DeployActive}, nil, nil)
+	dep, err := st.InTenant(DefaultTenantID).createDeployment(testAudit(), &Deployment{OwnerAccountID: 1, Name: "d", ServedName: "d", State: DeployActive}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

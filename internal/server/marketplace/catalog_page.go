@@ -67,12 +67,14 @@ func (p *Previews) CatalogPage(ctx context.Context, q dto.CommunityCatalogQuery,
 	if q.Limit < 1 || q.Limit > 100 || (q.Cursor == "") != (q.IndexRevision == 0) {
 		return page, invalidPage()
 	}
+	var syncErr error
 	if q.Cursor == "" {
 		if err = p.syncIfDue(ctx, hub); err != nil {
 			if !errors.Is(err, ErrUnavailable) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, ErrExpired) {
 				return page, catalogError(err)
 			}
 			page.SyncFailed = true
+			syncErr = err
 		}
 	} else {
 		p.refresh.mu.Lock()
@@ -86,7 +88,10 @@ func (p *Previews) CatalogPage(ctx context.Context, q dto.CommunityCatalogQuery,
 		return page, catalogError(err)
 	}
 	if x.row("index").Revision == 0 && page.SyncFailed {
-		return page, catalogError(ErrUnavailable)
+		if syncErr == nil {
+			syncErr = ErrUnavailable
+		}
+		return page, catalogError(syncErr)
 	}
 	index, expired, err := x.listing(p.catalog.now())
 	if err != nil {

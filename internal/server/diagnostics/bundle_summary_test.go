@@ -113,14 +113,15 @@ func TestSummaryTimelineKeepsTheLatestAcrossDeployments(t *testing.T) {
 	var events []map[string]any
 	for dep, day := range []int{1, 0} { // the first deployment's are the newer
 		for i := range maxSummaryEvents {
-			events = append(events, map[string]any{"DeploymentID": dep + 1, "Code": "REPLICA_REBUILT",
+			events = append(events, map[string]any{"DeploymentID": float64(dep + 1), "Code": "REPLICA_REBUILT",
 				"CreatedAt": base.AddDate(0, 0, day).Add(time.Duration(i) * time.Minute).Format(time.RFC3339Nano)})
 		}
 	}
-	events = append(events, map[string]any{"DeploymentID": 2, "Code": "UNIT_RETRY_EXHAUSTED", "CreatedAt": base.AddDate(0, 0, 2).Format(time.RFC3339Nano)})
+	events = append(events, map[string]any{"DeploymentID": float64(2), "Code": "UNIT_RETRY_EXHAUSTED", "CreatedAt": base.AddDate(0, 0, 2).Format(time.RFC3339Nano)})
 	text := renderBundleSummary(Bundle{}, map[string]any{
-		"events":      events,
-		"deployments": []map[string]any{{"ID": 1, "Name": "a|b", "State": "running", "Engine": "vllm", "Image": "img:v1"}},
+		"events":            events,
+		"deployments":       []map[string]any{{"ID": float64(1), "Name": "a|b", "State": "active", "Engine": "vllm", "Image": "img:v1"}},
+		"deployment_states": map[string]string{"1": "running"},
 	}, "")
 	if newer, older := strings.Count(text, "`2026-12-25T"), strings.Count(text, "`2026-12-24T"); newer != maxSummaryEvents-1 || older != 0 {
 		t.Fatalf("timeline keeps %d newer and %d older events:\n%s", newer, older, text)
@@ -130,5 +131,39 @@ func TestSummaryTimelineKeepsTheLatestAcrossDeployments(t *testing.T) {
 	}
 	if !strings.Contains(text, "| 1 | `a\\|b` | `running` | `vllm` | `img:v1` | false |") {
 		t.Fatalf("deployments table = %s", text)
+	}
+}
+
+// Regression test for GWKS-1286: summary.md's Selected Deployments table must
+// report the effective runtime state (e.g. failed) rather than the database
+// desired state (active).
+func TestSummarySelectedDeploymentsShowsEffectiveStateInsteadOfDesiredActive(t *testing.T) {
+	text := renderBundleSummary(Bundle{}, map[string]any{
+		"deployments": []map[string]any{
+			{"ID": float64(3), "Name": "dv26-fail", "State": "active", "Engine": "vllm", "Image": "gpuworks/fake-engine:test"},
+			{"ID": float64(4), "Name": "dv27-failport", "State": "active", "Engine": "vllm", "Image": "gpuworks/fake-engine:test"},
+			{"ID": float64(5), "Name": "dv27-fallback-fail", "State": "active", "Engine": "vllm", "Image": "gpuworks/fake-engine:test"},
+			{"ID": float64(6), "Name": "dv27-stopped", "State": "stopped", "Engine": "vllm", "Image": "gpuworks/fake-engine:test"},
+		},
+		"deployment_states": map[string]string{
+			"3": "failed",
+			"4": "failed",
+		},
+		"instances": []map[string]any{
+			{"UUID": "inst-5a", "DeploymentID": float64(5), "State": proto.InstFailed},
+		},
+	}, "")
+	for _, want := range []string{
+		"| 3 | `dv26-fail` | `failed` | `vllm` | `gpuworks/fake-engine:test` | false |",
+		"| 4 | `dv27-failport` | `failed` | `vllm` | `gpuworks/fake-engine:test` | false |",
+		"| 5 | `dv27-fallback-fail` | `failed` | `vllm` | `gpuworks/fake-engine:test` | false |",
+		"| 6 | `dv27-stopped` | `stopped` | `vllm` | `gpuworks/fake-engine:test` | false |",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("summary.md missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "| `active` |") {
+		t.Errorf("summary.md showed desired state `active` instead of effective state:\n%s", text)
 	}
 }

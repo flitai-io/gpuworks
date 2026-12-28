@@ -25,7 +25,7 @@ import uuid
 
 from playwright.sync_api import expect, sync_playwright
 from local_browser_fixture import Artifacts, LocalServer, ROOT, digest, http
-from platform_token_read_revoke import button, check, collection, modal_geometry, strings, theme_color
+from platform_token_read_revoke import button, check, collection, field as form_field, modal_geometry, required_labels, strings, theme_color
 
 CONTRACT = "gpuworks/inference-key/create-copy-delete"
 
@@ -55,7 +55,7 @@ def exercise_create_dialog(page, create, k, mutations, report):
         assert_dialog_shell, assert_nested_dismissals, cancel_button, close_button, escape, mask)
 
     title = k["create"]["title"]
-    card = page.locator(".ant-card").filter(has_text=k["gateway"]["title"]).first
+    card = page.get_by_role("tabpanel", name=k["gateway"]["title"], exact=True)
 
     def writes():
         return sum(1 for item in mutations if item["path"].startswith(KEY_PATH))
@@ -67,7 +67,7 @@ def exercise_create_dialog(page, create, k, mutations, report):
         return dialog
 
     dialog = open_create()
-    assert_dialog_shell(page, dialog, dialog.get_by_label(k["table"]["name"], exact=True),
+    assert_dialog_shell(page, dialog, form_field(dialog, k["table"]["name"]),
                         button(dialog, k["actions"]["create"]))
     dialog = assert_nested_dismissals(
         dialog, card, open_create,
@@ -94,17 +94,17 @@ def exercise_key_field_inventory(dialog, k, mutations):
     """
     before = len(mutations)
     name_label = k["table"]["name"]
-    name = dialog.get_by_label(name_label, exact=True)
+    name = form_field(dialog, name_label)
     expect(dialog.get_by_role("textbox")).to_have_count(1)
     expect(name).to_have_count(1)
     expect(name).to_have_value("")
     expect(name).to_have_attribute("placeholder", k["create"]["namePlaceholder"])
     expect(name).to_have_attribute("aria-required", "true")
     check(name.get_attribute("maxlength") is None, "name field exposes a control range")
-    required = dialog.locator("label.ant-form-item-required")
+    required = required_labels(dialog)
     expect(required).to_have_count(1)
-    expect(required).to_have_text(name_label)
-    expect(dialog.locator(".ant-input-suffix, .ant-input-number")).to_have_count(0)
+    expect(required).to_have_text(name_label + " *")
+    expect(dialog.locator("input[type=number]")).to_have_count(0)
     # A key now carries a scope (apikeys/KeyScope.tsx:34-41): all model services or
     # a chosen subset. The default is the "all" radio, and the deployment picker
     # only exists once "some" is chosen, so the create form has exactly two radios
@@ -114,8 +114,8 @@ def exercise_key_field_inventory(dialog, k, mutations):
     expect(dialog.get_by_role("radio", name=k["scope"]["all"], exact=True)).to_be_checked()
     expect(dialog.get_by_role("combobox")).to_have_count(0)
     expect(dialog.get_by_role("switch")).to_have_count(0)
-    expect(dialog.locator(".ant-form-item")).to_have_count(2)
-    expect(dialog.locator(".ant-form-item-hidden")).to_have_count(0)
+    expect(dialog.locator("[data-form-field]")).to_have_count(2)
+    expect(dialog.locator("[data-form-field]:not(:visible)")).to_have_count(0)
     check(len(mutations) == before, "reading the create field sent a key write")
     return {
         "fields": [{"label": name_label, "type": "textbox", "required": True, "value": "", "unit": None, "range": None}],
@@ -156,7 +156,7 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     page.on("console", console_seen)
     page.on("response", response_seen)
     page.on("request", request_seen)
-    page.goto(server.base + "/apikeys")
+    page.goto(server.base + "/apikeys?tab=inference")
     page.get_by_role("textbox", name=auth["username"], exact=True).fill("admin")
     page.get_by_label(auth["password"], exact=True).fill("gpuworks-test-password-2026")
     with page.expect_response(lambda r: urlsplit(r.url).path == "/api/v1/auth/login" and r.request.method == "POST") as logged_in:
@@ -205,7 +205,7 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     create.click()
     dialog = page.get_by_role("dialog", name=k["create"]["title"], exact=True)
     submit = button(dialog, k["actions"]["create"])
-    field = dialog.get_by_label(k["table"]["name"], exact=True)
+    field = form_field(dialog, k["table"]["name"])
     modal_geometry(dialog, submit)
     expect(field).to_have_value("")
     report["key_inventory"] = exercise_key_field_inventory(dialog, k, mutations)
@@ -228,10 +228,10 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     field.press("Tab")
     page.keyboard.press("Shift+Tab")
     expect(field).to_be_focused()
-    theme_color(field, "borderColor", "primary")
+    theme_color(field, "borderColor", "focus-ring")
     modal_geometry(dialog, submit)
     page.screenshot(path=artifacts.directory / "create-form.png")
-    report["evidence"].append({"layer": "ui", "checks": ["empty/whitespace rejected without POST", "Tab trapped inside modal", "Esc without POST and focus return", "named dialog and footer in viewport", "focus border inherits theme.primary"]})
+    report["evidence"].append({"layer": "ui", "checks": ["empty/whitespace rejected without POST", "Tab trapped inside modal", "Esc without POST and focus return", "named dialog and footer in viewport", "focus border is the focus-ring color"]})
     artifacts.stop_trace(context)
     held = []
 
@@ -244,9 +244,10 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     page.route("**" + KEY_PATH, hold_create)
     writes_before = len(mutations)
     submit.click()
-    inflight = dialog.locator(".ant-modal-footer button.ant-btn-primary")
-    expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    inflight.click()
+    inflight = dialog.locator('button[aria-busy="true"]')
+    expect(inflight).to_have_count(1)
+    expect(inflight).to_be_disabled()
+    inflight.click(force=True)
     field.press("Enter")
     check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
     reason = "upstream fixture is unreachable"
@@ -306,7 +307,9 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     # A key now reports the scope it was created with: all_deployments plus the
     # resolved deployments list (apikeys/KeyScope.tsx). The secret must still not
     # appear - the prefix is the only part of the credential in the record.
-    check(set(item) == {"name", "prefix", "created_at", "all_deployments", "deployments"}
+    # id and user_id tie the key to usage analytics and its owner (dto/apikey.go);
+    # priority is its request-priority binding.
+    check(set(item) == {"id", "user_id", "name", "prefix", "created_at", "all_deployments", "deployments", "priority"}
           and item["prefix"] == secret[:12]
           and item["all_deployments"] is True and item["deployments"] == [],
           "list fields/prefix/scope drift or secret leak")
@@ -343,7 +346,7 @@ def test_inference_key_lifecycle(page, context, server, artifacts, report, local
     delete = button(row, k["actions"]["revoke"])
     delete.click()
     confirmation = k["revoke"]["confirm"].replace("{{name}}", name)
-    popup = page.get_by_role("tooltip").filter(has_text=confirmation)
+    popup = page.get_by_role("dialog").filter(has_text=confirmation)
     expect(popup).to_be_visible()
     expect(popup).to_be_in_viewport(ratio=1)
     button(popup, k["actions"]["cancel"]).click()

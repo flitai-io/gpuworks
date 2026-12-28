@@ -1,4 +1,7 @@
-import { Form, Select, Tag, Typography } from "antd";
+import { Select, SelectTrigger, SelectContent, SelectItem } from "../../ui-kit/Select";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { Badge } from "../../components/ui/badge";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -46,16 +49,16 @@ export default function DeployWeightSourceFields({
   evaluating?: boolean;
 }) {
   const { t } = useTranslation("deploy");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   const sourceLocked = useControlLocked("model_source");
-  const provider = Form.useWatch(PROVIDER_FIELD, { form, preserve: true }) as
+  const provider = useDeployWatch(PROVIDER_FIELD, { form, preserve: true }) as
     | string
     | undefined;
-  const storageId = Form.useWatch(STORAGE_FIELD, { form, preserve: true }) as
+  const storageId = useDeployWatch(STORAGE_FIELD, { form, preserve: true }) as
     | number
     | undefined;
   const storagePicked =
-    (Form.useWatch(STORAGE_PICKED, { form, preserve: true }) as
+    (useDeployWatch(STORAGE_PICKED, { form, preserve: true }) as
       | boolean
       | undefined) === true;
 
@@ -108,35 +111,30 @@ export default function DeployWeightSourceFields({
       </div>
       <div className="deploy-workbench-body">
         {holders.length > 0 && (
-          <Typography.Text type="secondary" style={{ display: "block" }}>
+          <span style={{ display: "block" }} className="text-fg-muted">
             {t("workbench.acquisition.storagePresent", {
               list: holders.map((c) => storageName(c, t)).join(", "),
             })}
-          </Typography.Text>
+          </span>
         )}
         {showLocked && locked && (
-          <Form.Item label={t("workbench.acquisition.modelProvider")}>
-            <Typography.Text>{candidateName(locked)}</Typography.Text>
-          </Form.Item>
+          <DeployField label={t("workbench.acquisition.modelProvider")}>
+            <span>{candidateName(locked)}</span>
+          </DeployField>
         )}
         {showProvider && (
-          <Form.Item
+          <DeployField
             name={PROVIDER_FIELD}
             label={t("workbench.acquisition.modelProvider")}
           >
-            <Select
-              options={providers.map((item) => ({
-                value: item.label,
-                label: item.label,
-                title: item.reason,
-              }))}
-              style={{ minWidth: 220 }}
-            />
-          </Form.Item>
+            {field => <OptionSelect {...field} style={{ minWidth: 220 }}
+              options={providers.map(item => ({ value: item.label, label: <span title={item.reason}>{item.label}</span> }))} />}
+          </DeployField>
         )}
         {showSaveTo && (
-          <Form.Item
+          <DeployField
             name={STORAGE_FIELD}
+            normalize={value => Number(value)}
             label={t("workbench.acquisition.saveTo")}
             validateStatus={storageGone ? "error" : undefined}
             help={
@@ -148,26 +146,24 @@ export default function DeployWeightSourceFields({
               value: storageGone ? undefined : value,
             })}
           >
-            <Select
-              onChange={() => form.setFieldValue(STORAGE_PICKED, true)}
-              options={saveOptions.map((target) => ({
-                value: target.storage_id,
-                label: storageName(target, t),
-                recommended: Boolean(target.recommended),
-              }))}
-              optionRender={(option) => (
-                <span>
-                  {option.label}
-                  {(option.data as { recommended?: boolean }).recommended && (
-                    <Tag color="green" style={{ marginInlineStart: 8 }}>
-                      {t("workbench.acquisition.storageRecommended")}
-                    </Tag>
-                  )}
-                </span>
-              )}
-              style={{ minWidth: 220 }}
-            />
-          </Form.Item>
+            {({ value, onChange, disabled, ...trigger }) => <Select
+              key={String(disabled)}
+              disabled={disabled}
+              value={value}
+              onValueChange={value => {
+              onChange(value);
+              form.setFieldValue(STORAGE_PICKED, true);
+            }}
+            >
+              <SelectTrigger {...trigger} style={{ minWidth: 220 }} />
+              <SelectContent>{saveOptions.map(target => (
+                <SelectItem key={target.storage_id} value={String(target.storage_id)} label={storageName(target, t)}>
+                  <span>{storageName(target, t)}</span>
+                  {target.recommended && <Badge className="ml-2" status="success" size="sm">{t("workbench.acquisition.storageRecommended")}</Badge>}
+                </SelectItem>
+              ))}</SelectContent>
+            </Select>}
+          </DeployField>
         )}
       </div>
     </div>

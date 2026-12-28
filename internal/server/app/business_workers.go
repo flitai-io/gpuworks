@@ -6,8 +6,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/computecontainer"
 	"gpuworks.ai/gpuworks/internal/server/leaderterm"
+	"gpuworks.ai/gpuworks/internal/server/nodeforget"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // businessWorkers are the loops that run beside the business handlers of one
@@ -114,11 +118,18 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 		leaderterm.Leader("benchmarks",
 			leaderterm.Resumes("the runs an earlier term left running are failed as the term begins (FailInterrupted) and the queued ones admitted again from the store (ADR 0124 decision 6)"),
 			a.benchmarks.RunTerm),
+		// The compute containers' queue, pushes and idle stops (ADR 0173).
+		leaderterm.Leader("compute_containers", leaderterm.Resumes("the rows: who waits, since when each is idle, and what each node shall run; the next term goes through the queue as it begins, and a push the term cut is in the node's next full state"),
+			func(ctx context.Context) {
+				a.computeContainers.WithStore(a.termStore, computecontainer.InTenant(a.termStore.InTenant)).Run(ctx, a.bus)
+			}),
 		// Release expired non-member cluster admissions and clean up Raft
 		// members bound to revoked admissions (ADR 0137 decision 19).
 		leaderterm.Leader("cluster_admission_release",
 			leaderterm.Forgets("pending delivery confirmations are memory only: the next leader scans all admissions and live membership from scratch on term start and every 30s"),
 			a.runClusterAdmissionRelease),
+		leaderterm.Every("compute_container_doors", "accepts SSH and HTTP for compute containers on this member's own addresses and reaches them through the hub, as the inference gateway does (ADR 0173)",
+			func(ctx context.Context) { a.computeContainers.doors.Serve(ctx) }),
 		leaderterm.Every("node_queues", "persists the reports of the agent sessions this member holds; a member without sessions has none queued",
 			func(ctx context.Context) { a.hub.RunNodeQueues(ctx) }),
 		// The disabled tenants this member refuses (ADR 0100 decision 7).
@@ -127,7 +138,7 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 		// Whoever deleted a node, forget it here (ADR 0138 decision 6).
 		leaderterm.Every("node_forgetting", "drops what this member keeps in memory of deleted nodes: the agent sessions it holds and its card checks",
 			func(ctx context.Context) {
-				forgetDeletedNodes(ctx, a.store.Bus, a.store, a.log, a.cards.ForgetNodes, a.hub.KickNodes, a.settings.forgetAccessAddressNodes)
+				nodeforget.Deleted(ctx, a.store.Bus, nodeAnnouncements, a.store, a.log, a.cards.ForgetNodes, a.hub.KickNodes, a.settings.forgetAccessAddressNodes)
 			}),
 	}
 	if a.syncMarketplace != nil && (a.ha == nil || !a.ha.clusterMember()) {
@@ -314,3 +325,10 @@ func (w *businessWorkers) stop() {
 		w.setStopStep("done")
 	})
 }
+
+// nodeAnnouncements are where deleted nodes are heard of: a chunk of them
+// fits the buffer.
+var nodeAnnouncements = nodeforget.Announcements{Topic: store.NodeFleetTopic, Buffer: 2 * store.NodeReapChunk, NodeOf: func(ev bus.Event) (uint, bool) {
+	c, ok := store.NodeFleetChangeOf(ev)
+	return c.NodeID, ok
+}}

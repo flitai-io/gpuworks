@@ -51,7 +51,7 @@ export function RangeHeader({
     <div className="mb-3">
       <div className={children ? "deployment-metric-toolbar" : undefined}>
         {children}
-        <TimeRangePicker deploymentDetail size="small" value={selection} onChange={(next) => next && onChange(next)}
+        <TimeRangePicker size="small" value={selection} onChange={(next) => next && onChange(next)}
           className={children ? "contents" : undefined} />
       </div>
       {beyondRetention && (

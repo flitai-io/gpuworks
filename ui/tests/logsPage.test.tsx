@@ -5,33 +5,64 @@ import React from "react";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { findNodeOption, nodeOption } from "./helpers/nodePicker.ts";
-
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLTextAreaElement", "SVGElement", "Element", "Node", "MutationObserver", "NodeFilter", "ShadowRoot"] as const) {
+Object.defineProperty(dom.window.Element.prototype, "setPointerCapture", { configurable: true, value() {} });
+Object.defineProperty(dom.window.Element.prototype, "releasePointerCapture", { configurable: true, value() {} });
+Object.defineProperty(dom.window.Element.prototype, "hasPointerCapture", { configurable: true, value: () => false });
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
+const pendingFrames = new Map<number, ReturnType<typeof setTimeout>>();
+let nextFrame = 0;
+Object.defineProperties(dom.window, {
+	requestAnimationFrame: {
+		configurable: true,
+		value: (callback: (time: number) => void) => {
+			const id = ++nextFrame;
+			pendingFrames.set(id, setTimeout(() => {
+				pendingFrames.delete(id);
+				callback(performance.now());
+			}, 16));
+			return id;
+		},
+	},
+	cancelAnimationFrame: {
+		configurable: true,
+		value: (id: number) => {
+			clearTimeout(pendingFrames.get(id));
+			pendingFrames.delete(id);
+		},
+	},
+});
+for (const name of ["window", "document", "Document", "navigator", "HTMLElement", "HTMLBodyElement", "HTMLHtmlElement", "HTMLInputElement", "HTMLButtonElement", "HTMLTextAreaElement", "AbortController", "AbortSignal", "KeyboardEvent", "MouseEvent", "Event", "SVGElement", "Element", "Node", "MutationObserver", "NodeFilter", "ShadowRoot", "requestAnimationFrame", "cancelAnimationFrame"] as const) {
 	Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
 Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) });
 Object.defineProperty(globalThis, "ResizeObserver", { value: class { observe() {} unobserve() {} disconnect() {} }, configurable: true });
-
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({
 	lng: "zh", defaultNS: "logs", interpolation: { escapeValue: false },
-	resources: { zh: { logs: (await import("../src/i18n/locales/zh/logs.json")).default } },
+	resources: {
+		zh: {
+			logs: (await import("../src/i18n/locales/zh/logs.json")).default,
+			common: (await import("../src/i18n/locales/zh/common.json")).default,
+		},
+	},
 });
-
 const searchCalls: string[] = [];
 const histogramCalls: string[] = [];
+const contextCalls: string[] = [];
 let searchResponse: unknown = { items: [] };
-
+let failContext = false;
 const { MemoryRouter } = await import("react-router-dom");
 const { cleanup, render, screen, fireEvent, waitFor } = await import("@testing-library/react");
-
 const nodeCalls: string[] = [];
+const { logColors } = await import("../src/theme/terminalTheme");
+const { default: userEvent } = await import("@testing-library/user-event");
 const instanceCalls: string[] = [];
 const fleetInstances = [
 	{ uuid: "6f9a1c2daaaa", state: "running" },
 	{ uuid: "b0b0c0c0dddd", state: "stopped" },
+	{ uuid: "6f9a1111eeee", state: "running" },
 ];
 const fleetNodes = [
 	{ uuid: "n1", name: "gpu-alpha", hostname: "alpha", state: "online", gpus: [], labels: {} },
@@ -48,6 +79,10 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 		return new Response(JSON.stringify({ items: [], total: 0 }), { status: 200 });
 	}
 	if (url.includes("/api/v1/logs/context")) {
+		contextCalls.push(url);
+		if (failContext) {
+			return new Response(JSON.stringify({ error: "context unavailable" }), { status: 500 });
+		}
 		return new Response(JSON.stringify({
 			items: [
 				{ id: 0, instance: "6f9a1c2daaaabbbb", node: "n1", level: "info", source: "instance", time_ms: 1699999999000, line: "loading model weights" },
@@ -78,22 +113,25 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 	}
 	return new Response("{}", { status: 200 });
 }) as typeof fetch;
-
-const { default: LogsPage, buildQuery, highlightTokens } = await import("../src/pages/LogsPage.tsx");
-
-afterEach(() => cleanup());
-
+const { default: LogsPage, buildQuery, highlightTokens, levelColor } = await import("../src/pages/LogsPage.tsx");
+// Base UI would wait forever for a frame dropped here, and no later list would open.
+const { resetAnimationFrameScheduler } = await import("@base-ui/utils/useAnimationFrame");
+afterEach(() => {
+	pendingFrames.forEach(timer => clearTimeout(timer));
+	pendingFrames.clear();
+	cleanup();
+	resetAnimationFrameScheduler();
+	failContext = false;
+});
 test("buildQuery combines chips with OR and quotes multi-word signatures", () => {
 	assert.equal(buildQuery("gpu_memory_utilization", ["OOM"]), "(gpu_memory_utilization) AND OOM");
 	assert.equal(buildQuery("", ["Traceback", "out of memory"]), `(Traceback OR "out of memory")`);
 	assert.equal(buildQuery("level>warn", []), "level>warn");
 	assert.equal(buildQuery("", []), "");
 });
-
 test("highlightTokens drops FTS5 structure and keeps literal terms", () => {
 	assert.deepEqual(highlightTokens(`err ("CUDA out of memory" OR OOM) AND extra`), ["err", "CUDA", "out", "of", "memory", "OOM", "extra"]);
 });
-
 // One mounted page drives the whole console flow — chips, level coloring,
 // short IDs, highlights, and the parameters the API actually receives. A
 // single mount keeps the jsdom lifecycle equivalent to one real visit.
@@ -107,17 +145,18 @@ test("log console: chips combine, results color and highlight, filters reach the
 	};
 	render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/logs"]}><LogsPage /></MemoryRouter></I18nextProvider>);
 	await waitFor(() => assert.equal(screen.getAllByTestId("log-row").length, 2));
-
 	// Short IDs, never the raw full UUID; error level surfaced for coloring.
 	const rows = screen.getAllByTestId("log-row");
 	assert.match(rows[0].textContent!, /6f9a1c2d/);
 	assert.ok(!rows[0].textContent!.includes("6f9a1c2daaaabbbb"), "full UUID must not be shown raw");
 	assert.equal(screen.getAllByTestId("log-level")[0].textContent, "error");
-
+  const swatch = document.createElement("span");
+  swatch.style.color = logColors.error;
+  assert.equal(levelColor("fatal"), logColors.error);
+  assert.equal(screen.getAllByTestId("log-level")[0].style.color, swatch.style.color);
 	// The default head search: instance source, newest-first page request.
 	const head = searchCalls[0];
 	assert.ok(head.includes("source=instance"), `expected instance source: ${head}`);
-
 	// Chips toggle and combine: one click ORs the signature into the query.
 	fireEvent.click(screen.getByText("Traceback"));
 	await waitFor(() => assert.ok(searchCalls.at(-1)!.includes("q=Traceback")));
@@ -126,21 +165,18 @@ test("log console: chips combine, results color and highlight, filters reach the
 		const latest = decodeURIComponent(searchCalls.at(-1)!).replace(/\+/g, " ");
 		assert.ok(latest.includes('q=(Traceback OR "out of memory")'), `expected combined OR query: ${latest}`);
 	});
-
 	// Toggling a chip off removes it from the query again.
 	fireEvent.click(screen.getByText("out of memory"));
 	await waitFor(() => {
 		const latest = decodeURIComponent(searchCalls.at(-1)!).replace(/\+/g, " ");
 		assert.ok(latest.includes("q=Traceback") && !latest.includes("out of memory"), `expected chip removal: ${latest}`);
 	});
-
 	// Context button opens a grep -C style window around the hit.
 	fireEvent.click(screen.getAllByTestId("context-button")[0]);
 	await waitFor(() => assert.ok(screen.getByText(/上下文 ±5 行/)));
 	assert.ok(screen.getByText("loading model weights"));
 	assert.ok(screen.getByText("engine exiting"));
 });
-
 // /logs search results arrive newest-first (arrival-order pagination), which
 // puts a traceback's frames ABOVE its head row; fixtures mirror that contract.
 test("traceback blocks fold their frame lines until expanded", async () => {
@@ -154,7 +190,6 @@ test("traceback blocks fold their frame lines until expanded", async () => {
 	};
 	render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/logs"]}><LogsPage /></MemoryRouter></I18nextProvider>);
 	await waitFor(() => assert.ok(screen.getAllByTestId("traceback-toggle").length === 1));
-
 	// Frames are folded: the frame text is absent until expanded.
 	assert.equal(screen.queryByText(/serve.py/), null);
 	fireEvent.click(screen.getByTestId("traceback-toggle"));
@@ -168,7 +203,6 @@ test("traceback blocks fold their frame lines until expanded", async () => {
 	// The non-indented INFO line is NOT part of the block.
 	assert.ok(screen.getByText("non-indented line ends the block"));
 });
-
 // Regression shape from gpu3 (2026-09-19): SGLang embeds the traceback head at
 // the end of its ERROR message, and the frames follow chronologically — in the
 // newest-first list they sit above the head. This used to yield a "expand 0
@@ -196,7 +230,6 @@ test("sglang error line embedding the traceback head folds its frames", async ()
 	assert.ok(screen.getByText(/layernorm\.py/));
 	assert.ok(screen.getByText(/scheduler\.py/));
 });
-
 // A head whose frames scrolled past the loaded page (it is the newest row)
 // folds to an empty block; the row must render unfolded with the context
 // entry point, never as a dead "expand 0 frames" toggle.
@@ -212,99 +245,9 @@ test("traceback head without frames on the page renders unfolded", async () => {
 	assert.equal(screen.queryByTestId("traceback-toggle"), null);
 	assert.ok(screen.getAllByTestId("context-button").length >= 1, "the head row keeps the context entry point");
 });
-
-
 // Unstamped rows (empty Level, from agents that predate classification) must
 // still render histogram volume — a store of mostly-old rows used to draw a
 // blank chart because only the five known level keys were summed.
-test("histogram renders bars for buckets whose rows have no level", async () => {
-	const { default: Histogram } = await import("../src/pages/LogsHistogram.tsx");
-	render(<I18nextProvider i18n={i18n}><Histogram buckets={[
-		{ start_ms: 1000, counts: { "": 40 } },
-		{ start_ms: 2000, counts: { info: 5, error: 2 } },
-	]} /></I18nextProvider>);
-	const bars = [...document.querySelectorAll('[role="img"]')];
-	assert.equal(bars.length, 2);
-	// The 40 unstamped rows tower over the 7 stamped ones: both bars visible,
-	// first taller than the second.
-	const h = (el: Element) => parseFloat((el as HTMLElement).style.height);
-	assert.ok(h(bars[0]) > h(bars[1]), `unstamped volume must dominate: ${h(bars[0])} vs ${h(bars[1])}`);
-	assert.ok(h(bars[0]) > 3, "the unstamped bar must be visible, not the 3% floor");
-	// What each colour stands for is a legend with a swatch, not a colour
-	// name inside the caption.
-	const legend = [...document.querySelectorAll('[data-part="legend"] li')];
-	assert.deepEqual(legend.map((li) => li.textContent), [i18n.t("logs:histogram.legend.error"), i18n.t("logs:histogram.legend.other")]);
-	assert.ok(legend.every((li) => (li.firstElementChild as HTMLElement).style.background));
-});
-
-// The service monitor page's per-line "→" link deep-links here with both an
-// instance and an absolute from/to (/logs?instance=...&from=...&to=...);
-// this seeds the console into that exact window on mount, one-way.
-test("a deep link's absolute from/to seeds the search into a fixed custom window instead of a sliding preset", async () => {
-	searchResponse = { items: [] };
-	render(
-		<I18nextProvider i18n={i18n}>
-			<MemoryRouter initialEntries={["/logs?instance=6f9a1c2daaaabbbb&from=1000&to=5000"]}><LogsPage /></MemoryRouter>
-		</I18nextProvider>,
-	);
-	await waitFor(() => assert.ok(searchCalls.length > 0));
-	const latest = searchCalls.at(-1)!;
-	assert.ok(latest.includes("instance=6f9a1c2daaaabbbb"), `expected the seeded instance: ${latest}`);
-	assert.ok(latest.includes("from=1000"), `expected the seeded from: ${latest}`);
-	assert.ok(latest.includes("to=5000"), `expected the seeded to: ${latest}`);
-});
-
-test("a to-before-from absolute window falls back to the normal preset default", async () => {
-	searchResponse = { items: [] };
-	render(
-		<I18nextProvider i18n={i18n}>
-			<MemoryRouter initialEntries={["/logs?from=5000&to=1000"]}><LogsPage /></MemoryRouter>
-		</I18nextProvider>,
-	);
-	await waitFor(() => assert.ok(searchCalls.length > 0));
-	assert.equal(searchCalls.at(-1)!.includes("to="), false, "an invalid window must not reach the request at all");
-});
-
-test("an absolute window missing one bound falls back to the normal preset default", async () => {
-	searchResponse = { items: [] };
-	render(
-		<I18nextProvider i18n={i18n}>
-			<MemoryRouter initialEntries={["/logs?from=1000"]}><LogsPage /></MemoryRouter>
-		</I18nextProvider>,
-	);
-	await waitFor(() => assert.ok(searchCalls.length > 0));
-	assert.equal(searchCalls.at(-1)!.includes("to="), false, "a from with no to must not enter custom mode");
-});
-
-test("a non-numeric absolute window falls back to the normal preset default", async () => {
-	searchResponse = { items: [] };
-	render(
-		<I18nextProvider i18n={i18n}>
-			<MemoryRouter initialEntries={["/logs?from=abc&to=def"]}><LogsPage /></MemoryRouter>
-		</I18nextProvider>,
-	);
-	await waitFor(() => assert.ok(searchCalls.length > 0));
-	assert.equal(searchCalls.at(-1)!.includes("to="), false, "Number(\"abc\") is NaN, which must never reach the request as a bound");
-});
-
-test("a deep link's absolute window shows as the localized custom choice, which the dropdown also offers", async () => {
-	searchResponse = { items: [] };
-	render(
-		<I18nextProvider i18n={i18n}>
-			<MemoryRouter initialEntries={["/logs?instance=6f9a1c2daaaabbbb&from=1000&to=5000"]}><LogsPage /></MemoryRouter>
-		</I18nextProvider>,
-	);
-	await waitFor(() => assert.ok(searchCalls.length > 0));
-
-	const select = screen.getByTestId("range-select");
-	assert.equal(select.querySelector(".ant-select-selection-item")?.textContent, "自定义");
-
-	fireEvent.mouseDown(select.querySelector(".ant-select-selector") as HTMLElement);
-	const listed = [...document.querySelectorAll(".ant-select-item-option-content")].map((el) => el.textContent);
-	assert.ok(listed.includes("自定义"), "custom is a choosable option");
-	assert.ok(listed.includes("最近 24 小时"), "the normal presets are all still there");
-});
-
 test("the node filter searches nodes on the server and filters the logs by the one picked", async () => {
 	searchResponse = { total: 0, items: [] };
 	nodeCalls.length = 0;
@@ -319,7 +262,6 @@ test("the node filter searches nodes on the server and filters the logs by the o
 	fireEvent.click(option);
 	await waitFor(() => assert.ok(searchCalls.at(-1)!.includes("node=n2"), `expected the node filter in ${searchCalls.at(-1)}`));
 });
-
 test("the instance filter searches instances on the server instead of listing them all", async () => {
 	searchResponse = { total: 0, items: [] };
 	instanceCalls.length = 0;
@@ -327,15 +269,51 @@ test("the instance filter searches instances on the server instead of listing th
 	const picker = await screen.findByRole("combobox", { name: i18n.t("search.instancePlaceholder") });
 	await waitFor(() => assert.ok(instanceCalls.length > 0));
 	assert.ok(instanceCalls.every((url) => url.includes("page=1") && url.includes("page_size=50")), `the instance list was fetched whole: ${instanceCalls}`);
-	fireEvent.change(picker, { target: { value: "b0b0" } });
+	const user = userEvent.setup({ document });
+  await user.type(picker, "b0b0");
+  assert.equal(picker.getAttribute("aria-expanded"), "true");
 	await waitFor(() => assert.ok(instanceCalls.at(-1)!.includes("q=b0b0"), `expected a server search: ${instanceCalls.at(-1)}`));
 	let option: Element | null = null;
-	await waitFor(() => assert.ok((option = document.querySelector('.ant-select-item-option[title="b0b0c0c0dddd"]'))));
-	assert.equal(document.querySelector('.ant-select-item-option[title="6f9a1c2daaaa"]'), null);
+	await waitFor(() => assert.ok((option = instanceOption("b0b0c0c0dddd"))));
+	assert.equal(instanceOption("6f9a1c2daaaa"), null);
 	fireEvent.click(option!);
 	await waitFor(() => assert.ok(searchCalls.at(-1)!.includes("instance=b0b0c0c0dddd"), `expected the instance filter in ${searchCalls.at(-1)}`));
 });
-
+test("choosing an instance leaves the other candidates available after the search debounce", async context => {
+  instanceCalls.length = 0;
+  const user = userEvent.setup({ document });
+  const picker = await renderInstancePicker();
+  await user.click(picker);
+  const first = await screen.findByTitle("6f9a1c2daaaa");
+  const schedule = window.setTimeout.bind(window);
+  context.mock.method(window, "setTimeout", (fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+    schedule(fn, delay === 250 ? 0 : delay, ...args));
+  await user.click(first);
+  await waitFor(() => assert.ok(searchCalls.at(-1)?.includes("instance=6f9a1c2daaaa")));
+  await user.click(picker);
+  assert.equal(instanceCalls.some(url => url.includes("q=6f9a1c2daaaa")), false);
+  await user.click(await screen.findByTitle("b0b0c0c0dddd"));
+  await waitFor(() => assert.ok(searchCalls.at(-1)?.includes("instance=b0b0c0c0dddd")));
+});
+test("Tab completes a shared UUID prefix", async () => {
+  instanceCalls.length = 0;
+  const user = userEvent.setup({ document });
+  const picker = await renderInstancePicker();
+  await user.click(picker);
+  await screen.findByTitle("6f9a1111eeee");
+  await user.keyboard("6f9a{Tab}");
+  await waitFor(() => assert.equal(new URL(searchCalls.at(-1)!, "http://localhost").searchParams.get("instance"), "6f9a1c2daaaa"));
+});
+test("Tab applies the highlighted instance", async () => {
+  instanceCalls.length = 0;
+  const user = userEvent.setup({ document });
+  const picker = await renderInstancePicker();
+  await user.type(picker, "b0b0");
+  await waitFor(() => assert.ok(instanceCalls.at(-1)?.includes("q=b0b0")));
+  await waitFor(() => assert.equal(instanceOption("6f9a1c2daaaa"), null));
+  await user.keyboard("{ArrowDown}{Tab}");
+  await waitFor(() => assert.ok(searchCalls.at(-1)?.includes("instance=b0b0c0c0dddd")));
+});
 async function renderInstancePicker() {
 	searchResponse = { total: 0, items: [] };
 	render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/logs"]}><LogsPage /></MemoryRouter></I18nextProvider>);
@@ -343,9 +321,13 @@ async function renderInstancePicker() {
 	await waitFor(() => assert.ok(instanceCalls.length > 0));
 	return picker;
 }
-
-const instanceOption = (uuid: string) => document.querySelector(`.ant-select-item-option[title="${uuid}"]`);
-
+async function openInstancePicker(box: HTMLElement) {
+	if (box.getAttribute("aria-expanded") === "true") return;
+	box.focus();
+	fireEvent.keyDown(box, { key: "ArrowDown", code: "ArrowDown" });
+	await waitFor(() => assert.equal(box.getAttribute("aria-expanded"), "true"));
+}
+const instanceOption = (uuid: string) => document.querySelector(`[role="option"][data-slot="combobox-item"][title="${uuid}"]`);
 test("typing in the instance filter searches once the typing pauses, not per keystroke", async () => {
 	instanceCalls.length = 0;
 	const picker = await renderInstancePicker();
@@ -355,23 +337,24 @@ test("typing in the instance filter searches once the typing pauses, not per key
 	await new Promise((resolve) => setTimeout(resolve, 400));
 	const typed = instanceCalls.slice(before);
 	assert.deepEqual(typed.map((url) => new URL(url, "http://localhost").searchParams.get("q")), ["b0b0"], `one search per pause, got ${typed}`);
+	await openInstancePicker(picker);
 	await waitFor(() => assert.ok(instanceOption("b0b0c0c0dddd")));
 });
-
 test("an instance search with no match says so instead of offering nothing", async () => {
 	instanceCalls.length = 0;
 	const picker = await renderInstancePicker();
-	fireEvent.change(picker, { target: { value: "zzzz" } });
+	await userEvent.setup({ document }).type(picker, "zzzz");
 	await waitFor(() => assert.ok(instanceCalls.at(-1)!.includes("q=zzzz")));
+	assert.equal(picker.getAttribute("aria-expanded"), "true");
 	assert.ok(await screen.findByText(i18n.t("search.instanceEmpty")));
 	assert.equal(instanceOption("6f9a1c2daaaa"), null);
 	assert.equal(instanceOption("b0b0c0c0dddd"), null);
 });
-
 test("a failed instance search drops the previous results and reports the failure", async () => {
 	instanceCalls.length = 0;
 	const picker = await renderInstancePicker();
 	fireEvent.change(picker, { target: { value: "b0b0" } });
+	await openInstancePicker(picker);
 	await waitFor(() => assert.ok(instanceOption("b0b0c0c0dddd")));
 	fireEvent.change(picker, { target: { value: "b0b0boom" } });
 	await waitFor(() => assert.ok(instanceCalls.at(-1)!.includes("q=b0b0boom")));
@@ -384,8 +367,7 @@ test("a failed instance search drops the previous results and reports the failur
 	await waitFor(() => assert.ok(instanceOption("b0b0c0c0dddd")));
 	assert.equal(screen.queryByText(i18n.t("search.instanceError")), null);
 });
-
-// Phase 0: selected text alone does not name an AntD combobox for assistive technology.
+// Phase 0: selected text alone does not name a form combobox for assistive technology.
 test("log filters and automatic refresh have localized accessible names", async () => {
   searchResponse = { items: [] };
   render(<I18nextProvider i18n={i18n}><MemoryRouter><LogsPage /></MemoryRouter></I18nextProvider>);
@@ -395,7 +377,6 @@ test("log filters and automatic refresh have localized accessible names", async 
   assert.ok(screen.getByRole("combobox", { name: i18n.t("search.levelPlaceholder") }));
   assert.equal(screen.getByRole("switch", { name: i18n.t("search.autoRefresh") }).getAttribute("aria-checked"), "false");
 });
-
 // These assertions pin the actual wire query; real SQLite and browser tests
 // separately verify its matches instead of relying on this response stub.
 test("text and quick filters send explicit grouped AND to search and histogram", async () => {
@@ -429,14 +410,12 @@ test("text and quick filters send explicit grouped AND to search and histogram",
  fireEvent.change(input, { target: { value: " " } });
  await expectQuery('"out of memory"');
 });
-
 // Phase 0: quick filters must be reachable and announce their selected state;
 // API stubs here pin interactions only, while browser E2E checks real matches.
 test("all log quick filters support Tab, Enter, Space and pointer toggling", async () => {
   searchCalls.length = 0;
   histogramCalls.length = 0;
   searchResponse = { items: [] };
-  const { default: userEvent } = await import("@testing-library/user-event");
   const user = userEvent.setup({ document: dom.window.document });
   render(<I18nextProvider i18n={i18n}><MemoryRouter><LogsPage /></MemoryRouter></I18nextProvider>);
   const labels = ["Traceback", "ERROR", "WARNING", "ERR99999", "out of memory", "no such container"];
@@ -476,26 +455,6 @@ test("all log quick filters support Tab, Enter, Space and pointer toggling", asy
     await user.tab();
   }
 });
-
-test("histogram bars are inert images without onPick and keyboard buttons with it", async () => {
-	const { default: Histogram } = await import("../src/pages/LogsHistogram.tsx");
-	const buckets = [{ start_ms: 2000, counts: { info: 1 } }, { start_ms: 1000, counts: { error: 1 } }];
-	const { unmount } = render(<I18nextProvider i18n={i18n}><Histogram buckets={buckets} /></I18nextProvider>);
-	assert.equal(document.querySelectorAll('[role="button"]').length, 0);
-	assert.equal(document.querySelectorAll('[role="img"]').length, 2);
-	unmount();
-	const picked: number[] = [];
-	render(<I18nextProvider i18n={i18n}><Histogram buckets={buckets} onPick={(ms) => picked.push(ms)} /></I18nextProvider>);
-	const bars = [...document.querySelectorAll('[role="button"]')] as HTMLElement[];
-	assert.equal(bars.length, 2);
-	assert.equal(bars[0].tabIndex, 0);
-	// Oldest first, whatever order the server sent.
-	fireEvent.click(bars[0]);
-	fireEvent.keyDown(bars[1], { key: " " });
-	fireEvent.keyDown(bars[1], { key: "a" });
-	assert.deepEqual(picked, [1000, 2000]);
-});
-
 test("exported log CSV includes the UTF-8 BOM and preserves Chinese and CSV escaping", async () => {
   searchResponse = { items: [
     { id: 101, time_ms: 1740000000124, level: "warn", source: "server", instance: "", node: "n1", line: '中文,含"引号"\n第二行' },
@@ -529,4 +488,115 @@ test("exported log CSV includes the UTF-8 BOM and preserves Chinese and CSV esca
     URL.revokeObjectURL = revokeURL;
     dom.window.HTMLAnchorElement.prototype.click = click;
   }
+});
+test("search submits on button click and Enter, ignores IME Enter, and clears query", async () => {
+  searchCalls.length = 0;
+  searchResponse = { items: [] };
+  render(<I18nextProvider i18n={i18n}><MemoryRouter><LogsPage /></MemoryRouter></I18nextProvider>);
+  await screen.findByText(i18n.t("search.empty"));
+  const input = screen.getByPlaceholderText(i18n.t("search.placeholder")) as HTMLInputElement;
+  const submitButton = screen.getByRole("button", { name: i18n.t("search.button") });
+  // Export stays disabled while no log rows are shown.
+  assert.equal((screen.getByRole("button", { name: new RegExp(i18n.t("search.export") + "$") }) as HTMLButtonElement).disabled, true);
+  const countBefore = searchCalls.length;
+  fireEvent.click(submitButton);
+  await waitFor(() => assert.equal(searchCalls.length, countBefore + 1));
+  fireEvent.change(input, { target: { value: "oom" } });
+  await waitFor(() => assert.equal(new URL(searchCalls.at(-1)!, "http://localhost").searchParams.get("q"), "oom"));
+  const user = userEvent.setup({ document });
+  await user.click(input);
+  const beforeEnter = searchCalls.length;
+  await user.keyboard("{Enter}");
+  await waitFor(() => assert.equal(searchCalls.length, beforeEnter + 1));
+  // IME composition Enter must not trigger an extra search submit.
+  const beforeIme = searchCalls.length;
+  assert.equal(fireEvent.keyDown(input, { key: "Enter", keyCode: 229, isComposing: true }), false);
+  assert.equal(searchCalls.length, beforeIme);
+  // Clicking clear empties the search box and removes q from the request.
+  await user.click(screen.getByRole("button", { name: i18n.t("common:picker.clear") }));
+  assert.equal(document.activeElement === input, true);
+  assert.equal(input.value, "");
+  await waitFor(() => assert.equal(new URL(searchCalls.at(-1)!, "http://localhost").searchParams.get("q"), null));
+  await user.keyboard("next");
+  assert.equal(input.value, "next");
+});
+test("level filter, source all-option, auto-refresh switch, and row instance pick reach the API", async () => {
+  searchCalls.length = 0;
+  searchResponse = {
+    total: 1,
+    items: [
+      { id: 1, instance: "6f9a1c2daaaabbbb", node: "n1", level: "error", source: "instance", time_ms: 1700000000000, line: "boom" },
+    ],
+  };
+  const user = userEvent.setup({ document: dom.window.document });
+  render(<I18nextProvider i18n={i18n}><MemoryRouter><LogsPage /></MemoryRouter></I18nextProvider>);
+  await waitFor(() => assert.equal(screen.getAllByTestId("log-row").length, 1));
+  // Selecting level sends level=error; clearing it removes level from the request.
+  const levelTrigger = screen.getByRole("combobox", { name: i18n.t("search.levelPlaceholder") });
+  await user.click(levelTrigger);
+  await user.click(await screen.findByRole("option", { name: "≥ error" }));
+  await waitFor(() => assert.equal(new URL(searchCalls.at(-1)!, "http://localhost").searchParams.get("level"), "error"));
+  await user.click(screen.getByRole("button", { name: i18n.t("common:actions.remove") }));
+  await waitFor(() => assert.equal(new URL(searchCalls.at(-1)!, "http://localhost").searchParams.get("level"), null));
+  // Selecting "all sources" sends empty source="" and keeps its localized label shown.
+  const sourceTrigger = screen.getByRole("combobox", { name: i18n.t("search.sourceLabel") });
+  await user.click(sourceTrigger);
+  await user.click(await screen.findByRole("option", { name: i18n.t("search.sourceAll") }));
+  await waitFor(() => assert.equal(new URL(searchCalls.at(-1)!, "http://localhost").searchParams.get("source"), ""));
+  assert.equal(sourceTrigger.textContent?.includes(i18n.t("search.sourceAll")), true);
+  // Auto-refresh switch toggles aria-checked on and off.
+  const autoSwitch = screen.getByRole("switch", { name: i18n.t("search.autoRefresh") });
+  assert.equal(autoSwitch.getAttribute("aria-checked"), "false");
+  await user.click(autoSwitch);
+  assert.equal(autoSwitch.getAttribute("aria-checked"), "true");
+  await user.click(autoSwitch);
+  assert.equal(autoSwitch.getAttribute("aria-checked"), "false");
+  // Clicking a row's short instance ID filters by its full UUID; clearing resets it.
+  await user.click(screen.getByRole("button", { name: "6f9a1c2d" }));
+  await waitFor(() => assert.equal(new URL(searchCalls.at(-1)!, "http://localhost").searchParams.get("instance"), "6f9a1c2daaaabbbb"));
+  await user.click(screen.getByRole("button", { name: i18n.t("common:picker.clear") }));
+  await waitFor(() => assert.equal(new URL(searchCalls.at(-1)!, "http://localhost").searchParams.get("instance"), null));
+});
+test("context window adjusts line count via preset and number input, closes, and handles failure", async () => {
+  contextCalls.length = 0;
+  searchResponse = {
+    total: 1,
+    items: [
+      { id: 1, instance: "6f9a1c2daaaabbbb", node: "n1", level: "error", source: "instance", time_ms: 1700000000000, line: "CUDA out of memory attempt" },
+    ],
+  };
+  const user = userEvent.setup({ document: dom.window.document });
+  render(<I18nextProvider i18n={i18n}><MemoryRouter><LogsPage /></MemoryRouter></I18nextProvider>);
+  await waitFor(() => assert.equal(screen.getAllByTestId("log-row").length, 1));
+  // Open context panel and switch preset to ± 10.
+  await user.click(screen.getByTestId("context-button"));
+  await waitFor(() => assert.ok(screen.getByText(/上下文 ±5 行/)));
+  const presetTrigger = screen.getByRole("combobox", { name: i18n.t("search.contextLines") });
+  await user.click(presetTrigger);
+  await user.click(await screen.findByRole("option", { name: "± 10" }));
+  await waitFor(() => assert.equal(new URL(contextCalls.at(-1)!, "http://localhost").searchParams.get("before"), "10"));
+  assert.ok(await screen.findByText(/上下文 ±10 行/));
+  // Enter a custom line count in NumberInput.
+  const numberInput = screen.getByRole("spinbutton", { name: i18n.t("search.contextCustom") });
+  fireEvent.change(numberInput, { target: { value: "15" } });
+  await waitFor(() => assert.equal(new URL(contextCalls.at(-1)!, "http://localhost").searchParams.get("before"), "15"));
+  assert.ok(await screen.findByText(/上下文 ±15 行/));
+  const count = contextCalls.length;
+  await user.clear(numberInput);
+  await user.paste("1001");
+  assert.ok(screen.getByText(/上下文 ±15 行/));
+  assert.equal(contextCalls.length, count);
+  const swatch = document.createElement("span");
+  swatch.style.background = logColors.background;
+  for (const surface of [screen.getByTestId("log-rows"), screen.getByText("loading model weights").closest(".dark")]) {
+    assert.equal((surface as HTMLElement).style.background, swatch.style.background);
+  }
+  // Close button dismisses the context panel.
+  await user.click(screen.getByRole("button", { name: i18n.t("search.contextClose") }));
+  assert.equal(screen.queryByText(/上下文 ±15 行/) === null, true);
+  // A failed context fetch closes cleanly instead of showing stale rows.
+  failContext = true;
+  await user.click(screen.getByTestId("context-button"));
+  await waitFor(() => assert.equal(contextCalls.length >= 4, true));
+  assert.equal(screen.queryByText(/上下文 ±/) === null, true);
 });

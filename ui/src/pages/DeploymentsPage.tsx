@@ -1,38 +1,21 @@
-import { Button as DialogButton } from "../components/ui/button";
+import { eligibilityRefusal } from "../deploymentCapabilities";
+import { TableAction, TableMenuItem } from "@/components/resourceTable/TableAction";
 import ClippedText from "../ui-kit/ClippedText";
-import { Checkbox } from "../components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";
-import { Notice } from "../ui-kit/Notice";
-import { Skeleton } from "../components/ui/skeleton";
-import { Tabs, TabsList, TabItem, TabPanel } from "../components/ui/tabs";
 import { playgroundRoute } from "./playground/route";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  Dropdown,
-  Input,
-  Space,
-  Tooltip,
-  Typography,
-  message,
-} from "antd";
-import { ApiOutlined, CodeOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExperimentOutlined, FileAddOutlined, MessageOutlined, MoreOutlined, PlusOutlined } from "@ant-design/icons";
-import { api, useEventPayload, useEvents, usePolling, type ChangeEvent, type Deployment, type DeploymentListItem, type DeploymentRuntimeNode, type Instance, type RoutingPolicyOption } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { message } from "../ui-kit/feedback";
+import { Tooltip } from "../components/ui/tooltip";
+import { Button } from "../components/ui/button";
+import { Badge } from "./DeploymentControls";
+import { Card } from "../components/ui/card";
+import { DropdownContent, DropdownMenu, DropdownSeparator, DropdownTrigger } from "../components/ui/dropdown";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
+import { api, useEventPayload, useEvents, usePolling, type ChangeEvent, type Deployment, type DeploymentListItem, type DeploymentRuntimeNode, type Instance } from "../api";
 import { ListPreparationAction, PreparationLabel } from "./DeploymentPreparation";
-import DetailDrawer from "../components/detail/DetailDrawer";
-import DeploymentDetailOverview from "./DeploymentDetailOverview";
-import { MetricWindowProvider } from "../components/MetricWindow";
-import DeploymentMetricsPanel from "../components/DeploymentMetricsPanel";
 import { effectiveDeploymentState, partlyAsleep, stateLabel } from "./state";
-import DeploymentInstances from "./DeploymentInstances";
-import { isModelFileReady } from "../storageTypes";
 import DeploymentCatalogTemplateModal from "./DeploymentCatalogTemplateModal";
-import DeploymentDetailActions, { type DeploymentActions } from "./DeploymentLifecycleActions";
-import { useAssistantSubjects } from "../assistant/AssistantContext";
-import { deploymentSubjects } from "../assistant/pageSubjects";
+import DeploymentDetail, { DeleteDeploymentDialog } from "./DeploymentDetailDrawer";
+import type { DeploymentActions } from "./DeploymentLifecycleActions";
 import ResourceTable, { storedPageSize, type ResourceColumn, type ServerSort } from "../components/resourceTable/ResourceTable";
 import { formatTime } from "../i18n/datetime";
 import { usePagedList } from "../pagedList";
@@ -43,8 +26,7 @@ import { useTranslation } from "react-i18next";
 import { createRefreshCoalescer } from "./evaluations/evaluationRefresh";
 import { localizedText } from "../i18n/localizedText";
 import { apiErrorText } from "../apiError";
-import { eligibilityRefusal } from "../deploymentCapabilities";
-import { useCopy } from "../components/CopyButton";
+import CopyButton, { useCopy } from "../components/CopyButton";
 import { useCopyDeploymentExample } from "./useCopyDeploymentExample";
 import { migrateDeploymentColumnPrefs } from "./deploymentColumnPrefs";
 import { HealthCheckHelp, HealthTag } from "../components/DeploymentHealth";
@@ -52,7 +34,6 @@ import DeploymentBatchActions, { type DeploymentBatchTarget } from "./Deployment
 
 export { actualNodesDiffer, DeploymentRuntimeNodeLinks } from "./DeploymentDetailOverview";
 
-const DETAIL_REFRESH_MS = 15_000;
 const DEPLOYMENT_PAGE_SIZE = 20;
 const DEPLOYMENT_TABLE_ID = "deployments";
 const DEPLOYMENT_LIST_STATES = ["running", "partial", "sleeping", "asleep", "offline", "starting", "pulling", "pending", "failed", "stopped", "deleting"];
@@ -173,7 +154,7 @@ export default function DeploymentsPage() {
     const cloneRefusal = eligibilityRefusal(tCommon, d.clone_eligible);
     return {
       primary: [
-        { key: "playground", label: playground, icon: <MessageOutlined />,
+        { key: "playground", label: playground, icon: <ConsoleIcon.playground size={16} aria-hidden />,
           hint: running ? [playground, (d.operations ?? []).map(op => op.type).join(", ")].filter(Boolean).join(" · ") : unavailable,
           disabled: !running || !d.operations?.length, onClick: () => {
             const op = d.operations?.[0];
@@ -181,17 +162,17 @@ export default function DeploymentsPage() {
           } },
         // The command is the server's, built from the operation the model
         // declares first; a model that declares none has nothing to copy.
-        { key: "curl", label: curl, icon: <ApiOutlined />, hint: running ? curl : unavailable,
+        { key: "curl", label: curl, icon: <ConsoleIcon.copy size={16} aria-hidden />, hint: running ? curl : unavailable,
           disabled: !running || !d.operations?.length, loading: copyingCurl === d.id, onClick: () => void copyCurl(d) },
       ],
-      terminal: { key: "terminal", label: t("instanceTerminal.open"), icon: <CodeOutlined />,
+      terminal: { key: "terminal", label: t("instanceTerminal.open"), icon: <ConsoleIcon.terminal size={16} aria-hidden />,
         disabled: !["starting", "optimizing", "running", "partial", "sleeping", "asleep"].includes(state), onClick: () => void openTerminal(d) },
       menu: [
-        { key: "edit", label: t("page.edit"), icon: <EditOutlined />, disabled: d.desired_state === "deleting", onClick: () => navigate(`/deploy?edit=${d.id}`) },
-        { key: "clone", label: t("page.clone"), icon: <CopyOutlined />, hint: cloneRefusal, disabled: !!cloneRefusal, onClick: () => void clone(d) },
-        { key: "cloneModify", label: t("page.cloneModify"), icon: <CopyOutlined />, hint: cloneRefusal, disabled: !!cloneRefusal, onClick: () => navigate(`/deploy?from=${d.id}`) },
-        { key: "benchmark", label: t("page.benchmark"), icon: <ExperimentOutlined />, disabled: !running, onClick: () => void benchmark(d) },
-        { key: "catalogTemplate", label: t("catalogTemplate.open"), icon: <FileAddOutlined />, disabled: !running, onClick: () => setTemplating(d.id) },
+        { key: "edit", label: t("page.edit"), icon: <ConsoleIcon.edit size={16} aria-hidden />, disabled: d.desired_state === "deleting", onClick: () => navigate(`/deploy?edit=${d.id}`) },
+        { key: "clone", label: t("page.clone"), icon: <ConsoleIcon.copy size={16} aria-hidden />, hint: cloneRefusal, disabled: !!cloneRefusal, onClick: () => void clone(d) },
+        { key: "cloneModify", label: t("page.cloneModify"), icon: <ConsoleIcon.copy size={16} aria-hidden />, hint: cloneRefusal, disabled: !!cloneRefusal, onClick: () => navigate(`/deploy?from=${d.id}`) },
+        { key: "benchmark", label: t("page.benchmark"), icon: <ConsoleIcon.evaluations size={16} aria-hidden />, disabled: !running, onClick: () => void benchmark(d) },
+        { key: "catalogTemplate", label: t("catalogTemplate.open"), icon: <ConsoleIcon.inferenceTemplates size={16} aria-hidden />, disabled: !running, onClick: () => setTemplating(d.id) },
       ],
     };
   }
@@ -203,7 +184,7 @@ export default function DeploymentsPage() {
       title: t("page.column.name"),
       width: 220,
       serverSort: true,
-      render: (_: unknown, d: DeploymentListItem) => <Button type="link" onClick={() => openDetail(d.id)}>{d.name}</Button>,
+      render: (_: unknown, d: DeploymentListItem) => <Button variant="link" onClick={() => openDetail(d.id)}>{d.name}</Button>,
     },
     {
       key: "state",
@@ -224,8 +205,8 @@ export default function DeploymentsPage() {
         // the drawer behind it (GWKS-143).
         return <>
           <Badge status={partial ? "processing" : b.status} text={b.text} />
-          {partial && <Typography.Text type="secondary" className="resource-table-sub">{t("sleep.partial", { asleep: deployment.asleep_replicas, total: deployment.replicas ?? 0 })}</Typography.Text>}
-          {deployment.preparation && <Typography.Text type="secondary" className="resource-table-sub"><PreparationLabel item={deployment.preparation} /></Typography.Text>}
+          {partial && <span className="text-fg-muted resource-table-sub">{t("sleep.partial", { asleep: deployment.asleep_replicas, total: deployment.replicas ?? 0 })}</span>}
+          {deployment.preparation && <span className="text-fg-muted resource-table-sub"><PreparationLabel item={deployment.preparation} /></span>}
           {deployment.preparation && <ListPreparationAction item={deployment.preparation} onChanged={refetch} />}
         </>;
       },
@@ -246,7 +227,7 @@ export default function DeploymentsPage() {
           <ClippedText value={d.engine} fallback="—" />
           <ClippedText value={d.image} fallback={t("page.autoImage")} className="resource-table-sub" />
           {/* The server's mark; the drawer explains it and offers the refresh. */}
-          {d.image_sources_outdated && <Typography.Text type="warning" className="resource-table-sub">{t("page.imageSourcesOutdated")}</Typography.Text>}
+          {d.image_sources_outdated && <span className="text-fg-warning resource-table-sub">{t("page.imageSourcesOutdated")}</span>}
         </>
       ),
     },
@@ -276,42 +257,48 @@ export default function DeploymentsPage() {
       key: "served_name",
       title: t("page.column.servedName"),
       width: 220,
-      // ResourceTable ellipsizes every column but actions, and that clips the
-      // whole cell: with an inline copy button inside it, a long external
-      // model name took the button off the edge with it, so the name could not
-      // be copied at all (GWKS-145). The cell therefore clips nothing itself —
-      // the name truncates on its own and the copy button is its sibling, so
-      // the button keeps its space at any name length. Typography's ellipsis
-      // does not engage alongside copyable, hence the two elements.
-      ellipsis: false,
+      // GWKS-145: only the name may truncate. Override the table's default
+      // cell clipping so the sibling copy button keeps its space.
+      className: "overflow-visible text-clip",
       render: (_: unknown, d: DeploymentListItem) => d.served_name
         ? (
           <span className="served-name-cell">
-            <Typography.Text className="served-name-text" ellipsis={{ tooltip: d.served_name }}>{d.served_name}</Typography.Text>
-            <Typography.Text className="served-name-copy" copyable={{ text: d.served_name }} />
+            <ClippedText className="served-name-text truncate" value={d.served_name} />
+            <CopyButton size="xs" className="served-name-copy" label={tCommon("copy.named", { name: t("detail.servedName") })} success={tCommon("copy.copied")} text={d.served_name} />
           </span>
         )
         : "—",
     },
-    { key: "health", title: <Space size={0}>{t("page.column.health")}<HealthCheckHelp /></Space>, width: 140, render: (_: unknown, d: DeploymentListItem) => <HealthTag health={d.health} /> },
+    { key: "health", title: <div className="inline-flex items-center gap-0">{t("page.column.health")}<HealthCheckHelp /></div>, width: 140, render: (_: unknown, d: DeploymentListItem) => <HealthTag health={d.health} /> },
     // A list row carries the replica counts; the detail lists the instances.
     { key: "replicas", title: t("page.column.instances"), width: 160, serverSort: true, render: (_: unknown, d: DeploymentListItem) => replicaCount(d) },
     { key: "created_at", title: t("page.column.createdAt"), width: 180, serverSort: true, render: (_: unknown, d: DeploymentListItem) => formatTime(d.created_at) },
     {
       key: "action",
       role: "actions",
-      width: 120,
+      width: 132,
       render: (_: unknown, d: DeploymentListItem) => {
         const { primary, terminal, menu } = actionsFor(d);
-        const remove = { key: "delete", label: t("delete.button"), icon: <DeleteOutlined />, danger: true, onClick: () => setDeleting(d) };
-        return <Space size={4}>
-          {primary.map(action => <Tooltip key={action.key} title={action.hint}>
-            <Button type="text" size="small" aria-label={action.label} icon={action.icon} disabled={action.disabled} loading={action.loading} onClick={action.onClick} />
-          </Tooltip>)}
-          <Dropdown trigger={["click"]} menu={{ items: [{ ...terminal }, ...menu.map(({ hint, ...item }) => ({ ...item, title: hint })), { type: "divider" }, remove] }}>
-            <Tooltip title={t("page.more")}><Button type="text" size="small" icon={<MoreOutlined />} aria-label={t("page.more")} /></Tooltip>
-          </Dropdown>
-        </Space>;
+        const remove = { key: "delete", label: t("delete.button"), onClick: () => setDeleting(d) };
+        return <div className="inline-flex items-center gap-1">
+          {primary.map(action => <TableAction key={action.key} label={action.label}
+            icon={action.key === "curl" ? "copy" : "playground"} disabled={action.disabled}
+            hint={action.disabled && !d.operations?.length && effectiveDeploymentState(d) === "running" ? t("page.noOperations") : action.hint}
+            aria-busy={action.loading} aria-disabled={action.loading || undefined}
+            onClick={action.loading ? undefined : action.onClick} />)}
+          <DropdownMenu>
+            <DropdownTrigger render={<TableAction icon="more" label={t("page.more")} />} />
+            <DropdownContent align="end">
+              {[terminal, ...menu].map((action, index) => (
+                <TableMenuItem key={action.key} index={index} leading={action.icon} label={action.label} disabled={action.disabled}
+                  hint={action.hint ?? (action.key === "edit" ? t("batch.skip.deleting") : action.key === "terminal" ? t("instanceTerminal.unavailable") : asleepActionHint(d, t))}
+                  onSelect={action.onClick} />
+              ))}
+              <DropdownSeparator />
+              <TableMenuItem index={menu.length + 1} icon={ConsoleIcon.delete} label={remove.label} danger onSelect={remove.onClick} />
+            </DropdownContent>
+          </DropdownMenu>
+        </div>;
       },
     },
   ];
@@ -321,12 +308,11 @@ export default function DeploymentsPage() {
       {copyHolder}
       <PageHeader
         title={t("page.title")}
-        description={t("page.description")}
         extra={
-          <Space>
-            <Typography.Text type="secondary">{t("page.count", { count: data?.total ?? 0 })}</Typography.Text>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate("/deploy")}>{t("page.create")}</Button>
-          </Space>
+          <div className="inline-flex items-center gap-2">
+            <span className="text-fg-muted">{t("page.count", { count: data?.total ?? 0 })}</span>
+            <Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => navigate("/deploy")}>{t("page.create")}</Button>
+          </div>
         }
       />
       <Card>
@@ -353,18 +339,10 @@ export default function DeploymentsPage() {
             }),
             getCheckboxProps: (d) => ({ "aria-label": t("batch.selectDeployment", { name: d.name }) }),
           }}
-          toolbar={
-            <Input.Search
-              allowClear
-              style={{ width: 280 }}
-              placeholder={t("page.search")}
-              aria-label={t("page.search")}
-              onSearch={(value) => setSearch(value.trim())}
-            />
-          }
+          search={{ label: t("page.search"), value: search, onChange: setSearch, emptyDescription: t("page.emptyFiltered") }}
           emptyDescription={t(filtered ? "page.emptyFiltered" : "page.empty")}
           emptyKind="deployments"
-          emptyAction={filtered ? undefined : <Button type="primary" onClick={() => navigate("/deploy")}>{t("page.create")}</Button>}
+          emptyAction={filtered ? undefined : <Button variant="primary" onClick={() => navigate("/deploy")}>{t("page.create")}</Button>}
         />
       </Card>
       {deleting && <DeleteDeploymentDialog dep={deleting} onClose={() => setDeleting(null)} onDeleted={deploymentDeleted} />}
@@ -379,209 +357,6 @@ export default function DeploymentsPage() {
         actionsFor={actionsFor}
       />
     </>
-  );
-}
-
-function DeleteDeploymentDialog({ dep, onClose, onDeleted, trigger }: {
-  dep: Pick<Deployment, "id" | "name">;
-  onClose?: () => void;
-  onDeleted: (id: number) => void;
-  trigger?: ReactElement;
-}) {
-  const { t } = useTranslation("deployments");
-  const { t: tCommon } = useTranslation("common");
-  const [open, setOpen] = useState(!trigger);
-  const [force, setForce] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-
-  function close() {
-    setForce(false);
-    setOpen(false);
-    onClose?.();
-  }
-
-  async function remove() {
-    if (deleting) return;
-    setDeleting(true);
-    try {
-      await api.deleteDeployment(dep.id, force);
-      message.success(force ? t("delete.forced") : t("delete.started"));
-      close();
-      onDeleted(dep.id);
-    } catch (e) {
-      message.error(t("delete.failed", { detail: apiErrorText(tCommon, e) }));
-    } finally {
-      setDeleting(false);
-    }
-  }
-
-  return <Dialog open={open} onOpenChange={(next, event) => {
-    if (next) setOpen(true);
-    else if (deleting) event.cancel();
-    else close();
-  }}>
-    {trigger && <DialogTrigger render={trigger} />}
-    <DialogContent size="lg" nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={deleting}>
-      <form className="flex max-h-[calc(100dvh-5rem)] flex-col" onSubmit={event => { event.preventDefault(); void remove(); }}>
-        <DialogHeader><DialogTitle>{t("delete.title", { name: dep.name })}</DialogTitle></DialogHeader>
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
-          <DialogDescription>{t("delete.description")}</DialogDescription>
-          <label className="flex items-center gap-2">
-            <Checkbox checked={force} onCheckedChange={setForce} disabled={deleting} />
-            {t("delete.force")}
-          </label>
-          {force && <Notice tone="warning" title={t("delete.forceWarning")}>{t("delete.forceDescription")}</Notice>}
-        </div>
-        <DialogFooter>
-          <DialogButton type="button" variant="tertiary" disabled={deleting} onClick={close}>{t("delete.cancel")}</DialogButton>
-          <DialogButton type="submit" variant="destructive" loading={deleting}>{t(force ? "delete.forceButton" : "delete.button")}</DialogButton>
-        </DialogFooter>
-      </form>
-    </DialogContent>
-  </Dialog>;
-}
-
-function DeploymentDetail({
-  id,
-  routingPolicies,
-  routingOptions,
-  focusInstance,
-  onClose,
-  onDeleted,
-  actionsFor,
-}: {
-  id: number | null;
-  focusInstance?: string | null;
-  routingPolicies: RoutingPolicyOption[];
-  routingOptions: Array<{ value: RoutingPolicyOption["value"]; label: string }>;
-  onClose: () => void;
-  onDeleted: (id: number) => void;
-  actionsFor: (dep: DeploymentListItem) => DeploymentActions;
-}) {
-  const { t } = useTranslation("deployments");
-  const { t: tCommon } = useTranslation("common");
-  const [loaded, setLoaded] = useState<Deployment | null>(null);
-  const firstTab = !focusInstance ? "overview" : "instances";
-  const [detailTab, setDetailTab] = useState(firstTab);
-  const [visitedInstances, setVisitedInstances] = useState<number | null>(null);
-  useEffect(() => {
-    if (detailTab === "instances") setVisitedInstances(id);
-  }, [detailTab, id]);
-  const [drilldown, setDrilldown] = useState<{ uuid: string; visit: number; target: "metrics" | "startup" } | null>(null);
-  useEffect(() => {
-    setDetailTab(firstTab);
-    setDrilldown(null);
-  }, [id, focusInstance, firstTab]);
-  const inspectInstance = (uuid: string) => {
-    setDrilldown((last) => ({ uuid, visit: (last?.visit ?? 0) + 1, target: "metrics" }));
-    setDetailTab("instances");
-  };
-  const [loadError, setLoadError] = useState<Error | null>(null);
-  const { t: tAI } = useTranslation("ai");
-  const dep = loaded?.id === id ? loaded : null;
-  const seenLaunches = useRef(new Set<number>());
-  useEffect(() => {
-    if (!dep || seenLaunches.current.has(dep.id)) return;
-    const instances = dep.instances ?? [];
-    if (focusInstance || drilldown || instances.some(inst => ["running", "failed", "stopped", "removing"].includes(inst.state))) {
-      seenLaunches.current.add(dep.id);
-      return;
-    }
-    const first = [...instances].reverse().find(inst => inst.replica && inst.dist_role !== "follower");
-    if (!first || !["pulling", "starting", "optimizing"].includes(first.state)) return;
-    if (dep.model_progress?.some(row => row.node_uuid === first.node_uuid && !isModelFileReady(row.state))) return;
-    seenLaunches.current.add(dep.id);
-    setDrilldown(last => ({ uuid: first.uuid, visit: (last?.visit ?? 0) + 1, target: "startup" }));
-    setDetailTab("instances");
-  }, [dep, drilldown, focusInstance]);
-  useAssistantSubjects(dep ? deploymentSubjects(dep, tAI) : null);
-  const requestVersion = useRef(0);
-  const currentIDRef = useRef(id);
-  currentIDRef.current = id;
-
-  const load = useCallback(async () => {
-    if (id == null) return;
-    const version = ++requestVersion.current;
-    try {
-      const next = await api.deployment(id);
-      if (currentIDRef.current === id && version === requestVersion.current) {
-        setLoaded(next);
-        setLoadError(null);
-      }
-    } catch (error) {
-      if (currentIDRef.current === id && version === requestVersion.current) setLoadError(error instanceof Error ? error : new Error(String(error)));
-    }
-  }, [id]);
-  const refreshRef = useRef<ReturnType<typeof createRefreshCoalescer> | null>(null);
-  const refresh = useCallback(() => refreshRef.current?.trigger(), []);
-  useEffect(() => {
-    setLoaded(null);
-    setLoadError(null);
-    if (id == null) return;
-    const coalescer = createRefreshCoalescer(load, 1000);
-    refreshRef.current = coalescer;
-    coalescer.trigger();
-    const refreshVisible = () => { if (!document.hidden) coalescer.trigger(); };
-    const interval = setInterval(refreshVisible, DETAIL_REFRESH_MS);
-    document.addEventListener("visibilitychange", refreshVisible);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", refreshVisible);
-      refreshRef.current = null;
-      coalescer.dispose();
-    };
-  }, [id, load]);
-  useEvents("instance", refresh);
-  useEvents("deployment", refresh);
-  useEvents("modelfile", refresh);
-  useEventPayload("node", (event) => { if (event.reason?.startsWith("state:")) refresh(); });
-  const instanceCount = dep?.instances?.length ?? 0;
-  const instanceDetailsLabel = instanceCount ? t("detail.instances", { count: instanceCount }) : t("detail.instanceDetails");
-
-  return (
-    <DetailDrawer
-      width="min(832px, calc(100vw - 32px))"
-      title={dep?.name || t("detail.title")}
-      className="deployment-detail-drawer"
-      deferEscapeToModal
-      open={id != null}
-      onClose={onClose}
-      extra={dep && (
-        <DeploymentDetailActions key={dep.id} dep={dep} actions={actionsFor(dep)} onChanged={load}
-          deleteButton={<DeleteDeploymentDialog dep={dep} onDeleted={onDeleted}
-            trigger={<DialogButton variant="tertiary" size="sm" className="text-fg-danger">{t("delete.button")}</DialogButton>} />} />
-      )}
-    >
-      {loadError && (
-        <Alert type="error" showIcon message={tCommon("dataTable.loadFailed")}
-          description={apiErrorText(tCommon, loadError)}
-          action={<Button size="small" onClick={refresh}>{tCommon("actions.retry")}</Button>} />
-      )}
-      {!dep && !loadError && <Skeleton className="h-20 w-full" />}
-      {dep && (
-        <div className="deployment-detail-content">
-          <MetricWindowProvider key={dep.id}>
-            <Tabs className="deployment-inspection-tabs deployment-detail-tabs" value={detailTab} onValueChange={setDetailTab} variant="underline">
-              <TabsList className="deployment-top-tabs m-0 max-w-full" aria-label={t("detail.title")}>
-                <TabItem value="overview" label={t("detail.title")} />
-                <TabItem value="instances" label={instanceDetailsLabel} />
-              </TabsList>
-              <TabPanel value="overview" className="pt-3">
-                <DeploymentDetailOverview dep={dep} onChanged={load} routingPolicies={routingPolicies} routingOptions={routingOptions} />
-                <section className="deployment-metrics-section" aria-label={t("detail.metrics")}>
-                  <h4 className="deployment-section-title">{t("detail.metrics")}</h4>
-                  <DeploymentMetricsPanel instances={dep.instances ?? []} deploymentId={dep.id} onSelectInstance={inspectInstance} />
-                </section>
-              </TabPanel>
-              <TabPanel value="instances" keepMounted={visitedInstances === dep.id}>
-                <DeploymentInstances key={`${dep.id}:${focusInstance ?? ""}:${drilldown?.visit ?? 0}`}
-                  dep={dep} focus={drilldown?.uuid ?? focusInstance} focusStartup={drilldown?.target === "startup"} initialView={drilldown?.target === "metrics" ? "metrics" : undefined} onChanged={load} />
-              </TabPanel>
-            </Tabs>
-          </MetricWindowProvider>
-        </div>
-      )}
-    </DetailDrawer>
   );
 }
 
@@ -625,12 +400,13 @@ export function deploymentTargetLabel(d: Pick<Deployment, "node_name" | "node_na
 // bury the state beside it; the drawer lists one link per node.
 function DeploymentRuntimeNodes({ dep }: { dep: Pick<Deployment, "runtime_nodes"> }) {
   const { t } = useTranslation("deployments");
+  const [open, setOpen] = useState(false);
   const nodes = dep.runtime_nodes ?? [];
   if (!nodes.length) {
     // No instance exists, so no node hosts a replica - true for a deployment
     // that was never placed and for one that has stopped. Saying so is truer
     // than printing the node that was asked for.
-    return <Typography.Text type="secondary">{t("page.runtimeNodes.none")}</Typography.Text>;
+    return <span className="text-fg-muted">{t("page.runtimeNodes.none")}</span>;
   }
   const name = (node: DeploymentRuntimeNode) => node.node_name || node.node_uuid.slice(0, 8);
   if (nodes.length === 1) {
@@ -641,8 +417,8 @@ function DeploymentRuntimeNodes({ dep }: { dep: Pick<Deployment, "runtime_nodes"
   // node rather than only the first the cell has room for.
   const all = nodes.map((node) => `${name(node)} (${t("page.runtimeNodes.replicas", { count: node.instances })})`).join(", ");
   return (
-    <Tooltip title={all}>
-      <span aria-label={all}>{folded}</span>
+    <Tooltip content={all} open={open} onOpenChange={setOpen}>
+      <button type="button" className="text-start" aria-label={all} onClick={() => setOpen(true)} onBlur={() => setOpen(false)}>{folded}</button>
     </Tooltip>
   );
 }

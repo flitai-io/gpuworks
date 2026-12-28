@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { navGroups, navItemForPath, sectionLabelKey, selectedNavKey } from "../src/navigation.tsx";
+import { isNavItemAllowed, navGroups, navGroupsFor, navItemForPath, sectionLabelKey, selectedNavKey } from "../src/navigation.tsx";
 
 const groupKeys = () => navGroups.map((group) => group.labelKey);
 const keysIn = (labelKey: string) => navGroups.find((group) => group.labelKey === labelKey)?.items.map((item) => item.key);
@@ -24,7 +24,7 @@ test("the overview sits above the groups, which run from monitoring through reso
   // Kubernetes clusters are listed with the external platforms: no entry of their own.
   assert.deepEqual(keysIn("navigation.groups.compute"), ["/providers", "/nodes", "/gpus", "/storage", "/networks"]);
   assert.deepEqual(keysIn("navigation.groups.observability"), ["/monitor", "/scheduling", "/analytics"]);
-  assert.deepEqual(keysIn("navigation.groups.admin"), ["/apikeys", "/logs", "/settings", "/tenants"]);
+  assert.deepEqual(keysIn("navigation.groups.admin"), ["/apikeys", "/logs", "/settings", "/tenants", "/accounts"]);
 });
 
 // The group leads the menu, so it is capped: further views become tabs.
@@ -35,6 +35,19 @@ test("monitoring and analysis holds at most five entries", () => {
 test("every entry is listed once", () => {
   const keys = navGroups.flatMap((group) => group.items.map((item) => item.key));
   assert.equal(new Set(keys).size, keys.length);
+});
+
+test("the tenants offer gates the menu and landing page alongside its manage action", () => {
+  const tenants = navGroups.flatMap((group) => group.items).find((item) => item.key === "/tenants");
+  assert.ok(tenants);
+  const canManage = { state: "answered" as const, actions: new Set(["tenants.manage"]) };
+  const offered = { ...canManage, offers: new Set(["tenants" as const]) };
+  const withoutOffer = navGroupsFor(navGroups, canManage);
+
+  assert.equal(isNavItemAllowed(tenants, canManage), false);
+  assert.equal(withoutOffer.flatMap((group) => group.items).some((item) => item.key === "/tenants"), false);
+  assert.equal(isNavItemAllowed(tenants, offered), true);
+  assert.equal(navGroupsFor(navGroups, offered).flatMap((group) => group.items).some((item) => item.key === "/tenants"), true);
 });
 
 // Folded, only the icons show, so two entries must never share one.

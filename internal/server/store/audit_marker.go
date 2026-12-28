@@ -30,6 +30,21 @@ func checkAuditMarker(db *gorm.DB, audit bool) error {
 	return nil
 }
 
+// hasAuditMarker reports whether db records the core audit marker at version 1
+// or above. It only reads and returns false when plugin_markers does not exist.
+func hasAuditMarker(db *gorm.DB) (bool, error) {
+	stored, err := readStoredPluginMarkers(db)
+	if err != nil {
+		return false, fmt.Errorf("read the audit marker: %w", err)
+	}
+	for _, m := range stored {
+		if m.Name == AuditMarker && m.Version >= 1 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // checkSourceAuditMarker is checkAuditMarker for a SQLite file read through
 // database/sql: an import source, a backup or a restore image.
 func checkSourceAuditMarker(ctx context.Context, db interface {

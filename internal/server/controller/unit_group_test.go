@@ -551,7 +551,7 @@ func TestDistributedReconcileSchedulesResetsAndRemovesEveryRank(t *testing.T) {
 		t.Fatalf("replacement generation = %+v", insts)
 	}
 
-	if err := st.SetDeploymentState(dep.ID, "stopped"); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, "stopped"); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
@@ -591,7 +591,7 @@ func TestDistributedReconcileSchedulesResetsAndRemovesEveryRank(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentState(dep.ID, "deleting"); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, "deleting"); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
@@ -656,7 +656,7 @@ func TestDistributedReconcileSchedulesResetsAndRemovesEveryRank(t *testing.T) {
 			t.Fatalf("sglang follower spec = %+v command=%q", spec, command)
 		}
 	}
-	if err := st.SetDeploymentState(sglang.ID, "stopped"); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), sglang.ID, "stopped"); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), sglang.ID); err != nil {

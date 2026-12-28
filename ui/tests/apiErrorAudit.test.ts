@@ -23,9 +23,9 @@ test("a build without audit events is told what to run", async () => {
 });
 
 test("a release too old for the data says whether audit events or tenants need the newer one", async () => {
-  const audit = { release: "v26.11.4", needs: "v26.14.0", marker: "audit", version: 1 };
-  assert.equal(await textFor("en", "SERVER_RELEASE_TOO_OLD_FOR_DATA", audit), "v26.11.4 is too old for this server's data: it keeps audit events, which that release would not record. Choose v26.14.0 or newer.");
-  assert.equal(await textFor("zh", "SERVER_RELEASE_TOO_OLD_FOR_DATA", audit), "v26.11.4 早于此服务端数据所需的版本：数据中保留审计事件，而该版本不会记录。请选择 v26.14.0 或更新的版本。");
+  const audit = { release: "v26.11.4", needs: "v26.13.1", marker: "audit", version: 1 };
+  assert.equal(await textFor("en", "SERVER_RELEASE_TOO_OLD_FOR_DATA", audit), "v26.11.4 is too old for this server's data: it keeps audit events, which that release would not record. Choose v26.13.1 or newer.");
+  assert.equal(await textFor("zh", "SERVER_RELEASE_TOO_OLD_FOR_DATA", audit), "v26.11.4 早于此服务端数据所需的版本：数据中保留审计事件，而该版本不会记录。请选择 v26.13.1 或更新的版本。");
   const tenancy = { release: "v26.11.4", needs: "v26.12.0", marker: "tenancy", version: 2 };
   assert.match(await textFor("en", "SERVER_RELEASE_TOO_OLD_FOR_DATA", tenancy), /more than one tenant has existed/);
   assert.match(await textFor("zh", "SERVER_RELEASE_TOO_OLD_FOR_DATA", tenancy), /曾存在多个租户/);

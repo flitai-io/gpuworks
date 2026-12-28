@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -38,15 +39,41 @@ type Service struct {
 	enabled func() bool
 	client  *http.Client
 	now     func() time.Time
+	log     *slog.Logger
 	checks  sync.Map // configured hub ID -> catalogCheck, no signed bytes
 	reads   releaseReads
 	indexes indexCache
 }
 
-// catalogClient bounds a whole exchange, which suits the metadata documents.
-// download reads an artifact under the deadline of its ticket instead.
+var (
+	// catalogClientTimeout bounds ordinary metadata exchanges, as well as
+	// response headers and idle stalls when streaming catalog/index.json or
+	// catalog/revocations.json.
+	catalogClientTimeout = 30 * time.Second
+
+	// discoveryTimeout bounds an initial repository discovery (trust, keys,
+	// revocations, and the signed index). The signed index can be multiple
+	// megabytes over slow links, while response start and idle stalls remain
+	// bounded by catalogClientTimeout.
+	discoveryTimeout = 2 * time.Minute
+
+	// catalogRefreshTimeout bounds a full catalog refresh (keys, revocations,
+	// and index), which transfers the same signed index on updates.
+	catalogRefreshTimeout = 2 * time.Minute
+
+	// releaseReadTimeout bounds a single-release verification (up to four
+	// sequential GETs: keys, revocations, manifest, and optional display
+	// metadata), strictly exceeding catalogClientTimeout so multi-step reads
+	// and large revocation lists are not starved by a single-request budget.
+	releaseReadTimeout = 2 * time.Minute
+)
+
+// catalogClient bounds a whole exchange for small metadata documents.
+// catalog/index.json, catalog/revocations.json, and artifact downloads use its
+// Timeout for response start and mid-body idle stalls while reading the body
+// under the outer deadline.
 func catalogClient(transport *outbound.SafeTransport) *http.Client {
-	return &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return &http.Client{Transport: transport, Timeout: catalogClientTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 // New copies the provisioned trust roots. An offline installation needs no

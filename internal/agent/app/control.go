@@ -46,34 +46,37 @@ func (n *NodeRuntime) OnStateSync(ctx context.Context, ds proto.DesiredState) {
 	n.storageWork().apply(ds.Storages)
 	n.imageWork().replaceCatalog(ds.ImageRefs)
 	if n.engine != nil {
-		n.engine.SetDesiredFull(ctx, ds.Instances)
-		// After the desired set is known, so a group an instance still
-		// mounts is kept (ADR 0077).
-		n.engine.ReleaseManagedDirGroups(ds.ReleasedDirGroups)
-		// The orphan sweep is opt-in (server orphan_cleanup setting). Its
-		// name-prefix ownership is not cluster-scoped: with the sweep on by
-		// default, any second gpuworks agent sharing this container runtime —
-		// a test agent, a leftover binary — would delete this node's
-		// production instances on its first state sync.
-		if !ds.OrphanCleanup {
-			n.log.Debug("orphan container cleanup disabled by server setting")
-		} else if err := n.engine.CleanupOrphans(ctx, listContainers(n.runtimeDriver())); err != nil {
-			// Leftover containers keep their disk and, when still running, their
-			// GPU, so a failed sweep has to be visible on the agent side; there is
-			// no per-instance report for a container no deployment refers to.
-			n.log.Warn("orphan container cleanup failed; leaked containers may remain", "driver", n.RuntimeDriverName(), "err", err)
-		}
+		n.cardWork().occupancy.applyDesired(func() {
+			n.engine.SetDesiredFull(ctx, ds.Instances)
+			// After the desired set is known, so a group an instance still
+			// mounts is kept (ADR 0077).
+			n.engine.ReleaseManagedDirGroups(ds.ReleasedDirGroups)
+			// The orphan sweep is opt-in (server orphan_cleanup setting). Its
+			// name-prefix ownership is not cluster-scoped: with the sweep on by
+			// default, any second gpuworks agent sharing this container runtime —
+			// a test agent, a leftover binary — would delete this node's
+			// production instances on its first state sync.
+			if !ds.OrphanCleanup {
+				n.log.Debug("orphan container cleanup disabled by server setting")
+			} else if err := n.engine.CleanupOrphans(ctx, listContainers(n.runtimeDriver())); err != nil {
+				// Leftover containers keep their disk and, when still running, their
+				// GPU, so a failed sweep has to be visible on the agent side; there is
+				// no per-instance report for a container no deployment refers to.
+				n.log.Warn("orphan container cleanup failed; leaked containers may remain", "driver", n.RuntimeDriverName(), "err", err)
+			}
+			// After the desired instances are known: a differing accelerator
+			// choice is applied only when none of them runs.
+			n.cardWork().applyAcceleratorPreference(ds.AcceleratorPreference)
+		})
 	} else {
 		n.runtimeWork().choice.answerWithoutRuntime(n.log, ds.Instances, nil, func(st proto.InstanceStatus) {
 			n.link.reportInstance(n.log, n.logWork(), n.cardWork().recheckCardsAfterStartFailure, st)
 		})
+		n.cardWork().applyAcceleratorPreference(ds.AcceleratorPreference)
 	}
 	if b := n.benchWork(); b != nil {
 		b.SetDesiredFull(ctx, ds.Benchmarks)
 	}
-	// After the desired instances are known: a differing accelerator
-	// choice is applied only when none of them runs.
-	n.cardWork().applyAcceleratorPreference(ds.AcceleratorPreference)
 	// A full state lists every model file the node should have; a task parked
 	// for its storage that is not among them was withdrawn.
 	models := n.modelWork()
@@ -102,9 +105,11 @@ func (n *NodeRuntime) OnStateUpdate(ctx context.Context, su proto.StateUpdate) b
 		imageRefsChanged = n.imageWork().updateCatalog(su.ImageRefs)
 	}
 	if n.engine != nil {
-		n.engine.ApplyUpdate(ctx, su.Instances, su.RemovedInstances)
-		n.engine.UpdateObservations(su.Observations)
-		n.engine.ReleaseManagedDirDeployments(su.ReleasedDirDeployments)
+		n.cardWork().occupancy.applyDesired(func() {
+			n.engine.ApplyUpdate(ctx, su.Instances, su.RemovedInstances)
+			n.engine.UpdateObservations(su.Observations)
+			n.engine.ReleaseManagedDirDeployments(su.ReleasedDirDeployments)
+		})
 	} else {
 		n.runtimeWork().choice.answerWithoutRuntime(n.log, su.Instances, su.RemovedInstances, func(st proto.InstanceStatus) {
 			n.link.reportInstance(n.log, n.logWork(), n.cardWork().recheckCardsAfterStartFailure, st)

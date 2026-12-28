@@ -1,5 +1,4 @@
-import { Alert, Button, Modal, Popconfirm, Space, Table, Tag, Tooltip, Typography, message } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type Node, type NodeReplica, type NodeReplicas, type NodeScheduling, type ScheduleMessage } from "../api";
@@ -9,19 +8,30 @@ import { nodeDisplayName } from "../nodeDisplay";
 import { formatDate } from "../i18n/datetime";
 import { scheduleText } from "../pages/deploy/deploySchedule";
 import { runtimeGpuBlockedReason } from "../nodes/runtimeGpuBlock";
+import { ConfirmPopover } from "../ui-kit/ConfirmPopover";
+import { message } from "../ui-kit/feedback";
+import { FramedTable } from "../ui-kit/FramedTable";
+import { Notice } from "../ui-kit/Notice";
+import { Spinner } from "../ui-kit/Spinner";
+import { Badge } from "./ui/badge";
+import type { BadgeColor, BadgeStatus } from "./ui/badge-colors";
+import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { Tooltip } from "./ui/tooltip";
 
 const DRAIN_REFRESH_MS = 5000;
 
-const schedulingColor: Record<NodeScheduling, string | undefined> = {
-  schedulable: undefined,
-  cordoned: "orange",
-  draining: "volcano",
+const schedulingStatus: Record<NodeScheduling, BadgeStatus> = {
+  schedulable: "neutral",
+  cordoned: "warning",
+  draining: "warning",
 };
 
-const kindColor: Record<NodeReplica["kind"], string> = {
+const kindColor: Record<NodeReplica["kind"], BadgeColor> = {
   pool: "blue",
-  pinned: "gold",
-  named: "default",
+  pinned: "amber",
+  named: "gray",
 };
 
 // NodeSchedulingTag marks a node that takes no new replicas; a schedulable
@@ -34,11 +44,10 @@ export function NodeSchedulingTag({ node }: { node: Node }) {
   const { t: tCommon } = useTranslation("common");
   const scheduling = node.scheduling ?? "schedulable";
   if (scheduling === "schedulable") return null;
-  const tag = <Tag color={schedulingColor[scheduling]}>{t(`scheduling.state.${scheduling}`)}</Tag>;
-  if (scheduling === "draining") return <Tooltip title={t("scheduling.drainHint")}>{tag}</Tooltip>;
-  const reason = node.cordon_message ? productMessageText(tCommon, node.cordon_message) : cordonReasonText(t, node);
-  if (!reason) return tag;
-  return <Tooltip title={reason}>{tag}</Tooltip>;
+  const state = t(`scheduling.state.${scheduling}`);
+  const reason = scheduling === "draining" ? t("scheduling.drainHint") : node.cordon_message ? productMessageText(tCommon, node.cordon_message) : cordonReasonText(t, node);
+  if (!reason) return <Badge status={schedulingStatus[scheduling]}>{state}</Badge>;
+  return <Tooltip content={reason}><Badge status={schedulingStatus[scheduling]} tabIndex={0} aria-label={`${state}: ${reason}`} className="cursor-help">{state}</Badge></Tooltip>;
 }
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -59,11 +68,11 @@ function cordonReasonText(t: Translate, node: Node): string {
 // (Node.uncordon): at once; after a warning naming why the platform will
 // cordon it again on its next report; or not at all while an extension
 // holds the node, whose message the dialog shows.
-function UncordonButton({ node, busy, onUncordon }: { node: Node; busy: boolean; onUncordon: () => void }) {
+function UncordonButton({ node, busy, disabled, onUncordon }: { node: Node; busy: boolean; disabled: boolean; onUncordon: () => void | Promise<void> }) {
   const { t } = useTranslation("nodes");
   const confirm = node.uncordon === "confirm";
   const button = (
-    <Button type="primary" disabled={node.uncordon === "refused"} loading={busy} onClick={confirm ? undefined : onUncordon}>
+    <Button disabled={disabled || node.uncordon === "refused"} loading={busy} onClick={confirm ? undefined : () => void onUncordon()}>
       {t("scheduling.action.uncordon")}
     </Button>
   );
@@ -71,15 +80,15 @@ function UncordonButton({ node, busy, onUncordon }: { node: Node; busy: boolean;
   const runtime = runtimeGpuBlockedReason(t, node);
   const platform = node.cordon_reason === "card_needs_host_reboot" || node.cordon_reason === "kube_unschedulable" ? t(`scheduling.cordonReason.${node.cordon_reason}`) : "";
   return (
-    <Popconfirm
+    <ConfirmPopover
+      trigger={button}
       title={runtime ? t("scheduling.blocked.title") : t("scheduling.recordon.title")}
-      description={<span style={{ whiteSpace: "pre-line", maxWidth: 420, display: "inline-block" }}>{runtime ? t("scheduling.blocked.description", { reason: runtime }) : t("scheduling.recordon.description", { reason: platform })}</span>}
-      okText={t("scheduling.action.uncordonAnyway")}
+      confirmText={t("scheduling.action.uncordonAnyway")}
       cancelText={t("action.cancel")}
       onConfirm={onUncordon}
     >
-      {button}
-    </Popconfirm>
+      <p className="m-0 max-w-[420px] whitespace-pre-line text-body text-fg-muted">{runtime ? t("scheduling.blocked.description", { reason: runtime }) : t("scheduling.recordon.description", { reason: platform })}</p>
+    </ConfirmPopover>
   );
 }
 
@@ -99,7 +108,8 @@ export function NodeSchedulingModal({ node, onClose, onChanged }: { node: Node; 
   const [scheduling, setScheduling] = useState<NodeScheduling>(node.scheduling ?? "schedulable");
   const [replicas, setReplicas] = useState<NodeReplicas | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<NodeScheduling | "evict" | null>(null);
+  const body = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -128,7 +138,7 @@ export function NodeSchedulingModal({ node, onClose, onChanged }: { node: Node; 
   }, [scheduling, load]);
 
   const change = async (next: NodeScheduling) => {
-    setBusy(true);
+    setBusy(next);
     setError("");
     try {
       const updated = await api.setNodeScheduling(node.uuid, next);
@@ -140,12 +150,12 @@ export function NodeSchedulingModal({ node, onClose, onChanged }: { node: Node; 
     } catch (err) {
       setError(apiErrorText(tCommon, err));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   const evict = async () => {
-    setBusy(true);
+    setBusy("evict");
     setError("");
     try {
       const result = await api.evictNode(node.uuid);
@@ -154,72 +164,88 @@ export function NodeSchedulingModal({ node, onClose, onChanged }: { node: Node; 
     } catch (err) {
       setError(apiErrorText(tCommon, err));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   const items = replicas?.items ?? [];
+  // An action can take away the button it was started from; the keyboard then
+  // continues from the dialog instead of the page under it.
+  useEffect(() => {
+    if (busy === null && (!document.activeElement || document.activeElement === document.body)) body.current?.focus();
+  }, [busy, scheduling, items.length]);
   const stuck = items.filter((item) => item.kind === "pinned").length;
   const waiting = items.filter((item) => item.state !== "draining" && item.state !== "removing").length;
   const feedback = (item: NodeReplica) => {
     const reason = item.drain_reason;
     const first = reason?.params?.first_reason as ScheduleMessage | undefined;
     const rendered = reason ? scheduleText(tDeploy, first ? { ...reason, params: { ...reason.params, first: scheduleText(tDeploy, first) } } : reason) : "";
-    if (item.state === "draining" || item.state === "removing") return <Typography.Text type="secondary">{t("scheduling.retiring")}</Typography.Text>;
-    if (item.kind === "pinned") return <Typography.Text type="warning">{t("scheduling.pinnedReason")}</Typography.Text>;
-    return <Space direction="vertical" size={0}>
-      {rendered && <Typography.Text>{t("scheduling.lastFeedback", { reason: rendered })}</Typography.Text>}
-      {item.drain_reason_at && <Typography.Text type="secondary">{formatDate(item.drain_reason_at)}</Typography.Text>}
-      {item.drain_message && <Typography.Text type="danger">{t("scheduling.lastFailedAttempt", { message: item.drain_failure ? runtimeFailureText(tCommon, item.drain_failure) : item.drain_message })}</Typography.Text>}
-      {!rendered && !item.drain_message && <Typography.Text type="secondary">{t("scheduling.awaitingReason")}</Typography.Text>}
-    </Space>;
+    if (item.state === "draining" || item.state === "removing") return <span className="text-fg-muted">{t("scheduling.retiring")}</span>;
+    if (item.kind === "pinned") return <span className="text-fg-warning">{t("scheduling.pinnedReason")}</span>;
+    return <div className="flex flex-col">
+      {rendered && <span>{t("scheduling.lastFeedback", { reason: rendered })}</span>}
+      {item.drain_reason_at && <span className="text-fg-muted">{formatDate(item.drain_reason_at)}</span>}
+      {item.drain_message && <span className="text-fg-danger">{t("scheduling.lastFailedAttempt", { message: item.drain_failure ? runtimeFailureText(tCommon, item.drain_failure) : item.drain_message })}</span>}
+      {!rendered && !item.drain_message && <span className="text-fg-muted">{t("scheduling.awaitingReason")}</span>}
+    </div>;
   };
+  const draining = scheduling === "draining";
 
   return (
-    <Modal open title={t("scheduling.title", { node: nodeDisplayName(node) })} onCancel={onClose} footer={null} width={960}>
-      <Space direction="vertical" style={{ width: "100%" }}>
-        <Space wrap>
-          <Typography.Text>{t("scheduling.current")}</Typography.Text>
-          <Tag color={schedulingColor[scheduling]}>{t(`scheduling.state.${scheduling}`)}</Tag>
-        </Space>
-        <Typography.Paragraph type="secondary" style={{ margin: 0 }}>{t(`scheduling.help.${scheduling}`)}</Typography.Paragraph>
-        <Space wrap>
-          {scheduling !== "cordoned" && <Button loading={busy} onClick={() => void change("cordoned")}>{t(scheduling === "draining" ? "scheduling.action.stopDrain" : "scheduling.action.cordon")}</Button>}
-          {scheduling !== "draining" && <Button loading={busy} onClick={() => void change("draining")}>{t("scheduling.action.drain")}</Button>}
-          {scheduling !== "schedulable" && <UncordonButton node={view} busy={busy} onUncordon={() => void change("schedulable")} />}
-          {scheduling !== "schedulable" && items.length > 0 && (
-            <Popconfirm title={t("scheduling.action.evictConfirm")} onConfirm={() => void evict()} okText={t("scheduling.action.evict")} cancelText={t("action.cancel")}>
-              <Button danger loading={busy}>{t("scheduling.action.evict")}</Button>
-            </Popconfirm>
-          )}
-        </Space>
-        {scheduling !== "schedulable" && view.uncordon === "refused" && <Alert type="warning" showIcon message={t("scheduling.held")} description={heldText(tCommon, view)} />}
-        {error && <Alert type="error" showIcon message={error} />}
-        {scheduling === "draining" && replicas?.drain_offline && <Alert type="warning" showIcon message={t("scheduling.offline")} description={t("scheduling.offlineHint")} />}
-        {scheduling === "draining" && waiting > 0 && <Alert type="warning" showIcon message={t("scheduling.waiting", { count: waiting })} description={t("scheduling.stopHint")} />}
-        {scheduling === "draining" && replicas && !error && items.length === 0 && <Alert type="success" showIcon message={t("scheduling.completed")} />}
-        {scheduling === "draining" && stuck > 0 && <Alert type="warning" showIcon message={t("scheduling.stuck", { count: stuck })} />}
-        <Typography.Text strong>{t("scheduling.replicas", { count: items.length })}</Typography.Text>
-        <Table<NodeReplica>
-          rowKey="instance"
-          size="small"
-          loading={loading}
-          dataSource={items}
-          pagination={false}
-          locale={{ emptyText: t("scheduling.empty") }}
-          columns={[
-            ...(scheduling === "draining" ? [{ title: t("scheduling.columns.feedback"), key: "drain_feedback", render: (_: unknown, item: NodeReplica) => feedback(item) }] : []),
-            { title: t("scheduling.columns.deployment"), dataIndex: "deployment" },
-            { title: t("scheduling.columns.instance"), dataIndex: "instance", render: (uuid: string) => <Typography.Text code>{uuid.slice(0, 12)}</Typography.Text> },
-            { title: t("scheduling.columns.state"), dataIndex: "state", width: 110 },
-            {
-              title: t("scheduling.columns.drain"),
-              dataIndex: "kind",
-              render: (kind: NodeReplica["kind"]) => <Tag color={kindColor[kind]}>{t(`scheduling.kind.${kind}`)}</Tag>,
-            },
-          ]}
-        />
-      </Space>
-    </Modal>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} className="flex flex-col w-[min(960px,calc(100vw-32px))] max-w-none">
+        <DialogHeader><DialogTitle>{t("scheduling.title", { node: nodeDisplayName(node) })}</DialogTitle></DialogHeader>
+        <div ref={body} tabIndex={-1} className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto text-body text-fg-default outline-none">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{t("scheduling.current")}</span>
+            <Badge status={schedulingStatus[scheduling]}>{t(`scheduling.state.${scheduling}`)}</Badge>
+          </div>
+          <p className="m-0 text-fg-muted">{t(`scheduling.help.${scheduling}`)}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {scheduling !== "cordoned" && <Button variant="tertiary" loading={busy === "cordoned"} disabled={busy !== null} onClick={() => void change("cordoned")}>{t(draining ? "scheduling.action.stopDrain" : "scheduling.action.cordon")}</Button>}
+            {!draining && <Button variant="tertiary" loading={busy === "draining"} disabled={busy !== null} onClick={() => void change("draining")}>{t("scheduling.action.drain")}</Button>}
+            {scheduling !== "schedulable" && <UncordonButton node={view} busy={busy === "schedulable"} disabled={busy !== null} onUncordon={() => change("schedulable")} />}
+            {scheduling !== "schedulable" && items.length > 0 && (
+              <ConfirmPopover destructive title={t("scheduling.action.evictConfirm")} onConfirm={evict} confirmText={t("scheduling.action.evict")} cancelText={t("action.cancel")}
+                trigger={<Button variant="destructive" loading={busy === "evict"} disabled={busy !== null}>{t("scheduling.action.evict")}</Button>} />
+            )}
+          </div>
+          {scheduling !== "schedulable" && view.uncordon === "refused" && <Notice tone="warning" title={t("scheduling.held")}>{heldText(tCommon, view)}</Notice>}
+          {error && <Notice tone="danger" title={error} />}
+          {draining && replicas?.drain_offline && <Notice tone="warning" title={t("scheduling.offline")}>{t("scheduling.offlineHint")}</Notice>}
+          {draining && waiting > 0 && <Notice tone="warning" title={t("scheduling.waiting", { count: waiting })}>{t("scheduling.stopHint")}</Notice>}
+          {draining && replicas && !error && items.length === 0 && <Notice tone="success" title={t("scheduling.completed")} />}
+          {draining && stuck > 0 && <Notice tone="warning" title={t("scheduling.stuck", { count: stuck })} />}
+          {!replicas && loading && <Spinner label={tCommon("picker.loading")} />}
+          {replicas && <>
+            <h3 id="node-scheduling-replicas" className="m-0 text-body font-medium">{t("scheduling.replicas", { count: items.length })}</h3>
+            {items.length === 0 ? <p className="m-0 text-fg-muted">{t("scheduling.empty")}</p> : (
+              <FramedTable size="sm" aria-labelledby="node-scheduling-replicas" aria-busy={loading}>
+                <TableHeader>
+                  <TableRow>
+                    {draining && <TableHead>{t("scheduling.columns.feedback")}</TableHead>}
+                    <TableHead>{t("scheduling.columns.deployment")}</TableHead>
+                    <TableHead>{t("scheduling.columns.instance")}</TableHead>
+                    <TableHead>{t("scheduling.columns.state")}</TableHead>
+                    <TableHead>{t("scheduling.columns.drain")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((item) => (
+                    <TableRow key={item.instance}>
+                      {draining && <TableCell className="min-w-60 whitespace-normal">{feedback(item)}</TableCell>}
+                      <TableCell>{item.deployment}</TableCell>
+                      <TableCell><code>{item.instance.slice(0, 12)}</code></TableCell>
+                      <TableCell>{item.state}</TableCell>
+                      <TableCell><Badge color={kindColor[item.kind]}>{t(`scheduling.kind.${item.kind}`)}</Badge></TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </FramedTable>
+            )}
+          </>}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

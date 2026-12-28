@@ -117,7 +117,7 @@ async function expandNodeRows() {
 const detailOf = (row: HTMLElement) => row.nextElementSibling as HTMLElement;
 // The detail is a drawer, itself a dialog: a modal is the other one.
 const modalDialog = () => waitFor(() => {
-  const found = screen.getAllByRole("dialog").find((el) => el.getAttribute("data-placement") === "center" || el.classList.contains("ant-modal") || el.closest(".ant-modal"));
+  const found = screen.getAllByRole("dialog").find((el) => el.getAttribute("data-placement") === "center");
   assert.ok(found, "the modal is open");
   return found as HTMLElement;
 });
@@ -811,9 +811,9 @@ test("attaching several nodes at once reports the ones that failed", async () =>
     return { network: detailFixture, results: [{ node_uuid: "uuid-a", status: "attached" }, { node_uuid: "uuid-b", status: "failed", code: "NETWORK_ATTACHMENT_TARGET_INVALID", error: "node not found" }] } as never;
   });
   const warnings: string[] = [];
-  const antd = await import("../src/ui-kit/feedback/index.tsx");
-  const originalWarning = antd.message.warning;
-  antd.message.warning = ((content: unknown) => { warnings.push(String(content)); return Promise.resolve(true) as never; }) as never;
+  const feedback = await import("../src/ui-kit/feedback/index.tsx");
+  const originalWarning = feedback.message.warning;
+  feedback.message.warning = ((content: unknown) => { warnings.push(String(content)); return Promise.resolve(true) as never; }) as never;
   try {
     const user = userEvent.setup();
     renderAt("/networks/1", <NetworkDetailPage />, "/networks/:id");
@@ -834,7 +834,7 @@ test("attaching several nodes at once reports the ones that failed", async () =>
     await waitFor(() => assert.equal(warnings.length, 1));
     assert.match(warnings[0], /Attached 1 nodes; failed: ascend-32（node not found）/);
   } finally {
-    antd.message.warning = originalWarning;
+    feedback.message.warning = originalWarning;
   }
 });
 

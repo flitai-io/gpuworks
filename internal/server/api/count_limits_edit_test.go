@@ -40,7 +40,7 @@ func TestCountLimitsJudgeTheReplicasAnEditLaunches(t *testing.T) {
 		t.Fatalf("fewer replicas over the limit = %d %s", status, body)
 	}
 
-	if err := st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	draft, _ = getDraft(t, h, dep.ID)

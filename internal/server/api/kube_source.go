@@ -194,6 +194,7 @@ func (a *apiHandlers) kubeClusterOperation(w http.ResponseWriter, r *http.Reques
 		if a.d.Log != nil && !dryRun {
 			a.d.Log.Info("kubernetes cluster manifest", "cluster", c.Name, "removed", remove, "objects", len(results))
 		}
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.KubeClusterAuditObject(c), store.AuditResultOK, "")
 		writeJSON(w, http.StatusOK, out)
 	case errors.As(err, &opErr):
 		out.Code, out.Error = ErrorKubeClusterOperationFailed, err.Error()

@@ -74,7 +74,7 @@ func TestDetailReferenceInAnotherMembersDirectoryResolvesByName(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = st.Close() })
 			run := &store.BenchmarkRun{Name: "detail", LoadOrigin: "server", KeepDetail: true, State: "done"}
-			if _, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(run, store.BenchmarkConflictStart); err != nil {
+			if _, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), run, store.BenchmarkConflictStart); err != nil {
 				t.Fatal(err)
 			}
 			detail := tc.detail(run.ID)
@@ -171,7 +171,7 @@ func TestNativeWriterDetailKeepsMembersWithOtherDataDirectoriesReady(t *testing.
 		}
 	}
 	run := &store.BenchmarkRun{Name: "server-origin keep-detail", LoadOrigin: "server", KeepDetail: true, State: "running"}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(run, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), run, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 	published := make([]string, len(f.bundles))
@@ -269,7 +269,7 @@ func TestRestoreStagingResolvesADetailReferenceByName(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = st.Close() })
 			run := &store.BenchmarkRun{Name: "restored", LoadOrigin: "server", KeepDetail: true, State: "done"}
-			if _, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(run, store.BenchmarkConflictStart); err != nil {
+			if _, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), run, store.BenchmarkConflictStart); err != nil {
 				t.Fatal(err)
 			}
 			name := fmt.Sprintf("run-%d-point-%d-%s.jsonl.gz", run.ID, seq, strings.Repeat("c", 64))

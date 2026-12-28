@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Card, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { api, usePolling, type MonitorReplica } from "../../api";
 import type { MonitorRequest, MonitorRequests } from "../../monitorRequestsApi";
 import { colors } from "../../theme/tokens";
 import InfoTitle from "./InfoTitle";
+import Panel from "./Panel";
 import { callerName, SEGMENT_STYLE } from "./RequestRow";
 import { formatMS } from "./requestShape";
 import { replicaLabels } from "./RequestView";
@@ -48,12 +48,12 @@ export default function LiveRequestsOverview({ deploymentId, replicas }: { deplo
   const { data } = usePolling<MonitorRequests>(fetcher, POLL_MS, [deploymentId]);
   return (
     <div className="monitor-service-row2">
-      <Card size="small">
+      <Panel compact>
         <PhaseBar data={data} />
-      </Card>
-      <Card size="small">
+      </Panel>
+      <Panel compact>
         <Swimlane data={data} replicas={replicas} />
-      </Card>
+      </Panel>
     </div>
   );
 }
@@ -72,9 +72,9 @@ function PhaseBar({ data }: { data: MonitorRequests | null }) {
       <InfoTitle title={t("live.title")} help={t("live.help")} />
       <div className="monitor-latency-total">
         <span className="monitor-latency-mean">{counts ? total : "—"}</span>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        <span className="text-label text-fg-subtle">
           {t("live.inFlight")}
-        </Typography.Text>
+        </span>
       </div>
       <div className="monitor-latency-bar" role="list" aria-label={t("requests.counts")}>
         {counts &&
@@ -213,9 +213,9 @@ function Swimlane({ data, replicas }: { data: MonitorRequests | null; replicas: 
     <div>
       <div className="monitor-swimlane-head">
         <InfoTitle title={t("live.swimlane")} help={t("live.swimlaneHelp")} />
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        <span className="text-label text-fg-subtle">
           {requests.length < total ? t("live.drawnLongest", { drawn: requests.length, count: total }) : summary}
-        </Typography.Text>
+        </span>
       </div>
       <div ref={plotRef} className="monitor-swimlane-plot">
       <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={summary} style={{ display: "block" }} onMouseLeave={() => setHover(null)}>

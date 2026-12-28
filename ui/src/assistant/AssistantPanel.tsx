@@ -1,11 +1,18 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { Alert, Button, Drawer, Empty, Input, Space, Spin, Tag, Tooltip, Typography } from "antd";
-import { CloseOutlined, PlusOutlined, RobotOutlined, SendOutlined, WarningOutlined } from "@ant-design/icons";
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
+import SentIcon from "@hugeicons/core-free-icons/SentIcon";
 import { useTranslation } from "react-i18next";
 import MarkdownContent from "../components/MarkdownContent";
 import { AnswerSummary, FindingCards, FitTable, ReasoningTail, StepList } from "../components/AIAssistantParts";
-import { Button as ZButton } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle, type DialogChangeEventDetails } from "@/components/ui/dialog";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Tooltip } from "@/components/ui/tooltip";
+import { createHugeIcon } from "@/lib/huge-icon";
+import { AutoTextarea } from "../ui-kit/AutoTextarea";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
+import { Notice } from "../ui-kit/Notice";
+import { Spinner } from "../ui-kit/Spinner";
 import { onBrandSelectionStyle } from "../theme/terminalTheme";
 import { emptyLive, sameSubject, useAssistant, type AssistantSubject, type AssistantTask, type PageSubject, type Turn } from "./AssistantContext";
 import { IMAGE_TYPES, ImagePrepError, prepareImage } from "./images";
@@ -14,7 +21,8 @@ import PermissionModeSelect from "./PermissionModeSelect";
 import { useFollowLatest } from "./useFollowLatest";
 import type { Thread } from "./threads";
 
-const { Text } = Typography;
+const SendIcon = createHugeIcon(SentIcon);
+const WarningIcon = createHugeIcon(Alert02Icon);
 
 // Follow-ups each task offers after an answer: what users most often ask
 // next, so the next step is a click too.
@@ -41,6 +49,27 @@ export default function AssistantPanel() {
   const [showThreads, setShowThreads] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const messages = useRef<HTMLDivElement>(null);
+  // The dialog removes its content after closing. Remember only the view that
+  // was detached, and never apply its position to a different conversation.
+  const reading = useRef<{ key: string; top: number; expanded: string[] } | null>(null);
+  const readingKey = showThreads ? "threads" : String(turns[0]?.id);
+  const attachMessages = useCallback((node: HTMLDivElement | null) => {
+    messages.current = node;
+    if (!node) return;
+    const saved = reading.current;
+    if (saved?.key === readingKey) {
+      for (const detail of node.querySelectorAll<HTMLDetailsElement>("details[data-turn]")) {
+        detail.open = saved.expanded.includes(detail.dataset.turn!);
+      }
+      node.scrollTop = saved.top;
+    }
+    reading.current = null;
+    return () => {
+      const expanded = Array.from(node.querySelectorAll("details[open][data-turn]"), (item) => item.getAttribute("data-turn")!);
+      reading.current = { key: readingKey, top: node.scrollTop, expanded };
+      messages.current = null;
+    };
+  }, [readingKey]);
   const [picked, setPicked] = useState<AssistantSubject | null | undefined>(undefined);
   const streaming = turns.some((turn) => turn.answer.status === "streaming");
   // The subject a free question is about: the user's pick, else the page's first.
@@ -101,120 +130,160 @@ export default function AssistantPanel() {
     void attach(files);
   };
 
+  // Resident panel: never dismisses on outside clicks or focus leaving to the
+  // page/detail drawer, and Escape only closes it when focus is inside it.
+  const onOpenChange = (next: boolean, details: DialogChangeEventDetails) => {
+    if (next) return;
+    if (details.reason === "focus-out" || details.reason === "outside-press") {
+      details.cancel();
+      return;
+    }
+    if (details.reason === "escape-key") {
+      const target = details.event.target;
+      if (!(target instanceof Element && target.closest(".assistant-panel"))) {
+        details.cancel();
+        details.allowPropagation();
+        return;
+      }
+    }
+    setOpen(false);
+  };
+
   return (
-    <Drawer
-      open={open}
-      onClose={() => setOpen(false)}
-      mask={false}
-      width="var(--assistant-panel-width)"
-      closable={false}
-      rootClassName="assistant-panel"
-      styles={{ body: { padding: 0, display: "flex", flexDirection: "column" } }}
-      title={
-        <Space>
-          <RobotOutlined />
-          <span>{t("title")}</span>
-          <Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>{t("panel.shortcut")}</Text>
-        </Space>
-      }
-      extra={
-        <Space size={4}>
-          {streaming && <Button size="small" onClick={assistant.stop}>{t("stop")}</Button>}
-          <ZButton variant="ghost" size="sm" iconOnly active={showThreads} title={t("panel.history")} onClick={() => setShowThreads((v) => !v)} aria-label={t("panel.history")} aria-pressed={showThreads}>
-            <ConsoleIcon.history />
-          </ZButton>
-          {turns.length > 0 && !streaming && (
-            <Tooltip title={t("panel.newThread")}>
-              <Button size="small" type="text" icon={<PlusOutlined />} onClick={() => { assistant.reset(); setPicked(undefined); setShowThreads(false); }} aria-label={t("panel.newThread")} />
-            </Tooltip>
-          )}
-          <Button size="small" type="text" icon={<CloseOutlined />} onClick={() => setOpen(false)} aria-label={t("panel.close")} />
-        </Space>
-      }
-    >
-      <div style={{ flex: 1, minHeight: 0, position: "relative", display: "flex", flexDirection: "column" }}>
-      <div ref={messages} onScroll={onScroll} data-testid="assistant-messages" style={{ flex: 1, overflowY: "auto", padding: 16 }}>
-        {showThreads ? (
-          <ThreadList
-            threads={assistant.threads}
-            current={assistant.threadID}
-            disabled={streaming}
-            onOpen={(id) => { assistant.openThread(id); setShowThreads(false); }}
-            onDelete={assistant.deleteThread}
-          />
-        ) : thread ? (
-          <Space direction="vertical" size={20} style={{ width: "100%" }}>
-            {turns.map((turn, i) => (
-              <TurnView key={turn.id} turn={turn} first={i === 0} last={i === turns.length - 1} onFollowUp={send} />
-            ))}
-          </Space>
-        ) : (
-          <PageTasks subjects={pageSubjects} />
-        )}
-      </div>
-      {behind && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-end pr-4">
-          <ZButton variant="secondary" size="sm" leadingIcon={ConsoleIcon.chevronDown} className="pointer-events-auto shadow-md" onClick={jumpToLatest}>
-            {t("panel.jumpToLatest")}
-          </ZButton>
-        </div>
-      )}
-      </div>
-      <div style={{ borderTop: "1px solid rgba(0,0,0,0.06)", padding: 12 }} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
-        {!thread && pageSubjects.length > 0 && (
-          <Space size={4} wrap style={{ marginBottom: 8 }} aria-label={t("panel.about")}>
-            <Text type="secondary" style={{ fontSize: 12 }}>{t("panel.about")}</Text>
-            {pageSubjects.map((p) => (
-              <Tag.CheckableTag key={`${p.subject.kind}:${p.subject.label}`} checked={sameSubject(about, p.subject)} onChange={(on) => setPicked(on ? p.subject : null)}>
-                {t(`subject.${p.subject.kind}`)} {p.subject.label}
-              </Tag.CheckableTag>
-            ))}
-          </Space>
-        )}
-        {thread?.subject && (
-          <Text type="secondary" style={{ display: "block", fontSize: 12, marginBottom: 8 }}>
-            {t("panel.threadAbout", { subject: `${t(`subject.${thread.subject.kind}`)} ${thread.subject.label}` })}
-          </Text>
-        )}
-        {images.length > 0 && (
-          <div className="mb-2 flex flex-wrap gap-2" aria-label={t("panel.attached")}>
-            {images.map((url, i) => (
-              <div key={i} className="relative">
-                <img src={url} alt={t("panel.imageAlt", { n: i + 1 })} className="h-14 w-14 rounded-md border border-border object-cover" />
-                <ZButton variant="secondary" size="xs" iconOnly className="absolute -right-2 -top-2" aria-label={t("panel.removeImage", { n: i + 1 })}
-                  onClick={() => setImages((all) => all.filter((_, j) => j !== i))}>
-                  <ConsoleIcon.close />
-                </ZButton>
-              </div>
-            ))}
+    <Dialog open={open} modal={false} disablePointerDismissal onOpenChange={onOpenChange}>
+      <DialogContent
+        placement="right"
+        showCloseButton={false}
+        backdropClassName="hidden"
+        className="assistant-panel flex flex-col overflow-hidden rounded-none border-l border-border p-0"
+        style={{ right: 0, width: "var(--assistant-panel-width)", maxWidth: "100vw" }}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4 py-3">
+          <DialogTitle className="flex min-w-0 items-center gap-2 text-body font-semibold text-fg-default">
+            <ConsoleIcon.assistant size={16} aria-hidden="true" className="shrink-0" />
+            <span>{t("title")}</span>
+            <span className="text-label font-normal text-fg-muted">{t("panel.shortcut")}</span>
+          </DialogTitle>
+          <div className="flex shrink-0 items-center gap-1">
+            {streaming && <Button variant="secondary" size="sm" onClick={assistant.stop}>{t("stop")}</Button>}
+            <Button variant="ghost" size="sm" iconOnly active={showThreads} title={t("panel.history")} onClick={() => setShowThreads((v) => !v)} aria-label={t("panel.history")} aria-pressed={showThreads}>
+              <ConsoleIcon.history />
+            </Button>
+            {turns.length > 0 && !streaming && (
+              <Tooltip content={t("panel.newThread")}>
+                <Button variant="ghost" size="sm" iconOnly onClick={() => { assistant.reset(); setPicked(undefined); setShowThreads(false); }} aria-label={t("panel.newThread")}>
+                  <ConsoleIcon.add />
+                </Button>
+              </Tooltip>
+            )}
+            <Button variant="ghost" size="sm" iconOnly onClick={() => setOpen(false)} aria-label={t("panel.close")}>
+              <ConsoleIcon.close />
+            </Button>
           </div>
-        )}
-        {imageNote && <p role="status" className="mb-2 mt-0 text-xs text-fg-muted">{imageNote}</p>}
-        <PermissionModeSelect />
-        <Space.Compact style={{ width: "100%" }}>
-          {imageLimit && (
-            <>
-              <input ref={fileInput} type="file" accept={IMAGE_TYPES.join(",")} multiple hidden aria-label={t("panel.attachImage")}
-                onChange={(e) => { void attach([...(e.target.files ?? [])]); e.target.value = ""; }} />
-              <ZButton variant="secondary" size="md" iconOnly title={t("panel.attachHint")} onClick={() => fileInput.current?.click()} disabled={streaming || images.length >= imageLimit.per_message} aria-label={t("panel.attachImage")}>
-                <ConsoleIcon.imageAdd />
-              </ZButton>
-            </>
+        </div>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div ref={attachMessages} onScroll={onScroll} data-testid="assistant-messages" className="flex-1 overflow-y-auto p-4">
+            {showThreads ? (
+              <ThreadList
+                threads={assistant.threads}
+                current={assistant.threadID}
+                disabled={streaming}
+                onOpen={(id) => { assistant.openThread(id); setShowThreads(false); }}
+                onDelete={assistant.deleteThread}
+              />
+            ) : thread ? (
+              <div className="flex w-full flex-col gap-5">
+                {turns.map((turn, i) => (
+                  <TurnView key={turn.id} turn={turn} first={i === 0} last={i === turns.length - 1} onFollowUp={send} />
+                ))}
+              </div>
+            ) : (
+              <PageTasks subjects={pageSubjects} />
+            )}
+          </div>
+          {behind && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-end pr-4">
+              <Button variant="secondary" size="sm" leadingIcon={ConsoleIcon.chevronDown} className="pointer-events-auto shadow-md" onClick={jumpToLatest}>
+                {t("panel.jumpToLatest")}
+              </Button>
+            </div>
           )}
-          <Input.TextArea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onPaste={onPaste}
-            onPressEnter={(e) => { if (!e.shiftKey) { e.preventDefault(); send(draft, images); } }}
-            autoSize={{ minRows: 1, maxRows: 4 }}
-            placeholder={thread ? t("panel.followUpPlaceholder") : t("panel.askPlaceholder")}
-            aria-label={t("panel.input")}
-            disabled={streaming}
-          />
-          <Button type="primary" icon={<SendOutlined />} onClick={() => send(draft, images)} disabled={streaming || (!draft.trim() && !images.length)} aria-label={t("panel.send")} />
-        </Space.Compact>
-      </div>
-    </Drawer>
+        </div>
+        <div className="shrink-0 border-t border-border-subtle p-3" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+          {!thread && pageSubjects.length > 0 && (
+            <div role="group" aria-label={t("panel.about")} className="mb-2 flex flex-wrap items-center gap-1">
+              <span className="text-label text-fg-muted">{t("panel.about")}</span>
+              {pageSubjects.map((p) => {
+                const selected = sameSubject(about, p.subject);
+                return (
+                  <Button
+                    key={`${p.subject.kind}:${p.subject.label}`}
+                    type="button"
+                    variant={selected ? "primary" : "tertiary"}
+                    size="xs"
+                    aria-pressed={selected}
+                    onClick={() => setPicked(selected ? null : p.subject)}
+                  >
+                    {t(`subject.${p.subject.kind}`)} {p.subject.label}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+          {thread?.subject && (
+            <p className="mb-2 mt-0 text-label text-fg-muted">
+              {t("panel.threadAbout", { subject: `${t(`subject.${thread.subject.kind}`)} ${thread.subject.label}` })}
+            </p>
+          )}
+          {images.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-2" aria-label={t("panel.attached")}>
+              {images.map((url, i) => (
+                <div key={i} className="relative">
+                  <img src={url} alt={t("panel.imageAlt", { n: i + 1 })} className="h-14 w-14 rounded-md border border-border object-cover" />
+                  <Button variant="secondary" size="xs" iconOnly className="absolute -right-2 -top-2" aria-label={t("panel.removeImage", { n: i + 1 })}
+                    onClick={() => setImages((all) => all.filter((_, j) => j !== i))}>
+                    <ConsoleIcon.close />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+          {imageNote && <p role="status" className="mb-2 mt-0 text-label text-fg-muted">{imageNote}</p>}
+          <PermissionModeSelect />
+          <div className="flex w-full items-end gap-1.5">
+            {imageLimit && (
+              <>
+                <input ref={fileInput} type="file" accept={IMAGE_TYPES.join(",")} multiple hidden aria-label={t("panel.attachImage")}
+                  onChange={(e) => { void attach([...(e.target.files ?? [])]); e.target.value = ""; }} />
+                <Button variant="secondary" size="md" iconOnly title={t("panel.attachHint")} onClick={() => fileInput.current?.click()} disabled={streaming || images.length >= imageLimit.per_message} aria-label={t("panel.attachImage")}>
+                  <ConsoleIcon.imageAdd />
+                </Button>
+              </>
+            )}
+            <AutoTextarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onPaste={onPaste}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
+                  send(draft, images);
+                }
+              }}
+              minRows={1}
+              maxRows={4}
+              className="flex-1 py-1.5"
+              placeholder={thread ? t("panel.followUpPlaceholder") : t("panel.askPlaceholder")}
+              aria-label={t("panel.input")}
+              disabled={streaming}
+            />
+            <Button variant="primary" size="md" iconOnly onClick={() => send(draft, images)} disabled={streaming || (!draft.trim() && !images.length)} aria-label={t("panel.send")}>
+              <SendIcon />
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -238,9 +307,9 @@ function ThreadList({ threads, current, disabled, onOpen, onDelete }: { threads:
                 <span className="w-full truncate text-sm text-fg-default">{thread.title || t("panel.untitled")}</span>
                 <span className="text-xs text-fg-muted">{when.format(thread.updatedAt)}</span>
               </button>
-              <ZButton variant="ghost" size="sm" iconOnly className="hover:text-fg-danger" disabled={disabled && thread.id === current} onClick={() => onDelete(thread.id)} aria-label={t("panel.deleteThread", { title: thread.title })}>
+              <Button variant="ghost" size="sm" iconOnly className="hover:text-fg-danger" disabled={disabled && thread.id === current} onClick={() => onDelete(thread.id)} aria-label={t("panel.deleteThread", { title: thread.title })}>
                 <ConsoleIcon.delete />
-              </ZButton>
+              </Button>
             </li>
           ))}
         </ul>
@@ -256,27 +325,37 @@ function PageTasks({ subjects }: { subjects: PageSubject[] }) {
   const { start } = useAssistant();
   const ordered = [...subjects.filter((s) => s.attention), ...subjects.filter((s) => !s.attention)].filter((s) => s.tasks.length);
   if (ordered.length === 0) {
-    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<Space direction="vertical" size={4}><span>{t("panel.emptyTitle")}</span><Text type="secondary" style={{ fontSize: 12 }}>{t("panel.emptyHint")}</Text></Space>} />;
+    return (
+      <Empty reason="first-use" scope="section" density="compact">
+        <EmptyHeader>
+          <EmptyTitle>{t("panel.emptyTitle")}</EmptyTitle>
+          <EmptyDescription className="text-label">{t("panel.emptyHint")}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
   }
   return (
-    <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      <Text strong>{t("panel.onThisPage")}</Text>
+    <div className="flex w-full flex-col gap-3">
+      <span className="font-semibold text-fg-default">{t("panel.onThisPage")}</span>
       {ordered.map((p) => (
-        <div key={`${p.subject.kind}:${p.subject.label}`} style={{ border: "1px solid rgba(0,0,0,0.08)", borderRadius: 6, padding: 12 }}>
-          <Space direction="vertical" size={8} style={{ width: "100%" }}>
-            <Text>{t(`subject.${p.subject.kind}`)} <Text strong>{p.subject.label}</Text></Text>
-            {p.attention && <Text type="warning"><WarningOutlined /> {p.attention}</Text>}
-            <Space size={8} wrap>
-              {p.tasks.map((task) => (
-                <Button key={task} size="small" type={p.attention ? "primary" : "default"} onClick={() => start(task, p.subject)}>
-                  {t(`task.${task}.action`)}
-                </Button>
-              ))}
-            </Space>
-          </Space>
+        <div key={`${p.subject.kind}:${p.subject.label}`} className="flex w-full flex-col gap-2 rounded-md border border-border-subtle p-3">
+          <span className="text-fg-default">{t(`subject.${p.subject.kind}`)} <strong className="font-semibold">{p.subject.label}</strong></span>
+          {p.attention && (
+            <span className="inline-flex items-center gap-1.5 text-fg-warning">
+              <WarningIcon size={14} aria-hidden="true" className="shrink-0" />
+              <span>{p.attention}</span>
+            </span>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {p.tasks.map((task) => (
+              <Button key={task} size="sm" variant={p.attention ? "primary" : "tertiary"} onClick={() => start(task, p.subject)}>
+                {t(`task.${task}.action`)}
+              </Button>
+            ))}
+          </div>
         </div>
       ))}
-    </Space>
+    </div>
   );
 }
 
@@ -291,7 +370,7 @@ function TurnView({ turn, first, last, onFollowUp }: { turn: Turn; first: boolea
   const confirmed = turn.confirmActions ? t("panel.confirmedTurn", { count: turn.confirmActions.length }) : "";
   return (
     <section aria-label={turn.question || (turn.confirmActions ? confirmed : t(`task.${turn.task}.title`))}>
-      <Space direction="vertical" size={8} style={{ width: "100%" }}>
+      <div className="flex w-full flex-col gap-2">
         {turn.images?.length ? (
           <div className="ml-auto flex flex-wrap justify-end gap-2" aria-label={t("panel.attached")}>
             {turn.images.map((url, i) => (
@@ -300,57 +379,66 @@ function TurnView({ turn, first, last, onFollowUp }: { turn: Turn; first: boolea
           </div>
         ) : null}
         {turn.question ? (
-          <div style={{ ...onBrandSelectionStyle, alignSelf: "flex-end", marginLeft: "auto", maxWidth: "85%", background: "#1f5fd6", color: "#fff", padding: "6px 10px", borderRadius: "10px 10px 2px 10px", whiteSpace: "pre-wrap" }}>
+          <div
+            className="ml-auto max-w-[85%] self-end whitespace-pre-wrap rounded-lg rounded-br-xs px-2.5 py-1.5"
+            style={{ ...onBrandSelectionStyle, background: "#1f5fd6", color: "#fff" }}
+          >
             {turn.question}
           </div>
         ) : turn.confirmActions ? (
           <span className="ml-auto text-label text-fg-muted">{confirmed}</span>
         ) : (
           first && !turn.images?.length && (
-            <Text strong>
+            <span className="font-semibold text-fg-default">
               {t(`task.${turn.task}.title`)}
-              {turn.subject && <Text type="secondary" style={{ fontWeight: 400 }}> · {turn.subject.label}</Text>}
-            </Text>
+              {turn.subject && <span className="font-normal text-fg-muted"> · {turn.subject.label}</span>}
+            </span>
           )
         )}
-        {turn.facts.status === "loading" && <Spin size="small" />}
-        {turn.facts.status === "error" && <Alert type="error" showIcon message={turn.facts.message} />}
+        {turn.facts.status === "loading" && <Spinner label="" />}
+        {turn.facts.status === "error" && <Notice tone="danger" title={turn.facts.message} />}
         {turn.facts.status === "done" && ("findings" in turn.facts.value ? <FindingCards findings={turn.facts.value.findings} /> : <FitTable fit={turn.facts.value.fit} />)}
-        {answer.status === "unconfigured" && <Alert type="info" showIcon message={t("configureFirst")} />}
+        {answer.status === "unconfigured" && <Notice tone="info" title={t("configureFirst")} />}
         {streaming && !live.text && (
-          <Space size={8}>
-            <Spin size="small" />
-            <Text type="secondary">{live.reasoning ? t("thinking") : live.steps.length ? t("investigating") : t("loading")}</Text>
-          </Space>
+          <Spinner label={live.reasoning ? t("thinking") : live.steps.length ? t("investigating") : t("loading")} />
         )}
         <StepList steps={live.steps} />
         {streaming && !live.text && live.reasoning && <ReasoningTail text={live.reasoning} label={t("reasoning")} />}
         {live.reasoning && !(streaming && !live.text) && (
-          <details>
-            <summary style={{ cursor: "pointer", fontSize: 12, color: "rgba(0,0,0,0.55)" }}>{t("reasoning")}</summary>
-            <div style={{ whiteSpace: "pre-wrap", fontSize: 12, color: "rgba(0,0,0,0.55)", marginTop: 4 }}>{live.reasoning}</div>
+          <details data-turn={turn.id}>
+            <summary className="cursor-pointer text-label text-fg-muted">{t("reasoning")}</summary>
+            <div className="mt-1 whitespace-pre-wrap text-label text-fg-muted">{live.reasoning}</div>
           </details>
         )}
         {live.text && (
-          <div aria-live="polite" style={{ background: "#f5f7fa", border: "1px solid #f0f2f5", borderRadius: 2, padding: 12, fontSize: 14 }}>
+          <div aria-live="polite" className="rounded-sm border border-border-subtle bg-surface-raised p-3 text-body text-fg-default
+            [&_.markdown-content]:text-fg-default! [&_.markdown-content_:is(h1,h2,h3,h4,h5,h6,strong)]:text-fg-default!
+            [&_.markdown-content_blockquote]:text-fg-muted! [&_.markdown-content_a]:text-fg-brand!
+            [&_.markdown-content_:is(th,td)]:bg-surface-raised! [&_.markdown-content_th]:text-fg-default!">
             <MarkdownContent content={live.text} />
           </div>
         )}
-        {answer.status === "done" && !live.text && <Text type="secondary">{t("empty")}</Text>}
+        {answer.status === "done" && !live.text && <span className="text-fg-muted">{t("empty")}</span>}
         {answer.status === "done" && <AnswerSummary done={answer.done} tools={live.steps.length} />}
-        {answer.status === "stopped" && <Alert type="warning" showIcon message={t("stopped")} action={<Button size="small" onClick={() => retry(turn.id)}>{t("retry")}</Button>} />}
-        {answer.status === "error" && <Alert type="error" showIcon message={t("requestFailed")} description={answer.message} action={<Button size="small" onClick={() => retry(turn.id)}>{t("retry")}</Button>} />}
+        {answer.status === "stopped" && (
+          <Notice tone="warning" title={t("stopped")} action={<Button variant="secondary" size="sm" onClick={() => retry(turn.id)}>{t("retry")}</Button>} />
+        )}
+        {answer.status === "error" && (
+          <Notice tone="danger" title={t("requestFailed")} action={<Button variant="secondary" size="sm" onClick={() => retry(turn.id)}>{t("retry")}</Button>}>
+            {answer.message}
+          </Notice>
+        )}
         <HeldChanges turn={turn} last={last} />
         {last && answer.status === "done" && followUps[turn.task].length > 0 && (
-          <Space size={[6, 6]} wrap aria-label={t("panel.followUps")}>
+          <div className="flex flex-wrap gap-1.5" aria-label={t("panel.followUps")}>
             {followUps[turn.task].map((key) => (
-              <Button key={key} size="small" onClick={() => onFollowUp(t(`followUp.${turn.task}.${key}`))}>
+              <Button key={key} variant="tertiary" size="sm" contentSized className="text-left" labelClassName="whitespace-normal" onClick={() => onFollowUp(t(`followUp.${turn.task}.${key}`))}>
                 {t(`followUp.${turn.task}.${key}`)}
               </Button>
             ))}
-          </Space>
+          </div>
         )}
-      </Space>
+      </div>
     </section>
   );
 }

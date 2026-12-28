@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
 
@@ -82,6 +83,8 @@ type Config struct {
 	// APIRepo serves operator and client API requests without a leadership
 	// term; nil falls back to the service's executor repo.
 	APIRepo Repo
+	// Proxies decides whose X-Forwarded-For headers /v1 audit events trust.
+	Proxies *auth.ProxyTrust
 	Log     *slog.Logger
 }
 

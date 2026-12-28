@@ -1,6 +1,7 @@
 import DetailSection from "../components/detail/DetailSection";
 import StartupStatusIcon, { type StartupStatus } from "./StartupStatusIcon";
-import { Space, Tooltip, Typography, message } from "antd";
+import { message } from "../ui-kit/feedback";
+import { Tooltip } from "../components/ui/tooltip";
 import { Button, Progress } from "../pages/DeploymentControls";
 import { storageDetailPath } from "./storage/storageLinks";
 import { useEffect, useState } from "react";
@@ -30,7 +31,7 @@ export function PreparationLabel({ item }: { item: ModelNodePresence }) {
 // wording is shared by the drawer and the list row.
 export function RetryHint() {
   const { t } = useTranslation("deployments");
-  return <Typography.Text type="secondary">{t("preparation.noAutoRetry")}</Typography.Text>;
+  return <span className="text-fg-muted">{t("preparation.noAutoRetry")}</span>;
 }
 
 function isDownloading(item: ModelNodePresence) {
@@ -108,30 +109,30 @@ export function DeploymentPreparation({ dep, rows, onChanged }: { dep?: Deployme
       const failed = view?.reason === "MODEL_PREPARATION_FAILED";
       const diskFull = view?.reason === "MODEL_CACHE_DISK_FULL";
       return <div key={key} className="mt-2 first:mt-0">
-        <Space wrap>
+        <div className="inline-flex items-center gap-2 flex-wrap">
           <StartupStatusIcon status={ready ? "done" : transferStatus(item)} />
-          <Typography.Text strong>{sharedDownload ? item.storage_name || t("preparation.storage") : item.node_name || item.node_uuid.slice(0, 12)}</Typography.Text>
-          {item.model_name && <Typography.Text>{item.model_name}</Typography.Text>}
-          <Typography.Text type={ready ? "success" : view?.reason && view.reason !== "MODEL_PREPARATION_WAITING" ? "warning" : "secondary"}><PreparationLabel item={item} /></Typography.Text>
+          <span className="font-semibold">{sharedDownload ? item.storage_name || t("preparation.storage") : item.node_name || item.node_uuid.slice(0, 12)}</span>
+          {item.model_name && <span>{item.model_name}</span>}
+          <span className={ready ? "text-fg-success" : view?.reason && view.reason !== "MODEL_PREPARATION_WAITING" ? "text-fg-warning" : "text-fg-muted"}><PreparationLabel item={item} /></span>
           {ready && item.size_bytes > 0 && <span className="text-fg-muted">{formatBytes(item.size_bytes)}</span>}
-          {compact && <Typography.Text type="secondary">{measurable ? `${percent}%` : t("detailLayout.transferred", { size: formatBytes(transmitted) })}</Typography.Text>}
+          {compact && <span className="text-fg-muted">{measurable ? `${percent}%` : t("detailLayout.transferred", { size: formatBytes(transmitted) })}</span>}
           {!sharedDownload && item.storage_id && <Link to={storageDetailPath(item.storage_id)}>{item.storage_name || t("preparation.storage")}</Link>}
-        </Space>
+        </div>
         {downloading && measurable && <Progress aria-label={t("detailLayout.modelDownload")} percent={percent} size="small" />}
-        {downloading && <div><Typography.Text type="secondary">
+        {downloading && <div><span className="text-fg-muted">
           {origin ? `${"node" in origin ? t("detail.modelFromNode", { node: origin.node }) : t("detail.modelFromHost", { host: origin.host })} · ` : ""}
           {measurable ? `${formatBytes(item.downloaded)} / ${formatBytes(item.size_bytes)}` : `${formatBytes(item.downloaded)} · ${t("preparation.unknownTotal")}`}
           {item.retry ? ` · ${retryText(t, item.retry)}` : item.rate_bps > 0 ? ` · ${rateLabel(item.rate_bps)}` : ""}
           {!item.retry && measurable && eta > 0 ? ` · ${remainingText(t, eta)}` : ""}
-        </Typography.Text></div>}
-        {!ready && view?.retryable && <Space wrap>
+        </span></div>}
+        {!ready && view?.retryable && <div className="inline-flex items-center gap-2 flex-wrap">
           <Button aria-label={t("preparation.retry")} size="small" loading={busy === `${item.node_uuid}:${item.model_id}:${item.storage_id}`} disabled={busy !== null} onClick={() => void retry(item)}>{t("preparation.retry")}</Button>
           <RetryHint />
-        </Space>}
-        {!ready && failed && !view?.retryable && <Typography.Text type="secondary">{t("preparation.retryUnavailable")}</Typography.Text>}
+        </div>}
+        {!ready && failed && !view?.retryable && <span className="text-fg-muted">{t("preparation.retryUnavailable")}</span>}
         {/* A retry already says where the download is, once and in the user's language. */}
-        {!ready && item.message && !item.retry && ((!compact && !origin) || failed || diskFull) && <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>{item.message}</Typography.Paragraph>}
-        {!ready && view?.reason === "MODEL_COPY_STALLED" && <Typography.Paragraph className="flex items-center gap-1">{t("preparation.idle", { seconds: view.idle_seconds })} · {t("preparation.waitForIO")}<HelpTip content={t("preparation.waitForIOHelp")} /></Typography.Paragraph>}
+        {!ready && item.message && !item.retry && ((!compact && !origin) || failed || diskFull) && <p className="text-fg-muted" style={{ marginBottom: 0 }}>{item.message}</p>}
+        {!ready && view?.reason === "MODEL_COPY_STALLED" && <p className="flex items-center gap-1">{t("preparation.idle", { seconds: view.idle_seconds })} · {t("preparation.waitForIO")}<HelpTip content={t("preparation.waitForIOHelp")} /></p>}
       </div>;
     })}
     {imageTarget && <div className="mt-2 first:mt-0"><DeploymentImageProgress
@@ -156,10 +157,10 @@ export function ListPreparationAction({ item, onChanged }: { item: ModelNodePres
       catch (error) { message.error(apiErrorText(tCommon, error)); }
       finally { setBusy(false); }
     };
-    return <Tooltip title={t("preparation.noAutoRetry")}>
+    return <Tooltip content={t("preparation.noAutoRetry")}>
       <Button size="small" type="link" loading={busy} aria-label={t("preparation.retry")} onClick={() => void retry()}>{t("preparation.retry")}</Button>
     </Tooltip>;
   }
   if (view?.reason !== "MODEL_PREPARATION_FAILED") return null;
-  return <Tooltip title={t("preparation.retryUnavailable")}><Typography.Text type="secondary" style={{ fontSize: "var(--font-size-label)" }}>{t("preparation.retryUnavailableShort")}</Typography.Text></Tooltip>;
+  return <Tooltip content={t("preparation.retryUnavailable")}><span className="text-fg-muted" style={{ fontSize: "var(--font-size-label)" }}>{t("preparation.retryUnavailableShort")}</span></Tooltip>;
 }

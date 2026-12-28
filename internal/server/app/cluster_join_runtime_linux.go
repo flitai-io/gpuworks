@@ -46,7 +46,7 @@ func OpenPersistedJoinedStore(ctx context.Context, cfg Config, b *bus.Bus) (_ *s
 	if err := session.WaitReady(ctx); err != nil {
 		return nil, err
 	}
-	st, err := store.OpenOwnedJoinedMemberStore(ctx, session.Database(), b, session.Close)
+	st, err := store.OpenOwnedJoinedMemberStoreWith(ctx, session.Database(), b, session.Close, store.OpenOptions{Audit: AuditEnabled(cfg.Extensions)})
 	if err != nil {
 		return nil, err
 	}

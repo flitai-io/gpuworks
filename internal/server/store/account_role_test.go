@@ -24,7 +24,7 @@ type roleRig struct {
 func newRoleRig(t *testing.T) roleRig {
 	t.Helper()
 	st := newTestStore(t)
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Create(&Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
@@ -35,10 +35,10 @@ func newRoleRig(t *testing.T) roleRig {
 		t.Fatal(err)
 	}
 	var err error
-	if rig.token, _, err = st.InTenant(2).CreatePlatformToken(rig.worker.ID, "ci", PlatformTokenRead, nil); err != nil {
+	if rig.token, _, err = st.InTenant(2).CreatePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), rig.worker.ID, "ci", PlatformTokenRead, nil); err != nil {
 		t.Fatal(err)
 	}
-	if rig.apiKey, err = st.InTenant(2).CreateAPIKey("worker-key", rig.worker.ID); err != nil {
+	if rig.apiKey, err = st.InTenant(2).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "worker-key", rig.worker.ID); err != nil {
 		t.Fatal(err)
 	}
 	return rig
@@ -84,7 +84,7 @@ func TestGrantAndRevokeAdminInAnotherTenant(t *testing.T) {
 	if err := rig.st.DB().Model(&User{}).Where("id = ?", rig.worker.ID).Update("updated_at", before).Error; err != nil {
 		t.Fatal(err)
 	}
-	granted, err := tenant.GrantAdmin(rig.worker.ID)
+	granted, err := tenant.GrantAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), rig.worker.ID)
 	if err != nil || granted.Role != auth.RoleAdmin || !granted.UpdatedAt.After(before) {
 		t.Fatalf("grant = %+v, %v", granted, err)
 	}
@@ -103,28 +103,28 @@ func TestGrantAndRevokeAdminInAnotherTenant(t *testing.T) {
 		t.Fatalf("an administrator's actions = %+v, %v; want revoke only", views, err)
 	}
 
-	again, err := tenant.GrantAdmin(rig.worker.ID)
+	again, err := tenant.GrantAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), rig.worker.ID)
 	if err != nil || again.Role != auth.RoleAdmin || !again.UpdatedAt.Equal(granted.UpdatedAt) {
 		t.Fatalf("a second grant = %+v, %v; want the account as it is", again, err)
 	}
 
-	if _, err := tenant.DisableUser(rig.worker.ID); err != nil {
+	if _, err := tenant.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), rig.worker.ID); err != nil {
 		t.Fatal(err)
 	}
-	revoked, err := tenant.RevokeAdmin(rig.worker.ID)
+	revoked, err := tenant.RevokeAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), rig.worker.ID)
 	if err != nil || revoked.Role != memberRole || revoked.DisabledAt == nil {
 		t.Fatalf("revoking a disabled administrator = %+v, %v", revoked, err)
 	}
 	if ev := <-sub.C(); ev.Key != strconv.FormatUint(uint64(rig.worker.ID), 10) || ev.Reason != "role-changed" {
 		t.Fatalf("event after the revoke = %+v", ev)
 	}
-	if _, err := tenant.EnableUser(rig.worker.ID); err != nil {
+	if _, err := tenant.EnableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), rig.worker.ID); err != nil {
 		t.Fatal(err)
 	}
 	if token, key := rig.roles(t); token != memberRole || key != memberRole {
 		t.Fatalf("after the revoke: token %q, key %q", token, key)
 	}
-	if again, err := tenant.RevokeAdmin(rig.worker.ID); err != nil || again.Role != memberRole {
+	if again, err := tenant.RevokeAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), rig.worker.ID); err != nil || again.Role != memberRole {
 		t.Fatalf("a second revoke = %+v, %v", again, err)
 	}
 	select {
@@ -136,8 +136,14 @@ func TestGrantAndRevokeAdminInAnotherTenant(t *testing.T) {
 	}
 
 	for name, err := range map[string]error{
-		"a missing account": func() error { _, err := tenant.GrantAdmin(999999); return err }(),
-		"another tenant's":  func() error { _, err := tenant.RevokeAdmin(1); return err }(),
+		"a missing account": func() error {
+			_, err := tenant.GrantAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), 999999)
+			return err
+		}(),
+		"another tenant's": func() error {
+			_, err := tenant.RevokeAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), 1)
+			return err
+		}(),
 	} {
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s = %v, want ErrNotFound", name, err)
@@ -163,8 +169,8 @@ func TestTheDefaultTenantsRolesAreFixed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for name, change := range map[string]func(uint) (*User, error){"grant": tenant.GrantAdmin, "revoke": tenant.RevokeAdmin} {
-			if _, err := change(id); !errors.Is(err, ErrPlatformAdminRoleFixed) {
+		for name, change := range map[string]func(Audit, uint) (*User, error){"grant": tenant.GrantAdmin, "revoke": tenant.RevokeAdmin} {
+			if _, err := change(SystemAudit(AuditSourceSeed, "tests.prepare"), id); !errors.Is(err, ErrPlatformAdminRoleFixed) {
 				t.Errorf("%s on %s = %v, want ErrPlatformAdminRoleFixed", name, before.Username, err)
 			}
 		}
@@ -177,7 +183,7 @@ func TestTheDefaultTenantsRolesAreFixed(t *testing.T) {
 			t.Fatalf("%s's actions = %+v, %v; want neither", before.Username, views, err)
 		}
 	}
-	if _, err := tenant.GrantAdmin(999999); !errors.Is(err, ErrNotFound) {
+	if _, err := tenant.GrantAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), 999999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a missing default-tenant account = %v, want ErrNotFound", err)
 	}
 }

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
-import { Alert, Card, Col, Row, Segmented, Space, Typography } from "antd";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type MemberCoverage, type MetricPoint, type MetricSeries } from "../../api";
 import type { NetworkDetail, NetworkNode } from "../../networkTypes";
 import TimeSeriesChart from "../../components/TimeSeriesChart";
 import { MemberCoverageNotice } from "../../components/MemberCoverageNotice";
+import { Skeleton } from "../../components/ui/skeleton";
+import { Notice } from "../../ui-kit/Notice";
+import { Segmented } from "../../ui-kit/Segmented";
 import { rangeWindow } from "../../monitorRange";
 import { formatBitRate, isAcceleratorRDMA, isHostRDMA } from "./networkDisplay";
 
@@ -100,41 +102,51 @@ export default function NetworkMonitorPanel({ network }: { network: NetworkDetai
   }, [data, nodes, network.type, network.roles, t]);
 
   return (
-    <Space direction="vertical" size={16} style={{ width: "100%" }}>
-      <Space wrap>
-        <Segmented value={range} onChange={(v) => setRange(v as Range)} options={[...RANGES]} size="small" />
-        <Typography.Text type="secondary">{t("monitor.scope")}</Typography.Text>
-      </Space>
-      {error && <Alert type="error" showIcon message={t("monitor.loadFailed", { detail: error })} />}
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented label={t("tabs.monitor")} value={range} onChange={(v) => setRange(v as Range)} options={RANGES.map((value) => ({ value, label: value }))} />
+        <span className="text-body text-fg-muted">{t("monitor.scope")}</span>
+      </div>
+      {error && <Notice tone="danger" title={t("monitor.loadFailed", { detail: error })} />}
       <MemberCoverageNotice coverages={coverage} />
       {nodes.length === 0 ? (
-        <Typography.Text type="secondary">{t("detail.noNodes")}</Typography.Text>
+        <span className="text-body text-fg-muted">{t("detail.noNodes")}</span>
       ) : (
-        <Row gutter={[16, 16]}>
+        // One chart per row: two side by side are too narrow to read in the detail drawer.
+        <>
           {charts.map((chart) => (
-            // One chart per row: two side by side are too narrow to read in the detail drawer.
-            <Col span={24} key={chart.key}>
-              <Card size="small" title={chart.title} extra={chart.hint && <Typography.Text type="secondary" style={{ fontWeight: 400 }}>{chart.hint}</Typography.Text>}>
-                <TimeSeriesChart
-                  height={200}
-                  series={chart.series}
-                  xRange={queryWindow}
-                  valueFmt={chart.rate ? formatBitRate : (v) => `${v.toFixed(v < 10 ? 1 : 0)}/s`}
-                  seriesName={(labels) => labels.node}
-                  group={`network-${network.id}`}
-                />
-              </Card>
-            </Col>
+            <ChartPanel key={chart.key} title={chart.title} hint={chart.hint}>
+              <TimeSeriesChart
+                height={200}
+                series={chart.series}
+                xRange={queryWindow}
+                valueFmt={chart.rate ? formatBitRate : (v) => `${v.toFixed(v < 10 ? 1 : 0)}/s`}
+                seriesName={(labels) => labels.node}
+                group={`network-${network.id}`}
+              />
+            </ChartPanel>
           ))}
-          {!data && !error && <Col span={24}><Card size="small" loading /></Col>}
-        </Row>
+          {!data && !error && <div aria-busy="true" className="flex flex-col gap-2 rounded-xl border border-border-subtle p-4"><Skeleton className="h-4 w-2/5" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-full" /></div>}
+        </>
       )}
       {network.type === "host_ethernet" && network.roles.includes("compute") && (
-        <Alert type="info" showIcon message={t("monitor.computeEthernet")} />
+        <Notice title={t("monitor.computeEthernet")} />
       )}
       {isAcceleratorRDMA(network.type) && (
-        <Alert type="info" showIcon message={t("monitor.acceleratorNote")} />
+        <Notice title={t("monitor.acceleratorNote")} />
       )}
-    </Space>
+    </div>
+  );
+}
+
+function ChartPanel({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="min-w-0 rounded-xl border border-border-subtle bg-surface-floating p-4">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h3 className="text-body font-semibold text-fg-default">{title}</h3>
+        {hint && <span className="text-label text-fg-muted">{hint}</span>}
+      </div>
+      {children}
+    </section>
   );
 }

@@ -13,7 +13,8 @@ const (
 	// ResultLength is a 2xx reply copied whole that the engine stopped at
 	// the request's output limit (finish_reason "length").
 	ResultLength Result = "length"
-	// ResultClientClosed is a 2xx reply the client stopped reading.
+	// ResultClientClosed is a reply the client stopped reading (either
+	// before any upstream status arrived, or mid-2xx reply).
 	ResultClientClosed Result = "client_closed"
 	// ResultInterrupted is a 2xx reply whose connection was cut before its
 	// end.
@@ -34,10 +35,10 @@ const FinishLength = "length"
 // ResultOf classifies a finished request.
 func ResultOf(r Request) Result {
 	switch {
+	case r.Outcome == OutcomeClientClosed && (r.Status == 0 || (r.Status >= 200 && r.Status < 300)):
+		return ResultClientClosed
 	case r.Outcome == OutcomeUpstreamError || r.Status < 200 || r.Status >= 300:
 		return ResultError
-	case r.Outcome == OutcomeClientClosed:
-		return ResultClientClosed
 	case r.Outcome == OutcomeTruncated:
 		return ResultInterrupted
 	case r.FinishReason == FinishLength:

@@ -85,7 +85,7 @@ func TestApplyBenchmarkStatusPersistsVerdictOnlyWithExplicitStopReason(t *testin
 	}
 	defer st.Close()
 	st.SetBenchmarkVerdictFunc(ComputeVerdict)
-	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", Mode: "grid", Search: `{"concurrency":1}`}, store.BenchmarkConflictStart)
+	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{LoadOrigin: "server", Mode: "grid", Search: `{"concurrency":1}`}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestApplyBenchmarkStatusPersistsVerdictOnlyWithExplicitStopReason(t *testin
 		t.Fatalf("verdict=%q parsed=%+v err=%v", got.Verdict, verdict, err)
 	}
 
-	legacy, _ := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, store.BenchmarkConflictStart)
+	legacy, _ := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, store.BenchmarkConflictStart)
 	if err := st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: legacy.ID, State: "done"}); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestBenchmarkEvidenceGridVerdictPersistsSharedEligibility(t *testing.T) {
 			}
 			defer st.Close()
 			st.SetBenchmarkVerdictFunc(ComputeVerdict)
-			run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", Mode: "grid", Search: tc.search}, store.BenchmarkConflictStart)
+			run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{LoadOrigin: "server", Mode: "grid", Search: tc.search}, store.BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}

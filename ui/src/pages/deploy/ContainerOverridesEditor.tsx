@@ -1,16 +1,11 @@
-import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
-import {
-  Button,
-  Checkbox,
-  Col,
-  Form,
-  Input,
-  InputNumber,
-  Row,
-  Select,
-  Space,
-} from "antd";
-import { useReducer } from "react";
+import { Input } from "../../components/ui/input";
+import { Button } from "../../components/ui/button";
+import { MultiSelect } from "../../ui-kit/MultiSelect";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { Checkbox } from "../../pages/DeploymentControls";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { useDeployFormInstance, useDeployWatch, DeployField, DeployList } from "../../ui-kit/form/DeployForm";
+import { useReducer, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { api, usePolling } from "../../api";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
@@ -59,11 +54,12 @@ export default function ContainerOverridesEditor({
   startTimeoutDefaultSec,
 }: Props) {
   const { t } = useTranslation("deploy");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
+  const pastedArgs = useRef<string[] | null>(null);
   const shmDefaultGiB = shmDefaultBytes ? shmDefaultBytes / gib : undefined;
   // A stated size is what the draft resolves to, so it says nothing about what
   // an empty field would take.
-  const shmStated = Form.useWatch(shmName, { form, preserve: true });
+  const shmStated = useDeployWatch(shmName, { form, preserve: true });
   const shmResolvedGiB =
     shmResolvedBytes && !shmStated
       ? +(shmResolvedBytes / gib).toFixed(2)
@@ -75,27 +71,21 @@ export default function ContainerOverridesEditor({
   // writes the form without re-rendering this component, so it asks to.
   const [, rerender] = useReducer((count: number) => count + 1, 0);
   return (
-    <Space direction="vertical" size={8} style={{ width: "100%" }}>
-      <Form.Item
+    <div style={{ width: "100%" }} className="inline-flex flex-col gap-[8px]">
+      <DeployField
         label={t("containerOverrides.environment")}
         htmlFor={envAddID}
         extra={t("containerOverrides.environmentHelp")}
         style={{ marginBottom: 0 }}
       >
-        <Form.List name={envName}>
+        <DeployList name={envName}>
           {(fields, { add, remove }, { errors }) => (
-            <Space direction="vertical" style={{ width: "100%" }} size={4}>
+            <div style={{ width: "100%" }} className="inline-flex flex-col gap-[4px]">
               {fields.map(({ key, ...field }) => (
-                <Row
-                  className="image-defaults-env-row"
-                  key={key}
-                  gutter={8}
-                  align="middle"
-                >
-                  <Col flex="1">
-                    <Form.Item
-                      {...field}
-                      name={[field.name, "key"]}
+                <div className="flex items-center gap-2 flex-wrap image-defaults-env-row" key={key}>
+                  <div style={{ flex: "1" }}>
+                    <DeployField
+                      name={[envName, field.name, "key"]}
                       rules={[
                         {
                           pattern: /^[A-Za-z_][A-Za-z0-9_]*$/,
@@ -105,30 +95,32 @@ export default function ContainerOverridesEditor({
                       noStyle
                     >
                       <Input placeholder="KEY" />
-                    </Form.Item>
-                  </Col>
-                  <Col flex="2">
-                    <Form.Item {...field} name={[field.name, "value"]} noStyle>
+                    </DeployField>
+                  </div>
+                  <div style={{ flex: "2" }}>
+                    <DeployField name={[envName, field.name, "value"]} noStyle>
                       <Input placeholder="VALUE" />
-                    </Form.Item>
-                  </Col>
-                  <Col>
+                    </DeployField>
+                  </div>
+                  <div>
                     <Button
                       aria-label={t("containerOverrides.deleteEnvironmentAria")}
-                      type="text"
-                      icon={<DeleteOutlined />}
                       onClick={() => remove(field.name)}
-                    />
-                  </Col>
-                </Row>
+                      variant="ghost"
+                      iconOnly
+                    ><ConsoleIcon.delete /></Button>
+                  </div>
+                </div>
               ))}
               <Button
                 id={envAddID}
-                type="dashed"
-                size="small"
-                icon={<PlusOutlined />}
+                size="sm"
                 aria-label={t("containerOverrides.addEnvironment")}
                 onClick={() => add({ key: "", value: "" })}
+                variant="tertiary"
+                dashed
+                leadingIcon={ConsoleIcon.add}
+                className="self-start"
               >
                 {t("containerOverrides.addEnvironment")}
               </Button>
@@ -137,43 +129,59 @@ export default function ContainerOverridesEditor({
                   {errors.join(" · ")}
                 </div>
               )}
-            </Space>
+            </div>
           )}
-        </Form.List>
-      </Form.Item>
-      <Form.Item
+        </DeployList>
+      </DeployField>
+      <DeployField
         label={t("containerOverrides.envUnset")}
         htmlFor={envUnsetID}
         extra={<span className="inline-flex items-center gap-1">{t("containerOverrides.envUnsetLine")}<HelpTip content={t("containerOverrides.envUnsetHelp")} /></span>}
         style={{ marginBottom: 0 }}
       >
-        <Form.Item name={envUnsetName} noStyle>
-          <Select
-            id={envUnsetID}
-            mode="tags"
-            tokenSeparators={[",", " ", "\n"]}
-            placeholder="HF_HUB_OFFLINE"
-            style={{ width: "100%" }}
-          />
-        </Form.Item>
-      </Form.Item>
-      <Form.Item
+        <DeployField name={envUnsetName} noStyle>
+          <MultiSelect id={envUnsetID} placeholder="HF_HUB_OFFLINE" allowCreate separators={[",", " ", "\n"]} clearable={false} />
+        </DeployField>
+      </DeployField>
+      <DeployField
         label={t("containerOverrides.dockerArgs")}
         htmlFor={dockerArgsID}
         extra={t("containerOverrides.dockerArgsHelp")}
         style={{ marginBottom: 0 }}
       >
-        <Form.Item name={dockerArgsName} noStyle>
-          <Select
-            id={dockerArgsID}
-            mode="tags"
-            tokenSeparators={["\n"]}
-            placeholder={t("containerOverrides.dockerArgsPlaceholder")}
-            style={{ width: "100%" }}
-          />
-        </Form.Item>
-      </Form.Item>
-      <Form.Item
+        <div
+          onPasteCapture={event => {
+            const input = event.target;
+            const text = event.clipboardData.getData("text");
+            if (!(input instanceof HTMLInputElement) || input.disabled || !/[\r\n]/.test(text)) return;
+            // MultiSelect clears the editable text after a multi-line paste. Preserve
+            // argument whitespace before it normalizes each line as a tag.
+            const { value, selectionStart, selectionEnd } = input;
+            const lines = value.slice(0, selectionStart ?? value.length) + text + value.slice(selectionEnd ?? value.length);
+            const existing = (form.getFieldValue(dockerArgsName) as string[] | undefined) ?? [];
+            pastedArgs.current = [...new Set([...existing, ...lines.split(/\r\n?|\n/).filter(line => line.trim())])];
+          }}
+          onPaste={() => {
+            // A normalized duplicate may not have triggered onChange at all.
+            const args = pastedArgs.current;
+            pastedArgs.current = null;
+            if (args && args.length !== (form.getFieldValue(dockerArgsName) as string[] | undefined)?.length && args.length) {
+              form.change([dockerArgsName], args);
+            }
+          }}
+        >
+          <DeployField name={dockerArgsName} noStyle normalize={next => pastedArgs.current ?? next}>
+            <MultiSelect
+              id={dockerArgsID}
+              placeholder={t("containerOverrides.dockerArgsPlaceholder")}
+              allowCreate
+              separators={["\n"]}
+              clearable={false}
+            />
+          </DeployField>
+        </div>
+      </DeployField>
+      <DeployField
         label={t("containerOverrides.shm")}
         htmlFor={shmID}
         name={shmName}
@@ -189,17 +197,17 @@ export default function ContainerOverridesEditor({
         }
         style={{ marginBottom: 0 }}
       >
-        <InputNumber
+        <NumberInput
           id={shmID}
           min={0}
           step={1}
           precision={2}
-          suffix="GiB"
           placeholder={shmEmptyGiB ? String(shmEmptyGiB) : undefined}
           style={{ width: 200 }}
+          unit="GiB"
         />
-      </Form.Item>
-      <Form.Item
+      </DeployField>
+      <DeployField
         label={t("containerOverrides.startTimeout")}
         htmlFor={startTimeoutID}
         name={startTimeoutName}
@@ -215,28 +223,19 @@ export default function ContainerOverridesEditor({
         }
         style={{ marginBottom: 0 }}
       >
-        <InputNumber
-          id={startTimeoutID}
-          min={startTimeoutMin}
-          max={startTimeoutMax}
-          step={60}
-          precision={0}
-          suffix={t("containerOverrides.seconds")}
-          placeholder={
+        <NumberInput id={startTimeoutID} min={startTimeoutMin} max={startTimeoutMax} step={60} precision={0} placeholder={
             startTimeoutDefaultSec ? String(startTimeoutDefaultSec) : undefined
-          }
-          style={{ width: 200 }}
-        />
-      </Form.Item>
-      <Form.Item
+          } style={{ width: 200 }} unit={t("containerOverrides.seconds")} />
+      </DeployField>
+      <DeployField
         label={t("containerOverrides.mounts")}
         htmlFor={mountAddID}
         extra={<span className="inline-flex items-center gap-1">{t("containerOverrides.mountsLine")}<HelpTip content={t("containerOverrides.mountsHelp")} /></span>}
         style={{ marginBottom: 0 }}
       >
-        <Form.List name={mountsName}>
+        <DeployList name={mountsName}>
           {(fields, { add, remove }, { errors }) => (
-            <Space direction="vertical" style={{ width: "100%" }} size={4}>
+            <div style={{ width: "100%" }} className="inline-flex flex-col gap-[4px]">
               {fields.map(({ key, ...field }) => {
                 const row = (form.getFieldValue([mountsName, field.name]) ?? {}) as MountRow;
                 const source = mountSource(row);
@@ -260,13 +259,8 @@ export default function ContainerOverridesEditor({
                   rerender();
                 };
                 return (
-                  <Row
-                    className="image-defaults-mount-row"
-                    key={key}
-                    gutter={8}
-                    align="middle"
-                  >
-                    <Col flex="1" style={{ minWidth: 0 }}>
+                  <div className="flex items-center gap-2 flex-wrap image-defaults-mount-row" key={key}>
+                    <div style={{ flex: "1",  minWidth: 0  }}>
                       <div style={{ display: "flex", gap: 8, minWidth: 0 }}>
                         <div style={{ flex: "0 0 112px", minWidth: 0 }}>
                           <OptionSelect
@@ -285,50 +279,41 @@ export default function ContainerOverridesEditor({
                           />
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <Form.Item
-                            {...field}
-                            name={[field.name, sourceField[source]]}
+                          <DeployField
+                            name={[mountsName, field.name, sourceField[source]]}
                             noStyle
                           >
                             {source === "model" ? (
                               <MountModelPicker />
                             ) : (
-                              <Input
-                                placeholder={t(
+                              <Input placeholder={t(
                                   source === "volume"
                                     ? "containerOverrides.volumePlaceholder"
                                     : "containerOverrides.hostPathPlaceholder",
-                                )}
-                              />
+                                )} />
                             )}
-                          </Form.Item>
+                          </DeployField>
                         </div>
                       </div>
-                    </Col>
-                    <Col flex="1">
-                      <Form.Item
-                        {...field}
-                        name={[field.name, "container_path"]}
+                    </div>
+                    <div style={{ flex: "1" }}>
+                      <DeployField
+                        name={[mountsName, field.name, "container_path"]}
                         noStyle
                       >
-                        <Input
-                          placeholder={t(
+                        <Input placeholder={t(
                             source === "model"
                               ? "containerOverrides.modelContainerPathPlaceholder"
                               : "containerOverrides.containerPathPlaceholder",
-                          )}
-                        />
-                      </Form.Item>
-                    </Col>
-                    <Col flex="0 0 125px">
-                      <Form.Item
-                        {...field}
-                        name={[field.name, "purpose"]}
+                          )} />
+                      </DeployField>
+                    </div>
+                    <div style={{ flex: "0 0 125px" }}>
+                      <DeployField
+                        name={[mountsName, field.name, "purpose"]}
                         noStyle
                       >
-                        <Select
-                          style={{ width: "100%" }}
-                          options={[
+                        {fieldProps => <OptionSelect {...fieldProps} style={{ width: "100%" }} options={[
                             {
                               value: "models",
                               label: t("containerOverrides.purpose.models"),
@@ -342,15 +327,12 @@ export default function ContainerOverridesEditor({
                               value: "scratch",
                               label: t("containerOverrides.purpose.scratch"),
                             },
-                          ]}
-                          placeholder={t("containerOverrides.purpose.label")}
-                        />
-                      </Form.Item>
-                    </Col>
-                    <Col flex="0 0 72px">
-                      <Form.Item
-                        {...field}
-                        name={[field.name, "read_only"]}
+                          ]} placeholder={t("containerOverrides.purpose.label")} />}
+                      </DeployField>
+                    </div>
+                    <div style={{ flex: "0 0 72px" }}>
+                      <DeployField
+                        name={[mountsName, field.name, "read_only"]}
                         valuePropName="checked"
                         noStyle
                       >
@@ -360,40 +342,28 @@ export default function ContainerOverridesEditor({
                         <Checkbox disabled={source === "model"}>
                           {t("containerOverrides.readOnly")}
                         </Checkbox>
-                      </Form.Item>
-                    </Col>
-                    <Col>
-                      <Button
-                        aria-label={t("containerOverrides.deleteMountAria")}
-                        type="text"
-                        icon={<DeleteOutlined />}
-                        onClick={() => remove(field.name)}
-                      />
-                    </Col>
-                  </Row>
+                      </DeployField>
+                    </div>
+                    <div>
+                      <Button aria-label={t("containerOverrides.deleteMountAria")} onClick={() => remove(field.name)} variant="ghost" iconOnly><ConsoleIcon.delete /></Button>
+                    </div>
+                  </div>
                 );
               })}
-              <Button
-                id={mountAddID}
-                type="dashed"
-                size="small"
-                icon={<PlusOutlined />}
-                aria-label={t("containerOverrides.addMount")}
-                onClick={() =>
+              <Button id={mountAddID} className="self-start" size="sm" aria-label={t("containerOverrides.addMount")} onClick={() =>
                   add({ host_path: "", container_path: "", purpose: "data" })
-                }
-              >
+                } variant="tertiary" dashed leadingIcon={ConsoleIcon.add}>
                 {t("containerOverrides.addMount")}
               </Button>
               {/* The list itself, not a row, carries an error the server
                   attributes to the whole mounts section (e.g. a duplicate
                   container target); without this the message never renders. */}
-              <Form.ErrorList errors={errors} />
-            </Space>
+              {errors.map(error => <div key={error} role="alert" className="text-fg-danger">{error}</div>)}
+            </div>
           )}
-        </Form.List>
-      </Form.Item>
-    </Space>
+        </DeployList>
+      </DeployField>
+    </div>
   );
 }
 

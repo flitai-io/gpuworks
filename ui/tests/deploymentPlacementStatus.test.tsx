@@ -33,7 +33,7 @@ await i18n.use(initReactI18next).init({
 });
 const locale = i18n.getResourceBundle("en", "deployments").detail.placement;
 
-const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
+const { cleanup, render, screen, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
@@ -118,7 +118,7 @@ test("the candidate table pages and filters on the server, from the keyboard", a
   const user = userEvent.setup({ document: dom.window.document });
   show();
   await user.click(screen.getByRole("button", { name: locale.view }));
-  const modal = (await screen.findByText(locale.candidates)).closest(".ant-modal") as HTMLElement;
+  const modal = (await screen.findByText(locale.candidates)).closest('[role="dialog"]') as HTMLElement;
   await within(modal).findByText("gpu-1");
   assert.deepEqual(asked[0], { status: undefined, offset: 0, limit: 50 });
   // The counts cover the whole cluster, not the page, and are read once: on the filter tabs.
@@ -128,6 +128,13 @@ test("the candidate table pages and filters on the server, from the keyboard", a
   assert.ok(within(modal).getByText("gpuworks.ai/vendor=nvidia") && within(modal).getByText("pool=a | b"));
 
   await user.click(within(modal).getByTitle("2"));
+  await within(modal).findByText("gpu-51");
+  assert.deepEqual(asked.at(-1), { status: undefined, offset: 50, limit: 50 });
+
+  await user.click(within(modal).getByRole("button", { name: i18n.t("common:resourceTable.pageSummary", { current: 7, count: 20 }) }));
+  await within(modal).findByText("gpu-301");
+  assert.deepEqual(asked.at(-1), { status: undefined, offset: 300, limit: 50 });
+  await user.click(within(modal).getByRole("button", { name: i18n.t("common:resourceTable.pageSummary", { current: 2, count: 20 }) }));
   await within(modal).findByText("gpu-51");
   assert.deepEqual(asked.at(-1), { status: undefined, offset: 50, limit: 50 });
 
@@ -144,13 +151,35 @@ test("the candidate table pages and filters on the server, from the keyboard", a
   assert.equal(within(modal).queryByText(/accelerator_feature_unsupported/), null);
 });
 
+test("a pending filter cannot page through old results, and similar names have full titles", async () => {
+  const asked: Page[] = [];
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const long = "production-accelerator-node-rack-00001";
+  apiAny.deploymentCandidates = async (_id: number, page: Page) => {
+    asked.push(page);
+    if (!page.status) return candidates([node(1)], 1000);
+    await pending;
+    return candidates([{ ...node(2, "room"), name: long }]);
+  };
+  const user = userEvent.setup();
+  show();
+  await user.click(screen.getByRole("button", { name: locale.view }));
+  const modal = within(await screen.findByRole("dialog"));
+  await user.click(await modal.findByRole("tab", { name: locale.status.room + " 3" }));
+  await user.click(modal.getByTitle("2"));
+  finish();
+  assert.deepEqual(asked.slice(1), [{ status: "room", offset: 0, limit: 50 }]);
+  assert.equal((await modal.findByText(long)).title, long);
+});
+
 test("an empty page and a failed load say so", async () => {
   apiAny.deploymentCandidates = async () => candidates([]);
   const user = userEvent.setup({ document: dom.window.document });
   show();
   await user.click(screen.getByRole("button", { name: locale.view }));
-  const modal = (await screen.findByText(locale.candidates)).closest(".ant-modal") as HTMLElement;
-  await waitFor(() => assert.ok(modal.querySelector(".ant-empty")));
+  const modal = (await screen.findByText(locale.candidates)).closest('[role="dialog"]') as HTMLElement;
+  await within(modal).findByText(i18n.t("common:dataTable.empty"));
   cleanup();
 
   apiAny.deploymentCandidates = async () => { throw new APIError("FIELD_INVALID", { field: "limit", detail: "1..200" }, "limit must be between 1 and 200", 400); };
@@ -231,4 +260,17 @@ test("a disk-space block remains the placement cause while another model is prep
   assert.equal(screen.queryByText(i18n.t("detail.placement.waiting", { count: 2 })), null);
   assert.equal(screen.queryByText(locale.closest), null, "the old scheduler refusal must not hide disk exhaustion");
   assert.equal(screen.queryByText(i18n.t("preparation.noAutoRetry")), null, "disk admission must not invent copy retry policy");
+});
+
+test("candidate nodes cover the deployment drawer", async () => {
+  apiAny.deploymentCandidates = async () => candidates([node(1)]);
+  const { Dialog, DialogContent, DialogTitle } = await import("../src/components/ui/dialog.tsx");
+  const dep = deployment();
+  render(<I18nextProvider i18n={i18n}><Dialog open><DialogContent placement="right">
+    <DialogTitle>{dep.name}</DialogTitle>
+    <PlacementStatusAlert dep={dep} />
+  </DialogContent></Dialog></I18nextProvider>);
+  await userEvent.setup({ document }).click(screen.getByRole("button", { name: locale.view }));
+  await screen.findByText(locale.candidates);
+  assert.equal(document.querySelectorAll('[data-slot="dialog-backdrop"]').length, 2);
 });

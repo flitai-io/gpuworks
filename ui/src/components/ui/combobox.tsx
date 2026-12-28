@@ -93,7 +93,7 @@ const ComboboxInput = forwardRef<HTMLInputElement, ComboboxInputProps>(({ classN
     const { size } = useComboboxVisualContext();
     const iconSize = controlSizeRecipe[size].icon;
     return (<InputGroup size={size} className={cn(comboboxInputGroupVariants[variant], className)} data-slot="combobox-input" data-variant={variant}>
-        <ComboboxPrimitive.Input ref={ref} disabled={disabled} render={render ?? (<InputGroupInput className={inputClassName} data-slot="combobox-input-control" disabled={disabled}/>)} {...props}/>
+        <ComboboxPrimitive.Input ref={ref} data-input-group-control="" disabled={disabled} render={render ?? (<InputGroupInput className={inputClassName} data-slot="combobox-input-control" disabled={disabled}/>)} {...props}/>
 
         {(showTrigger || showClear) && (<InputGroupAddon align="inline-end" className="gap-0.5 pl-0">
             {showTrigger && (<ComboboxPrimitive.Trigger aria-label={triggerAriaLabel} data-slot="combobox-input-trigger" disabled={disabled} render={<InputGroupButton className="group-has-data-[slot=combobox-clear]/input-group:hidden data-pressed:bg-transparent" iconOnly type="button"/>}>

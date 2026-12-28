@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
@@ -8,6 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/clustersettings"
 	"gpuworks.ai/gpuworks/internal/server/replicated"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 var _ api.OutboundPolicyManager = (*serverSettings)(nil)
@@ -42,7 +44,7 @@ func (s *serverSettings) outboundPolicyLocked() (dto.ServerOutboundPolicy, error
 	return out, nil
 }
 
-func (s *serverSettings) UpdateOutboundPolicy(update dto.ServerOutboundPolicyUpdate) (dto.ServerOutboundPolicy, error) {
+func (s *serverSettings) UpdateOutboundPolicy(ctx context.Context, by store.Audit, update dto.ServerOutboundPolicyUpdate) (dto.ServerOutboundPolicy, error) {
 	if update.RestrictPrivateHosts == nil || update.AllowPrivateHosts == nil || update.Revision == "" {
 		return dto.ServerOutboundPolicy{}, &api.ServerSettingsError{Code: api.ErrorServerOutboundPolicyInvalid, Fallback: "provide a restriction mode, a private-host list and the current revision"}
 	}
@@ -54,9 +56,7 @@ func (s *serverSettings) UpdateOutboundPolicy(update dto.ServerOutboundPolicyUpd
 		return dto.ServerOutboundPolicy{}, &api.ServerSettingsError{Code: api.ErrorServerOutboundPolicyInvalid, Fallback: "enter valid hostnames, IP addresses or CIDR ranges"}
 	}
 	if s.cluster != nil {
-		// Saved for every member, which each enforce within a follow period;
-		// a write the member cannot commit is the API's 503.
-		err := s.cluster.ReplaceOutbound(clustersettings.OutboundPolicy{RestrictPrivateHosts: *update.RestrictPrivateHosts, AllowPrivateHosts: hosts}, update.Revision)
+		err := s.cluster.ReplaceOutboundThrough(ctx, clustersettings.OutboundPolicy{RestrictPrivateHosts: *update.RestrictPrivateHosts, AllowPrivateHosts: hosts}, update.Revision, s.store.SettingRowReplacer(by))
 		if errors.Is(err, replicated.ErrChanged) {
 			return dto.ServerOutboundPolicy{}, outboundPolicyError(serverconfig.ErrOutboundPolicyConflict)
 		}
@@ -66,13 +66,16 @@ func (s *serverSettings) UpdateOutboundPolicy(update dto.ServerOutboundPolicyUpd
 		return clusterOutboundPolicy(s.cluster), nil
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	revision, err := serverconfig.SaveOutboundPolicy(s.cfg.ConfigPath, *update.RestrictPrivateHosts, hosts, update.Revision)
+	s.mu.Unlock()
 	if err != nil {
 		return dto.ServerOutboundPolicy{}, outboundPolicyError(err)
 	}
-	// Return the committed policy. Another administrator may change the file
-	// immediately afterwards; their next read will then expose a newer revision.
+	if revision == update.Revision {
+		by.Mark.NoteUnchanged()
+	} else {
+		_ = s.store.AppendAudit(ctx, by, store.SettingAuditObject(store.SettingOutboundPolicy), store.AuditResultOK, "")
+	}
 	return dto.ServerOutboundPolicy{RestrictPrivateHosts: *update.RestrictPrivateHosts, AllowPrivateHosts: append([]string{}, hosts...), Editable: true, Revision: revision}, nil
 }
 

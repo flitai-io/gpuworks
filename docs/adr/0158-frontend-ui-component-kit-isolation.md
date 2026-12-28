@@ -51,3 +51,7 @@
 - 新增 `ui_test_ant_selectors` 架构棘轮，把前端测试与 `antd` 内部类名的耦合数量锁定在当前基线，随页面与测试改造单向下降。
 - `ui_antd_import_files`、`ui/antd-inventory.json`、`ui_test_ant_selectors`、`ui_untested_shared_files` 与 `ee_ui_internal_imports` 共同构成组件库隔离的机械守护。
 - 未来不论是彻底移除 `antd`，还是在 `ui-kit/` 下升级/更换基础组件，改动面都可控制在封装层与少量未迁移页面内。
+
+## 修订
+
+- 2026-12-24：退出条件第 1 项的代码部分已完成。`antd`、`@ant-design/*`、React 19 兼容补丁和临时适配代码已删除，`ui_antd_*`、`ui_test_ant_selectors`、`ui_source_ant_names`、`e2e_ant_names` 均为 0，`ui_raw_color` 与 `ui_raw_radius` 已启用。上文关于并存期的描述保留为当时的背景；现行规则是禁止再引入 `antd`，构建（`vite.config.ts`）和架构检查遇到即失败。图表仍使用 ECharts，在重做所在页面时再换成 Zeron 图表。

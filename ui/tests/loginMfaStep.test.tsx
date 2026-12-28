@@ -224,8 +224,37 @@ test("the code step follows the language", async () => {
   const user = userEvent.setup({ delay: null });
   await user.type(screen.getByLabelText(zh.username), "ana");
   await user.type(screen.getByLabelText(zh.password), "pw");
-  // antd spaces two CJK characters apart in a button.
   await user.click(screen.getByRole("button", { name: new RegExp(zh.submit.split("").join("\\s?")) }));
   assert.ok(await screen.findByLabelText(zh.mfa.code, stripRequired));
   assert.ok(screen.getByRole("button", { name: zh.mfa.signIn.back }));
+});
+
+test("mouse visibility toggle preserves the password caret and Enter signs in", async () => {
+  let signedIn = 0;
+  globalThis.fetch = async () => new Response("{}", { status: 200 });
+  render(form(() => { signedIn++; }));
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Username"), "admin");
+  const password = screen.getByLabelText("Password") as HTMLInputElement;
+  await user.type(password, "ac");
+  password.setSelectionRange(1, 1);
+  await user.click(screen.getByRole("button", { name: localeOf("en", "common").actions.showPassword }));
+  assert.equal(document.activeElement === password, true);
+  await user.keyboard("b");
+  assert.equal(password.value === "abc", true);
+  await user.keyboard("{Enter}");
+  await waitFor(() => assert.equal(signedIn, 1));
+});
+
+test("clearing either credential shows its required message before first submission", async () => {
+  render(form());
+  const user = userEvent.setup();
+  for (const [label, error] of [["Username", "usernameRequired"], ["Password", "passwordRequired"]]) {
+    const input = await screen.findByLabelText(label);
+    await user.type(input, "a");
+    await user.clear(input);
+    await screen.findByText(auth[error]);
+    await user.type(input, "b");
+    assert.equal(Boolean(screen.queryByText(auth[error])), false);
+  }
 });

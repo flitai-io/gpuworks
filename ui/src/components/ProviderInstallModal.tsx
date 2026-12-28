@@ -24,12 +24,12 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { RadioGroup, RadioItem } from "./ui/radio-group";
-import { Select, SelectContent, SelectItem, SelectTrigger } from "./ui/select";
-import { Switch } from "./ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../ui-kit/Select";
+import { Switch } from "../ui-kit/Switch";
 import { Textarea } from "./ui/textarea";
 
 const DIALOG_STYLE = { width: "min(720px, calc(100vw - 32px))", maxWidth: "calc(100vw - 32px)" };
-const Label = ({ children }: { children: string }) => <span className="font-semibold text-fg-default">{children}</span>;
+const Label = ({ children }: { children: string }) => <span className="text-body font-medium text-fg-default">{children}</span>;
 const Hint = ({ children }: { children: string }) => <span className="text-fg-muted">{children}</span>;
 
 // AutoDL's port documentation: its Pro instances open HTTP ports only, which
@@ -163,7 +163,7 @@ export default function ProviderInstallModal({
 
   return (
     <Dialog open={!!inst} onOpenChange={(next) => { if (!next) close(); }}>
-      <DialogContent className="provider-install-modal flex max-h-[calc(100dvh-32px)] flex-col" closeButtonLabel={tCommon("actions.close")} style={DIALOG_STYLE}>
+      <DialogContent nestedBackdrop className="provider-install-modal flex flex-col" closeButtonLabel={tCommon("actions.close")} style={DIALOG_STYLE}>
         <DialogHeader><DialogTitle>{t("install.title", { name: inst?.name ?? "" })}</DialogTitle></DialogHeader>
         <div className="-mx-6 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6">
           {submitting && <Notice tone="info" title={t("install.running")} />}

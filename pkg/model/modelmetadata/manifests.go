@@ -42,7 +42,7 @@ func parseSentenceTransformers(ctx context.Context, in Input, files FileView) (R
 			return RuleResult{}, err
 		}
 	}
-	r.Entries = []Entry{e}
+	r.setCompositeEntry(e, false)
 	return r, nil
 }
 
@@ -56,6 +56,59 @@ func sentenceTransformerModuleClass(name string) string {
 }
 
 var diffusersManifestNames = []string{"modular_model_index.json", "model_index.json"}
+
+// UnreadablePipelineManifest distinguishes a pipeline declaration from an
+// unreadable config, weight index or shard without parsing diagnostic text.
+func (f Finding) UnreadablePipelineManifest() bool {
+	return f.Check == "metadata_unreadable" && slices.Contains(diffusersManifestNames, path.Base(f.Path))
+}
+
+// A numeric schedule (for example sample_sigmas) is pipeline configuration.
+// Mixed pairs still have to pass component declaration validation.
+func numericSetting(values []json.RawMessage) bool {
+	for _, value := range values {
+		if len(value) == 0 || (value[0] != '-' && (value[0] < '0' || value[0] > '9')) {
+			return false
+		}
+	}
+	return true
+}
+
+// A selected component and a supplemental ownership claim must refer to the
+// same location. Only the selected manifest requires its files to be present.
+func diffusersReference(in Input, source, key string, spec []json.RawMessage) (Reference, error) {
+	root := in.Path
+	ref := Reference{Role: "component", Source: source}
+	local := key
+	if len(spec) > 2 {
+		var location struct {
+			Repo       string `json:"repo"`
+			Pretrained string `json:"pretrained_model_name_or_path"`
+			Subfolder  string `json:"subfolder"`
+		}
+		if err := json.Unmarshal(spec[2], &location); err != nil {
+			return Reference{}, fmt.Errorf("%s: %w", key, err)
+		}
+		ref.Repository, ref.Subfolder = location.Repo, location.Subfolder
+		// Modular exports can name their own repository as the source
+		// of a local subfolder. Its files still need to be checked.
+		if ref.Repository == "" && location.Pretrained != in.RepositoryHint {
+			ref.Repository = location.Pretrained
+		}
+		if ref.Repository != "" {
+			return ref, nil
+		}
+		if ref.Subfolder != "" {
+			local = ref.Subfolder
+		}
+	}
+	dir, err := childPath(root, local)
+	if err != nil || dir == root || (root != "." && !strings.HasPrefix(dir, root+"/")) {
+		return Reference{}, fmt.Errorf("%s: component path %q must stay within the model directory: %w", key, local, ErrOutsideScope)
+	}
+	ref.Path = dir
+	return ref, nil
+}
 
 func parseDiffusers(ctx context.Context, in Input, files FileView) (RuleResult, error) {
 	for index, name := range diffusersManifestNames {
@@ -77,6 +130,7 @@ func parseDiffusers(ctx context.Context, in Input, files FileView) (RuleResult, 
 		}
 		e := Entry{Path: in.Path, Format: format, Independent: true, Supersedes: []string{"transformers", "modelscope"}}
 		r := RuleResult{Repository: true}
+		var unfamiliarLayout bool
 		keys := make([]string, 0, len(manifest))
 		for key := range manifest {
 			keys = append(keys, key)
@@ -90,6 +144,10 @@ func parseDiffusers(ctx context.Context, in Input, files FileView) (RuleResult, 
 			if json.Unmarshal(manifest[key], &spec) != nil || len(spec) < 2 {
 				continue
 			} // scalar pipeline settings
+			if numericSetting(spec) {
+				unfamiliarLayout = true
+				continue
+			}
 			if string(spec[0]) == "null" || string(spec[1]) == "null" {
 				continue
 			} // optional absent component
@@ -97,16 +155,9 @@ func parseDiffusers(ctx context.Context, in Input, files FileView) (RuleResult, 
 			if json.Unmarshal(spec[0], &library) != nil || json.Unmarshal(spec[1], &componentClass) != nil || library == "" || componentClass == "" {
 				return RuleResult{}, metadataError(path.Join(in.Path, name), fmt.Errorf("%s: component library and class must be non-empty strings", key))
 			}
-			ref := Reference{Role: "component", Source: name}
-			if len(spec) > 2 {
-				var location struct {
-					Repo      string `json:"repo"`
-					Subfolder string `json:"subfolder"`
-				}
-				if err := json.Unmarshal(spec[2], &location); err != nil {
-					return RuleResult{}, metadataError(path.Join(in.Path, name), fmt.Errorf("%s: %w", key, err))
-				}
-				ref.Repository, ref.Subfolder = location.Repo, location.Subfolder
+			ref, err := diffusersReference(in, name, key, spec)
+			if err != nil {
+				return RuleResult{}, metadataError(path.Join(in.Path, name), err)
 			}
 			// Explicit remote dependencies cannot be satisfied by a similarly
 			// named local directory. Their ownership is kept for the caller.
@@ -115,9 +166,10 @@ func parseDiffusers(ctx context.Context, in Input, files FileView) (RuleResult, 
 				e.Missing = append(e.Missing, ref.Repository+"/"+ref.Subfolder)
 				r.Issues = append(r.Issues, Issue{Path: in.Path, Code: "external_component", Detail: "component requires an external repository: " + ref.Repository + "/" + ref.Subfolder})
 			} else {
-				ref.Path, err = childPath(in.Path, key)
-				if err != nil {
-					return RuleResult{}, metadataError(path.Join(in.Path, name), fmt.Errorf("component path %q: %w", key, err))
+				// Resolving a non-default directory may allow registration,
+				// but must not newly authorize deleting the whole tree.
+				if ref.Path != path.Join(in.Path, key) {
+					unfamiliarLayout = true
 				}
 				contract, known := diffusersComponentContract(library, componentClass)
 				if err := validateComponent(ctx, files, ref.Path, library+"."+componentClass, contract, known, &e, &r); err != nil {
@@ -139,7 +191,7 @@ func parseDiffusers(ctx context.Context, in Input, files FileView) (RuleResult, 
 			}
 		}
 		r.Issues = append(r.Issues, issues...)
-		r.Entries = []Entry{e}
+		r.setCompositeEntry(e, unfamiliarLayout)
 		return r, nil
 	}
 	return RuleResult{}, nil
@@ -179,7 +231,7 @@ func readAdditionalDiffusersComponents(ctx context.Context, in Input, files File
 				continue
 			}
 			var spec []json.RawMessage
-			if json.Unmarshal(manifest[key], &spec) != nil || len(spec) < 2 {
+			if json.Unmarshal(manifest[key], &spec) != nil || len(spec) < 2 || numericSetting(spec) {
 				continue
 			}
 			if string(spec[0]) == "null" || string(spec[1]) == "null" {
@@ -190,30 +242,14 @@ func readAdditionalDiffusersComponents(ctx context.Context, in Input, files File
 				issues = append(issues, issue(manifestPath, "invalid_metadata", errors.New(key+": component library and class must be non-empty strings")))
 				continue
 			}
-			localPath := key
-			if len(spec) > 2 {
-				var location struct {
-					Repo       string `json:"repo"`
-					Pretrained string `json:"pretrained_model_name_or_path"`
-					Subfolder  string `json:"subfolder"`
-				}
-				if err := json.Unmarshal(spec[2], &location); err != nil {
-					issues = append(issues, issue(manifestPath, "invalid_metadata", err))
-					continue
-				}
-				if location.Repo != "" || location.Pretrained != "" {
-					continue
-				}
-				if location.Subfolder != "" {
-					localPath = location.Subfolder
-				}
-			}
-			componentPath, err := childPath(in.Path, localPath)
-			if err != nil || componentPath == in.Path || (in.Path != "." && !strings.HasPrefix(componentPath, in.Path+"/")) {
-				issues = append(issues, issue(manifestPath, "invalid_metadata", errors.New(key+": component path must stay within the model directory")))
+			ref, err := diffusersReference(in, name, key, spec)
+			if err != nil {
+				issues = append(issues, issue(manifestPath, "invalid_metadata", err))
 				continue
 			}
-			refs = append(refs, Reference{Path: componentPath, Role: "component", Source: name})
+			if ref.Repository == "" {
+				refs = append(refs, ref)
+			}
 		}
 	}
 	return refs, issues, nil

@@ -39,7 +39,7 @@ func TestHealthSourceListsTheCheckedDeploymentsAndWhatToAsk(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.SetDeploymentHealthCheck(d.ID, on, threshold); err != nil {
+		if err := st.SetDeploymentHealthCheck(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), d.ID, on, threshold); err != nil {
 			t.Fatal(err)
 		}
 		return d.ID

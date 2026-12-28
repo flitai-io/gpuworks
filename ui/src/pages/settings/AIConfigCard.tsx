@@ -1,12 +1,16 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Popconfirm, Space, Table, Tag, Tooltip, Typography, message } from "antd";
-import type { ColumnsType } from "antd/es/table";
 import { useTranslation } from "react-i18next";
 import { api, type AIConfig } from "../../api";
+import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import ClippedText from "../../ui-kit/ClippedText";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { message } from "../../ui-kit/feedback";
+import { Notice } from "../../ui-kit/Notice";
 import AIConfigModal, { presetLabel } from "./AIConfigModal";
 import SettingsSection from "./SettingsSection";
-
-const { Text } = Typography;
 
 /**
  * externalHost is the host an AI endpoint sends data to, or "" when the
@@ -73,45 +77,54 @@ export default function AICard() {
     load();
   };
 
-  const columns: ColumnsType<AIConfig> = [
-    { title: t("ai.name"), dataIndex: "name" },
-    { title: t("ai.preset"), dataIndex: "preset", width: 180, render: (preset: string) => presetLabel(t, preset) },
+  const columns: ResourceColumn<AIConfig>[] = [
+    { key: "name", role: "name", title: t("ai.name"), dataIndex: "name", width: 180, render: (name: string) => <ClippedText value={name} /> },
     {
+      key: "preset",
+      title: t("ai.preset"),
+      dataIndex: "preset",
+      width: 180,
+      render: (preset: string) => presetLabel(t, preset),
+    },
+    {
+      key: "base_url",
       title: t("ai.baseUrl"),
       dataIndex: "base_url",
-      render: (baseURL: string) =>
-        baseURL ? (
-          <Tooltip title={baseURL}>
-            <Text ellipsis style={{ maxWidth: 260, display: "inline-block" }}>
-              {baseURL}
-            </Text>
-          </Tooltip>
-        ) : (
-          "—"
-        ),
+      width: 260,
+      render: (baseURL: string) => <ClippedText value={baseURL} fallback="—" />,
     },
-    { title: t("ai.model"), dataIndex: "model", render: (model: string) => model || "—" },
     {
+      key: "model",
+      title: t("ai.model"),
+      dataIndex: "model",
+      width: 200,
+      render: (model: string) => <ClippedText value={model} fallback="—" />,
+    },
+    {
+      key: "is_default",
       title: t("ai.default"),
       dataIndex: "is_default",
-      width: 80,
-      render: (isDefault: boolean) => (isDefault ? <Tag color="green">{t("ai.default")}</Tag> : "—"),
+      width: 100,
+      render: (isDefault: boolean) => (isDefault ? <Badge size="sm" status="success">{t("ai.default")}</Badge> : "—"),
     },
     {
-      title: "",
       key: "action",
-      width: 160,
+      role: "actions",
+      width: 100,
       render: (_: unknown, c: AIConfig) => (
-        <Space size={0}>
-          <Button type="link" size="small" onClick={() => setEditing(c)}>
-            {t("common.edit")}
-          </Button>
-          <Popconfirm title={t("ai.deleteConfirm", { name: c.name })} onConfirm={() => del(c.id)} okText={t("common.delete")} cancelText={t("common.cancel")}>
-            <Button type="link" danger size="small">
-              {t("common.delete")}
-            </Button>
-          </Popconfirm>
-        </Space>
+        <span className="inline-flex items-center gap-2">
+          <TableAction icon="edit" label={t("common.edit")} onClick={() => setEditing(c)} />
+          <ConfirmPopover
+            destructive
+            title={t("ai.deleteConfirm", { name: c.name })}
+            confirmText={t("common.delete")}
+            cancelText={t("common.cancel")}
+            onConfirm={() => del(c.id)}
+            trigger={
+              <TableAction icon="delete" label={t("common.delete")} />
+            }
+          />
+        </span>
       ),
     },
   ];
@@ -120,25 +133,24 @@ export default function AICard() {
     <SettingsSection
       title={t("ai.service")}
       extra={
-        <Button type="primary" onClick={() => setAddOpen(true)}>
+        <Button variant="primary" onClick={() => setAddOpen(true)}>
           {t("common.add")}
         </Button>
       }
     >
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 16 }}
-        message={t("ai.notice")}
-      />
-      {egressHost && <Alert type="warning" showIcon style={{ marginBottom: 16 }} message={t("ai.egressNotice", { host: egressHost })} />}
-      <Table<AIConfig>
-        rowKey="id"
-        columns={columns}
-        dataSource={configs}
-        pagination={false}
-        locale={{ emptyText: t("ai.empty") }}
-      />
+      <div className="flex flex-col gap-4">
+        <Notice tone="info" title={t("ai.notice")} />
+        {egressHost && <Notice tone="warning" title={t("ai.egressNotice", { host: egressHost })} />}
+        <ResourceTable<AIConfig>
+          tableId="ai-configs"
+          rowKey="id"
+          columns={columns}
+          data={configs}
+          embedded
+          pagination={false}
+          emptyDescription={t("ai.empty")}
+        />
+      </div>
       <AIConfigModal open={addOpen} onClose={close} onDone={done} />
       <AIConfigModal open={editing !== null} editing={editing ?? undefined} onClose={close} onDone={done} />
     </SettingsSection>

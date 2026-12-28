@@ -256,6 +256,9 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (RunView, error
 			if r.RequestFingerprint != requestFingerprint {
 				return RunView{}, &Error{Code: "AGENT_UPGRADE_REQUEST_CHANGED", Detail: upgrademodel.ErrRequestChanged.Error()}
 			}
+			if req.OnUnchanged != nil {
+				req.OnUnchanged()
+			}
 			return s.Get(ctx, r.ID)
 		}
 	}
@@ -282,7 +285,11 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (RunView, error
 		}
 		items = append(items, item)
 	}
-	saved, err := s.apiSt.CreateAgentUpgrade(run, items, s.now())
+	st := s.apiSt
+	if req.BindStore != nil {
+		st = req.BindStore(st)
+	}
+	saved, err := st.CreateAgentUpgrade(run, items, s.now())
 	if errors.Is(err, upgrademodel.ErrRequestChanged) {
 		return RunView{}, &Error{Code: "AGENT_UPGRADE_REQUEST_CHANGED", Detail: err.Error()}
 	}
@@ -297,11 +304,15 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (RunView, error
 }
 
 func (s *Service) UpgradeNode(ctx context.Context, uuid, actor string) (RunView, error) {
+	return s.UpgradeNodeWith(ctx, uuid, actor, nil)
+}
+
+func (s *Service) UpgradeNodeWith(ctx context.Context, uuid, actor string, bind func(upgrademodel.Store) upgrademodel.Store) (RunView, error) {
 	p, err := s.Preview(ctx, []string{uuid})
 	if err != nil {
 		return RunView{}, err
 	}
-	return s.Create(ctx, CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: fmt.Sprintf("single-%s-%d", uuid, s.now().UnixNano()), RequestedBy: actor})
+	return s.Create(ctx, CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: fmt.Sprintf("single-%s-%d", uuid, s.now().UnixNano()), RequestedBy: actor, BindStore: bind})
 }
 
 // serverUpgradeBlocker is what a server upgrade has to wait for: a queue

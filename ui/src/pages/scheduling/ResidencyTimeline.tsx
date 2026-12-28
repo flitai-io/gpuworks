@@ -35,12 +35,12 @@ function NodeTimeline({ nodes }: { nodes: BoardNode[] }) {
   const value = picked ?? (data && selectionOfWindow(data.window));
   const empty = data && !data.nodes.some(node => node.gpus.some(gpu => gpu.segments.length || gpu.summary?.length));
   return <>
-    <Container className="history-chart mt-3 rounded-2xl">
+    <Container className="history-chart mt-3">
       <ContainerHeader className="py-2"><h2 className="text-title font-semibold">{t("timeline.title")}</h2>
         {data && value && <TimeRangePicker size="small" quickRanges={offeredQuickRanges(data.windows)} value={value}
           onChange={next => { if (next) { setWindows(data.windows); setPicked(next); } }}/>}
       </ContainerHeader>
-      <ContainerBody className="rounded-xl p-0">
+      <ContainerBody className="p-0">
         {timeline.error && <Notice tone={data ? "warning" : "danger"} title={data ? t("timeline.refreshFailed", { detail: timeline.error.message }) : t("timeline.loadFailed")} action={<Button size="sm" onClick={()=>void timeline.refetch()}>{t("page.retry")}</Button>}>{!data && timeline.error.message}</Notice>}
         {empty && <p className="px-3 py-2 text-label text-fg-muted">{data.window.custom
           ? t("timeline.noneInRange", { from: formatTime(data.window.from), to: formatTime(data.window.to) })

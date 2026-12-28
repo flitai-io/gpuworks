@@ -42,14 +42,14 @@ func TestOverviewCardWire(t *testing.T) {
 func TestSchedulingOverviewWire(t *testing.T) {
 	overview := SchedulingOverview{
 		Summary: OverviewSummary{
-			Nodes: 2, OnlineNodes: 1, Cards: 3, Awake: 1, Asleep: 0, Free: 1, HeldOutside: 0, Unhealthy: 0, Offline: 1,
+			Nodes: 2, OnlineNodes: 1, Cards: 4, Awake: 1, Asleep: 0, Free: 1, ComputeContainer: 1, HeldOutside: 0, Unhealthy: 0, Offline: 1,
 			Contention: OverviewContention{WaitingWakes: 1, HeldRequests: 4, YieldsLastHour: 2},
 		},
-		States:      []string{"offline", "unhealthy", "held_outside", "awake", "asleep", "free"},
+		States:      []string{"offline", "unhealthy", "compute_container", "held_outside", "awake", "asleep", "free"},
 		Models:      []string{"L20"},
 		Deployments: []OverviewDeployment{{ID: 7, Name: "qwen", YieldPolicy: "timeslice"}},
 		Nodes: []OverviewNode{
-			{UUID: "n1", Name: "gpu-1", Online: true, Labels: map[string]string{"zone": "a"}, Contention: 6, Cards: []OverviewCard{{MemoryMiB: 49152, AwakePct: 100, State: 3, Switching: true, Occupants: []int{0}}, {Index: 1, MemoryMiB: 49152, State: 5}}},
+			{UUID: "n1", Name: "gpu-1", Online: true, Labels: map[string]string{"zone": "a"}, Contention: 6, Cards: []OverviewCard{{MemoryMiB: 49152, AwakePct: 100, State: 4, Switching: true, Occupants: []int{0}}, {Index: 1, MemoryMiB: 49152, State: 6}, {Index: 2, MemoryMiB: 49152, State: 2}}},
 			{UUID: "n2", Name: "gpu-2", Cards: []OverviewCard{{MemoryMiB: 49152}}},
 		},
 	}
@@ -57,11 +57,11 @@ func TestSchedulingOverviewWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"summary":{"nodes":2,"online_nodes":1,"cards":3,"awake":1,"asleep":0,"free":1,"held_outside":0,"unhealthy":0,"offline":1,` +
+	want := `{"summary":{"nodes":2,"online_nodes":1,"cards":4,"awake":1,"asleep":0,"free":1,"compute_container":1,"held_outside":0,"unhealthy":0,"offline":1,` +
 		`"contention":{"waiting_wakes":1,"held_requests":4,"yields_last_hour":2}},` +
-		`"states":["offline","unhealthy","held_outside","awake","asleep","free"],` +
+		`"states":["offline","unhealthy","compute_container","held_outside","awake","asleep","free"],` +
 		`"models":["L20"],"deployments":[{"id":7,"name":"qwen","yield_policy":"timeslice"}],` +
-		`"nodes":[{"uuid":"n1","name":"gpu-1","online":true,"labels":{"zone":"a"},"contention":6,"cards":[[0,0,49152,100,0,3,1,[0]],[1,0,49152,0,0,5,0]]},` +
+		`"nodes":[{"uuid":"n1","name":"gpu-1","online":true,"labels":{"zone":"a"},"contention":6,"cards":[[0,0,49152,100,0,4,1,[0]],[1,0,49152,0,0,6,0],[2,0,49152,0,0,2,0]]},` +
 		`{"uuid":"n2","name":"gpu-2","online":false,"cards":[[0,0,49152,0,0,0,0]]}]}`
 	if string(raw) != want {
 		t.Fatalf("wire =\n%s\nwant\n%s", raw, want)

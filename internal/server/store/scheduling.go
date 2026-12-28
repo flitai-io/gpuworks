@@ -192,6 +192,10 @@ func (t *SchedulingTx) CreateInstance(i *Instance) error {
 		return e
 	}
 	i.TenantID = tenant
+	if e := refuseHeldCards(t.store.db, i); e != nil {
+		t.err = e
+		return e
+	}
 	if e := markTenant(t.store.db, tenant).Create(i).Error; e != nil {
 		t.err = e
 		return e

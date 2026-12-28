@@ -91,7 +91,7 @@ export default function LoginMFAStep({ challenge, tenant, onLogin, onBack, onExp
       <p className="text-body text-fg-default">{t("mfa.signIn.description", { username: challenge.username })}</p>
       {challenge.methods.length > 1 && (
         <div className="flex flex-col gap-1.5">
-          <span id="login-mfa-method" className="px-1.5 text-body font-medium text-fg-muted">{t("mfa.signIn.method")}</span>
+          <span id="login-mfa-method" className="text-body font-medium text-fg-default">{t("mfa.signIn.method")}</span>
           <RadioGroup aria-labelledby="login-mfa-method" value={method} onValueChange={setMethod} className="w-auto flex-row flex-wrap">
             {challenge.methods.map((m, index) => <RadioItem key={m} index={index} value={m} label={methodName(m)} />)}
           </RadioGroup>

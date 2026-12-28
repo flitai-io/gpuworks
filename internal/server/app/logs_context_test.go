@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -54,14 +55,14 @@ func TestLogsContextMissingAnchorWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	user, err := st.AuthenticateUser("admin", "gpuworks-test-password-2026")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, session, err := st.CreateManagementSession(user, time.Hour, 24*time.Hour)
+	_, session, err := st.CreateManagementSession(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), user, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,5 +115,63 @@ func TestLogsContextMissingAnchorWire(t *testing.T) {
 	}
 	if len(window.Items) == 0 {
 		t.Fatal("missing anchor: expected the surrounding rows to still be returned")
+	}
+
+	// Missing day partition (GWKS-1236): past pruned date and future date
+	// must return 200 with empty items and match_index -1, never 500.
+	for _, tsVal := range []string{"1766157083000", "4102444800000"} {
+		window = get(t, url.Values{
+			"instance": {"inst-a"}, "ts": {tsVal}, "id": {"1"}, "before": {"2"}, "after": {"2"},
+		})
+		if window.MatchIndex != -1 || len(window.Items) != 0 {
+			t.Fatalf("missing partition ts=%s: got %+v, want empty items with match_index=-1", tsVal, window)
+		}
+	}
+
+	// Scope enforcement on anchor row (GWKS-1237): add a server log (empty
+	// instance/node) and a second instance's log in the same day partition,
+	// then query nonexistent instance/node and cross-instance anchor IDs.
+	if err := ls.Append([]logstore.Entry{
+		{Instance: "", Node: "", TimeMS: anchor.TimeMS + 100, Level: logstore.LevelWarn, Source: logstore.SourceServer, Line: "slow http request"},
+		{Instance: "inst-b", Node: "node-b", TimeMS: anchor.TimeMS + 200, Level: logstore.LevelError, Source: logstore.SourceInstance, Line: "inst-b only"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	serverRes, err := ls.Search(logstore.Filter{Query: `"slow http request"`, Limit: 1})
+	if err != nil || len(serverRes.Entries) != 1 {
+		t.Fatalf("find server log: err=%v entries=%+v", err, serverRes.Entries)
+	}
+	serverRow := serverRes.Entries[0]
+	instBRes, err := ls.Search(logstore.Filter{Query: `"inst-b only"`, Limit: 1})
+	if err != nil || len(instBRes.Entries) != 1 {
+		t.Fatalf("find inst-b log: err=%v entries=%+v", err, instBRes.Entries)
+	}
+	instBRow := instBRes.Entries[0]
+
+	// Querying a nonexistent instance or node with the server row's ID must
+	// not return the server log with match_index=0.
+	for _, q := range []url.Values{
+		{"instance": {"definitely-no-such-instance"}, "ts": {strconv.FormatInt(serverRow.TimeMS, 10)}, "id": {fmt.Sprint(serverRow.ID)}, "before": {"5"}, "after": {"5"}},
+		{"node": {"definitely-no-such-node"}, "ts": {strconv.FormatInt(serverRow.TimeMS, 10)}, "id": {fmt.Sprint(serverRow.ID)}, "before": {"5"}, "after": {"5"}},
+	} {
+		window = get(t, q)
+		if window.MatchIndex != -1 || len(window.Items) != 0 {
+			t.Fatalf("unmatched scope %s: got %+v, want empty items with match_index=-1", q.Encode(), window)
+		}
+	}
+
+	// Cross-instance anchor ID: inst-a asking for inst-b's row ID gets only
+	// inst-a's neighbours and match_index=-1.
+	window = get(t, url.Values{
+		"instance": {"inst-a"}, "ts": {strconv.FormatInt(instBRow.TimeMS, 10)},
+		"id": {fmt.Sprint(instBRow.ID)}, "before": {"5"}, "after": {"5"},
+	})
+	if window.MatchIndex != -1 {
+		t.Fatalf("cross-instance anchor: match_index=%d, want -1 (items=%+v)", window.MatchIndex, window.Items)
+	}
+	for _, item := range window.Items {
+		if item.Instance != "inst-a" {
+			t.Fatalf("cross-instance anchor leaked row: %+v", item)
+		}
 	}
 }

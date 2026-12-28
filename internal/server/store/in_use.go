@@ -216,7 +216,14 @@ func storageInUse(db *gorm.DB, users StorageUserIDs) error {
 	for _, inst := range insts {
 		instances.Items = append(instances.Items, Referrer{UUID: inst.UUID, Name: names[inst.DeploymentID].Name, Tenant: inst.TenantID})
 	}
-	return &InUseError{Code: messages.ErrorStorageInUse, Referrers: []ReferrerGroup{deployments, instances},
+	groups := []ReferrerGroup{deployments, instances}
+	if n := len(users.VolumeIDs); n > 0 {
+		groups = append(groups, ReferrerGroup{Kind: "volume", Count: n})
+	}
+	if n := len(users.SharedDirIDs); n > 0 {
+		groups = append(groups, ReferrerGroup{Kind: "shared_dir", Count: n})
+	}
+	return &InUseError{Code: messages.ErrorStorageInUse, Referrers: groups,
 		Fallback: fmt.Sprintf("storage is used by %d deployment(s) and %d instance(s)", deployments.Count, instances.Count), Err: ErrStorageInUse}
 }
 

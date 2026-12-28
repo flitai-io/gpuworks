@@ -1,8 +1,8 @@
-// Zeron Select (ui/src/components/ui/select.tsx), a Base UI select with
-// proximity-hover overlays and an acknowledged close. The app uses it through
-// OptionSelect (ui/src/ui-kit/OptionSelect.tsx) and the rows-per-page control of
-// DataTablePagination.
+// Console Select and OptionSelect share the same keyboard behavior over Zeron.
 import { dom, pendingFrameCount } from "./helpers/dom.ts";
+import { readFileSync } from "node:fs";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test as nodeTest } from "node:test";
 import React, { useState } from "react";
@@ -28,7 +28,7 @@ Object.defineProperties(proto, {
 
 const { render, screen, fireEvent, waitFor, cleanup, act } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { Select, SelectTrigger, SelectContent, SelectItem, SelectGroup, SelectLabel, SelectSeparator } = await import("../src/components/ui/select.tsx");
+const { Select, SelectTrigger, SelectContent, SelectItem, SelectGroup, SelectLabel, SelectSeparator } = await import("../src/ui-kit/Select.tsx");
 // helpers/dom.ts drops a finished test's pending animation frames; Base UI's
 // process-wide frame scheduler would then wait forever for the dropped one.
 const { resetAnimationFrameScheduler } = await import("@base-ui/utils/useAnimationFrame");
@@ -42,8 +42,14 @@ const test = (name: string, fn: () => unknown) => nodeTest(name, async () => {
 const frame = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
 const trigger = (name = "Engine") => screen.getByRole("combobox", { name });
 const isOpen = () => screen.queryByRole("listbox") !== null;
+// The list opens a frame before focus enters it. A key pressed in between goes to
+// the trigger, which no one does by hand but a loaded CI runner can.
+const listFocused = async () => {
+  const list = await screen.findByRole("listbox");
+  await waitFor(() => assert.ok(list.contains(document.activeElement), "focus is not in the list yet"));
+};
 
-// The acknowledgment window (selectionAckMs, 300ms in select.tsx) is shorter than
+// The acknowledgment window (selectionAckMs, 0ms in select.tsx) is shorter than
 // one click and the next assertion can take on a loaded CI runner, so a test about
 // what happens during the acknowledgment holds that one timer back and fires it
 // itself when it is done looking. No real time passes in between, whatever the
@@ -56,7 +62,7 @@ function holdAcknowledgment() {
   const realClearTimeout = globalThis.clearTimeout;
   const held = new Map<number, () => void>();
   dom.window.setTimeout = ((handler: TimerHandler, ms?: number, ...args: unknown[]) => {
-    if (ms !== 300 || typeof handler !== "function") return realSetTimeout(handler, ms, ...args);
+    if (ms !== 0 || typeof handler !== "function") return realSetTimeout(handler, ms, ...args);
     // A placeholder jsdom timer so the id is a real one that clearTimeout accepts.
     const id = realSetTimeout(() => {}, 600_000);
     held.set(id, handler as () => void);
@@ -100,6 +106,18 @@ function Engine(props: Partial<React.ComponentProps<typeof Select>> & { triggerP
   </Select>;
 }
 
+test("a select with no placeholder follows the console language", async () => {
+  const i18n = createInstance();
+  const resources = Object.fromEntries(["zh", "en"].map(lang => [lang, {
+    controls: JSON.parse(readFileSync(new URL(`../src/i18n/locales/${lang}/controls.json`, import.meta.url), "utf8")),
+  }]));
+  await i18n.init({ lng: "zh", resources });
+  render(<I18nextProvider i18n={i18n}><Engine /></I18nextProvider>);
+  assert.equal(trigger().textContent, "请选择…");
+  await act(async () => { await i18n.changeLanguage("en"); });
+  assert.equal(trigger().textContent, "Select…");
+});
+
 test("the trigger shows the placeholder until a value is chosen, then the chosen label", async () => {
   const changes: string[] = [];
   render(<Engine onValueChange={(value) => changes.push(value)} triggerProps={{ placeholder: "Pick an engine" }} />);
@@ -135,7 +153,7 @@ test("Escape closes the popup immediately without changing the value", async () 
   assert.equal(trigger().textContent, "vLLM", "the initial label resolves before the popup ever mounts");
   const user = userEvent.setup();
   await user.click(trigger());
-  await screen.findByRole("listbox");
+  await listFocused();
   await user.keyboard("{Escape}");
   await waitFor(() => assert.equal(trigger().getAttribute("aria-expanded"), "false"));
   assert.equal(changes, 0);
@@ -257,7 +275,7 @@ test("a rich option label is shown in the closed trigger, and textValue drives t
   assert.equal(trigger("Model").textContent, "Beta (label)", "label wins over children for nested items");
   const user = userEvent.setup();
   await user.click(trigger("Model"));
-  await screen.findByRole("listbox");
+  await listFocused();
   assert.ok(screen.getByRole("group", { name: "Families" }));
   assert.ok(screen.getByRole("separator"));
   await user.keyboard("a");
@@ -282,7 +300,7 @@ test("hovering options highlights the nearest one and leaving clears it", async 
   assert.equal(list.querySelectorAll(".bg-selection").length, 1, "the selected option has a background");
   fireEvent.mouseEnter(list);
   fireEvent.mouseMove(list, { clientX: 5, clientY: 40 });
-  await waitFor(() => assert.deepEqual(hover().map((el) => el.style.top), ["32px"]), "the highlight moves to the second option");
+  await waitFor(() => assert.deepEqual(hover().map((el) => el.style.transform.includes("translateY(32px)")), [true]), "the highlight moves to the second option");
   fireEvent.mouseLeave(list);
   await waitFor(() => assert.equal(hover().length, 0));
 });
@@ -292,6 +310,7 @@ test("caller popup handlers run first and can opt out of the built-in hover and 
   const prevent = (name: string) => (event: React.SyntheticEvent) => { calls.push(name); event.preventDefault(); };
   render(<Engine defaultOpen contentProps={{ animated: false, onMouseEnter: prevent("enter"), onMouseMove: prevent("move"), onMouseLeave: prevent("leave"), onFocus: prevent("focus"), onBlur: prevent("blur") }} />);
   const list = await screen.findByRole("listbox");
+  await waitFor(() => assert.ok(calls.includes("focus"), "the opening list took the focus"));
   await frame(80);
   fireEvent.mouseEnter(list);
   fireEvent.mouseMove(list, { clientX: 5, clientY: 40 });
@@ -346,4 +365,98 @@ test("the hidden form input carries the name and value", () => {
   const { container } = render(<form><Engine name="engine" defaultValue="sglang" required /></form>);
   const input = container.querySelector("input[name=engine]") as HTMLInputElement;
   assert.equal(input.value, "sglang");
+});
+
+const { OptionSelect } = await import("../src/ui-kit/OptionSelect.tsx");
+
+for (const kind of ["Select", "OptionSelect"]) {
+  test(kind + " Tab accepts an arrow highlight and moves to the next field", async () => {
+    const changes: string[] = [];
+    const choose = (next: string) => changes.push(next);
+    render(<>{kind === "Select" ? <Engine defaultValue="vllm" onValueChange={choose} /> :
+      <OptionSelect aria-label="Engine" value="vllm" onChange={choose} options={[
+        { value: "vllm", label: "vLLM" }, { value: "sglang", label: "SGLang" },
+      ]} />}<button>Next</button></>);
+    const user = userEvent.setup();
+    trigger().focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => assert.ok(document.activeElement === screen.getByRole("option", { name: "vLLM" })));
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => assert.ok(document.activeElement === screen.getByRole("option", { name: "SGLang" })));
+    await user.tab();
+    assert.deepEqual(changes, ["sglang"]);
+    await waitFor(() => assert.ok(document.activeElement === screen.getByText("Next")));
+    // Focus moves on before the list has finished closing.
+    await waitFor(() => assert.equal(isOpen(), false));
+  });
+}
+
+test("Tab without navigation leaves an empty choice empty", async () => {
+  const changes: string[] = [];
+  render(<><Engine onValueChange={v => changes.push(v)} /><button>Next</button></>);
+  const user = userEvent.setup();
+  trigger().focus();
+  await user.keyboard("{Enter}");
+  await listFocused();
+  await user.tab();
+  assert.deepEqual(changes, []);
+  await waitFor(() => assert.ok(document.activeElement === screen.getByText("Next")));
+});
+
+test("closed letter opens without choosing and Escape keeps the value", async () => {
+  const changes: string[] = [];
+  render(<Engine defaultValue="vllm" onValueChange={v => changes.push(v)} />);
+  const user = userEvent.setup();
+  trigger().focus();
+  await user.keyboard("s");
+  assert.deepEqual(changes, []);
+  await listFocused();
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(isOpen(), false));
+  assert.deepEqual(changes, []);
+  assert.equal(trigger().textContent, "vLLM");
+});
+
+test("a letter typed while the list closes does not commit a value", async () => {
+  const changes: string[] = [];
+  render(<Engine defaultValue="vllm" onValueChange={v => changes.push(v)} />);
+  trigger().focus();
+  await userEvent.setup().keyboard("{Enter}");
+  await listFocused();
+  const option = screen.getByRole("option", { name: "vLLM" });
+  fireEvent.keyDown(option, { key: "Escape" });
+  assert.equal(trigger().getAttribute("aria-expanded"), "false");
+  assert.ok(option.isConnected, "the closing list is still on the page");
+  fireEvent.keyDown(option, { key: "s" });
+  assert.deepEqual(changes, []);
+  assert.equal(trigger().textContent, "vLLM");
+});
+
+test("Tab after typeahead does not commit the focused match", async () => {
+  const changes: string[] = [];
+  render(<><Engine defaultValue="vllm" onValueChange={v => changes.push(v)} /><button>Next</button></>);
+  const user = userEvent.setup();
+  trigger().focus();
+  await user.keyboard("{Enter}");
+  await listFocused();
+  await user.keyboard("s");
+  await waitFor(() => assert.ok(document.activeElement === screen.getByRole("option", { name: "SGLang" })));
+  await user.tab();
+  await waitFor(() => assert.ok(document.activeElement === screen.getByText("Next")));
+  assert.deepEqual(changes, []);
+});
+
+test("Tab only commits the option focused by the arrow", async () => {
+  const changes: string[] = [];
+  render(<><Engine onValueChange={v => changes.push(v)} /><button>Next</button></>);
+  const user = userEvent.setup();
+  trigger().focus();
+  await user.keyboard("{Enter}");
+  const first = await screen.findByRole("option", { name: "vLLM" });
+  await waitFor(() => assert.ok(document.activeElement === first));
+  await user.keyboard("{ArrowDown}");
+  await waitFor(() => assert.ok(document.activeElement === screen.getByRole("option", { name: "SGLang" })));
+  act(() => first.focus());
+  await user.tab();
+  assert.deepEqual(changes, []);
 });

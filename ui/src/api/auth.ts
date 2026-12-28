@@ -13,8 +13,6 @@ export interface AuthUser {
   password_policy?: { min_length: number; max_length: number };
   /** The effective local administrator floor; /auth/me only, display only. */
   local_admin?: boolean;
-  /** Whether this session may set its own display name; /auth/me only, decided by the server. */
-  can_set_display_name?: boolean;
   /** The methods of the account's second factors (ids the server defines, e.g. "totp"); empty for none; /auth/me only. */
   mfa_methods?: string[];
   /** The tenant the account, and so the session, is in, with the page its users sign in on; /auth/me only. */

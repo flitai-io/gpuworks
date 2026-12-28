@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/app"
+	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -15,11 +17,12 @@ import (
 
 // reducingFixture is what one limited server's reducing writes act on: a
 // node with two cards that carries a deployment of three replicas and a
-// deployment of two nodes per replica, a second deployment to delete, and
-// a node with nothing on it to delete.
+// deployment of two nodes per replica, a second deployment to delete, a
+// compute container without cards, and a node with nothing on it to delete.
 type reducingFixture struct {
 	node, spare           string
 	scaled, multi, doomed uint
+	container             string
 }
 
 func newReducingFixture(t *testing.T, e *testenv.Env, name string) reducingFixture {
@@ -46,11 +49,18 @@ func newReducingFixture(t *testing.T, e *testenv.Env, name string) reducingFixtu
 		}
 		return d.ID
 	}
-	return reducingFixture{node: node.UUID, spare: spare.UUID, scaled: deployment("scaled", 3, 1), multi: deployment("multi", 2, 2), doomed: deployment("doomed", 1, 1)}
+	container, err := st.AuditedComputeContainers(store.SystemAudit(store.AuditSourceSeed, "tests.prepare")).InTenant(store.DefaultTenantID).CreateComputeContainer(
+		ccrow.ComputeContainer{UserID: 1, Name: name, Image: "ubuntu:24.04"}, nil,
+		ccrow.Claim{Candidates: []ccrow.Candidate{{NodeID: node.ID, CPUMillis: 1000, MemoryBytes: 1 << 30, ShmBytes: 1 << 26}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reducingFixture{container: container.ID, node: node.UUID, spare: spare.UUID, scaled: deployment("scaled", 3, 1), multi: deployment("multi", 2, 2), doomed: deployment("doomed", 1, 1)}
 }
 
 // On a server limited to read-only or locked, an operator can still bring
-// its usage down and take hardware out: stop and delete a deployment, scale
+// its usage down and take hardware out: stop and delete a deployment or a
+// compute container, scale
 // one to fewer replicas, delete a node, and take a node or a card out of
 // service (ADR 0091). The writes that add or grow on the same resources
 // stay refused with the limit's code: starting and creating a deployment,
@@ -140,6 +150,28 @@ func TestReducingWritesAreServedUnderAnyPlatformLimit(t *testing.T) {
 				t.Fatalf("deployment after delete = %+v, %v", d, err)
 			}
 			refused(http.MethodPost, "/api/v1/deployments", `{"model_id":1,"node_uuid":"`+f.node+`"}`)
+
+			// The same for a compute container.
+			container := "/api/v1/compute-containers/" + f.container
+			containerState := func() string {
+				t.Helper()
+				cc, err := st.GetComputeContainerAcrossTenants(f.container)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return cc.Desired
+			}
+			served(http.MethodPost, container+"/stop", "", http.StatusOK)
+			if got := containerState(); got != proto.ComputeContainerDesiredStopped {
+				t.Fatalf("compute container after stop wants %q", got)
+			}
+			refused(http.MethodPost, container+"/start", "")
+			refused(http.MethodPost, container+"/restart", "")
+			if got := containerState(); got != proto.ComputeContainerDesiredStopped {
+				t.Fatalf("compute container after a refused start wants %q", got)
+			}
+			served(http.MethodDelete, container, "", http.StatusAccepted)
+			refused(http.MethodPost, "/api/v1/compute-containers", `{"name":"new","image":"ubuntu:24.04"}`)
 
 			// A node out of service, cordoned or draining, is served; making
 			// it schedulable again is a growth.

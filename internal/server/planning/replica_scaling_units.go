@@ -13,6 +13,9 @@ import (
 // first new replica's ranks, then the next's - and remove names instances
 // whose replicas go first when it shrinks.
 func (s Scaling) AutoReplicaUnits(dep *store.Deployment, replicas int, placeOn, remove []string) ([]PDUnit, error) {
+	if replicas < 1 {
+		return nil, scaleErr(ScaleInvalid, messages.NewProductError(messages.ErrorReplicasTooFew, "replicas must be at least 1; stop the deployment to run none", map[string]any{"minimum": 1}))
+	}
 	order, err := s.deploymentNodeUUIDs(dep)
 	if err != nil {
 		return nil, err

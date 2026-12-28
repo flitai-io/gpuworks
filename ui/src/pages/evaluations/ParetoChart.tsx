@@ -1,5 +1,6 @@
+import EmptyState from "../../components/EmptyState";
+import { Facts } from "../../ui-kit/Facts";
 import { useEffect, useMemo, useRef } from "react";
-import { Descriptions, Empty } from "antd";
 import * as echarts from "echarts/core";
 import { LineChart, ScatterChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
@@ -65,12 +66,12 @@ export default function ParetoChart({ points, selectedSeq, onSelect }: { points:
 
 	return <div style={{ position: "relative" }}>
 		<div ref={hostRef} role="img" aria-label={t("pareto.aria")} style={{ width: "100%", height: CHART_HEIGHT }} />
-		{!selected && <div style={{ position: "absolute", inset: "0 0 auto", height: CHART_HEIGHT, background: colors.white }}><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("pareto.empty")} /></div>}
-		{selected && <Descriptions size="small" column={2} style={{ marginTop: 8 }} items={[
-			{ key: "point", label: t("pareto.selected"), children: `#${selected.seq} · ${selected.loadLabel}`, span: 2 },
-			{ key: "x", label: t("pareto.interactivity"), children: `${format(selected?.x)} tok/s/user` },
-			{ key: "y", label: t("pareto.average"), children: `${format(selected?.y)} tok/s` },
-			{ key: "success", label: t("pareto.success"), children: `${format(selected.successRate)}%` },
+		{!selected && <div style={{ position: "absolute", inset: "0 0 auto", height: CHART_HEIGHT, background: colors.white }}><EmptyState compact description={t("pareto.empty")} /></div>}
+		{selected && <Facts columns={2} framed={false} className="mt-2" items={[
+			{ key: "point", label: t("pareto.selected"), value: `#${selected.seq} · ${selected.loadLabel}`, wide: true },
+			{ key: "x", label: t("pareto.interactivity"), value: `${format(selected?.x)} tok/s/user` },
+			{ key: "y", label: t("pareto.average"), value: `${format(selected?.y)} tok/s` },
+			{ key: "success", label: t("pareto.success"), value: `${format(selected.successRate)}%` },
 		]} />}
 	</div>;
 }

@@ -48,7 +48,7 @@ func cardsWakeFixture(t *testing.T, replicas ...string) (*automationAdapter, *st
 			t.Fatal(err)
 		}
 		p, _ := yieldpolicy.Parse(policy, yieldpolicy.Overrides{})
-		if err := st.SetDeploymentYieldPolicy(dep.ID, p); err != nil {
+		if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, p); err != nil {
 			t.Fatal(err)
 		}
 		return dep

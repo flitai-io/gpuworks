@@ -10,9 +10,10 @@ type FleetCapacity struct {
 	Nodes int
 	// NodesWithCards is the nodes with at least one card they may use.
 	NodesWithCards int
-	// OwnedCards is the cards the nodes may use (Node.GPUCount, which counts
-	// only accelerator.CardUsable cards): a card handed to a VM or without
-	// a driver is not the platform's and is not counted.
+	// OwnedCards is the physical cards the nodes may use (Node.GPUCount, which
+	// counts only accelerator.CardUsable cards and collapses SR-IOV VFs under
+	// the same PhysicalFunctionBDF to one card): a card handed to a VM or
+	// without a driver is not the platform's and is not counted.
 	OwnedCards int
 }
 

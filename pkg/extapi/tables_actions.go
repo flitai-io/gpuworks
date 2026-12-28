@@ -29,22 +29,32 @@ var actionPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,
 // ActionRestrictionsV1 is table.actions.restrictions@1: what one owner
 // restricts. A row names an account by the core's ids, never by a name
 // (ADR 0071 decision 8), and allows a set of actions of one namespace.
-// Rows are sorted by tenant_id, then user_id, then extension, one per key;
-// rows only ever narrow what the role ceiling allows, so the server takes
-// the intersection of every row that applies, of every owner. A row of an
-// account that is not in the row's tenant matches nothing; no row is
-// refused for it.
+// Rows are sorted by tenant_id, then user_id, then default_member, then
+// extension, one per key; rows only ever narrow what the role ceiling
+// allows, so the server takes the intersection of every owner's
+// contribution. A row of an account that is not in the row's tenant
+// matches nothing; no row is refused for it.
 type ActionRestrictionsV1 struct {
 	Rows []ActionRestriction `json:"rows,omitempty"`
 }
 
 // ActionRestriction is one row: the actions of one namespace allowed to
-// one account (UserID), or to every account of the tenant (UserID 0).
+// one account (UserID > 0), to every account of the tenant (UserID 0,
+// DefaultMember false), or as a default-member fallback (UserID 0,
+// DefaultMember true) that binds only members for whom this owner pushes
+// no account row in the same namespace (ADR 0101 decision 5).
 type ActionRestriction struct {
 	// TenantID is the tenant's id, at least 1 (the default tenant).
 	TenantID uint64 `json:"tenant_id"`
-	// UserID is the account's id; 0 names every account of the tenant.
+	// UserID is the account's id; 0 names every account of the tenant,
+	// or every member without an account row when DefaultMember is set.
 	UserID uint64 `json:"user_id,omitempty"`
+	// DefaultMember marks a default-member fallback row (ADR 0101
+	// decision 5): it binds only members (never tenant administrators)
+	// of TenantID for whom this owner pushes no account row in Extension.
+	// Combining UserID > 0 with DefaultMember is refused
+	// (ErrorStateRejected, RuleRelation).
+	DefaultMember bool `json:"default_member,omitempty"`
 	// Extension is the namespace: "" for the core's actions, otherwise
 	// the extension (a compiled module's or a package's routes) whose
 	// declared actions Allow lists.
@@ -66,8 +76,20 @@ func RestrictionKey(tenantID, userID uint64, extension string) string {
 	return strconv.FormatUint(tenantID, 10) + "/" + strconv.FormatUint(userID, 10) + "/" + extension
 }
 
-// Key is the row's RestrictionKey.
-func (r *ActionRestriction) Key() string { return RestrictionKey(r.TenantID, r.UserID, r.Extension) }
+// DefaultMemberRestrictionKey is the entry a default-member fallback row is
+// kept and overridden under: "<tenant_id>/default_member/<extension>".
+func DefaultMemberRestrictionKey(tenantID uint64, extension string) string {
+	return strconv.FormatUint(tenantID, 10) + "/default_member/" + extension
+}
+
+// Key is the row's entry key: DefaultMemberRestrictionKey when
+// DefaultMember is set, RestrictionKey otherwise.
+func (r *ActionRestriction) Key() string {
+	if r.DefaultMember {
+		return DefaultMemberRestrictionKey(r.TenantID, r.Extension)
+	}
+	return RestrictionKey(r.TenantID, r.UserID, r.Extension)
+}
 
 // Validate checks the body's rules: well-formed tenant, account and
 // namespace references, rows in key order with one per key, and allow sets that are
@@ -91,6 +113,9 @@ func (t *ActionRestrictionsV1) Validate() error {
 			optionalMatches(joinPath(at, "extension"), r.Extension, packageIDPattern),
 			checkSortedSet(joinPath(at, "allow"), r.Allow, actionPattern),
 		)
+		if f == nil && r.UserID > 0 && r.DefaultMember {
+			f = &fieldError{field: joinPath(at, "default_member"), rule: RuleRelation}
+		}
 		if f == nil && r.Extension != "" {
 			if j := slices.IndexFunc(r.Allow, func(a string) bool { return !strings.HasPrefix(a, r.Extension+".") }); j >= 0 {
 				f = &fieldError{field: joinPath(joinPath(at, "allow"), strconv.Itoa(j)), rule: RuleRelation}
@@ -113,17 +138,22 @@ func (t *ActionRestrictionsV1) Validate() error {
 }
 
 // compareRestrictionKeys orders rows by tenant_id, then user_id, then
-// extension.
+// default_member (false before true), then extension.
 func compareRestrictionKeys(a, b *ActionRestriction) int {
 	switch {
 	case a.TenantID != b.TenantID:
 		return cmp.Compare(a.TenantID, b.TenantID)
 	case a.UserID != b.UserID:
 		return cmp.Compare(a.UserID, b.UserID)
+	case a.DefaultMember != b.DefaultMember:
+		if !a.DefaultMember {
+			return -1
+		}
+		return 1
 	}
 	return strings.Compare(a.Extension, b.Extension)
 }
 
 // CompareRestrictions orders rows as a table lists them: by tenant_id, then
-// user_id, then extension.
+// user_id, then default_member, then extension.
 func CompareRestrictions(a, b ActionRestriction) int { return compareRestrictionKeys(&a, &b) }

@@ -1,6 +1,6 @@
 // Shared jsdom + i18n setup for component tests. Import it first (statically)
 // and import React Testing Library and the components dynamically afterwards,
-// so the globals exist before antd reads them.
+// so the globals exist before React reads them.
 import fs from "node:fs";
 import { afterEach } from "node:test";
 import { JSDOM } from "jsdom";

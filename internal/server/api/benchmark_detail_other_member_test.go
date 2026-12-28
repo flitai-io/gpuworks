@@ -38,7 +38,7 @@ func newOtherMemberDetail(t *testing.T) otherMemberDetail {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "other member", State: "done", Mode: "grid", Model: "fixture-model", KeepDetail: true, DetailCapMB: 1}, store.BenchmarkConflictStart)
+	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{Name: "other member", State: "done", Mode: "grid", Model: "fixture-model", KeepDetail: true, DetailCapMB: 1}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,9 +11,12 @@ import * as shapes from "./helpers/deploymentCapabilities.ts";
 // and the list and the scheduling policy summary say which role an order sets.
 
 const closeChannels = trackMessageChannels();
+// jsdom has no pointer capture. These switch clicks stay on the same element.
+HTMLElement.prototype.setPointerCapture ??= () => {};
 const { i18n, locale } = await createI18n(["deployments", "deploy"]);
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
+const { formatTime } = await import("../src/i18n/datetime.ts");
 const { api } = await import("../src/api.ts");
 const { deploymentScheduleApi } = await import("../src/deploymentScheduleApi.ts");
 const { APIError } = await import("../src/apiError.ts");
@@ -92,13 +95,9 @@ async function openNewReplicasOrder(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function pickRole(modal: ReturnType<typeof dialog>, role: string) {
-  fireEvent.mouseDown(modal.getByRole("combobox", { name: a.schedule.field.role }));
-  let option: Element | undefined;
-  await waitFor(() => {
-    option = [...document.querySelectorAll(".ant-select-item-option")].find((el) => el.textContent === roleName(role));
-    if (!option) throw new Error(`option ${role} not offered`);
-  });
-  fireEvent.click(option!);
+  const user = userEvent.setup();
+  await user.click(modal.getByRole("combobox", { name: a.schedule.field.role }));
+  await user.click(await screen.findByRole("option", { name: roleName(role) }));
 }
 
 afterEach(() => { cleanup(); Object.assign(api, original); Object.assign(deploymentScheduleApi, originalDeploymentScheduleApi); });
@@ -119,6 +118,24 @@ test("a PD deployment placed automatically offers a replica count, and asks for 
   await within(section()).findByText(orderText("decode", 4));
 });
 
+test("Tab commits the highlighted PD role before saving", async () => {
+  stub();
+  const user = mount();
+  const modal = await openNewReplicasOrder(user);
+  fireEvent.change(modal.getByLabelText(a.schedule.field.time), { target: { value: "09:30" } });
+  modal.getByRole("combobox", { name: a.schedule.field.role }).focus();
+  await user.keyboard("{Enter}");
+  const decode = await screen.findByRole("option", { name: roleName("decode") });
+  const prefill = screen.getByRole("option", { name: roleName("prefill") });
+  await waitFor(() => assert.equal(document.activeElement === decode, true));
+  await user.keyboard("{ArrowDown}");
+  assert.equal(document.activeElement === prefill, true);
+  await user.tab();
+  fireEvent.change(modal.getByLabelText(a.schedule.field.replicas), { target: { value: "2" } });
+  await user.click(modal.getByRole("button", { name: a.schedule.save }));
+  assert.deepEqual(created, [{ action: "replicas", weekdays: [1, 2, 3, 4, 5], time: "09:30", timezone: "", replicas: 2, role: "prefill", enabled: true }]);
+});
+
 test("the role picked decides the fewest replicas: prefill may be scheduled to 0, decode may not", async () => {
   stub();
   const user = mount();
@@ -126,11 +143,11 @@ test("the role picked decides the fewest replicas: prefill may be scheduled to 0
   fireEvent.change(modal.getByLabelText(a.schedule.field.time), { target: { value: "01:00" } });
   // Decode (the first role) is never empty: the count box stops at 1.
   const count = modal.getByLabelText(a.schedule.field.replicas);
-  assert.equal(count.getAttribute("aria-valuemin"), "1");
-  assert.equal(count.getAttribute("aria-valuemax"), "32");
+  assert.equal(count.getAttribute("min"), "1");
+  assert.equal(count.getAttribute("max"), "32");
 
   await pickRole(modal, "prefill");
-  await waitFor(() => assert.equal(modal.getByLabelText(a.schedule.field.replicas).getAttribute("aria-valuemin"), "0"));
+  await waitFor(() => assert.equal(modal.getByLabelText(a.schedule.field.replicas).getAttribute("min"), "0"));
   fireEvent.change(modal.getByLabelText(a.schedule.field.replicas), { target: { value: "0" } });
   await user.click(modal.getByRole("button", { name: a.schedule.save }));
   await waitFor(() => assert.deepEqual(created, [{ action: "replicas", weekdays: [1, 2, 3, 4, 5], time: "01:00", timezone: "", replicas: 0, role: "prefill", enabled: true }]));
@@ -165,11 +182,11 @@ test("the count's bounds are the server's for the role picked, not the deploymen
   const user = mount(pdDeployment({ schedule_capabilities: capabilities }));
   const modal = await openNewReplicasOrder(user);
   const count = () => modal.getByLabelText(a.schedule.field.replicas);
-  assert.equal(count().getAttribute("aria-valuemin"), "1");
-  assert.equal(count().getAttribute("aria-valuemax"), "6");
+  assert.equal(count().getAttribute("min"), "1");
+  assert.equal(count().getAttribute("max"), "6");
   await pickRole(modal, "prefill");
-  await waitFor(() => assert.equal(count().getAttribute("aria-valuemax"), "3"));
-  assert.equal(count().getAttribute("aria-valuemin"), "0");
+  await waitFor(() => assert.equal(count().getAttribute("max"), "3"));
+  assert.equal(count().getAttribute("min"), "0");
 });
 
 test("a deployment the server lets order nothing says why, in the server's words", async () => {
@@ -178,6 +195,23 @@ test("a deployment the server lets order nothing says why, in the server's words
   await within(section()).findByText(a.schedule.noActions);
   assert.ok(within(section()).getByText(i18n.t("common:apiError.SLEEP_NOT_ENABLED")));
   assert.ok(within(section()).getByText(i18n.t("common:apiError.SCHEDULE_REPLICAS_MANUAL_PLACEMENT")));
+});
+
+test("a pending schedule toggle shows progress beside the switch, not on delete", async () => {
+  stub();
+  schedules = [{ id: 8, action: "replicas", weekdays: [1], time: "07:00", timezone: "", replicas: 3, role: "decode", enabled: true }];
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const update = deploymentScheduleApi.update;
+  deploymentScheduleApi.update = async (...args) => { await pending; return update(...args); };
+  const user = mount();
+  const toggle = await screen.findByRole("switch");
+  await user.click(toggle);
+  const cell = within(toggle.closest("td")!);
+  assert.equal(Boolean(cell.queryByRole("status")), true);
+  assert.notEqual(screen.getByRole("button", { name: a.schedule.delete }).getAttribute("aria-busy"), "true");
+  finish();
+  await waitFor(() => assert.equal(toggle.getAttribute("aria-checked"), "false"));
 });
 
 test("editing an order keeps its role, and the switch restates it", async () => {
@@ -216,4 +250,61 @@ test("the scheduling policy summary names the role of the next order", async () 
   render(<I18nextProvider i18n={i18n}><DeploymentSchedulingPolicy dep={dep} onChanged={() => {}} /></I18nextProvider>);
   const group = await screen.findByRole("region", { name: locale.deployments.schedulingPolicy.title });
   await waitFor(() => assert.ok(group.textContent?.includes(orderText("prefill", 0)), group.textContent ?? ""));
+});
+
+for (const language of ["en", "zh"] as const) {
+  test(language + " schedule keeps days, zone and next run on one line with pinned actions", async () => {
+    const { i18n: local, locale: labels } = await createI18n(["deployments"], language);
+    const schedule = labels.deployments.automation.schedule;
+    const weekdays = [1, 2, 3, 4, 5];
+    const row: Schedule = { id: 8, action: "replicas", weekdays, time: "07:00", timezone: "America/Los_Angeles",
+      replicas: 3, role: "decode", enabled: true, next_at: "2026-10-30T07:00:00Z" };
+    render(<I18nextProvider i18n={local}><ScheduleSection dep={pdDeployment()} schedules={{ rows: [row], error: "", load: async () => {} }} /></I18nextProvider>);
+    const table = screen.getByRole("table");
+    const cells = within(table).getAllByRole("cell");
+    assert.equal(cells[0].textContent, local.t("automation.schedule.actionText.roleReplicas", { role: local.t("detail.pd.role.decode"), count: 3 }));
+    assert.equal(cells[1].textContent, weekdays.map(day => schedule.weekday[day]).join(" "));
+    assert.equal(cells[2].textContent, "07:00 America/Los_Angeles");
+    assert.equal(cells[3].textContent, formatTime(row.next_at!));
+    assert.ok(cells[0].classList.contains("whitespace-normal"));
+    for (const [index, minimum] of [190, 220, 150].entries()) {
+      const cell = cells[index + 1];
+      assert.ok(cell.classList.contains("whitespace-nowrap"), cell.className);
+      assert.ok(parseFloat(cell.style.width) >= minimum, cell.style.width);
+    }
+    assert.ok(table.parentElement?.classList.contains("overflow-x-auto"));
+    assert.equal(cells[5].style.position, "sticky");
+    assert.equal(cells[5].style.right, "0px");
+  });
+}
+
+test("an enable failure wraps the server reason and leaves the schedule unchanged", async () => {
+  stub();
+  const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /></I18nextProvider>);
+  schedules = [{ id: 8, action: "replicas", weekdays: [1], time: "07:00", timezone: "", replicas: 3, role: "decode", enabled: false }];
+  const detail = "Cannot enable this schedule for deployment " + "long-name-".repeat(12);
+  deploymentScheduleApi.update = async () => { throw new Error(detail); };
+  const user = mount();
+  const toggle = await screen.findByRole("switch");
+  await user.click(toggle);
+  const reason = await screen.findByText(i18n.t("deployments:automation.schedule.saveFailed", { detail }));
+  assert.ok(reason.classList.contains("whitespace-normal"));
+  assert.equal(toggle.getAttribute("aria-checked"), "false");
+});
+
+test("saving an oversized count uses the selected role's maximum", async () => {
+  stub();
+  const user = mount(pdDeployment({ schedule_capabilities: {
+    ...shapes.notSleepablePDAuto.schedule_capabilities,
+    replicas: [{ role: "decode", minimum: 1, maximum: 6, ok: true }, { role: "prefill", minimum: 0, maximum: 3, ok: true }],
+  } }));
+  const modal = await openNewReplicasOrder(user);
+  await pickRole(modal, "prefill");
+  fireEvent.change(modal.getByLabelText(a.schedule.field.time), { target: { value: "09:30" } });
+  const count = modal.getByLabelText(a.schedule.field.replicas);
+  await user.clear(count);
+  await user.type(count, "5");
+  await user.click(modal.getByRole("button", { name: a.schedule.save }));
+  await waitFor(() => assert.deepEqual(created, [{ action: "replicas", weekdays: [1, 2, 3, 4, 5], time: "09:30", timezone: "", replicas: 3, role: "prefill", enabled: true }]));
 });

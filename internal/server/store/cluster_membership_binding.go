@@ -9,6 +9,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/materials/materialmodel"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -189,7 +190,9 @@ func (s *Store) SetClusterAdmissionMemberID(ctx context.Context, clusterID, keyF
 		}
 	}
 	idStr := strconv.FormatUint(memberID, 10)
-	return s.membershipWriteTransaction(ctx, func(tx *gorm.DB) error {
+	return s.auditedTx(ctx, ClusterMemberAudit("", auth.ActionServerConfigure.Name()), func(ctx context.Context, fn func(*gorm.DB) error) error {
+		return s.membershipWriteTransaction(ctx, fn)
+	}, func(tx *gorm.DB, rec *auditTx) error {
 		if err := requireClusterIdentity(tx, clusterID); err != nil {
 			return err
 		}
@@ -205,6 +208,7 @@ func (s *Store) SetClusterAdmissionMemberID(ctx context.Context, clusterID, keyF
 			return ErrClusterAdmissionRejected
 		}
 		if uint64(admission.MemberID) == memberID {
+			rec.unchanged()
 			return nil
 		}
 		if admission.MemberID != 0 {
@@ -228,15 +232,20 @@ func (s *Store) SetClusterAdmissionMemberID(ctx context.Context, clusterID, keyF
 		}
 		res := tx.Model(&ClusterAdmission{}).Where("key_fingerprint = ? AND revoked_at IS NULL AND member_id = 0", keyFingerprint).UpdateColumn("member_id", int64(memberID))
 		if res.Error != nil {
-			if errors.Is(res.Error, gorm.ErrDuplicatedKey) {
-				return messages.NewProductError(messages.ErrorClusterAdmissionMemberIDInUse,
-					"member ID is already recorded on another admission",
-					map[string]any{"member_id": idStr, "reason": messages.MemberIDInUseRecorded})
-			}
-			return res.Error
+			return clusterAdmissionMemberIDWriteError(idStr, res.Error)
 		}
-		return nil
+		rec.audit.ActorName = admission.Address
+		return rec.ok(ClusterMemberAuditObject(keyFingerprint, admission.Address))
 	})
+}
+
+func clusterAdmissionMemberIDWriteError(idStr string, err error) error {
+	if isUniqueConstraint(err) {
+		return messages.NewProductError(messages.ErrorClusterAdmissionMemberIDInUse,
+			"member ID is already recorded on another admission",
+			map[string]any{"member_id": idStr, "reason": messages.MemberIDInUseRecorded})
+	}
+	return err
 }
 
 // ClusterAdmissionRecord combines an admission row with the read-window and

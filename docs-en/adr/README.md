@@ -708,7 +708,7 @@ Agent upgrades run with bounded concurrency: platform occupancy (in flight + unk
 
 ## ADR 0091
 
-While the whole server is limited (read-only or locked), writes that only reduce usage are served: a closed list named route by route (stopping a deployment, deleting a deployment, fewer replicas for a single-node deployment, deleting a node, cordoning or draining a node, stopping a card's scheduling), never inferred from the method; for a route whose effect depends on its body the guard reads the body (at most 256 KiB) and decodes it as the handler does, and a body that cannot be read, does not decode or is not a reduction is refused as a change; the handler compares a replica count with the stored one, and the write is already a compare-and-set; scaling a multi-node deployment and forced eviction are not on the list; creating, starting, scaling up, enrolling and making schedulable again stay refused; contract test `TestReducingWritesAreServedUnderAnyPlatformLimit`
+While the whole server is limited (read-only or locked), writes that only reduce usage are served: a closed list named route by route (stopping a deployment, deleting a deployment, stopping and deleting a compute container, fewer replicas for a single-node deployment, deleting a node, cordoning or draining a node, stopping a card's scheduling), never inferred from the method; for a route whose effect depends on its body the guard reads the body (at most 256 KiB) and decodes it as the handler does, and a body that cannot be read, does not decode or is not a reduction is refused as a change; the handler compares a replica count with the stored one, and the write is already a compare-and-set; scaling a multi-node deployment and forced eviction are not on the list; creating, starting, scaling up, enrolling and making schedulable again stay refused; contract test `TestReducingWritesAreServedUnderAnyPlatformLimit`
 
 [Decision record](0091-reducing-writes-under-a-platform-limit.md) · 2026-12-01
 
@@ -1028,7 +1028,7 @@ The whole server can refuse only growth: `PlatformLimit.Growth`, while access is
 
 ## ADR 0132
 
-The server decides model directory registration from the facts the agent's `model.inspect_dir` reports; `force` passes everything but a refusal list (an empty directory and an unfinished download), and a refusal says through `forceable` whether the console may offer force; findings gone past are not stored, only returned and logged by the server; a registered or imported directory is checked again, by an agent that can, before deletion: one no longer holding one complete model loses its record but keeps its files, and an older agent is asked to upgrade and removes nothing; `model.register_path` is not kept
+Register identifiable entries with their declared files. Unknown classes and inferred filenames alone do not block registration. Force still refuses empty directories, unfinished downloads, and dependent components. Recheck completeness before deletion and keep files when uncertain.
 
 [Decision record](0132-model-directory-admission-decided-by-server.md) · 2026-12-07
 
@@ -1052,11 +1052,11 @@ A database's schema is the set of migration markers (version and name): a databa
 
 ## ADR 0135
 
-Accounts have an optional display name `users.display_name`: not unique and never part of any judgement of identity; administrators, identity connectors (`accounts.Profile.DisplayName`, written on creation and by `Upsert`, administrators protected) and an account linked to no external identity itself can write it, and `dto.User` and `/auth/me` carry it; a connector can complete a sign-in only for a linked identity with `Accounts().OutcomeWithoutProvisioning` and `Host.FinishSignIn`, which refuses an unlinked one with `IDENTITY_NOT_PROVISIONED` and creates no account, for use while its availability is read-only
+Accounts have an optional display name `users.display_name`: not unique and never part of any judgement of identity; administrators and identity connectors (`accounts.Profile.DisplayName`, written on creation and by `Upsert`, administrators protected) can write it, with no self-service header editing entry (amended 2026-12-27, GWKS-1272), and `dto.User` and `/auth/me` carry it; a connector can complete a sign-in only for a linked identity with `Accounts().OutcomeWithoutProvisioning` and `Host.FinishSignIn`, which refuses an unlinked one with `IDENTITY_NOT_PROVISIONED` and creates no account, for use while its availability is read-only
 
 [Decision record](0135-account-display-name-and-sign-in-without-provisioning.md) · 2026-12-07
 
-**Status** Proposed
+**Status** Accepted (amended 2026-12-27, GWKS-1272)
 
 ## ADR 0136
 
@@ -1185,6 +1185,14 @@ Isolates the frontend UI component kit (Zeron + `ui-kit/` wrappers retiring lega
 [Decision record](0158-frontend-ui-component-kit-isolation.md) · 2026-12-21
 
 **Status** Accepted
+
+## ADR 0173
+
+Compute containers are a native platform feature; SSH goes through one gateway; container ports are dialed inside the network namespace
+
+[Decision record](0173-native-compute-containers.md) · 2026-12-26
+
+**Status** Accepted, being implemented
 
 ## Numbering history
 
@@ -1368,7 +1376,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: b57c6e7b5a048baf791a82165b6f979b3f477df06e85911eef31520a32b79d8e ## ADR 0090 -->
 
-<!-- translation-source-sha256: 37e010ea68a9802136c1d65e2ffe63f8a3fa1a582cc77a9d38ad45aac5b34703 ## ADR 0091 -->
+<!-- translation-source-sha256: b4b571dce11851b35112dccb0079f4c4f295f3f04ac0f243c66c53613e40e8f9 ## ADR 0091 -->
 
 <!-- translation-source-sha256: 8b763859d073bdf9c06bb76af4770f419ea9220440e474c21df6b65285c67c6d ## ADR 0092 -->
 
@@ -1448,13 +1456,13 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: d04991db9d4367f4f1afe7942245079911cea502e0f46056220ea51159fc3a8d ## ADR 0131 -->
 
-<!-- translation-source-sha256: 5b96b29f8474045ea46d6f66d9dd5ecd1f88a6f41cbb7a9e307856ae4353e211 ## ADR 0132 -->
+<!-- translation-source-sha256: 6c50906f5e05b6012884e2a887a2d87fb004ca83203aa0b9d745ab059e4eef5b ## ADR 0132 -->
 
 <!-- translation-source-sha256: f10701554babe71587d958ba714942f7df9e8d555dade440a376e2b6e2fd9e64 ## ADR 0133 -->
 
 <!-- translation-source-sha256: de52b1747f83d17bc8ed9775fcc8681f1ecded1b59edd21bf22c9257d898fcab ## ADR 0134 -->
 
-<!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
+<!-- translation-source-sha256: 98148dc480b6d50581fc12b2e4487153d65da780e1e34a0e21f5cfe5754ba93d ## ADR 0135 -->
 
 <!-- translation-source-sha256: 626f863e5d33f7f710dcd73de8fcba1d0f09432faa6f11b025fe1dc5c0112e25 ## ADR 0136 -->
 
@@ -1487,5 +1495,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: ed5212c01963ac7331fb6d8698d505e480a3f6e2b439197dc776a14bea73a2f9 ## ADR 0157 -->
 
 <!-- translation-source-sha256: a131ae32ccdaa65253ed1cda31e648f793329f4278629ff8b6a55c729375ce31 ## ADR 0158 -->
+
+<!-- translation-source-sha256: 3418c25753c82600379f653f96e3ff689f9fe48f5d026d7b11ceec29baee4ea2 ## ADR 0173 -->
 
 <!-- translation-source-sha256: c4ad26c5ab5a9456bd4fa33953382dcce795d9f0a26d1bcb1e33b2e027c736a0 ## Numbering history -->

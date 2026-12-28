@@ -9,6 +9,7 @@ import re
 
 from playwright.sync_api import expect
 from platform_token_read_revoke import check
+from provider_form_checks import field
 
 
 def _localized(value, locale, fallback=''):
@@ -32,7 +33,8 @@ def _field_rows(info, locale):
         check(path not in seen, 'credential schema repeats a form field path')
         seen.add(path)
         label = _localized(field.get('label'), locale, name)
-        default = '' if secret else field.get('default_value', '')
+        # A template the operator must change comes before a plain default (provider.go).
+        default = '' if secret else field.get('default_template', field.get('default_value', ''))
         check(isinstance(default, str), 'credential default is not a string')
         rows.append({'path': list(path), 'label': label, 'secret': secret, 'required': required,
                      'type': 'password' if secret else 'text', 'default': default})
@@ -93,9 +95,9 @@ def exercise_conditional_fields(page, dialog, copy, kinds, locale, report, artif
     infos, tables, families = _public_schema(kinds, locale)
     by_kind = {info['kind']: info for info in infos}
     labels = {row['label'] for rows in tables.values() for row in rows}
-    name_control = dialog.get_by_label(copy['config']['name'], exact=True)
+    name_control = field(dialog, copy['config']['name'])
     original_name = name_control.input_value()
-    kind_control = dialog.get_by_label(copy['config']['type'], exact=True)
+    kind_control = field(dialog, copy['config']['type'])
     writes, transitions = [], []
 
     def sent(request):
@@ -107,24 +109,24 @@ def exercise_conditional_fields(page, dialog, copy, kinds, locale, report, artif
 
     def assert_defaults(kind):
         report['last_step'] = 'provider-conditional-defaults-' + kind
-        expect(dialog.locator('.ant-select-selection-item')).to_have_text(caption(kind))
+        expect(dialog.get_by_role("combobox")).to_have_text(caption(kind))
         expect(name_control).to_have_value(original_name)
         expected = tables[kind]
         current_labels = {row['label'] for row in expected}
         for row in expected:
-            control = dialog.get_by_label(row['label'], exact=True)
+            control = field(dialog, row['label'])
             expect(control).to_have_count(1)
             expect(control).to_be_visible()
             expect(control).to_be_enabled()
-            expect(control).to_have_attribute('type', row['type'])
+            expect(control).to_have_js_property('type', row['type'])
             expect(control).to_have_value(row['default'])
             check((control.get_attribute('aria-required') == 'true') == row['required'],
                   'conditional required flag differs from the real schema')
         for label in labels - current_labels:
-            expect(dialog.get_by_label(label, exact=True)).to_have_count(0)
-        # The kind combobox and name input are the two stable controls. This
-        # also detects obsolete credential inputs left mounted without labels.
-        expect(dialog.locator('.provider-config-form input')).to_have_count(len(expected) + 2)
+            expect(field(dialog, label)).to_have_count(0)
+        # The name is the form's one stable control. This also detects obsolete
+        # credential inputs left mounted without labels.
+        expect(dialog.locator('form input')).to_have_count(len(expected) + 1)
         for hint, present in (('autodlProOnly', kind == 'autodl'), ('runpodSecureOnly', kind == 'runpod')):
             hint_control = dialog.get_by_text(copy['config'][hint], exact=True)
             if present:
@@ -143,7 +145,7 @@ def exercise_conditional_fields(page, dialog, copy, kinds, locale, report, artif
             if row['path'] == ['endpoint']:
                 value = 'https://conditional-' + kind + '.invalid/' + str(visit)
             artifacts.remember(value)
-            control = dialog.get_by_label(row['label'], exact=True)
+            control = field(dialog, row['label'])
             control.fill(value)
             expect(control).to_have_value(value)
         check(not writes, 'typing a conditional provider draft sent a provider mutation')
@@ -164,27 +166,18 @@ def exercise_conditional_fields(page, dialog, copy, kinds, locale, report, artif
                     'display:getComputedStyle(e).display, visibility:getComputedStyle(e).visibility, '
                     'width:e.getBoundingClientRect().width,height:e.getBoundingClientRect().height}))')}
         expect(kind_control).to_have_attribute('role', 'combobox')
-        selector = dialog.locator('.ant-select-selector')
-        expect(selector).to_have_count(1)
-        expect(selector).to_be_visible()
-        selector.click()
-        controls = kind_control.get_attribute('aria-controls')
-        check(bool(controls), 'provider kind select has no controlled popup')
-        popup = page.locator('[id=' + json.dumps(controls) + ']').locator('..')
-        option = popup.locator('.ant-select-item-option').filter(
-            has_text=re.compile('^' + re.escape(caption(kind)) + '$'))
+        chosen = caption(kind)
+        kind_control.click()
+        option = page.get_by_role('option', name=chosen, exact=True)
         expect(option).to_have_count(1)
         option.click()
         expect(kind_control).to_have_attribute('aria-expanded', 'false')
         # 1.5: the chosen option has to actually take the selection, not merely close the popup.
         # The combobox shows that option's caption and no other, and reopening the popup marks
         # exactly that one option as selected.
-        chosen = caption(kind)
-        expect(dialog.locator('.ant-select-selection-item')).to_have_count(1)
-        expect(dialog.locator('.ant-select-selection-item')).to_have_text(chosen)
-        selector.click()
-        popup = page.locator('[id=' + json.dumps(kind_control.get_attribute('aria-controls')) + ']').locator('..')
-        selected = popup.locator('.ant-select-item-option-selected')
+        expect(kind_control).to_have_text(chosen)
+        kind_control.click()
+        selected = page.get_by_role('option', selected=True)
         expect(selected).to_have_count(1)
         expect(selected).to_have_text(chosen)
         page.keyboard.press('Escape')

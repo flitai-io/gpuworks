@@ -5,18 +5,25 @@ import (
 	"testing"
 )
 
-func TestMinistralHasVerifiedA100Profiles(t *testing.T) {
+// The profile runs on every Ampere and Ada card; Hopper and newer have their own.
+func TestMinistralCoversAmpereAndAda(t *testing.T) {
 	tests := []struct {
 		modelID  string
 		specName string
+		// What vLLM loads: the repository holds the weights twice.
+		runtimeWeightBytes int64
 	}{
 		{
 			modelID:  "mistralai/ministral-3-8b-instruct-2512",
 			specName: "fp8-8b-vllm-nvidia-a100",
+
+			runtimeWeightBytes: 10_420_633_176,
 		},
 		{
 			modelID:  "mistralai/ministral-3-14b-instruct-2512",
 			specName: "fp8-14b-vllm-nvidia-a100",
+
+			runtimeWeightBytes: 15_726_706_472,
 		},
 	}
 	for _, test := range tests {
@@ -25,8 +32,11 @@ func TestMinistralHasVerifiedA100Profiles(t *testing.T) {
 			if spec.Image != "gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2" {
 				t.Fatalf("image=%q, want pinned FP8-capable runner", spec.Image)
 			}
-			if spec.GPUs.Vendor != "nvidia" || spec.GPUs.CC != "8.0" {
-				t.Fatalf("gpus=%+v, want A100 CC 8.0", spec.GPUs)
+			if spec.GPUs.Vendor != "nvidia" || spec.GPUs.CC != "8.0..8.9" || spec.GPUs.Name != "" {
+				t.Fatalf("gpus=%+v, want every Ampere and Ada card", spec.GPUs)
+			}
+			if int64(spec.RuntimeWeightBytes) != test.runtimeWeightBytes {
+				t.Fatalf("runtime_weight_bytes=%v, want %d", spec.RuntimeWeightBytes, test.runtimeWeightBytes)
 			}
 			if spec.Weights.Quantization != "fp8" {
 				t.Fatalf("quantization=%q, want fp8", spec.Weights.Quantization)

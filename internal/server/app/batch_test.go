@@ -103,11 +103,11 @@ func TestBatchServiceOverTheStore(t *testing.T) {
 	}
 	// A listing returns the metadata of every row in one go; another user's
 	// listing is empty.
-	rows, _, err := svc.ListBatchesPage(owner, []string{batch.StatusCompleted}, 0, 10)
+	rows, _, err := svc.ListBatchesPage(owner, []string{batch.StatusCompleted}, "", 0, 10)
 	if err != nil || len(rows) != 1 || rows[0].Metadata["k"] != "v" {
 		t.Fatalf("list = %+v err=%v", rows, err)
 	}
-	if rows, _, _ := svc.ListBatchesPage(batch.Owner{UserID: 99}, nil, 0, 10); len(rows) != 0 {
+	if rows, _, _ := svc.ListBatchesPage(batch.Owner{UserID: 99}, nil, "", 0, 10); len(rows) != 0 {
 		t.Fatalf("another user lists %+v", rows)
 	}
 	// The count is scoped the same way, without reading the rows.
@@ -137,25 +137,25 @@ func TestBatchRepoMapsStoreErrors(t *testing.T) {
 		t.Errorf("finish missing = %v", err)
 	}
 	now := time.Now().UTC()
-	if err := repo.CreateFile(batch.File{ID: "file-1", Purpose: batch.PurposeBatch, Filename: "f", CreatedAt: now}); err != nil {
+	if err := repo.CreateFile(batch.Audit{}, batch.File{ID: "file-1", Purpose: batch.PurposeBatch, Filename: "f", CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.CreateBatch(batch.Batch{ID: "batch_1", InputFileID: "file-1", Endpoint: batch.EndpointChat, CompletionWindow: "24h", Status: batch.StatusInProgress, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := repo.CreateBatch(batch.Audit{}, batch.Batch{ID: "batch_1", InputFileID: "file-1", Endpoint: batch.EndpointChat, CompletionWindow: "24h", Status: batch.StatusInProgress, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.DeleteFile(1, "file-1"); err != batch.ErrFileInUse {
+	if err := repo.DeleteFile(batch.Audit{}, 1, "file-1"); err != batch.ErrFileInUse {
 		t.Errorf("delete in use = %v", err)
 	}
-	if b, err := repo.RequestCancel(1, "batch_1", now); err != nil || b.Status != batch.StatusCancelling {
+	if b, err := repo.RequestCancel(batch.Audit{}, 1, "batch_1", now); err != nil || b.Status != batch.StatusCancelling {
 		t.Errorf("cancel = %+v %v", b, err)
 	}
 	if err := repo.Finish("batch_1", batch.Finish{Status: batch.StatusCancelled, At: now}); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := repo.RequestCancel(1, "batch_1", now); err != batch.ErrTerminal || b.Status != batch.StatusCancelled {
+	if b, err := repo.RequestCancel(batch.Audit{}, 1, "batch_1", now); err != batch.ErrTerminal || b.Status != batch.StatusCancelled {
 		t.Errorf("cancel finished = %+v %v", b, err)
 	}
-	if _, err := repo.RequestCancel(1, "batch_x", now); err != batch.ErrNotFound {
+	if _, err := repo.RequestCancel(batch.Audit{}, 1, "batch_x", now); err != batch.ErrNotFound {
 		t.Errorf("cancel missing = %v", err)
 	}
 }
@@ -268,7 +268,7 @@ func TestBatchConsoleCreateGetAndDownload(t *testing.T) {
 	if be, ok := err.(*api.BatchError); !ok || be.Code != api.ErrorBatchFileInvalid || be.Params["line"] != 3 || be.Params["reason"] != "mixed_endpoints" {
 		t.Fatalf("mixed endpoints = %+v", err)
 	}
-	page, err := console.List(caller, nil, 1, 50)
+	page, err := console.List(caller, nil, "", 1, 50)
 	if err != nil || page.Total != 1 || len(page.Items) != 1 {
 		t.Fatalf("the refused uploads left batches behind: %+v %v", page, err)
 	}

@@ -75,7 +75,7 @@ func (s *Store) SetDatabaseNodeLeader(node func() cluster.NodeLeader) {
 // knows one. It does no I/O.
 func (s *Store) DatabaseNodeLeader() cluster.NodeLeader {
 	if s == nil || s.storeState == nil || s.nodeLeader == nil {
-		return cluster.NodeLeader{Known: true}
+		return cluster.NodeLeader{Known: true, CaughtUp: true}
 	}
 	return s.nodeLeader()
 }
@@ -94,7 +94,7 @@ func (s *Store) SetDatabaseNodeLeaderWatch(watch func() (cluster.NodeLeader, <-c
 // of its own returns (NodeLeader{Known: true}, nil).
 func (s *Store) WatchDatabaseNodeLeader() (cluster.NodeLeader, <-chan struct{}) {
 	if s == nil || s.storeState == nil || s.nodeLeaderWatch == nil {
-		return cluster.NodeLeader{Known: true}, nil
+		return cluster.NodeLeader{Known: true, CaughtUp: true}, nil
 	}
 	return s.nodeLeaderWatch()
 }

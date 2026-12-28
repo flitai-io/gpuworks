@@ -17,10 +17,15 @@ The revision is the one the runner matrix records for the package
 build so a changed recipe never reuses a published tag.
 
 Engines: `vllm-metal` (version = its GitHub release), `mlx-vlm` and `mlx-audio` (PyPI versions), and
-`llama.cpp` (its `bNNNNN` build; upstream's macOS release, native code with no Python).
+`llama.cpp` (its `bNNNNN` build; upstream's macOS release, native code with no Python), and `splash`
+(its GitHub release; incoai/splash's macOS runtime archive, checked against the SHA-256 `build.sh` pins).
 When a model needs mlx-vlm code merged after its latest PyPI release, `GPUWORKS_HOSTENV_COMMIT=<40-hex sha>`
 builds the wheel from that upstream commit instead; the version is then the PEP 440 development version the
 matrix names the package by (`0.8.1.dev20261121`), and `/gpuworks-env.json` records the commit.
+When a vllm-metal release pins mlx-lm to an upstream commit instead of a PyPI release, `build.sh` builds
+that commit's wheel itself; its version is `MLX_LM_DEV_VERSION` plus the commit.
+Splash's runtime is built for macOS 26.4 and M3 or newer GPUs, so its package is tagged `metal26.4-…`
+(`SPLASH_MACOS_TARGET`); every other package runs on the platform's minimum, macOS 15.
 Packages the inference templates use are published as `gpuworks/gpuworks-runner:metal<minimum macOS>-<engine><version>-rN`
 in every registry the catalog lists (Docker Hub, quay.io, SWR, registry.zstack.ai), like the Linux runners.
 
@@ -28,8 +33,8 @@ in every registry the catalog lists (Docker Hub, quay.io, SWR, registry.zstack.a
 
 | Path | Content |
 |---|---|
-| `/python` | python-build-standalone CPython for `aarch64-apple-darwin`; the engine and its dependencies are installed into its own `site-packages`, so there is no venv. Absent from the llama.cpp package |
-| `/bin/<launcher>` | `exec python3 -m <module> "$@"`: `vllm`, `mlx_vlm.server` and `gpuworks-mlx-vlm`, `mlx_audio.server` and `gpuworks-mlx-audio` (the serve adapters in `adapters/`, which pin the instance to its `--model`). The llama.cpp package has upstream's `llama-server` and its dylibs here instead |
+| `/python` | python-build-standalone CPython for `aarch64-apple-darwin`; the engine and its dependencies are installed into its own `site-packages`, so there is no venv. Absent from the llama.cpp package; in the Splash package it is the CPython 3.13 Splash's release ships |
+| `/bin/<launcher>` | `exec python3 -m <module> "$@"`: `vllm`, `mlx_vlm.server` and `gpuworks-mlx-vlm`, `mlx_audio.server` and `gpuworks-mlx-audio` (the serve adapters in `adapters/`, which pin the instance to its `--model`). The llama.cpp package has upstream's `llama-server` and its dylibs here instead; the Splash package has `splash`, which runs the release's launcher (`/install/launcher.py`) beside its `/engine`, `/server` and `release.json` |
 | `/vllm-workspace/examples` | vllm-metal only: vLLM's bundled chat templates, in the working directory the Linux runners use |
 | `/gpuworks-env.json` | what was built: engine, version, upstream commit (when built from one), Python, minimum macOS |
 

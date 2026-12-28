@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,11 +11,12 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 type outboundCheckSettings struct{ editableOutboundSettings }
 
-func (s *outboundCheckSettings) UpdateOutboundPolicy(update dto.ServerOutboundPolicyUpdate) (dto.ServerOutboundPolicy, error) {
+func (s *outboundCheckSettings) UpdateOutboundPolicy(_ context.Context, _ store.Audit, update dto.ServerOutboundPolicyUpdate) (dto.ServerOutboundPolicy, error) {
 	if !s.value.Editable {
 		return dto.ServerOutboundPolicy{}, &ServerSettingsError{Code: ErrorServerOutboundPolicyReadOnly}
 	}
@@ -101,8 +103,9 @@ func TestOutboundPolicyCheckRequiresABoundedHostList(t *testing.T) {
 	// type, is named by its path (request body convention), and the value
 	// is not echoed.
 	for body, want := range map[string]string{
-		`{"hosts":"127.0.0.1"}`:                     `"code":"REQUEST_FIELD_TYPE","error":"request body field hosts must be a JSON array","params":{"expected":"array","field":"hosts"}`,
-		`{"hosts":[1]}`:                             `"code":"REQUEST_FIELD_TYPE","error":"request body field hosts[0] must be a JSON string","params":{"expected":"string","field":"hosts[0]"}`,
+		`null`:                  `"code":"REQUEST_FIELD_TYPE","error":"request body field body must be a JSON object","params":{"expected":"object","field":"body"}`,
+		`{"hosts":"127.0.0.1"}`: `"code":"REQUEST_FIELD_TYPE","error":"request body field hosts must be a JSON array","params":{"expected":"array","field":"hosts"}`,
+		`{"hosts":[1]}`:         `"code":"REQUEST_FIELD_TYPE","error":"request body field hosts[0] must be a JSON string","params":{"expected":"string","field":"hosts[0]"}`,
 		`{"hosts":[],"unexpected":"private-token"}`: `"code":"REQUEST_FIELD_UNKNOWN","error":"request body field unexpected is not part of this request","params":{"accepted":["hosts"],"field":"unexpected"}`,
 	} {
 		checked := serverSettingsCall(router, http.MethodPost, "/api/v1/server/outbound-policy/check", admin, body)
@@ -111,7 +114,7 @@ func TestOutboundPolicyCheckRequiresABoundedHostList(t *testing.T) {
 		}
 	}
 	for _, body := range []string{
-		`{}`, `null`, `{"hosts":null}`, `{"hosts":[]} {}`, `{"hosts":["127.0.0.1"]`,
+		`{}`, `{"hosts":null}`, `{"hosts":[]} {}`, `{"hosts":["127.0.0.1"]`,
 		string(tooMany), `{"hosts":[]}` + strings.Repeat(" ", 16<<10),
 	} {
 		checked := serverSettingsCall(router, http.MethodPost, "/api/v1/server/outbound-policy/check", admin, body)

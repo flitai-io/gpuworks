@@ -1,0 +1,81 @@
+model_id: nvidia/nvidia-nemotron-3.5-transcribe-30b-a4b
+source: upstream
+display_title: NVIDIA Nemotron 3.5 Transcribe
+parameter_count: 30B
+architecture: moe
+release_date: '2026-10-28'
+specs:
+# vLLM's own implementation; NVIDIA's NeMo plugin only adds word timestamps.
+# marlin avoids compiling FlashInfer's MoE kernels at start, which takes several
+# minutes. Accepts recordings up to one hour and 180 MB.
+- name: fp8-vllm-nvidia-general
+  display_name_zh_cn: Hopper 及以上 · FP8
+  display_name_en: Hopper+ · FP8
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cuda13.2-vllm0.35.0-r1
+  weights:
+    quantization: fp8
+    sources:
+    - huggingface:
+        repo_id: nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-FP8
+        revision: 2b6209f89bec0da576d69183bfdabb3b6c05ade2
+  weight_bytes: 34689630440
+  gpus:
+    vendor: nvidia
+    cc: '>=9.0'
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --kv-cache-dtype
+  - fp8
+  - --max-model-len
+  - '65536'
+  - --max-num-batched-tokens
+  - '4096'
+  - --max-num-seqs
+  - '64'
+  - --enable-chunked-prefill
+  - --no-enable-prefix-caching
+  - --mamba-backend
+  - flashinfer
+  - --moe-backend
+  - marlin
+  - --mm-processor-cache-gb
+  - '0'
+  - --no-async-scheduling
+  - --limit-mm-per-prompt
+  - '{"audio":{"count":1,"length":57600000}}'
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":8}'
+  - --reasoning-parser
+  - nemotron_v3
+  - --trust-request-mm-kwargs
+  performance_tradeoffs:
+  - param: --no-enable-prefix-caching
+    reason: task_type
+    detail_en: Every request carries a different recording, so there is no shared prefix to reuse, and the prefix cache would add mamba state snapshots to every request.
+    detail_zh: 每个请求的音频都不同，没有可复用的公共前缀；开启前缀缓存还要为每个请求额外保存 mamba 状态快照。
+  env:
+    VLLM_MAX_AUDIO_DECODE_DURATION_S: '3600'
+    VLLM_MAX_AUDIO_CLIP_FILESIZE_MB: '180'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 1:
+              return reject("runs on one GPU")
+          if gpu.min_memory_gib < 47:
+              return reject("needs a 48 GB GPU or larger")
+          return accept(gpu_memory_mib_per_device=46080)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.transcribe
+      endpoint: /v1/audio/transcriptions
+      mode: sync
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text, audio]

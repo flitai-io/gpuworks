@@ -34,8 +34,10 @@ type sqliteImportSchema struct {
 	applicationID int64
 }
 
-func inspectSQLiteImport(ctx context.Context, db *sql.DB) (sqliteImportSchema, error) {
-	return inspectSQLiteSource(ctx, db, validateSQLiteImportMigrations)
+func inspectSQLiteImport(ctx context.Context, db *sql.DB, audit bool) (sqliteImportSchema, error) {
+	return inspectSQLiteSource(ctx, db, func(ctx context.Context, db *sql.DB) error {
+		return validateSQLiteImportMigrations(ctx, db, audit)
+	})
 }
 
 // inspectSQLiteSource reads the complete object inventory of a SQLite source
@@ -127,8 +129,8 @@ func inspectSQLiteSource(ctx context.Context, db *sql.DB, markers func(context.C
 	return schema, nil
 }
 
-func validateSQLiteImportMigrations(ctx context.Context, db *sql.DB) error {
-	if err := checkSourceAuditMarker(ctx, db, false); err != nil {
+func validateSQLiteImportMigrations(ctx context.Context, db *sql.DB, audit bool) error {
+	if err := checkSourceAuditMarker(ctx, db, audit); err != nil {
 		return err
 	}
 	rows, err := db.QueryContext(ctx, "SELECT version FROM schema_migrations")
@@ -136,7 +138,7 @@ func validateSQLiteImportMigrations(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("SQLite import requires current schema_migrations: %w", err)
 	}
 	defer rows.Close()
-	required := coreMigrations(false)
+	required := coreMigrations(audit)
 	known := make(map[int]bool, len(required))
 	var latest int
 	for _, m := range required {

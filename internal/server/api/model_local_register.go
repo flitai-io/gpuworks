@@ -63,6 +63,11 @@ func (a *apiHandlers) previewLocalModel(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if node, nodeErr := a.d.Store.NodeByUUID(req.NodeUUID); nodeErr == nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.NodeAuditObject(node), store.AuditResultOK, "")
+	} else {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
+	}
 	writeJSON(w, http.StatusOK, preview)
 }
 
@@ -233,11 +238,7 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 	}
 	// Metadata read past findings never replaces what an earlier
 	// registration committed about the model.
-	register := a.d.Store.RegisterLocalModel
-	if len(findings) > 0 {
-		register = a.d.Store.RegisterLocalModelKeepingMetadata
-	}
-	m, _, err := register(entity, store.FileRef{StorageID: storage.ID, NodeID: node.ID}, preview.Path, preview.WeightBytes, req.CreateOnly)
+	m, _, err := a.d.Store.RegisterLocalModelAudited(r.Context(), a.audit(r), entity, store.FileRef{StorageID: storage.ID, NodeID: node.ID}, preview.Path, preview.WeightBytes, len(findings) == 0, req.CreateOnly)
 	var taken *store.ModelSourceIDTakenError
 	if errors.As(err, &taken) {
 		writeProductError(w, http.StatusConflict, ErrorModelSourceIDTaken, "choose a different model ID for this architecture", map[string]any{"model_id": taken.ModelID})
@@ -315,7 +316,8 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	ref := store.FileRef{ModelID: m.ID, StorageID: storage.ID, NodeID: node.ID}
-	_, err = a.d.Store.RegisterModelFile(ref, inspection.Path, inspection.SizeBytes)
+	complete := modelPathCompletion(m, inspection)
+	err = a.d.Store.RegisterModelPathAudited(r.Context(), a.audit(r), m, ref, 0, inspection.Path, inspection.SizeBytes, complete)
 	var occupied *store.ModelFilePathOccupiedError
 	if req.StorageID != 0 && errors.As(err, &occupied) && occupied.ModelID == m.ID &&
 		occupied.StorageID != storage.ID && occupied.Path == inspection.Path {
@@ -334,7 +336,7 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 			writeProductError(w, http.StatusConflict, ErrorModelSourceIDTaken, "model architecture differs", map[string]any{"model_id": m.ID})
 			return
 		}
-		err = a.d.Store.ReassignRegisteredModelFile(ref, occupied.StorageID, inspection.Path)
+		err = a.d.Store.RegisterModelPathAudited(r.Context(), a.audit(r), m, ref, occupied.StorageID, inspection.Path, inspection.SizeBytes, complete)
 	}
 	if err != nil {
 		if errors.As(err, &occupied) || errors.Is(err, store.ErrStateChanged) || errors.Is(err, store.ErrSharedStorageBoundary) {
@@ -344,10 +346,6 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 		} else {
 			writeStoreErr(w, r, err)
 		}
-		return
-	}
-	if err := a.completeFromLocalCopy(m, inspection); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, dto.ModelPathRegistered{Status: "registered", RegistrationFindings: findings})

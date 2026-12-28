@@ -12,8 +12,9 @@
   flex-wrap: wrap;
   gap: 6px;
   margin: 4px 0 12px;
-  color: rgba(0, 0, 0, 0.45);
-  font-size: 12px;
+  color: var(--fg-muted);
+  font-size: var(--font-size-label);
+  overflow-wrap: anywhere;
 }
 
 .deploy-edit-highlight {
@@ -23,7 +24,7 @@
 @keyframes deploy-edit-highlight {
   0%,
   60% {
-    outline: 2px solid #1677ff;
+    outline: 2px solid var(--brand);
     outline-offset: 2px;
   }
   100% {
@@ -34,7 +35,7 @@
 @media (prefers-reduced-motion: reduce) {
   .deploy-edit-highlight {
     animation: none;
-    outline: 2px solid #1677ff;
+    outline: 2px solid var(--brand);
     outline-offset: 2px;
   }
 }
@@ -44,6 +45,7 @@
 }
 
 .deploy-edit-changes {
+  font-size: var(--font-size-body);
   --deploy-edit-layer-width: 9rem;
 }
 

@@ -52,8 +52,8 @@ def place_blocking_instance(server, node_uuid):
         check(node is not None, "owned node row missing")
         inst = "e2e-block-" + node_uuid[:12]
         conn.execute(
-            "INSERT INTO instances (uuid, deployment_id, node_id, state, created_at, updated_at) "
-            "VALUES (?, 0, ?, ?, ?, ?)",
+            "INSERT INTO instances (tenant_id, uuid, deployment_id, node_id, state, created_at, updated_at) "
+            "VALUES (1, ?, 0, ?, ?, ?, ?)",
             (inst, node[0], "running", "2026-10-24 00:00:00", "2026-10-24 00:00:00"))
         conn.commit()
         left = conn.execute("SELECT COUNT(*) FROM instances WHERE uuid = ?", (inst,)).fetchone()[0]
@@ -174,8 +174,8 @@ def test_node_removal(page, context, server, artifacts, report, locale):
     page.route(delete_route, hold_delete)
     submit.click()
     report["last_step"] = "node-delete-inflight"
-    expect(submit).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    submit.click()
+    expect(submit).to_have_attribute("aria-busy", "true")
+    submit.click(force=True)
     check(len(held) == 1, "duplicate node delete while the first request is held")
     check(urlsplit(held[0].request.url).query == "" and held[0].request.post_data is None,
           "held removal changed the default query or body")
@@ -185,22 +185,26 @@ def test_node_removal(page, context, server, artifacts, report, locale):
     check(normal.value.status == 409, "missing SSH should reject normal removal")
     check(urlsplit(normal.value.url).query == "" and normal.value.request.post_data is None,
           "default removal must omit force and body")
-    check("agent uninstall was not confirmed" in normal.value.text(), "failure reason missing")
+    # No SSH credentials were saved, so there is no way to uninstall the agent (messages/delete.go).
+    check(normal.value.json().get("code") == "NODE_DELETE_SSH_REQUIRED", f"failure code {normal.value.text()}")
     expect(dialog).to_be_visible()
     expect(force).not_to_be_checked()
     failed_prefix = k["message"]["deleteFailed"].split("{{")[0].strip()
-    reason_prefix = common["apiError"]["NODE_UNINSTALL_UNCONFIRMED"].split("{{")[0].strip()
+    reason_prefix = common["apiError"]["NODE_DELETE_SSH_REQUIRED"].split("{{")[0].strip()
     expect(page.get_by_text(re.compile(re.escape(failed_prefix))).first).to_be_visible()
     expect(page.get_by_text(re.compile(re.escape(reason_prefix))).first).to_be_visible()
     check(page.request.get(server.base + path).status == 200, "failed removal lost node")
+    # The node was added without SSH credentials, which the dialog says from the start.
+    no_ssh = k["delete"]["noSSHDescription"]
+    warnings = dialog.get_by_role("alert").filter(has_not_text=failed_prefix)
     force.focus()
     for enabled in [True, False, True]:
         force.press("Space")
         expect(force).to_be_checked(checked=enabled)
         if enabled:
-            expect(dialog.get_by_role("alert")).to_have_text(k["delete"]["forceWarning"])
+            expect(warnings).to_have_text([no_ssh, k["delete"]["forceWarning"]])
         else:
-            expect(dialog.get_by_role("alert")).to_have_count(0)
+            expect(warnings).to_have_text([no_ssh])
     page.screenshot(path=artifacts.directory / "force-confirmation.png")
     with page.expect_response(lambda r: urlsplit(r.url).path == path and r.request.method == "DELETE") as forced:
         submit.click()
@@ -234,7 +238,7 @@ def test_node_removal(page, context, server, artifacts, report, locale):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-bin", type=Path, required=True)
-    parser.add_argument("--browser-path")
+    parser.add_argument("--browser-path", help="default: the installed Google Chrome, as the other cases")
     parser.add_argument("--artifact-dir", type=Path)
     parser.add_argument("--locale", choices=["en", "zh"], default="en")
     args = parser.parse_args()
@@ -260,7 +264,8 @@ def main():
         report["base_url"] = server.base
         report["owned_server_pid"] = server.process.pid
         with sync_playwright() as play:
-            browser = play.chromium.launch(headless=True, executable_path=args.browser_path)
+            browser = play.chromium.launch(
+                headless=True, executable_path=args.browser_path, channel=None if args.browser_path else "chrome")
             context = browser.new_context(viewport=report["viewport"], locale="zh-CN" if args.locale == "zh" else "en-US", timezone_id="UTC")
             report["browser_version"] = browser.version
             page = context.new_page()

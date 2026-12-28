@@ -226,7 +226,11 @@ func runScripted(t *testing.T, stopAfter int, script ...string) []time.Duration 
 		cancel()
 	case <-ctx.Done():
 	case err := <-done:
-		t.Fatalf("Run returned before the control plane served: %v", err)
+		// A cancel during a wait can end Run before this select sees ctx.Done.
+		if ctx.Err() == nil {
+			t.Fatalf("Run returned before the control plane served: %v", err)
+		}
+		done <- err
 	case <-time.After(30 * time.Second):
 		t.Fatal("the agent did not reach the control plane")
 	}

@@ -1,6 +1,6 @@
 import { logColors, logSurfaceStyle, logEventStyle, logReplicaColors } from "../../theme/terminalTheme";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { Alert, Button, Skeleton, Space, Tag, Typography } from "antd";
+import { Button } from "../../components/ui/button";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Link } from "react-router-dom";
@@ -11,6 +11,8 @@ import { formatTimeShort } from "../../i18n/datetime";
 import { instanceEventText, phaseSummaryText } from "../instanceEvents";
 import { colors } from "../../theme/tokens";
 import { mergeSystemLines, type TimelineLine, type TimelineLogInput } from "../instanceTimeline";
+import LoadingLines from "./LoadingLines";
+import RetryNotice from "./RetryNotice";
 
 // Same multi-series palette TimeSeriesChart uses, so a replica's tint here
 // reads consistently with the charts above this stream.
@@ -193,56 +195,51 @@ export default function ServiceLogStream({ deploymentId, logInstances, liveInsta
   const consoleHref = firstReplica && fetchWindow ? deepLinkHref(firstReplica, fetchWindow) : firstReplica ? `/logs?instance=${encodeURIComponent(firstReplica)}` : "/logs";
 
   if (logInstances.length === 0) {
-    return <Typography.Text type="secondary">{t("deployment.logs.empty")}</Typography.Text>;
+    return <span className="text-fg-subtle">{t("deployment.logs.empty")}</span>;
   }
 
   return (
     <div>
-      <Space wrap style={{ marginBottom: 8, width: "100%", justifyContent: "space-between" }} align="center">
-        <Space wrap size={6}>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {logInstances.map((uuid) => {
             const id = shortId(uuid);
             const color = replicaByShort.get(id)?.color ?? colors.chartPrimary;
             const checked = !excluded.has(uuid);
             return (
-              <Tag.CheckableTag
+              <Button
                 key={uuid}
-                checked={checked}
-                onChange={() => setExcluded((prev) => {
+                size="xs"
+                variant="ghost"
+                active={checked}
+                aria-pressed={checked}
+                onClick={() => setExcluded((prev) => {
                   const next = new Set(prev);
                   if (checked) next.add(uuid);
                   else next.delete(uuid);
                   return next;
                 })}
-                style={{ border: `1px solid ${color}`, color: checked ? color : colors.weak }}
+                className="border"
+                style={{ borderColor: color, color: checked ? color : colors.weak }}
               >
                 {id}
-              </Tag.CheckableTag>
+              </Button>
             );
           })}
-        </Space>
+        </div>
         <Link to={consoleHref}>{t("deployment.logs.openConsole")}</Link>
-      </Space>
+      </div>
 
       {truncated && (
-        <Typography.Text type="warning" style={{ display: "block", fontSize: 12, margin: "4px 0" }}>
-          {t("deployment.logs.truncated", { count: LOG_TAIL_LIMIT })}
-        </Typography.Text>
+        <span className="my-1 block text-label text-fg-warning">{t("deployment.logs.truncated", { count: LOG_TAIL_LIMIT })}</span>
       )}
 
       {error && (
-        <Alert
-          type="error"
-          showIcon
-          style={{ marginBottom: 8 }}
-          message={t("deployment.logs.loadFailed")}
-          description={error.message}
-          action={<Button size="small" onClick={() => setReloadKey((value) => value + 1)}>{tCommon("actions.retry")}</Button>}
-        />
+        <RetryNotice className="mb-2" title={t("deployment.logs.loadFailed")} reason={error.message} onRetry={() => setReloadKey((value) => value + 1)} />
       )}
 
       {error ? null : loading && entries.length === 0 ? (
-        <Skeleton active paragraph={{ rows: 4 }} />
+        <LoadingLines rows={4} />
       ) : (
         <pre
           style={{

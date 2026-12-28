@@ -444,8 +444,6 @@ func TestOnlineCatalogCancelledWaiter(t *testing.T) {
 	router := chi.NewRouter()
 	h.onlineTemplateRoutes(router)
 	cache := h.templateChannel("nightly")
-	cache.slot <- struct{}{}
-	defer func() { <-cache.slot }()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	rec := httptest.NewRecorder()

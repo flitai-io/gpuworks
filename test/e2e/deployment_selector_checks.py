@@ -78,10 +78,10 @@ def choose_registered_model(page, fixture, locale, report):
     controls = control.get_attribute('aria-controls')
     check(bool(controls), 'model selector has no controlled popup')
     popup = page.locator('[id=' + json.dumps(controls) + ']').locator('..')
-    option = popup.locator('.ant-select-item-option').filter(has_text=model['name'])
+    option = popup.get_by_role('option').filter(has_text=model['name'])
     expect(option).to_have_count(1, timeout=12000)
     expect(option.get_by_text(model['name'], exact=True)).to_be_visible(timeout=12000)
-    expect(option.locator('.ant-tag')).to_have_text(copy(locale, 'models')['source']['local'], timeout=12000)
+    expect(option.locator('[data-slot=badge-label]')).to_have_text(copy(locale, 'models')['source']['local'], timeout=12000)
     option.click()
     report['model_selector_identity'] = {'name': model['name'], 'source': 'local',
                                          'id': model['id'], 'readable_option': True}
@@ -132,7 +132,7 @@ def assert_weight_match(page, radio, fixture, locale, report, responses):
     report['last_step'] = 'selector-weight-model-readable-identity'
     label = radio.locator('xpath=ancestor::label[1]')
     expect(label.get_by_text(model['name'], exact=True)).to_be_visible(timeout=12000)
-    expect(label.locator('.ant-tag')).to_have_text(copy(locale, 'models')['source']['local'], timeout=12000)
+    expect(label.locator('[data-slot=badge-label]')).to_have_text(copy(locale, 'models')['source']['local'], timeout=12000)
     expect(label.get_by_text(model['source_id'], exact=True)).to_be_visible(timeout=12000)
     report['weight_model_selector_identity'] = {'name': model['name'], 'source': 'local',
                                                 'source_id': model['source_id']}
@@ -237,7 +237,7 @@ def choose_destination_storage(page, storage, evaluations, data, labels, locale,
     controls = storage.get_attribute('aria-controls')
     check(bool(controls), 'storage selector has no controlled popup')
     popup = page.locator('[id=' + json.dumps(controls) + ']').locator('..')
-    options = popup.locator('.ant-select-item-option')
+    options = popup.get_by_role('option')
     expect(options).to_have_count(2, timeout=12000)
     type_text = copy(locale, 'common')['storageType']['local']
     selected = None
@@ -251,7 +251,7 @@ def choose_destination_storage(page, storage, evaluations, data, labels, locale,
         expect(option).to_have_attribute('title', label, timeout=12000)
         recommended = labels['workbench']['acquisition']['storageRecommended'] if index == 0 else ''
         content = re.compile(r'^\s*' + re.escape(label) + r'\s*' + re.escape(recommended) + r'\s*$')
-        expect(option.locator('.ant-select-item-option-content')).to_have_text(content, timeout=12000)
+        expect(option).to_have_text(content, timeout=12000)
         if index == 1:
             selected = option
     selected.click()

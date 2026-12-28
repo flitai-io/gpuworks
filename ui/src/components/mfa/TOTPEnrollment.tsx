@@ -66,7 +66,7 @@ export default function TOTPEnrollment({ onEnabled, onCancel, onStale }: {
       <div className="flex flex-col gap-1">
         <span className="text-label text-fg-muted">{t("mfa.manualKey")}</span>
         <div className="flex items-center gap-2">
-          <code data-testid="mfa-secret" className="break-all rounded bg-surface-muted px-2 py-1 text-body">{enrollment.secret}</code>
+          <code data-testid="mfa-secret" className="break-all rounded bg-surface-raised px-2 py-1 text-body">{enrollment.secret}</code>
           <Button variant="tertiary" size="sm" onClick={() => void copySecret(enrollment.secret)}>{t("mfa.copy")}</Button>
         </div>
       </div>

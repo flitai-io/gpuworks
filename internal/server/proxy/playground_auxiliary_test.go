@@ -110,7 +110,7 @@ func TestPlaygroundTokenizeTurnedOffIsNotForwarded(t *testing.T) {
 	defer closeUpstream()
 	var records []uxrecord.Request
 	p.SetRequestSink(func(r uxrecord.Request) { records = append(records, r) })
-	if err := storeOf(p.store).SetDeploymentTokenize(depID, false); err != nil {
+	if err := storeOf(p.store).SetDeploymentTokenize(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), depID, false); err != nil {
 		t.Fatal(err)
 	}
 	p.routes.rebuild()

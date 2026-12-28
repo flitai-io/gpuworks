@@ -1,8 +1,11 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+
+	"gorm.io/gorm"
 )
 
 // Branding is how the console presents itself: the product name beside the
@@ -52,4 +55,41 @@ func (s *Store) SetBranding(b Branding) error {
 		return err
 	}
 	return s.SetSetting(SettingBranding, string(raw))
+}
+
+// SetBrandingAudited replaces the branding in an audited business write
+// transaction, marking a unchanged when the stored branding already equals b.
+func (s *Store) SetBrandingAudited(ctx context.Context, a Audit, b Branding) error {
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return err
+	}
+	return s.auditedTx(ctx, a, s.withBusinessWriteTx, func(tx *gorm.DB, rec *auditTx) error {
+		var row Setting
+		if err := tx.First(&row, "key = ?", string(SettingBranding)).Error; err != nil && err != gorm.ErrRecordNotFound {
+			return err
+		}
+		unchanged := false
+		if row.Value == "" {
+			unchanged = b == (Branding{})
+		} else {
+			var current Branding
+			if json.Unmarshal([]byte(row.Value), &current) == nil {
+				unchanged = current == b
+			}
+		}
+		if unchanged {
+			rec.unchanged()
+			return nil
+		}
+		rec.afterCommit(func() {
+			if s.Bus != nil {
+				s.Bus.PublishChange("setting", string(SettingBranding), "updated")
+			}
+		})
+		if err := saveBusinessSetting(tx, SettingBranding, string(raw)); err != nil {
+			return err
+		}
+		return rec.ok(SettingAuditObject(SettingBranding))
+	})
 }

@@ -18,6 +18,7 @@ type NodeDeleteStore interface {
 	NodeByUUID(uuid string) (*store.Node, error)
 	NodeDeploymentReferences(nodeIDs ...uint) ([]store.DeploymentReference, error)
 	InstancesForNode(nodeID uint) ([]store.Instance, error)
+	NodeComputeContainerRefusal(nodeID uint) error
 	TryEvictNodeCache(nodeID uint) (release func(), ok bool)
 	CheckNodeModelRemovalPending(nodeID uint) error
 	GetNodeSSHCredential(uuid string) (*store.NodeSSHCredential, store.NodeSSHSecrets, error)
@@ -45,7 +46,10 @@ func NewNodeDeleter(st NodeDeleteStore, uninstall AgentUninstall, sync DesiredSt
 
 // NodeDeletion is how a node is deleted.
 type NodeDeletion struct {
-	// Force removes the records only, without uninstalling the agent.
+	// Force removes the records only, without uninstalling the agent. Forced
+	// by a platform administrator, the deletion of a node that is not
+	// connected gives up the compute containers and local data volumes on it:
+	// nothing else could ever remove them.
 	Force bool
 	// WithIdle deletes the stopped, empty deployments that use the node
 	// together with it.
@@ -53,6 +57,9 @@ type NodeDeletion struct {
 	// By is who asks: whose deployments a refusal names, and whether
 	// another tenant's idle ones may go too.
 	By store.Deleter
+	// Audit, when its Action is set, records the node deletion event in the
+	// same transaction as removing the node.
+	Audit store.Audit
 }
 
 // Delete uninstalls the agent of node uuid, unless how says not to, and
@@ -105,7 +112,19 @@ func (d *NodeDeleter) Delete(ctx context.Context, uuid string, how NodeDeletion)
 			return err
 		}
 	}
-	deleted, err := d.store.DeleteNodeAndDeployments(uuid, how.WithIdle, how.By)
+	var deleted []store.DeploymentReference
+	if auditer, ok := d.store.(interface {
+		DeleteNodeAndDeploymentsAudited(context.Context, store.Audit, string, bool, store.Deleter) ([]store.DeploymentReference, error)
+		DeleteNodeLosingComputeContainersAudited(context.Context, store.Audit, string, bool, store.Deleter) ([]store.DeploymentReference, error)
+	}); ok && how.Audit.Action != "" {
+		remove := auditer.DeleteNodeAndDeploymentsAudited
+		if how.Force && how.By.PlatformAdministrator && node.State != store.NodeStateOnline {
+			remove = auditer.DeleteNodeLosingComputeContainersAudited
+		}
+		deleted, err = remove(ctx, how.Audit, uuid, how.WithIdle, how.By)
+	} else {
+		deleted, err = d.store.DeleteNodeAndDeployments(uuid, how.WithIdle, how.By)
+	}
 	if err != nil {
 		return keptNode(err, how.By, uninstall)
 	}
@@ -141,6 +160,9 @@ func (d *NodeDeleter) previewAllows(node *store.Node, how NodeDeletion) error {
 	}
 	if running != 0 {
 		return nodeInUse(store.NodeHasInstances(running), how.By, false)
+	}
+	if err := d.store.NodeComputeContainerRefusal(node.ID); err != nil {
+		return keptNode(err, how.By, false)
 	}
 	return nil
 }

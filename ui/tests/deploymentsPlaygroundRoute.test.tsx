@@ -106,7 +106,7 @@ test("deployment progress events refresh rows without blocking the table", async
 
   act(() => Events.emit("instance"));
   await waitFor(() => assert.equal(calls, 2));
-  assert.equal(view.container.querySelector(".ant-spin-spinning"), null, "background progress refresh must not block the deployment table");
+  assert.equal(Boolean(view.container.querySelector('table[aria-busy="true"]')), false, "background progress refresh must not block the deployment table");
   assert.equal(screen.getByRole("cell", { name: "pulling-deployment" }).textContent, "pulling-deployment");
 
   await act(async () => { finishRefresh?.([deployment]); });
@@ -153,7 +153,7 @@ test("bursty image progress cannot keep the initial deployment load spinning", a
   });
   await act(async () => { pending.shift()?.([deployment]); });
   await screen.findByRole("cell", { name: "pulling-deployment" });
-  assert.equal(view.container.querySelector(".ant-spin-spinning"), null, "initial loading must finish while image progress continues");
+  assert.equal(Boolean(view.container.querySelector('table[aria-busy="true"]')), false, "initial loading must finish while image progress continues");
   // The burst arrived while a refresh was in flight, so it collapsed into that
   // refresh plus at most one trailing one — never one request per event. The
   // exact count is deliberately a bound: the coalescer starts its trailing
@@ -268,13 +268,17 @@ for (const [kind, operation, curl] of [
     const button = await screen.findByRole("button", { name: "Copy curl" });
     button.focus();
     await user.keyboard("{Enter}");
-    await waitFor(() => assert.ok(button.classList.contains("ant-btn-loading"), "the button shows the fetch"));
+    await waitFor(() => assert.ok((button.getAttribute("aria-busy") === "true"), "the button shows the fetch"));
+    assert.equal(button.hasAttribute("disabled"), false);
+    assert.equal(document.activeElement === button, true);
+    await user.keyboard("{Enter}");
     assert.deepEqual(asked, [[id, "http://localhost"]]);
     assert.deepEqual(copied, [], "nothing is copied before the server answers");
     await act(async () => answer({ request: { method: operation.type === "openai.realtime" ? "GET" : "POST", endpoint: operation.endpoint }, curl, python: "" }));
     await waitFor(() => assert.deepEqual(copied, [curl]));
     assert.deepEqual(toasts, [["success", "curl copied"]]);
-    await waitFor(() => assert.ok(!button.classList.contains("ant-btn-loading")));
+    await waitFor(() => assert.ok(!(button.getAttribute("aria-busy") === "true")));
+    assert.equal(document.activeElement === button, true);
   });
 
   test(`copy curl on a ${kind} deployment says why when the server refuses`, async () => {
@@ -318,19 +322,25 @@ test("deployment list exposes the copyable served name and deletes from the more
   assert.equal(screen.queryByRole("button", { name: /Delete/ }), null, "delete sits behind the more menu");
 
   const user = userEvent.setup();
-  // Typography uses the browser's selection/execCommand fallback on HTTP.
+  // CopyButton uses the browser's selection/execCommand fallback on HTTP.
+  // userEvent installs a clipboard even for HTTP. Exercise the selection fallback.
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
   const originalExecCommand = document.execCommand;
   let copied = "";
   document.execCommand = (command) => {
     assert.equal(command, "copy");
-    copied = window.getSelection()?.toString() || "";
+    const field = document.activeElement as HTMLTextAreaElement;
+    copied = field.value.slice(field.selectionStart, field.selectionEnd);
     return true;
   };
   try {
-    await user.click(within(servedName.closest("td")!).getByRole("button", { name: "Copy" }));
+    await user.click(within(servedName.closest("td")!).getByRole("button", { name: i18n.t("common:copy.named", { name: i18n.t("deployments:detail.servedName") }) }));
     assert.equal(copied, "public-name");
   } finally {
     document.execCommand = originalExecCommand;
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
   }
   await user.click(screen.getByRole("button", { name: "More Actions" }));
   await user.click(await screen.findByRole("menuitem", { name: /Delete/ }));

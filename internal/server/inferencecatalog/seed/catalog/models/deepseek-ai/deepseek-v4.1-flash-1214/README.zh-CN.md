@@ -15,6 +15,7 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20（141 GB）× 8 | vLLM 0.34，**低延迟**：TP8，Engram 表放 GPU，DSpark 投机解码（`--speculative-config {"method":"dspark"}`），每卡约 72 GiB 权重；单路最快，64 路以上请用 DP8 档位 |
 | `fp4-vllm-nvidia-a100-tp8-dspark` | A100 / A800 80GB × 8 | vLLM 0.35（`cuda13.2-vllm0.35.0-r1`），**低延迟**：TP8，Engram 表放主机内存，DSpark 投机解码，草稿数随并发从 5 降到 1，每卡约 44 GiB 权重，最多 256 个并发序列；256 路以内用这一档 |
 | `fp4-vllm-nvidia-a100-dp8-ep` | A100 / A800 80GB × 8 | vLLM 0.35，**高吞吐**：DP8 + EP8，Engram 表在 `/dev/shm` 里只放一份（`shm_bytes` 224 GiB），每卡约 58 GiB 权重，显存比例 0.95，8 卡共约 7,670 万 token 的 KV；适合 256 路以上、不在意首 token 的负载 |
+| `fp4-vllm-nvidia-a100-40g-2node-tp8pp2` | A100 40GB × 16，两台、每台 8 卡 | vLLM 0.35：节点内 TP8、两台之间 PP2，前 14 层在第一台、后 26 层在第二台；Engram 表放主机内存，每卡 KV 4 GiB，128K 上下文，最多 64 个并发序列；见下文 |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell（96 GB）× 4 | SGLang 1.0 nightly（`nightly-dev-20261214-42783e2d`，镜像 `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`）：EP4，Engram 表放主机内存（`--engram-config {"placement":"cpu"}`），128K 上下文，最多 64 个并发请求 |
 | `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell（96 GB）× 4，单机 | NVIDIA Hyperflare 0.7.5（`cuda13.2-flare0.7.5-r1`）+ Local Inference Lab 的 1214 `gb202` 签名运行包：TP4，64 个请求槽，DSpark 投机解码（最多 7 个草稿 token），1M 上下文，文本与图片；Engram 表放主机内存（服务约占 260 GiB）。单路写代码约 747 tok/s，64 路约 4,300 tok/s，冷预填约 45,000 tok/s；速度取决于卡间通信，见下文 |
 | `vq-ds4-nvidia-gb10-single` | DGX Spark（GB10，128 GB 统一内存）× 1 | ds4-dfm-rs（`b9a630f0`，镜像 `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`）+ Baekpica 的 1214 VQ GGUF：路由专家 VQ 编码、其余 Q4_K，带原生 MTP 头，113.6 GB 常驻；Engram 表从 NVMe 读取；带视觉塔，可输入图片。单路服务。权重约 317.6 GB，Hugging Face 与 ModelScope（`gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF`）两个来源 |
@@ -24,17 +25,17 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp8-pico-nvidia-gb10-tp4-turbo` | 同上 | max-speed 再加放宽的草稿接受与验证行的 MoE 专家裁剪：单路约 1.6 倍，**有损**（单路 GSM8K 94.5%，默认档 99.0%） |
 | `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark（GB10）× 4，**环形组网（无交换机）** | 默认档的引擎与权重，走环形组网（`--topology ring`）；**尚未在真机上验证** |
 | `exl3-tensorfold-nvidia-gb10-tp2` | DGX Spark（GB10）× 2，每节点 1 卡，RoCE | Mia's AI Lab 1214 双机配方（TensorFold `83b5b7f1` + 74 个补丁），Mia-AiLab EXL3 2.9bpw 权重，Engram 按 rank 打包，TP2，1M 上下文，8 个并发槽，图像输入，Anthropic `/v1/messages`；见下文 |
-| `maya-xs-nvidia-rtx4090-48g` | RTX 4090 48G × 1 | Project Maya 1.2.19（`cuda13.0-maya1.2.19-r4`）+ Maya-XS IQ1_S GGUF（专家约 1.6 bit，连同 DSpark 草稿模型与视觉塔共 283 GB）：显存放不下的专家锁定在主机内存，Engram 表从磁盘读取；开启 DSpark，4 路会话、每路 256K 上下文，可输入图片，见下文 |
-| `maya-xs-nvidia-rtx3090-x2` | RTX 3090 24G × 2 | 同上引擎与权重，层分到两张卡上 |
+| `maya-xs-nvidia-rtx4090-48g` | Ampere / Ada 48G × 1（RTX 4090 48G、RTX A6000、RTX 6000 Ada、L40S 等） | Project Maya 1.2.19（`cuda13.0-maya1.2.19-r4`）+ Maya-XS IQ1_S GGUF（专家约 1.6 bit，连同 DSpark 草稿模型与视觉塔共 283 GB）：显存放不下的专家锁定在主机内存，Engram 表从磁盘读取；开启 DSpark，4 路会话、每路 256K 上下文，可输入图片，见下文 |
+| `maya-xs-nvidia-rtx3090-x2` | Ampere / Ada ≥24G × 2（RTX 3090、RTX 4090、RTX A5000 等） | 同上引擎与权重，层分到两张卡上 |
 | `maya-xs-nvidia-rtx5090-32g` | RTX 5090 32G × 1 | 同上引擎与权重；显存只放得下约 19% 的专家，decode 明显慢于 96G 卡，见下文 |
-| `maya-xs-nvidia-rtx5090-96g` | RTX 5090 96G（改装）× 1 | 同上引擎与权重；约 79% 的专家放进显存，单路 decode 约 150 tok/s，见下文 |
+| `maya-xs-nvidia-rtx5090-96g` | RTX 5090 96G（改装）或 RTX PRO 6000 Blackwell × 1 | 同上引擎与权重；约 79% 的专家放进显存，单路 decode 约 150 tok/s，见下文 |
 | `w4a8-sglang-hygon-k100ai-tp8-dspark` | 海光 K100 AI（gfx928，64 GiB）× 8，单机 | SGLang 0.5.18，TP8，W4A8，Engram 主机卸载，DSPARK 块长 4。1M 上下文，支持图片。 |
 | `w4a8-sglang-hygon-bw-dp8-dspark` | 海光 BW1000（64 GiB）× 8，单机 | SGLang 0.5.23（`dtk26.04-sglang0.5.23-r4`）：W4A8 量化权重（`gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`），189 GiB Engram 主机内存卸载，DP8+EP8 DeepEP/DeepGEMM + DSPARK 块 5，内置 4 个零额外显存融合 Triton 算子与纯单流图折叠，支持 Radix 前缀缓存，见下文实测 |
 | `w4a8-sglang-ppu-810e-tp8-dspark` | 平头哥 PPU-ZW810E（96 GB）× 8 | SGLang 0.5.23（`hggc13.0-sglang0.5.23-r1`）：直接加载官方原版 FP8/FP4 权重，启动期通过内置资产将 `[32,32]` MXFP8 稠密层转为 BF16、将路由专家按 MSE 最优截断转为对称 INT4 W4A8（直通 PPU DeepGEMM INT8×INT4 内核）并优化小批量 `wo_a` 投影，Engram 表放主机内存，开启 DSpark（block 5）与图级重叠、稀疏索引显存优化，`--chunked-prefill-size 8192`，256K 上下文，KV 池约 1,623 万 token |
 | `fp4-sglang-ppu-810e-tp8-1m` | 平头哥 PPU-ZW810E（96 GB）× 8 | 同上镜像与原版权重，保留原生 MXFP4 W4A16 专家精度，不开投机解码，原生 1M 上下文，KV 池约 1,535 万 token |
 | `fp8-sglang-ppu-m890p-dp8-dspark-1m` | ZW-M890P（144 GiB，可用 126.7 GiB）× 8，单机 | SGLang 0.5.23（`hggc13.0-sglang0.5.23-r6`）：原版 1214 混合 FP8/FP4 权重，DP8 + EP8 + DP-LM-Head，W4A4 MXFP4 MegaMoE + FlashMLA Mega + DSPARK（block 5），189.1 GiB Engram 卸载主机内存，Track B `channelwise` 加载期 FP8 重打包（零额外显存），v4.1 无损 pre-`lm_head` 同步（`0/300` 乱码），DeepSelect 行分块防 1M OOM（`--mem-fraction-static 0.76`），PCCL 绑定 `lo` 且冷启动超时 7200 秒。已于 8× ZW-M890P 实测：`c=1` 196.9 tok/s、`c=64` 3,084.9、`c=256` 6,711.8（峰值 16,915）、`209.5K` Prefill 10.34 s（18.4K/卡）、`GSP c=2048` 24,641.5 tok/s、1M（1,027,066 token）4/4 0 OOM。默认不开 L2 HiCache 以兼容 < 1 TiB 内存主机（≥ 1 TiB 主机可按需开启） |
 | `fp8-sglang-ppu-m890p-tp8-cp8-dspark-1m` | ZW-M890P（144 GiB）× 8，单机（**TP8+CP8 变体尚未独立真机实测**） | 同上 `r6` 镜像与全部防乱码/防 OOM/PCCL `lo` 加固栈，以 TP8 + EP8 + CP8（`interleave`）替代 DP8，面向低并发超长输入单流低 TTFT 场景 |
-| `w4a8-vllm-ascend-910b-dp8-dspark` | 昇腾 910B（64 GiB）× 8，单机，≥ 384 GiB 主机内存 | vLLM-Ascend `v0.34.0rc1`（`cann9.3-910b-vllm0.34.0rc1-r1`），**均衡 / 高并发**：DP8 + EP8 + DSPARK（K=5）+ 混合 MoE 路由，8 路共享 189.42 GiB INT8 Engram 表，843 万 KV tokens；内置资产在 4 KiB 页主机自动回退 2 MiB 对齐 SysV SHM 以命中透明大页 |
+| `w4a8-vllm-ascend-910b-dp8-dspark` | 昇腾 910B（64 GiB）× 8，单机，≥ 384 GiB 主机内存 | vLLM-Ascend `v0.34.0rc1`（`cann9.3-910b-vllm0.34.0rc1-r2`），**均衡 / 高并发**：DP8 + EP8 + DSPARK（K=5）+ 混合 MoE 路由，8 路共享 189.42 GiB INT8 Engram 表，843 万 KV tokens；内置资产在 4 KiB 页主机自动回退 2 MiB 对齐 SysV SHM 以命中透明大页 |
 | `w4a8-vllm-ascend-910b-tp8-dspark` | 昇腾 910B（64 GiB）× 8，单机，≥ 384 GiB 主机内存 | 同上镜像与权重，**低延迟**：TP8 + EP8 + DSPARK（K=5），1M 上下文，Engram 按 TP8 切分至主机内存（每 rank 约 25.75 GiB，不依赖共享内存与宿主机透明大页），单路解码与长输入冷预填更快 |
 
 Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存（海光 8 卡建议 ≥ 384 GiB；PPU 档位另声明 256 GiB `/dev/shm` 与 `memlock_unlimited`）。vLLM 配方用 CUDA 13 镜像，主机驱动需 ≥ 580。
@@ -124,6 +125,20 @@ Vast 8 × H200 SXM（NVSwitch 全互联，2 × Xeon Platinum 8568Y+，2 TB 内�
 - A100 不支持 `--moe-backend humming`（需要 FP8 激活）和 DSpark 自适应验证，两者都会在启动时报错；TP8 再加 `--enable-expert-parallel` 慢 8–13%。
 - Engram 表放 GPU 后每卡权重 67 GiB，KV 放不下 1M 上下文；低延迟档并发上限设 512 时，草稿验证的临时显存同样挤掉 KV。
 - 准确性：GSM8K 全量 1,319 题，低延迟档 96.5%，高吞吐档 96.6%。
+
+## 两台 8 × A100 40GB（2026-12-27）
+
+`fp4-vllm-nvidia-a100-40g-2node-tp8pp2` 的 TP8 × PP2、14/26 切分已在两台 8 卡 A100 上用 vLLM 0.35.0 经 InfiniBand 跑通。下面的显存数据来自 8 × A100-SXM4-80GB 上每个 rank 限 40 GB 的模拟。
+
+| 节点 | 层 | 每卡显存 |
+| --- | --- | ---: |
+| 第一台 | 0–13 | 24,032 MiB |
+| 第二台 | 14–39 | 36,974 MiB |
+
+- 两台合计约 215 万 token 的 KV。
+- 不要删 `VLLM_PP_LAYER_PARTITION=14,26`：vLLM 0.35.0 默认的 20/20 切分启动时断言失败，A100 也只能在 KV 源层处切分。
+- 这一档不带 DSpark：vLLM 0.35.0 不支持它与 PP 同时使用。
+- 两台之间建议用 RDMA 参数网络，平台会自动映射 `/dev/infiniband` 并设置 `NCCL_IB_*`。主机 PCIe 不稳时，在部署的环境变量里加 `NCCL_NET_GDR_LEVEL=LOC`、`NCCL_NET_GDR_READ=0`、`NCCL_DMABUF_ENABLE=0`，网卡就不再直接读写显存。
 
 ## 功能
 
@@ -216,13 +231,13 @@ GPUWorks 单机 Docker 部署，8 张 gfx928，驱动 `6.3.30-V1.4.1a`，DTK 26.
 
 ## 昇腾 910B（8 卡 W4A8 + Engram 卸载 + DSPARK + 1M 上下文）
 
-面向单机 8 × 64 GiB 昇腾 910B（Atlas A2，全互联 HCCS，主机内存建议 ≥ 384 GiB），均使用已发布至 ModelScope 的昇腾 W4A8 量化权重 `gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend`（492.49 GiB / 528.81 GB，基于 `msmodelslim` QuaRot + FlexAWQ-SSZ + FlexSmoothQuant 量化）、内置多架构公网镜像 `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1`（CANN `9.3.0`、vLLM `0.34.0`，支持华为 SWR 与 `quay.io` 公网直拉）及可重现资产包 `assets/dsv41-ascend-910b.tar.gz`（源码见 `build/inference-templates/deepseek-v41-ascend-910b`），提供两个互补档位：
+面向单机 8 × 64 GiB 昇腾 910B（Atlas A2，全互联 HCCS，主机内存建议 ≥ 384 GiB），均使用已发布至 ModelScope 的昇腾 W4A8 量化权重 `gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend`（492.49 GiB / 528.81 GB，基于 `msmodelslim` QuaRot + FlexAWQ-SSZ + FlexSmoothQuant 量化）、内置多架构公网镜像 `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2`（CANN `9.3.0`、vLLM `0.34.0`，支持华为 SWR 与 `quay.io` 公网直拉）及可重现资产包 `assets/dsv41-ascend-910b.tar.gz`（源码见 `build/inference-templates/deepseek-v41-ascend-910b`），提供两个互补档位：
 
-- **`w4a8-vllm-ascend-910b-dp8-dspark`（默认均衡 / 高并发吞吐）**：采用 DP8 + TP1 + EP8 + DSpark `K=5`、`--kv-cache-memory-bytes 4850000000`、`HCCL_BUFFSIZE=512`、`lmhead_tensor_parallel_size: 8`、`--no-swa-bounded-replay` 及资产包中的融合 Triton `ENGRAM_ROTATED_GATE` 与混合 MoE 路由，8 个 DP 副本共提供 843 万 HBM KV tokens，共享一份约 189.42 GiB 的主机内存 INT8 Engram 表。
+- **`w4a8-vllm-ascend-910b-dp8-dspark`（默认均衡 / 高并发吞吐）**：采用 DP8 + TP1 + EP8 + DSpark `K=5`、`--kv-cache-memory-bytes 4850000000`、`--max-num-batched-tokens 2048`、`HCCL_BUFFSIZE=256`、`lmhead_tensor_parallel_size: 8`、`--no-swa-bounded-replay` 及资产包中的融合 Triton `ENGRAM_ROTATED_GATE` 与混合 MoE 路由，8 个 DP 副本共提供 843 万 HBM KV tokens，共享一份约 189.42 GiB 的主机内存 INT8 Engram 表。默认将单批预填预算收敛至 `2048` 并将 `HCCL_BUFFSIZE` 设为 `256`，为 64 GiB 910B 各型号卡型与驱动在并发冷启 Prefill（EP8 `ALLTOALL`）下留足 HBM 峰值余量。
   - **4 KiB 页内核与透明大页（THP）注意**：在 4 KiB 页大小的宿主机上，Docker 默认挂载的 `/dev/shm` tmpfs 不带 `huge=` 选项，不会继承宿主机 `shmem_enabled=advise`；若 206 GiB Engram 表退化为约 5,400 万个 4 KiB 小页，注册阶段会耗尽 NPU 设备侧 `devmm` 页表内存并报 `aclrtHostRegisterV2 failed: rc=207001`（`dmesg` 见 `devmm_shm_send_info_to_dev ... ret=-12`）。内置资产包在 4 KiB 页主机上若检测到 `/dev/shm` 未带 `huge=` 而宿主机 `/sys/kernel/mm/transparent_hugepage/shmem_enabled` 为 `advise`/`always`/`within_size`，会自动回退到 2 MiB 对齐的 SysV SHM 以命中透明大页；若宿主机 `shmem_enabled` 为 `never`/`deny`，需在宿主机开启 `echo advise > /sys/kernel/mm/transparent_hugepage/shmem_enabled`（或 `force`），或改选下方 `tp8-dspark` 档位。
 - **`w4a8-vllm-ascend-910b-tp8-dspark`（低延迟 / 单路与长输入预填最快）**：采用 TP8 + EP8 + DSpark `K=5`（`FULL_DECODE_ONLY` ACL Graph）、`HCCL_BUFFSIZE=1024`、`enable_fused_mc2: 2` 与 `enable_flashcomm1: true`。INT8 Engram 表按 TP8 切分卸载至主机内存，每 rank 仅锁页约 25.75 GiB、不依赖 `dp_shared_memory` 或宿主机 shmem 透明大页。单路解码、中低并发 Agent 与单路长输入 Prefill 速度显著优于 DP8，64 路以上高并发场景选 `dp8-dspark`。
 
-实测于 2026-12-15（8 × 昇腾 910B3 64 GiB，aarch64，CANN `9.3.0.P257`，vLLM `0.34.0`，vLLM-Ascend `v0.34.0rc1`）：
+实测于 2026-12-15，环境为 8 × 昇腾 910B3 64 GiB、aarch64、CANN `9.3.0.P257`、vLLM `0.34.0`、vLLM-Ascend `v0.34.0rc1`。表中 `dp8-dspark` 数据测自 `--max-num-batched-tokens 4096` 与 `HCCL_BUFFSIZE=512`，随后内置配方将默认值下调至 `2048` 与 `256` 以留足并发冷启预填显存余量：
 
 | 场景 | 指标 | `tp8-dspark`（低延迟） | `dp8-dspark`（均衡 / 高并发） |
 | --- | --- | ---: | ---: |
@@ -417,7 +432,7 @@ GSM8K 前 200 题 98.5%，HumanEval 164 题 97.0%（4 并发，贪心）。8 个
 
 ## 消费级显卡（Project Maya）
 
-RTX 4090 48G、2 × RTX 3090 24G 和 RTX 5090（32G 原厂卡与 96G 改装卡）用 [Project Maya](https://github.com/mw00/project-maya) 1.2.19 及其 Maya-XS IQ1_S GGUF（路由专家约 1.6 bit）运行本模型，另带 DSpark 草稿模型与视觉塔，共 283.3 GB。权重按设计放不进显存：引擎用专家填满显卡，其余专家锁定在主机内存，161 GB 的 Engram 表经页缓存从磁盘读取。
+单张 48G 或两张 24G 以上的 Ampere / Ada 卡、RTX 5090（32G 原厂卡与 96G 改装卡）和 RTX PRO 6000 Blackwell 用 [Project Maya](https://github.com/mw00/project-maya) 1.2.19 及其 Maya-XS IQ1_S GGUF（路由专家约 1.6 bit）运行本模型，另带 DSpark 草稿模型与视觉塔，共 283.3 GB。权重按设计放不进显存：引擎用专家填满显卡，其余专家锁定在主机内存，161 GB 的 Engram 表经页缓存从磁盘读取。镜像只编译了 sm_75、80、86、89、120 的内核，Hopper（H100 / H200 / H20）与 B200 / B300 不能用这几档。
 
 - **主机内存**：至少 128 GB 内存（引擎自身在 4090 与双 3090 上约占 74–93 GB，在 96G 5090 上约 29 GB）；建议 256 GB 以上，让页缓存同时放下 Engram 表，否则新文本的冷 prefill 可能慢好几倍。模板无法强制这一条，部署前请自行确认。权重需要约 290 GB NVMe；首次启动先建权重索引（约一分钟），页缓存是热的时加载 30–70 s，磁盘是冷的时需要几分钟。
 - **权重**：ModelScope `gpuworks/DeepSeek-V4.1-Flash-1214-Maya-GGUF`（默认预选）正好是配方要读的九个文件。Hugging Face 仓库 `peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF` 里还有不完整的 Maya-S 目录；启动器按 `--quant Maya-XS` 只用 Maya-XS 目录，忽略它。
@@ -432,6 +447,7 @@ RTX 4090 48G、2 × RTX 3090 24G 和 RTX 5090（32G 原厂卡与 96G 改装卡�
 | --- | ---: | --- |
 | RTX 4090 48G × 1 | 60–67 tok/s | 2K / 32K / 124K：470 / 2,165 / 2,936 tok/s |
 | RTX 3090 24G × 2 | 62–67 tok/s | 2K / 8K / 28K / 124K：约 500 / 950 / 1,300 / 1,540 tok/s |
+| RTX 4090 24G × 2（主机内存占用约 104 GB） | 45–73 tok/s | 2.9K / 11.3K：770 / 1,720 tok/s |
 | RTX 5090 32G × 1（1 路会话、128K） | 约 19–26 tok/s | 2K / 8K / 32K / 127K：1,161 / 2,760 / 3,648 / 4,172 tok/s |
 | RTX 5090 96G × 1（CPU 配额 24） | 142–151 tok/s | 2K / 32K / 125K / 241K：1,510 / 3,907 / 4,646 / 4,506 tok/s |
 

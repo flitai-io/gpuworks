@@ -45,7 +45,7 @@ func testAIAskConnectionEvidence(t *testing.T, task string) {
 	}
 	llm := &scriptedLLM{turns: []string{toolCallTurn("get_node_connection_diagnostics", `{"node_uuid":"`+node.UUID+`"}`), finalTurn}}
 	f.configureLLM(t, llm)
-	if _, _, _, err := f.st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := f.st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := auth.NewTokenSigner("ai-connection-http-signer", time.Hour)

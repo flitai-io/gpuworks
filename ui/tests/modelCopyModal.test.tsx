@@ -13,7 +13,8 @@ const userEventModule = await import("@testing-library/user-event");
 const userEvent = userEventModule.default ?? userEventModule;
 const apiModule = await import("../src/api.ts");
 const { ModelCopyModal } = await import("../src/pages/models/ModelCopyModal.tsx");
-const { nodeOptions, openNodePicker, unavailable } = await import("./helpers/nodePicker.ts");
+const { nodeOptions, openNodePicker, pickNodes, unavailable } = await import("./helpers/nodePicker.ts");
+const { chooseOption, openSelect } = await import("./helpers/zeronSelect.ts");
 
 const api = apiModule.api;
 const original = { storages: api.storages, copyModel: api.copyModel, nodesPage: api.nodesPage, nodes: api.nodes };
@@ -63,12 +64,18 @@ function renderModal(m: unknown = model, onDone = () => {}) {
   return render(<I18nextProvider i18n={i18n}><ModelCopyModal model={m as never} onClose={() => {}} onDone={onDone} /></I18nextProvider>);
 }
 async function pick(name: string, option: string | RegExp) {
-  fireEvent.mouseDown(await screen.findByRole("combobox", { name }));
-  fireEvent.click(await screen.findByText(option));
+  const trigger = await screen.findByRole("combobox", { name });
+  if (name === models.copy.targetNode) { await pickNodes(trigger, option); return; }
+  if (typeof option === "string") { await chooseOption(trigger, option); return; }
+  const labels = await openSelect(trigger);
+  const matched = labels.find((label) => option.test(label));
+  assert.ok(matched, `option matching ${option} in ${JSON.stringify(labels)}`);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => assert.equal(trigger.getAttribute("aria-expanded"), "false"));
+  await chooseOption(trigger, matched);
 }
 function visibleOptions() {
-  // Closed dropdowns stay in the DOM hidden; only the open one counts.
-  return Array.from(document.querySelectorAll(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option")) as HTMLElement[];
+  return screen.getAllByRole("option");
 }
 
 let fleet: ReturnType<typeof installFleet>;
@@ -88,6 +95,7 @@ test("copying between two local storages sends source and target locations and o
   await waitFor(() => assert.deepEqual(nodeOptions().map((o) => o.textContent), ["gpu3", "node-01", "cloud-01"]));
   assert.deepEqual(nodeOptions().map(unavailable), [true, true, false]);
   fireEvent.click(await screen.findByRole("option", { name: "cloud-01" }));
+  await pick(models.copy.targetStorage, /^default/);
   assert.ok(screen.getByText(models.copy.wayDirect));
   fireEvent.click(screen.getByRole("button", { name: models.copy.start }));
   await waitFor(() => assert.equal(calls.length, 1));
@@ -98,22 +106,22 @@ test("copying between two local storages sends source and target locations and o
 test("the sources are the finished node files and shared files, never caches or transfers in progress", async () => {
   stub();
   renderModal();
-  fireEvent.mouseDown(await screen.findByRole("combobox", { name: models.copy.source }));
-  assert.deepEqual(visibleOptions().map((o) => o.textContent), ["default · gpu3", "default · node-01", "archive"]);
+  const labels = await openSelect(await screen.findByRole("combobox", { name: models.copy.source }));
+  assert.deepEqual(labels, ["default · gpu3", "default · node-01", "archive"]);
 });
 
 test("a stopped storage cannot be the target and the source's own shared storage is excluded", async () => {
   stub();
   renderModal();
   await pick(models.copy.source, "archive");
-  fireEvent.mouseDown(await screen.findByRole("combobox", { name: models.copy.targetStorage }));
+  await openSelect(await screen.findByRole("combobox", { name: models.copy.targetStorage }));
   const options = visibleOptions();
   const byText = (text: string) => options.find((o) => o.textContent?.startsWith(`${text} · `)) as HTMLElement;
-  assert.ok(byText("nvme").className.includes("ant-select-item-option-disabled"));
+  assert.equal(byText("nvme").getAttribute("aria-disabled"), "true");
   assert.ok(byText("nvme").textContent?.includes(models.copy.readOnly), "read-only is spelled out");
-  assert.ok(byText("archive").className.includes("ant-select-item-option-disabled"));
+  assert.equal(byText("archive").getAttribute("aria-disabled"), "true");
   assert.ok(byText("archive").textContent?.includes(models.copy.sameAsSource));
-  assert.ok(!byText("team-cache").className.includes("disabled"));
+  assert.notEqual(byText("team-cache").getAttribute("aria-disabled"), "true");
 });
 
 test("copying from a shared storage into another shared storage needs no node and converts the rate to KiB/s", async () => {
@@ -166,7 +174,7 @@ test("a model without finished files, a failing start and a failing storage list
 test("while the storages load the dialog shows a spinner and cannot be submitted", async () => {
   api.storages = (() => new Promise(() => {})) as never;
   renderModal();
-  assert.ok(document.querySelector(".ant-spin"));
+  assert.ok(screen.getByText(locale.common.picker.loading).closest('[role="status"]'));
   assert.equal((screen.getByRole("button", { name: models.copy.start }) as HTMLButtonElement).disabled, true);
 });
 

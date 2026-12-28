@@ -124,7 +124,7 @@ func TestUpgradedInstallationKeepsMarketOffUntilEnabled(t *testing.T) {
 	db := testDB(t, ":memory:")
 	d := newDiscoveryLab(t)
 	opts := OfflineConfig{Directory: t.TempDir(), Now: func() time.Time { return testNow }}
-	_, _, _, err := db.EnsureAdmin("admin", "gpuworks-test-password-2026")
+	_, _, _, err := db.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026")
 	check(t, err)
 	open := func() *Repository {
 		r, err := OpenRepository(ctx, db, nil, opts, d.tr)

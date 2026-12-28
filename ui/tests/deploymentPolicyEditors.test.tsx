@@ -13,9 +13,12 @@ import * as shapes from "./helpers/deploymentCapabilities.ts";
 // deploymentSchedulingPolicy.test.tsx.
 
 const closeChannels = trackMessageChannels();
+// jsdom has no pointer capture. These switch clicks stay on the same element.
+HTMLElement.prototype.setPointerCapture ??= () => {};
 const { i18n, locale } = await createI18n(["deployments", "deploy"]);
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { api } = await import("../src/api.ts");
 const { deploymentScheduleApi } = await import("../src/deploymentScheduleApi.ts");
 const { APIError } = await import("../src/apiError.ts");
@@ -76,7 +79,7 @@ function Schedules({ dep }: { dep: Deployment }) {
 
 function mount(dep = deployment()) {
   render(
-    <I18nextProvider i18n={i18n}>
+    <I18nextProvider i18n={i18n}><FeedbackHost />
       <Schedules dep={dep} />
     </I18nextProvider>,
   );
@@ -84,7 +87,7 @@ function mount(dep = deployment()) {
 }
 
 function mountFailover(dep = deployment(), onChanged = () => {}) {
-  render(<I18nextProvider i18n={i18n}><NodeReplacementEditor dep={dep} onChanged={onChanged} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><NodeReplacementEditor dep={dep} onChanged={onChanged} /></I18nextProvider>);
   return userEvent.setup();
 }
 
@@ -128,6 +131,9 @@ test("a failed schedule load shows the reason and retries", async () => {
   };
   const user = mount();
   await within(scheduleSection()).findByText(/no such deployment|DEPLOYMENT_NOT_FOUND/);
+  const cells = within(scheduleSection()).getAllByRole("cell");
+  assert.equal(cells.length, 1, "the error replaces the empty state");
+  assert.ok(within(cells[0]).getByRole("alert"));
   await user.click(within(scheduleSection()).getByRole("button", { name: a.retry }));
   await within(scheduleSection()).findByText("Mon Tue Wed Thu Fri");
 });
@@ -151,7 +157,7 @@ test("adding an order sends the days, time and zone it was given, then lists it"
     { action: "sleep", weekdays: [1, 2, 3, 4, 6], time: "23:30", timezone: "Asia/Shanghai", sleep_level: 2, enabled: true },
   ]));
   await within(scheduleSection()).findByText("23:30 Asia/Shanghai");
-  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+  await waitFor(() => assert.equal(Boolean(screen.queryByRole("dialog")), false));
 });
 
 test("an order the form can see is wrong is not sent: no day, no time", async () => {
@@ -218,7 +224,7 @@ test("deleting an order asks first, then removes it", async () => {
   await user.click(within(section).getByRole("button", { name: a.schedule.delete }));
   assert.deepEqual(deleted, []);
   const confirm = await screen.findByText(a.schedule.deleteConfirm);
-  await user.click(within(confirm.closest(".ant-popover") as HTMLElement).getByRole("button", { name: a.schedule.delete }));
+  await user.click(within(confirm.closest('[role="dialog"]') as HTMLElement).getByRole("button", { name: a.schedule.delete }));
   await waitFor(() => assert.deepEqual(deleted, [5]));
   await within(section).findByText(a.schedule.empty);
 });
@@ -241,7 +247,7 @@ test("the schedule offers the orders the server allows: sleep and wake where it 
   await user.click(within(scheduleSection()).getByRole("button", { name: a.schedule.add }));
   modal = within(dialog());
   assert.ok(modal.getByRole("combobox", { name: a.schedule.field.sleep_level }));
-  fireEvent.mouseDown(modal.getByRole("combobox", { name: a.schedule.field.action }));
+  await user.click(modal.getByRole("combobox", { name: a.schedule.field.action }));
   const options = (await screen.findAllByRole("option")).map((option) => option.getAttribute("aria-label") ?? option.textContent);
   assert.deepEqual(options, [a.schedule.actionName.sleep, a.schedule.actionName.wake]);
   cleanup();

@@ -367,6 +367,7 @@ func (r *Repository) build(c repositoryConfig, b offlineBundle) (*sourceView, er
 	if r.opts.Now != nil {
 		svc.now = r.opts.Now
 	}
+	svc.log = r.opts.Log
 	if svc.client != nil {
 		svc.client.Transport = sourceTransport{repository: r, view: v, next: svc.client.Transport}
 	}

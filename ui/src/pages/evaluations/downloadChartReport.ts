@@ -116,7 +116,7 @@ export async function downloadChartReport(href: string, view: ReportView, runID:
 		host.style.height = "280px";
 		host.setAttribute("role", "img");
 		host.setAttribute("aria-label", view.curveTitle);
-		(card.querySelector(".ant-card-body") ?? card).append(host);
+		card.append(host);
 	}
 	archive.append(el("h2", t("Detailed results")));
 	if (loose.childElementCount) archive.append(loose);

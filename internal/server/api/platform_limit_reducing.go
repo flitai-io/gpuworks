@@ -32,6 +32,10 @@ var platformReducingWrites = map[string]platformReducingJudge{
 	// is gone with its instances.
 	"POST /api/v1/deployments/{id}/stop": nil,
 	"DELETE /api/v1/deployments/{id}":    nil,
+	// The same for a compute container: a stopped one holds no card, a
+	// deleted one is gone, and its data volume stays.
+	"POST /api/v1/compute-containers/{id}/stop": nil,
+	"DELETE /api/v1/compute-containers/{id}":    nil,
 	// Fewer replicas: a count below the one wanted now. The body says it
 	// is a count; the use case compares it with the stored count inside the
 	// same compare-and-set that writes it (deployment.ReplicaChange.Apply).

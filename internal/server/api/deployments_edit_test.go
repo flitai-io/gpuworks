@@ -254,7 +254,7 @@ func TestEditDeploymentRejectsLegacyEnvConflictWithoutChanges(t *testing.T) {
 	}
 	legacy := *row
 	legacy.ContainerOverrides = `{"env":{"DROP_ME":"legacy"},"env_unset":["DROP_ME"]}`
-	if _, err := st.EditDeployment(row, reqs, store.DeploymentEdit{Next: &legacy}); err != nil {
+	if _, err := st.EditDeployment(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), row, reqs, store.DeploymentEdit{Next: &legacy}); err != nil {
 		t.Fatal(err)
 	}
 	instance, err := st.CreateInstance(&store.Instance{UUID: "legacy-env-0", DeploymentID: dep.ID, NodeID: nodeIDOf(t, st, "auto-big"), State: proto.InstRunning})
@@ -363,7 +363,7 @@ func TestEditDeploymentRefusals(t *testing.T) {
 		t.Fatal("a refused edit wrote something")
 	}
 
-	if err := st.SetDeploymentState(dep.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	if status, body := putEdit(t, h, dep.ID, dto.DeploymentEditRequest{Deployment: draft.Deployment, BaseRevision: draft.Revision}, false); status != http.StatusConflict || !strings.Contains(body, ErrorDeploymentDeleting) {
@@ -378,7 +378,7 @@ func TestEditDeploymentRefusals(t *testing.T) {
 func TestEditStoppedDeploymentSavesOrStarts(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	dep := editableDeployment(t, h, automaticPlacementModel(t, st))
-	if err := st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	draft, _ := getDraft(t, h, dep.ID)

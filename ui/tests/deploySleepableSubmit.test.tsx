@@ -1,3 +1,4 @@
+import { clickable, openSelect } from "./helpers/zeronSelect.ts";
 import assert from "node:assert/strict";
 import { fakeFleet } from "./helpers/fakeFleet.ts";
 import { fakeModels } from "./helpers/fakeModels.ts";
@@ -25,7 +26,7 @@ for (const name of [
   "window",
   "document",
   "navigator",
-  "HTMLElement",
+  "HTMLElement", "NodeFilter", "KeyboardEvent", "Document", "AbortController", "AbortSignal", "ShadowRoot",
   "HTMLTextAreaElement",
   "SVGElement",
   "Element",
@@ -293,11 +294,9 @@ async function pickVendorAndName(
   const vendorPlaceholder = await screen.findByText(
     deployLocale.basic.targetVendorPlaceholder,
   );
-  const vendorInput = vendorPlaceholder
-    .closest(".ant-select")!
-    .querySelector("input")!;
+  const vendorInput = vendorPlaceholder.closest("[role=combobox]")!;
   await user.click(vendorInput);
-  await user.click(await screen.findByText(vendorLocale.nvidia));
+  await user.click(await screen.findByRole("option", { name: vendorLocale.nvidia }));
   await user.type(screen.getByPlaceholderText("my-qwen"), name);
 }
 
@@ -324,6 +323,9 @@ test("the automatic mode renders the server's selection and the create confirms 
   );
   // click the sleepable card: on
   const card = screen.getByText(deployLocale.workbench.resource.sleepable);
+  const icon = card.closest("button")?.querySelector("svg");
+  assert.equal(icon?.getAttribute("width"), "16");
+  assert.equal(icon?.getAttribute("height"), "16");
   await user.click(card);
   await waitFor(() =>
     assert.equal(card.closest("button")!.className.includes("is-active"), true),
@@ -385,7 +387,7 @@ test("the yield policy is chosen only for a sleepable single-node deployment, ta
   await screen.findByText(deployLocale.yieldPolicy.help);
 
   await user.click(select);
-  await user.click(await screen.findByText(policyOptionText("timeslice")));
+  await user.click(await clickable(() => screen.queryByText(policyOptionText("timeslice"))));
   const timeslice = { policy: "timeslice", idle_sec: 30, sleep_level: "auto", max_serve_sec: 120, unfinished: "wait", unfinished_wait_sec: 30, hold_max_sec: 600 };
   await waitFor(() => assert.deepEqual((calls.evaluate.at(-1) as Record<string, unknown>).yield_policy, timeslice));
 
@@ -435,7 +437,7 @@ test("turning sleep off keeps the chosen policy with the server's reason, until 
   const card = screen.getByText(deployLocale.workbench.resource.sleepable);
   await user.click(card);
   await user.click(await screen.findByRole("combobox", { name: label }));
-  await user.click(await screen.findByText(policyOptionText("anytime")));
+  await user.click(await clickable(() => screen.queryByText(policyOptionText("anytime"))));
   const anytime = { policy: "anytime", idle_sec: 30, sleep_level: "auto", unfinished: "abort", unfinished_wait_sec: 30, hold_max_sec: 3600 };
   await waitFor(() => assert.deepEqual((calls.evaluate.at(-1) as Record<string, unknown>).yield_policy, anytime));
 
@@ -444,10 +446,12 @@ test("turning sleep off keeps the chosen policy with the server's reason, until 
   await user.click(card);
   await screen.findByText(commonLocale.apiError.SLEEP_NOT_ENABLED);
   assert.deepEqual((calls.evaluate.at(-1) as Record<string, unknown>).yield_policy, anytime);
-  await user.click(screen.getByRole("combobox", { name: label }));
-  const option = (policy: "never" | "idle") => screen.getByText(policyOptionText(policy)).closest(".ant-select-item") as HTMLElement;
-  assert.ok(option("idle").className.includes("ant-select-item-option-disabled"));
-  await user.click(option("never"));
+  await openSelect(screen.getByRole("combobox", { name: label }));
+  const option = (policy: "never" | "idle") => screen.getByText(policyOptionText(policy)).closest("[role=option]") as HTMLElement;
+  assert.ok(option("idle").getAttribute("aria-disabled") === "true");
+  assert.equal(option("never").getAttribute("aria-disabled") === "true", false);
+  option("never").focus();
+  await user.keyboard("{Enter}");
   await waitFor(() => assert.ok(screen.queryByRole("combobox", { name: label }) === null));
   await waitFor(() => assert.equal("yield_policy" in (calls.evaluate.at(-1) as Record<string, unknown>), false));
   await user.click(screen.getByRole("button", { name: deployLocale.action.deploy || "Deploy" }));

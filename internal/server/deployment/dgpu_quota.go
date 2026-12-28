@@ -43,7 +43,7 @@ type DGPUQuotaReader interface {
 // only after the DGPUQuotaReader found it.
 type DGPUQuotaStore interface {
 	planning.QuotaRoomReader
-	SetDeploymentDGPUQuota(id uint, vramLimitBytes int64, live []string) error
+	SetDeploymentDGPUQuota(a store.Audit, id uint, vramLimitBytes int64, live []string) error
 	AddDeploymentEventCode(tenant store.TenantID, deploymentID uint, kind, code string, params map[string]any)
 }
 
@@ -123,7 +123,7 @@ type DGPUQuotaChange struct {
 // Change validates req, writes the new limit and records it on the
 // deployment's timeline. A limit the deployment and every instance that
 // could take it already have writes nothing.
-func (d *DGPUQuota) Change(ctx context.Context, req dto.DeploymentDGPUQuotaRequest) (*DGPUQuotaChange, error) {
+func (d *DGPUQuota) Change(ctx context.Context, a store.Audit, req dto.DeploymentDGPUQuotaRequest) (*DGPUQuotaChange, error) {
 	dep := d.dep
 	limit, err := quotaLimit(dep, req)
 	if err != nil {
@@ -138,12 +138,13 @@ func (d *DGPUQuota) Change(ctx context.Context, req dto.DeploymentDGPUQuotaReque
 		return nil, internal(err)
 	}
 	if limit == dep.VRAMLimitBytes && len(live) == 0 {
+		a.Mark.NoteUnchanged()
 		return &DGPUQuotaChange{Deployment: dep, Live: live, Pending: pending}, nil
 	}
 	if err := d.checkRoom(ctx, limit, live); err != nil {
 		return nil, err
 	}
-	if err := d.q.store.SetDeploymentDGPUQuota(dep.ID, limit, live); err != nil {
+	if err := d.q.store.SetDeploymentDGPUQuota(a, dep.ID, limit, live); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, notFound(err) // deleted while the request was read
 		}

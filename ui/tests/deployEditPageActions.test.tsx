@@ -24,7 +24,7 @@ register(pathToFileURL(new URL("./deploySleepableCssHook.mjs", import.meta.url).
 const closeChannels = trackMessageChannels();
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
 for (const name of [
-  "window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "SVGElement",
+  "window", "document", "navigator", "HTMLElement", "NodeFilter", "KeyboardEvent", "Document", "AbortController", "AbortSignal", "ShadowRoot", "HTMLInputElement", "HTMLTextAreaElement", "SVGElement",
   "Element", "Node", "MutationObserver", "ShadowRoot", "KeyboardEvent", "Document", "HTMLBodyElement",
 ] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
@@ -56,7 +56,7 @@ await i18n.use(initReactI18next).init({
 const { cleanup, render, screen, waitFor, within, act } = await import("@testing-library/react");
 const { Link, MemoryRouter, Route, Routes, useLocation } = await import("react-router-dom");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { ConfigProvider, message } = await import("antd");
+const { message, FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
 const { default: DeployPage } = await import("../src/pages/DeployPage.tsx");
@@ -180,14 +180,14 @@ async function open(url: string) {
   const user = userEvent.setup({ document: dom.window.document });
   render(
     <MemoryRouter initialEntries={[url]}>
-      <I18nextProvider i18n={i18n}>
+      <I18nextProvider i18n={i18n}><FeedbackHost />
         {/* jsdom fires no transitionend, so a leaving dialog would never leave */}
-        <ConfigProvider theme={{ token: { motion: false } }}>
+        <>
           <Routes>
             <Route path="/deploy" element={<><Link to="/deploy?edit=5&focus=gpu_indexes">Focus cards</Link><DeployPage /></>} />
             <Route path="*" element={<Probe />} />
           </Routes>
-        </ConfigProvider>
+        </>
       </I18nextProvider>
     </MemoryRouter>,
   );
@@ -206,7 +206,7 @@ async function loaded(url = "/deploy?edit=5") {
 }
 
 const prefixPosition = (label = "Prefix caching") =>
-  (screen.getAllByLabelText(label)[0].closest(".ant-select") as HTMLElement).querySelector(".ant-select-selection-item")?.textContent;
+  screen.getAllByLabelText(label)[0].textContent;
 
 test("following the GPU link on the mounted editor keeps unsaved edits", async () => {
   const user = await loaded();
@@ -286,7 +286,7 @@ test("a deployment changed under the editor reloads and keeps the deployer's own
   draftAnswer = async () => newer;
   planAnswer = async () => plan({ changes: [{ field: "replicas", layer: "live", from: "2", to: "5" }], revision: "rev-2" });
   await user.click(within(dialog).getByRole("button", { name: deployLocale.edit.confirm.reload }));
-  await waitFor(() => assert.ok(screen.queryByRole("dialog") === null, `the dialog closes: dryRuns=${calls.dryRuns.length} drafts=${calls.drafts} text=${document.querySelector(".ant-modal-root")?.textContent}`));
+  await waitFor(() => assert.ok(screen.queryByRole("dialog") === null, `the dialog closes: dryRuns=${calls.dryRuns.length} drafts=${calls.drafts} text=${document.querySelector("[role=dialog]-root")?.textContent}`));
   assert.equal(calls.drafts, 2);
   assert.equal(replicasInput().value, "5", "the deployer's edit survives the reload");
 
@@ -315,7 +315,7 @@ test("the review button and the dialog work from the keyboard", async () => {
   rolling.focus();
   await user.keyboard("{ArrowDown}");
   const all = within(dialog).getByRole("radio", { name: new RegExp(deployLocale.edit.apply.all.label) }) as HTMLInputElement;
-  assert.equal(all.checked, true);
+  assert.equal(all.getAttribute("aria-checked") === "true", true);
   const cancel = within(dialog).getByRole("button", { name: deployLocale.edit.confirm.cancel });
   cancel.focus();
   await user.keyboard("{Enter}");

@@ -1,6 +1,7 @@
 import { forwardRef, useImperativeHandle, useRef, type InputHTMLAttributes, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
 import { useTranslation } from "react-i18next";
+import { useDisabled } from "./DisabledScope";
 
 /**
  * FileUpload picks one file. The native input stays for the form label, focus
@@ -12,8 +13,9 @@ export const FileUpload = forwardRef<HTMLInputElement, Omit<InputHTMLAttributes<
   value: File | null; onChange: (file: File | null) => void;
   /** Shown after the chosen file's name, e.g. its size. */
   meta?: ReactNode;
-}>(function FileUpload({ value, onChange, meta, disabled, className, ...props }, ref) {
+}>(function FileUpload({ value, onChange, meta, disabled: ownDisabled, className, ...props }, ref) {
   const { t } = useTranslation("common");
+  const disabled = useDisabled(ownDisabled);
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   useImperativeHandle(ref, () => input.current as HTMLInputElement);

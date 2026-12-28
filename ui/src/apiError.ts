@@ -215,6 +215,9 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     // that names a code is used only then.
     return t("deployments:runtimeFailure.oomKilledRunningError", { defaultValue: error.fallback || error.code });
   }
+  if (error.code === "COMMUNITY_UNAVAILABLE" && params.reason === "timeout") {
+    return t("inferenceTemplates:apiError.communityUnavailableTimeout", { defaultValue: error.fallback || error.code });
+  }
   const key = `apiError.${error.code}`;
   // Deploy-scoped codes must reach this renderer. Direct common lookups in
   // instance events and schedule history still require common translations.

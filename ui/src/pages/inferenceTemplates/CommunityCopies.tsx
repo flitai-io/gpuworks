@@ -45,7 +45,7 @@ export function CommunityCopies({ modelKey }: { modelKey?: string }) {
       action={<Button variant="ghost" onClick={() => open()}>{t("actions.close", { ns: "common" })}</Button>} />}
     <ResourceTable tableId={modelKey ? "community-model-copies" : "community-copies"} rowKey="copy_id"
       columns={columns} data={copies} loading={loading} error={error} onRefresh={() => void refetch()}
-      pagination={false} emptyDescription={t("market.empty")} filteredEmptyDescription={t("market.empty")} />
+      embedded emptyDescription={t("market.empty")} filteredEmptyDescription={t("market.empty")} />
     {copy && <SideDrawer open title={copy.spec_name} subtitle={t("market.readOnly")} onClose={() => open()}>
       <div className="grid min-w-0 gap-4">
         <CopyIdentity plan={copy} />

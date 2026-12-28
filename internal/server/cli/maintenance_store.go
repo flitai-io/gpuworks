@@ -52,6 +52,43 @@ func (o Options) openMaintenanceStore(dbPath string, policy securefile.Policy, l
 	return st, nil
 }
 
+// readMaintenanceStore opens dbPath read-only for offline audit verification
+// (Env.ReadMaintenanceStore; ADR 0104 decision 10, revision 4).
+func (o Options) readMaintenanceStore(dbPath string) (*store.Store, error) {
+	opts := store.OpenOptions{
+		Backend:      o.servingBackend(),
+		Audit:        app.AuditEnabled(o.Extensions),
+		AuditStorage: o.Extensions.AuditStorage,
+	}
+	release, err := lockReplicatedDatabase(dbPath, opts.Backend, false)
+	if err != nil {
+		return nil, err
+	}
+	opts.Release = release
+	return store.OpenMaintenanceRead(context.Background(), dbPath, opts)
+}
+
+// readClusterBackupStore verifies archivePath, extracts only the database
+// image into a private temporary directory removed on Close/error, and opens
+// it read-only with audit marker checks (Env.ReadClusterBackupStore).
+func (o Options) readClusterBackupStore(archivePath string) (*store.Store, error) {
+	tmpDir, err := os.MkdirTemp("", "gpuworks-audit-backup-*")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(tmpDir, 0o700); err != nil {
+		_ = os.RemoveAll(tmpDir)
+		return nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(tmpDir) }
+	imagePath, err := app.ExtractClusterBackupDatabase(archivePath, tmpDir)
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	return store.OpenAuditDatabaseImage(context.Background(), imagePath, app.AuditEnabled(o.Extensions), cleanup)
+}
+
 // releaseGuard refuses an upgrade to release (built at builtAt) when the database in dataDir
 // is too new for it (datafloor.CheckRelease, ADR 0094 decision 7.4). Only a
 // release below datafloor.ReleaseFloor reads the markers, on the backend this
@@ -96,11 +133,23 @@ func (o Options) checkMaintenanceMarkers(st *store.Store) error {
 }
 
 func (o Options) maintenanceOptions(policy securefile.Policy) store.OpenOptions {
-	return store.OpenOptions{
-		Policies:   []securefile.Policy{policy},
-		Extensions: app.MigrationSets(o.Extensions),
-		Backend:    o.servingBackend(),
-		Audit:      app.AuditEnabled(o.Extensions),
+	opts := app.BaseStoreOptions(o.Extensions, policy)
+	opts.Backend = o.servingBackend()
+	return opts
+}
+
+// warnDroppedAuditEvents logs a warning when an offline command committed its
+// write to the main database while a separate audit storage failed to keep its
+// event.
+func warnDroppedAuditEvents(log *slog.Logger, st *store.Store, username string) {
+	counters, ok := st.AuditCounters()
+	if !ok {
+		return
+	}
+	for reason, n := range counters.Dropped {
+		if n > 0 {
+			log.Warn("password was reset, but its audit event could not be stored", "user", username, "reason", reason)
+		}
 	}
 }
 

@@ -44,6 +44,8 @@ type Driver struct {
 
 	// hostRoot locates the containerd socket when nerdctl executes on the host.
 	hostRoot string
+
+	runs pendingRuns
 }
 
 // New returns a nerdctl driver pinned to the GPUWorks namespace.
@@ -68,6 +70,16 @@ func (d *Driver) Name() string { return runtime.DriverNerdctl }
 
 // NamedVolumes: nerdctl creates a named volume on first use and keeps it.
 func (d *Driver) NamedVolumes() bool { return true }
+
+// RemoveVolume implements runtime.VolumeRemover. nerdctl has no way to ask for
+// a missing volume to be fine, so its answer is read.
+func (d *Driver) RemoveVolume(ctx context.Context, name string) error {
+	out, err := d.output(ctx, 30*time.Second, "volume", "rm", name)
+	if cliAnswered(err) && strings.Contains(strings.ToLower(out), "no such volume") {
+		return nil
+	}
+	return err
+}
 
 // Detect reports whether nerdctl is usable (binary present + containerd
 // reachable in our namespace). Docker is preferred when both are available;
@@ -335,7 +347,8 @@ func (d *Driver) Run(ctx context.Context, spec runtime.WorkloadSpec) (string, er
 	spec = d.prepareRunImage(ctx, spec)
 	return runtime.RunDetached(ctx, runtime.DetachedRun{
 		CLI: "nerdctl", Args: d.buildRunArgs(spec), Name: spec.Name, Remove: d.Remove,
-		Timeout: runTimeout, AbandonGrace: abandonGrace,
+		OnComplete: d.runs.begin(spec.Name),
+		Timeout:    runTimeout, AbandonGrace: abandonGrace,
 	})
 }
 
@@ -371,6 +384,7 @@ func (d *Driver) buildRunArgs(spec runtime.WorkloadSpec) []string {
 	args = append(args, runtime.LabelArgs(spec.Labels)...)
 
 	args = append(args, spec.Resources.DockerArgs()...)
+	args = append(args, spec.ContainerArgs()...)
 	if spec.ShmBytes > 0 {
 		args = append(args, "--shm-size", strconv.FormatInt(spec.ShmBytes, 10))
 	}
@@ -420,6 +434,9 @@ func (d *Driver) Remove(ctx context.Context, id string) error {
 // fields are therefore always reported as zero values here rather than
 // queried.
 func (d *Driver) Status(ctx context.Context, id string) (runtime.Status, error) {
+	if d.runs.pending(id) {
+		return runtime.Status{}, fmt.Errorf("container %s: a run of it has not finished", id)
+	}
 	format := "{{.State.Running}}|{{.State.ExitCode}}"
 	out, err := d.output(ctx, 10*time.Second, "inspect", "--format", format, id)
 	if err != nil {

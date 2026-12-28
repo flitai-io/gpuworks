@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type ApiKey, type ApiKeyPriority, type PriorityClasses } from "../../api";
@@ -34,11 +34,15 @@ function KeyPriorityDialog({ apiKey, classes, open, onClose, onSaved }: {
   const [draft, setDraft] = useState<ApiKeyPriority>(apiKey.priority);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The draft starts from the key once per opening: the page polls its keys
+  // behind the dialog, and a poll must not undo what is being chosen.
+  const startedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (open) {
-      setDraft({ ...apiKey.priority, policy: apiKey.priority.policy || classes.default_policy });
-      setError(null);
-    }
+    if (!open) { startedFor.current = null; return; }
+    if (startedFor.current === apiKey.prefix) return;
+    startedFor.current = apiKey.prefix;
+    setDraft({ ...apiKey.priority, policy: apiKey.priority.policy || classes.default_policy });
+    setError(null);
   }, [open, apiKey, classes.default_policy]);
   const classOptions = (noneLabel: string) => [
     { value: NONE, label: noneLabel },
@@ -58,36 +62,36 @@ function KeyPriorityDialog({ apiKey, classes, open, onClose, onSaved }: {
   };
   const defaultClass = classes.items.find((c) => c.default);
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
+      <DialogContent closeButtonDisabled={saving} closeButtonLabel={t("actions.close")}>
         <DialogHeader>
           <DialogTitle>{t("priority.title", { name: apiKey.name })}</DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1">
-            <span>{t("priority.class")}</span>
+          <div className="flex flex-col gap-1">
+            <span className="text-body font-medium text-fg-default">{t("priority.class")}</span>
             <OptionSelect aria-label={t("priority.class")} value={draft.class || NONE}
               options={classOptions(t("priority.useDefault", { name: defaultClass ? classLabel(defaultClass) : "" }))}
               onChange={(value) => setDraft({ ...draft, class: value === NONE ? "" : value })} />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="inline-flex items-center gap-1">{t("priority.policy")}<HelpTip content={t("priority.policyHelp")} /></span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="inline-flex items-center gap-1 text-body font-medium text-fg-default">{t("priority.policy")}<HelpTip content={t("priority.policyHelp")} /></span>
             <OptionSelect aria-label={t("priority.policy")} value={draft.policy}
               options={classes.policies.map((p) => ({ value: p, label: t(`priority.policies.${p}`, { defaultValue: p }) }))}
               onChange={(value) => setDraft({ ...draft, policy: value, ceiling: classes.ceiling_policies.includes(value) ? draft.ceiling : "" })} />
-          </label>
+          </div>
           {classes.ceiling_policies.includes(draft.policy) && (
-            <label className="flex flex-col gap-1">
-              <span>{t("priority.ceiling")}</span>
+            <div className="flex flex-col gap-1">
+              <span className="text-body font-medium text-fg-default">{t("priority.ceiling")}</span>
               <OptionSelect aria-label={t("priority.ceiling")} value={draft.ceiling || NONE}
                 options={classOptions(t("priority.ownClass"))}
                 onChange={(value) => setDraft({ ...draft, ceiling: value === NONE ? "" : value })} />
-            </label>
+            </div>
           )}
           {error && <Notice tone="danger" title={error} />}
         </div>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>{tc("actions.cancel")}</Button>
+          <Button variant="secondary" disabled={saving} onClick={onClose}>{tc("actions.cancel")}</Button>
           <Button variant="primary" loading={saving} onClick={save}>{t("priority.save")}</Button>
         </DialogFooter>
       </DialogContent>

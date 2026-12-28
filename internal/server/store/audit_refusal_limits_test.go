@@ -61,6 +61,8 @@ func TestRefusalLimits(t *testing.T) {
 		"one cluster":                 {sameKey(RefusalOfCluster(3)), 20, 10 * time.Second},
 		"one client of public routes": {sameKey(publicKey(1)), 20, 10 * time.Second},
 		"all public routes":           {publicKey, 60, 2 * time.Second},
+		"one throttled client":        {sameKey(RefusalKey{kind: throttledFromAddr, addr: "192.0.2.1"}), 20, 10 * time.Second},
+		"all throttled clients":       {func(i int) RefusalKey { return RefusalKey{kind: throttledFromAddr, addr: fmt.Sprint(i)} }, 60, time.Second},
 		"enrollments of all of them":  {func(i int) RefusalKey { return RefusalOfCluster(uint(i + 1)) }, 30, 5 * time.Second},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -4,7 +4,7 @@ import type { InferenceSpec } from "../../api";
 import EmptyState from "../../components/EmptyState";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Tabs, TabsList, TabItem, TabPanel } from "../../components/ui/tabs";
+import { Tabs, TabsList, TabItem, TabPanel } from "../../ui-kit/Tabs";
 import { operationLabelKey } from "../../modelInference";
 import { playgroundRoute } from "../playground/route";
 

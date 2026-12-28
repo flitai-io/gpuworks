@@ -39,7 +39,7 @@ func sleepReplicaOrder(f *sleepFake, want SleepWanted) (Slept, error) {
 		return Slept{}, err
 	}
 	defer turn.Unlock()
-	return turn.SleepReplica(f.deps[7], []store.Instance{*f.instance("a")}, want, "ann")
+	return turn.SleepReplica(f.deps[7], nil, []store.Instance{*f.instance("a")}, want, "ann")
 }
 
 func TestSleepIsWrittenWithItsEntry(t *testing.T) {

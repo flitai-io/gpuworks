@@ -270,7 +270,13 @@ def test_mcp_toggle_runtime(page, context, server, artifacts, report, locale):
     code, notification = http(server.base, "POST", MCP, token, {"jsonrpc": "2.0", "method": "notifications/initialized"})
     check(code == 202 and notification is None, "initialized notification not accepted")
     listed = rpc("tools/list", "tools")["tools"]
-    check(sorted(t["name"] for t in listed) == sorted(initial["tools"]), "tools differ from authoritative status")
+    # The status lists the tools its caller may use, so it is read with the same read-only
+    # token. The signed-in administrator additionally gets the one tool that writes.
+    code, own_status = http(server.base, "GET", STATUS, token)
+    names = sorted(t["name"] for t in listed)
+    check(code == 200 and names == sorted(own_status["tools"]), "tools differ from authoritative status")
+    check(set(initial["tools"]) - set(names) == {"change_api"} and set(names) <= set(initial["tools"]),
+          "a read-only token's tools are not the administrator's without change_api")
     check(all(t["annotations"]["readOnlyHint"] is True and isinstance(t["inputSchema"], dict) and t["description"] for t in listed), "invalid tool capabilities")
     nodes = collection(page.request.get(server.base + "/api/v1/nodes"))
     check(nodes == [], "fresh node fixture is not empty")

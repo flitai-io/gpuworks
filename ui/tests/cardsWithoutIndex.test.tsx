@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import React from "react";
@@ -29,9 +30,9 @@ Object.defineProperty(globalThis, "localStorage", { value: (await import("./help
 const { i18n } = await createI18n(["gpus", "nodes", "deploy", "gpuHealth"], "en");
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
 const { MemoryRouter } = await import("react-router-dom");
 const { api } = await import("../src/api.ts");
+const { DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { default: GPUPage } = await import("../src/pages/GPUPage.tsx");
 const { default: NodeGpuTab } = await import("../src/pages/nodes/NodeGpuTab.tsx");
 const { default: DeployResourceStep } = await import("../src/pages/deploy/DeployResourceStep.tsx");
@@ -155,15 +156,15 @@ test("the deploy GPU select greys out cards that cannot be picked and says why",
   const node = { uuid: "n1", hostname: "gpu-a", state: "online", gpu_count: 2, gpus } as unknown as NodeT;
   render(
     <I18nextProvider i18n={i18n}>
-      <Form layout="vertical" initialValues={{ node_selection_mode: "manual", nnodes: 1 }}>
+      <DeploymentForm form={createDeployForm({ node_selection_mode: "manual", nnodes: 1 })}>
         <DeployResourceStep selectedNode={node} result={{ gpu_candidates: { node_uuid: node.uuid, items: [{ index: 0, available: true }, { index: 1, available: false, reason: { code: "gpus_held_outside_platform" } }] } } as import("../src/api.ts").EvaluateResponse} />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
   await user.click(screen.getByRole("combobox", { name: /GPU Selection/ }));
-  const options = [...document.querySelectorAll<HTMLElement>(".ant-select-item-option")];
+  const options = [...document.querySelectorAll<HTMLElement>("[role=option]")];
   assert.equal(options.length, 4);
-  const disabled = options.filter((option) => option.classList.contains("ant-select-item-option-disabled"));
+  const disabled = options.filter((option) => option.matches("[aria-disabled=true]"));
   assert.equal(disabled.length, 3, "the two unnumbered cards and the one somebody else is using");
   const text = options.map((option) => option.textContent ?? "").join("\n");
   assert.ok(!/GPU -1/.test(text), text);
@@ -171,7 +172,7 @@ test("the deploy GPU select greys out cards that cannot be picked and says why",
   assert.match(text, /0000:1a:00\.0.*Vendor driver unavailable/);
   assert.match(text, /GPU 1 .*In use outside the platform/);
   const open = options.find((option) => option.textContent?.startsWith("GPU 0 ·"))!;
-  assert.ok(!open.classList.contains("ant-select-item-option-disabled"));
+  assert.ok(!open.matches("[aria-disabled=true]"));
   noKeyWarning();
 });
 
@@ -224,7 +225,7 @@ test("the manual GPU grid disables unnumbered and unschedulable cards", () => {
   const node = { uuid: "n1", hostname: "gpu-a", state: "online", gpu_count: 4, gpus } as unknown as NodeT;
   render(
     <I18nextProvider i18n={i18n}>
-      <Form initialValues={{ node_selection_mode: "manual", gpu_indexes: [] }}><GPUGrid node={node} /></Form>
+      <DeploymentForm form={createDeployForm({ node_selection_mode: "manual", gpu_indexes: [] })}><GPUGrid node={node} /></DeploymentForm>
     </I18nextProvider>,
   );
   const buttons = within(screen.getByRole("group", { name: "GPU selection" })).getAllByRole("button") as HTMLButtonElement[];
@@ -236,3 +237,39 @@ test("the manual GPU grid disables unnumbered and unschedulable cards", () => {
   noKeyWarning();
   fireEvent.click(buttons[0]);
 });
+
+for (const lng of ["en", "zh"] as const) {
+  test(`node GPU model and status cells wrap long labels (${lng})`, async () => {
+    const { i18n } = await createI18n(["nodes"], lng);
+    api.metricsQuery = (async () => ({ items: [] })) as never;
+    const gpu = { ...served, name: "NVIDIA A100-SXM4-80GB", scheduling_stopped: true, schedulable: false };
+    const node = { uuid: "n1", state: "online", gpus: [gpu, noDriver] } as NodeT;
+    render(<I18nextProvider i18n={i18n}><MemoryRouter><NodeGpuTab node={node} onUpdated={() => {}} /></MemoryRouter></I18nextProvider>);
+
+    const link = screen.getByRole("link", { name: gpu.name });
+    const pciModel = screen.getByText(noDriver.name);
+    const stopped = screen.getByText(i18n.t("nodes:cardScheduling.stoppedTag"));
+    const unavailable = screen.getByText(i18n.t("common:gpuHealth.ownership.no_driver"));
+    // JSDOM has no layout. Check the ResourceTable wrapping contract for each cell.
+    for (const label of [link, pciModel, stopped, unavailable]) {
+      const cell = label.closest("td");
+      assert.ok(cell?.classList.contains("resource-table-wrap"), label.textContent ?? "");
+      assert.equal(cell?.classList.contains("overflow-hidden"), false);
+    }
+    assert.equal(link.title, gpu.name);
+    assert.equal(pciModel.title, noDriver.name);
+  });
+
+  test(`node GPU details offer Copy for the raw UUID (${lng})`, async () => {
+    const { i18n } = await createI18n(["nodes", "kubernetes"], lng);
+    const user = userEvent.setup();
+    api.metricsQuery = (async () => ({ items: [] })) as never;
+    const node = { uuid: "n1", state: "online", gpus: [served] } as NodeT;
+    render(<I18nextProvider i18n={i18n}><MemoryRouter><NodeGpuTab node={node} onUpdated={() => {}} /></MemoryRouter></I18nextProvider>);
+    await user.click(screen.getByRole("button", { name: i18n.t("nodes:accelerators.expand") }));
+    const copy = screen.queryByRole("button", { name: lng === "en" ? "Copy" : "复制" });
+    assert.ok(copy, "the UUID action should use the generic copy label");
+    await user.click(copy);
+    assert.equal(await navigator.clipboard.readText(), served.uuid);
+  });
+}

@@ -10,7 +10,7 @@ import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 const closeChannels = trackMessageChannels();
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
 dom.window.HTMLElement.prototype.setPointerCapture = () => {};
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "NodeFilter", "KeyboardEvent", "Document", "AbortController", "AbortSignal", "HTMLInputElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -30,12 +30,13 @@ await i18n.use(initReactI18next).init({
 
 const { cleanup, render, screen, waitFor, fireEvent } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { api } = await import("../src/api.ts");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployField, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { default: TokenizeField } = await import("../src/pages/deploy/TokenizeField.tsx");
 const { TokenizeEditor } = await import("../src/pages/DeploymentTokenizeEditor.tsx");
 const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
-import type { FormInstance } from "antd";
 import type { Deployment } from "../src/api";
 
 const original = api.setDeploymentTokenize;
@@ -51,40 +52,40 @@ after(() => {
 const note = "vLLM and SGLang serve tokenize; another engine may not, and then the request gets the engine's own error";
 
 test("the deploy form shows tokenize on for any engine, sends only what the operator states, and says not every engine serves it", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host({ engine }: { engine: string }) {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine });
     form = instance;
     return (
-      <Form form={instance} initialValues={{ engine }}>
-        <Form.Item name="engine" noStyle><input type="hidden" /></Form.Item>
+      <DeploymentForm form={instance}>
+        <DeployField name="engine" noStyle><input type="hidden" /></DeployField>
         <TokenizeField />
-      </Form>
+      </DeploymentForm>
     );
   }
   const view = render(<I18nextProvider i18n={i18n}><Host engine="vllm" /></I18nextProvider>);
   const user = userEvent.setup({ document: dom.window.document });
   const box = screen.getByRole("checkbox", { name: "Expose tokenize" }) as HTMLInputElement;
-  assert.equal(box.checked, true, "unstated, tokenize is on, as the server will make it");
+  assert.equal(box.getAttribute("aria-checked") === "true", true, "unstated, tokenize is on, as the server will make it");
   assert.equal("tokenize_enabled" in buildPayload(form!.getFieldsValue(true)).payload, false, "the default is the server's");
   screen.getByText(note);
 
   await user.click(box);
-  assert.equal(box.checked, false);
+  assert.equal(box.getAttribute("aria-checked") === "true", false);
   assert.equal(buildPayload(form!.getFieldsValue(true)).payload.tokenize_enabled, false);
 
   // The keyboard turns it back on.
   box.focus();
   await user.keyboard(" ");
-  assert.equal(box.checked, true);
+  assert.equal(box.getAttribute("aria-checked") === "true", true);
   assert.equal(buildPayload(form!.getFieldsValue(true)).payload.tokenize_enabled, true);
 
   // Another engine keeps the box, with a note.
   view.unmount();
   render(<I18nextProvider i18n={i18n}><Host engine="llamacpp" /></I18nextProvider>);
   const other = screen.getByRole("checkbox", { name: "Expose tokenize" }) as HTMLInputElement;
-  assert.equal(other.checked, true);
-  assert.equal(other.disabled, false);
+  assert.equal(other.getAttribute("aria-checked") === "true", true);
+  assert.equal(other.matches("[aria-disabled=true],[data-disabled]"), false);
   screen.getByText(note);
 
   fireEvent.focus(screen.getByRole("button", { name: "About the tokenize API" }));
@@ -103,7 +104,7 @@ test("the detail turns tokenize off and on, shows it is busy while saving, and s
   };
   let changed = 0;
   const dep = { id: 9, engine: "vllm", tokenize_enabled: true } as unknown as Deployment;
-  const view = render(<I18nextProvider i18n={i18n}><TokenizeEditor dep={dep} onChanged={() => changed++} /></I18nextProvider>);
+  const view = render(<I18nextProvider i18n={i18n}><FeedbackHost /><TokenizeEditor dep={dep} onChanged={() => changed++} /></I18nextProvider>);
   const user = userEvent.setup({ document: dom.window.document });
   const toggle = screen.getByRole("switch", { name: "Expose tokenize" });
   assert.ok(screen.getByText("Exposed").compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -116,7 +117,7 @@ test("the detail turns tokenize off and on, shows it is busy while saving, and s
   await waitFor(() => assert.equal(changed, 1));
 
   // The detail reloads with the new state; the keyboard turns it back on.
-  view.rerender(<I18nextProvider i18n={i18n}><TokenizeEditor dep={{ ...dep, tokenize_enabled: false }} onChanged={() => changed++} /></I18nextProvider>);
+  view.rerender(<I18nextProvider i18n={i18n}><FeedbackHost /><TokenizeEditor dep={{ ...dep, tokenize_enabled: false }} onChanged={() => changed++} /></I18nextProvider>);
   const off = screen.getByRole("switch", { name: "Expose tokenize" });
   assert.ok(screen.getByText("Not exposed").compareDocumentPosition(off) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.ok(view.container.querySelector('[data-status="neutral"] [data-slot="badge-marker"]'));

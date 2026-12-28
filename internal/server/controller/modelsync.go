@@ -374,15 +374,15 @@ func (c *Controller) probeNodeConnected(uuid string) error {
 func (c *Controller) probeModelSync(ctx context.Context, st *store.Store, nets Networks, modelID uint, targetUUID, sourceUUID string) error {
 	model, err := st.GetModel(modelID)
 	if err != nil {
-		return err
+		return modelNotFoundErr(modelID, err)
 	}
 	target, err := st.NodeByUUID(targetUUID)
 	if err != nil {
-		return err
+		return nodeNotFoundErr(targetUUID, err)
 	}
 	source, err := st.NodeByUUID(sourceUUID)
 	if err != nil {
-		return err
+		return nodeNotFoundErr(sourceUUID, err)
 	}
 	if err := c.probeNodeConnected(target.UUID); err != nil {
 		return err

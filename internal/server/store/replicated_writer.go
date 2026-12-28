@@ -301,7 +301,11 @@ func (p *replicatedWriterPool) QueryContext(ctx context.Context, query string, a
 		for attempt := 0; ; attempt++ {
 			conn, connErr := cluster.AcquirePoolConn(waitCtx, p.DB)
 			if connErr != nil {
-				return nil, clusterAnswer(phase, p.guard.classify(connErr, write, false, stopCallClassOf(ctx), statementVerb(query)))
+				connPhase := phaseRead
+				if write {
+					connPhase = phaseStatement
+				}
+				return nil, clusterAnswer(connPhase, p.guard.classify(connErr, write, false, stopCallClassOf(ctx), statementVerb(query)))
 			}
 			if write {
 				rpccontext.Mark(ctx, rpccontext.CommitSend)

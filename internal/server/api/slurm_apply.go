@@ -90,7 +90,9 @@ func (a *apiHandlers) applySlurmCluster(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	res := run.Result
+	entry := store.SlurmClusterOf(run.Entry)
 	if *req.DryRun {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.SlurmClusterAuditObject(&entry), store.AuditResultOK, "")
 		writeJSON(w, http.StatusOK, slurmApplyCheck(res, view))
 		return
 	}
@@ -99,6 +101,7 @@ func (a *apiHandlers) applySlurmCluster(w http.ResponseWriter, r *http.Request) 
 		a.d.Log.Info("slurm cluster applied", "cluster", run.Entry.Name, "manager", res.ManagerInstance, "status", out.Status,
 			"gres_added", len(res.Added), "resumed", len(res.Resumed))
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.SlurmClusterAuditObject(&entry), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -127,6 +130,8 @@ func (a *apiHandlers) removeSlurmCluster(w http.ResponseWriter, r *http.Request)
 	if a.d.Log != nil {
 		a.d.Log.Info("slurm cluster removal step", "cluster", run.Entry.Name, "step", req.Step, "manager", res.ManagerInstance, "status", status)
 	}
+	entry := store.SlurmClusterOf(run.Entry)
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.SlurmClusterAuditObject(&entry), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, dto.SlurmRemoveOutcome{Step: req.Step, Status: status, ManagerInstance: res.ManagerInstance,
 		WaitSeconds: res.IntervalSeconds, NextStep: run.NextStep, Cluster: view})
 }

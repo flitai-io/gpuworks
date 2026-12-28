@@ -267,7 +267,7 @@ func TestDGPUQuotaRefusedWhenTheCardCannotKeepIt(t *testing.T) {
 	if got := instanceLimit(t, st, "quota-own"); got != 23<<30 {
 		t.Fatalf("a refused change reached the instance: %d", got)
 	}
-	if err := st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetInstanceState("quota-own", proto.InstStopped, "stopped"); err != nil {
@@ -326,7 +326,7 @@ func TestDGPUQuotaRefusals(t *testing.T) {
 	if status, body := putDGPUQuota(t, h, multi.ID, `{"vram_limit_gib":12}`); status != http.StatusBadRequest || !strings.Contains(body, `"code":"`+ErrorDGPUQuotaNotEditable+`"`) || !strings.Contains(body, `"shape":"multi_node"`) {
 		t.Errorf("multi-node = %d %s", status, body)
 	}
-	if err := st.SetDeploymentState(dep.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	if status, body := putDGPUQuota(t, h, dep.ID, `{"vram_limit_gib":12}`); status != http.StatusConflict || !strings.Contains(body, ErrorDeploymentDeleting) {

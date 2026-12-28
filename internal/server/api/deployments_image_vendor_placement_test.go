@@ -369,7 +369,7 @@ func TestADeploymentStoredWithoutAVendorKeepsItsPlacement(t *testing.T) {
 	catalogImage(t, r.st, dtkNext, "dtk", "26.04")
 	dep := r.mustCreate(t, strings.Replace(r.singleBody("legacy", dtkImage, `,"node_uuid":"ppu-1"`), `"placement_mode":"auto",`, "", 1))
 	// As stored before: automatic, no vendor.
-	if err := r.st.SetDeploymentRequirements(dep.ID, nodelabel.Requirements{}, store.PlacementSpread); err != nil {
+	if err := r.st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, nodelabel.Requirements{}, store.PlacementSpread); err != nil {
 		t.Fatal(err)
 	}
 	node, err := r.st.NodeByUUID("ppu-1")
@@ -428,7 +428,7 @@ func TestEditingTheImageOfADeploymentTheWriteBackGaveAnotherVendorIsRefused(t *t
 	catalogImage(t, r.st, dtkNext, "dtk", "26.04")
 	dep := r.mustCreate(t, strings.Replace(r.singleBody("written-back", dtkImage, `,"node_uuid":"ppu-1"`), `"placement_mode":"auto",`, "", 1))
 	// As the write-back stored it: automatic, vendor ppu.
-	if err := r.st.SetDeploymentRequirements(dep.ID, nodelabel.Requirements{"gpuworks.ai/vendor": {"ppu"}}, store.PlacementSpread); err != nil {
+	if err := r.st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, nodelabel.Requirements{"gpuworks.ai/vendor": {"ppu"}}, store.PlacementSpread); err != nil {
 		t.Fatal(err)
 	}
 

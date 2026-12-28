@@ -86,7 +86,7 @@ func newTermFixture(t *testing.T) *termFixture {
 func (f *termFixture) run(t *testing.T, key, state string) *store.BenchmarkRun {
 	t.Helper()
 	// A plaintext key, as early releases stored it, reads back as itself.
-	run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+	run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 		Name: key, TargetKind: "external", BaseURL: f.target.URL, Model: "m", APIKey: key, LoadOrigin: "server", State: state,
 		Dataset: `{"kind":"random","input_tokens":8,"output_tokens":4}`, Mode: "grid", TokenizerRef: f.tok,
 		Search: `{"concurrency":[1],"isl":[8],"osl":[4],"requests_per_point_multiplier":1,"warmup_requests":1}`,
@@ -207,7 +207,7 @@ func TestCancelStopsThisTermsExecution(t *testing.T) {
 	end := f.startTerm()
 	defer end()
 	eventually(t, "the run's requests", func() bool { return f.target.sent("cancel") })
-	if err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(run.ID, "canceled by user"); err != nil {
+	if err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), run.ID, "canceled by user"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.exec.Cancel(run.ID); err != nil {
@@ -231,7 +231,7 @@ func TestACancelSeenOnTheBusStopsTheExecution(t *testing.T) {
 	end := f.startTerm()
 	defer end()
 	eventually(t, "the run's requests", func() bool { return f.target.sent("bus-cancel") })
-	if err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(run.ID, "canceled by user"); err != nil {
+	if err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), run.ID, "canceled by user"); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the execution to leave the term", func() bool { return f.exec.currentTerm().lookup(run.ID) == nil })
@@ -246,7 +246,7 @@ func TestACancelSeenOnTheBusStopsTheExecution(t *testing.T) {
 func TestAQueuedRunStartsWhenItsHolderEnds(t *testing.T) {
 	f := newTermFixture(t)
 	holder := f.run(t, "holder", "")
-	queued, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+	queued, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 		Name: "queued", TargetKind: "external", BaseURL: f.target.URL, Model: "m", APIKey: "queued", LoadOrigin: "server",
 		Dataset: holder.Dataset, Mode: "grid", TokenizerRef: f.tok, Search: holder.Search,
 	}, store.BenchmarkConflictQueue)
@@ -259,7 +259,7 @@ func TestAQueuedRunStartsWhenItsHolderEnds(t *testing.T) {
 	if got := f.state(t, queued.ID); got.State != "queued" {
 		t.Fatalf("held back: %q", got.State)
 	}
-	if err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(holder.ID, "canceled by user"); err != nil {
+	if err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), holder.ID, "canceled by user"); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the queued run's admission and claim", func() bool {
@@ -298,7 +298,7 @@ func newPartialEndpoint(t *testing.T, completeFirst int) (*httptest.Server, *ato
 func TestTermEndAbandonsPartialPointAndDiscardsDetailStaging(t *testing.T) {
 	f := newTermFixture(t)
 	srv, completed, blocked := newPartialEndpoint(t, 3)
-	run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+	run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 		Name: "term-end", TargetKind: "external", BaseURL: srv.URL, Model: "m", LoadOrigin: "server",
 		Dataset: `{"kind":"random","input_tokens":8,"output_tokens":4}`, Mode: "grid", TokenizerRef: f.tok,
 		Search: `{"concurrency":[1],"isl":[8],"osl":[4],"requests_per_point_multiplier":10,"warmup_requests":0}`, KeepDetail: true,
@@ -344,7 +344,7 @@ func TestTermEndAbandonsPartialPointAndDiscardsDetailStaging(t *testing.T) {
 func TestUserCancelPreservesPartialPointAndDetail(t *testing.T) {
 	f := newTermFixture(t)
 	srv, completed, blocked := newPartialEndpoint(t, 3)
-	run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+	run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 		Name: "user-cancel", TargetKind: "external", BaseURL: srv.URL, Model: "m", LoadOrigin: "server",
 		Dataset: `{"kind":"random","input_tokens":8,"output_tokens":4}`, Mode: "grid", TokenizerRef: f.tok,
 		Search: `{"concurrency":[1],"isl":[8],"osl":[4],"requests_per_point_multiplier":10,"warmup_requests":0}`, KeepDetail: true,
@@ -357,7 +357,7 @@ func TestUserCancelPreservesPartialPointAndDetail(t *testing.T) {
 	eventually(t, "three requests completed and the fourth in flight", func() bool {
 		return completed.Load() == 3 && blocked.Load() == 1
 	})
-	if err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(run.ID, "canceled by user"); err != nil {
+	if err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), run.ID, "canceled by user"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.exec.Cancel(run.ID); err != nil {

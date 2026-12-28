@@ -82,8 +82,8 @@ def hold_local_register(page, ok_button, report, body):
     page.route(pattern, hold_post)
     ok_button.click()
     report["last_step"] = "local-register-inflight"
-    expect(ok_button).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    ok_button.click()
+    expect(ok_button).to_have_attribute("aria-busy", "true")
+    ok_button.click(force=True)
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline and not held:
         page.wait_for_timeout(100)
@@ -174,62 +174,52 @@ def test_models_local_register(page, context, server, artifacts, report, locale,
         "dismissals": ["cancel", "escape", "close", "mask"],
         "focus_returned": True, "register_writes": 0})
     report["last_step"] = "register-dialog-dismissals"
-    modal.get_by_label(models["column"]["source"], exact=True).click()
-    local_option = page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter(
+    modal.get_by_role("combobox", name=models["column"]["source"], exact=True).click()
+    local_option = page.get_by_role("option").filter(
         has_text=re.compile(r"^" + re.escape(models["register"]["localPath"]) + r"$"))
     expect(local_option).to_be_visible()
     local_option.click()
     report["last_step"] = "local-node-show-search"
-    # The combobox is the search input inside the select. Ancestor walk reaches
-    # the root that carries ant-select-show-search. A has= filter built from the
-    # dialog-scoped combobox looks for that dialog inside .ant-select.
-    select_root = "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' ant-select ')][1]"
+    # The node picker is a searchable combobox: an input with a placeholder and no choice yet.
     node_box = modal.get_by_role("combobox", name=models["detail"]["node"], exact=True)
-    node_select = node_box.locator(select_root)
-    expect(node_select).to_have_count(1, timeout=12000)
-    expect(node_select).to_have_class(re.compile(r"\bant-select-show-search\b"), timeout=12000)
-    expect(node_select.locator(".ant-select-selection-placeholder")).to_have_text(
-        models["register"]["selectOnlineNode"], timeout=12000)
-    expect(node_select.locator(".ant-select-selection-item")).to_have_count(0)
-    expect(modal.locator("label.ant-form-item-required").filter(
-        has_text=re.compile("^" + re.escape(models["detail"]["node"]) + "$"))).to_have_count(1, timeout=12000)
+    expect(node_box).to_have_count(1, timeout=12000)
+    expect(node_box).to_be_editable()
+    expect(node_box).to_have_attribute("placeholder", models["register"]["selectOnlineNode"], timeout=12000)
+    expect(node_box).to_have_value("")
+    expect(node_box).to_have_attribute("aria-required", "true", timeout=12000)
     # The source select is not searchable, so its selected label is the only
-    # selection item in the dialog. The search input's ancestor does not expose it.
-    selected = modal.locator(".ant-select-selection-item")
+    # selection item in the dialog.
+    selected = modal.get_by_role("combobox", name=models["column"]["source"], exact=True)
     expect(selected).to_have_count(1, timeout=12000)
     expect(selected).to_have_text(models["register"]["localPath"], timeout=12000)
-    expect(modal.locator("label.ant-form-item-required").filter(
-        has_text=re.compile("^" + re.escape(models["column"]["source"]) + "$"))).to_have_count(1, timeout=12000)
-    directory_field = modal.get_by_label(models["register"]["modelDirectory"], exact=True)
+    expect(selected).to_have_attribute("aria-required", "true", timeout=12000)
+    directory_field = modal.get_by_role("textbox", name=models["register"]["modelDirectory"], exact=True)
     expect(directory_field).to_have_value("")
     expect(directory_field).to_have_attribute("placeholder", "/models/Qwen/Qwen3-8B", timeout=12000)
     check(directory_field.get_attribute("maxlength") is None, "model directory has a maximum length")
-    expect(modal.locator("label.ant-form-item-required").filter(
-        has_text=re.compile("^" + re.escape(models["register"]["modelDirectory"]) + "$"))).to_have_count(1, timeout=12000)
+    expect(directory_field).to_have_attribute("aria-required", "true", timeout=12000)
     expect(modal.get_by_text(models["register"]["modelDirectoryHelp"], exact=True)).to_be_visible()
     name_box = modal.get_by_label(models["column"]["name"], exact=True)
     expect(name_box).to_have_value("")
     expect(name_box).to_have_attribute("placeholder", models["register"]["displayNamePlaceholder"], timeout=12000)
-    expect(modal.locator("label.ant-form-item-required").filter(
-        has_text=re.compile("^" + re.escape(models["column"]["name"]) + "$"))).to_have_count(0)
+    expect(name_box).not_to_have_attribute("aria-required", "true")
     expect(modal.get_by_role("textbox")).to_have_count(2)
     expect(modal.get_by_role("combobox")).to_have_count(2)
     expect(modal.get_by_label(models["register"]["storage"], exact=True)).to_have_count(0)
-    expect(modal.get_by_label(models["register"]["modelID"], exact=True)).to_have_count(0)
+    expect(modal.get_by_role("textbox", name=models["register"]["modelID"], exact=True)).to_have_count(0)
     expect(modal.get_by_label(models["register"]["directoryURL"], exact=True)).to_have_count(0)
     expect(modal.get_by_label(models["detail"]["revision"], exact=True)).to_have_count(0)
     expect(modal.get_by_role("spinbutton")).to_have_count(0)
     report["local_node_show_search"] = True
     node_box.click()
-    node_option = page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter(
-        has_text=re.compile("^" + re.escape(node["name"]) + r"$"))
+    node_option = page.get_by_role("option", name=node["name"], exact=True)
     expect(node_option).to_be_visible()
     node_option.click()
-    modal.get_by_label(models["register"]["modelDirectory"], exact=True).fill(str(MODEL_DIR))
+    modal.get_by_role("textbox", name=models["register"]["modelDirectory"], exact=True).fill(str(MODEL_DIR))
 
     # The modal's primary footer button is Parse preview before the preview and
     # Confirm registration after it; the role is stable across that swap.
-    ok_button = modal.locator(".ant-modal-footer .ant-btn-primary")
+    ok_button = modal.locator("button:has([data-slot=button-label])").last
     with page.expect_response(lambda r: urlsplit(r.url).path == PREVIEW
                               and r.request.method == "POST") as preview_response:
         ok_button.click()
@@ -244,7 +234,7 @@ def test_models_local_register(page, context, server, artifacts, report, locale,
           f"preview read differs: {preview}")
     expect(modal.get_by_text(models["register"]["localParsed"], exact=True)).to_be_visible()
     report["last_step"] = "local-preview-alert"
-    preview_alert = modal.locator(".ant-alert-success")
+    preview_alert = modal.locator("[data-slot=alert][data-status=success]")
     expect(preview_alert).to_have_count(1, timeout=12000)
     expect(preview_alert).to_contain_text(models["register"]["localParsed"], timeout=12000)
     report["local_preview_alert"] = True
@@ -252,9 +242,9 @@ def test_models_local_register(page, context, server, artifacts, report, locale,
     expect(modal.get_by_label(models["column"]["name"], exact=True)).to_have_value(
         MODEL_DIR.name, timeout=12000)
 
-    modal.get_by_label(models["register"]["modelID"], exact=True).fill(source_id)
+    modal.get_by_role("textbox", name=models["register"]["modelID"], exact=True).fill(source_id)
     modal.get_by_label(models["column"]["name"], exact=True).fill(display_name)
-    directory = modal.get_by_label(models["register"]["modelDirectory"], exact=True)
+    directory = modal.get_by_role("textbox", name=models["register"]["modelDirectory"], exact=True)
     # Register confirm is an antd Modal. Identity, 1440x900 stacking, and the focus trap.
     assert_dialog_shell(page, modal, directory, ok_button)
     report["evidence"].append({
@@ -263,11 +253,12 @@ def test_models_local_register(page, context, server, artifacts, report, locale,
         "node_uuid": node["uuid"], "path": str(MODEL_DIR),
         "source_id": source_id, "name": display_name})
     expect(modal).to_be_visible()
-    expect(modal.get_by_label(models["register"]["modelID"], exact=True)).to_have_value(source_id)
+    expect(modal.get_by_role("textbox", name=models["register"]["modelID"], exact=True)).to_have_value(source_id)
     expect(modal.get_by_label(models["column"]["name"], exact=True)).to_have_value(display_name)
-    expect(modal.get_by_label(models["register"]["modelDirectory"], exact=True)).to_have_value(str(MODEL_DIR))
-    expect(page.locator(".ant-message")).to_contain_text(models["register"]["failed"].split("{{detail}}")[0].strip())
-    expect(page.locator(".ant-message")).to_contain_text("upstream fixture is unreachable")
+    expect(modal.get_by_role("textbox", name=models["register"]["modelDirectory"], exact=True)).to_have_value(str(MODEL_DIR))
+    # A refused local registration is explained inside the dialog, beside the draft it is about.
+    expect(modal.get_by_text(models["register"]["failedTitle"], exact=True)).to_be_visible()
+    expect(modal.get_by_text("upstream fixture is unreachable")).to_be_visible()
     listing = page.request.get(server.base + MODELS + "?source_id=" + quote(source_id, safe=""))
     check(listing.status == 200 and listing.json()["items"] == [], "failed local registration stored a model")
     check(bad_responses == [{"method": "POST", "path": LOCAL_REGISTER, "status": 502}],
@@ -276,7 +267,7 @@ def test_models_local_register(page, context, server, artifacts, report, locale,
           "unexpected console errors during the held registration: " + str(console_errors))
     bad_responses.clear()
     console_errors.clear()
-    expect(ok_button).not_to_have_class(re.compile(r"\bant-btn-loading\b"))
+    expect(ok_button).not_to_have_attribute("aria-busy", "true")
     with page.expect_response(lambda r: urlsplit(r.url).path == LOCAL_REGISTER
                               and r.request.method == "POST") as registered:
         ok_button.click()
@@ -319,14 +310,15 @@ def test_models_local_register(page, context, server, artifacts, report, locale,
     report["last_step"] = "model-association-read"
 
     page.reload()
-    tile = page.get_by_role("button").filter(has_text=display_name).first
+    tile = page.get_by_role("button", name=display_name, exact=True)
     expect(tile).to_be_visible()
     tile.click()
     files = page.get_by_role("dialog").last
     node_row = files.locator("#model-files").get_by_role("row").filter(
         has=page.get_by_text(node["name"], exact=True))
     expect(node_row.get_by_text(models["presence"]["registered"], exact=True)).to_be_visible()
-    node_row.get_by_role("button", expanded=False).click()
+    expand = json.loads((ROOT / "ui/src/i18n/locales" / locale / "storage.json").read_text())["detail"]["expand"]
+    node_row.get_by_role("button", name=expand, exact=True, expanded=False).click()
     expect(node_row.locator("xpath=following-sibling::tr[1]").get_by_text(
         str(MODEL_DIR), exact=True)).to_be_visible()
     viewport = page.viewport_size
@@ -335,11 +327,12 @@ def test_models_local_register(page, context, server, artifacts, report, locale,
           and box["x"] + box["width"] <= viewport["width"] + 1
           and box["y"] + box["height"] <= viewport["height"] + 1,
           f"model files dialog is outside the viewport: {box}")
-    files.locator(".ant-modal-close").click()
+    files.get_by_role("button", name=re.compile("^(Close|关闭)$")).first.click()
     expect(files).not_to_be_visible()
     report["last_step"] = "model-files-visible"
-    page.get_by_role("img", name=models["view"]["list"], exact=True).click()
-    expect(page.get_by_role("radio", name=models["view"]["list"], exact=True)).to_be_checked()
+    list_view = page.get_by_role("tab", name=models["view"]["list"], exact=True)
+    list_view.click()
+    expect(list_view).to_have_attribute("aria-selected", "true")
 
     before_bad, before_console = len(bad_responses), len(console_errors)
     from model_hub_registration_browser import delete_ui
@@ -360,30 +353,29 @@ def test_models_local_register(page, context, server, artifacts, report, locale,
     register.click()
     omit_modal = page.get_by_role("dialog", name=models["action"]["register"], exact=True)
     expect(omit_modal).to_be_visible()
-    omit_modal.get_by_label(models["column"]["source"], exact=True).click()
-    omit_local = page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter(
+    omit_modal.get_by_role("combobox", name=models["column"]["source"], exact=True).click()
+    omit_local = page.get_by_role("option").filter(
         has_text=re.compile(r"^" + re.escape(models["register"]["localPath"]) + r"$"))
     expect(omit_local).to_be_visible()
     omit_local.click()
     omit_node = omit_modal.get_by_role("combobox", name=models["detail"]["node"], exact=True)
     omit_node.click()
-    omit_option = page.locator(".ant-select-dropdown:visible .ant-select-item-option").filter(
-        has_text=re.compile("^" + re.escape(node["name"]) + r"$"))
+    omit_option = page.get_by_role("option", name=node["name"], exact=True)
     expect(omit_option).to_be_visible()
     omit_option.click()
-    omit_modal.get_by_label(models["register"]["modelDirectory"], exact=True).fill(str(MODEL_DIR))
-    omit_ok = omit_modal.locator(".ant-modal-footer .ant-btn-primary")
+    omit_modal.get_by_role("textbox", name=models["register"]["modelDirectory"], exact=True).fill(str(MODEL_DIR))
+    omit_ok = omit_modal.locator("button:has([data-slot=button-label])").last
     with page.expect_response(lambda r: urlsplit(r.url).path == PREVIEW
                               and r.request.method == "POST") as omit_preview:
         omit_ok.click()
     check(omit_preview.value.status == 200, f"omit preview HTTP {omit_preview.value.status}")
     expect(omit_modal.get_by_text(models["register"]["localParsed"], exact=True)).to_be_visible()
-    expect(omit_modal.locator(".ant-alert-success")).to_have_count(1, timeout=12000)
+    expect(omit_modal.locator("[data-slot=alert][data-status=success]")).to_have_count(1, timeout=12000)
     omit_name = omit_modal.get_by_label(models["column"]["name"], exact=True)
     expect(omit_name).to_have_value(MODEL_DIR.name, timeout=12000)
     omit_name.fill("")
     expect(omit_name).to_have_value("")
-    omit_modal.get_by_label(models["register"]["modelID"], exact=True).fill(omit_id)
+    omit_modal.get_by_role("textbox", name=models["register"]["modelID"], exact=True).fill(omit_id)
     expect(omit_name).to_have_value("")
     with page.expect_response(lambda r: urlsplit(r.url).path == LOCAL_REGISTER
                               and r.request.method == "POST") as omitted:

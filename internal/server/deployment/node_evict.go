@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"context"
 	"errors"
 	"slices"
 
@@ -88,6 +89,51 @@ func (e *NodeEvictor) Evict(uuid, actor string) ([]string, error) {
 		}
 	}
 	slices.Sort(evicted)
+	return evicted, nil
+}
+
+// EvictAudited is Evict recording the node eviction audit event in the same
+// transaction as draining the leaders.
+func (e *NodeEvictor) EvictAudited(ctx context.Context, by store.Audit, uuid, actor string) ([]string, error) {
+	node, err := e.store.NodeByUUID(uuid)
+	if err != nil {
+		return nil, notFound(err)
+	}
+	if node.Scheduling.TakesReplicas() {
+		return nil, conflict(productError(messages.ErrorNodeSchedulable, "cordon or drain the node before evicting its replicas", nil))
+	}
+	insts, err := e.store.InstancesForNode(node.ID)
+	if err != nil {
+		return nil, internal(err)
+	}
+	byDeployment := map[uint][]string{}
+	for _, inst := range insts {
+		byDeployment[inst.DeploymentID] = append(byDeployment[inst.DeploymentID], inst.UUID)
+	}
+	var items []store.NodeEvictionItem
+	for depID, uuids := range byDeployment {
+		dep, err := e.store.GetDeployment(depID)
+		if err != nil || dep.State != store.DeployActive {
+			continue
+		}
+		leaders, err := e.leadersOf(dep, uuids)
+		if err != nil {
+			return nil, internal(err)
+		}
+		for leader := range leaders {
+			items = append(items, store.NodeEvictionItem{DeploymentID: dep.ID, TenantID: dep.TenantID, LeaderUUID: leader})
+		}
+	}
+	evicter, ok := e.store.(interface {
+		EvictNodeLeaders(context.Context, store.Audit, string, []store.NodeEvictionItem, string, string) ([]string, error)
+	})
+	if !ok {
+		return e.Evict(uuid, actor)
+	}
+	evicted, err := evicter.EvictNodeLeaders(ctx, by, node.UUID, items, "evicted from node "+node.DisplayName(), actor)
+	if err != nil {
+		return nil, internal(err)
+	}
 	return evicted, nil
 }
 

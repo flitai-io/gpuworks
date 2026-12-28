@@ -39,7 +39,7 @@ func (f *failoverFixture) operatorPins(t *testing.T, id uint) string {
 		t.Fatal(err)
 	}
 	edited := `{"operator":"edit",` + dep.Placement[1:]
-	if err := f.st.SetDeploymentPlacement(id, dep.Placement, edited, dep.NodeIDs, dep.NodeID); err != nil {
+	if err := f.st.SetDeploymentPlacement(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), id, dep.Placement, edited, dep.NodeIDs, dep.NodeID); err != nil {
 		t.Fatal(err)
 	}
 	return edited
@@ -188,7 +188,7 @@ func TestAPDUnitMoveKeepsAnOperatorsConcurrentChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	edited := `{"operator":"edit",` + dep.Placement[1:]
-	if err := f.st.SetDeploymentPlacement(dep.ID, dep.Placement, edited, dep.NodeIDs, dep.NodeID); err != nil {
+	if err := f.st.SetDeploymentPlacement(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, dep.Placement, edited, dep.NodeIDs, dep.NodeID); err != nil {
 		t.Fatal(err)
 	}
 	clearQueue(f.ctrl)

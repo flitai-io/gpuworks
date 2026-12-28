@@ -91,8 +91,19 @@ export const navGroups: NavGroup[] = [
     // tenant can be created or one besides the default exists (ADR 0136
     // decision 11.7, amended 2026-12-13).
     { key: "/tenants", icon: icon(ConsoleIcon.tenants), labelKey: "tenants:menu", action: "tenants.manage", offer: "tenants" },
+    // Tenant and platform administrators manage accounts (ADR 0136 decision 1).
+    { key: "/accounts", icon: icon(ConsoleIcon.account), labelKey: "accounts:menu", action: "users.read" },
   ] },
 ];
+
+/** isNavItemAllowed checks the actions a core entry needs against the console manifest. */
+export function isNavItemAllowed(item: NavItem, manifest: ManifestActions): boolean {
+  if (item.action && (manifest.state !== "answered" || !manifest.actions.has(item.action))) return false;
+  if (item.offer && (manifest.state !== "answered" || !manifest.offers?.has(item.offer))) return false;
+  if (!item.reads) return true;
+  if (manifest.state === "pending") return false;
+  return manifest.state === "unread" || item.reads.some((action) => manifest.actions.has(action));
+}
 
 /**
  * navGroupsFor drops the entries the viewer may not use, as the console
@@ -103,14 +114,7 @@ export const navGroups: NavGroup[] = [
  * the offers, and the menu only leaves out what they do not list.
  */
 export function navGroupsFor(groups: readonly NavGroup[], manifest: ManifestActions): NavGroup[] {
-  const shown = (item: NavItem) => {
-    if (item.action && (manifest.state !== "answered" || !manifest.actions.has(item.action))) return false;
-    if (item.offer && (manifest.state !== "answered" || !manifest.offers?.has(item.offer))) return false;
-    if (!item.reads) return true;
-    if (manifest.state === "pending") return false;
-    return manifest.state === "unread" || item.reads.some((action) => manifest.actions.has(action));
-  };
-  return groups.map((group) => ({ ...group, items: group.items.filter(shown) }));
+  return groups.map((group) => ({ ...group, items: group.items.filter((item) => isNavItemAllowed(item, manifest)) }));
 }
 
 /** nonEmptyNavGroups drops the groups the menu has no entry for. */
@@ -128,12 +132,22 @@ function pathSection(pathname: string) {
  * merged with extension entries.
  */
 export function navItemForPath(pathname: string, groups: readonly NavGroup[] = navGroups) {
-  const section = pathSection(pathname);
+  const section = routeSection(pathname);
   for (const group of groups) {
-    const item = group.items.find((entry) => entry.key.split("/")[1] === section || entry.also?.includes(section));
+    const item = group.items.find((entry) => routeSection(entry.key) === section || entry.also?.includes(section));
     if (item) return { group, item };
   }
   return undefined;
+}
+
+function routeSection(pathname: string): string {
+  const section = pathSection(pathname);
+  // React Router matches decoded paths without regard to case.
+  try {
+    return decodeURIComponent(section).toLowerCase();
+  } catch {
+    return section.toLowerCase();
+  }
 }
 
 /** sectionLabelKey is the breadcrumb's section: the entry's group, absent for the overview, which sits above the groups. */

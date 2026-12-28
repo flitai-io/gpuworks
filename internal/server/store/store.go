@@ -145,6 +145,7 @@ type storeState struct {
 	signInRedeemHook      func(tx *gorm.DB)
 	localSchedulingLeader func(context.Context) (bool, error)
 	closeBackend          func() error
+	returnToPool          func() error
 	// backend is the database these connections belong to; the zero value
 	// is SQLite (runtime_backend.go).
 	backend                       RuntimeBackend

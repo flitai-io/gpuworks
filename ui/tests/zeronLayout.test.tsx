@@ -91,7 +91,7 @@ const Icon = (props: { className?: string; size?: number; strokeWidth?: number }
 
 function Period({ onChange }: { onChange?: (v: string) => void }) {
   const [value, setValue] = useState("day");
-  return <Tabs value={value} onValueChange={(v) => { setValue(v); onChange?.(v); }} variant="segment">
+  return <Tabs value={value} onValueChange={(v) => { setValue(v); onChange?.(v); }} variant="segment" color="brand">
     <TabsList aria-label="Period">
       <TabItem value="day" label="Day" />
       <TabItem value="week" label="Week" disabled />
@@ -118,7 +118,7 @@ test("controlled segment tabs select by click and by arrow keys, and a disabled 
   assertFocus(screen.getByRole("tab", { name: "Day" }));
   assert.deepEqual(selected(), ["Day"], "selection follows focus by default");
   assert.deepEqual(changes, ["month", "day"]);
-  await waitFor(() => assert.ok(list.querySelector(".bg-brand")), "the selected tab gets the brand-coloured indicator once measured");
+  await waitFor(() => assert.ok(list.querySelector(".bg-primary-action")), "the selected tab gets the brand-coloured indicator once measured");
 });
 
 test("a controlled host can refuse a selection and the tabs stay on its value", async () => {
@@ -201,14 +201,18 @@ test("the deprecated activeLabel prop behaves like labelVisibility active", () =
   assert.equal(screen.getByRole("tab", { name: "Beta" }).getAttribute("aria-label"), "Beta");
 });
 
-test("tabs show plain and configured badges", () => {
+test("tabs show plain and configured badges, with a count in full", () => {
   render(<Tabs defaultValue="a" variant="pill"><TabsList aria-label="Queues">
     <TabItem value="a" label="Pending" badge={3} />
+    <TabItem value="none" label="Idle" badge={0} />
+    <TabItem value="many" label="Nodes" badge={1200} />
     <TabItem value="b" label="Failed" badge={{ children: "9+", color: "red" }} />
     <TabItem value="c" label="Done" badge={<em>new</em>} />
   </TabsList></Tabs>);
-  assert.equal(screen.getByRole("tab", { name: "Pending3" }).querySelector("[data-slot=badge]")?.textContent, "3");
+  assert.equal(screen.getByRole("tab", { name: "Pending3" }).querySelector("[data-slot=counter]")?.textContent, "3");
   assert.equal(screen.getByRole("tab", { name: "Failed9+" }).querySelector("[data-slot=badge]")?.textContent, "9+");
+  assert.ok(screen.getByRole("tab", { name: "Idle0" }));
+  assert.ok(screen.getByRole("tab", { name: "Nodes1200" }));
   assert.ok(screen.getByRole("tab", { name: "Donenew" }).querySelector("[data-slot=badge] em"));
 });
 
@@ -239,11 +243,11 @@ test("closable tabs close through their own button, which is only tabbable on th
 });
 
 test("hovering draws the hover highlight and bolder icons, leaving clears them, and keyboard focus passes through the list", async () => {
-  render(<><Tabs defaultValue="a"><TabsList aria-label="Hover">
+  render(<><Tabs defaultValue="a" color="brand"><TabsList aria-label="Hover">
     <TabItem value="a" label="A" icon={Icon} /><TabItem value="b" label="B" icon={Icon} /><TabItem value="c" label="C" />
   </TabsList></Tabs><button>After</button></>);
   const list = screen.getByRole("tablist", { name: "Hover" });
-  await waitFor(() => assert.ok(list.querySelector(".bg-brand")));
+  await waitFor(() => assert.ok(list.querySelector(".bg-primary-action")));
   fireEvent.mouseMove(list, { clientX: 100, clientY: 10 });
   await waitFor(() => assert.ok(list.querySelector(".bg-hover")), "the pill variant highlights the hovered tab");
   const iconStrokes = () => screen.getAllByTestId("tab-icon").map((svg) => svg.getAttribute("data-stroke"));
@@ -397,21 +401,35 @@ test("each desktop orientation shows only the scrollbars it scrolls along once c
 
 test("on a touch-primary device the scroll area falls back to a native, focusable scroller", async () => {
   coarse = true;
-  let viewport: HTMLDivElement | null = null;
-  const { rerender } = render(<ScrollArea data-testid="area" viewportRef={(node) => { viewport = node; }} orientation="both" viewportClassName="vp">
-    <p>row</p><ScrollBar />
-  </ScrollArea>);
-  await waitFor(() => assert.equal(screen.getByTestId("area").getAttribute("role"), "group"));
-  const area = screen.getByTestId("area");
-  assert.equal(area.getAttribute("aria-roledescription"), "scroll area");
-  assert.equal((viewport as HTMLDivElement | null)?.getAttribute("tabindex"), "0", "keyboard users can focus and scroll it");
-  assert.ok((viewport as HTMLDivElement).className.includes("overflow-auto"));
-  assert.equal(area.querySelector("[data-slot=scroll-area-scrollbar]"), null, "custom scrollbars are skipped on touch");
-  assert.ok(screen.getByText("row").parentElement === viewport, "without content props the children sit directly in the viewport");
-  rerender(<ScrollArea data-testid="area" viewportRef={(node) => { viewport = node; }} orientation="horizontal" contentProps={{ id: "inner" }}><p>row</p></ScrollArea>);
-  assert.ok((viewport as HTMLDivElement).className.includes("overflow-x-auto"));
-  assert.equal(screen.getByText("row").parentElement?.id, "inner");
-  assert.equal(screen.getByText("row").parentElement?.getAttribute("role"), "presentation");
-  rerender(<ScrollArea data-testid="area" viewportRef={(node) => { viewport = node; }} contentClassName="c"><p>row</p></ScrollArea>);
-  assert.ok((viewport as HTMLDivElement).className.includes("overflow-y-auto"));
+  // jsdom has no layout: give the viewport 100px of room for 400px of content, as a full list has.
+  const undo: (() => void)[] = [];
+  const size = { scrollHeight: 400, clientHeight: 100, scrollWidth: 100, clientWidth: 100 };
+  for (const [name, value] of Object.entries(size)) {
+    const own = Object.getOwnPropertyDescriptor(dom.window.Element.prototype, name)!;
+    Object.defineProperty(dom.window.Element.prototype, name, { configurable: true, get(this: Element) { return this.getAttribute("data-slot") === "scroll-area-viewport" ? size[name as keyof typeof size] : own.get!.call(this); } });
+    undo.push(() => Object.defineProperty(dom.window.Element.prototype, name, own));
+  }
+  try {
+    let viewport: HTMLDivElement | null = null;
+    const { rerender } = render(<ScrollArea data-testid="area" viewportRef={(node) => { viewport = node; }} orientation="both" viewportClassName="vp">
+      <p>row</p><ScrollBar />
+    </ScrollArea>);
+    await waitFor(() => assert.equal(screen.getByTestId("area").getAttribute("role"), "presentation"));
+    const area = screen.getByTestId("area");
+    await waitFor(() => assert.equal((viewport as HTMLDivElement | null)?.getAttribute("tabindex"), "0", "keyboard users can focus and scroll it"));
+    assert.deepEqual([(viewport as unknown as HTMLDivElement).style.overflowX, (viewport as unknown as HTMLDivElement).style.overflowY], ["auto", "auto"]);
+    assert.equal(area.querySelector("[data-slot=scroll-area-scrollbar]"), null, "custom scrollbars are skipped on touch");
+    assert.ok((viewport as unknown as HTMLDivElement).contains(screen.getByText("row")));
+    rerender(<ScrollArea data-testid="area" viewportRef={(node) => { viewport = node; }} orientation="horizontal" contentProps={{ id: "inner" }}><p>row</p></ScrollArea>);
+    assert.deepEqual([(viewport as unknown as HTMLDivElement).style.overflowX, (viewport as unknown as HTMLDivElement).style.overflowY], ["auto", "hidden"]);
+    assert.equal(screen.getByText("row").parentElement?.id, "inner");
+    assert.equal(screen.getByText("row").parentElement?.getAttribute("role"), "presentation");
+    rerender(<ScrollArea data-testid="area" viewportRef={(node) => { viewport = node; }} contentClassName="c"><p>row</p></ScrollArea>);
+    assert.deepEqual([(viewport as unknown as HTMLDivElement).style.overflowX, (viewport as unknown as HTMLDivElement).style.overflowY], ["hidden", "auto"]);
+    // With nothing to scroll it is not a stop on the way through the page.
+    size.scrollHeight = 100;
+    cleanup();
+    render(<ScrollArea data-testid="area" viewportRef={(node) => { viewport = node; }}><p>row</p></ScrollArea>);
+    await waitFor(() => assert.equal((viewport as HTMLDivElement | null)?.getAttribute("tabindex"), "-1"));
+  } finally { undo.forEach((one) => one()); }
 });

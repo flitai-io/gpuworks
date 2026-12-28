@@ -69,7 +69,7 @@ export function NodeReconnectButton({ node, onUpdated, size = "small" }: {
         return gone ? <Tooltip content={t("recovery.reconnectGone")}>{button}</Tooltip> : button;
       })()}
       <Dialog open={command !== null} onOpenChange={(open) => { if (!open) setCommand(null); }}>
-        <DialogContent closeButtonLabel={tCommon("actions.close")} style={DIALOG_STYLE}>
+        <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} style={DIALOG_STYLE}>
           <DialogHeader><DialogTitle>{t("recovery.manual.title")}</DialogTitle></DialogHeader>
           <p className="mb-3 text-fg-muted">{t("recovery.manual.hint")}</p>
           {command

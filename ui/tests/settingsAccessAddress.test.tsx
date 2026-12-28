@@ -129,6 +129,7 @@ test("AccessAddressCard renders loading, empty, error, checks, counting state, w
     await screen.findByText("member-1");
     assert.ok(screen.getByText("Counting…"));
     assert.ok(screen.getByText("View these nodes"));
+    assert.equal(Boolean(screen.queryByText("gpuworks-agent configure")), true);
     assert.ok(screen.getByText("hpc-1"));
 
     fireEvent.click(screen.getByRole("button", { name: "Retry reverted" }));

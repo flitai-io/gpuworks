@@ -431,3 +431,53 @@ func TestReleaseRemovesEmptyNodeEntries(t *testing.T) {
 		t.Errorf("perNode retained %d entries, want 0", n)
 	}
 }
+
+// Shells of users in their own containers neither use up nor are held up by
+// the limits that guard the nodes, and one that prints is not idle.
+func TestComputeContainerSessionsHaveTheirOwnLimit(t *testing.T) {
+	cfg := DefaultSettings()
+	cfg.MaxPerNode, cfg.MaxGlobal = 1, 1
+	f := newFake(cfg)
+	m := New(f, WithIdleTimeout(150*time.Millisecond))
+	if _, err := m.Begin(req("node-a")); err != nil {
+		t.Fatal(err)
+	}
+	in := func(ref string) Request {
+		return Request{UserID: 2, Username: "ann", NodeUUID: "node-a", Target: "container", Ref: ref, ComputeContainer: true}
+	}
+	var open []*Session
+	for range maxPerComputeContainer {
+		s, err := m.Begin(in("cc-1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		open = append(open, s)
+	}
+	if _, err := m.Begin(in("cc-1")); !errors.Is(err, ErrComputeContainerBusy) {
+		t.Fatalf("err = %v, want ErrComputeContainerBusy", err)
+	}
+	if _, err := m.Begin(in("cc-2")); err != nil {
+		t.Fatalf("another container: %v", err)
+	}
+	if total, node := m.Active("node-a"); total != 1 || node != 1 {
+		t.Fatalf("active = %d %d, want the node's own session only", total, node)
+	}
+	for range 10 { // twice the idle window
+		open[0].AddOut(1)
+		time.Sleep(30 * time.Millisecond)
+	}
+	select {
+	case <-open[1].Expired():
+	default:
+		t.Error("a silent session was not idle")
+	}
+	select {
+	case <-open[0].Expired():
+		t.Error("a session that prints was taken for idle")
+	default:
+	}
+	_ = open[0].Close(ReasonClientClosed)
+	if _, err := m.Begin(in("cc-1")); err != nil {
+		t.Fatalf("after one closed: %v", err)
+	}
+}

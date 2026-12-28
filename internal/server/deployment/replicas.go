@@ -37,7 +37,7 @@ type ReplicaStore interface {
 	ReplicaEvents
 	NodeWithGPUs(uuid string) (*store.Node, error)
 	GetModel(id uint) (*store.Model, error)
-	ScaleDeploymentReplicas(id uint, from, replicas int, drain []string) error
+	ScaleDeploymentReplicas(a store.Audit, id uint, from, replicas int, drain []string) error
 }
 
 // ReplicaScaling picks and writes the replicas of a multi-node deployment;
@@ -126,7 +126,7 @@ func (c *ReplicaChanges) Of(deploymentID uint) (*ReplicaChange, error) {
 // so no concurrent write turns a shrink into a growth.
 //
 // A refused change writes, hints and records nothing.
-func (r *ReplicaChange) Apply(ctx context.Context, want ReplicasWanted, limit *messages.ProductError, actor string) (*store.Deployment, error) {
+func (r *ReplicaChange) Apply(ctx context.Context, a store.Audit, want ReplicasWanted, limit *messages.ProductError, actor string) (*store.Deployment, error) {
 	dep := r.dep
 	pd, err := planning.PDOf(dep.Placement)
 	if err != nil {
@@ -144,7 +144,7 @@ func (r *ReplicaChange) Apply(ctx context.Context, want ReplicasWanted, limit *m
 	if dep.NNodes > 1 {
 		return r.applyMultiNode(want, actor)
 	}
-	return r.applyCount(ctx, want, actor)
+	return r.applyCount(ctx, a, want, actor)
 }
 
 // shrinks reports whether want asks a single-node deployment for fewer
@@ -198,7 +198,7 @@ func (r *ReplicaChange) writeUnits(units []planning.PDUnit, actor string) (*stor
 // desired state, a stopped deployment's included. Capacity is checked by the
 // controller for each launch: pinned cards remain pinned, and a replica
 // waiting for them is explained by the placement status and the events.
-func (r *ReplicaChange) applyCount(ctx context.Context, want ReplicasWanted, actor string) (*store.Deployment, error) {
+func (r *ReplicaChange) applyCount(ctx context.Context, a store.Audit, want ReplicasWanted, actor string) (*store.Deployment, error) {
 	replicas, err := wantedCount(want)
 	if err != nil {
 		return nil, err
@@ -225,7 +225,7 @@ func (r *ReplicaChange) applyCount(ctx context.Context, want ReplicasWanted, act
 	if err := r.c.d.Checks.CheckReplicaCounts(r.dep, current, replicas); err != nil {
 		return nil, err
 	}
-	if err := r.c.d.Store.ScaleDeploymentReplicas(r.dep.ID, r.dep.Replicas, replicas, want.Remove); err != nil {
+	if err := r.c.d.Store.ScaleDeploymentReplicas(a, r.dep.ID, r.dep.Replicas, replicas, want.Remove); err != nil {
 		return nil, countUnwritten(err)
 	}
 	if len(want.PlaceOn) > 0 {

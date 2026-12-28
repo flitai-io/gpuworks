@@ -91,7 +91,7 @@ func TestRefusedWritesAreRecorded(t *testing.T) {
 	}
 	tokens := map[string]string{}
 	for _, scope := range []string{store.PlatformTokenWrite, store.PlatformTokenRead} {
-		value, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(claims.UserID, scope, scope, nil)
+		value, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), claims.UserID, scope, scope, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -115,7 +115,7 @@ func TestRefusedWritesAreRecorded(t *testing.T) {
 		action, kind, id, code           string
 	}{
 		{"a login session is needed", tokens[store.PlatformTokenWrite], "POST", "/api/v1/users", `{"username":"` + auditSentinel + `"}`,
-			403, byToken(store.PlatformTokenWrite), "users.manage", "", "", ErrorPlatformTokenNotAllowed},
+			403, byToken(store.PlatformTokenWrite), auth.AuditUserCreate, "", "", ErrorPlatformTokenNotAllowed},
 		{"the terminal needs one too", tokens[store.PlatformTokenWrite], "GET", "/api/v1/nodes/" + node + "/terminal", "",
 			403, byToken(store.PlatformTokenWrite), auditRouteAction("GET", "/api/v1/nodes/{uuid}/terminal"), "node", node, ErrorPlatformTokenNotAllowed},
 		{"the token only reads", tokens[store.PlatformTokenRead], "PUT", classes + "/high", `{}`,
@@ -339,7 +339,7 @@ func TestNothingIsRecordedFor401ExemptRoutesAndClientsThatLeft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := read.CreatePlatformToken(claims.UserID, "ci", store.PlatformTokenRead, nil)
+	token, _, err := read.CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), claims.UserID, "ci", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +413,7 @@ func TestARefusalIsFiledInTheCallersTenant(t *testing.T) {
 	o.serve(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/v1/users/4/disable", nil), "/api/v1/users/{id}/disable", answers(404, errors.New("no such user")))
 	o.serve(httptest.NewRecorder(), httptest.NewRequest("PUT", "/api/v1/settings/branding", nil), "/api/v1/settings/{key}", answers(403, errors.New("no")))
 	user, setting := o.left(auditlog.ResultRefused, messages.GenericErrorCode(404)), o.left(auditlog.ResultRefused, messages.GenericErrorCode(403))
-	user.Action, user.ObjectKind, user.ObjectID = "users.manage", "user", "4"
+	user.Action, user.ObjectKind, user.ObjectID = auth.AuditUserDisable, "user", "4"
 	setting.Action, setting.ObjectKind, setting.ObjectID = "settings.manage", "setting", "branding"
 	wantEvents(t, recorded(t, o.st, o.memory), []auditlog.Event{user, setting})
 }

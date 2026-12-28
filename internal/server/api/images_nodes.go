@@ -1,13 +1,39 @@
 package api
 
 import (
+	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
+
+func (a *apiHandlers) auditImageObject(imageID uint) store.AuditObject {
+	if a.d.Store != nil {
+		if img, err := a.d.Store.GetImage(imageID); err == nil {
+			return store.ImageAuditObject(img)
+		}
+	}
+	if obj, ok := store.RequestedAuditObject("image", strconv.FormatUint(uint64(imageID), 10)); ok {
+		return obj
+	}
+	return store.AuditObject{}
+}
+
+// writeTransferErr answers an image/model node transfer error: a missing
+// image, model, or node is 404 NOT_FOUND; any other refusal is a 409 state
+// conflict.
+func writeTransferErr(w http.ResponseWriter, err error) {
+	status := http.StatusConflict
+	if errors.Is(err, store.ErrNotFound) {
+		status = http.StatusNotFound
+	}
+	writeErr(w, status, err)
+}
 
 // Per-node image actions: fetch, peer sync, retry, cancel, remove, inspect.
 
@@ -32,23 +58,26 @@ func (a *apiHandlers) probeImageToNode(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorImageSyncUnavailable, "source_node is required for image peer probe", nil)
 		return
 	}
+	imageID := parseUint(chi.URLParam(r, "id"))
 	if probe := a.d.PeerSync.ProbeImageResult; probe != nil {
-		result, err := probe(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "uuid"), req.SourceNode)
+		result, err := probe(r.Context(), imageID, chi.URLParam(r, "uuid"), req.SourceNode)
 		if err != nil {
-			writeErr(w, http.StatusConflict, err)
+			writeTransferErr(w, err)
 			return
 		}
 		response := map[string]string{"state": "ready"}
 		if result.Transport == "direct" || result.Transport == "relay" {
 			response["transport"] = result.Transport
 		}
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditImageObject(imageID), store.AuditResultOK, "")
 		writeJSON(w, http.StatusOK, response)
 		return
 	}
-	if err := a.d.PeerSync.ProbeImage(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "uuid"), req.SourceNode); err != nil {
-		writeErr(w, http.StatusConflict, err)
+	if err := a.d.PeerSync.ProbeImage(r.Context(), imageID, chi.URLParam(r, "uuid"), req.SourceNode); err != nil {
+		writeTransferErr(w, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditImageObject(imageID), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, map[string]string{"state": "ready"})
 }
 
@@ -79,23 +108,27 @@ func (a *apiHandlers) retryImageToNode(w http.ResponseWriter, r *http.Request) {
 			writeProductError(w, http.StatusBadRequest, ErrorImageSyncUnavailable, "rate_limit_kib_s must be non-negative", nil)
 			return
 		}
-		row, err := a.d.PeerSync.SyncImageWithRate(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "uuid"), req.SourceNode, req.RateLimitKiB)
+		imageID := parseUint(chi.URLParam(r, "id"))
+		row, err := a.d.PeerSync.SyncImageWithRate(r.Context(), imageID, chi.URLParam(r, "uuid"), req.SourceNode, req.RateLimitKiB)
 		if err != nil {
-			writeErr(w, http.StatusConflict, err)
+			writeTransferErr(w, err)
 			return
 		}
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditImageObject(imageID), store.AuditResultOK, "")
 		writeJSON(w, http.StatusAccepted, map[string]any{"state": row.State, "transfer_id": row.TransferID, "message": row.Message})
 		return
 	}
 	// A retry with nothing named retries the last copy from a node when that
 	// is what failed, and pulls again otherwise.
 	if req.Source == "" && req.ArchiveURL == "" && a.d.PeerSync.RetryImage != nil {
-		if row, err := a.d.Store.ImageNode(parseUint(chi.URLParam(r, "id")), a.nodeIDOf(chi.URLParam(r, "uuid"))); err == nil && row.Source == "peer" && row.SourceNodeID != 0 {
-			retried, err := a.d.PeerSync.RetryImage(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "uuid"))
+		imageID := parseUint(chi.URLParam(r, "id"))
+		if row, err := a.d.Store.ImageNode(imageID, a.nodeIDOf(chi.URLParam(r, "uuid"))); err == nil && row.Source == "peer" && row.SourceNodeID != 0 {
+			retried, err := a.d.PeerSync.RetryImage(r.Context(), imageID, chi.URLParam(r, "uuid"))
 			if err != nil {
-				writeErr(w, http.StatusConflict, err)
+				writeTransferErr(w, err)
 				return
 			}
+			_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditImageObject(imageID), store.AuditResultOK, "")
 			writeJSON(w, http.StatusAccepted, map[string]any{"state": retried.State, "transfer_id": retried.TransferID, "message": retried.Message})
 			return
 		}
@@ -121,11 +154,13 @@ func (a *apiHandlers) cancelImageToNode(w http.ResponseWriter, r *http.Request) 
 		writeUnavailable(w, ErrorImageSyncUnavailable, "image cancellation is not configured", nil)
 		return
 	}
-	row, err := a.d.ImageFetch.Cancel(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "uuid"))
+	imageID := parseUint(chi.URLParam(r, "id"))
+	row, err := a.d.ImageFetch.Cancel(r.Context(), imageID, chi.URLParam(r, "uuid"))
 	if err != nil {
-		writeErr(w, http.StatusConflict, err)
+		writeTransferErr(w, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditImageObject(imageID), store.AuditResultOK, "")
 	writeJSON(w, http.StatusAccepted, map[string]any{"state": row.State, "transfer_id": row.TransferID, "message": row.Message})
 }
 
@@ -137,11 +172,13 @@ func (a *apiHandlers) removeImageFromNode(w http.ResponseWriter, r *http.Request
 		writeUnavailable(w, ErrorImageSyncUnavailable, "image removal is not configured", nil)
 		return
 	}
-	row, err := a.d.ImageFetch.Remove(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "uuid"))
+	imageID := parseUint(chi.URLParam(r, "id"))
+	row, err := a.d.ImageFetch.Remove(r.Context(), imageID, chi.URLParam(r, "uuid"))
 	if err != nil {
-		writeErr(w, http.StatusConflict, err)
+		writeTransferErr(w, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditImageObject(imageID), store.AuditResultOK, "")
 	writeJSON(w, http.StatusAccepted, map[string]any{"state": row.State, "message": row.Message})
 }
 
@@ -150,10 +187,12 @@ func (a *apiHandlers) inspectImageOnNode(w http.ResponseWriter, r *http.Request)
 		writeUnavailable(w, ErrorImageInspectionUnavailable, "image inspection is not configured", nil)
 		return
 	}
-	result, err := a.d.InspectImage(r.Context(), parseUint(chi.URLParam(r, "id")), chi.URLParam(r, "uuid"))
+	imageID := parseUint(chi.URLParam(r, "id"))
+	result, err := a.d.InspectImage(r.Context(), imageID, chi.URLParam(r, "uuid"))
 	if err != nil {
-		writeErr(w, http.StatusConflict, err)
+		writeTransferErr(w, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditImageObject(imageID), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, result)
 }

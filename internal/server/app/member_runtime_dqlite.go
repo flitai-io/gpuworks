@@ -444,15 +444,22 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 			}
 		}()
 	}
+	stopStall := func() {}
+	if r.routesMemberSessions(a.store) {
+		stopStall = r.startStallHandover(ctx, a)
+	}
 	stopHeadroom := r.startStorageHeadroom(ctx, a)
 	return func() {
 		stopHeadroom()
+		stopStall()
 		control.Wait()
 		_ = adminSock.Close()
 		closeSessions()
 		a.stopEnrollment()
 	}, nil
 }
+
+func (r *memberRuntime) announceStop() { r.changes.Load().AnnounceStop() }
 
 func (r *memberRuntime) runLeaderTerm(ctx context.Context, a *App, run func(context.Context)) {
 	a.runLeaderController(ctx, r.grace, run)

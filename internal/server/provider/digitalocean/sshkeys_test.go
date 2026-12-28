@@ -1,9 +1,16 @@
 package digitalocean
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/provider"
 )
@@ -123,4 +130,129 @@ func TestCreateFindsThePlatformKeyByName(t *testing.T) {
 
 func mustRegion(region, size string) provider.CreateInstanceRequest {
 	return provider.CreateInstanceRequest{Region: region, Extra: map[string]string{"size": size}}
+}
+
+func TestAuthorizePublicKeyPerAccountLockAndCancellation(t *testing.T) {
+	line, fp := newTestKey(t, "gpuworks")
+	startedA := make(chan struct{})
+	releaseA := make(chan struct{})
+	var closeA sync.Once
+	t.Cleanup(func() { closeA.Do(func() { close(releaseA) }) })
+	var onceA sync.Once
+	var mu sync.Mutex
+	keysByAuth := map[string][]accountKey{}
+	var postsA atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		if auth == "Bearer token-a" && r.Method == http.MethodGet {
+			onceA.Do(func() {
+				close(startedA)
+				select {
+				case <-releaseA:
+				case <-r.Context().Done():
+				}
+			})
+		}
+		switch r.Method {
+		case http.MethodGet:
+			mu.Lock()
+			list := append([]accountKey(nil), keysByAuth[auth]...)
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ssh_keys": list,
+				"meta":     map[string]int{"total": len(list)},
+			})
+		case http.MethodPost:
+			var body struct {
+				Name      string `json:"name"`
+				PublicKey string `json:"public_key"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			k := accountKey{ID: 1, Name: body.Name, Fingerprint: fp, PublicKey: body.PublicKey}
+			mu.Lock()
+			keysByAuth[auth] = append(keysByAuth[auth], k)
+			mu.Unlock()
+			if auth == "Bearer token-a" {
+				postsA.Add(1)
+			}
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ssh_key": k})
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	d := New()
+	d.baseURL = srv.URL
+	d.sleep = func(context.Context, time.Duration) error { return nil }
+
+	credsA := provider.Credentials{APIKey: "token-a"}
+	credsB := provider.Credentials{APIKey: "token-b"}
+
+	doneA1 := make(chan error, 1)
+	go func() {
+		_, err := d.AuthorizePublicKey(t.Context(), credsA, "", line)
+		doneA1 <- err
+	}()
+	select {
+	case <-startedA:
+	case <-time.After(time.Second):
+		t.Fatal("token-a request did not start")
+	}
+
+	// Unrelated account B must NOT block behind account A.
+	doneB := make(chan error, 1)
+	go func() {
+		_, err := d.AuthorizePublicKey(t.Context(), credsB, "", line)
+		doneB <- err
+	}()
+	select {
+	case err := <-doneB:
+		if err != nil {
+			t.Fatalf("unrelated account B failed: %v", err)
+		}
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("unrelated account B blocked behind account A")
+	}
+
+	// A waiter on the same account A must abort promptly on ctx.Done().
+	waiterCtx, cancelWaiter := context.WithCancel(t.Context())
+	doneCancel := make(chan error, 1)
+	go func() {
+		_, err := d.AuthorizePublicKey(waiterCtx, credsA, "", line)
+		doneCancel <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancelWaiter()
+	select {
+	case err := <-doneCancel:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled waiter err = %v, want context.Canceled", err)
+		}
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("cancelled waiter on account A did not abort promptly")
+	}
+
+	// A second concurrent caller on account A serializes and sees the key added by caller 1.
+	doneA2 := make(chan error, 1)
+	go func() {
+		_, err := d.AuthorizePublicKey(t.Context(), credsA, "", line)
+		doneA2 <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	closeA.Do(func() { close(releaseA) })
+
+	for i, ch := range []chan error{doneA1, doneA2} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Fatalf("account A caller %d failed: %v", i, err)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("account A caller %d did not complete", i)
+		}
+	}
+	if got := postsA.Load(); got != 1 {
+		t.Fatalf("account A POST count = %d, want 1 (serialized)", got)
+	}
 }

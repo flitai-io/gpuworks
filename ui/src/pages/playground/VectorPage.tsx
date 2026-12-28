@@ -1,9 +1,14 @@
-import { Button, Empty, Input, Segmented, Select, Space, Typography, message } from "antd";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import EmptyState from "../../components/EmptyState";
+import { Button } from "../../components/ui/button";
 import type { SupportedLanguage } from "../../i18n";
 import { localizedText } from "../../i18n/localizedText";
+import { AutoTextarea } from "../../ui-kit/AutoTextarea";
+import { message } from "../../ui-kit/feedback";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { Segmented } from "../../ui-kit/Segmented";
 import vectorExamples from "./vectorExamples.json";
 import UnsupportedModel from "./UnsupportedModel";
 import RequestDrawer from "./RequestDrawer";
@@ -25,7 +30,7 @@ type Output = { kind: "json"; raw: unknown } | { kind: "semantic"; scores: Score
 
 function VectorResults({ output }: { output: Output | undefined }) {
   const { t } = useTranslation("playground");
-  if (!output) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("vector.empty")} />;
+  if (!output) return <EmptyState compact description={t("vector.empty")} />;
   if (output.kind === "json") return <pre>{JSON.stringify(output.raw, null, 2)}</pre>;
   const scores = output.scores ?? [];
   const visible = 3;
@@ -157,8 +162,8 @@ export default function VectorPage({ catalog }: { catalog: PlaygroundCatalog }) 
   }
   const ready = mode === "output" ? Boolean(input.trim()) : Boolean(query.trim() && candidates.length);
   const queryField = <div className="playground-vector-field">
-    <label htmlFor="playground-vector-query">{t("vector.query")}</label>
-    <Input.TextArea id="playground-vector-query" value={query} autoSize={{ minRows: 2 }}
+    <label htmlFor="playground-vector-query" className="text-body text-fg-default">{t("vector.query")}</label>
+    <AutoTextarea id="playground-vector-query" value={query} minRows={2}
       onChange={event => updateDraft({ query: event.target.value })} />
   </div>;
   const editor = <VectorDocumentEditor title={t(kind === "rerank" ? "vector.candidates" : "vector.library")}
@@ -167,31 +172,35 @@ export default function VectorPage({ catalog }: { catalog: PlaygroundCatalog }) 
     onEdit={doc => updateDraft({ documents: draft.documents.map(item => item.id === doc.id ? doc : item) })}
     onRemove={id => updateDraft({ documents: draft.documents.filter(doc => doc.id !== id) })} />;
   const runLabel = t(mode === "output" ? "vector.run" : mode === "semantic" ? "vector.search" : "vector.rerankAction");
-  const run = <Button type="primary" aria-label={runLabel} aria-busy={loading} loading={loading} disabled={!ready} onClick={() => void submit()}>{runLabel}</Button>;
+  const run = <Button type="button" variant="primary" aria-label={runLabel} aria-busy={loading} loading={loading} disabled={!ready} onClick={() => void submit()}>{runLabel}</Button>;
 
   return <div className="playground-operation-page">
-    <Space wrap className="playground-operation-toolbar">
+    <div className="playground-operation-toolbar flex flex-wrap items-center gap-2">
       <RequestDrawer operation={operation} model={modelID}
         body={requestBody} description={mode === "semantic" ? t("vector.queryRequestHint") : undefined}
         onSend={raw => void submit(raw)} />
-      <Segmented value={kind} options={[{ value: "embedding", label: t("vector.embedding") }, { value: "rerank", label: t("vector.rerank") }]}
-        onChange={changeKind} />
-      <Select className="playground-model-select" value={modelID || undefined} placeholder={t("vector.modelPlaceholder")}
-        options={models.map(item => ({ value: item.id, label: item.label }))}
-        onChange={value => { const next = new URLSearchParams(search); next.set("model", value); setSearch(next, { replace: true }); }} />
-    </Space>
+      <Segmented label={t("page.vector")} value={kind}
+        options={[{ value: "embedding", label: t("vector.embedding") }, { value: "rerank", label: t("vector.rerank") }]}
+        onChange={value => changeKind(value as "embedding" | "rerank")} />
+      <div className="playground-model-select">
+        <OptionSelect aria-label={t("vector.modelPlaceholder")} value={modelID || undefined} placeholder={t("vector.modelPlaceholder")}
+          options={models.map(item => ({ value: item.id, label: item.label }))}
+          onChange={value => { const next = new URLSearchParams(search); next.set("model", value); setSearch(next, { replace: true }); }} />
+      </div>
+    </div>
     {requested && !operation ? <UnsupportedModel modelID={requested} models={catalog.models} /> :
-      !models.length ? <Empty description={t("vector.noModels")} /> : <>
+      !models.length ? <EmptyState description={t("vector.noModels")} /> : <>
         {kind === "embedding" && <div className="playground-operation-toolbar flex flex-wrap items-center gap-2">
-          <span id="playground-vector-method">{t("vector.method")}</span>
-          <Segmented aria-labelledby="playground-vector-method" value={embeddingMode} onChange={setEmbeddingMode}
+          <span id="playground-vector-method" className="text-body text-fg-default">{t("vector.method")}</span>
+          <Segmented label={t("vector.method")} value={embeddingMode}
+            onChange={value => setEmbeddingMode(value as "semantic" | "output")}
             options={[{ value: "semantic", label: t("vector.semantic") }, { value: "output", label: t("vector.output") }]} />
         </div>}
         <div className="playground-operation-grid playground-vector-grid">
           <section>
             {mode === "output" && <>
-              <Typography.Title level={5}><label htmlFor="playground-vector-input">{t("vector.input")}</label></Typography.Title>
-              <Input.TextArea id="playground-vector-input" value={input} autoSize={{ minRows: 4 }}
+              <h5 className="m-0 text-body font-medium text-fg-default"><label htmlFor="playground-vector-input">{t("vector.input")}</label></h5>
+              <AutoTextarea id="playground-vector-input" value={input} minRows={4}
                 onChange={event => setInput(event.target.value)} />
             </>}
             {mode === "rerank" && queryField}
@@ -200,7 +209,7 @@ export default function VectorPage({ catalog }: { catalog: PlaygroundCatalog }) 
           </section>
           <section>
             {mode === "semantic" && <>{queryField}{run}</>}
-            <Typography.Title level={5}>{t(mode === "output" ? "vector.result" : mode === "rerank" ? "vector.rerankResult" : "vector.searchResult")}</Typography.Title>
+            <h5 className="m-0 text-body font-medium text-fg-default">{t(mode === "output" ? "vector.result" : mode === "rerank" ? "vector.rerankResult" : "vector.searchResult")}</h5>
             <div className="sr-only" role="status" aria-live="polite">
               {output && output.kind !== "json" && output.scores && t("vector.scoreCount", { count: output.scores.length })}
             </div>

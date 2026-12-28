@@ -1,4 +1,7 @@
-import { Alert, Form, Select, Switch } from "antd";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { Switch } from "../../ui-kit/Switch";
+import { Alert } from "../../pages/DeploymentControls";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
 import { useTranslation } from "react-i18next";
 import type { EngineParamSpec } from "../../api";
 import { localizedText } from "../../i18n/localizedText";
@@ -16,8 +19,8 @@ export default function DeployMetricsField({
   compact?: boolean;
 }) {
   const { t, i18n } = useTranslation("deploy");
-  const form = Form.useFormInstance();
-  const value = Form.useWatch(spec.key, { form, preserve: true });
+  const form = useDeployFormInstance();
+  const value = useDeployWatch(spec.key, { form, preserve: true });
   const enabled = Boolean(value);
   // Where this launch leaves the switch to the engine (its server or release
   // may refuse --enable-metrics), the control gains an "automatic" position
@@ -26,7 +29,7 @@ export default function DeployMetricsField({
   // A hand-written command owns the launch configuration, so the dictionary
   // switch stops editing it and greys out (ADR 0020 decision 6).
   const manualCommand =
-    Form.useWatch("command_mode", { form, preserve: true }) === "manual";
+    useDeployWatch("command_mode", { form, preserve: true }) === "manual";
   const language = i18n.resolvedLanguage || i18n.language;
   const label = localizedText(spec.label, language);
   // Turning the switch off must store an explicit false: an undefined value
@@ -34,8 +37,8 @@ export default function DeployMetricsField({
   const setEnabled = (checked: boolean) =>
     form.setFieldValue(spec.key, checked);
   const control = engineDecides ? (
-    <Select
-      size={compact ? "small" : undefined}
+    <OptionSelect
+      size={compact ? "sm" : undefined}
       disabled={manualCommand}
       aria-label={label}
       style={{ minWidth: 104 }}
@@ -53,12 +56,7 @@ export default function DeployMetricsField({
       }
     />
   ) : (
-    <Switch
-      checked={enabled}
-      disabled={manualCommand}
-      aria-label={label}
-      onChange={setEnabled}
-    />
+    <Switch checked={enabled} disabled={manualCommand} label={label} labelVisibility="sr-only" onCheckedChange={setEnabled} />
   );
   if (compact) {
     return (
@@ -78,29 +76,25 @@ export default function DeployMetricsField({
   if (engineDecides) {
     return (
       <div>
-        <Form.Item label={label} extra={localizedText(spec.help, language)}>
+        <DeployField label={label} extra={localizedText(spec.help, language)}>
           {control}
-        </Form.Item>
+        </DeployField>
         {!enabled && (
-          <Alert
-            type="warning"
-            showIcon
-            message={t("metrics.disabledWarning")}
-          />
+          <Alert type="warning" showIcon message={t("metrics.disabledWarning")} />
         )}
       </div>
     );
   }
   return (
     <div>
-      <Form.Item
+      <DeployField
         label={label}
         name={spec.key}
         valuePropName="checked"
         extra={localizedText(spec.help, language)}
       >
-        <Switch aria-label={label} disabled={manualCommand} />
-      </Form.Item>
+        <Switch label={label} labelVisibility="sr-only" disabled={manualCommand} />
+      </DeployField>
       {!enabled && (
         <Alert type="warning" showIcon message={t("metrics.disabledWarning")} />
       )}

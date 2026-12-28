@@ -80,7 +80,7 @@ func TestRollingRestartDrainsAPoolReplicaOnACardHeldSince(t *testing.T) {
 	// nobody enabled scheduling on.
 	holdCard(t, st, shared, 0)
 	hub.online[clean.UUID] = true
-	if err := st.RequestRollingRestart(dep.ID, time.Now().UTC()); err != nil {
+	if err := st.RequestRollingRestart(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {

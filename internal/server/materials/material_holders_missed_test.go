@@ -77,6 +77,10 @@ func (missedSnapshot) CompleteCatalogPackageReferences(context.Context) (materia
 	return materialmodel.CatalogPackageReferences{}, nil
 }
 
+func (missedSnapshot) CatalogOriginalRows(context.Context) ([]materialmodel.CatalogOriginalRow, error) {
+	return nil, nil
+}
+
 func (missedSnapshot) BenchmarkDetailRows(context.Context) ([]materialmodel.BenchmarkPointRow, error) {
 	return nil, nil
 }

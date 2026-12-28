@@ -78,6 +78,14 @@ func (s *Store) PutSourceCredential(id uint, host, username, secret string) (Sou
 	}
 	var row SourceCredential
 	err = s.db.Transaction(func(tx *gorm.DB) error {
+		if id != 0 {
+			if err := tx.First(&row, id).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return ErrNotFound
+				}
+				return err
+			}
+		}
 		var clash SourceCredential
 		q := tx.Where("host = ?", host)
 		if id != 0 {
@@ -88,25 +96,24 @@ func (s *Store) PutSourceCredential(id uint, host, username, secret string) (Sou
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if id != 0 {
-			if err := tx.First(&row, id).Error; err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					return ErrNotFound
-				}
-				return err
-			}
-		}
 		row.Host, row.Username = host, username
 		if cipher != "" {
 			row.SecretCipher = cipher
 		}
-		return tx.Save(&row).Error
+		return sourceCredentialWriteError(host, tx.Save(&row).Error)
 	})
 	if err != nil {
 		return SourceCredentialView{}, err
 	}
 	s.pullSettingsChanged(PullSettingsCredentials)
 	return credentialView(row), nil
+}
+
+func sourceCredentialWriteError(host string, err error) error {
+	if isUniqueConstraint(err) {
+		return pullSettingError("host", fmt.Errorf("a login for %s already exists", host))
+	}
+	return err
 }
 
 // DeleteSourceCredential removes a login.

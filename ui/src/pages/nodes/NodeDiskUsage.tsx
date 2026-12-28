@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
-import { Alert, Progress, Space, Spin, Table, Typography } from "antd";
+import { Progress } from "../../ui-kit/Progress";
+import { Notice } from "../../ui-kit/Notice";
+import { Spinner } from "../../ui-kit/Spinner";
+import { FramedTable } from "../../ui-kit/FramedTable";
+import { TableHeader, TableHead, TableRow, TableBody, TableCell } from "../../components/ui/table";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { api, type Node, type StorageNodeUsage } from "../../api";
@@ -26,13 +30,13 @@ export function pathKindLabel(t: TFunction, row: PathUsage, storages: Storage[])
 
 function Bar({ total, available, label }: { total: number; available: number; label: string }) {
   const { t } = useTranslation("nodes");
-  if (total <= 0) return <Typography.Text type="secondary">{t("diskUsage.unknown")}</Typography.Text>;
+  if (total <= 0) return <span className="text-fg-muted">{t("diskUsage.unknown")}</span>;
   const percent = usedPercent(total, available);
   return (
-    <Space size={8}>
-      <Progress percent={percent} size="small" showInfo={false} aria-label={label} status={percent >= 90 ? "exception" : "normal"} style={{ width: 120, margin: 0 }} />
-      <Typography.Text type="secondary">{formatBytes(total - available)} / {formatBytes(total)}</Typography.Text>
-    </Space>
+    <div className="inline-flex items-center gap-2">
+      <div className="w-[120px] shrink-0"><Progress value={percent} label={label} tone={percent >= 90 ? "danger" : "brand"} /></div>
+      <span className="text-fg-muted">{formatBytes(total - available)} / {formatBytes(total)}</span>
+    </div>
   );
 }
 
@@ -58,34 +62,36 @@ export default function NodeDiskUsage({ node }: { node: Node }) {
     return () => { alive = false; };
   }, [node.uuid]);
 
-  if (loading) return <Spin size="small" aria-label={t("diskUsage.loading")} />;
-  if (error) return <Alert type="warning" showIcon message={t("diskUsage.loadFailed")} description={error} />;
+  if (loading) return <span aria-label={t("diskUsage.loading")}><Spinner label={t("diskUsage.loading")} /></span>;
+  if (error) return <Notice tone="warning" title={t("diskUsage.loadFailed")}>{error}</Notice>;
   const total = usage?.total_bytes ?? 0;
   const paths = node.path_usage ?? usage?.path_usage ?? [];
   return (
-    <Space direction="vertical" size={8} style={{ width: "100%" }}>
+    <div className="flex w-full flex-col gap-2">
       {usage?.capacity_known && total > 0 ? (
         <div>
           <Bar total={total} available={usage.available_bytes} label={t("diskUsage.barAria")} />
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <span className="text-label text-fg-muted">
             {t("diskUsage.breakdown", { models: formatBytes(usage.model_bytes), images: formatBytes(usage.image_bytes), other: formatBytes(usage.other_bytes), available: formatBytes(usage.available_bytes) })}
-          </Typography.Text>
+          </span>
         </div>
-      ) : <Typography.Text type="secondary">{t("diskUsage.unknown")}</Typography.Text>}
+      ) : <span className="text-fg-muted">{t("diskUsage.unknown")}</span>}
       {paths.length > 0 && (
-        <Table<PathUsage>
-          size="small"
-          pagination={false}
-          scroll={{ x: "max-content" }}
-          rowKey={(row) => `${row.kind}-${row.storage_id ?? 0}-${row.path}`}
-          dataSource={paths}
-          columns={[
-            { title: t("diskUsage.column.kind"), key: "kind", render: (_, row) => pathKindLabel(t, row, storages) },
-            { title: t("diskUsage.column.path"), dataIndex: "path", render: (value: string) => <Typography.Text code>{value}</Typography.Text> },
-            { title: t("diskUsage.column.usage"), key: "usage", render: (_, row) => <Bar total={row.total_bytes} available={row.available_bytes} label={t("diskUsage.pathAria", { path: row.path })} /> },
-          ]}
-        />
+        <FramedTable className="whitespace-nowrap">
+          <TableHeader><TableRow>
+            <TableHead>{t("diskUsage.column.kind")}</TableHead>
+            <TableHead>{t("diskUsage.column.path")}</TableHead>
+            <TableHead>{t("diskUsage.column.usage")}</TableHead>
+          </TableRow></TableHeader>
+          <TableBody>{paths.map(row => (
+            <TableRow key={`${row.kind}-${row.storage_id ?? 0}-${row.path}`}>
+              <TableCell>{pathKindLabel(t, row, storages)}</TableCell>
+              <TableCell><code>{row.path}</code></TableCell>
+              <TableCell><Bar total={row.total_bytes} available={row.available_bytes} label={t("diskUsage.pathAria", { path: row.path })} /></TableCell>
+            </TableRow>
+          ))}</TableBody>
+        </FramedTable>
       )}
-    </Space>
+    </div>
   );
 }

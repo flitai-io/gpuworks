@@ -65,13 +65,15 @@ func mfaMethodNames(ms []mfa.Method) []string {
 // the attempt ends with nothing judged, so a right password alone never
 // clears the account's failures. It answers a store failure too; true
 // whenever it answered.
-func (a *apiHandlers) beginSecondStep(w http.ResponseWriter, tenant *store.TenantStore, u *store.User, finish func(store.CheckOutcome, time.Time)) bool {
-	ticket, expires, methods, err := tenant.BeginMFAChallenge(u, a.clock())
+func (a *apiHandlers) beginSecondStep(w http.ResponseWriter, r *http.Request, tenant *store.TenantStore, u *store.User, finish func(store.CheckOutcome, time.Time)) bool {
+	by := a.signInAudit(r, u, auth.AuditPasswordAccepted)
+	ticket, expires, methods, err := tenant.BeginMFAChallenge(by, u, a.clock())
 	if err == nil && ticket == "" {
 		return false
 	}
 	finish(store.CheckUnchecked, time.Now().UTC())
 	if err != nil {
+		a.d.Store.AppendUnknownOutcome(r.Context(), by, store.UserAuditObject(u), err)
 		writeErr(w, http.StatusInternalServerError, err)
 		return true
 	}
@@ -83,7 +85,8 @@ func (a *apiHandlers) beginSecondStep(w http.ResponseWriter, tenant *store.Tenan
 // loginMFA finishes a password sign-in with its ticket and a current code
 // of one of the account's factors, and answers as a sign-in without a
 // second step does. A wrong code counts as a failed sign-in of the account
-// and against the ticket.
+// and against the ticket. The ticket names the account, so its refusals are
+// recorded; a ticket nobody knows leaves nothing.
 func (a *apiHandlers) loginMFA(w http.ResponseWriter, r *http.Request) {
 	if !a.requireManagementOrigin(w, r) {
 		return
@@ -110,7 +113,7 @@ func (a *apiHandlers) loginMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tenant := a.d.Store.InTenant(summary.ID)
-	u, err := tenant.MFAChallengeAccount(req.Ticket, a.clock())
+	account, err := tenant.MFAChallengeAccount(req.Ticket, a.clock())
 	if errors.Is(err, store.ErrMFAChallengeInvalid) || errors.Is(err, store.ErrNotFound) {
 		challengeInvalid()
 		return
@@ -119,16 +122,17 @@ func (a *apiHandlers) loginMFA(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	finish, wait := a.loginThrottle.begin(time.Now().UTC(), a.loginClientIP(r), tenantAccount(summary.ID, u.Username))
+	finish, wait := a.loginThrottle.begin(time.Now().UTC(), a.loginClientIP(r), tenantAccount(summary.ID, account.Username))
 	if wait > 0 {
 		loginThrottled(w, wait)
+		a.auditRefusedSignIn(r, auth.AuditMFASignIn, account, ErrorLoginThrottled)
 		return
 	}
 	u, method, err := tenant.CompleteMFAChallenge(req.Ticket, mfa.Method(req.Method), req.Code, a.clock())
 	switch {
 	case err == nil:
 		finish(store.CheckAccepted, time.Now().UTC())
-		a.startSession(w, r, u)
+		a.startSession(w, r, u, auth.AuditMFASignIn)
 	case errors.Is(err, store.ErrMFAChallengeInvalid):
 		finish(store.CheckUnchecked, time.Now().UTC())
 		challengeInvalid()
@@ -136,6 +140,7 @@ func (a *apiHandlers) loginMFA(w http.ResponseWriter, r *http.Request) {
 		finish(store.CheckRefused, time.Now().UTC())
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
 		writeProductError(w, http.StatusUnauthorized, ErrorMFACodeInvalid, "the second factor code is wrong", map[string]any{"method": string(method)})
+		a.auditRefusedSignIn(r, auth.AuditMFASignIn, account, ErrorMFACodeInvalid)
 	case errors.Is(err, store.ErrMFAUnavailable):
 		finish(store.CheckUnchecked, time.Now().UTC())
 		// The check rolled back with nothing written: a refusal before
@@ -143,6 +148,7 @@ func (a *apiHandlers) loginMFA(w http.ResponseWriter, r *http.Request) {
 		writeUnavailable(w, ErrorMFAUnavailable, "the server cannot check second factors", nil)
 	default:
 		finish(store.CheckUnchecked, time.Now().UTC())
+		a.d.Store.AppendUnknownOutcome(r.Context(), a.signInAudit(r, account, auth.AuditMFASignIn), store.UserAuditObject(account), err)
 		writeErr(w, http.StatusInternalServerError, err)
 	}
 }
@@ -226,6 +232,11 @@ func (a *apiHandlers) beginTOTPEnrollment(w http.ResponseWriter, r *http.Request
 		a.writeManagementAuthError(w, err)
 		return
 	}
+	// Nothing is stored of the secret, so the event is recorded before the
+	// answer gives it away. It says nothing of the secret.
+	by := a.audit(r)
+	_ = a.d.Store.AppendAudit(r.Context(), by, // logged and counted there
+		store.UserAuditObject(&store.User{TenantID: by.Tenant, ID: claims.UserID, Username: claims.Username}), store.AuditResultOK, "")
 	issuer := a.d.Store.Branding().ProductName
 	if issuer == "" {
 		issuer = defaultMFAIssuer
@@ -301,7 +312,7 @@ func (a *apiHandlers) enableTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tenant := a.callerTenant(r)
-	err := tenant.EnableTOTP(claims.UserID, req.Token, req.Code, a.clock().UTC())
+	err := tenant.EnableTOTP(a.audit(r), claims.UserID, req.Token, req.Code, a.clock().UTC())
 	done(err)
 	if writeMFAError(w, mfa.MethodTOTP, err) {
 		return
@@ -340,7 +351,7 @@ func (a *apiHandlers) removeMFA(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := a.callerTenant(r).RemoveMFA(claims.UserID, method, req.Code, a.clock().UTC())
+	err := a.callerTenant(r).RemoveMFA(a.audit(r), claims.UserID, method, req.Code, a.clock().UTC())
 	done(err)
 	if writeMFAError(w, method, err) {
 		return
@@ -373,7 +384,7 @@ func (a *apiHandlers) resetUserMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor, _ := a.claimsFromRequest(r)
-	u, err := tenant.ResetUserMFA(actor.UserID, id)
+	u, err := tenant.ResetUserMFA(a.audit(r), actor.UserID, id)
 	switch {
 	case errors.Is(err, store.ErrOwnMFAReset):
 		writeProductError(w, http.StatusConflict, ErrorOwnMFAReset,

@@ -187,29 +187,16 @@ func (s *serverSettings) UpdateChannel() (string, bool) {
 
 // SetUpdateChannel saves update_channel in server.yaml and applies it at once:
 // unlike the listen addresses, nothing has to restart to read it.
-func (s *serverSettings) SetUpdateChannel(channel string) error {
-	if s.cluster != nil {
-		if !distribution.KnownChannel(channel) {
-			return &api.ServerSettingsError{Code: api.ErrorUpdateChannelInvalid,
-				Fallback: "unknown update channel " + channel, Params: map[string]any{"channel": channel}}
-		}
-		return s.cluster.SetUpdateChannel(channel)
-	}
-	if s.cfg.ConfigPath == "" {
-		return &api.ServerSettingsError{Code: api.ErrorUpdateChannelReadOnly,
-			Fallback: "the server was started without server.yaml, so its update channel cannot be changed here"}
-	}
+func (s *serverSettings) SetUpdateChannel(ctx context.Context, by store.Audit, channel string) error {
 	if !distribution.KnownChannel(channel) {
 		return &api.ServerSettingsError{Code: api.ErrorUpdateChannelInvalid,
 			Fallback: "unknown update channel " + channel, Params: map[string]any{"channel": channel}}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := serverconfig.SetUpdateChannel(s.cfg.ConfigPath, channel); err != nil {
-		return err
+	if s.cluster != nil {
+		return s.cluster.SetUpdateChannelThrough(ctx, channel, s.store.SettingRowWriterIfChanged(by))
 	}
-	s.channel = channel
-	return nil
+	return s.saveServerFile(ctx, by, store.SettingUpdateChannel, api.ErrorUpdateChannelReadOnly, "the server was started without server.yaml, so its update channel cannot be changed here",
+		func() bool { return s.channel == channel }, func() error { return serverconfig.SetUpdateChannel(s.cfg.ConfigPath, channel) }, func() { s.channel = channel })
 }
 
 // AutoCheckUpdates is whether the server checks the channel by itself, and
@@ -225,21 +212,12 @@ func (s *serverSettings) AutoCheckUpdates() (bool, bool) {
 
 // SetAutoCheckUpdates saves auto_check_updates in server.yaml and applies it
 // at once.
-func (s *serverSettings) SetAutoCheckUpdates(on bool) error {
+func (s *serverSettings) SetAutoCheckUpdates(ctx context.Context, by store.Audit, on bool) error {
 	if s.cluster != nil {
-		return s.cluster.SetAutoCheckUpdates(on)
+		return s.cluster.SetAutoCheckUpdatesThrough(ctx, on, s.store.SettingRowWriterIfChanged(by))
 	}
-	if s.cfg.ConfigPath == "" {
-		return &api.ServerSettingsError{Code: api.ErrorUpdateAutoCheckReadOnly,
-			Fallback: "the server was started without server.yaml, so automatic update checks cannot be changed here"}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := serverconfig.SetAutoCheckUpdates(s.cfg.ConfigPath, on); err != nil {
-		return err
-	}
-	s.manualChecks = !on
-	return nil
+	return s.saveServerFile(ctx, by, store.SettingAutoCheckUpdates, api.ErrorUpdateAutoCheckReadOnly, "the server was started without server.yaml, so automatic update checks cannot be changed here",
+		func() bool { return !s.manualChecks == on }, func() error { return serverconfig.SetAutoCheckUpdates(s.cfg.ConfigPath, on) }, func() { s.manualChecks = !on })
 }
 
 // UsageReport is whether the installation takes part in the user experience
@@ -257,21 +235,12 @@ func (s *serverSettings) UsageReport() (bool, bool) {
 }
 
 // SetUsageReport saves usage_report in server.yaml and applies it at once.
-func (s *serverSettings) SetUsageReport(on bool) error {
+func (s *serverSettings) SetUsageReport(ctx context.Context, by store.Audit, on bool) error {
 	if s.cluster != nil {
-		return s.cluster.SetUsageReport(on)
+		return s.cluster.SetUsageReportThrough(ctx, on, s.store.SettingRowWriterIfChanged(by))
 	}
-	if s.cfg.ConfigPath == "" {
-		return &api.ServerSettingsError{Code: api.ErrorUsageReportReadOnly,
-			Fallback: "the server was started without server.yaml, so the usage report cannot be changed here"}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := serverconfig.SetUsageReport(s.cfg.ConfigPath, on); err != nil {
-		return err
-	}
-	s.usageReportOff = !on
-	return nil
+	return s.saveServerFile(ctx, by, store.SettingUsageReport, api.ErrorUsageReportReadOnly, "the server was started without server.yaml, so the usage report cannot be changed here",
+		func() bool { return !s.usageReportOff == on }, func() error { return serverconfig.SetUsageReport(s.cfg.ConfigPath, on) }, func() { s.usageReportOff = !on })
 }
 
 // InstallID names this installation to the update channel.
@@ -464,18 +433,16 @@ func (s *serverSettings) SetSessionPolicy(ctx context.Context, a store.Audit, id
 	})
 }
 
-// saveToFile saves key in server.yaml by write, puts it in effect by apply and
-// then records the change. The event follows the file, so it is lost when the
-// process ends in between, and a slow audit storage delays only the answer.
-func (s *serverSettings) saveToFile(ctx context.Context, a store.Audit, key store.SettingKey, write func() error, apply func()) error {
+func (s *serverSettings) saveServerFile(ctx context.Context, a store.Audit, key store.SettingKey, roCode, roMsg string, same func() bool, write func() error, apply func()) error {
 	if s.cfg.ConfigPath == "" {
-		return &api.ServerSettingsError{
-			Code:     api.ErrorServerSettingReadOnly,
-			Fallback: "the server was started without server.yaml, so " + key.String() + " cannot be changed here",
-			Params:   map[string]any{"setting": key.String()},
-		}
+		return &api.ServerSettingsError{Code: roCode, Fallback: roMsg}
 	}
 	s.mu.Lock()
+	if same != nil && same() {
+		s.mu.Unlock()
+		a.Mark.NoteUnchanged()
+		return nil
+	}
 	err := write()
 	if err == nil {
 		apply()
@@ -484,10 +451,18 @@ func (s *serverSettings) saveToFile(ctx context.Context, a store.Audit, key stor
 	if err != nil {
 		return err
 	}
-	if s.store != nil {
-		_ = s.store.AppendAudit(ctx, a, store.SettingAuditObject(key), store.AuditResultOK, "") // logged and counted there
-	}
+	_ = s.store.AppendAudit(ctx, a, store.SettingAuditObject(key), store.AuditResultOK, "")
 	return nil
+}
+
+// saveToFile saves key in server.yaml by write, puts it in effect by apply and
+// then records the change. The event follows the file, so it is lost when the
+// process ends in between, and a slow audit storage delays only the answer.
+func (s *serverSettings) saveToFile(ctx context.Context, a store.Audit, key store.SettingKey, write func() error, apply func()) error {
+	if s.cfg.ConfigPath == "" {
+		return &api.ServerSettingsError{Code: api.ErrorServerSettingReadOnly, Fallback: "the server was started without server.yaml, so " + key.String() + " cannot be changed here", Params: map[string]any{"setting": key.String()}}
+	}
+	return s.saveServerFile(ctx, a, key, api.ErrorServerSettingReadOnly, "", nil, write, apply)
 }
 
 // clusterServerSettings are a cluster member's business settings of

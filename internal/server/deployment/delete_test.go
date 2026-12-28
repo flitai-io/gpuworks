@@ -16,12 +16,12 @@ import (
 func TestDeleteTwiceIsWrittenOnce(t *testing.T) {
 	f := newLifecycleFake(store.DeployActive)
 	deleter := NewDeleter(f, f, lifecycleReleaser{f}, nil)
-	if err := deleter.Delete(lifecycleRequest(t), 7); err != nil {
+	if err := deleter.Delete(lifecycleRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7); err != nil {
 		t.Fatal(err)
 	}
 	f.wantCalls(t, "read", "state deleting")
 	f.calls = nil
-	if err := deleter.Delete(lifecycleRequest(t), 7); err != nil {
+	if err := deleter.Delete(lifecycleRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7); err != nil {
 		t.Fatal(err)
 	}
 	f.wantCalls(t, "read")
@@ -49,7 +49,7 @@ func TestDeleteRefusals(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(f)
 			}
-			tc.want.check(t, NewDeleter(f, f, lifecycleReleaser{f}, nil).Delete(lifecycleRequest(t), tc.id))
+			tc.want.check(t, NewDeleter(f, f, lifecycleReleaser{f}, nil).Delete(lifecycleRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), tc.id))
 			f.wantCalls(t, tc.calls...)
 		})
 	}
@@ -115,7 +115,7 @@ func TestForceDeleteOrder(t *testing.T) {
 			if tc.plain {
 				sync = f
 			}
-			if err := NewDeleter(f, f, sync, nil).ForceDelete(lifecycleRequest(t), 7); err != nil {
+			if err := NewDeleter(f, f, sync, nil).ForceDelete(lifecycleRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7); err != nil {
 				t.Fatal(err)
 			}
 			if !f.gone {
@@ -141,7 +141,7 @@ func TestForceDeleteLogsAnUnreachableNode(t *testing.T) {
 	f.insts = append(f.insts, store.Instance{DeploymentID: 7, NodeID: 2})
 	f.syncErrs = map[string]error{"node-1": errLifecycleDisk}
 	var logged bytes.Buffer
-	if err := NewDeleter(f, f, f, slog.New(slog.NewJSONHandler(&logged, nil))).ForceDelete(lifecycleRequest(t), 7); err != nil {
+	if err := NewDeleter(f, f, f, slog.New(slog.NewJSONHandler(&logged, nil))).ForceDelete(lifecycleRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(f.calls, "sync node-1") || !slices.Contains(f.calls, "sync node-2") {
@@ -165,7 +165,7 @@ func TestForceDeleteLogsAnUnreachableNode(t *testing.T) {
 	f = newLifecycleFake(store.DeployActive)
 	f.insts = nil
 	f.dep.CatalogSelectionSnapshot = lifecycleDirsSnapshot(t)
-	if err := NewDeleter(f, f, nil, nil).ForceDelete(lifecycleRequest(t), 7); err != nil || !f.gone {
+	if err := NewDeleter(f, f, nil, nil).ForceDelete(lifecycleRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 7); err != nil || !f.gone {
 		t.Fatalf("without a sync: gone %v, %v", f.gone, err)
 	}
 }
@@ -194,7 +194,7 @@ func TestForceDeleteRefusals(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(f)
 			}
-			tc.want.check(t, NewDeleter(f, f, lifecycleReleaser{f}, nil).ForceDelete(lifecycleRequest(t), tc.id))
+			tc.want.check(t, NewDeleter(f, f, lifecycleReleaser{f}, nil).ForceDelete(lifecycleRequest(t), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), tc.id))
 			f.wantCalls(t, tc.calls...)
 		})
 	}

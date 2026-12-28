@@ -1,11 +1,17 @@
 // The storage detail page's browse tab (ADR 0053): choosing a node, walking the tree, what is offered where, and the dialogs.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { api, confirm, emptyListing, findModal, locale, modals, localStorage, nodeStatus, renderDetail, restoreApi, rtl, s, stubDetail, type BrowseQuery } from "./helpers/storageDetailHarness.tsx";
+import React from "react";
+import { I18nextProvider } from "react-i18next";
+import { api, confirm, dom, emptyListing, findModal, i18n, locale, modals, localStorage, nodeStatus, renderDetail, restoreApi, rtl, s, stubDetail, type BrowseQuery } from "./helpers/storageDetailHarness.tsx";
 import { fileItem, nfsStorage } from "./helpers/storageFixtures.ts";
+import { chooseOption, openSelect } from "./helpers/zeronSelect.ts";
 import type { StorageFileList } from "../src/storageTypes";
 
-const { cleanup, fireEvent, screen, waitFor, within } = rtl;
+const { default: userEvent } = await import("@testing-library/user-event");
+const { default: StorageBrowseActions } = await import("../src/pages/storage/StorageBrowseActions.tsx");
+
+const { cleanup, fireEvent, render, screen, waitFor, within } = rtl;
 afterEach(() => { cleanup(); restoreApi(); });
 const b = s.browse;
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/{{(\w+)}}/g, (_: string, key: string) => String(values[key]));
@@ -67,19 +73,22 @@ test("a viewer's ?tab=browse opens the overview instead of an empty tab", async 
 
 test("a local storage asks for a node first; offline nodes cannot be chosen; choosing one lists its root", async () => {
   const calls = stubDetail({ storage: local, browse: tree });
-  renderDetail("/storage/1?tab=browse", false);
+  const { user } = renderDetail("/storage/1?tab=browse", false);
   assert.ok(await screen.findByText(b.chooseNodeHint));
   assert.equal(listed(calls).length, 0, "nothing is listed before a node is chosen");
 
-  fireEvent.mouseDown(await screen.findByRole("combobox", { name: b.nodeLabel }));
-  const offline = await screen.findByText(fill(b.nodeState, { node: "gpu-03", state: "Offline" }));
-  assert.ok(offline.closest(".ant-select-item-option-disabled"), "an offline node is disabled");
-  fireEvent.click(await screen.findByText("gpu-02", { selector: ".ant-select-item-option-content" }));
+  const picker = await screen.findByRole("combobox", { name: b.nodeLabel });
+  await openSelect(picker);
+  const offline = screen.getByRole("option", { name: fill(b.nodeState, { node: "gpu-03", state: "Offline" }) });
+  assert.equal(offline.getAttribute("aria-disabled"), "true", "an offline node is disabled");
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(picker.getAttribute("aria-expanded"), "false"));
+  await chooseOption(picker, "gpu-02");
 
   assert.ok(await row("Qwen"));
   assert.deepEqual(listed(calls).at(-1), { node: "n2", path: "" });
   const location = screen.getByRole("navigation", { name: b.location });
-  assert.equal(within(location).getByText("default").getAttribute("aria-current"), "page");
+  assert.equal(within(location).getByText("default").closest("[aria-current]")?.getAttribute("aria-current"), "page");
 });
 
 test("a local storage with one ready node opens on it", async () => {
@@ -110,7 +119,7 @@ test("a shared storage lists without a node, says which node read it, and the br
   assert.ok(await screen.findByText(b.empty));
   assert.deepEqual(listed(calls).at(-1), { node: undefined, path: "files/data sets" });
   const location = screen.getByRole("navigation", { name: b.location });
-  assert.equal(within(location).getByText("data sets").getAttribute("aria-current"), "page");
+  assert.equal(within(location).getByText("data sets").closest("[aria-current]")?.getAttribute("aria-current"), "page");
   fireEvent.click(within(location).getByRole("button", { name: "files" }));
   assert.ok(await row("notes&1.txt"));
   fireEvent.click(within(screen.getByRole("navigation", { name: b.location })).getByRole("button", { name: "nfs-shared" }));
@@ -129,7 +138,9 @@ test("listing shows a spinner while loading, and a failure with a retry that lis
     },
   });
   renderDetail("/storage/2?tab=browse", false);
-  await waitFor(() => assert.ok(document.querySelector('[role="dialog"] .ant-spin-spinning'), "loading"));
+  await waitFor(() => assert.equal(screen.getByRole("table").getAttribute("aria-busy"), "true", "loading"));
+  assert.ok(screen.getByText(locale.common.dataTable.refresh).closest('[role="status"]'));
+  assert.equal(document.querySelectorAll(".resource-table .resource-table").length, 0);
   release(tree({ path: "" }));
   await open("files");
   assert.ok(await screen.findByText("node gpu-01 is offline"));
@@ -161,17 +172,15 @@ test("a read-only place disables upload and new directory and says why, on hover
   const { user } = renderDetail("/storage/2?tab=browse", false);
   await row("Qwen");
   const reason = b.readonly.region;
-  assert.ok(screen.getByText(reason, { selector: ".ant-typography" }), "the reason is visible next to the buttons");
+  assert.ok(screen.getByText(reason, { selector: "span:not([hidden])" }), "the reason is visible next to the buttons");
   const upload = screen.getByRole("button", { name: new RegExp(`${b.upload}$`) });
-  assert.equal((upload as HTMLButtonElement).disabled, true);
+  assert.equal(upload.getAttribute("aria-disabled"), "true");
   const described = document.getElementById(upload.getAttribute("aria-describedby") ?? "");
   assert.equal(described?.textContent, reason);
 
-  const wrapper = upload.parentElement as HTMLElement;
-  assert.equal(wrapper.tabIndex, 0);
   screen.getByRole("button", { name: "Close", exact: true }).focus();
-  for (let step = 0; step < 50 && document.activeElement !== wrapper; step++) await user.tab();
-  assert.ok(document.activeElement === wrapper, "the disabled-action explanation is reachable within the drawer");
+  for (let step = 0; step < 50 && document.activeElement !== upload; step++) await user.tab();
+  assert.ok(document.activeElement === upload, "the disabled-action explanation is reachable within the drawer");
   const tip = await screen.findByRole("tooltip");
   assert.ok(tip.textContent?.includes(reason));
 
@@ -179,7 +188,7 @@ test("a read-only place disables upload and new directory and says why, on hover
   await open("Qwen");
   const config = await row("config.json");
   const rename = within(config).getByRole("button", { name: fill(b.rename, { name: "config.json" }) });
-  assert.equal((rename as HTMLButtonElement).disabled, true);
+  assert.equal(rename.getAttribute("aria-disabled"), "true");
   assert.equal(document.getElementById(rename.getAttribute("aria-describedby") ?? "")?.textContent, reason);
 });
 
@@ -188,12 +197,14 @@ test("a region root can take new things but cannot itself be renamed or deleted"
   renderDetail("/storage/2?tab=browse", false);
   const files = await row("files");
   const del = within(files).getByRole("button", { name: fill(b.delete, { name: "files" }) });
-  assert.equal((del as HTMLButtonElement).disabled, true);
+  assert.equal(del.getAttribute("aria-disabled"), "true");
   assert.equal(document.getElementById(del.getAttribute("aria-describedby") ?? "")?.textContent, fill(b.readonly.regionRoot, { name: "files" }));
   await open("files");
   await row("notes&1.txt");
-  assert.equal((screen.getByRole("button", { name: new RegExp(`${b.upload}$`) }) as HTMLButtonElement).disabled, false);
-  assert.ok(screen.queryByText(b.readonly.region, { selector: ".ant-typography" }) === null, "Expected the element to be absent");
+  const uploadButton = screen.getByRole("button", { name: new RegExp(`${b.upload}$`) }) as HTMLButtonElement;
+  assert.equal(uploadButton.disabled, false);
+  assert.notEqual(uploadButton.getAttribute("aria-disabled"), "true");
+  assert.ok(screen.queryByText(b.readonly.region, { selector: "span:not([hidden])" }) === null, "Expected the element to be absent");
 });
 
 test("a disabled storage is read-only everywhere and says the storage is disabled", async () => {
@@ -204,7 +215,7 @@ test("a disabled storage is read-only everywhere and says the storage is disable
   renderDetail("/storage/2?tab=browse", false);
   await open("files");
   const notes = await row("notes&1.txt");
-  assert.ok(screen.getByText(b.readonly.disabled, { selector: ".ant-typography" }));
+  assert.ok(screen.getByText(b.readonly.disabled, { selector: "span:not([hidden])" }));
   const del = within(notes).getByRole("button", { name: fill(b.delete, { name: "notes&1.txt" }) });
   assert.equal(document.getElementById(del.getAttribute("aria-describedby") ?? "")?.textContent, b.readonly.disabled);
 });
@@ -212,8 +223,7 @@ test("a disabled storage is read-only everywhere and says the storage is disable
 test("download links carry the encoded node and path; a directory downloads as .zip, or .tar.gz from the menu", async () => {
   stubDetail({ storage: local, browse: tree });
   renderDetail("/storage/1?tab=browse", false);
-  fireEvent.mouseDown(await screen.findByRole("combobox", { name: b.nodeLabel }));
-  fireEvent.click(await screen.findByText("gpu-01", { selector: ".ant-select-item-option-content" }));
+  await chooseOption(await screen.findByRole("combobox", { name: b.nodeLabel }), "gpu-01");
   await open("files");
   const notes = await row("notes&1.txt");
   const fileLink = within(notes).getByRole("link", { name: fill(b.download, { name: "notes&1.txt" }) });
@@ -237,7 +247,7 @@ test("download links carry the encoded node and path; a directory downloads as .
 
   const link = await row("latest");
   const linkDownload = within(link).getByRole("button", { name: fill(b.download, { name: "latest" }) });
-  assert.equal((linkDownload as HTMLButtonElement).disabled, true, "a symbolic link is not downloaded");
+  assert.equal(linkDownload.getAttribute("aria-disabled"), "true", "a symbolic link is not downloaded");
 });
 
 test("new directory opens from the keyboard, creates under the current path, and Esc closes it", async () => {
@@ -283,8 +293,7 @@ test("a refused new directory keeps the dialog open with the server's reason", a
 test("rename starts from the old name and renames within the same directory", async () => {
   const calls = stubDetail({ storage: local, browse: tree });
   const { user } = renderDetail("/storage/1?tab=browse", false);
-  fireEvent.mouseDown(await screen.findByRole("combobox", { name: b.nodeLabel }));
-  fireEvent.click(await screen.findByText("gpu-02", { selector: ".ant-select-item-option-content" }));
+  await chooseOption(await screen.findByRole("combobox", { name: b.nodeLabel }), "gpu-02");
   await open("files");
   const notes = await row("notes&1.txt");
   await user.click(within(notes).getByRole("button", { name: fill(b.rename, { name: "notes&1.txt" }) }));
@@ -355,4 +364,144 @@ test("recover an unregistered directory from disk on the selected node and stora
     { node_uuid: "n2", path: "/node-override/Qwen", source_id: "Qwen", name: "Qwen", storage_id: 42, create_only: true },
   ]);
   await waitFor(() => assert.equal(screen.getByRole("tab", { name: new RegExp(s.detail.tab.files) }).getAttribute("aria-selected"), "true"));
+});
+
+test("directory download format menu downloads .zip, closes on Escape without downloading, and symlink explains why it is disabled", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  const view = render(
+    <I18nextProvider i18n={i18n}>
+      <StorageBrowseActions
+        storage={local}
+        node="n1"
+        item={fileItem("files/data sets", { dir: true, size: 0 })}
+        onRename={() => {}}
+        onDelete={async () => {}}
+      />
+    </I18nextProvider>,
+  );
+  const trigger = screen.getByRole("button", { name: fill(b.downloadFormats, { name: "data sets" }) });
+
+  const clicked: string[] = [];
+  const original = window.HTMLAnchorElement.prototype.click;
+  window.HTMLAnchorElement.prototype.click = function click(this: HTMLAnchorElement) { clicked.push(this.getAttribute("href") ?? ""); };
+  try {
+    await user.click(trigger);
+    await screen.findByRole("menuitem", { name: b.downloadZip });
+    await user.keyboard("{Escape}");
+    await waitFor(() => assert.equal(screen.queryByRole("menuitem", { name: b.downloadZip }) === null, true));
+    assert.deepEqual(clicked, []);
+
+    await user.click(trigger);
+    await user.click(await screen.findByRole("menuitem", { name: b.downloadZip }));
+    assert.deepEqual(clicked, ["/api/v1/storages/1/files/download?node_uuid=n1&path=files%2Fdata%20sets&format=zip"]);
+  } finally {
+    window.HTMLAnchorElement.prototype.click = original;
+  }
+
+  view.rerender(
+    <I18nextProvider i18n={i18n}>
+      <StorageBrowseActions
+        storage={local}
+        node="n1"
+        item={fileItem("files/latest", { symlink: true, size: 9 })}
+        onRename={() => {}}
+        onDelete={async () => {}}
+      />
+    </I18nextProvider>,
+  );
+  const linkDownload = screen.getByRole("button", { name: fill(b.download, { name: "latest" }) });
+  assert.equal(linkDownload.getAttribute("aria-disabled"), "true");
+  assert.equal(document.getElementById(linkDownload.getAttribute("aria-describedby") ?? "")?.textContent, b.symlinkHint);
+});
+
+test("read-only browse row actions ignore clicks and keyboard activation without opening dialogs or popovers", async () => {
+  const calls = stubDetail({ storage: shared, browse: tree });
+  const { user } = renderDetail("/storage/2?tab=browse", false);
+  await open("Qwen");
+  const config = await row("config.json");
+  const rename = within(config).getByRole("button", { name: fill(b.rename, { name: "config.json" }) });
+  const del = within(config).getByRole("button", { name: fill(b.delete, { name: "config.json" }) });
+
+  rename.focus();
+  await user.keyboard("{Enter} ");
+  fireEvent.click(rename);
+  assert.equal(modals().length, 0);
+
+  del.focus();
+  await user.keyboard("{Enter} ");
+  fireEvent.click(del);
+  assert.equal(screen.queryByText(fill(b.deleteConfirm, { name: "config.json" })) === null, true);
+  assert.equal(calls.deleteStorageFile, undefined);
+});
+
+test("cancelling rename makes no request; a refused rename keeps the dialog open with the server reason", async () => {
+  const calls = stubDetail({ storage: shared, browse: tree });
+  const { user } = renderDetail("/storage/2?tab=browse", false);
+  await open("files");
+  const notes = await row("notes&1.txt");
+  const renameBtn = within(notes).getByRole("button", { name: fill(b.rename, { name: "notes&1.txt" }) });
+
+  await user.click(renameBtn);
+  const firstDialog = await screen.findByRole("dialog", { name: fill(b.renameTitle, { name: "notes&1.txt" }) });
+  const firstInput = within(firstDialog).getByLabelText(b.name) as HTMLInputElement;
+  await user.clear(firstInput);
+  await user.type(firstInput, "draft.txt");
+  await user.click(within(firstDialog).getByRole("button", { name: b.cancel }));
+  await waitFor(() => assert.equal(modals().length, 0));
+  assert.equal(calls.storageFilesRename, undefined);
+
+  api.storageFilesRename = (async (...args: unknown[]) => {
+    (calls.storageFilesRename ??= []).push(args);
+    throw new Error("target already exists");
+  }) as never;
+  await user.click(renameBtn);
+  const secondDialog = await screen.findByRole("dialog", { name: fill(b.renameTitle, { name: "notes&1.txt" }) });
+  const secondInput = within(secondDialog).getByLabelText(b.name) as HTMLInputElement;
+  await user.clear(secondInput);
+  await user.type(secondInput, "taken.txt");
+  await user.click(within(secondDialog).getByRole("button", { name: b.renameOk }));
+  assert.ok(await within(secondDialog).findByText("target already exists"));
+  assert.equal(modals().length, 1);
+  assert.deepEqual(calls.storageFilesRename, [[2, undefined, "files/notes&1.txt", "files/taken.txt"]]);
+});
+
+test("an in-flight file deletion keeps its confirmation open, disables cancel, ignores Escape, and sends one request", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  let releaseDelete: () => void = () => {};
+  let deleteCalls = 0;
+  render(
+    <I18nextProvider i18n={i18n}>
+      <StorageBrowseActions
+        storage={shared}
+        item={fileItem("files/notes&1.txt", { size: 2048 })}
+        onRename={() => {}}
+        onDelete={async () => {
+          deleteCalls += 1;
+          await new Promise<void>((resolve) => { releaseDelete = resolve; });
+        }}
+      />
+    </I18nextProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: fill(b.delete, { name: "notes&1.txt" }) }));
+  const heading = await screen.findByText(fill(b.deleteConfirm, { name: "notes&1.txt" }));
+  const popup = heading.closest('[data-slot="popover-content"]') as HTMLElement;
+  assert.ok(heading.className.includes("overflow-wrap:anywhere"));
+  const okBtn = within(popup).getByRole("button", { name: b.deleteOk }) as HTMLButtonElement;
+  const cancelBtn = within(popup).getByRole("button", { name: b.cancel }) as HTMLButtonElement;
+
+  await user.click(okBtn);
+  await waitFor(() => assert.equal(deleteCalls, 1));
+  await waitFor(() => {
+    assert.equal(cancelBtn.disabled, true);
+    assert.equal(okBtn.disabled, true);
+    assert.equal(okBtn.getAttribute("aria-busy"), "true");
+  });
+
+  await user.keyboard("{Escape}");
+  fireEvent.click(okBtn);
+  assert.ok(popup.isConnected, "confirmation stays open while deleting");
+  assert.equal(deleteCalls, 1);
+
+  releaseDelete();
+  await waitFor(() => assert.equal(screen.queryByText(fill(b.deleteConfirm, { name: "notes&1.txt" })) === null, true));
 });

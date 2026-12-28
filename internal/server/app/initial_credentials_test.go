@@ -49,7 +49,7 @@ func TestEnsureAdminUsesInstallCredentials(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 
 	password, _ := bootstrapAdminPassword(Config{DataDir: dataDir, AdminUser: "admin"})
-	if _, initial, created, err := st.EnsureAdmin("admin", password); err != nil || !created {
+	if _, initial, created, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", password); err != nil || !created {
 		t.Fatalf("EnsureAdmin created=%v err=%v", created, err)
 	} else if initial != "install-chosen-password" {
 		t.Fatalf("initial password = %q, want the install-provided one", initial)
@@ -62,7 +62,7 @@ func TestEnsureAdminUsesInstallCredentials(t *testing.T) {
 	if err := installcred.WriteInitialCredentials(dataDir, "admin", "install-chosen-password"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, created, err := st.EnsureAdmin("admin", "install-chosen-password"); err != nil || created {
+	if _, _, created, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "install-chosen-password"); err != nil || created {
 		t.Fatalf("EnsureAdmin on an existing account created=%v err=%v", created, err)
 	}
 }

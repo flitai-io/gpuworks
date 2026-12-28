@@ -7,6 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/pkg/modelrepo"
 )
 
 // applyAssemblyState runs startup state preparation during assembleBusiness.
@@ -69,7 +70,7 @@ func applyStartupState(cfg Config, st *store.Store, catalogPackages *packages.St
 	// node's download addresses come from, so node downloads stay hermetic
 	// without a second, implicit endpoint setting.
 	if endpoint := strings.TrimSpace(cfg.ModelEndpoint); endpoint != "" {
-		return ensureModelEndpointRules(st, endpoint)
+		return st.EnsureModelEndpointRules(endpoint, modelrepo.BaseURL(modelrepo.SourceHF, ""), modelrepo.BaseURL(modelrepo.SourceMS, ""))
 	}
 	return nil
 }

@@ -135,31 +135,33 @@ export function NodeSSHAccess({ node, onUpdated }: { node: Node; onUpdated: Upda
       {/* The dialog stays open while a save is in flight: its result (and the
           probe's) is reported against what the operator just entered. */}
       <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) setOpen(false); }}>
-        <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={DIALOG_STYLE}>
+        <DialogContent nestedBackdrop className="flex flex-col" closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={DIALOG_STYLE}>
           <DialogHeader><DialogTitle>{t("ssh.title")}</DialogTitle></DialogHeader>
-          <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, save)} className="flex flex-col gap-4">
-            <FormField control={form.control} name="host" required label={t("ssh.host")} rules={required(t("ssh.hostRequired"))}>
-              {(binding) => <Input {...binding} placeholder="gpu.example.com" />}
-            </FormField>
-            <div className="flex items-start gap-3">
-              <div className="w-32 shrink-0">
-                <FormField control={form.control} name="port" required label={t("ssh.port")} rules={{ validate: (value) => value != null || t("ssh.portRequired") }}>
-                  {(binding) => <NumberInput {...binding} min={1} max={65535} precision={0} />}
-                </FormField>
+          <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, save)} className="flex min-h-0 flex-col">
+            <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1 pb-1">
+              <FormField control={form.control} name="host" required label={t("ssh.host")} rules={required(t("ssh.hostRequired"))}>
+                {(binding) => <Input {...binding} placeholder="gpu.example.com" />}
+              </FormField>
+              <div className="flex items-start gap-3">
+                <div className="w-32 shrink-0">
+                  <FormField control={form.control} name="port" required label={t("ssh.port")} rules={{ validate: (value) => value != null || t("ssh.portRequired") }}>
+                    {(binding) => <NumberInput {...binding} min={1} max={65535} precision={0} />}
+                  </FormField>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <FormField control={form.control} name="user" required label={t("ssh.user")} rules={required(t("ssh.userRequired"))}>
+                    {(binding) => <Input {...binding} placeholder="root" />}
+                  </FormField>
+                </div>
               </div>
-              <div className="min-w-0 flex-1">
-                <FormField control={form.control} name="user" required label={t("ssh.user")} rules={required(t("ssh.userRequired"))}>
-                  {(binding) => <Input {...binding} placeholder="root" />}
-                </FormField>
-              </div>
+              <SSHCredentialFields control={form.control} authMode={authMode} onAuthModeChange={setAuthMode} />
+              <label className="inline-flex items-center gap-2">
+                <Checkbox checked={form.watch("probe")} onCheckedChange={(checked) => form.setValue("probe", checked === true)} />
+                <span>{t("ssh.probeAfterSave")}</span>
+              </label>
+              {info && <p className="text-fg-muted">{t("ssh.existingAuth", { method: t(authModeLabel[info.auth_mode]) })}</p>}
+              {info?.auth_mode === "password" && <p className="text-fg-muted">{t("ssh.savedPasswordNote")}</p>}
             </div>
-            <SSHCredentialFields control={form.control} authMode={authMode} onAuthModeChange={setAuthMode} />
-            <label className="inline-flex items-center gap-2">
-              <Checkbox checked={form.watch("probe")} onCheckedChange={(checked) => form.setValue("probe", checked === true)} />
-              <span>{t("ssh.probeAfterSave")}</span>
-            </label>
-            {info && <p className="text-fg-muted">{t("ssh.existingAuth", { method: t(authModeLabel[info.auth_mode]) })}</p>}
-            {info?.auth_mode === "password" && <p className="text-fg-muted">{t("ssh.savedPasswordNote")}</p>}
             <DialogFooter className="justify-between">
               <span>{info && <ConfirmPopover title={t("ssh.clearConfirm")} destructive onConfirm={remove}
                 trigger={<Button type="button" variant="destructive" loading={deleting}>{t("ssh.clear")}</Button>} />}</span>

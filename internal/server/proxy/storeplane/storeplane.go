@@ -147,7 +147,9 @@ func PlaygroundFilter(newFilter func() func(depID uint, nnodes int, instances []
 func toPlaneAPIKeyIdentity(id store.APIKeyIdentity) plane.APIKeyIdentity {
 	return plane.APIKeyIdentity{
 		KeyID:       id.KeyID,
+		Prefix:      id.Prefix,
 		UserID:      id.UserID,
+		Username:    id.Username,
 		Role:        id.Role,
 		TenantID:    id.TenantID,
 		Restricted:  id.Restricted,

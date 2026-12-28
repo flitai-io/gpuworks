@@ -1,10 +1,11 @@
-import { Alert, Descriptions, Typography } from "antd";
 import dayjs from "dayjs";
 import { useTranslation } from "react-i18next";
 import type { StorageProbeResult } from "../../storageTypes";
 import { formatBytes } from "../../format";
 import { nodeRowName } from "../../nodeDisplay";
+import { Facts, type Fact } from "../../ui-kit/Facts";
 import { HelpTip } from "../../ui-kit/HelpTip";
+import { Notice } from "../../ui-kit/Notice";
 
 /** A node's trial mount result, with the target and result-receipt time retained from that check. */
 export default function StorageProbePanel({ result }: { result: StorageProbeResult }) {
@@ -12,32 +13,39 @@ export default function StorageProbePanel({ result }: { result: StorageProbeResu
   const yes = t("probe.yes");
   const no = t("probe.no");
   const at = result.checked_at ? dayjs(result.checked_at) : null;
+  const detailFacts: Fact[] = [
+    ...(result.version ? [{ key: "version", label: t("probe.version"), value: result.version }] : []),
+    ...(result.options ? [{ key: "options", label: t("probe.options"), value: result.options }] : []),
+    { key: "readable", label: t("probe.readable"), value: result.readable ? yes : no },
+    { key: "writable", label: t("probe.writable"), value: result.writable ? yes : no },
+    ...(result.total_bytes ? [{ key: "capacity", label: t("probe.capacity"), value: t("probe.capacityValue", { available: formatBytes(result.available_bytes ?? 0), total: formatBytes(result.total_bytes) }) }] : []),
+  ];
   return (
-    <Alert
-      type={result.ok ? (result.writable ? "success" : "warning") : "error"}
-      showIcon
-      message={<>{t(result.ok ? "probe.ok" : "probe.failed", { node: nodeRowName(result) })} <HelpTip content={t("probe.scopeHelp")} /></>}
-      description={
-        <div>
-          <Descriptions size="small" column={1}>
-            <Descriptions.Item label={t("probe.target")}>{result.target || t("probe.unknown")}</Descriptions.Item>
-            <Descriptions.Item label={t("probe.receivedAt")}>{at?.isValid() ? at.format("YYYY-MM-DD HH:mm:ss.SSS") : t("probe.unknown")}</Descriptions.Item>
-          </Descriptions>
-          {!result.ok ? <>
+    <Notice
+      tone={result.ok ? (result.writable ? "success" : "warning") : "danger"}
+      title={<span className="inline-flex items-center gap-1">{t(result.ok ? "probe.ok" : "probe.failed", { node: nodeRowName(result) })}<HelpTip content={t("probe.scopeHelp")} /></span>}
+    >
+      <div className="flex flex-col gap-2">
+        <Facts
+          framed={false}
+          columns={1}
+          items={[
+            { key: "target", label: t("probe.target"), value: result.target || t("probe.unknown") },
+            { key: "receivedAt", label: t("probe.receivedAt"), value: at?.isValid() ? at.format("YYYY-MM-DD HH:mm:ss.SSS") : t("probe.unknown") },
+          ]}
+        />
+        {!result.ok ? (
+          <>
             {(result.message || result.reason) && <div>{result.message || result.reason}</div>}
-            {result.output && <Typography.Paragraph code style={{ whiteSpace: "pre-wrap", marginTop: 8, marginBottom: 0 }}>{result.output}</Typography.Paragraph>}
-          </> : <>
-            <Descriptions size="small" column={2}>
-              {result.version && <Descriptions.Item label={t("probe.version")}>{result.version}</Descriptions.Item>}
-              {result.options && <Descriptions.Item label={t("probe.options")}>{result.options}</Descriptions.Item>}
-              <Descriptions.Item label={t("probe.readable")}>{result.readable ? yes : no}</Descriptions.Item>
-              <Descriptions.Item label={t("probe.writable")}>{result.writable ? yes : no}</Descriptions.Item>
-              {result.total_bytes ? <Descriptions.Item label={t("probe.capacity")}>{t("probe.capacityValue", { available: formatBytes(result.available_bytes ?? 0), total: formatBytes(result.total_bytes) })}</Descriptions.Item> : null}
-            </Descriptions>
-            {!result.writable && <Typography.Text type="warning">{t("probe.readOnlyNotice")}</Typography.Text>}
-          </>}
-        </div>
-      }
-    />
+            {result.output && <pre className="m-0 whitespace-pre-wrap rounded-md border border-border-subtle bg-surface-raised p-2 font-mono">{result.output}</pre>}
+          </>
+        ) : (
+          <>
+            <Facts framed={false} columns={2} items={detailFacts} />
+            {!result.writable && <span className="text-fg-warning">{t("probe.readOnlyNotice")}</span>}
+          </>
+        )}
+      </div>
+    </Notice>
   );
 }

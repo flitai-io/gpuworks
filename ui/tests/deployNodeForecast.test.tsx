@@ -45,6 +45,7 @@ test("named nodes get a captioned forecast table with node, image and weights co
   view(forecast(present));
   const headers = within(table()).getAllByRole("columnheader").map((h) => h.textContent);
   assert.deepEqual(headers, [na.node, na.image, na.weights]);
+  assert.equal(table().contains(screen.getByText(na.forecastNote)), false);
   assert.ok(screen.getByText(na.forecastNote), "the caption says it is a forecast, not a choice");
   assert.deepEqual(cells("gpu-a-01"), ["gpu-a-01", na.present, na.present]);
 });
@@ -203,14 +204,14 @@ test("nothing is said before an answer, after a failed one, or for a manual draf
 
 test("a re-evaluation in flight marks the forecast as busy instead of presenting it as current", () => {
   const busy = view(forecast(present), { loading: true });
-  assert.ok(busy.container.querySelector(".ant-spin-spinning"), "the table shows its loading state");
+  assert.ok(busy.container.querySelector("[aria-busy=true]"), "the table shows its loading state");
   busy.unmount();
   const settled = view(forecast(present), { loading: false });
-  assert.equal(settled.container.querySelector(".ant-spin-spinning"), null);
+  assert.equal(settled.container.querySelector("[aria-busy=true]"), null);
 });
 
 test("the forecast table is visible without expanding anything", () => {
   const shown = view(forecast(present));
-  assert.equal(shown.container.querySelector(".ant-collapse"), null);
+  assert.equal(Boolean(shown.container.querySelector("button[aria-expanded][aria-controls]")), false);
   assert.equal(shown.container.querySelector(".deploy-workbench-label")?.textContent, na.title);
 });

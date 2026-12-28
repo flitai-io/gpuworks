@@ -113,13 +113,13 @@ func TestOnlyALaunchEditEndsTheRecoveryOfAUnitTakenBack(t *testing.T) {
 		ends  bool
 	}{
 		{name: "recover_returned_unrelated", write: func(t *testing.T, st *store.Store, depID uint) {
-			if err := st.SetDeploymentRoutingPolicy(depID, deploy.PrefixAffinity); err != nil {
+			if err := st.SetDeploymentRoutingPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), depID, deploy.PrefixAffinity); err != nil {
 				t.Fatal(err)
 			}
-			if err := st.SetDeploymentHealthCheck(depID, true, 30); err != nil {
+			if err := st.SetDeploymentHealthCheck(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), depID, true, 30); err != nil {
 				t.Fatal(err)
 			}
-			if err := st.SetDeploymentTokenize(depID, false); err != nil {
+			if err := st.SetDeploymentTokenize(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), depID, false); err != nil {
 				t.Fatal(err)
 			}
 		}},

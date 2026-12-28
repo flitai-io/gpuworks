@@ -35,7 +35,7 @@ func testBatchUploadRefusalSurvivesAnUnfinishedUpload(t *testing.T, application 
 	srv := httptest.NewServer(application.http.Handler)
 	defer srv.Close()
 	token := login(t, srv.URL)
-	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey("upload-refusal", 0)
+	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "upload-refusal", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func testBatchUploadRefusalBoundsStalledCancelledAndOversizedBodies(t *testing.T
 	}))
 	defer srv.Close()
 	token := login(t, srv.URL)
-	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey("bounded-upload-refusal", 0)
+	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "bounded-upload-refusal", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func testBatchUploadStillRejectsFilesAboveThePublishedLimit(t *testing.T, applic
 	srv := httptest.NewServer(application.http.Handler)
 	defer srv.Close()
 	token := login(t, srv.URL)
-	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey("upload-size-limit", 0)
+	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "upload-size-limit", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func testBatchUploadRefusalClosesAtTheDrainLimit(t *testing.T, application *App)
 	srv := httptest.NewServer(application.http.Handler)
 	defer srv.Close()
 	token := login(t, srv.URL)
-	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey("upload-exact-drain-limit", 0)
+	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "upload-exact-drain-limit", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func testBatchUploadRefusalKeepsConsumedConnectionsReusable(t *testing.T, applic
 	srv := httptest.NewServer(application.http.Handler)
 	defer srv.Close()
 	token := login(t, srv.URL)
-	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey("upload-keep-alive", 0)
+	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "upload-keep-alive", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

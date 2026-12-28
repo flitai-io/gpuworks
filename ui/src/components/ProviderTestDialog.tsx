@@ -59,7 +59,7 @@ export default function ProviderTestDialog({ open, run, onClose }: { open: boole
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent size="lg" closeButtonLabel={tCommon("actions.close")} className="flex max-h-[calc(100dvh-32px)] flex-col gap-4">
+      <DialogContent nestedBackdrop size="lg" closeButtonLabel={tCommon("actions.close")} className="flex flex-col gap-4">
         <DialogHeader>
           <DialogTitle>{t("test.title")}</DialogTitle>
         </DialogHeader>

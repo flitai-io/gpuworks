@@ -122,17 +122,16 @@ class NumericInventory(unittest.TestCase):
 
     def test_fold_action_checks_real_expanded_owner_and_content(self):
         page, header = MagicMock(), MagicMock()
-        page.locator.return_value.filter.return_value = header
+        page.get_by_role.return_value = header
         header.get_attribute.return_value = 'false'
         with patch.object(numeric, 'expect') as expect:
             numeric.collapse(page, '高级性能调优')
-        page.locator.assert_called_with('.ant-collapse-header')
-        page.get_by_text.assert_called_with('高级性能调优', exact=True)
+        page.get_by_role.assert_any_call('button', name='高级性能调优', exact=True)
         header.click.assert_called_once()
         self.assertTrue(any(call.args == ('aria-expanded', 'true')
                             for call in expect.return_value.to_have_attribute.call_args_list))
-        header.locator.assert_called_with('..')
-        header.locator.return_value.locator.assert_called_with('.ant-collapse-content')
+        expect.assert_any_call(page.get_by_role.return_value.locator('xpath=../..').get_by_role('region'))
+        expect.return_value.to_be_visible.assert_called_once()
 
     def test_probe_fixture_identity_uses_spec_image_not_parent_override(self):
         fixture = {'model_id': 17, 'template_id': 41, 'template_spec_source': 'user',

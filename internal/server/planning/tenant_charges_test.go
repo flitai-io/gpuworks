@@ -41,11 +41,11 @@ func chargesFixture(t *testing.T) (st *store.Store, a, b *store.Node, mine, thei
 	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	dora, _, err := st.InTenant(store.DefaultTenantID).CreateExternalUser("dora", "acme", "corp:1")
+	dora, _, err := st.InTenant(store.DefaultTenantID).CreateExternalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := st.InTenant(2).CreateExternalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestCountLimitUsageJoinsCardsAndDeployments(t *testing.T) {
 	if _, err := st.CreateInstance(&store.Instance{UUID: "mine-1", DeploymentID: mine.ID, NodeID: a.ID, State: proto.InstRunning, GPUIndexes: "[0]", NNodes: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentState(theirs.ID, store.DeployStopped); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), theirs.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	got, err := CountLimitUsage(st)

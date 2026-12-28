@@ -146,7 +146,7 @@ func newKubeSourceRig(t *testing.T) *kubeSourceRig {
 // newKubeSourceRigOn is newKubeSourceRig over a store the test opened.
 func newKubeSourceRigOn(t *testing.T, st *store.Store) *kubeSourceRig {
 	t.Helper()
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	admin, _ := st.VerifyUser("admin", "gpuworks-test-password-2026")

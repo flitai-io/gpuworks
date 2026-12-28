@@ -1,3 +1,4 @@
+import { checkSettingsHelp } from "./helpers/settingsHelp.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -99,6 +100,7 @@ test("the settings card lists the classes, and an administrator adds one, makes 
   within(bound).getByRole("button", { name: "Make default" });
 
   await user.click(await screen.findByRole("button", { name: "New class" }));
+  await checkSettingsHelp(user, i18n.t("common:helpTip.label"), i18n.t("settings:priority.valueHint", { min: -100, max: 100 }), i18n.t("settings:priority.valueHelp"));
   await user.type(screen.getByLabelText("Name"), "silver");
   await user.type(screen.getByLabelText("Display name"), "Silver");
   const value = screen.getByLabelText("Value");
@@ -206,4 +208,45 @@ test("the quality table splits by class and names requests from before classes",
   cleanup();
   const { container } = wrap(<QualityClassTable rows={[]} />);
   assert.equal(container.querySelector("[data-testid=quality-by-class]"), null);
+});
+
+test("a poll of the keys leaves an unsaved priority alone, and the next opening starts from the saved one", async () => {
+  asGranted("priority_classes.assign");
+  const cell = (priority: ApiKey["priority"]) => <I18nextProvider i18n={i18n}><KeyPriorityCell apiKey={key(priority)} classes={classes()} onChanged={() => {}} /></I18nextProvider>;
+  const saved = { class: "gold", ceiling: "", policy: "fixed" };
+  api.setApiKeyPriority = async () => { throw new Error("server down"); };
+  const view = render(cell(saved));
+  const user = userEvent.setup({ document: dom.window.document });
+  await user.click(await screen.findByRole("button", { name: "Edit the request priority of svc" }));
+  const policy = () => screen.getByRole("combobox", { name: "What clients may ask for" }).textContent ?? "";
+  await user.click(screen.getByRole("combobox", { name: "What clients may ask for" }));
+  await user.click(await screen.findByRole("option", { name: "Down only" }));
+  await waitFor(() => assert.match(policy(), /Down only/));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByText("server down");
+
+  view.rerender(cell({ ...saved }));
+  assert.match(policy(), /Down only/);
+  screen.getByText("server down");
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => assert.equal(!!screen.queryByRole("dialog"), false));
+  await user.click(await screen.findByRole("button", { name: "Edit the request priority of svc" }));
+  await waitFor(() => assert.match(policy(), /Fixed/));
+  assert.equal(!!screen.queryByText("server down"), false);
+});
+
+test("the priority dialog cannot be dismissed while it is saving", async () => {
+  asGranted("priority_classes.assign");
+  let finish = () => {};
+  api.setApiKeyPriority = (_, priority) => new Promise((resolve) => { finish = () => resolve(key(priority)); });
+  wrap(<KeyPriorityCell apiKey={key({ class: "gold", ceiling: "", policy: "fixed" })} classes={classes()} onChanged={() => {}} />);
+  const user = userEvent.setup({ document: dom.window.document });
+  await user.click(await screen.findByRole("button", { name: "Edit the request priority of svc" }));
+  await user.click(await screen.findByRole("button", { name: "Save" }));
+  await waitFor(() => assert.equal((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled, true));
+  await user.keyboard("{Escape}");
+  assert.equal(!!screen.queryByRole("dialog"), true);
+  finish();
+  await waitFor(() => assert.equal(!!screen.queryByRole("dialog"), false));
 });

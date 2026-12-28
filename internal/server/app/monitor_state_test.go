@@ -31,7 +31,7 @@ func TestMonitorServiceStateKeepsReadyReplicaAboveHistoricalFailure(t *testing.T
 	if row.Replicas.Ready != 1 || row.Replicas.Desired != 1 || row.State != "running" {
 		t.Fatalf("ready service with a retired failed instance = state %q, replicas %+v; want running, 1/1", row.State, row.Replicas)
 	}
-	if err := fx.st.SetDeploymentState(fx.dep.ID, store.DeployStopped); err != nil {
+	if err := fx.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), fx.dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	svc = newMonitorAPIService(fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil)

@@ -35,6 +35,15 @@ func TestRegisterRepositoryRefusals(t *testing.T) {
 		"an HTTP directory": {req: RepositoryModel{Source: " URL ", SourceID: tooLongName},
 			want: modelRefusal{kind: KindInvalid, code: messages.ErrorModelSourceURLRequired,
 				text: "register a model served from an HTTP directory through the directory URL", params: map[string]any{"source": "url"}}},
+		"an unsupported source": {req: RepositoryModel{Source: "bogus-zzz", SourceID: "org/probe"},
+			want: modelRefusal{kind: KindInvalid, code: messages.ErrorFieldInvalid,
+				text: "source must be huggingface or modelscope", params: map[string]any{"field": "source", "detail": "source must be huggingface or modelscope"}}},
+		"a local source on the repository route": {req: RepositoryModel{Source: "local", SourceID: "/tmp/somepath"},
+			want: modelRefusal{kind: KindInvalid, code: messages.ErrorFieldInvalid,
+				text: "source must be huggingface or modelscope", params: map[string]any{"field": "source", "detail": "source must be huggingface or modelscope"}}},
+		"negative browser weight_bytes": {req: RepositoryModel{Source: "huggingface", SourceID: "org/probe", Browser: &BrowserMeta{WeightBytes: -123}},
+			want: modelRefusal{kind: KindInvalid, code: messages.ErrorFieldInvalid,
+				text: "weight_bytes must be non-negative", params: map[string]any{"field": "weight_bytes", "detail": "weight_bytes must be non-negative"}}},
 		"the name taken from the source id": {req: RepositoryModel{SourceID: tooLongName, Revision: "main"}, want: nameRefusal},
 		"unreadable models": {req: RepositoryModel{SourceID: "org/model", Revision: "main"},
 			set:   func(f *modelRegisterFake) { f.errs["find huggingface:org/model@main/"] = errRegisterDisk },
@@ -109,6 +118,9 @@ func TestRegisterRepositoryStores(t *testing.T) {
 		"as a browser read it": {req: RepositoryModel{SourceID: "org/model", Browser: browser},
 			want:  store.Model{Source: "huggingface", SourceID: "org/model", Name: "org/model", WeightBytes: 7, LogoPath: "data.png"},
 			calls: []string{`download ""`, `upload "data"`, "register"}},
+		"blank source defaults to huggingface": {req: RepositoryModel{Source: "   ", SourceID: "org/model", Browser: &BrowserMeta{WeightBytes: 0}},
+			want:  store.Model{Source: "huggingface", SourceID: "org/model", Name: "org/model"},
+			calls: []string{`download ""`, `upload ""`, "register"}},
 		"forced against its site": {req: RepositoryModel{SourceID: "org/model", Force: true}, meta: &modelmeta.Meta{Answer: gone},
 			want:   store.Model{Source: "huggingface", SourceID: "org/model", Name: "org/model"},
 			notice: messages.ErrorModelRepoNotFound, calls: []string{readHub, `download ""`, "register"}},
@@ -154,6 +166,7 @@ func (f *modelRegisterFake) wantRegistered(t *testing.T, got *RegisteredModel, e
 
 func TestQuickRegisterRefusals(t *testing.T) {
 	const find = "find huggingface:org/model@/"
+	negativeWeight := int64(-5)
 	required := modelRefusal{kind: KindInvalid, code: messages.ErrorQuickRegisterFieldsRequired, text: "source and source_id are required"}
 	for name, tc := range map[string]struct {
 		req   QuickModel
@@ -166,6 +179,10 @@ func TestQuickRegisterRefusals(t *testing.T) {
 		"no source id": {req: QuickModel{Source: "local", SourceID: " "}, want: required},
 		"another source": {req: QuickModel{Source: " Local ", SourceID: tooLongName},
 			want: modelRefusal{kind: KindInvalid, code: messages.ErrorQuickRegisterSourceUnsupported, text: "unsupported model source", params: map[string]any{"source": "local"}}},
+		"negative weight_bytes": {req: QuickModel{Source: "huggingface", SourceID: "org/model", WeightBytes: &negativeWeight},
+			want: modelRefusal{kind: KindInvalid, code: messages.ErrorFieldInvalid, text: "weight_bytes must be non-negative", params: map[string]any{"field": "weight_bytes", "detail": "weight_bytes must be non-negative"}}},
+		"negative context_length": {req: QuickModel{Source: "huggingface", SourceID: "org/model", ContextLength: -1},
+			want: modelRefusal{kind: KindInvalid, code: messages.ErrorFieldInvalid, text: "context_length must be non-negative", params: map[string]any{"field": "context_length", "detail": "context_length must be non-negative"}}},
 		"the name taken from the source id": {req: QuickModel{Source: "huggingface", SourceID: tooLongName}, want: nameRefusal},
 		"unreadable models": {req: QuickModel{Source: "huggingface", SourceID: "org/model"}, fail: find,
 			want: modelRefusal{kind: KindInternal, is: errRegisterDisk}, calls: []string{find}},
@@ -188,7 +205,7 @@ func TestQuickRegisterRefusals(t *testing.T) {
 // A quick registration stores the request's own facts and asks nobody; a
 // model that has the identity is answered as it is.
 func TestQuickRegisterStoresWhatWasAsked(t *testing.T) {
-	size, negative := int64(5), int64(-5)
+	size, zero := int64(5), int64(0)
 	for name, tc := range map[string]struct {
 		req  QuickModel
 		find string
@@ -198,7 +215,7 @@ func TestQuickRegisterStoresWhatWasAsked(t *testing.T) {
 			WeightBytes: &size, Quantization: " int8 ", Arch: " Qwen3 ", ContextLength: 4096}, "find huggingface:org/model@main/Q4",
 			store.Model{Source: "huggingface", SourceID: "org/model", Revision: "main", ArtifactSubfolder: "Q4", Name: "named",
 				WeightBytes: 5, QuantLabel: "int8", Arch: "Qwen3", ContextLength: 4096}},
-		"with defaults": {QuickModel{Source: "modelscope", SourceID: "org/model", Revision: "MAIN", Name: " ", WeightBytes: &negative}, "find modelscope:org/model@master/",
+		"with defaults": {QuickModel{Source: "modelscope", SourceID: "org/model", Revision: "MAIN", Name: " ", WeightBytes: &zero}, "find modelscope:org/model@master/",
 			store.Model{Source: "modelscope", SourceID: "org/model", Revision: "master", Name: "org/model"}},
 	} {
 		t.Run(name, func(t *testing.T) {

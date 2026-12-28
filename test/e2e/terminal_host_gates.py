@@ -50,7 +50,7 @@ def set_policy(owner, page, locale, value):
     expect(card.get_by_role('switch')).to_be_checked()
     for key, title in [('idle_timeout_min', 'idle'), ('grace_sec', 'grace'),
                        ('max_per_node', 'nodeLimit'), ('max_global', 'globalLimit')]:
-        field = card.locator('.ant-form-item').filter(has=page.get_by_text(text['terminal'][title], exact=True))
+        field = card.locator('[data-form-field]').filter(has=page.get_by_text(text['terminal'][title], exact=True))
         field.get_by_role('spinbutton').fill(str(value[key]))
         field.get_by_role('spinbutton').press('Tab')
         require(field.get_by_role('spinbutton').input_value() == str(value[key]),
@@ -253,7 +253,7 @@ def session_expiry(owner, page, locale, result):
     auth_text = labels(locale, 'auth')
     page.goto(owner.server.base + '/settings')
     card = terminal_card(page, settings_text, timeout=30000)
-    grace = card.locator('.ant-form-item').filter(
+    grace = card.locator('[data-form-field]').filter(
         has=page.get_by_text(settings_text['terminal']['grace'], exact=True)).get_by_role('spinbutton')
     expect(grace).to_be_visible(timeout=30000)
     draft_value = '9'

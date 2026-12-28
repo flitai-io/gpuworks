@@ -1,0 +1,1278 @@
+diff --git a/sglang/kernels/ops/activation/silu_and_mul_block_quant.py b/sglang/kernels/ops/activation/silu_and_mul_block_quant.py
+index 843033a02205..721d5aced9b3 100644
+--- a/sglang/kernels/ops/activation/silu_and_mul_block_quant.py
++++ b/sglang/kernels/ops/activation/silu_and_mul_block_quant.py
+@@ -1,4 +1,6 @@
+-"""Fused SwiGLU and blockwise FP8 quantization for MoE down projections with 128 < K < 256.
++"""Fused SwiGLU and blockwise FP8 quantization for MoE down projections.
++
++Two-group path (128 < K < 256)
+ 
+ input:   [M, 2 * K] BF16/FP16, gate followed by up
+ output:  [M, K] FP8, keeping the logical width
+@@ -14,6 +16,8 @@
+ import triton
+ import triton.language as tl
+ 
++from sglang.kernels.numerics import silu_approx_f32
++
+ _FP8_MAX = 448.0
+ _MIN_ABSMAX = 1e-10
+ _SUPPORTED_GROUP_SIZE = 128
+@@ -182,3 +186,37 @@ def silu_and_mul_block_quant_two_group(
+         )
+ 
+     return output, scales
++
++
++@triton.jit
++def _silu_and_mul_quant_320(x, q, scales, rows, GROUPS: tl.constexpr):
++    group = tl.program_id(0) * GROUPS + tl.arange(0, GROUPS)
++    col = tl.arange(0, 128)
++    k = (group % 3)[:, None] * 128 + col[None, :]
++    valid = group < 3 * rows
++    mask = valid[:, None] & (k < 320)
++    ptr = x + (group // 3)[:, None] * 640 + k
++    gate = tl.load(ptr, mask, 0.0).to(tl.float32)
++    up = tl.load(ptr + 320, mask, 0.0).to(tl.float32)
++    # Preserve the BF16 intermediate rounding before reducing each FP8 group.
++    v = (silu_approx_f32(gate) * up).to(tl.bfloat16).to(tl.float32)
++    amax = tl.maximum(tl.max(tl.abs(v), 1), 1e-10)
++    tl.store(scales + group, amax * (1.0 / 448.0), valid)
++    # Match the CUDA group quantizer's fast division (448.0f / amax).
++    mult = tl.inline_asm_elementwise(
++        "div.approx.ftz.f32 $0, 0f43E00000, $1;",
++        constraints="=f,f",
++        args=[amax],
++        dtype=tl.float32,
++        is_pure=True,
++        pack=1,
++    )
++    tl.store(q + group[:, None] * 128 + col[None, :], v * mult[:, None], valid[:, None])
++
++
++def silu_and_mul_quant_320(x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
++    rows = x.shape[0]
++    q = torch.empty((rows, 384), device=x.device, dtype=torch.float8_e4m3fn)
++    scales = torch.empty((rows, 3), device=x.device, dtype=torch.float32)
++    _silu_and_mul_quant_320[(triton.cdiv(rows * 3, 8),)](x, q, scales, rows, 8)
++    return q, scales
+diff --git a/sglang/kernels/ops/attention/__init__.py b/sglang/kernels/ops/attention/__init__.py
+index 1f4a25a01f11..dfb589d6b29d 100644
+--- a/sglang/kernels/ops/attention/__init__.py
++++ b/sglang/kernels/ops/attention/__init__.py
+@@ -614,6 +614,33 @@ def qwen38_qsa_sm121_varlen(
+     register_op(f"attention.{_fn}", KernelBackend.TRITON, spec.CUDA_ONLY, module=_mod)
+ del _mod, _fn
+ 
++for _mod, _fn in (
++    ("block_gather", "expand_rank_major_blocks"),
++    ("id_map", "try_map_indices"),
++    ("verify_prepare", "prepare_verify_members"),
++    ("verify_commit", "commit_verify_pending_cuda"),
++):
++    register_op(
++        f"attention.ling_csa_{_fn}",
++        KernelBackend.TRITON,
++        spec.CUDA_ONLY,
++        target=f"sglang.kernels.ops.attention.ling.csa_{_mod}:{_fn}",
++    )
++del _mod, _fn
++register_op(
++    "attention.ling_csa_select_and_expand_fused",
++    KernelBackend.TRITON,
++    spec.CUDA_ONLY,
++    module="ling.csa_select",
++)
++# The v2 selector uses the DSV4 JIT top-k kernel, then Triton for expansion.
++register_op(
++    "attention.ling_csa_select_and_expand_topk_v2",
++    KernelBackend.JIT,
++    spec.CUDA_ONLY,
++    module="ling.csa_select",
++)
++
+ register_op("attention.ssmax_scale_q", KernelBackend.TRITON, module="ssmax")
+ 
+ register_op(
+diff --git a/sglang/srt/arg_groups/model_hook.py b/sglang/srt/arg_groups/model_hook.py
+index de0df30804f4..82a7bae87d21 100644
+--- a/sglang/srt/arg_groups/model_hook.py
++++ b/sglang/srt/arg_groups/model_hook.py
+@@ -280,6 +280,23 @@ def handle_model_specific_adjustments(server_args: Any):
+             ),
+         )
+ 
++    if model_arch in (
++        "BailingMoeV3ForCausalLM",
++        "BailingMoeV3VLForConditionalGeneration",
++    ):
++        from sglang.srt.configs.ling import ling_sparse_config_of
++
++        if ling_sparse_config_of(model_config) is not None:
++            # The CSA compression plan depends on host chunk lengths. Keep
++            # decode capture enabled and run ordinary/chunked prefill eagerly.
++            declare_resolution(
++                server_args,
++                "_handle_model_specific_adjustments",
++                cuda_graph_config=with_phase(
++                    cfg.cuda_graph_config, Phase.PREFILL, backend=Backend.DISABLED
++                ),
++            )
++
+     # Collect the declarative model overrides (registry) on the
+     # pristine config and stash them for publish-time flags resolution;
+     # server_args is never mutated — mid-resolution readers see the
+diff --git a/sglang/srt/arg_groups/model_overrides/bailing_moe_v3.py b/sglang/srt/arg_groups/model_overrides/bailing_moe_v3.py
+index 557ab16a7add..ed4187750ab2 100644
+--- a/sglang/srt/arg_groups/model_overrides/bailing_moe_v3.py
++++ b/sglang/srt/arg_groups/model_overrides/bailing_moe_v3.py
+@@ -71,3 +71,88 @@ def _bailing_moe_v3_vl_nextn_overrides(server_args: Any, hf_config: Any) -> dict
+         "page_size=64."
+     )
+     return {"speculative_draft_attention_backend": "trtllm_mla", "page_size": 64}
++
++
++@_register_for("BailingMoeV3ForCausalLM", "BailingMoeV3VLForConditionalGeneration")
++def _ling_csa_overrides(server_args: Any, hf_config: Any) -> dict:
++    from sglang.srt.configs.ling import ling_sparse_config_of
++
++    model_config = model_config_of(server_args)
++    sparse = ling_sparse_config_of(model_config)
++    if sparse is None:
++        return {}
++    cfg = resolving_view(server_args)
++    sparse.validate_model_dtype(model_config.dtype)
++    sparse.validate_page_size(cfg.page_size or 64)
++    if cfg.kv_cache_dtype not in ("auto", "bf16", "bfloat16"):
++        raise ValueError("Ling CSA requires BF16 KV cache")
++    if cfg.enable_mixed_chunk:
++        raise ValueError("Ling CSA does not support mixed chunk execution")
++    if cfg.speculative_algorithm:
++        from sglang.srt.environ import envs
++
++        if cfg.speculative_algorithm.upper() != "DSPARK":
++            raise ValueError("Ling CSA speculative decoding requires DSPARK")
++        if envs.SGLANG_RAGGED_VERIFY_MODE.get() != "static":
++            raise ValueError("Ling CSA requires SGLANG_RAGGED_VERIFY_MODE=static")
++        if cfg.attention_backend not in (None, "dsa"):
++            raise ValueError("Ling CSA speculative decoding requires the DSA backend")
++        if sparse.index_quant_group_size == 32:
++            raise ValueError("Ling CSA DSpark requires an FP8 indexer")
++    if cfg.dcp_size != 1 or cfg.attn_cp_size != 1 or cfg.enable_prefill_cp:
++        raise ValueError("Ling CSA requires replicated index keys on each TP rank")
++    if cfg.enable_lmcache or cfg.enable_unified_memory or cfg.enable_kv_cache_sharding:
++        raise ValueError("Ling CSA requires local paged KV with request-owned tails")
++    if (
++        cfg.enable_hierarchical_cache
++        or cfg.enable_unified_cache_external_linker
++        or cfg.disaggregation_mode != "null"
++    ) and (sparse.compress_ratio != 4 or sparse.index_quant_group_size != 128):
++        raise ValueError("Ling CSA cache transfers require ratio 4 and FP8 group 128")
++    if cfg.disaggregation_mode != "null":
++        if cfg.disaggregation_transfer_backend not in (
++            "mooncake",
++            "mooncake_tcp",
++            "nixl",
++            "mori",
++        ):
++            raise ValueError(
++                "Ling CSA PD requires a backend that transfers request tails"
++            )
++        if (
++            cfg.disaggregation_decode_host_receive_threshold < 1
++            or cfg.disaggregation_decode_retraction_backup == "host_pool"
++            or cfg.disaggregation_decode_enable_offload_kvcache
++        ):
++            raise ValueError(
++                "Ling CSA PD requires device receive and CPU tensor retraction"
++            )
++    if cfg.device != "cuda" or get_platform().is_hip:
++        raise ValueError("Ling CSA requires CUDA")
++    if sparse.index_quant_group_size == 32 and not get_platform().is_sm100:
++        raise ValueError("Ling CSA group-32 indexer requires SM10x")
++    # Use the direct sparse path only when FA3 is explicitly requested.
++    backend = cfg.attention_backend or "dsa"
++    if backend not in ("dsa", "fa3") or any(
++        name not in (None, backend)
++        for name in (cfg.prefill_attention_backend, cfg.decode_attention_backend)
++    ):
++        raise ValueError("Ling CSA requires a single DSA or FA3 attention backend")
++    settings = {"page_size": 64, "kv_cache_dtype": "bf16", "attention_backend": backend}
++    if backend == "fa3":
++        if cfg.dsa_prefill_backend or cfg.dsa_decode_backend:
++            raise ValueError(
++                "Ling CSA DSA sub-backends require --attention-backend dsa"
++            )
++        return settings
++    prefill = cfg.dsa_prefill_backend or "flashmla_sparse"
++    decode = cfg.dsa_decode_backend or (
++        "fa3" if get_platform().is_sm90 else "flashmla_sparse"
++    )
++    if prefill != "flashmla_sparse" or decode not in ("fa3", "flashmla_sparse"):
++        raise ValueError(
++            "Ling CSA BF16 requires flashmla_sparse prefill and fa3 or flashmla_sparse decode"
++        )
++    if decode == "fa3" and not get_platform().is_sm90:
++        raise ValueError("Ling CSA FA3 decode requires SM90")
++    return dict(settings, dsa_prefill_backend=prefill, dsa_decode_backend=decode)
+diff --git a/sglang/srt/arg_groups/overrides.py b/sglang/srt/arg_groups/overrides.py
+index 30626430afb3..d0262c063696 100644
+--- a/sglang/srt/arg_groups/overrides.py
++++ b/sglang/srt/arg_groups/overrides.py
+@@ -2246,6 +2246,15 @@ def _moe_runner_backend_quant_constraints(view: Any) -> dict:
+ 
+         is_gfx95_mxfp8 = get_platform().is_hip and is_gfx95_supported()
+         allowed = list(MXFP8_MOE_RUNNER_BACKEND_CHOICES)
++        if moe_runner_backend == "humming":
++            # MXFP4 experts alone do not guarantee a compatible packed layout.
++            model_config = model_config_of(view)
++            if model_config.is_fp4_experts:
++                supports_humming = getattr(
++                    model_config.hf_text_config, "supports_mxfp4_humming", None
++                )
++                if callable(supports_humming) and supports_humming():
++                    allowed.append("humming")
+         # A lora_* runner serves the MXFP8 experts through its own providers.
+         if moe_runner_backend.startswith("lora_"):
+             allowed.append(moe_runner_backend)
+diff --git a/sglang/srt/configs/bailing_hybrid.py b/sglang/srt/configs/bailing_hybrid.py
+index 1eed27879bc9..7496381be8b2 100644
+--- a/sglang/srt/configs/bailing_hybrid.py
++++ b/sglang/srt/configs/bailing_hybrid.py
+@@ -167,6 +167,12 @@ def __init__(
+             **kwargs,
+         )
+ 
++    def supports_mxfp4_humming(self) -> bool:
++        from sglang.srt.configs.ling import resolve_ling_sparse_config
++
++        sparse = resolve_ling_sparse_config(self)
++        return sparse is not None and sparse.is_csa
++
+     @property
+     def layers_block_type(self):
+         if self.for_nextn_model:
+@@ -244,6 +250,7 @@ def _resolve_vl_token_id(value, text_config, legacy_name: str, default: int) ->
+ 
+ class BailingMoeV3VLConfig(PretrainedConfig):
+     model_type = "bailing_moe_v3_vl"
++    attribute_map = {"llm_config": "text_config"}
+     ignore_keys_at_rope_validation = {"mrope_section", "video_rope"}
+ 
+     def __init__(
+@@ -269,6 +276,9 @@ def __init__(
+         elif vision_config is None:
+             vision_config = Qwen3VLMoeVisionConfig(deepstack_visual_indexes=[])
+ 
++        llm_config = kwargs.pop("llm_config", None)
++        if text_config is None:
++            text_config = llm_config
+         if isinstance(text_config, dict):
+             text_config = BailingHybridConfig(**text_config)
+         elif text_config is None:
+@@ -294,22 +304,59 @@ def __init__(
+ 
+         if mrope_section is None:
+             mrope_section = getattr(text_config, "mrope_section", None)
++        rope = text_config.rope_parameters
+         if mrope_section is None:
+-            mrope_section = text_config.rope_parameters.get(
+-                "mrope_section", [8, 12, 12]
++            mrope_section = rope.get("mrope_section")
++        if getattr(text_config, "index_compress_ratio", 1) > 1:
++            from sglang.srt.configs.ling import normalize_csa_vl_rope
++
++            text_config.rope_parameters = normalize_csa_vl_rope(
++                text_config, kwargs, mrope_section
+             )
++        else:
++            if mrope_section is None:
++                mrope_section = [8, 12, 12]
++            rope.setdefault("rope_type", "default")
++            rope.update(mrope_section=mrope_section, video_rope=True)
+         self.mrope_section = mrope_section
+-        text_config.rope_parameters.setdefault("rope_type", "default")
+-        text_config.rope_parameters.update(
+-            mrope_section=mrope_section,
+-            video_rope=True,
+-        )
+ 
+         if self.text_config.architectures is None:
+             self.text_config.architectures = ["BailingMoeV3ForCausalLM"]
+ 
+         super().__init__(tie_word_embeddings=tie_word_embeddings, **kwargs)
+ 
++    def normalize_rope_after_override(self, overrides):
++        """Revalidate the effective VL layout after HF updates the nested config."""
++        from sglang.srt.configs.ling import (
++            normalize_ling_rope_scaling,
++            prepare_ling_rope_scaling,
++            validate_ling_mrope_scaling,
++        )
++
++        text = self.text_config
++        if not isinstance(text, PretrainedConfig):
++            raise ValueError("Ling text_config or llm_config must be an object")
++        if not isinstance(text.rope_parameters, dict):
++            raise ValueError("Ling VL overrides require a RoPE parameter dictionary")
++        rope = normalize_ling_rope_scaling(text.rope_parameters)
++        if "mrope_section" in overrides:
++            rope["mrope_section"] = overrides["mrope_section"]
++        # A nested replacement must specify its own layout. Inferring the
++        # missing axes here could silently turn a VL checkpoint into 1D RoPE.
++        validate_ling_mrope_scaling(
++            rope,
++            text.qk_rope_head_dim,
++            require_explicit=getattr(text, "index_compress_ratio", 1) > 1,
++        )
++        if (
++            rope["rope_type"] in ("yarn", "deepseek_yarn")
++            and getattr(text, "full_attention_type", "mla") != "mla"
++        ):
++            raise ValueError("Ling YaRN VideoRoPE requires full_attention_type='mla'")
++        rope.setdefault("rope_theta", text.rope_theta)
++        text.rope_parameters = prepare_ling_rope_scaling(rope)
++        self.mrope_section = text.rope_parameters["mrope_section"]
++
+     def get_nextn_config(self):
+         config = copy.deepcopy(self.text_config)
+         config.architectures = ["BailingMoeForCausalLMNextN"]
+diff --git a/sglang/srt/configs/model_config.py b/sglang/srt/configs/model_config.py
+index dcc519349700..7061dd52c3c7 100644
+--- a/sglang/srt/configs/model_config.py
++++ b/sglang/srt/configs/model_config.py
+@@ -41,6 +41,7 @@
+ )
+ from sglang.srt.configs.inkling2 import INKLING2_ARCHS
+ from sglang.srt.configs.linear_attn_model_registry import get_linear_attn_config
++from sglang.srt.configs.ling import LingSparseConfig, resolve_ling_sparse_config
+ from sglang.srt.configs.load_config import LoadFormat
+ from sglang.srt.configs.nemotron_decision import (
+     is_nemotron_decision,
+@@ -1811,6 +1812,11 @@ def _derive_hybrid_model(self):
+             "DiffusionGemmaForBlockDiffusion",
+         ]
+ 
++    @cached_property
++    def ling_sparse_config(self) -> Optional[LingSparseConfig]:
++        # Each runner owns the final config after CLI overrides and draft conversion.
++        return resolve_ling_sparse_config(self.hf_config)
++
+     @cached_property
+     def bailing_has_linear_layers(self) -> bool:
+         # Resolve after target/draft conversion; DP batches reuse this classification.
+diff --git a/sglang/srt/environ.py b/sglang/srt/environ.py
+index 6c3741f68cc5..eda39349f43b 100644
+--- a/sglang/srt/environ.py
++++ b/sglang/srt/environ.py
+@@ -2738,6 +2738,38 @@ class Envs:
+     SGLANG_KIMI_K3_VIT_CUDA_GRAPH_MIN_HITS = EnvInt(2)
+     SGLANG_KIMI_K3_VIT_CUDA_GRAPH_MAX_SEQLEN = EnvInt(6144)
+ 
++    # ===================================================================
++    # Compressed sparse attention (CSA)
++    # ===================================================================
++    # Reserve this many MiB when sizing the KV pool and use the same budget
++    # to chunk indexer scoring and block selection.
++    SGLANG_LING_CSA_WORKSPACE_MB = EnvInt(128)
++    # Score compressed keys directly from the paged cache without gathering them.
++    SGLANG_LING_CSA_PAGED_DECODE = EnvBool(True)
++    # Additional logits limit in MiB for decode that gathers keys before scoring.
++    SGLANG_LING_CSA_DECODE_LOGITS_BUDGET_MB = EnvInt(1024)
++
++    # Split prefill indexer scoring across attention-TP ranks, then gather
++    # their selections.
++    SGLANG_ENABLE_LING_CSA_INDEXER_ROW_SPLIT = EnvBool(False)
++    # Minimum estimated work to split, summed over requests as query rows
++    # times the number of complete compressed blocks in each request.
++    SGLANG_LING_CSA_INDEXER_ROW_SPLIT_MIN_BLOCKS = EnvInt(2_000_000)
++    # Gather block IDs instead of expanded token IDs when row splitting and
++    # fused selection are available. Each rank expands the blocks locally.
++    SGLANG_ENABLE_LING_CSA_BLOCK_ID_GATHER = EnvBool(False)
++
++    # Enable fused block selection and token expansion on CUDA.
++    # TopK V2 takes priority. Block ID gathering also requires this flag.
++    SGLANG_LING_CSA_FUSE_SELECT = EnvBool(True)
++    # On long prefills, shortlist candidates per tile in the non-V2 fused selector.
++    SGLANG_ENABLE_LING_CSA_TILE_SHORTLIST = EnvBool(False)
++    # Resolve ties deterministically in TopK V2 and sort selected blocks by
++    # logical ID to stabilize the attention reduction order.
++    SGLANG_LING_CSA_SORT_TOPK = EnvBool(False)
++    # Fuse the mapping from logical token IDs to paged or ragged KV offsets.
++    SGLANG_ENABLE_LING_CSA_FUSED_ID_MAP = EnvBool(False)
++
+     # ===================================================================
+     # ERNIE 5.5
+     # ===================================================================
+diff --git a/sglang/srt/layers/attention/attention_registry.py b/sglang/srt/layers/attention/attention_registry.py
+index 812f8c08ae15..6d5a49937e1b 100644
+--- a/sglang/srt/layers/attention/attention_registry.py
++++ b/sglang/srt/layers/attention/attention_registry.py
+@@ -279,8 +279,31 @@ def create_ascend_backend(runner):
+     return AscendAttnBackend(runner)
+ 
+ 
++def _maybe_create_ling_csa_backend(runner):
++    from sglang.srt.configs.ling import ling_sparse_config_of
++
++    sparse = ling_sparse_config_of(runner.model_config)
++    # A pipeline stage containing only linear layers has no index pages.
++    if (
++        sparse is not None
++        and sparse.is_csa
++        and getattr(runner.token_to_kv_pool, "full_layer_nums", None) != 0
++    ):
++        from sglang.srt.layers.attention.ling.csa_attention import LingCSABackend
++
++        cache = getattr(runner.token_to_kv_pool, "ling_csa_cache", None)
++        if cache is None or cache.config != sparse:
++            raise RuntimeError("CSA requires a matching compressed index cache")
++        return LingCSABackend(runner)
++    return None
++
++
+ @register_attention_backend("dsa")
+ def create_dsa_backend(runner):
++    ling_backend = _maybe_create_ling_csa_backend(runner)
++    if ling_backend is not None:
++        return ling_backend
++
+     if _is_sail:
+         from sglang.srt.hardware_backend.sail.attention.dsa_backend import (
+             SailDeepseekSparseAttnBackend,
+@@ -401,6 +424,9 @@ def create_flashmla_backend(runner):
+ 
+ @register_attention_backend("fa3")
+ def create_flashattention_v3_backend(runner):
++    ling_backend = _maybe_create_ling_csa_backend(runner)
++    if ling_backend is not None:
++        return ling_backend
+ 
+     major, minor = get_device_capability()
+     if not _is_musa:
+diff --git a/sglang/srt/layers/attention/base_attn_backend.py b/sglang/srt/layers/attention/base_attn_backend.py
+index f86e692d056e..4674e1aeab82 100644
+--- a/sglang/srt/layers/attention/base_attn_backend.py
++++ b/sglang/srt/layers/attention/base_attn_backend.py
+@@ -2,7 +2,7 @@
+ 
+ from abc import ABC
+ from enum import Enum
+-from typing import TYPE_CHECKING, Iterable, Optional
++from typing import TYPE_CHECKING, Callable, Iterable, Optional
+ 
+ import torch
+ 
+@@ -127,6 +127,10 @@ def resolve(self, forward_mode: ForwardMode) -> AttentionBackend:
+         """The full-attention backend that serves a forward in this mode."""
+         return self
+ 
++    # Optional device-side state commit for the resolved target-verify backend.
++    # Called after acceptance with req_pool_indices, prefix_lens and commit_lens.
++    commit_verify_state: Callable[..., None] | None = None
++
+     # Whether target verify runs correctly under decode context parallelism:
+     # each rank reads its shard of the DCP-widened pages with the global causal
+     # bound and returns its LSE for the cross-rank merge.
+diff --git a/sglang/srt/layers/attention/flashinfer_mla_backend.py b/sglang/srt/layers/attention/flashinfer_mla_backend.py
+index cba408db9ca1..f16dc8b3315a 100644
+--- a/sglang/srt/layers/attention/flashinfer_mla_backend.py
++++ b/sglang/srt/layers/attention/flashinfer_mla_backend.py
+@@ -720,6 +720,11 @@ def _build_fast_verify_plan_kwargs(
+             return None
+         draft_token_num = int(spec_info.draft_token_num)
+         kv_len_arr_cpu = seq_lens_cpu[:bs].to(torch.int32)
++        window = spec_info.draft_context_window_size
++        if window is not None:
++            # Host lengths include the entire draft block. Apply the window
++            # only to the prefix, as on the GPU.
++            kv_len_arr_cpu = kv_len_arr_cpu.clamp(max=window + draft_token_num)
+         kv_indptr_cpu = torch.zeros(bs + 1, dtype=torch.int32)
+         torch.cumsum(kv_len_arr_cpu, dim=0, out=kv_indptr_cpu[1:])
+         qo_indptr_cpu = torch.arange(
+diff --git a/sglang/srt/layers/attention/linear/kda_backend.py b/sglang/srt/layers/attention/linear/kda_backend.py
+index 7f1293523e8e..70d7104a2ab3 100644
+--- a/sglang/srt/layers/attention/linear/kda_backend.py
++++ b/sglang/srt/layers/attention/linear/kda_backend.py
+@@ -134,9 +134,12 @@ def _trim_kda_token_padding(
+         torch._check(logical_num_tokens <= physical_num_tokens)
+     elif logical_num_tokens >= physical_num_tokens:
+         return mixed_qkv, a, b
++    # Target verify can pass a flat [tokens, heads * dim] gate.
++    # Batched gates have their token axis at dimension 1.
++    token_dim = 0 if a.ndim == 2 else 1
+     return (
+         mixed_qkv[:logical_num_tokens],
+-        a[:, :logical_num_tokens],
++        a.narrow(token_dim, 0, logical_num_tokens),
+         b[:, :logical_num_tokens],
+     )
+ 
+diff --git a/sglang/srt/mem_cache/hybrid_cache/linker_pool_assembler.py b/sglang/srt/mem_cache/hybrid_cache/linker_pool_assembler.py
+index 7d734f599bce..02344b8cfb61 100644
+--- a/sglang/srt/mem_cache/hybrid_cache/linker_pool_assembler.py
++++ b/sglang/srt/mem_cache/hybrid_cache/linker_pool_assembler.py
+@@ -967,10 +967,15 @@ def _build_mamba_device_pool_group(
+             params.mtp_draft_mamba_pools,
+         ),
+     ]
+-    if type(full_kv_pool) is DSATokenToKVPool:
++    csa = kvcache.ling_csa_cache
++    if type(full_kv_pool) is DSATokenToKVPool or csa is not None:
+         # One indexer row per KV page; shared-topk layers keep zero-row
+         # placeholders, so only the owning layers are transferred.
+-        buffers = full_kv_pool.index_k_with_scale_buffer
++        buffers = (
++            tuple(csa.buffer.values())
++            if csa is not None
++            else full_kv_pool.index_k_with_scale_buffer
++        )
+         active = {
+             layer: i
+             for i, layer in enumerate(
+diff --git a/sglang/srt/mem_cache/kv_cache_configurator.py b/sglang/srt/mem_cache/kv_cache_configurator.py
+index b3adbee832d3..50f4ef8740bf 100644
+--- a/sglang/srt/mem_cache/kv_cache_configurator.py
++++ b/sglang/srt/mem_cache/kv_cache_configurator.py
+@@ -3,6 +3,7 @@
+ import gc
+ import logging
+ import math
++from contextlib import nullcontext
+ from dataclasses import dataclass, field
+ from functools import partial
+ from typing import TYPE_CHECKING, Any, Optional
+@@ -44,6 +45,7 @@
+     uses_dsa_fp8_cast_on_write,
+ )
+ from sglang.srt.configs.model_execution import ModelRole, model_execution_config
++from sglang.srt.constants import GPU_MEMORY_TYPE_KV_CACHE
+ from sglang.srt.distributed.utils import get_pp_indices
+ from sglang.srt.environ import envs
+ from sglang.srt.layers.attention.linear.utils import (
+@@ -3471,6 +3473,27 @@ def _build_hybrid_linear_kv_pool(
+             post_capture_active=self.post_capture_kv_active and quant_method is None,
+             **extra_args,
+         )
++        from sglang.srt.configs.ling import ling_sparse_config_of
++
++        sparse = ling_sparse_config_of(self.model_config)
++        if sparse and full_attention_layer_ids:
++            from sglang.srt.mem_cache.ling_csa_cache import LingCSAIndexKeyCache
++
++            if not self.use_mla_backend or self.kv_cache_dtype != torch.bfloat16:
++                raise ValueError("This CSA cache requires MLA with a BF16 KV cache")
++            # Mooncake MNNVL must be able to address both pages and request rows.
++            pool = token_to_kv_pool.full_kv_pool
++            with (
++                pool.memory_saver_adapter.region(GPU_MEMORY_TYPE_KV_CACHE),
++                (
++                    torch.cuda.use_mem_pool(pool.custom_mem_pool)
++                    if pool.enable_custom_mem_pool
++                    else nullcontext()
++                ),
++            ):
++                token_to_kv_pool.ling_csa_cache = LingCSAIndexKeyCache(
++                    sparse, token_to_kv_pool, req_to_token_pool
++                )
+         return token_to_kv_pool
+ 
+     def _build_sparse_mqa_kv_pool(
+diff --git a/sglang/srt/mem_cache/memory_pool.py b/sglang/srt/mem_cache/memory_pool.py
+index 1633dc79cd57..0eaa13c5f2ca 100644
+--- a/sglang/srt/mem_cache/memory_pool.py
++++ b/sglang/srt/mem_cache/memory_pool.py
+@@ -4788,6 +4788,7 @@ class HybridLinearKVPool(KVCache):
+     """KV cache with separate pools for full and linear attention layers."""
+ 
+     cpu_copy_carries_mamba = True
++    ling_csa_cache = None
+ 
+     def __init__(
+         self,
+@@ -5039,8 +5040,31 @@ def get_contiguous_buf_infos(self):
+         return self.full_kv_pool.get_contiguous_buf_infos()
+ 
+     def get_device_pool_infos(self) -> tuple[DevicePoolInfo, ...]:
+-        # Pools owned beside full_kv_pool, which describes the full KV itself.
+-        return ()
++        # The MLA child numbers its full layers compactly. A whole KV page
++        # always ends on a block boundary, so radix hits need no pending rows.
++        cache = self.ling_csa_cache
++        if cache is None:
++            return ()
++        from sglang.srt.mem_cache.device_pool_info import (
++            DevicePoolInfo,
++            IndexKeyBufferInfo,
++            IndexKeyLayout,
++        )
++        from sglang.srt.mem_cache.hicache_storage import PoolName
++
++        return (
++            DevicePoolInfo(
++                pool_name=PoolName.INDEXER,
++                indices_from_pool=PoolName.KV,
++                layer_ids=self.full_kv_pool.model_layer_ids,
++                buffer_info=IndexKeyBufferInfo(
++                    page_size=self.page_size,
++                    compress_ratio=cache.compress_ratio,
++                    key_layout=IndexKeyLayout.PAGED_FP8_KEYS_WITH_SCALES,
++                    buffers=tuple(cache.buffer.values()),
++                ),
++            ),
++        )
+ 
+     def get_kv_layer_ids(self):
+         """Global layer ids aligned with the full-attention KV buffers."""
+@@ -5260,12 +5284,34 @@ def get_cpu_copy(self, indices, mamba_indices=None, req_pool_index=None):
+             if mamba_indices is not None
+             else None
+         )
++        if (cache := self.ling_csa_cache) is not None:
++            if req_pool_index is None:
++                raise ValueError("Ling CSA retraction requires a request slot")
++            pages = indices[:: self.page_size] // self.page_size
++            kv_cpu = (
++                kv_cpu,
++                [buf[pages].cpu() for buf in cache.buffer.values()],
++                [
++                    buf[req_pool_index].to("cpu", copy=True)
++                    for _, buf in cache.pending_rows()
++                ],
++            )
+         return kv_cpu, mamba_cpu
+ 
+     def load_cpu_copy(
+         self, cache_cpu, indices, mamba_indices=None, req_pool_index=None
+     ):
+         kv_cpu, mamba_cpu = cache_cpu
++        if (cache := self.ling_csa_cache) is not None:
++            if req_pool_index is None:
++                raise ValueError("Ling CSA retraction requires a request slot")
++            kv_cpu, index_cpu, tail_cpu = kv_cpu
++            pages = indices[:: self.page_size] // self.page_size
++            for buf, saved in zip(cache.buffer.values(), index_cpu, strict=True):
++                buf[pages] = saved.to(buf.device)
++            for (_, buf), saved in zip(cache.pending_rows(), tail_cpu, strict=True):
++                buf[req_pool_index].copy_(saved)
++            cache.bind_received_tail(req_pool_index)
+         self.full_kv_pool.load_cpu_copy(kv_cpu, indices, req_pool_index=req_pool_index)
+         if mamba_cpu is not None and mamba_indices is not None:
+             self.mamba_pool.load_cpu_copy(
+diff --git a/sglang/srt/mem_cache/static_kv_storage.py b/sglang/srt/mem_cache/static_kv_storage.py
+index c349129324b5..e4fe7d7fb261 100644
+--- a/sglang/srt/mem_cache/static_kv_storage.py
++++ b/sglang/srt/mem_cache/static_kv_storage.py
+@@ -1253,6 +1253,21 @@ def add(
+                     add(StateType.DSA, dsa_ptrs, dsa_lens, dsa_item_lens)
+                     if tail_ptrs:
+                         add(StateType.DSA_TAIL, tail_ptrs, tail_lens, tail_item_lens)
++            if (csa := getattr(token_to_kv_pool, "ling_csa_cache", None)) is not None:
++                # DSA sends only pages past decode's cached prefix. QSA_PENDING
++                # pairs independently allocated request rows, even on a full hit.
++                for kind, rows in (
++                    (StateType.DSA, csa.buffer.items()),
++                    (StateType.QSA_PENDING, csa.pending_rows()),
++                ):
++                    layers, buffers = zip(*rows)
++                    add(
++                        kind,
++                        [buf.data_ptr() for buf in buffers],
++                        [buf.nbytes for buf in buffers],
++                        [buf[0].nbytes for buf in buffers],
++                        layer_ids=layers,
++                    )
+             if isinstance(token_to_kv_pool, QSATokenToKVPool):
+                 qsa_ptrs, qsa_lens, qsa_item_lens = (
+                     token_to_kv_pool.get_qsa_pending_state_buf_infos()
+diff --git a/sglang/srt/model_executor/pool_configurator.py b/sglang/srt/model_executor/pool_configurator.py
+index 548668ed67d0..b75714496c4e 100644
+--- a/sglang/srt/model_executor/pool_configurator.py
++++ b/sglang/srt/model_executor/pool_configurator.py
+@@ -9,6 +9,7 @@
+ from __future__ import annotations
+ 
+ import logging
++import math
+ from bisect import bisect_right
+ from dataclasses import dataclass
+ from typing import TYPE_CHECKING, Optional
+@@ -20,6 +21,7 @@
+     DSV4_DEFAULT_SWA_FULL_TOKENS_RATIO,
+ )
+ from sglang.srt.configs.hybrid_arch import mambaish_config
++from sglang.srt.configs.ling import ling_sparse_config_of
+ from sglang.srt.configs.model_config import (
+     AttentionArch,
+     ModelConfig,
+@@ -418,6 +420,27 @@ def __init__(self, kvc: KVCacheConfigurator):
+             is_fused_sparse_kv_offload_enabled,
+         )
+ 
++        sparse = ling_sparse_config_of(kvc.model_config)
++        if sparse and num_layers:
++            from sglang.srt.configs.ling_csa_workspace import ling_csa_workspace_bytes
++            from sglang.srt.mem_cache.ling_csa_cache import ling_csa_pending_bytes
++
++            # One FP8 vector and four scale bytes per completed block.
++            self._cell_size += math.ceil(
++                (sparse.index_head_dim + 4) * num_layers / sparse.compress_ratio
++            )
++            slots = (get_schedule().max_running_requests or 4096) + 1
++            slots += kvc._req_pool_pre_alloc_size()
++            self._fixed_overhead_bytes += (
++                ling_csa_workspace_bytes()
++                + ling_csa_pending_bytes(
++                    sparse,
++                    slots,
++                    num_layers,
++                    get_spec().speculative_num_draft_tokens or 0,
++                )
++            )
++
+         self._fused_sparse_kv = is_fused_sparse_kv_offload_enabled(
+             model_config=kvc.model_config,
+             use_mla_backend=kvc.use_mla_backend,
+diff --git a/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py b/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py
+index 42659be4f510..93989215e17b 100644
+--- a/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py
++++ b/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py
+@@ -2298,6 +2298,11 @@ def get_spec_info(self, num_tokens: int, ragged_verify_layout=None):
+                 draft_token=None,
+                 positions=None,
+                 draft_token_num=self.captured_req_width,
++                draft_context_window_size=(
++                    getattr(self.model_runner.model, "draft_context_window_size", None)
++                    if self.model_runner.is_draft_worker
++                    else None
++                ),
+                 custom_mask=(
+                     None
+                     if (self.model_runner.is_draft_worker or not build_custom_mask)
+diff --git a/sglang/srt/model_loader/loader.py b/sglang/srt/model_loader/loader.py
+index 12a69a004317..6246bc1af961 100644
+--- a/sglang/srt/model_loader/loader.py
++++ b/sglang/srt/model_loader/loader.py
+@@ -266,8 +266,14 @@ def _get_quantization_config(
+             quant_config.configure_kv_cache_quantization(requested_dtype)
+         from sglang.srt.layers.quantization.fp8 import Fp8Config
+ 
+-        if isinstance(quant_config, Fp8Config):
++        if isinstance(quant_config, Fp8Config) or quant_config.get_name() == "humming":
++            from sglang.srt.configs.ling import is_ling_csa_mxfp4
++
+             quant_config.is_fp4_experts = model_config.is_fp4_experts
++            quant_config.is_ling_mxfp4 = is_ling_csa_mxfp4(model_config)
++            quant_config.requires_aligned_moe_intermediate = quant_config.is_ling_mxfp4
++
++        if isinstance(quant_config, Fp8Config):
+             from sglang.srt.configs.model_config import is_deepseek_v4
+ 
+             quant_config.is_dsv4_fp4_experts = is_deepseek_v4(model_config.hf_config)
+@@ -294,8 +300,6 @@ def _get_quantization_config(
+                 quant_config = HybridFp8NvFp4Config(
+                     fp8_config=quant_config, nvfp4_config=nvfp4_config
+                 )
+-        elif quant_config.get_name() == "humming":
+-            quant_config.is_fp4_experts = model_config.is_fp4_experts
+         if not _is_npu:
+             major, minor = get_device_capability()
+ 
+diff --git a/sglang/srt/models/bailing_moe_v3.py b/sglang/srt/models/bailing_moe_v3.py
+index 35e62ff2e30c..95f9e78d15a7 100644
+--- a/sglang/srt/models/bailing_moe_v3.py
++++ b/sglang/srt/models/bailing_moe_v3.py
+@@ -22,6 +22,11 @@
+ )
+ from sglang.srt.configs.bailing_hybrid import is_bailing_multi_gate_enabled
+ from sglang.srt.configs.kimi_linear import KimiLinearConfig
++from sglang.srt.configs.ling import (
++    prepare_ling_rope_scaling,
++    resolve_ling_sparse_config,
++)
++from sglang.srt.distributed import tensor_model_parallel_all_gather
+ from sglang.srt.distributed.utils import get_group_rank_size
+ from sglang.srt.environ import envs
+ from sglang.srt.eplb.expert_distribution import get_global_expert_distribution_recorder
+@@ -200,7 +205,11 @@ def __init__(
+         quantize_output_gate: bool = False,
+     ) -> None:
+         # The MLA parent retags its dict in place; do not mutate the VL config.
+-        rope_scaling = isolate_bailing_video_rope(rope_scaling)
++        sparse = resolve_ling_sparse_config(config)
++        index_rope = prepare_ling_rope_scaling(rope_scaling) if sparse else None
++        rope_scaling = (
++            dict(index_rope) if index_rope else isolate_bailing_video_rope(rope_scaling)
++        )
+         super().__init__(
+             config,
+             hidden_size,
+@@ -218,7 +227,7 @@ def __init__(
+             layer_id,
+             prefix,
+             alt_stream,
+-            skip_rope,
++            skip_rope or (sparse is not None and not (index_rope or {}).get("factor")),
+         )
+         self.gated_attention_proj_granularity_type = getattr(
+             config, "gated_attention_proj_granularity_type", None
+@@ -258,7 +267,8 @@ def __init__(
+             self.g_proj = None
+ 
+         if (
+-            not skip_rope
++            sparse is None
++            and not skip_rope
+             and rope_scaling is not None
+             and "mrope_section" in rope_scaling
+             and rope_scaling.get("video_rope", False)
+@@ -274,6 +284,71 @@ def __init__(
+                 is_neox_style=not getattr(config, "rope_interleave", True),
+             )
+ 
++        self.use_csa = sparse is not None
++        if self.use_csa:
++            from sglang.srt.layers.attention.ling.csa_indexer import LingCSAIndexer
++            from sglang.srt.layers.attention.ling.rotary import build_ling_rotary
++
++            indexer_cls = LingCSAIndexer
++            if sparse.index_quant_group_size == 32:
++                from sglang.srt.layers.attention.ling.csa_indexer_mxfp8 import (
++                    LingCSAMXFP8Indexer,
++                )
++
++                indexer_cls = LingCSAMXFP8Indexer
++            self.use_deepseek_yarn_rope = (index_rope or {}).get(
++                "rope_type"
++            ) == "deepseek_yarn"
++            self.use_dsa = True
++            self.skip_topk = False
++            self.indexer = indexer_cls(
++                hidden_size=hidden_size,
++                index_n_heads=sparse.index_n_heads,
++                index_head_dim=sparse.index_head_dim,
++                rope_head_dim=qk_rope_head_dim,
++                index_topk=sparse.token_budget,
++                q_lora_rank=q_lora_rank,
++                max_position_embeddings=max_position_embeddings,
++                rope_theta=rope_theta,
++                layer_id=layer_id,
++                scale_fmt="ue8m0",
++                rope_scaling=index_rope,
++                prefix=add_prefix("indexer", prefix),
++                quant_config=quant_config,
++                ling_sparse_config=sparse,
++            )
++            self.rotary_emb = build_ling_rotary(
++                head_size=qk_rope_head_dim,
++                rotary_dim=qk_rope_head_dim,
++                max_position=max_position_embeddings,
++                base=rope_theta,
++                rope_scaling=index_rope,
++                is_neox_style=not getattr(config, "rope_interleave", True),
++            )
++
++    def prepare_q_latent_without_q_lora(
++        self, positions, hidden_states, forward_batch, **kwargs
++    ):
++        q, latent, k_nope, indices = super().prepare_q_latent_without_q_lora(
++            positions, hidden_states, forward_batch, **kwargs
++        )
++        if self.use_csa:
++            indices = self.run_mla_indexer(
++                hidden_states, hidden_states, positions, forward_batch
++            )
++        return q, latent, k_nope, indices
++
++    def dispatch_attn_forward_method(self, forward_batch):
++        if self.use_csa:
++            from sglang.srt.models.deepseek_common.attention_forward_methods import (
++                AttnForwardMethod,
++            )
++
++            # Both CSA backends consume the split Q/K inputs of absorbed MLA.
++            self.current_attention_backend = get_exec().kernel.attention_backend
++            return AttnForwardMethod.MLA
++        return super().dispatch_attn_forward_method(forward_batch)
++
+     def _fuse_rope_for_trtllm_mla(self, forward_batch: ForwardBatch) -> bool:
+         # The fused backend only knows linear positions, not media axes or cache origin.
+         if isinstance(self.rotary_emb, BailingMRotaryEmbedding):
+@@ -302,6 +377,12 @@ def forward(
+ 
+     def _forward_gated(self, hidden_states: torch.Tensor):
+         if self.g_proj:
++            if self.use_csa and isinstance(hidden_states, tuple):
++                from sglang.srt.layers.attention.ling.indexer_policy import (
++                    prepare_csa_inputs,
++                )
++
++                _, hidden_states = prepare_csa_inputs(hidden_states)
+             gate, _ = self.g_proj(hidden_states)
+             if self.quantize_output_gate:
+                 gate = gate.narrow(
+@@ -1085,6 +1166,27 @@ def __init__(
+             routing_method_type=self.experts.routing_method_type,
+         )
+ 
++        # Only replica TP ranks can route disjoint rows. Expert capture and
++        # distribution recording need all rows locally.
++        self.shard_prefill_router = (
++            self.tp_size == self.moe_tp_size == 4
++            and self.moe_ep_size == 1
++            and get_parallel().moe_dp_size == 1
++            and get_parallel().attn_tp_size == 4
++            and not self._enable_a2a_moe
++            and not self.multi_gate
++            and self.experts.runner_backend.is_triton()
++            and self.top_k == 8
++            and self.num_fused_shared_experts == 1
++            and self.gate.weight.shape == (512, 4096)
++            and self.gate.weight.dtype == torch.float32
++            and resolve_ling_sparse_config(config) is not None
++            and not get_exec().features.enable_return_routed_experts
++            and get_exec().moe.expert_distribution_recorder_mode is None
++            and _is_cuda
++            and current_arch().is_sm(10, 3)
++        )
++
+         # Whether to apply routed_scaling_factor at model layer.
+         # For A2A MoE paths (e.g., DeepEP), the runner/post_permute does not apply it,
+         # so apply it here unless top-k already folded it into the routed weights.
+@@ -1594,14 +1696,37 @@ def _forward_router_experts(
+         hidden_states: torch.Tensor,
+         forward_batch: Optional[ForwardBatch],
+     ) -> torch.Tensor:
+-        router_logits, dynamic_expert_bias = self._forward_gate(
+-            hidden_states, forward_batch
++        # FP32 GEMM reduction order depends on M. Only split the full
++        # prefill tiles verified to match the unsharded router bit for bit.
++        shard = (
++            self.shard_prefill_router
++            and hidden_states.shape[0] in (4096, 8192)
++            and forward_batch is not None
++            and forward_batch.forward_mode.is_extend_without_speculative()
+         )
++        rows = (
++            hidden_states.chunk(self.tp_size)[self.tp_rank] if shard else hidden_states
++        )
++        router_logits, dynamic_expert_bias = self._forward_gate(rows, forward_batch)
+         topk_output = self.topk(
+-            hidden_states,
++            rows,
+             router_logits,
+             dynamic_expert_bias=dynamic_expert_bias,
+         )
++        if shard:
++            # Only the eight routed slots vary by token. Gather IDs as raw
++            # words beside the FP32 weights and restore the constant shared slot.
++            weights, ids, _ = topk_output
++            packed = torch.cat((weights[:, :8], ids[:, :8].view(torch.float32)), dim=1)
++            gathered = tensor_model_parallel_all_gather(packed, dim=0)
++            w, i = gathered.chunk(2, dim=1)
++            n = gathered.shape[0]
++            topk_output = topk_output._replace(
++                topk_weights=torch.cat((w, weights[:1, 8:].expand(n, -1)), dim=1),
++                topk_ids=torch.cat(
++                    (i.view(torch.int32), ids[:1, 8:].expand(n, -1)), dim=1
++                ),
++            )
+         return self.experts(hidden_states, topk_output)
+ 
+     def forward_normal_dual_stream(
+@@ -2455,7 +2580,16 @@ def post_load_weights(self, is_nextn=False, weight_names=None):
+                         weight = w
+                         weight_scale = self_attn.kv_b_proj.weight_scale_inv
+ 
+-                    if (
++                    if isinstance(self.quant_config, Fp8Config) and (
++                        self.quant_config.use_mxfp8
++                        and weight_scale.dtype == torch.uint8
++                    ):
++                        from sglang.srt.layers.quantization.mxfp8_block_convert import (
++                            dequant_mxfp8_2d_to_bf16,
++                        )
++
++                        w = dequant_mxfp8_2d_to_bf16(weight, weight_scale)
++                    elif (
+                         _is_cuda
+                         and weight_block_size[0] == 128
+                         and weight_block_size[1] == 128
+@@ -2689,12 +2823,22 @@ def load_linear_attn_weight(
+             nextn_layer_prefix = f"model.layers.{nextn_layer_id}"
+ 
+         params_dict = dict(self.named_parameters())
++        from sglang.srt.model_loader.ling_csa_weights import LingCSAWeightCoverage
++
++        csa_coverage = LingCSAWeightCoverage(
++            self.config,
++            params_dict,
++            start_layer=getattr(self.model, "start_layer", 0),
++            end_layer=getattr(self.model, "end_layer", self.config.num_hidden_layers),
++            quantization=getattr(self.quant_config, "get_name", lambda: None)(),
++        )
+         loaded_params: Set[str] = set()
+         weight_names = []
+         fuse_qkv_a_proj = hasattr(self.config, "q_lora_rank") and (
+             self.config.q_lora_rank is not None
+         )
+         cached_a_proj = {} if fuse_qkv_a_proj else None
++        split_kv = {}
+ 
+         if self.num_fused_shared_experts > 0:
+             log_info_on_rank0(logger, "Shared experts fusion optimization enabled.")
+@@ -2726,7 +2870,42 @@ def load_linear_attn_weight(
+             if self.num_fused_shared_experts > 0 and "mlp.shared_experts" in name:
+                 name = self._resolve_shared_expert_weight_name(name)
+ 
++            if csa_coverage.use_csa and name.endswith(
++                (".attention.w_kc", ".attention.w_vc")
++            ):
++                # Interleave the separate K and V projections by head before
++                # the TP loader shards kv_b_proj.
++                prefix, part = name.rsplit(".", 1)
++                name = prefix + ".kv_b_proj.weight"
++                if is_pp_missing_parameter(name, self):
++                    continue
++                pair = split_kv.setdefault(name, {})
++                if part in pair or name in loaded_params:
++                    raise ValueError(f"Duplicate Ling MLA projection for {name}")
++                pair[part] = loaded_weight
++                if len(pair) < 2:
++                    continue
++                k, v = pair["w_kc"], pair["w_vc"]
++                heads = self.config.num_attention_heads
++                rank = self.config.kv_lora_rank
++                if (
++                    k.shape != (heads, self.config.qk_nope_head_dim, rank)
++                    or v.shape != (heads, rank, self.config.v_head_dim)
++                    or k.dtype != v.dtype
++                    or k.dtype not in (torch.bfloat16, torch.float16, torch.float32)
++                ):
++                    raise ValueError(f"Invalid Ling split MLA projections for {name}")
++                loaded_weight = torch.cat((k, v.transpose(1, 2)), dim=1).flatten(0, 1)
++                del split_kv[name], pair, k, v
++
+             weight_names.append(name)
++            if csa_coverage.validate(name, loaded_weight):
++                param = params_dict[name]
++                weight_loader = getattr(param, "weight_loader", default_weight_loader)
++                weight_loader(param, loaded_weight)
++                csa_coverage.record(name, loaded_weight)
++                loaded_params.add(name)
++                continue
+ 
+             if "mlp.shared_experts" in name and name.endswith("weight_scale_inv"):
+                 projection = next(
+@@ -2902,6 +3081,19 @@ def load_linear_attn_weight(
+                         )
+                         weight_loader(param, loaded_weight)
+             loaded_params.add(name)
++        csa_coverage.finish()
++        if csa_coverage.use_csa:
++            pending = set(split_kv) | set(cached_a_proj or {})
++            missing = {
++                key
++                for key in params_dict
++                if key.endswith(".attention.kv_b_proj.weight")
++                and key not in loaded_params
++            }
++            if pending or missing:
++                raise ValueError(
++                    f"Incomplete Ling MLA projections: {sorted(pending | missing)}"
++                )
+         # DefaultModelLoader invokes each quant method immediately after this
+         # method returns, so rebuild TP-local blocks before generic post-load
+         # quantization can transform the scale layout.
+diff --git a/sglang/srt/models/ling_v3_dspark.py b/sglang/srt/models/ling_v3_dspark.py
+index 224b4ff5e3e6..0f929abd9528 100644
+--- a/sglang/srt/models/ling_v3_dspark.py
++++ b/sglang/srt/models/ling_v3_dspark.py
+@@ -73,6 +73,7 @@ def __init__(
+         self.num_context_features = len(config.target_layer_ids)
+         self.block_size = self.gamma = int(config.block_size)
+         self.sample_from_anchor = get_dspark_sample_from_anchor(config)
++        self.draft_context_window_size = getattr(config, "swa_window_size", None)
+         self.num_stages = int(config.num_hidden_layers)
+         hidden_size = int(config.hidden_size)
+         eps = float(config.rms_norm_eps)
+diff --git a/sglang/srt/speculative/dflash_info.py b/sglang/srt/speculative/dflash_info.py
+index 964cf23a8126..0df7cc942478 100644
+--- a/sglang/srt/speculative/dflash_info.py
++++ b/sglang/srt/speculative/dflash_info.py
+@@ -57,7 +57,14 @@ class DFlashVerifyInput(SpecInput):
+     iteration_ids: Optional[IterationIds] = None
+     iteration_cols: Optional[Cols] = None
+ 
++    # The draft sees up to this many prefix tokens plus the full bidirectional
++    # block. Target verification still uses the full prefix.
++    draft_context_window_size: Optional[int] = None
++
+     def __post_init__(self):
++        window = self.draft_context_window_size
++        if window is not None and (type(window) is not int or window <= 0):
++            raise ValueError("DSpark swa_window_size must be a positive integer")
+         super().__init__(spec_input_type=SpecInputType.DFLASH_VERIFY)
+         if self.num_tokens_per_req == -1:
+             self.num_tokens_per_req = int(self.draft_token_num)
+@@ -162,6 +169,19 @@ def generate_attn_arg_prefill(
+         bs = req_pool_indices.numel()
+ 
+         layout = self.ragged_verify_layout
++        kv_start_idx = None if window is None else window.start
++        context = self.draft_context_window_size
++        if context is not None:
++            if layout is not None or self.custom_mask is not None or window is not None:
++                raise ValueError(
++                    "DSpark draft SWA requires a uniform bidirectional block "
++                    "without a custom mask or external KV start offsets"
++                )
++            # Keep absolute positions and the target model's KV slots.
++            # Only the read span changes, including in CUDA graph replays.
++            kv_start_idx = (paged_kernel_lens - context).clamp_min(0)
++            paged_kernel_lens = paged_kernel_lens.clamp(max=context)
++            paged_kernel_lens_sum = min(paged_kernel_lens_sum, bs * context)
+         if layout is not None and layout.bs != bs:
+             # Graph replay pads the batch to the captured slots; match it.
+             layout = layout.padded_to_bucket(padded_bs=bs)
+@@ -203,7 +223,7 @@ def generate_attn_arg_prefill(
+             seq_lens=paged_kernel_lens,
+             indptr=cum_kv_seq_len,
+             out=kv_indices,
+-            kv_start_idx=None if window is None else window.start,
++            kv_start_idx=kv_start_idx,
+             kind=kind,
+         )
+         mask = self.custom_mask
+diff --git a/sglang/srt/speculative/draft_worker_common.py b/sglang/srt/speculative/draft_worker_common.py
+index bb677c2a3266..830027b2e1e6 100644
+--- a/sglang/srt/speculative/draft_worker_common.py
++++ b/sglang/srt/speculative/draft_worker_common.py
+@@ -171,11 +171,13 @@ def make_draft_block_spec_info(
+     *,
+     draft_token_num: int,
+     device: torch.device,
++    draft_context_window_size: Optional[int] = None,
+ ) -> DFlashVerifyInput:
+     return DFlashVerifyInput(
+         draft_token=torch.empty((0,), dtype=torch.long, device=device),
+         positions=torch.empty((0,), dtype=torch.int64, device=device),
+         draft_token_num=int(draft_token_num),
++        draft_context_window_size=draft_context_window_size,
+         custom_mask=None,
+         capture_hidden_mode=CaptureHiddenMode.NULL,
+     )
+diff --git a/sglang/srt/speculative/dspark_components/dspark_config.py b/sglang/srt/speculative/dspark_components/dspark_config.py
+index 57a3d064dfa8..d38998699bed 100644
+--- a/sglang/srt/speculative/dspark_components/dspark_config.py
++++ b/sglang/srt/speculative/dspark_components/dspark_config.py
+@@ -339,9 +339,20 @@ def resolve_namespaced_dspark_draft_config(config: Any) -> Optional[Any]:
+     if draft_fields.get("attention_type") == "mla" and draft_fields[
+         "architectures"
+     ] == ["LingV3ForCausalLMDSparkMLA"]:
+-        # Native MLA drafts do not inherit the target's hybrid layer schedule.
++        # Only the target owns a sparse indexer and hybrid state. This copy
++        # still carries the target's fields when the draft comes from a sidecar.
++        text.swa_window_size = draft_fields.get("swa_window_size")
++        text.index_compress_ratio = 1
++        text.index_weighted_pooling = False
++        text.index_topk = None
++        text.use_attention_residual = False
++        text.attention_residual_block_size = 0
++        text.attn_res_split_attn_mlp = False
+         text.layer_group_size = 1
+         text.use_kda = False
++        text.short_conv_kernel_size = None
++        if "linear_layer_ids" in vars(text):
++            text.linear_layer_ids = []
+     text.dspark_bundle_format = isolated.dspark_bundle_format
+     text.dspark_bundle_version = isolated.dspark_bundle_version
+     text.dspark_config = draft_fields
+diff --git a/sglang/srt/speculative/dspark_components/dspark_worker_v2.py b/sglang/srt/speculative/dspark_components/dspark_worker_v2.py
+index ceb9019eb150..b27ab90e28b7 100644
+--- a/sglang/srt/speculative/dspark_components/dspark_worker_v2.py
++++ b/sglang/srt/speculative/dspark_components/dspark_worker_v2.py
+@@ -405,8 +405,19 @@ def __init__(
+         )
+         self.num_folded_verify_ids_steps = 0
+         self.num_relayed_in_graph_steps = 0
++        draft_window = getattr(self.draft_model, "draft_context_window_size", None)
++        if (
++            draft_window is not None
++            and bundle.resolved_attention_backend not in ("flashinfer", "triton")
++        ):
++            raise ValueError(
++                "DSpark draft SWA requires FlashInfer or Triton MLA. "
++                "Set --speculative-draft-attention-backend flashinfer or triton."
++            )
+         self._draft_block_spec_info = make_draft_block_spec_info(
+-            draft_token_num=int(self.query_token_num), device=self.device
++            draft_token_num=int(self.query_token_num),
++            device=self.device,
++            draft_context_window_size=draft_window,
+         )
+ 
+         if getattr(self.draft_model, "uses_own_vocab_modules", False):
+@@ -637,6 +648,7 @@ def __init__(
+         )
+ 
+         self._need_mamba_verify_commit = False
++        self._commit_attention_state = None
+ 
+         self._observers = DsparkStepObservers(
+             planner=self._verify_planner,
+@@ -844,6 +856,10 @@ def init_attention_backends(self):
+                 "DSpark prefill target-hidden projection runs before "
+                 "sequence-parallel gather."
+             )
++        verify_backend = self.model_runner.attn_backend.resolve(
++            ForwardMode.TARGET_VERIFY
++        )
++        self._commit_attention_state = verify_backend.commit_verify_state
+         self._need_mamba_verify_commit = mambaish_config(
+             self.model_runner.model_config
+         ) is not None and hasattr(
+@@ -1477,11 +1493,11 @@ def _forward_decode(
+             else:
+                 on_publish(accept.new_seq_lens)
+ 
+-        self._commit_target_mamba_states_after_verify(
++        self._commit_target_states_after_verify(
+             batch=batch,
+             seq_lens_pre_verify=prefix_lens,
+             seq_lens_post_verify=accept.new_seq_lens,
+-            accept_lens=accept.accept_lens,
++            commit_lens=accept.accept_lens,
+         )
+ 
+         folded_commit = folded_accept and (
+@@ -1672,6 +1688,28 @@ def _build_shard_verify(self) -> Optional[ShardVerify]:
+             )
+         return ShardVerify(processor=processor, row_align=aligns[parallel.tp_rank])
+ 
++    def _commit_target_states_after_verify(
++        self,
++        *,
++        batch: ScheduleBatch,
++        seq_lens_pre_verify: torch.Tensor,
++        seq_lens_post_verify: torch.Tensor,
++        commit_lens: torch.Tensor,
++    ) -> None:
++        self._commit_target_mamba_states_after_verify(
++            batch=batch,
++            seq_lens_pre_verify=seq_lens_pre_verify,
++            seq_lens_post_verify=seq_lens_post_verify,
++            accept_lens=commit_lens,
++        )
++        # Keep both commits on the scheduler stream, including attention-only models.
++        if self._commit_attention_state is not None:
++            self._commit_attention_state(
++                req_pool_indices=batch.req_pool_indices,
++                prefix_lens=seq_lens_pre_verify,
++                commit_lens=commit_lens,
++            )
++
+     def _commit_target_mamba_states_after_verify(
+         self,
+         *,

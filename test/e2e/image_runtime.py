@@ -19,7 +19,7 @@ import threading
 import time
 
 from playwright.sync_api import expect
-from image_catalog_helpers import button, cleanup, imported_series, observe, open_custom, read_detail, strings
+from image_catalog_helpers import button, expand_node, cleanup, imported_series, observe, open_custom, read_detail, strings
 from image_runtime_runner import run
 from platform_token_read_revoke import check
 
@@ -192,7 +192,7 @@ def test_url_acquire_remove(page, server, fixture, artifacts, report, locale):
     # A named confirmation describes the node-local impact; cancellation cannot
     # remove bytes or change the authoritative node inventory.
     confirmation = text["nodeTable"]["removeConfirm"].replace("{{ref}}", fixture.image_ref).replace("{{node}}", fixture.node_name)
-    row.get_by_role("button", expanded=False).click()
+    expand_node(row, locale).click()
     remove = detail.get_by_role("button", name=text["nodeTable"]["remove"], exact=True)
     expect(remove).to_have_count(1)
     remove.click()

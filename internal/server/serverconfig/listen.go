@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -144,6 +146,18 @@ func ServesEverything(ip net.IP) bool {
 type Binding struct {
 	Addr      string
 	Functions []string
+}
+
+// Ports are the TCP ports bindings listen on, each once.
+func Ports(bindings []Binding) []int {
+	var out []int
+	for _, b := range bindings {
+		_, raw, err := net.SplitHostPort(b.Addr)
+		if port, convErr := strconv.Atoi(raw); err == nil && convErr == nil && port > 0 && !slices.Contains(out, port) {
+			out = append(out, port)
+		}
+	}
+	return out
 }
 
 // Serves reports whether the binding answers a function.

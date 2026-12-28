@@ -13,7 +13,8 @@ import (
 
 // databaseBusyError reports a pre-work wait (writer admission queue, pool
 // connection wait, leader search, or BEGIN) that exceeded its upper bound
-// before anything ran (ADR 0147 decisions 3 A and 4). It never wraps
+// before anything ran (ADR 0147 decisions 3 A and 4), or a statement SQLite
+// kept refusing while the WAL index was rebuilt (sendPastCheckpoint). It never wraps
 // driver.ErrBadConn so database/sql fails fast instead of silently retrying
 // BEGIN.
 func databaseBusyError(stage string, waited time.Duration, cause error) error {

@@ -6,13 +6,13 @@ import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 import { colors } from "../src/theme/tokens";
 import * as fx from "./helpers/analyticsFixtures.ts";
+import { sortColumn } from "./helpers/sortColumn.ts";
+import { chooseOption } from "./helpers/zeronSelect.ts";
 
 const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["analytics", "nodes"]);
-// antd scrolls a sorted table back to the top through the global Document.
-Object.defineProperty(globalThis, "Document", { value: dom.window.Document, configurable: true });
 fx.installCanvas(dom);
-const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
+const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter, Route, Routes } = await import("react-router-dom");
 const { getInstanceByDom } = await import("echarts/core");
@@ -52,7 +52,7 @@ function mount(url: string) {
 
 const stat = (key: string) => within(document.querySelector(`[data-stat="${key}"]`) as HTMLElement);
 const ready = (key: string) => waitFor(() => assert.ok(document.querySelector(`[data-stat="${key}"]`), `${key} card`));
-const choose = (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(screen.getByRole("radio", { name }).closest("label")!);
+const choose = (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(screen.getByRole("tab", { name }));
 const last = <T,>(list: T[]) => list[list.length - 1];
 // The chart's current ECharts option: what is drawn, without a canvas to look at.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -112,7 +112,7 @@ test("grouping by deployment or model lists those first and the keys beneath", a
   const user = mount("/analytics/usage");
   await ready("requests");
   // The grouping shapes only the details, so it sits on the details card.
-  const details = screen.getByText(a.usage.table.title).closest(".ant-card")!;
+  const details = screen.getByText(a.usage.table.title).closest('[data-slot="container"]')!;
   assert.ok(within(details as HTMLElement).getByText(a.usage.group.deployment));
   await choose(user, a.usage.group.deployment);
   await waitFor(() => assert.ok(firstCells().some((c) => c!.includes("qwen3-32b"))));
@@ -134,13 +134,12 @@ test("the table sorts by a column, both ways, and keeps a totals row from the AP
   await waitFor(() => assert.ok(bodyRows().length >= 5));
   // Default: most input first.
   assert.ok(firstCells()[0]!.includes("111"));
-  const header = () => screen.getByRole("columnheader", { name: new RegExp(`^${a.usage.table.requests}`) });
-  await user.click(header());
+  await sortColumn(a.usage.table.requests, "Ascending");
   await waitFor(() => assert.ok(firstCells()[0]!.includes(i18n.t("analytics:names.deletedKey", { id: 7 })), "fewest requests first"));
   assert.ok(firstCells().at(-1)!.includes("111"));
-  await user.click(header());
+  await sortColumn(a.usage.table.requests, "Descending");
   await waitFor(() => assert.ok(firstCells()[0]!.includes("111"), "most requests first"));
-  const total = document.querySelector(".ant-table-summary")!;
+  const total = document.querySelector("tfoot")!;
   assert.ok(total.textContent!.includes(a.table.total));
   assert.ok(total.textContent!.includes("1,317"));
   assert.ok(total.textContent!.includes("76.5%"));
@@ -176,9 +175,7 @@ test("the source filter asks for Playground requests only", async () => {
   stub();
   const user = mount("/analytics/usage");
   await ready("requests");
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: a.usage.filters.source }));
-  await waitFor(() => assert.ok(document.querySelector('.ant-select-item-option[title="Playground"]')));
-  await user.click(document.querySelector('.ant-select-item-option[title="Playground"]')!);
+  await chooseOption(screen.getByRole("combobox", { name: a.usage.filters.source }), "Playground");
   await waitFor(() => assert.equal(last(calls.usage).source, "playground"));
 });
 
@@ -376,8 +373,8 @@ test("the metric and grouping are kept in the URL", async () => {
   await waitFor(() => assert.equal(calls.gpus.length, 1));
   assert.equal(calls.gpus[0].metric, "power");
   assert.equal(calls.gpus[0].groupBy, "node");
-  assert.ok(screen.getByRole("radio", { name: a.gpus.metric.power, checked: true }));
-  assert.ok(screen.getByRole("radio", { name: a.gpus.group.node, checked: true }));
+  assert.ok(screen.getByRole("tab", { name: a.gpus.metric.power, selected: true }));
+  assert.ok(screen.getByRole("tab", { name: a.gpus.group.node, selected: true }));
 });
 
 test("too many cards shows the product error with the way out, and a node label filter fixes it", async () => {
@@ -395,10 +392,10 @@ test("too many cards shows the product error with the way out, and a node label 
   // With no answer to read them from, the models' list comes from a by-model answer.
   await waitFor(() => assert.ok(calls.gpus.some((p) => p.groupBy === "model")));
   // The node labels the fleet carries, with the platform's own (shown by name).
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: a.gpus.filters.labels }));
-  await waitFor(() => assert.ok(document.querySelector('.ant-select-item-option[title="pool=inference"]')));
-  assert.ok(document.querySelector(`.ant-select-item-option[title="${locale.nodes.systemLabels.key["gpu-model"]}: RTX 6000D"]`));
-  await user.click(document.querySelector('.ant-select-item-option[title="pool=inference"]')!);
+  await user.click(screen.getByRole("combobox", { name: a.gpus.filters.labels }));
+  await waitFor(() => assert.ok(document.querySelector('[role="option"][title="pool=inference"]')));
+  assert.ok(document.querySelector(`[role="option"][title="${locale.nodes.systemLabels.key["gpu-model"]}: RTX 6000D"]`));
+  await user.click(document.querySelector('[role="option"][title="pool=inference"]')!);
   await waitFor(() => assert.deepEqual(last(calls.gpus).labels, ["pool=inference"]));
   await waitFor(() => assert.ok(screen.queryByRole("alert") === null));
   assert.ok(document.querySelector('[data-stat="cards"]'));
@@ -410,9 +407,9 @@ test("a node an answer named can be picked as a filter, and the labels stay in t
   await ready("cards");
   assert.deepEqual(calls.gpus[0].labels, ["pool=training"]);
   const nodeOption = `${locale.nodes.systemLabels.key.node}: PPU810E*16`;
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: a.gpus.filters.labels }));
-  await waitFor(() => assert.ok(document.querySelector(`.ant-select-item-option[title="${nodeOption}"]`)));
-  await user.click(document.querySelector(`.ant-select-item-option[title="${nodeOption}"]`)!);
+  await user.click(screen.getByRole("combobox", { name: a.gpus.filters.labels }));
+  await waitFor(() => assert.ok(document.querySelector(`[role="option"][title="${nodeOption}"]`)));
+  await user.click(document.querySelector(`[role="option"][title="${nodeOption}"]`)!);
   await waitFor(() => assert.deepEqual(last(calls.gpus).labels, ["pool=training", "gpuworks.ai/node=node-b"]));
 });
 
@@ -434,10 +431,10 @@ test("an unfiltered answer feeds the node and model filters, which then ask for 
   stub();
   const user = mount("/analytics/gpus");
   await ready("cards");
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: a.gpus.filters.model }));
-  await waitFor(() => assert.ok(document.querySelector('.ant-select-item-option[title="PPU 810E"]')));
-  assert.ok(document.querySelector('.ant-select-item-option[title="RTX 6000D"]'));
-  await user.click(document.querySelector('.ant-select-item-option[title="PPU 810E"]')!);
+  await user.click(screen.getByRole("combobox", { name: a.gpus.filters.model }));
+  await waitFor(() => assert.ok(document.querySelector('[role="option"][title="PPU 810E"]')));
+  assert.ok(document.querySelector('[role="option"][title="RTX 6000D"]'));
+  await user.click(document.querySelector('[role="option"][title="PPU 810E"]')!);
   await waitFor(() => assert.equal(last(calls.gpus).model, "PPU 810E"));
 });
 
@@ -503,7 +500,7 @@ test("the GPU hours table has a row per deployment and card model, dashes for wh
   assert.deepEqual(cells.slice(3), ["8.0", "8.0", "0", "0", "—", "—"]);
   const ppu = bodyRows().find((r) => r.textContent!.includes("PPU 810E"))!;
   assert.ok(ppu.textContent!.includes("0.50 / 1"));
-  const total = document.querySelector(".ant-table-summary")!;
+  const total = document.querySelector("tfoot")!;
   assert.ok(total.textContent!.includes("88.0"));
   assert.ok(total.textContent!.includes("275.0"));
   const chart = option(a.gpuTime.chart.aria);

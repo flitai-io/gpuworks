@@ -213,6 +213,7 @@ export interface OverviewCounts {
   awake: number;
   asleep: number;
   free: number;
+  compute_container: number;
   held_outside: number;
   unhealthy: number;
   offline: number;

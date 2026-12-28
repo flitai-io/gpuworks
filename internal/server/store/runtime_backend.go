@@ -26,12 +26,18 @@ type runtimeDatabase interface {
 	open(ctx context.Context, path string, b *bus.Bus, existing bool) (*Store, error)
 	// openWith is the single-member open with OpenWith's options.
 	openWith(ctx context.Context, path string, b *bus.Bus, o OpenOptions) (*Store, error)
+	// openExistingWith opens an established single-member database with options.
+	openExistingWith(ctx context.Context, path string, b *bus.Bus, existing bool, o OpenOptions) (*Store, error)
 	// openForMigration opens a stopped single-member database and applies
 	// only schema migrations.
 	openForMigration(ctx context.Context, path string, b *bus.Bus, existing bool) (*Store, error)
+	// openForMigrationWith is openForMigration with OpenOptions.
+	openForMigrationWith(ctx context.Context, path string, b *bus.Bus, existing bool, o OpenOptions) (*Store, error)
 	// openEstablishedCluster reopens a multi-member database without startup
 	// writes.
 	openEstablishedCluster(ctx context.Context, path string, b *bus.Bus, existing bool) (*Store, error)
+	// openEstablishedClusterWith is openEstablishedCluster with OpenOptions.
+	openEstablishedClusterWith(ctx context.Context, path string, b *bus.Bus, existing bool, o OpenOptions) (*Store, error)
 	// openLegacyExpanded reopens a multi-member database of the schema
 	// before coordinated migration.
 	openLegacyExpanded(ctx context.Context, path string, b *bus.Bus, existing bool) (*Store, error)

@@ -35,7 +35,7 @@ func TestRollingRestartHoldsWhileAReplicaIsUnavailable(t *testing.T) {
 		}
 	}
 	f.ctrl.Configure(WithInstanceViews(fakeDrainProbe{}, nil))
-	if err := f.st.RequestRollingRestart(f.dep.ID, time.Now().UTC()); err != nil {
+	if err := f.st.RequestRollingRestart(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), f.dep.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -145,7 +145,7 @@ func TestRollingRestartDoesNotDrainAnInstanceRemovedMeanwhile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := f.st.RequestRollingRestart(f.dep.ID, time.Now().UTC()); err != nil {
+	if err := f.st.RequestRollingRestart(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), f.dep.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	dep, err := f.st.GetDeployment(f.dep.ID)

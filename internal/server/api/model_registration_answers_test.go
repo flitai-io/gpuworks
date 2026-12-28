@@ -153,7 +153,7 @@ func TestQuickRegisterModelStoresWhatWasAsked(t *testing.T) {
 		reads <- sourceRead{source, repo, revision, subfolder, candidates}
 		return nil, errors.New("offline")
 	}
-	rec := postJSON(t, f.h.quickRegisterModel, "/", `{"source":" HuggingFace ","source_id":" org/model ","revision":" main ","name":" named ","weight_bytes":-5,"quantization":" Q4 ","architecture":" Qwen3 ","context_length":4096,"artifact_subfolder":" Q4_K_M "}`, nil)
+	rec := postJSON(t, f.h.quickRegisterModel, "/", `{"source":" HuggingFace ","source_id":" org/model ","revision":" main ","name":" named ","weight_bytes":0,"quantization":" Q4 ","architecture":" Qwen3 ","context_length":4096,"artifact_subfolder":" Q4_K_M "}`, nil)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("registration = %d %s", rec.Code, rec.Body)
 	}

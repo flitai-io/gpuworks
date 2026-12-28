@@ -177,15 +177,8 @@ func TestInspectBackupSQLiteSchemaAcceptsAGap(t *testing.T) {
 // shrinks: a new reader of the schema takes the answer as a parameter.
 var literalAuditCallers = []string{
 	"internal/server/store/backup_sqlite_schema.go: InspectBackupSQLiteSchema",
-	"internal/server/store/cluster_upgrade.go: ClusterUpgradeFor",
-	"internal/server/store/cluster_upgrade.go: clusterUpgrader",
-	"internal/server/store/cluster_upgrade.go: pendingSchemaMigrations",
-	"internal/server/store/import_sqlite_schema.go: validateSQLiteImportMigrations",
 	"internal/server/store/legacy_expanded_compatibility.go: checkLegacyExpandedSchema",
-	"internal/server/store/legacy_expanded_compatibility.go: classifyJoinedSchemaClass",
-	"internal/server/store/restore_image.go: validateRestoreImageMigrations",
 	"internal/server/store/runtime_conversion_dqlite.go: InspectRuntimeSQLite",
-	"internal/server/store/runtime_conversion_dqlite.go: sqliteMissingMigrations",
 }
 
 // Only coreMigrations reads the package's list, in files of every build tag,

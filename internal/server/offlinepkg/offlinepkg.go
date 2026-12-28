@@ -13,6 +13,7 @@ package offlinepkg
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -175,6 +176,12 @@ func gzipped(data []byte) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+type buildFlight struct {
+	done chan struct{}
+	sum  string
+	err  error
+}
+
 // Server serves the package and its checksum, building it on the first
 // request into dir (it is tens of megabytes; a restart builds it again, so
 // a new server version never serves an old package).
@@ -183,9 +190,10 @@ type Server struct {
 	version string
 	read    func(name string) ([]byte, error)
 
-	mu    sync.Mutex
-	built bool
-	sum   string
+	mu       sync.Mutex
+	built    bool
+	sum      string
+	inflight *buildFlight
 }
 
 // NewServer serves the package built from read's agents into dir.
@@ -200,43 +208,97 @@ func Handles(path string) bool {
 
 func (s *Server) path() string { return filepath.Join(s.dir, FileName) }
 
-// ensure builds the package once; a failed build is tried again next time.
-func (s *Server) ensure() error {
+// ensure builds the package once off-lock; concurrent callers coalesce onto
+// the in-flight build and respect ctx.Done() while waiting. A failed build is
+// tried again next time.
+func (s *Server) ensure(ctx context.Context) (string, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.built {
-		return nil
+		sum := s.sum
+		s.mu.Unlock()
+		return sum, nil
 	}
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return "", err
+	}
+	f := s.inflight
+	if f == nil {
+		f = &buildFlight{done: make(chan struct{})}
+		s.inflight = f
+		s.mu.Unlock()
+		go s.runBuild(f)
+	} else {
+		s.mu.Unlock()
+	}
+	select {
+	case <-f.done:
+		return f.sum, f.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func (s *Server) runBuild(f *buildFlight) {
+	var (
+		sum  string
+		err  error
+		done bool
+	)
+	defer func() {
+		if !done {
+			err = errors.New("offlinepkg: build panicked")
+		}
+		s.mu.Lock()
+		if err == nil {
+			s.sum, s.built = sum, true
+		}
+		f.sum, f.err = sum, err
+		if s.inflight == f {
+			s.inflight = nil
+		}
+		close(f.done)
+		s.mu.Unlock()
+	}()
+	sum, err = s.buildToDisk()
+	done = true
+}
+
+func (s *Server) buildToDisk() (string, error) {
 	data, err := Build(s.version, s.read)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
-		return err
+		return "", err
 	}
 	tmp, err := os.CreateTemp(s.dir, "."+FileName+".*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.Remove(tmp.Name())
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
-		return err
+		return "", err
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return "", err
 	}
 	if err := os.Rename(tmp.Name(), s.path()); err != nil {
-		return err
+		return "", err
 	}
 	sum := sha256.Sum256(data)
-	s.sum, s.built = hex.EncodeToString(sum[:]), true
-	return nil
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // ServeHTTP serves /dl/FileName and /dl/ChecksumName.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if err := s.ensure(); err != nil {
+	sum, err := s.ensure(r.Context())
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			http.Error(w, err.Error(), http.StatusGatewayTimeout)
+			return
+		}
 		if errors.Is(err, ErrNoAgents) {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
@@ -246,7 +308,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/dl/"+ChecksumName {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintf(w, "%s  %s\n", s.sum, FileName)
+		fmt.Fprintf(w, "%s  %s\n", sum, FileName)
 		return
 	}
 	f, err := os.Open(s.path())

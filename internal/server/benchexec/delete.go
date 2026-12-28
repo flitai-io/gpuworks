@@ -14,7 +14,7 @@ import (
 type DeleteRuns interface {
 	GetBenchmarkRun(id uint) (*store.BenchmarkRun, error)
 	ListBenchmarkPoints(runID uint) ([]store.BenchmarkPoint, error)
-	DeleteBenchmarkRun(id uint) error
+	DeleteBenchmarkRun(a store.Audit, id uint) error
 }
 
 // Deleter is the use case of deleting a finished run.
@@ -37,7 +37,7 @@ func NewDeleter(runs DeleteRuns, artifactDir string, sync DesiredStateSync) *Del
 // it. It is KindNotFound when there is no such run in the tenant and
 // KindConflict (BENCHMARK_ACTIVE) when the run has not finished; then, and
 // when a read or the delete fails, no file is removed and no node told.
-func (d *Deleter) Delete(ctx context.Context, id uint) error {
+func (d *Deleter) Delete(ctx context.Context, a store.Audit, id uint) error {
 	run, err := d.runs.GetBenchmarkRun(id)
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound(err)
@@ -50,7 +50,7 @@ func (d *Deleter) Delete(ctx context.Context, id uint) error {
 	if err != nil {
 		return internal(err)
 	}
-	if err := d.runs.DeleteBenchmarkRun(id); errors.Is(err, store.ErrBenchmarkActive) {
+	if err := d.runs.DeleteBenchmarkRun(a, id); errors.Is(err, store.ErrBenchmarkActive) {
 		return conflict(err)
 	} else if err != nil {
 		return internal(err)

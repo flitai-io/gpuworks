@@ -38,7 +38,7 @@ test("an overlay may import the SDK and its own files; anything else is counted 
     "import { helper } from \"../lib/helper\";",
     "import {",
     "  Table,",
-    "} from \"antd\";",
+    "} from \"external-table\";",
     "import { other } from \"../../other/index\";",
     "const lazy = () => import(\"../../../pages/NodesPage\");",
     "import { sdk } from \"@/extensions/sdk\";",
@@ -48,7 +48,7 @@ test("an overlay may import the SDK and its own files; anything else is counted 
   assert.deepEqual(out.trim().split("\n"), [
     "ui/src/extensions/audit/index.ts:6: ../../api",
     "ui/src/extensions/audit/index.ts:7: ../../navigation",
-    "ui/src/extensions/audit/pages/AuditPage.tsx:5: antd",
+    "ui/src/extensions/audit/pages/AuditPage.tsx:5: external-table",
     "ui/src/extensions/audit/pages/AuditPage.tsx:6: ../../other/index",
     "ui/src/extensions/audit/pages/AuditPage.tsx:7: ../../../pages/NodesPage",
     "ui/src/extensions/audit/pages/AuditPage.tsx:9: @/ui-kit/Notice",

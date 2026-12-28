@@ -133,7 +133,7 @@ func TestAHeldNodeKeepsItsWorkWhileAUnitMovedBackToItMayStart(t *testing.T) {
 		}
 		return running == 2
 	})
-	if err := e.Store().SetDeploymentNodeReplaceAfter(dep, 2); err != nil {
+	if err := e.Store().SetDeploymentNodeReplaceAfter(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep, 2); err != nil {
 		t.Fatal(err)
 	}
 
@@ -168,7 +168,7 @@ func TestAHeldNodeKeepsItsWorkWhileAUnitMovedBackToItMayStart(t *testing.T) {
 	e.StopNode(t, "returned-follow")
 	e.Eventually(t, 30*time.Second, func() bool { return len(on(dep, spare.ID)) > 0 })
 	t.Logf("moved: %s", brief(dep))
-	if err := e.Store().SetDeploymentNodeReplaceAfter(dep, 600); err != nil {
+	if err := e.Store().SetDeploymentNodeReplaceAfter(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep, 600); err != nil {
 		t.Fatal(err)
 	}
 

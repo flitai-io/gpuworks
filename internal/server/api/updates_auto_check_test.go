@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -24,7 +25,7 @@ type autoCheckServer struct {
 }
 
 func (s *autoCheckServer) AutoCheckUpdates() (bool, bool) { return !s.manual, true }
-func (s *autoCheckServer) SetAutoCheckUpdates(on bool) error {
+func (s *autoCheckServer) SetAutoCheckUpdates(_ context.Context, _ store.Audit, on bool) error {
 	s.manual = !on
 	s.saves = append(s.saves, on)
 	return nil

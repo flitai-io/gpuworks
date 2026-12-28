@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo, createContext, useContext, forwardRef, type ReactNode, type HTMLAttributes, } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "motion/react";
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion";
 // SSR-safe layout effect (client components still server-render in Next).
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -58,6 +58,34 @@ type AccordionGroupMultipleProps = {
 type AccordionGroupProps = HTMLAttributes<HTMLDivElement> & {
     children: ReactNode;
 } & (AccordionGroupSingleProps | AccordionGroupMultipleProps);
+// Both roots expose a scalar in single mode and an array in multiple mode.
+// Base UI always expects an array, including for a controlled empty selection.
+function useAccordionState({ type = "single", value, defaultValue, onValueChange, collapsible = true, }: Pick<AccordionProps, "type" | "value" | "defaultValue" | "onValueChange" | "collapsible">) {
+    const [internal, setInternal] = useState(defaultValue);
+    const selected = value ?? internal;
+    const baseValue = useMemo(() => {
+        if (type === "multiple")
+            return Array.isArray(selected) ? selected : [];
+        return typeof selected === "string" && selected ? [selected] : [];
+    }, [type, selected]);
+    const openValues = useMemo(() => new Set(baseValue), [baseValue]);
+    function baseOnValueChange(next: string[]) {
+        if (type === "multiple") {
+            if (value === undefined)
+                setInternal(next);
+            (onValueChange as AccordionGroupMultipleProps["onValueChange"])?.(next);
+        }
+        else {
+            if (!collapsible && next.length === 0)
+                return;
+            const nextValue = next[0] ?? "";
+            if (value === undefined)
+                setInternal(nextValue);
+            (onValueChange as AccordionGroupSingleProps["onValueChange"])?.(nextValue);
+        }
+    }
+    return { baseValue, baseOnValueChange, openValues };
+}
 const AccordionGroup = forwardRef<HTMLDivElement, AccordionGroupProps>((props, ref) => {
     const { children, type = "single", className, ...rest } = props;
     const containerRef = useRef<HTMLDivElement>(null);
@@ -117,49 +145,7 @@ const AccordionGroup = forwardRef<HTMLDivElement, AccordionGroupProps>((props, r
         openItemRectsRef.current = next;
         setOpenItemRects(next);
     }, []);
-    const [internalSingleValue, setInternalSingleValue] = useState<string>(() => {
-        if (type === "single") {
-            const sp = props as AccordionGroupSingleProps;
-            return sp.defaultValue ?? "";
-        }
-        return "";
-    });
-    const [internalMultipleValue, setInternalMultipleValue] = useState<string[]>(() => {
-        if (type === "multiple") {
-            const mp = props as AccordionGroupMultipleProps;
-            return mp.defaultValue ?? [];
-        }
-        return [];
-    });
-    const singleOnValueChange = (props as AccordionGroupSingleProps).onValueChange;
-    const multipleOnValueChange = (props as AccordionGroupMultipleProps).onValueChange;
-    const openValuesList: string[] = type === "multiple"
-        ? (props as AccordionGroupMultipleProps).value ?? internalMultipleValue
-        : (() => {
-            const v = (props as AccordionGroupSingleProps).value ?? internalSingleValue;
-            return v ? [v] : [];
-        })();
-    // Keyed on the joined values so the Set (and the group context value
-    // below) keeps a stable identity across re-renders where the open values
-    // haven't actually changed.
-    const openValuesKey = openValuesList.join(",");
-    const openValues = useMemo(() => new Set(openValuesList), 
-    // Deliberately keyed on the joined string, not the (fresh) array.
-    [openValuesKey]);
-    const handleSingleValueChange = useCallback((value: string) => {
-        const sp = props as AccordionGroupSingleProps;
-        if (sp.onValueChange)
-            sp.onValueChange(value);
-        else
-            setInternalSingleValue(value);
-    }, [singleOnValueChange]);
-    const handleMultipleValueChange = useCallback((value: string[]) => {
-        const mp = props as AccordionGroupMultipleProps;
-        if (mp.onValueChange)
-            mp.onValueChange(value);
-        else
-            setInternalMultipleValue(value);
-    }, [multipleOnValueChange]);
+    const { baseValue, baseOnValueChange, openValues } = useAccordionState(props);
     useEffect(() => {
         measureItems();
         measureFullItems();
@@ -167,28 +153,12 @@ const AccordionGroup = forwardRef<HTMLDivElement, AccordionGroupProps>((props, r
     useEffect(() => {
         measureItems();
         measureFullItems();
-    }, [measureItems, measureFullItems, openValuesKey]);
+    }, [measureItems, measureFullItems, openValues]);
     const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
     const activeRect = activeIndex !== null ? itemRects[activeIndex] : null;
     const focusRect = focusedIndex !== null ? itemRects[focusedIndex] : null;
     const isHoveringNonOpen = activeIndex !== null && !openItemRects.has(activeIndex);
     const { value: _value, defaultValue: _defaultValue, onValueChange: _onValueChange, collapsible: _collapsible, type: _type, ...htmlProps } = rest as Record<string, unknown>;
-    // Translate FF API → Base UI Accordion API.
-    // Base UI always uses `value: string[]` and a `multiple: boolean`. In
-    // single mode we wrap the active value in a single-element array.
-    const baseValue: string[] = type === "multiple"
-        ? (props as AccordionGroupMultipleProps).value ??
-            internalMultipleValue
-        : (() => {
-            const v = (props as AccordionGroupSingleProps).value ?? internalSingleValue;
-            return v ? [v] : [];
-        })();
-    const baseOnValueChange = (next: string[]) => {
-        if (type === "multiple")
-            handleMultipleValueChange(next);
-        else
-            handleSingleValueChange(next[0] ?? "");
-    };
     const remeasure = useCallback(() => {
         measureItems();
         measureFullItems();
@@ -340,49 +310,9 @@ interface AccordionProps extends HTMLAttributes<HTMLDivElement> {
     onValueChange?: ((value: string) => void) | ((value: string[]) => void);
 }
 const Accordion = forwardRef<HTMLDivElement, AccordionProps>(({ children, type = "single", collapsible = true, defaultValue, value, onValueChange, className, ...props }, ref) => {
-    void collapsible; // Base UI's single-mode is always collapsible.
-    const [internalSingleValue, setInternalSingleValue] = useState<string>(() => {
-        if (type === "single") {
-            return (defaultValue as string) ?? "";
-        }
-        return "";
+    const { baseValue, baseOnValueChange, openValues } = useAccordionState({
+        type, value, defaultValue, onValueChange, collapsible,
     });
-    const [internalMultipleValue, setInternalMultipleValue] = useState<string[]>(() => {
-        if (type === "multiple") {
-            return (defaultValue as string[]) ?? [];
-        }
-        return [];
-    });
-    const openValues = new Set<string>(type === "multiple"
-        ? (value as string[] | undefined) ?? internalMultipleValue
-        : (() => {
-            const v = (value as string | undefined) ?? internalSingleValue;
-            return v ? [v] : [];
-        })());
-    const handleSingleChange = useCallback((v: string) => {
-        if (onValueChange)
-            (onValueChange as (v: string) => void)(v);
-        else
-            setInternalSingleValue(v);
-    }, [onValueChange]);
-    const handleMultipleChange = useCallback((v: string[]) => {
-        if (onValueChange)
-            (onValueChange as (v: string[]) => void)(v);
-        else
-            setInternalMultipleValue(v);
-    }, [onValueChange]);
-    const baseValue: string[] = type === "multiple"
-        ? (value as string[] | undefined) ?? internalMultipleValue
-        : (() => {
-            const v = (value as string | undefined) ?? internalSingleValue;
-            return v ? [v] : [];
-        })();
-    const baseOnValueChange = (next: string[]) => {
-        if (type === "multiple")
-            handleMultipleChange(next);
-        else
-            handleSingleChange(next[0] ?? "");
-    };
     return (<AccordionPrimitive.Root value={baseValue} onValueChange={baseOnValueChange} multiple={type === "multiple"} render={(rootProps) => {
             const { style: _s, ...restRoot } = rootProps as React.HTMLAttributes<HTMLDivElement>;
             return (<div {...restRoot} ref={ref} className={cn("w-full min-w-0 flex flex-col gap-0.5", className)} {...props}>

@@ -48,7 +48,7 @@ export default function PageHeader({
       <ZeronPageHeader className="px-0">
         <PageHeaderContent className="page-header-copy">
           <div className="min-w-0">
-            {trail.length > 0 && <Breadcrumb className="page-header-breadcrumb"><BreadcrumbList className="gap-1.5 text-label text-fg-subtle sm:gap-1.5">
+            {trail.length > 0 && <Breadcrumb aria-label={t("controls:breadcrumb")} className="page-header-breadcrumb"><BreadcrumbList className="gap-1.5 text-label text-fg-subtle sm:gap-1.5">
               {trail.map((item, index) => <Fragment key={index}>
                 {index > 0 && <BreadcrumbSeparator />}
                 <BreadcrumbItem>{item}</BreadcrumbItem>
@@ -57,7 +57,7 @@ export default function PageHeader({
               <BreadcrumbItem><BreadcrumbPage>{breadcrumbTitle ?? title}</BreadcrumbPage></BreadcrumbItem>
             </BreadcrumbList></Breadcrumb>}
             <PageTitle aria-level={2} className="page-header-title text-title font-semibold">{title}</PageTitle>
-            {description && <PageDescription className="page-header-description" title={description}>{description}</PageDescription>}
+            {description && <PageDescription className="page-header-description max-w-none" title={description}>{description}</PageDescription>}
           </div>
         </PageHeaderContent>
         {extra && <PageActions className="page-header-extra">{extra}</PageActions>}

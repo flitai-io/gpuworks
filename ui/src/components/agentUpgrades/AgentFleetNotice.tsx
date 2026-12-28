@@ -54,7 +54,7 @@ function TargetNotice({ storageKey, summary, fleetSearch, onUpgradeAll }: {
     !!align && t("fleet.fact.align", { count: align }),
     !!check && t("fleet.fact.check", { count: check }),
   ].filter(Boolean).join(" · ");
-  return <Notice tone="default" title={title}
+  return <Notice tone={check ? "warning" : "info"} title={title}
     action={<>
       {/* One batch at a time: while one runs the way forward is its progress. */}
       {!!align && !run_id && onUpgradeAll && <Button size="sm" onClick={onUpgradeAll}>{t("fleet.upgradeAll")}</Button>}

@@ -28,11 +28,14 @@ const (
 	// whose COMMIT was not sent. A Refusal, retryable after 1 s (ADR 0147
 	// decision 3 A).
 	ErrorClusterLeaderChanging = "CLUSTER_LEADER_CHANGING"
-	// ErrorClusterDatabaseBusy is a statement the cluster database did not run
-	// because waiting before work began (writer admission queue, pool
-	// connection, leader search, or BEGIN) reached its upper bound: nothing
-	// was written. A Refusal, retryable after 2 s, with waited_ms in params
-	// (ADR 0147 decisions 3 A and 4).
+	// ErrorClusterDatabaseBusy is work the cluster database did not commit:
+	// waiting before work began (writer admission queue, pool connection,
+	// leader search, or BEGIN) reached its upper bound, a statement was
+	// refused while the leader rebuilt its WAL index, or the limit of a
+	// cluster transaction ran out before its COMMIT was sent. Earlier
+	// statements of the transaction may have run and were rolled back, so
+	// nothing was written. A Refusal, retryable after 2 s, with waited_ms in
+	// params (ADR 0147 decisions 3 A and 4).
 	ErrorClusterDatabaseBusy = "CLUSTER_DATABASE_BUSY"
 	// ErrorNodeSessionReconnecting is a refusal when a node is still recorded
 	// online in the store but its agent session has not yet re-registered on

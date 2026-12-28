@@ -17,7 +17,7 @@ import (
 func noticeAccounts(t *testing.T, s *Store, n int) {
 	t.Helper()
 	for i := 1; i <= n; i++ {
-		if _, _, err := s.CreateExternalUser(fmt.Sprintf("user%d", i), "acme", fmt.Sprintf("corp:%d", i)); err != nil {
+		if _, _, err := s.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), fmt.Sprintf("user%d", i), "acme", fmt.Sprintf("corp:%d", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -31,14 +31,14 @@ func TestNoticeReadsMarkListAndPrune(t *testing.T) {
 	noticeAccounts(t, s, 2)
 	h := s.InTenant(DefaultTenantID)
 	at := time.Date(2026, 10, 22, 1, 0, 0, 0, time.UTC)
-	if err := h.MarkNoticesRead(1, []string{"cve-1", "event-1"}, at); err != nil {
+	if err := h.MarkNoticesRead(SystemAudit(AuditSourceSeed, "tests.prepare"), 1, []string{"cve-1", "event-1"}, at); err != nil {
 		t.Fatal(err)
 	}
 	// Marking again keeps the first time and adds nothing.
-	if err := h.MarkNoticesRead(1, []string{"cve-1"}, at.Add(time.Hour)); err != nil {
+	if err := h.MarkNoticesRead(SystemAudit(AuditSourceSeed, "tests.prepare"), 1, []string{"cve-1"}, at.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.MarkNoticesRead(2, []string{"cve-1"}, at); err != nil {
+	if err := h.MarkNoticesRead(SystemAudit(AuditSourceSeed, "tests.prepare"), 2, []string{"cve-1"}, at); err != nil {
 		t.Fatal(err)
 	}
 	var first NoticeRead
@@ -53,7 +53,7 @@ func TestNoticeReadsMarkListAndPrune(t *testing.T) {
 	if reads, err := h.NoticeReads(3); err != nil || len(reads) != 0 {
 		t.Fatalf("a missing account's reads = %v, %v", reads, err)
 	}
-	if err := h.MarkNoticesRead(3, []string{"cve-1"}, at); !errors.Is(err, ErrNotFound) {
+	if err := h.MarkNoticesRead(SystemAudit(AuditSourceSeed, "tests.prepare"), 3, []string{"cve-1"}, at); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("marking for a missing account = %v, want ErrNotFound", err)
 	}
 	if err := s.DeleteNoticeReadsExcept([]string{"cve-1"}); err != nil {
@@ -78,19 +78,19 @@ func TestNoticeReadsMarkListAndPrune(t *testing.T) {
 func TestNoticeReadsStayInTheirAccountsTenant(t *testing.T) {
 	s := newTestStore(t)
 	first, second := s.InTenant(DefaultTenantID), secondTenant(t, s)
-	ann, _, err := first.CreateExternalUser("ann", "acme", "corp:1")
+	ann, _, err := first.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "ann", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(SystemAudit(AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 12, 7, 8, 0, 0, 0, time.UTC)
-	if err := second.MarkNoticesRead(carol.ID, []string{"cve-1", "event-1"}, at); err != nil {
+	if err := second.MarkNoticesRead(SystemAudit(AuditSourceSeed, "tests.prepare"), carol.ID, []string{"cve-1", "event-1"}, at); err != nil {
 		t.Fatal(err)
 	}
-	if err := first.MarkNoticesRead(ann.ID, []string{"event-1"}, at); err != nil {
+	if err := first.MarkNoticesRead(SystemAudit(AuditSourceSeed, "tests.prepare"), ann.ID, []string{"event-1"}, at); err != nil {
 		t.Fatal(err)
 	}
 	if reads, err := second.NoticeReads(carol.ID); err != nil || len(reads) != 2 || !reads["cve-1"] || !reads["event-1"] {
@@ -102,7 +102,7 @@ func TestNoticeReadsStayInTheirAccountsTenant(t *testing.T) {
 	if reads, err := second.NoticeReads(ann.ID); err != nil || len(reads) != 0 {
 		t.Fatalf("tenant 2 reads tenant 1's account's marks %v, %v", reads, err)
 	}
-	if err := first.MarkNoticesRead(carol.ID, []string{"release-1"}, at); !errors.Is(err, ErrNotFound) {
+	if err := first.MarkNoticesRead(SystemAudit(AuditSourceSeed, "tests.prepare"), carol.ID, []string{"release-1"}, at); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("tenant 1 marks for tenant 2's account: %v, want ErrNotFound", err)
 	}
 	var marks []NoticeRead

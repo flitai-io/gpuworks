@@ -63,7 +63,7 @@ func TestClaimNodeRecoveryRoundGoesToOneReader(t *testing.T) {
 func TestHoldBatchSetsAndClearsOnlyAnUnfinishedBatch(t *testing.T) {
 	st := newTestStore(t)
 	created := time.Now().UTC()
-	if err := st.InTenant(DefaultTenantID).CreateBatch(newBatchRow("batch_held", 1, created), nil); err != nil {
+	if err := st.InTenant(DefaultTenantID).CreateBatch(testAudit(), newBatchRow("batch_held", 1, created), nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.HoldBatch("batch_held", "input_file_not_on_member", "elsewhere"); err != nil {

@@ -45,7 +45,7 @@ func failReadsOf(t *testing.T, st *Store, table string, hold time.Duration) (*at
 func openAPIKeyOwnerStore(t *testing.T) *Store {
 	t.Helper()
 	st := openAPIKeyStore(t)
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	return st
@@ -56,15 +56,15 @@ func openAPIKeyOwnerStore(t *testing.T) *Store {
 func TestResolveAPIKeyRefusedCredentialsAreErrInvalidAPIKey(t *testing.T) {
 	st := openAPIKeyOwnerStore(t)
 	owner := insertUser(t, st, "dora", "user", false)
-	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("dora-key", owner.ID)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "dora-key", owner.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	revoked, err := st.InTenant(DefaultTenantID).CreateAPIKey("revoked", 0)
+	revoked, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "revoked", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(revoked)); err != nil {
+	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), auth.PrefixOf(revoked)); err != nil {
 		t.Fatal(err)
 	}
 	for name, presented := range map[string]string{
@@ -79,7 +79,7 @@ func TestResolveAPIKeyRefusedCredentialsAreErrInvalidAPIKey(t *testing.T) {
 	if _, err := st.ResolveAPIKey(key); err != nil {
 		t.Fatalf("valid key before the disable: %v", err)
 	}
-	if _, err := st.DisableUser(owner.ID); err != nil {
+	if _, err := st.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), owner.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.ResolveAPIKey(key); !errors.Is(err, ErrInvalidAPIKey) {
@@ -97,7 +97,7 @@ func TestResolveAPIKeyStoreFailureIsNotARefusedKey(t *testing.T) {
 			st := openAPIKeyOwnerStore(t)
 			owner := insertUser(t, st, "erin", "user", false)
 			dep := scopeTestDeployment(t, st, "a")
-			key, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey("erin-key", owner.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep}})
+			key, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "erin-key", owner.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep}}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,7 +137,7 @@ func TestResolveAPIKeyStoreFailureIsNotARefusedKey(t *testing.T) {
 // waiter gets the store's error, none is told its key is invalid.
 func TestResolveAPIKeyWaitersShareTheStoreFailure(t *testing.T) {
 	st := openAPIKeyStore(t)
-	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("gateway", 0)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "gateway", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestResolveAPIKeyWaitersShareTheStoreFailure(t *testing.T) {
 // the empty identity the check left behind for an accepted key.
 func TestResolveAPIKeyWaitersOfAPanickedCheckAreNotAccepted(t *testing.T) {
 	st := openAPIKeyStore(t)
-	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("gateway", 0)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "gateway", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

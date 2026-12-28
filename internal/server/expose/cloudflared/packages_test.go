@@ -3,10 +3,12 @@ package cloudflared
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -223,6 +225,41 @@ func TestResolveDebOnRPMOnlyArch(t *testing.T) {
 	}
 	if _, err := Resolve(context.Background(), http.DefaultClient, FormatDeb, arch); err == nil {
 		t.Fatal("386 has no Debian package; Resolve must say so instead of building a URL")
+	}
+}
+
+func TestResolveStalledBodyAbortsAtIdleTimeoutWithDefaultClient(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/dists/any/main/binary-amd64/Packages", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "4096")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("Package: cloudflared\n"))
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	restoreBase := BaseURL
+	BaseURL = srv.URL
+	t.Cleanup(func() { BaseURL = restoreBase })
+
+	restoreIdle := defaultIdleTimeout
+	defaultIdleTimeout = 120 * time.Millisecond
+	t.Cleanup(func() { defaultIdleTimeout = restoreIdle })
+
+	amd64, err := ArchFor("amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	_, err = Resolve(t.Context(), DefaultClient(), FormatDeb, amd64)
+	elapsed := time.Since(started)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Resolve stalled body err = %v, want context.DeadlineExceeded", err)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("Resolve stalled body took %v, expected abort at idle timeout (~120ms)", elapsed)
 	}
 }
 

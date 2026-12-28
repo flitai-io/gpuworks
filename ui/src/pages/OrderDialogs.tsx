@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Modal } from "antd";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Alert } from "../pages/DeploymentControls";
 import { Button } from "../components/ui/button";
 import { useNavigate } from "react-router-dom";
@@ -27,6 +27,7 @@ export function ConfirmOrderModal({ open, title, okText, danger, failKey, order,
   const { busy, run } = useOrder();
   const [failure, setFailure] = useState<string | null>(null);
   const confirm = async () => {
+    if (busy) return;
     setFailure(null);
     const refused = await run(order);
     if (refused !== null) {
@@ -36,27 +37,26 @@ export function ConfirmOrderModal({ open, title, okText, danger, failKey, order,
     onClose();
     onDone();
   };
+  const cancel = () => {
+    if (busy) return;
+    setFailure(null);
+    onClose();
+  };
   return (
-    <Modal
-      title={title}
-      open={open}
-      onCancel={() => {
-        if (busy) return;
-        // A refusal belongs to the attempt it answered, not the next open.
-        setFailure(null);
-        onClose();
-      }}
-      onOk={() => void confirm()}
-      okText={okText}
-      cancelText={t("detail.cancel")}
-      okButtonProps={{ danger, loading: busy }}
-      cancelButtonProps={{ disabled: busy }}
-      maskClosable={!busy}
-      closable={!busy}
-    >
-      {children}
-      {failure && <Alert style={{ marginTop: 12 }} type="error" showIcon message={failure} />}
-    </Modal>
+    <Dialog open={open} disablePointerDismissal={busy} onOpenChange={(next, event) => {
+      if (!next && busy) event.cancel();
+      else if (!next) cancel();
+    }}>
+      <DialogContent nestedBackdrop closeButtonLabel={t("common:actions.close")} closeButtonDisabled={busy}>
+        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+        {children}
+        {failure && <Alert style={{ marginTop: 12 }} type="error" showIcon message={failure} />}
+        <DialogFooter>
+          <Button variant="tertiary" disabled={busy} onClick={cancel}>{t("detail.cancel")}</Button>
+          <Button variant={danger ? "destructive" : "primary"} loading={busy} onClick={() => void confirm()}>{okText}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

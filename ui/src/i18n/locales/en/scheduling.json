@@ -1,7 +1,6 @@
 {
   "page": {
     "title": "Scheduling analysis",
-    "description": "See which deployments are waiting, which instances hold GPUs, and what the scheduler did recently",
     "loading": "Loading scheduling analysis…",
     "loadFailed": "Could not load scheduling analysis",
     "refreshFailed": "Could not refresh the board: {{detail}}",
@@ -230,6 +229,7 @@
     "awake": "In use",
     "asleep": "Asleep",
     "free": "Free",
+    "compute_container": "Compute container",
     "held_outside": "Held outside the platform",
     "unhealthy": "Faulty",
     "offline": "Node offline"

@@ -1,7 +1,15 @@
+import { Card } from "../../components/ui/card";
+import { Button } from "../../components/ui/button";
+import { Notice } from "../../ui-kit/Notice";
+import { Spinner } from "../../ui-kit/Spinner";
+import { Progress } from "../../ui-kit/Progress";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { message } from "../../ui-kit/feedback";
+import { createHugeIcon } from "../../lib/huge-icon";
+import ArrowLeft02Icon from "@hugeicons/core-free-icons/ArrowLeft02Icon";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowLeftOutlined, CopyOutlined, StopOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Col, Popconfirm, Progress, Row, Space, Spin, Typography, message } from "antd";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, useEventPayload, usePolling, type BenchmarkCurveResponse, type BenchmarkPoint, type BenchmarkRun } from "../../api";
@@ -29,6 +37,8 @@ import { paretoData } from "./paretoUtils";
 import { benchmarkReportURL } from "./BenchmarkReportMenu";
 import { renderBenchmarkReport, downloadBenchmarkReport, type BenchmarkVisualFormat } from "./benchmarkReportExport";
 
+
+const Back = createHugeIcon(ArrowLeft02Icon);
 
 export default function EvaluationDetailPage() {
 	const id = Number(useParams().id);
@@ -88,7 +98,7 @@ function EvaluationDetail({ id }: { id: number }) {
 		if (!report || exportingRef.current) return;
 		exportingRef.current = true;
 		// Widen the report to include every selected table column in the exported report.
-		const extraWidth = Math.max(0, ...[...report.querySelectorAll<HTMLElement>(".ant-table-content, .ant-table-body")].map((table) => table.scrollWidth - table.clientWidth));
+		const extraWidth = Math.max(0, ...[...report.querySelectorAll<HTMLElement>("[data-slot='table-container']")].map((table) => table.scrollWidth - table.clientWidth));
 		try {
 			flushSync(() => setCaptureWidth(Math.ceil(report.getBoundingClientRect().width + extraWidth)));
 			if (format === "html") {
@@ -107,10 +117,10 @@ function EvaluationDetail({ id }: { id: number }) {
 		}
 	};
 
-	if (runQuery.loading && !runQuery.data || metaQuery.loading && !metaQuery.data) return <Card><Spin /></Card>;
-	if (runQuery.error || metaQuery.error || !run || !metaQuery.data) return <Card><Alert type="error" showIcon message={t("detail.loadFailed")} description={(runQuery.error || metaQuery.error)?.message || t("detail.missing")} action={<Space><Button onClick={() => navigate("/evaluations")}>{t("common.back")}</Button><Button onClick={() => { void downloadChartReport(benchmarkReportURL(id, "html", language), {
+	if (runQuery.loading && !runQuery.data || metaQuery.loading && !metaQuery.data) return <Card><Spinner label={t("common:picker.loading")} /></Card>;
+	if (runQuery.error || metaQuery.error || !run || !metaQuery.data) return <Card><Notice role="alert" tone="danger" title={t("detail.loadFailed")} children={(runQuery.error || metaQuery.error)?.message || t("detail.missing")} action={<div className="flex flex-wrap items-center gap-2"><Button onClick={() => navigate("/evaluations")}>{t("common.back")}</Button><Button onClick={() => { void downloadChartReport(benchmarkReportURL(id, "html", language), {
         root: null, curveTitle: t("detail.curve"), curveMetrics, curveMetric: chartMetric, curveSeriesName, plotted: [], fullMetricsLabel: t("pointTable.showFullMetrics"),
-    }, id).catch(() => message.error(t("agentic.export.failed"))); }}>{t("agentic.export.html")}</Button></Space>} /></Card>;
+    }, id).catch(() => message.error(t("agentic.export.failed"))); }}>{t("agentic.export.html")}</Button></div>} /></Card>;
 	const meta = metaQuery.data;
 	const progressPct = run.mode === "grid" ? Math.round((Math.max(0, (run.progress?.point_index || 1) - 1) / Math.max(1, run.progress?.point_total || 1)) * 100) : undefined;
 	const completed = run.progress?.completed ?? 0;
@@ -125,22 +135,22 @@ function EvaluationDetail({ id }: { id: number }) {
 
 	return <div>
 		<div ref={reportRef} className={capturing ? "benchmark-report-export" : undefined} style={capturing ? { width: captureWidth } : undefined}>
-		<PageHeader title={run.name || `Run #${run.id}`} description={`${localizedText(meta.modes.find((item) => item.value === run.mode)?.label, language) || run.mode} · ${run.model}`} parents={[<Link key="list" to="/evaluations">{t("list.breadcrumb.evaluations")}</Link>]} extra={<Space data-report-exclude><Button icon={<ArrowLeftOutlined />} onClick={() => navigate("/evaluations")}>{t("common.back")}</Button><BenchmarkReportMenu runID={run.id} onExportVisual={exportVisual} visualDisabled={runQuery.loading || curve.loading || timeline.loading} /><Button icon={<CopyOutlined />} onClick={() => setWizardPreset({ sourceRun: run })}>{t("detail.rerun")}</Button>{run.can_cancel && <Popconfirm title={t("detail.cancelTitle")} description={t("detail.cancelDescription")} onConfirm={async () => { try { await api.cancelBenchmark(run.id); await runQuery.refetch(); message.success(t("detail.canceled")); } catch (error) { message.error((error as Error).message); } }}><Button danger icon={<StopOutlined />}>{t("detail.cancel")}</Button></Popconfirm>}</Space>} />
-			<Space direction="vertical" size={16} style={{ display: "flex" }}>
+		<PageHeader title={run.name || `Run #${run.id}`} description={`${localizedText(meta.modes.find((item) => item.value === run.mode)?.label, language) || run.mode} · ${run.model}`} parents={[<Link key="list" to="/evaluations">{t("list.breadcrumb.evaluations")}</Link>]} extra={<div className="flex flex-wrap items-center gap-2" data-report-exclude><Button variant="secondary" leadingIcon={Back} onClick={() => navigate("/evaluations")}>{t("common.back")}</Button><BenchmarkReportMenu runID={run.id} onExportVisual={exportVisual} visualDisabled={runQuery.loading || curve.loading || timeline.loading} /><Button variant="secondary" leadingIcon={ConsoleIcon.copy} onClick={() => setWizardPreset({ sourceRun: run })}>{t("detail.rerun")}</Button>{run.can_cancel && <ConfirmPopover trigger={<Button variant="destructive" leadingIcon={ConsoleIcon.block}>{t("detail.cancel")}</Button>} title={t("detail.cancelTitle")} children={t("detail.cancelDescription")} onConfirm={async () => { try { await api.cancelBenchmark(run.id); await runQuery.refetch(); message.success(t("detail.canceled")); } catch (error) { message.error((error as Error).message); } }} />}</div>} />
+			<div className="flex min-w-0 flex-col gap-4">
 				<VerdictCard run={run} meta={meta} onRerun={(maxConcurrency) => setWizardPreset({ sourceRun: run, maxConcurrency })} />
-				{warnings.length > 0 && <Alert type="warning" showIcon message={warnings.length === 1 ? warnings[0] : <ul className="m-0 list-disc pl-4">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>} />}
+				{warnings.length > 0 && <Notice role="alert" tone="warning" title={warnings.length === 1 ? warnings[0] : <ul className="m-0 list-disc pl-4">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>} />}
 				<BenchmarkTargetCard run={run} />
-			{run.mode === "grid" && active && <Card size="small"><Progress percent={progressPct} status="active" /><Typography.Text type="secondary">{t("detail.gridProgress", { completed, total: requestTotal ? ` / ${requestTotal}` : "" })}</Typography.Text></Card>}
-			<Card size="small" title={liveCards?.label}>
-				{liveCards?.point && <Typography.Text type="secondary" style={{ display: "block", marginBottom: 12 }}>{pointParameterLabel(liveCards.point)}{active && requestTotal ? ` · ${t("detail.requestProgress", { completed, total: requestTotal })}` : ""}</Typography.Text>}
-				<Row gutter={[10, 10]}>
+			{run.mode === "grid" && active && <Card className="p-4"><Progress value={progressPct!} label={t("detail.gridProgress", { completed, total: requestTotal ? ` / ${requestTotal}` : "" })} /><span>{progressPct}% </span><span className="text-fg-muted">{t("detail.gridProgress", { completed, total: requestTotal ? ` / ${requestTotal}` : "" })}</span></Card>}
+			<Card className="min-w-0 p-4"><div className="mb-3 font-semibold">{liveCards?.label}</div>
+				{liveCards?.point && <span className="text-fg-muted" style={{ display: "block", marginBottom: 12 }}>{pointParameterLabel(liveCards.point)}{active && requestTotal ? ` · ${t("detail.requestProgress", { completed, total: requestTotal })}` : ""}</span>}
+				<div className="-mx-[5px] flex flex-wrap gap-y-2.5">
 					<Metric title={<MetricLabel label={t("detail.metric.output")} help="output" />} value={liveCards?.values?.outputTput} suffix="tok/s" /><Metric title={<MetricLabel label={t("detail.metric.request")} help="request" />} value={liveCards?.values?.requestTput} suffix="req/s" /><Metric title={<MetricLabel label={t("detail.metric.interactivity")} help="interactivity" />} value={liveCards?.values?.interactivity} suffix="tok/s/user" /><Metric title={<MetricLabel label={t("detail.metric.total")} help="total" />} value={liveCards?.values?.totalTput} suffix="tok/s" /><Metric title={<MetricLabel label="TTFT P50" help="ttft" />} value={liveCards?.values?.ttftP50} suffix="ms" /><Metric title={<MetricLabel label="TPOT P50" help="tpot" />} value={liveCards?.values?.tpotP50} suffix="ms" /><Metric title={<MetricLabel label={t("detail.metric.success")} help="success" />} value={liveCards?.values?.successRate} suffix="%" /><Metric title={<MetricLabel label={t("detail.metric.latency")} help="latency" />} value={liveCards?.values?.latencyP99} suffix="ms" />
-				</Row>
+				</div>
 			</Card>
-			<Row gutter={[16, 16]}>
-				<Col xs={24} xl={12} data-report-curve>
-					<Card title={
-						<div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-1">
+			<div className="grid gap-4 min-[1200px]:grid-cols-2">
+				<div className="min-w-0" data-report-curve>
+					<Card className="min-w-0 p-4">
+						<div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-1 font-semibold">
 							<span>{t("detail.curve")}</span>
 							<div role="radiogroup" aria-label={t("detail.curve")} className="flex max-w-full flex-wrap gap-0.5 rounded bg-surface-base p-0.5 font-normal">
 								{curveMetrics.map(({ value, label }) => (
@@ -152,19 +162,18 @@ function EvaluationDetail({ id }: { id: number }) {
 								))}
 							</div>
 						</div>
-					}>
 						<BenchmarkCurveNotice warmup={run.progress?.current_point?.warmup} active={active} loading={curve.loading} hasResponse={curve.data != null} hasSamples={curveHasSamples} runState={run.state} completed={run.progress?.completed ?? 0} runError={run.error} runFailure={run.failure} error={curve.error} onRetry={() => { void curve.refetch(); }} />
 						{!(curve.loading && curve.data == null) && <TimeSeriesChart series={chart} connectNulls={false} height={280} unit={curveMetrics.find((item) => item.value === chartMetric)?.unit} seriesName={curveSeriesName} resetKey={`${id}:${chartMetric}`} />}
 					</Card>
-				</Col>
-				<Col xs={24} xl={12} data-report-pareto><Card title={<MetricLabel label={t("detail.pareto")} help="pareto" />}><ParetoChart points={run.points || []} selectedSeq={selected?.seq} onSelect={(point) => setSelectedSeq(point.seq)} /></Card></Col>
-			</Row>
+				</div>
+				<div className="min-w-0" data-report-pareto><Card className="min-w-0 p-4"><div className="mb-3 font-semibold">{<MetricLabel label={t("detail.pareto")} help="pareto" />}</div><ParetoChart points={run.points || []} selectedSeq={selected?.seq} onSelect={(point) => setSelectedSeq(point.seq)} /></Card></div>
+			</div>
 			<div data-report-points><PointResultsTable run={run} selectedSeq={selected?.seq} onSelect={(point) => setSelectedSeq(point.seq)} /></div>
 			<BenchmarkEvidencePanel run={run} point={selected} expanded={capturing} />
-			{selected && (selected.state === "running" ? <Card title={t("timeline.title")}><Alert type="info" showIcon message={t("timeline.running")} /></Card> : <BenchmarkRequestTimeline key={`${id}:${selected.seq}`} data={timeline.data} loading={timeline.loading} error={timeline.error} onRetry={timeline.refetch} attempted={selected.long_tail?.evidence?.version === 1 ? selected.long_tail.evidence.all.attempted : undefined} partsMissing={run.warnings?.includes("BENCHMARK_DETAIL_PARTS_MISSING")} />)}
+			{selected && (selected.state === "running" ? <Card className="min-w-0 p-4"><div className="mb-3 font-semibold">{t("timeline.title")}</div><Notice role="alert" tone="info" title={t("timeline.running")} /></Card> : <BenchmarkRequestTimeline key={`${id}:${selected.seq}`} data={timeline.data} loading={timeline.loading} error={timeline.error} onRetry={timeline.refetch} attempted={selected.long_tail?.evidence?.version === 1 ? selected.long_tail.evidence.all.attempted : undefined} partsMissing={run.warnings?.includes("BENCHMARK_DETAIL_PARTS_MISSING")} />)}
 			<AdvancedResult run={run} point={selected} expanded={capturing} />
 				<BenchmarkSnapshotPanel run={run} expanded={capturing} />
-		</Space>
+		</div>
 		</div>
 		<BenchmarkWizard open={wizardOpen} meta={meta} deployments={targets.deployments} nodes={targets.nodes} onSearchDeployments={targets.searchDeployments} onSearchNodes={targets.searchNodes} preset={wizardPreset} onClose={() => setWizardPreset(undefined)} onCreated={(created) => { setWizardPreset(undefined); navigate(`/evaluations/${created.id}`); }} />
 	</div>;

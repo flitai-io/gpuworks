@@ -21,10 +21,10 @@ type writeBetween struct {
 	attempts  int
 }
 
-func (s *writeBetween) ScheduleDeploymentPlacement(ctx context.Context, id uint, from, placement, nodeIDs string, nodeID uint, events ...store.EventRecord) error {
+func (s *writeBetween) ScheduleDeploymentPlacementAudited(ctx context.Context, a store.Audit, id uint, from, placement, nodeIDs string, nodeID uint, events ...store.EventRecord) error {
 	s.attempts++
 	s.meanwhile(s.attempts)
-	return s.Store.ScheduleDeploymentPlacement(ctx, id, from, placement, nodeIDs, nodeID, events...)
+	return s.Store.ScheduleDeploymentPlacementAudited(ctx, a, id, from, placement, nodeIDs, nodeID, events...)
 }
 
 // A schedule that scales one PD role while an operator scales the other
@@ -60,7 +60,7 @@ func TestScheduledRoleScaleKeepsAConcurrentOperatorChange(t *testing.T) {
 			adapter.scale = planning.Scaling{Store: between, Resolve: resolve, Scheduling: true}.ScaleScheduled
 			past := time.Now().Add(-time.Minute).In(time.Local)
 			order := store.LifecycleSchedule{DeploymentID: dep.ID, Action: store.ScheduleActionReplicas, Weekdays: automation.AllWeekdays, Minute: past.Hour()*60 + past.Minute(), Replicas: 0, Role: "prefill", Enabled: true}
-			if err := st.CreateLifecycleSchedule(&order); err != nil {
+			if err := st.CreateLifecycleSchedule(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &order); err != nil {
 				t.Fatal(err)
 			}
 			if err := st.DB().Model(&store.LifecycleSchedule{}).Where("id = ?", order.ID).Update("last_fired_at", time.Now().Add(-2*time.Hour).UTC()).Error; err != nil {

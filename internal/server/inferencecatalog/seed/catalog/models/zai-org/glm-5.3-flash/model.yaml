@@ -231,8 +231,8 @@ specs:
 # to keep the KV pool, CUDA graphs and warm-up peak inside the 0.90 budget.
 # Not run on hardware.
 - name: fp8-vllm-nvidia-hopper-80-96g-tp8
-  display_name_zh_cn: H100 / H20 96G · FP8 · 8 卡 · 256K 上下文
-  display_name_en: H100 / H20 96G · FP8 · 8 GPUs · 256K context
+  display_name_zh_cn: H100 / H800 / H20 96G · FP8 · 8 卡 · 256K 上下文
+  display_name_en: H100 / H800 / H20 96G · FP8 · 8 GPUs · 256K context
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4
@@ -245,7 +245,7 @@ specs:
   weight_bytes: 328337455672
   gpus:
     vendor: nvidia
-    name: (^|[^A-Za-z0-9])(?:H200|H20|H100)([^A-Za-z0-9]|$)
+    name: (^|[^A-Za-z0-9])(?:H200|H20|H100|H800)([^A-Za-z0-9]|$)
   args:
   - --no-enable-flashinfer-autotune
   - --tool-call-parser

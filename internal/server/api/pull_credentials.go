@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
@@ -40,7 +41,7 @@ func (a *apiHandlers) putCredential(w http.ResponseWriter, r *http.Request, id u
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	view, err := a.d.Store.PutSourceCredential(id, req.Host, req.Username, req.Secret)
+	view, err := a.d.Store.PutSourceCredentialAudited(r.Context(), a.audit(r), id, req.Host, req.Username, req.Secret)
 	if err != nil {
 		writePullSettingError(w, err)
 		return
@@ -63,12 +64,21 @@ func (a *apiHandlers) updateCredential(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) deleteCredential(w http.ResponseWriter, r *http.Request) {
-	if err := a.d.Store.DeleteSourceCredential(parseUint(chi.URLParam(r, "id"))); err != nil {
+	if err := a.d.Store.DeleteSourceCredentialAudited(r.Context(), a.audit(r), parseUint(chi.URLParam(r, "id"))); err != nil {
 		writePullSettingError(w, err)
 		return
 	}
 	a.syncOnlineNodes()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// checkSourceLogin tests one stored login; tests may replace it to run without
+// spawning a TLS root-certificate subprocess.
+var checkSourceLogin = func(ctx context.Context, client *http.Client, login proto.SourceAuth) error {
+	if login.Username == "" {
+		return modelmeta.CheckHubToken(ctx, client, login.Host, login.Secret)
+	}
+	return imagecatalog.CheckRegistryLogin(ctx, client, login.Host, login.Username, login.Secret)
 }
 
 // credentialLoginTimeout bounds a login test: two requests at most.
@@ -79,7 +89,8 @@ const credentialLoginTimeout = 20 * time.Second
 // against the hub's whoami. A node may reach a host the management node
 // cannot; the test says what the management node sees.
 func (a *apiHandlers) testCredential(w http.ResponseWriter, r *http.Request) {
-	login, err := a.d.Store.SourceAuthFor(parseUint(chi.URLParam(r, "id")))
+	id := parseUint(chi.URLParam(r, "id"))
+	login, err := a.d.Store.SourceAuthFor(id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -93,13 +104,10 @@ func (a *apiHandlers) testCredential(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), credentialLoginTimeout)
 	defer cancel()
 	client := &http.Client{Transport: transport}
-	if login.Username == "" {
-		err = modelmeta.CheckHubToken(ctx, client, login.Host, login.Secret)
-	} else {
-		err = imagecatalog.CheckRegistryLogin(ctx, client, login.Host, login.Username, login.Secret)
-	}
+	err = checkSourceLogin(ctx, client, login)
 	switch {
 	case err == nil:
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.PullCredentialAuditObject(&store.SourceCredential{ID: id, Host: login.Host}), store.AuditResultOK, "")
 		writeJSON(w, http.StatusOK, dto.CredentialLoginTest{OK: true})
 	case errors.Is(err, imagecatalog.ErrRegistryLoginRejected), errors.Is(err, modelmeta.ErrTokenRejected):
 		writeProductError(w, http.StatusUnprocessableEntity, ErrorCredentialLoginRejected, err.Error(), map[string]any{"host": login.Host})

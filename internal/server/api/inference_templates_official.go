@@ -57,7 +57,7 @@ func (a *apiHandlers) uploadOfficialInferenceCatalog(w http.ResponseWriter, r *h
 // applyOfficialInferenceCatalog replaces the upstream specs with a catalog
 // package's and answers the request.
 func (a *apiHandlers) applyOfficialInferenceCatalog(w http.ResponseWriter, r *http.Request, raw []byte) {
-	applied, err := a.templateLibrary().ApplyOfficial(raw)
+	applied, err := a.auditedTemplateLibrary(r).ApplyOfficial(raw)
 	if errors.Is(err, inferencecatalog.ErrMarketEnvelope) {
 		a.requireCommunityPreview(w, r, raw)
 		return

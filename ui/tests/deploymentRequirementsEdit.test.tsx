@@ -35,6 +35,10 @@ await i18n.use(initReactI18next).init({
 });
 const edit = i18n.getResourceBundle("en", "deployments").detail.placement.edit;
 
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
@@ -89,6 +93,10 @@ test("stored requirements spread over the controls and join back, the vendor lef
   const { "gpuworks.ai/vendor": _vendor, ...rest } = reqs;
   assert.deepEqual(joinRequirements(split), rest);
   assert.deepEqual(joinRequirements({ nodes: [], system_conditions: [], label_conditions: [] }), {}, "nothing stated is any node");
+  assert.deepEqual(joinRequirements({ nodes: [], system_conditions: [], label_conditions: ["pool="] }), { pool: [""] }, "written empty-value labels follow NormalizeRequirements");
+  assert.throws(() => joinRequirements({ nodes: [], system_conditions: [], label_conditions: ["4090"] }), /4090/);
+  assert.throws(() => joinRequirements({ nodes: [], system_conditions: [], label_conditions: ["=a"] }), /=a/);
+  assert.throws(() => joinRequirements({ nodes: [], system_conditions: [], label_conditions: ["gpuworks.ai/gpu-model="] }), /gpuworks\.ai\/gpu-model=/);
 });
 
 test("the editor opens on the stored requirements, counts matches live and saves the edit", async () => {
@@ -102,7 +110,7 @@ test("the editor opens on the stored requirements, counts matches live and saves
   const user = userEvent.setup({ document: dom.window.document });
   show(deployment({ node_requirements: { "gpuworks.ai/node": ["u-b"], "gpuworks.ai/vendor": ["nvidia"], pool: ["inference"] } }), (dep) => changed.push(dep));
   await user.click(screen.getByRole("button", { name: edit.open }));
-  const modal = (await screen.findByText(edit.title)).closest(".ant-modal") as HTMLElement;
+  const modal = (await screen.findByText(edit.title)).closest("[role=dialog]") as HTMLElement;
   // The vendor is shown, translated, and is not a control.
   assert.ok(within(modal).getByText(edit.vendorFixed));
   // One helper line under the node picker; the GPU index rule is behind its help mark.
@@ -116,8 +124,8 @@ test("the editor opens on the stored requirements, counts matches live and saves
   assert.ok(await within(modal).findByText(edit.noMatch));
 
   // Unpin: the node select's clear control, then binpack from the keyboard.
-  await within(modal).findByText("gpu-b");
-  await user.click(within(modal).getByRole("button", { name: i18n.t("picker.clear", { ns: "common" }) }));
+  const picker = (await within(modal).findByText("gpu-b")).closest<HTMLElement>("[data-form-field]")!;
+  await user.click(within(picker).getByRole("button", { name: i18n.t("picker.clear", { ns: "common" }) }));
   await waitFor(() => assert.ok(within(modal).getByText(i18n.t("detail.placement.edit.matches", { count: 1, total: 3 }))));
   const binpack = within(modal).getByRole("radio", { name: i18n.t("detail.placement.strategy.binpack") });
   binpack.focus();
@@ -135,7 +143,7 @@ test("requirements nothing matches warn before saving, and the server's refusal 
   const user = userEvent.setup({ document: dom.window.document });
   show(deployment({ node_requirements: { "gpuworks.ai/vendor": ["nvidia"], pool: ["nowhere"] } }), (dep) => changed.push(dep));
   await user.click(screen.getByRole("button", { name: edit.open }));
-  const modal = (await screen.findByText(edit.title)).closest(".ant-modal") as HTMLElement;
+  const modal = (await screen.findByText(edit.title)).closest("[role=dialog]") as HTMLElement;
   assert.ok(await within(modal).findByText(edit.noMatch));
   await user.click(within(modal).getByRole("button", { name: edit.save }));
   await within(modal).findByText(new RegExp("No node this deployment may run on could fit a replica"));
@@ -159,4 +167,54 @@ test("the drawer shows requirements as the node pages do and flags a value no no
   const pinned = screen.getByText(`Node: gpu-a | gone (${i18n.t("detail.placement.noNode")})`);
   assert.ok(pinned.closest('[data-status="warning"]'), "a value no node carries is flagged");
   assert.ok(screen.getByText(/^Vendor: /));
+});
+
+test("Tab keeps the full highlighted label in the requirements update", async () => {
+  const sent: unknown[] = [];
+  apiAny.setDeploymentRequirements = async (_id: number, body: unknown) => { sent.push(body); return deployment(); };
+  const user = userEvent.setup({ document: dom.window.document });
+  show(deployment({ node_requirements: {}, placement_strategy: "spread" }));
+  await user.click(screen.getByRole("button", { name: edit.open }));
+  const box = await screen.findByPlaceholderText(edit.labelsPlaceholder);
+  box.focus();
+  await user.keyboard("train{ArrowDown}{Tab}");
+  assert.equal(document.activeElement === box, true);
+  await user.click(screen.getByRole("button", { name: edit.save }));
+  await waitFor(() => assert.deepEqual(sent, [{ node_requirements: { pool: ["training"] }, placement_strategy: "spread" }]));
+});
+
+test("incomplete node labels stay visible, explain key=value format, and block saving deployment requirements", async () => {
+  const sent: unknown[] = [];
+  apiAny.setDeploymentRequirements = async (_id: number, body: unknown) => { sent.push(body); return deployment(); };
+  const user = userEvent.setup({ document: dom.window.document });
+  show(deployment({ node_requirements: {}, placement_strategy: "spread" }));
+  await user.click(screen.getByRole("button", { name: edit.open }));
+  const modal = (await screen.findByText(edit.title)).closest("[role=dialog]") as HTMLElement;
+  const box = within(modal).getByPlaceholderText(edit.labelsPlaceholder);
+
+  // Type "4090" and blur out of the field -> chip stays, format error shows, Save sends nothing.
+  await user.type(box, "4090");
+  await user.click(within(modal).getByRole("button", { name: edit.save, hidden: true }));
+  assert.ok(within(modal).getByText("4090"));
+  await within(modal).findByText(i18n.t("labels.invalidFormat", { ns: "nodes", items: "4090" }));
+  assert.equal(sent.length, 0);
+
+  // "=a" and empty system label value are also blocked.
+  await user.click(within(modal).getByRole("button", { name: i18n.t("picker.remove", { ns: "common", name: "4090" }) }));
+  await user.type(box, "=a{Enter}{Escape}");
+  await within(modal).findByText(i18n.t("labels.invalidFormat", { ns: "nodes", items: "=a" }));
+  await user.click(within(modal).getByRole("button", { name: edit.save }));
+  assert.equal(sent.length, 0);
+
+  await user.click(within(modal).getByRole("button", { name: i18n.t("picker.remove", { ns: "common", name: "=a" }) }));
+  await user.type(box, "gpuworks.ai/gpu-model={Enter}{Escape}");
+  await within(modal).findByText(i18n.t("labels.invalidFormat", { ns: "nodes", items: "gpuworks.ai/gpu-model=" }));
+  await user.click(within(modal).getByRole("button", { name: edit.save }));
+  assert.equal(sent.length, 0);
+
+  // Fixing to valid labels (comma-separated + written empty-value) allows saving with matching payload.
+  await user.click(within(modal).getByRole("button", { name: i18n.t("picker.remove", { ns: "common", name: "gpuworks.ai/gpu-model=" }) }));
+  await user.type(box, "pool=a,env={Enter}{Escape}");
+  await user.click(within(modal).getByRole("button", { name: edit.save }));
+  await waitFor(() => assert.deepEqual(sent, [{ node_requirements: { pool: ["a"], env: [""] }, placement_strategy: "spread" }]));
 });

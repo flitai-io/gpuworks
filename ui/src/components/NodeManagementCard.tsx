@@ -9,7 +9,7 @@ import { Badge } from "./ui/badge";
 import { useIsAdmin } from "./useIsAdmin";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { DetailList, DetailListItem, DetailListLabel, DetailListValue } from "./ui/detail-list";
-import { Switch } from "./ui/switch";
+import { Switch } from "../ui-kit/Switch";
 
 const ROLES: NetworkRole[] = ["serving", "storage_sync", "compute"];
 

@@ -20,8 +20,11 @@ func previewPDLaunch(pd *planning.PDPlacement, mode pdmode.Mode, role string, un
 // Two units of one role can use different cards on the same node. Their
 // local rank numbers both start at zero, so preserve the unit as well.
 func identifyPDUnit(out *planning.Output, index, count int) {
-	if count > 1 {
-		if w := out.ManualStartupWarning(); w != nil {
+	if count <= 1 {
+		return
+	}
+	for _, w := range []*messages.Warning{out.ManualStartupWarning(), out.ForeignOccupancyStartupWarning()} {
+		if w != nil {
 			w.Params["unit"] = index
 		}
 	}

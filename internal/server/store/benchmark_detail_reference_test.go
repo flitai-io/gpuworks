@@ -43,7 +43,7 @@ func TestOnlyTheServerCommitsADetailReference(t *testing.T) {
 		return p.DetailPath
 	}
 
-	agentRun, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "agent", LoadOrigin: node.UUID, KeepDetail: true}, BenchmarkConflictStart)
+	agentRun, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit(), &BenchmarkRun{Name: "agent", LoadOrigin: node.UUID, KeepDetail: true}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestOnlyTheServerCommitsADetailReference(t *testing.T) {
 		t.Fatalf("a later agent point without detail cleared the sink's reference to %q", got)
 	}
 
-	serverRun, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "server", LoadOrigin: "server", KeepDetail: true}, BenchmarkConflictStart)
+	serverRun, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit(), &BenchmarkRun{Name: "server", LoadOrigin: "server", KeepDetail: true}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestACanceledPointKeepsOnlyTheServersDetailReference(t *testing.T) {
 		{origin: node.UUID, nodeID: node.ID, sink: true, wire: func(uint) string { return "" }, want: name},
 		{origin: "server", wire: name, want: name},
 	} {
-		run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "canceled " + tc.origin, LoadOrigin: tc.origin, KeepDetail: true}, BenchmarkConflictStart)
+		run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit(), &BenchmarkRun{Name: "canceled " + tc.origin, LoadOrigin: tc.origin, KeepDetail: true}, BenchmarkConflictStart)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -137,7 +137,7 @@ func TestACanceledPointKeepsOnlyTheServersDetailReference(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(run.ID, "test"); err != nil {
+		if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit(), run.ID, "test"); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.ApplyBenchmarkStatus(tc.nodeID, proto.BenchmarkStatus{ID: run.ID, State: "canceled", PointIndex: 1, Point: result("canceled", tc.wire(run.ID))}); err != nil {

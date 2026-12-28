@@ -1,3 +1,4 @@
+import { keepChoiceOnEscape } from "../../ui-kit/comboboxKeys";
 import { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem } from "../../components/ui/combobox";
 import { useForm } from "react-hook-form";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/dialog";
@@ -100,15 +101,15 @@ export default function AttachNetworkModal({
   });
 
   return <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
-    <DialogContent size="lg" className="max-h-[calc(100dvh-32px)] overflow-y-auto" closeButtonDisabled={saving} closeButtonLabel={t("actions.close", { ns: "common" })}>
-      <form onSubmit={submit}>
+    <DialogContent nestedBackdrop size="lg" className="flex flex-col" closeButtonDisabled={saving} closeButtonLabel={t("actions.close", { ns: "common" })}>
+      <form className="flex min-h-0 flex-col" onSubmit={submit}>
         <DialogHeader><DialogTitle>{editing ? t(rdma ? "attach.editBootstrapTitle" : "attach.editTitle") : t("detail.attachNodes")}</DialogTitle></DialogHeader>
-        <div className="flex flex-col gap-4">
+        <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1 pb-1">
           <FormField control={form.control} name="node_uuids" label={t("attach.nodes")} description={!editing && rdma ? t(isAcceleratorRDMA(network.type) ? "attach.cardInferred" : "attach.rdmaInferred") : undefined} required rules={{ validate: value => !!value?.length || t("attach.nodeRequired") }}>{field => <NodePicker id={field.id} value={field.value ?? []} onChange={field.onChange} mode="multiple" disabled={editing} aria-label={t("attach.nodes")} optionDisabled={node => !editing && attached.has(node.uuid)} />}</FormField>
           {editing && <>
             <h3 className="text-body font-semibold">{t(rdma ? "attach.bootstrapOverride" : "attach.overrides")}</h3>
             <FormField control={form.control} name="interface" label={t(rdma ? "attach.interfaceIB" : "attach.interface")}>{field => <Combobox items={interfaceOptions.map(option => option.value)} value={field.value ?? ""} inputValue={field.value ?? ""} onInputValueChange={field.onChange} onValueChange={value => { if (value !== null) field.onChange(value); }}>
-              <ComboboxInput id={field.id} aria-label={t(rdma ? "attach.interfaceIB" : "attach.interface")} triggerAriaLabel={t(rdma ? "attach.interfaceIB" : "attach.interface")} />
+              <ComboboxInput onKeyDown={keepChoiceOnEscape} id={field.id} aria-label={t(rdma ? "attach.interfaceIB" : "attach.interface")} triggerAriaLabel={t(rdma ? "attach.interfaceIB" : "attach.interface")} />
               <ComboboxContent><ComboboxList>{(value: string) => <ComboboxItem key={value} value={value}>{interfaceOptions.find(option => option.value === value)?.label ?? value}</ComboboxItem>}</ComboboxList></ComboboxContent>
             </Combobox>}</FormField>
             <FormField control={form.control} name="ip" label={t("attach.ip")}>{field => <Input {...field} value={field.value ?? ""} placeholder={t("attach.ipPlaceholder")} />}</FormField>

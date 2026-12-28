@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Checkbox, Form, Input, Modal, Progress, Space, Typography, Upload, message } from "antd";
-import { InboxOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
+import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Input } from "../../components/ui/input";
+import { FileDrop } from "../../ui-kit/FileDrop";
+import { Notice } from "../../ui-kit/Notice";
+import { Progress } from "../../ui-kit/Progress";
+import { message } from "../../ui-kit/feedback";
 import { APIError } from "../../apiError";
 import { formatBytes } from "../../format";
 import { storageErrorText } from "../../storageDisplay";
@@ -15,9 +21,8 @@ type Phase = "idle" | "uploading" | "exists" | "failed";
 /**
  * Uploads one file into dir in a single request, with a progress bar and a
  * cancel button; an archive can be unpacked into a new directory instead. A
- * target that exists is reported and can be overwritten. Closing the dialog,
- * or the page taking it away (leaving the tab, another node), cancels a
- * running upload.
+ * target that exists is reported and can be overwritten. Only explicit
+ * cancellation or unmounting the dialog aborts a running upload.
  */
 export default function StorageUploadDialog({ storageId, node, dir, onClose, onUploaded }: {
   storageId: number;
@@ -27,6 +32,7 @@ export default function StorageUploadDialog({ storageId, node, dir, onClose, onU
   onUploaded: (result: StorageUploadResult) => void;
 }) {
   const { t } = useTranslation("storage");
+  const { t: tCommon } = useTranslation("common");
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
@@ -47,7 +53,7 @@ export default function StorageUploadDialog({ storageId, node, dir, onClose, onU
   const uploading = phase === "uploading";
   const shownDir = dir ? `/${dir}` : "/";
 
-  const pick = (picked: File) => {
+  const pick = (picked: File | null) => {
     setFile(picked);
     setExtract(false);
     setNameEdited(false);
@@ -89,76 +95,89 @@ export default function StorageUploadDialog({ storageId, node, dir, onClose, onU
 
   const cancel = () => controller.current?.abort();
   const close = () => {
-    cancel();
+    if (uploading) return;
     onClose();
   };
 
   const percent = progress && progress.total > 0 ? Math.floor((progress.loaded / progress.total) * 100) : 0;
-  const footer = uploading
-    ? [<Button key="cancel" danger onClick={cancel}>{t("browse.uploadDialog.cancelUpload")}</Button>]
-    : phase === "exists"
-      ? [
-        <Button key="close" onClick={close}>{t("browse.uploadDialog.close")}</Button>,
-        <Button key="overwrite" type="primary" danger onClick={() => void start(true)}>{t("browse.uploadDialog.overwrite")}</Button>,
-      ]
-      : [
-        <Button key="close" onClick={close}>{t("browse.uploadDialog.close")}</Button>,
-        <Button key="start" type="primary" disabled={!file || !nameValid} onClick={() => void start(false)}>{t("browse.uploadDialog.start")}</Button>,
-      ];
 
   return (
-    <Modal open title={t("browse.uploadDialog.title", { path: shownDir })} onCancel={close} maskClosable={!uploading} footer={footer}>
-      <Space direction="vertical" size={12} style={{ width: "100%" }}>
-        <Upload.Dragger
-          beforeUpload={(picked) => { pick(picked); return false; }}
-          showUploadList={false}
-          multiple={false}
-          disabled={uploading}
-        >
-          <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-          <p className="ant-upload-text">{t("browse.uploadDialog.pick")}</p>
-          <p className="ant-upload-hint">{t("browse.uploadDialog.pickHint")}</p>
-        </Upload.Dragger>
-        {file && (
-          <>
-            <Typography.Text strong>{t("browse.uploadDialog.chosen", { name: file.name, size: formatBytes(file.size) })}</Typography.Text>
-            {format
-              ? (
-                <div>
-                  <Checkbox checked={extract} disabled={uploading} onChange={(e) => { setExtract(e.target.checked); if (phase === "exists") setPhase("idle"); }}>
-                    {t("browse.uploadDialog.extract", { format })}
-                  </Checkbox>
-                  <div><Typography.Text type="secondary">{t("browse.uploadDialog.extractHint")}</Typography.Text></div>
-                </div>
-              )
-              : <Typography.Text type="secondary">{t("browse.uploadDialog.noExtract")}</Typography.Text>}
-            <Form layout="vertical" component="div">
-              <Form.Item
-                label={t(unpack ? "browse.uploadDialog.unpackInto" : "browse.uploadDialog.saveAs")}
-                htmlFor="storage-upload-name"
-                validateStatus={nameValid ? undefined : "error"}
-                help={nameValid ? t("browse.uploadDialog.target", { path: `/${target}` }) : t("browse.nameInvalid")}
-                style={{ marginBottom: 0 }}
-              >
-                <Input id="storage-upload-name" value={nameEdited ? name : suggested} disabled={uploading} onChange={(e) => { setName(e.target.value); setNameEdited(true); if (phase === "exists") setPhase("idle"); }} />
-              </Form.Item>
-            </Form>
-          </>
-        )}
-        {uploading && progress && (
-          <div>
-            <Progress percent={percent} status="active" aria-label={t("browse.uploadDialog.progressLabel")} />
-            <Typography.Text type="secondary">
-              {progress.loaded >= progress.total
-                ? t("browse.uploadDialog.processing")
-                : t("browse.uploadDialog.progress", { loaded: formatBytes(progress.loaded), total: formatBytes(progress.total) })}
-            </Typography.Text>
+    <Dialog open onOpenChange={(next) => { if (!next) close(); }} disablePointerDismissal={uploading}>
+      <DialogContent nestedBackdrop closeButtonDisabled={uploading} closeButtonLabel={tCommon("actions.close")} style={{ width: "min(520px, calc(100vw - 32px))" }} className="flex max-w-none flex-col gap-4">
+        <DialogHeader><DialogTitle>{t("browse.uploadDialog.title", { path: shownDir })}</DialogTitle></DialogHeader>
+        <div className="flex flex-col gap-3">
+          <div onDropCapture={(event) => {
+            if (!uploading && event.dataTransfer.items?.[0]?.webkitGetAsEntry?.()?.isDirectory) pick(null);
+          }}>
+            <FileDrop
+              title={t("browse.uploadDialog.pick")}
+              hint={t("browse.uploadDialog.pickHint")}
+              disabled={uploading}
+              onFile={pick}
+            />
           </div>
-        )}
-        {cancelled && <Alert type="info" showIcon message={t("browse.uploadDialog.cancelled")} />}
-        {phase === "exists" && <Alert type="warning" showIcon message={t("browse.uploadDialog.exists", { path: `/${target}` })} description={t("browse.uploadDialog.overwriteHint")} />}
-        {phase === "failed" && error && <Alert type="error" showIcon message={t("browse.uploadDialog.failed")} description={error} />}
-      </Space>
-    </Modal>
+          {file && (
+            <>
+              <strong className="font-semibold text-fg-default [overflow-wrap:anywhere]">{t("browse.uploadDialog.chosen", { name: file.name, size: formatBytes(file.size) })}</strong>
+              {format ? (
+                <div className="flex flex-col gap-1">
+                  <label className="flex items-center gap-2 text-body text-fg-default">
+                    <Checkbox checked={extract} disabled={uploading} onCheckedChange={(checked) => { setExtract(checked); if (phase === "exists") setPhase("idle"); }} />
+                    <span>{t("browse.uploadDialog.extract", { format })}</span>
+                  </label>
+                  <span className="text-label text-fg-muted">{t("browse.uploadDialog.extractHint")}</span>
+                </div>
+              ) : (
+                <span className="text-label text-fg-muted">{t("browse.uploadDialog.noExtract")}</span>
+              )}
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="storage-upload-name" className="text-body font-medium text-fg-default">{t(unpack ? "browse.uploadDialog.unpackInto" : "browse.uploadDialog.saveAs")}</label>
+                <Input
+                  id="storage-upload-name"
+                  value={nameEdited ? name : suggested}
+                  disabled={uploading}
+                  aria-invalid={!nameValid ? true : undefined}
+                  onChange={(e) => { setName(e.target.value); setNameEdited(true); if (phase === "exists") setPhase("idle"); }}
+                />
+                <span className={nameValid ? "text-label text-fg-muted [overflow-wrap:anywhere]" : "text-label text-fg-danger"} role={nameValid ? undefined : "alert"}>
+                  {nameValid ? t("browse.uploadDialog.target", { path: `/${target}` }) : t("browse.nameInvalid")}
+                </span>
+              </div>
+            </>
+          )}
+          {uploading && progress && (
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-2 text-label tabular-nums">
+                <Progress value={percent} label={t("browse.uploadDialog.progressLabel")} />
+                <span>{percent}%</span>
+              </div>
+              <span className="text-label text-fg-muted">
+                {progress.loaded >= progress.total
+                  ? t("browse.uploadDialog.processing")
+                  : t("browse.uploadDialog.progress", { loaded: formatBytes(progress.loaded), total: formatBytes(progress.total) })}
+              </span>
+            </div>
+          )}
+          {cancelled && <Notice tone="info" title={t("browse.uploadDialog.cancelled")} />}
+          {phase === "exists" && <Notice tone="warning" title={t("browse.uploadDialog.exists", { path: `/${target}` })}>{t("browse.uploadDialog.overwriteHint")}</Notice>}
+          {phase === "failed" && error && <Notice tone="danger" title={t("browse.uploadDialog.failed")}>{error}</Notice>}
+        </div>
+        <DialogFooter>
+          {uploading ? (
+            <Button variant="destructive" onClick={cancel}>{t("browse.uploadDialog.cancelUpload")}</Button>
+          ) : phase === "exists" ? (
+            <>
+              <Button variant="ghost" onClick={close}>{t("browse.uploadDialog.close")}</Button>
+              <Button variant="destructive" onClick={() => void start(true)}>{t("browse.uploadDialog.overwrite")}</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={close}>{t("browse.uploadDialog.close")}</Button>
+              <Button variant="primary" disabled={!file || !nameValid} onClick={() => void start(false)}>{t("browse.uploadDialog.start")}</Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

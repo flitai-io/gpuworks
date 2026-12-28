@@ -27,8 +27,8 @@ const (
 // even serving is only an observation, not authority for a later write. A
 // schema behind this executable is ErrSchemaUpgradePending: the member keeps
 // serving the database and asks again.
-func classifyJoinedSchema(ctx context.Context, tx *gorm.DB, expected ClusterIdentity) (legacy bool, err error) {
-	class, err := classifyJoinedSchemaClass(ctx, tx, expected)
+func classifyJoinedSchema(ctx context.Context, tx *gorm.DB, expected ClusterIdentity, audit bool) (legacy bool, err error) {
+	class, err := classifyJoinedSchemaClass(ctx, tx, expected, audit)
 	if err != nil {
 		return false, err
 	}
@@ -41,12 +41,11 @@ func classifyJoinedSchema(ctx context.Context, tx *gorm.DB, expected ClusterIden
 // classifyJoinedSchemaClass is classifyJoinedSchema for a reader that only
 // observes the cluster, such as quorum facts, and so also answers while the
 // schema is behind this executable.
-func classifyJoinedSchemaClass(ctx context.Context, tx *gorm.DB, expected ClusterIdentity) (joinedSchemaClass, error) {
+func classifyJoinedSchemaClass(ctx context.Context, tx *gorm.DB, expected ClusterIdentity, audit bool) (joinedSchemaClass, error) {
 	if !validClusterDigest(expected.ClusterID, 16) || !validClusterDigest(expected.CAFingerprint, 32) || expected.Protocol != ClusterProtocolVersion {
 		return 0, ErrClusterIdentityConflict
 	}
-	// A cluster keeps no audit events yet, so no member opens with them.
-	if err := checkAuditMarker(tx, false); err != nil {
+	if err := checkAuditMarker(tx, audit); err != nil {
 		return 0, err
 	}
 	class := joinedSchemaCurrent
@@ -56,11 +55,11 @@ func classifyJoinedSchemaClass(ctx context.Context, tx *gorm.DB, expected Cluste
 		if retryableClassificationRead(err) {
 			return 0, err
 		}
-		if currentErr := checkCurrentSchema(tx, false); currentErr != nil {
+		if currentErr := checkCurrentSchema(tx, audit); currentErr != nil {
 			if retryableClassificationRead(currentErr) {
 				return 0, currentErr
 			}
-			pending, err := pendingSchemaMigrations(tx)
+			pending, err := pendingSchemaMigrations(tx, audit)
 			if err != nil && retryableClassificationRead(err) {
 				// Not observed: the schema behind may well be pending.
 				return 0, err

@@ -33,12 +33,12 @@ type SettingsStore interface {
 	GetModel(id uint) (*store.Model, error)
 	SharingDeployments() ([]store.Deployment, error)
 
-	SetDeploymentRoutingPolicy(id uint, policy string) error
-	SetDeploymentHealthCheck(id uint, enabled bool, thresholdSec int) error
-	SetDeploymentTokenize(id uint, enabled bool) error
-	SetDeploymentNodeReplaceAfter(id uint, afterSec int) error
-	SetDeploymentYieldPolicy(id uint, p yieldpolicy.Policy) error
-	SetDeploymentUnitsAuto(id uint, auto bool, from, placement string) error
+	SetDeploymentRoutingPolicy(a store.Audit, id uint, policy string) error
+	SetDeploymentHealthCheck(a store.Audit, id uint, enabled bool, thresholdSec int) error
+	SetDeploymentTokenize(a store.Audit, id uint, enabled bool) error
+	SetDeploymentNodeReplaceAfter(a store.Audit, id uint, afterSec int) error
+	SetDeploymentYieldPolicy(a store.Audit, id uint, p yieldpolicy.Policy) error
+	SetDeploymentUnitsAuto(a store.Audit, id uint, auto bool, from, placement string) error
 }
 
 // SettingChanges is the use cases that change one setting of a deployment
@@ -74,12 +74,12 @@ func (c *SettingChanges) Of(deploymentID uint) (*Settings, error) {
 
 // SetRoutingPolicy sets how the gateway picks a replica; an empty policy is
 // the default one. It answers the deployment under the new policy.
-func (s *Settings) SetRoutingPolicy(policy string) (*store.Deployment, error) {
+func (s *Settings) SetRoutingPolicy(a store.Audit, policy string) (*store.Deployment, error) {
 	policy = deploy.NormalizeRoutingPolicy(policy)
 	if !deploy.ValidRoutingPolicy(policy) {
 		return nil, invalid(productError(messages.ErrorRoutingPolicyInvalid, "routing_policy is invalid", map[string]any{"routing_policy": policy}))
 	}
-	if err := s.c.store.SetDeploymentRoutingPolicy(s.dep.ID, policy); err != nil {
+	if err := s.c.store.SetDeploymentRoutingPolicy(a, s.dep.ID, policy); err != nil {
 		return nil, internal(err)
 	}
 	s.dep.RoutingPolicy = policy
@@ -90,7 +90,7 @@ func (s *Settings) SetRoutingPolicy(policy string) (*store.Deployment, error) {
 // waits; a threshold of 0 keeps the stored one. Only a model the checker can
 // probe has it turned on; a model that cannot be read is not one. The next
 // round of checks follows the change. It answers the deployment under it.
-func (s *Settings) SetHealthCheck(req dto.HealthCheckRequest) (*store.Deployment, error) {
+func (s *Settings) SetHealthCheck(a store.Audit, req dto.HealthCheckRequest) (*store.Deployment, error) {
 	threshold := s.dep.HealthCheckThresholdSec
 	if req.ThresholdSec != 0 {
 		if !store.ValidHealthCheckThresholdSec(req.ThresholdSec) {
@@ -104,7 +104,7 @@ func (s *Settings) SetHealthCheck(req dto.HealthCheckRequest) (*store.Deployment
 			return nil, invalid(healthUncheckableError())
 		}
 	}
-	if err := s.c.store.SetDeploymentHealthCheck(s.dep.ID, req.Enabled, threshold); err != nil {
+	if err := s.c.store.SetDeploymentHealthCheck(a, s.dep.ID, req.Enabled, threshold); err != nil {
 		return nil, internal(err)
 	}
 	s.dep.HealthCheck, s.dep.HealthCheckThresholdSec = req.Enabled, threshold
@@ -114,14 +114,14 @@ func (s *Settings) SetHealthCheck(req dto.HealthCheckRequest) (*store.Deployment
 // SetTokenize sets whether the gateway forwards the tokenize routes to the
 // deployment's engine; the request must say which. It answers the deployment
 // under the change.
-func (s *Settings) SetTokenize(req dto.TokenizeRequest) (*store.Deployment, error) {
+func (s *Settings) SetTokenize(a store.Audit, req dto.TokenizeRequest) (*store.Deployment, error) {
 	if req.Enabled == nil {
 		return nil, invalid(productError(messages.ErrorFieldInvalid, "enabled is required", map[string]any{
 			"field":  "enabled",
 			"detail": "enabled must be true or false",
 		}))
 	}
-	if err := s.c.store.SetDeploymentTokenize(s.dep.ID, *req.Enabled); err != nil {
+	if err := s.c.store.SetDeploymentTokenize(a, s.dep.ID, *req.Enabled); err != nil {
 		return nil, internal(err)
 	}
 	s.dep.TokenizeDisabled = !*req.Enabled
@@ -130,11 +130,11 @@ func (s *Settings) SetTokenize(req dto.TokenizeRequest) (*store.Deployment, erro
 
 // SetNodeReplacement sets how long a node running one of the deployment's
 // replicas may stay offline before the replica moves to another node.
-func (s *Settings) SetNodeReplacement(req dto.NodeReplacement) error {
+func (s *Settings) SetNodeReplacement(a store.Audit, req dto.NodeReplacement) error {
 	if req.AfterSec != 0 && (req.AfterSec < nodeReplaceMinSec || req.AfterSec > nodeReplaceMaxSec) {
 		return invalid(productError(messages.ErrorNodeReplacementInvalid, fmt.Sprintf("after_sec is 0 (never) or %d to %d", nodeReplaceMinSec, nodeReplaceMaxSec), map[string]any{"minimum": nodeReplaceMinSec, "maximum": nodeReplaceMaxSec}))
 	}
-	if err := s.c.store.SetDeploymentNodeReplaceAfter(s.dep.ID, req.AfterSec); err != nil {
+	if err := s.c.store.SetDeploymentNodeReplaceAfter(a, s.dep.ID, req.AfterSec); err != nil {
 		return internal(err)
 	}
 	return nil

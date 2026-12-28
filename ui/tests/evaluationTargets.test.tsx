@@ -7,7 +7,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "Document", "KeyboardEvent", "HTMLBodyElement"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "SVGElement", "Element", "Node", "NodeFilter", "MutationObserver", "ShadowRoot", "Document", "KeyboardEvent", "HTMLBodyElement"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
@@ -50,6 +50,7 @@ await i18n.use(initReactI18next).init({
 
 const { MemoryRouter, Route, Routes } = await import("react-router-dom");
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
+const { default: userEvent } = await import("@testing-library/user-event");
 const { api } = await import("../src/api.ts");
 const { default: EvaluationsPage } = await import("../src/pages/EvaluationsPage.tsx");
 const { default: EvaluationDetailPage } = await import("../src/pages/evaluations/EvaluationDetailPage.tsx");
@@ -151,10 +152,10 @@ test("the wizard offers one page of running deployments and online nodes and sea
 	// The server is the default origin: a managed deployment is measured
 	// through the gateway, which is also the only end-to-end path for
 	// multi-instance and PD deployments.
-	assert.ok(within(origin.closest(".ant-select") as HTMLElement).getByText("Server"));
-	fireEvent.mouseDown(origin);
-  await waitFor(() => assert.ok(document.querySelector(`.ant-select-item-option[title="${evaluations.wizard.targetNode} · target-box"]`)));
-  assert.equal(document.querySelector(`.ant-select-item-option[title="${evaluations.wizard.computeNode} · bench-box"]`), null);
+	assert.equal((origin as HTMLInputElement).value, "Server");
+	await userEvent.setup().click(origin);
+  await screen.findByRole("option", { name: `${evaluations.wizard.targetNode} · target-box` });
+  assert.equal(screen.queryAllByRole("option", { name: `${evaluations.wizard.computeNode} · bench-box` }).length, 0);
   assert.ok(detailQueries.length > 0);
   assert.deepEqual([...new Set(detailQueries)], [7], "detail refreshes never scan the deployment fleet");
   assert.ok(nodeDetailQueries.length > 0);
@@ -169,8 +170,8 @@ test("a preset deployment beyond the first page is looked up so the wizard can n
   api.deployment = async (id: number) => { lookedUp = id; return { ...item(id, "far-away-service", "node-9"), instances: [] } as never; };
   wrap("/evaluations?create=saturation&deployment_id=999", <EvaluationsPage />);
   await waitFor(() => assert.equal(lookedUp, 999));
-  const field = (await screen.findByRole("combobox", { name: evaluations.wizard.service })).closest(".ant-select") as HTMLElement;
-  await waitFor(() => assert.ok(within(field).getByText("far-away-service")));
+  const field = (await screen.findByRole("combobox", { name: evaluations.wizard.service })) as HTMLInputElement;
+  await waitFor(() => assert.equal(field.value, "far-away-service"));
 });
 
 test("the evaluation detail fetches wizard choices only once a rerun opens it", async () => {

@@ -23,6 +23,12 @@ decision	internal/server/hub/image_direct_sync.go
 decision	internal/server/hub/image_archive_relay.go
 decision	internal/server/deploy/startup_budget.go
 
+# Built-in inference templates and runner-image matrix changes require a
+# companion gpuworks-artifacts record (plan.md with decision/rejected and
+# real-hardware verification evidence) before merge.
+decision	internal/server/inferencecatalog/seed/catalog/models/**/model.yaml
+decision	build/runner-images/matrix.yaml
+
 # Rules and the checks that enforce them. Changing one is a rule change, and
 # the record says what was relaxed or tightened and why.
 decision	build/runner-images/README.md

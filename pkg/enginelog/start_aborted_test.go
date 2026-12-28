@@ -88,3 +88,61 @@ func TestStartAbortedIsWhatSGLangSaysWhenAChildFailed(t *testing.T) {
 		}
 	}
 }
+
+func TestStartAbortedIgnoresExitCleanupAndPreservesGenuinePermissionError(t *testing.T) {
+	const (
+		wantRuntime = "RuntimeError: Unsupport run graph with different stream."
+		wantPerm    = "PermissionError: [Errno 13] Permission denied: '/models/qwen3/model.safetensors'"
+	)
+
+	withCleanup := strings.Join([]string{
+		"[2026-12-25 14:00:00 TP0] Scheduler hit an exception: Traceback (most recent call last):",
+		`  File "/usr/local/lib/python3.12/dist-packages/sglang/srt/managers/scheduler.py", line 210, in run_scheduler_process`,
+		"    scheduler.event_loop_normal()",
+		wantRuntime,
+		"[2026-12-25 14:00:01] SIGQUIT received. sigterm_handler called because one child failed.",
+		"Traceback (most recent call last):",
+		`  File "/usr/lib/python3.12/multiprocessing/process.py", line 317, in _bootstrap`,
+		"    util._exit_function()",
+		`  File "/usr/lib/python3.12/multiprocessing/util.py", line 360, in _exit_function`,
+		"    p._popen.terminate()",
+		`  File "/usr/lib/python3.12/multiprocessing/popen_fork.py", line 58, in _send_signal`,
+		"    os.kill(self.pid, sig)",
+		"PermissionError: [Errno 13] Permission denied",
+	}, "\n") + "\n"
+
+	cause, ok := StartAborted(DialectSGLang, withCleanup)
+	if !ok || cause != wantRuntime {
+		t.Fatalf("with exit-cleanup traceback: aborted=%v cause=%q, want true / %q", ok, cause, wantRuntime)
+	}
+
+	genuinePerm := strings.Join([]string{
+		"[2026-12-25 14:00:00 TP0] Scheduler hit an exception: Traceback (most recent call last):",
+		`  File "/usr/local/lib/python3.12/dist-packages/sglang/srt/model_loader/loader.py", line 88, in load_weights`,
+		`    with open(path, "rb") as f:`,
+		wantPerm,
+		"[2026-12-25 14:00:01] SIGQUIT received. sigterm_handler called because one child failed.",
+	}, "\n") + "\n"
+
+	cause, ok = StartAborted(DialectSGLang, genuinePerm)
+	if !ok || cause != wantPerm {
+		t.Fatalf("genuine PermissionError: aborted=%v cause=%q, want true / %q", ok, cause, wantPerm)
+	}
+
+	cleanupOnly := strings.Join([]string{
+		"[2026-12-25 14:00:01] SIGQUIT received. sigterm_handler called because one child failed.",
+		"Traceback (most recent call last):",
+		`  File "/usr/lib/python3.12/multiprocessing/process.py", line 317, in _bootstrap`,
+		"    util._exit_function()",
+		`  File "/usr/lib/python3.12/multiprocessing/util.py", line 360, in _exit_function`,
+		"    p._popen.terminate()",
+		`  File "/usr/lib/python3.12/multiprocessing/popen_fork.py", line 58, in _send_signal`,
+		"    os.kill(self.pid, sig)",
+		"PermissionError: [Errno 13] Permission denied",
+	}, "\n") + "\n"
+
+	cause, ok = StartAborted(DialectSGLang, cleanupOnly)
+	if !ok || cause != "" {
+		t.Fatalf("exit-cleanup-only traceback: aborted=%v cause=%q, want true / empty", ok, cause)
+	}
+}

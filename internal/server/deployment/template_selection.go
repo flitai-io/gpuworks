@@ -59,6 +59,12 @@ type templateSelection struct {
 	// resolved to (resolveRankWeights).
 	WeightRanks int
 	RankWeights []deploy.RankWeight
+
+	// pendingRankModels and pendingComponentModels hold resolved in-memory
+	// models when previewWeights defers registration to the deployment create
+	// transaction (ADR 0104 decision 2).
+	pendingRankModels      map[int]*store.Model
+	pendingComponentModels map[string]map[int]*store.Model
 }
 
 func missingTemplate(id uint) error {

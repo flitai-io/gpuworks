@@ -26,6 +26,7 @@ The mixed FP8/FP4 checkpoint is about 510.3 GB. This template carries recipes fo
 | `fp4-deepinfer-nvidia-blackwell-ep` | 4 or 8× B200/B300 (one node) | Expert parallel and attention data parallel over every GPU; automatic placement prefers the whole 8-GPU node; no RDMA NIC needed |
 | `fp4-deepinfer-nvidia-blackwell-ep-multinode` | B200/B300, 4 or 8 per node, 2+ nodes | Expert parallel across nodes; needs a host-RDMA compute network |
 | `int8-vllm-ascend-a3-tp4-dp4` | A3/910C × 16 logical dies | 1017 W8A8, DP4 × TP4, 150K context, ~781.5 GB of weights; Engram tables in host memory |
+| `w8a8-vllm-ascend-910b-pcp8-1p1d-mooncake-dspark` | 4 arm64 hosts with 8× 910B (A2, 64 GiB) each | INT8 W8A8 text generation, 1P1D (`cann9.2-910b-vllm0.32.0rc1-r3`). Prefill PCP8 × TP2, decode DP8 × TP2, `MooncakeHybridConnector` KV transfer, DSpark (K=5); see caveat below |
 | `w4a8-vllm-ascend-910b-tp8` | 8× 910B (A2), 64 GiB each | 1017 W4A8 (Eco-Tech), TP8 + expert parallelism, 1M context, 64 concurrent sequences, no speculative decoding; Engram tables in host memory |
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark (GB10) × 4, 1 GPU per node, **RoCE switch** | pico spark-max, lossless profile (output exact), TP4; 126 session slots: one with 1M context, 125 with 64K; speculative decoding, copy drafts and the `prediction` field; all four boxes on one RoCE switch (`--topology switch`) |
 | `fp8-pico-nvidia-gb10-tp4-max-speed` | DGX Spark (GB10) × 4, 1 GPU per node, **RoCE switch** | The same engine and weights with the recipe's max-speed profile (`--profile max-speed`): FP4 decode weights, pruned experts and a relaxed draft gate. About 1.6–1.9× the lossless throughput at every concurrency; output is no longer exact (HumanEval 94.5% against 97.6% lossless) |
@@ -45,6 +46,11 @@ shared Engram tables can be registered and pinned; the host needs enough free RA
 
 On 2026-10-23 the profile passed platform health, `/v1/models` and a real chat
 request on 16× 910C with native Docker. That result does not extend to runveil.
+
+## Ascend 910B (A2) 1P1D prerequisites (`w8a8-vllm-ascend-910b-pcp8-1p1d-mooncake-dspark`)
+
+- **Topology & hardware**: four `arm64` hosts with 8× 64 GiB Ascend 910B (Atlas A2) NPUs each (two nodes for prefill running `PCP8 × TP2` eagerly, two nodes for decode running `DP8 × TP2` with 4 local DP ranks per node and `FULL_DECODE_ONLY` graphs), pinned to `cann9.2-910b-vllm0.32.0rc1-r3` (`sha256:d4aa2da8…`, `r3` AscendC kernels verified on Ascend 910B4 `aarch64`, driver `26.0.rc1`). Both roles keep Engram tables in host memory (`shm_bytes: 256 GiB`, `memlock_unlimited: true`).
+- **`MooncakeHybridConnector` fail-open caveat**: `pd_mode: vllm-ascend-mooncake-hccl` normally injects `MooncakeConnectorV1`, whose KV handoff errors fail closed with HTTP 500 so GPUWorks can fall back. Because vLLM-Ascend `v0.32.0rc1` PCP8/DP8 requires `MooncakeHybridConnector`, the bundled launcher (`assets/dsv41-ascend-910b-1p1d.tar.gz`) rewrites `--kv-transfer-config` to `MooncakeHybridConnector`. On a KV transfer failure `MooncakeHybridConnector` can fail open and return HTTP 200 with corrupted output, so the mode's HTTP-500 fail-closed fallback does not apply.
 
 ## Ascend 910B (A2) measurements
 

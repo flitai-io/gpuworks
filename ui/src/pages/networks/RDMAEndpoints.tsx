@@ -1,21 +1,27 @@
-import { Button as ActionButton } from "../../components/ui/button";
-import { useState } from "react";
-import { Button, Checkbox, Popconfirm, Select, Space, Tag, Tooltip, Typography, message } from "antd";
-import { ExclamationCircleFilled, PlusOutlined } from "@ant-design/icons";
+import { TableAction } from "@/components/resourceTable/TableAction";
+import { useRef, useState } from "react";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../../ui-kit/Select";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { message } from "../../ui-kit/feedback";
+import { Spinner } from "../../ui-kit/Spinner";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api";
 import type { NetworkDetail, NetworkNode, NetworkRail, NetworkType, NodeNetworks } from "../../networkTypes";
-import { hasUBPort, isAcceleratorRDMA, railAddress, railAddressTitle, railGapText } from "./networkDisplay";
+import { hasUBPort, isAcceleratorRDMA, railAddress, railAddressTitle, railGapText, WarningIcon } from "./networkDisplay";
 
 /** "auto" or "manual", with a way back to auto when manual. */
 function SourceTag({ source, onReset, busy }: { source?: string; onReset?: () => void; busy?: boolean }) {
   const { t } = useTranslation("networks");
-  if (source !== "manual") return <Tag>{t("rail.auto")}</Tag>;
+  if (source !== "manual") return <Badge size="sm">{t("rail.auto")}</Badge>;
   return (
-    <Space size={0} wrap>
-      <Tag color="blue">{t("rail.manual")}</Tag>
-      {onReset && <Button type="link" size="small" loading={busy} onClick={onReset}>{t("rail.reset")}</Button>}
-    </Space>
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <Badge size="sm" color="blue">{t("rail.manual")}</Badge>
+      {onReset && <Button variant="link" size="sm" loading={busy} onClick={onReset}>{t("rail.reset")}</Button>}
+    </span>
   );
 }
 
@@ -43,20 +49,21 @@ export function RemoveHCAButton({ network, hca, nodeUUID, nodeName, onChanged, l
     }
   };
   return (
-    <Popconfirm
+    <ConfirmPopover
       title={t(isAcceleratorRDMA(network.type) ? "rail.removeCardTitle" : "rail.removeTitle", { hca })}
-      description={<Checkbox checked={onlyThis} onChange={(e) => setOnlyThis(e.target.checked)}>{t("rail.onlyNode", { node: nodeName })}</Checkbox>}
       onConfirm={remove}
-      onOpenChange={(open) => { if (open) setOnlyThis(false); }}
-      okText={t("rail.confirm")}
+      confirmText={t("rail.confirm")}
       cancelText={t("actions.cancel")}
+      // Every opening starts from the default, which is every node.
+      trigger={label
+        ? <TableAction icon="unlink" danger label={label} onClick={() => setOnlyThis(false)} />
+        : <Button size="sm" variant="link" className="text-fg-danger" aria-label={t("rail.remove", { hca })} onClick={() => setOnlyThis(false)}>{t("actions.remove", { ns: "common" })}</Button>}
     >
-      {label
-        ? <Button size="small" danger>{label}</Button>
-        : <ActionButton variant="link" size="sm" className="text-fg-danger" aria-label={t("rail.remove", { hca })}>
-            {t("actions.remove", { ns: "common" })}
-          </ActionButton>}
-    </Popconfirm>
+      <label className="flex cursor-pointer items-start gap-2 text-body text-fg-default">
+        <Checkbox className="mt-0.5" aria-label={t("rail.onlyNode", { node: nodeName })} checked={onlyThis} onCheckedChange={(checked) => setOnlyThis(checked)} />
+        <span className="min-w-0 [overflow-wrap:anywhere]">{t("rail.onlyNode", { node: nodeName })}</span>
+      </label>
+    </ConfirmPopover>
   );
 }
 
@@ -91,17 +98,22 @@ function InventoryPicker({ state, options, placeholder, emptyMessage, onClose, o
 }) {
   const { t } = useTranslation("networks");
   const { inventory, loading, failed, load } = state;
-  if (!loading && (failed || !inventory?.inventory_reported || options.length === 0)) {
-    const message = failed ? t("rail.inventoryReadFailed") : !inventory?.inventory_reported ? t("rail.inventoryPending") : emptyMessage;
-    return <span className="inline-flex flex-wrap items-center gap-2">
-      <span role={failed ? "alert" : "status"}>{message}</span>
-      <Button size="small" onClick={load}>{t("detail.retry")}</Button>
-      <Button size="small" type="text" onClick={onClose}>{t("actions.cancel")}</Button>
+  const cancel = useRef<HTMLButtonElement>(null);
+  if (loading || failed || !inventory?.inventory_reported || options.length === 0) {
+    const text = failed ? t("rail.inventoryReadFailed") : !inventory?.inventory_reported ? t("rail.inventoryPending") : emptyMessage;
+    // The focus stays in here until the ports can be picked, so Escape leaves
+    // the picker and not the drawer it is in.
+    return <span className="inline-flex flex-wrap items-center gap-2"
+      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
+      {loading ? <Spinner label={t("rail.inventoryLoading")} /> : <span role={failed ? "alert" : "status"}>{text}</span>}
+      {!loading && <Button size="sm" variant="secondary" onClick={() => { cancel.current?.focus(); void load(); }}>{t("detail.retry")}</Button>}
+      <Button ref={cancel} autoFocus size="sm" variant="ghost" onClick={onClose}>{t("actions.cancel")}</Button>
     </span>;
   }
-  return <Select autoFocus size="small" className="w-64 max-w-full" open loading={loading}
-    aria-label={placeholder} placeholder={placeholder} options={options} notFoundContent={t("rail.inventoryLoading")}
-    onOpenChange={open => { if (!open) onClose(); }} onSelect={onSelect} />;
+  return <Select open size="sm" value="" onValueChange={onSelect} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <SelectTrigger aria-label={placeholder} placeholder={placeholder} className="w-64 max-w-full" />
+    <SelectContent aria-label={placeholder}>{options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+  </Select>;
 }
 
 /** An RDMA network's rails on one node: each with its address, removable, and a way to add one. */
@@ -146,11 +158,11 @@ export function RailsCell({ network, node, onChanged }: { network: NetworkDetail
             emptyMessage={t(ports.length ? "rail.allPortsUsed" : "rail.noReportedPorts")}
             onClose={() => setAdding(false)} onSelect={hca => edit({ op: "add", hca, node_uuid: node.node_uuid })} />
         ) : (
-          <Button size="small" type="dashed" icon={<PlusOutlined />} disabled={busy} onClick={() => { load(); setAdding(true); }}>{t(accelerator ? "rail.addCard" : "rail.add")}</Button>
+          <Button size="sm" variant="tertiary" dashed leadingIcon={ConsoleIcon.add} disabled={busy} onClick={() => { load(); setAdding(true); }}>{t(accelerator ? "rail.addCard" : "rail.add")}</Button>
         )}
         <SourceTag source={node.hca_source} busy={busy} onReset={() => edit({ op: "reset", node_uuid: node.node_uuid })} />
       </div>
-      {node.hcas.length === 0 ? <Typography.Text type="secondary">—</Typography.Text> : (
+      {node.hcas.length === 0 ? <span className="text-fg-muted">—</span> : (
         <ul aria-label={railAddressTitle(t, network.type)} className="m-0 grid max-h-60 list-none gap-1 overflow-y-auto p-0">
           {node.hcas.map((rail) => (
             <li key={rail.name}>
@@ -171,13 +183,9 @@ export function RailLine({ rail, type, children }: { rail: NetworkRail; type?: N
   const gap = railGapText(t, rail.gap, type);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
-      <Typography.Text code>{rail.name}</Typography.Text>
-      <Typography.Text type="secondary">{railAddress(rail)}</Typography.Text>
-      {gap && (
-        <Tooltip title={gap}>
-          <ExclamationCircleFilled role="img" aria-label={gap} tabIndex={0} style={{ color: "var(--warning)" }} />
-        </Tooltip>
-      )}
+      <code className="font-mono text-body">{rail.name}</code>
+      <span className="text-fg-muted">{railAddress(rail)}</span>
+      {gap && <WarningIcon text={gap} />}
       {children}
     </div>
   );
@@ -221,7 +229,7 @@ export function BootstrapCell({ network, node, onChanged }: { network: NetworkDe
         <InventoryPicker state={state} options={options} placeholder={t("rail.pickInterface")} emptyMessage={t("rail.noAddressedInterface")}
           onClose={() => setEditing(false)} onSelect={save} />
       ) : (
-        <ActionButton size="sm" variant="link" className="text-body" disabled={busy} onClick={() => { load(); setEditing(true); }}>{t("rail.changeBootstrap")}</ActionButton>
+        <Button size="sm" variant="link" className="text-body" disabled={busy} onClick={() => { load(); setEditing(true); }}>{t("rail.changeBootstrap")}</Button>
       )}
       <SourceTag source={node.bootstrap_source} busy={busy} onReset={attachment ? () => save("") : undefined} />
     </div>

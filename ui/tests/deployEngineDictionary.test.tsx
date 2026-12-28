@@ -1,3 +1,5 @@
+import { clickable, pressInList } from "./helpers/zeronSelect.ts";
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -83,12 +85,18 @@ await i18n.use(initReactI18next).init({
   defaultNS: "common",
   interpolation: { escapeValue: false },
 });
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal", "NodeFilter", "HTMLInputElement", "HTMLButtonElement", "ShadowRoot"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
+dom.window.HTMLElement.prototype.setPointerCapture = () => {};
+dom.window.HTMLElement.prototype.releasePointerCapture = () => {};
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
 type EngineProfile = import("../src/api.ts").EngineProfile;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployQuickForm = (
   await import("../src/pages/deploy/DeployQuickForm.tsx")
 ).default;
@@ -161,14 +169,13 @@ test("the published dictionary names every disk tier companion by dependency", (
 });
 
 test("the SGLang cache-report ON default reaches evaluation and eager is a direct feature", () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: "sglang", command_mode: "engine" });
     form = instance;
     return (
-      <Form
+      <DeploymentForm
         form={instance}
-        initialValues={{ engine: "sglang", command_mode: "engine" }}
       >
         <DeployQuickForm
           templates={[]}
@@ -179,7 +186,7 @@ test("the SGLang cache-report ON default reaches evaluation and eager is a direc
           images={[]}
           result={null}
         />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -212,14 +219,13 @@ test("the SGLang cache-report ON default reaches evaluation and eager is a direc
 });
 
 test("the quick form's KV cards are live against the published quick form whitelist", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: "vllm", command_mode: "engine" });
     form = instance;
     return (
-      <Form
+      <DeploymentForm
         form={instance}
-        initialValues={{ engine: "vllm", command_mode: "engine" }}
       >
         <DeployQuickForm
           templates={[]}
@@ -230,7 +236,7 @@ test("the quick form's KV cards are live against the published quick form whitel
           images={[]}
           result={null}
         />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -272,14 +278,14 @@ test("the quick form's KV cards are live against the published quick form whitel
 });
 
 test("the expert performance step's KV switches are live against the published dictionary", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm();
     form = instance;
     return (
-      <Form form={instance} layout="vertical">
+      <DeploymentForm form={instance}>
         <DeployPerformanceStep profile={vllm} engine="vllm" model={model} />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -301,7 +307,7 @@ test("the expert performance step's KV switches are live against the published d
   const [memorySwitch, diskSwitch] = tierSwitches;
   assert.equal(memorySwitch.getAttribute("aria-checked"), "false");
   assert.equal(
-    diskSwitch.hasAttribute("disabled"),
+    diskSwitch.hasAttribute("data-disabled"),
     true,
     "the disk tier waits for the memory tier",
   );
@@ -312,7 +318,7 @@ test("the expert performance step's KV switches are live against the published d
   );
   assert.equal(form!.getFieldValue("kv_offloading_size"), undefined);
   await user.type(screen.getByLabelText("KV Offload to Memory"), "32");
-  await waitFor(() => assert.equal(diskSwitch.hasAttribute("disabled"), false));
+  await waitFor(() => assert.equal(diskSwitch.hasAttribute("data-disabled"), false));
 
   await user.click(diskSwitch);
   await waitFor(() =>
@@ -348,9 +354,9 @@ test("the disk tier's capacity ceiling follows the server-owned dependency", asy
 
   render(
     <I18nextProvider i18n={i18n}>
-      <Form layout="vertical" initialValues={{ kv_offloading_size: 32 }}>
+      <DeploymentForm form={createDeployForm({ kv_offloading_size: 32 })}>
         <DeployPerformanceStep profile={vllm} engine="vllm" model={model} />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>,
   );
   const diskSwitch = (
@@ -368,7 +374,7 @@ test("the disk tier's capacity ceiling follows the server-owned dependency", asy
 test("SGLang logging is visible in Features, defaults from the real dictionary, and retains Unset across modes", async () => {
   const profile = engines.find((item) => item.name === "sglang")!;
   const spec = profile.param_specs!.find((item) => item.key === "log_level")!;
-  let form: FormInstance;
+  let form: DeployFormInstance;
   function Host({
     expert = false,
     manual = false,
@@ -376,13 +382,12 @@ test("SGLang logging is visible in Features, defaults from the real dictionary, 
     expert?: boolean;
     manual?: boolean;
   }) {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: "sglang", command_mode: "engine" });
     form = instance;
     return (
       <I18nextProvider i18n={i18n}>
-        <Form
+        <DeploymentForm
           form={instance}
-          initialValues={{ engine: "sglang", command_mode: "engine" }}
         >
           {expert ? (
             <DeployPerformanceStep
@@ -412,7 +417,7 @@ test("SGLang logging is visible in Features, defaults from the real dictionary, 
           >
             Change command mode
           </button>
-        </Form>
+        </DeploymentForm>
       </I18nextProvider>
     );
   }
@@ -445,13 +450,11 @@ test("SGLang logging is visible in Features, defaults from the real dictionary, 
   await waitFor(() => assert.equal(form!.getFieldValue("log_level"), "info"));
   const user = userEvent.setup({ document: dom.window.document });
   const select = screen.getByRole("combobox", { name: label });
-  fireEvent.mouseDown(
-    select.closest(".ant-select")!.querySelector(".ant-select-selector")!,
-  );
+  await user.click(select);
   await user.click(
-    screen
-      .getAllByText(deployLocale.workbench.unset)
-      .find((el) => el.closest(".ant-select-item-option"))!,
+    await clickable(() => screen
+      .queryAllByText(deployLocale.workbench.unset)
+      .find((el) => el.closest("[role=option]"))),
   );
   await waitFor(() => {
     const built = buildPayload(form!.getFieldsValue(true), profile);
@@ -462,7 +465,7 @@ test("SGLang logging is visible in Features, defaults from the real dictionary, 
   view.rerender(<Host expert />);
   await waitFor(() =>
     assert.equal(
-      screen.getByRole("combobox", { name: label }).closest(".ant-select")
+      screen.getByRole("combobox", { name: label })
         ?.textContent,
       deployLocale.workbench.unset,
     ),
@@ -477,15 +480,8 @@ test("SGLang logging is visible in Features, defaults from the real dictionary, 
     ["log_level"],
   );
   const nextSelect = screen.getByRole("combobox", { name: label });
-  fireEvent.mouseDown(
-    nextSelect.closest(".ant-select")!.querySelector(".ant-select-selector")!,
-  );
-  fireEvent.keyDown(nextSelect, {
-    key: "ArrowDown",
-    code: "ArrowDown",
-    keyCode: 40,
-  });
-  fireEvent.keyDown(nextSelect, { key: "Enter", code: "Enter", keyCode: 13 });
+  await user.click(nextSelect);
+  await pressInList("ArrowDown", "Enter");
   await waitFor(() =>
     assert.equal(
       buildPayload(form!.getFieldsValue(true), profile).quick.log_level,

@@ -46,6 +46,7 @@ type OverrideRequest struct {
 	Value  *int64
 	Reason string
 	ByUser uint
+	Audit  *pstate.OverrideAudit
 }
 
 func overrideOf(r *pstate.Override) Override {
@@ -115,6 +116,10 @@ func (s *State) Override(ctx context.Context, req OverrideRequest) (Override, er
 			idx = len(b.Overrides)
 			b.Overrides = append(b.Overrides, pstate.Override{Owner: o.Owner, Kind: o.Kind, EntryKey: o.Entry, Generation: int64(o.Generation),
 				Action: o.Action, Value: copyInt(o.Value), ByUser: o.ByUser, AtMS: o.At.UnixMilli(), Reason: o.Reason})
+			for len(b.OverrideAudits) < idx {
+				b.OverrideAudits = append(b.OverrideAudits, nil)
+			}
+			b.OverrideAudits = append(b.OverrideAudits, req.Audit)
 			return nil
 		},
 		after: func(res pstate.Result, err error) {
@@ -141,7 +146,7 @@ func (s *State) Override(ctx context.Context, req OverrideRequest) (Override, er
 // leaves the override in force. The hold is reapplied after the commit. The
 // id is looked up again in the tick that commits the removal, so one a push
 // superseded meanwhile is PLUGIN_OVERRIDE_NOT_FOUND, not a removal.
-func (s *State) RemoveOverride(ctx context.Context, id int64) (Override, error) {
+func (s *State) RemoveOverride(ctx context.Context, id int64, audit ...*pstate.OverrideAudit) (Override, error) {
 	s.mu.Lock()
 	o, ok := s.overrides[id]
 	var removed Override
@@ -152,6 +157,10 @@ func (s *State) RemoveOverride(ctx context.Context, id int64) (Override, error) 
 	if !ok {
 		return Override{}, OverrideNotFound(id)
 	}
+	var oa *pstate.OverrideAudit
+	if len(audit) > 0 {
+		oa = audit[0]
+	}
 	err := s.enqueue(ctx, &op{
 		kind: removed.Kind,
 		build: func(b *pstate.Batch) error {
@@ -159,6 +168,12 @@ func (s *State) RemoveOverride(ctx context.Context, id int64) (Override, error) 
 				return OverrideNotFound(id)
 			}
 			b.DropOverrides = append(b.DropOverrides, id)
+			if oa != nil {
+				if b.DropOverrideAudits == nil {
+					b.DropOverrideAudits = map[int64]pstate.DropOverrideAudit{}
+				}
+				b.DropOverrideAudits[id] = pstate.DropOverrideAudit{Owner: removed.Owner, Audit: oa}
+			}
 			return nil
 		},
 		after: func(pstate.Result, error) {},

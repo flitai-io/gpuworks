@@ -413,6 +413,22 @@ func TestRequestQueueTimingWirePreservesUnknownZeroAndMeasured(t *testing.T) {
 	}
 }
 
+// Regression test for GWKS-1287: a request whose client left before upstream
+// response headers arrived carries status=null, outcome="client_closed",
+// result="client_closed" on the wire.
+func TestRecordDTOPreHeaderClientClosedHasNullStatusAndClientClosedResult(t *testing.T) {
+	got := recordDTO(uxrecord.Request{
+		ID: "r-pre-cancel", DeploymentID: 2, ReceivedMS: 1000, EndMS: 650,
+		Status: 0, Outcome: uxrecord.OutcomeClientClosed,
+	}, nil)
+	if got.Status != nil {
+		t.Fatalf("Status = %v, want nil when no response headers were received", *got.Status)
+	}
+	if got.Outcome != "client_closed" || got.Result != "client_closed" {
+		t.Fatalf("Outcome=%q Result=%q, want client_closed/client_closed", got.Outcome, got.Result)
+	}
+}
+
 // ADR 0120 decision 4.2: every request view names the control-plane
 // members whose records it lacks, so a member that did not answer is shown
 // as a gap, never as no requests.

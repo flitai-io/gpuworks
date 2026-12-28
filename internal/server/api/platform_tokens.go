@@ -68,7 +68,7 @@ func (a *apiHandlers) createPlatformToken(w http.ResponseWriter, r *http.Request
 		at := time.Now().UTC().AddDate(0, 0, req.ExpiresInDays)
 		expires = &at
 	}
-	full, row, err := a.inTenant(r).CreatePlatformTokenContext(r.Context(), claims.UserID, req.Name, req.Scope, expires)
+	full, row, err := a.inTenant(r).CreatePlatformTokenContext(r.Context(), a.audit(r), claims.UserID, req.Name, req.Scope, expires)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -86,7 +86,7 @@ func (a *apiHandlers) deletePlatformToken(w http.ResponseWriter, r *http.Request
 		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenIDInvalid, "invalid token id", nil)
 		return
 	}
-	row, err := a.inTenant(r).DeletePlatformTokenContext(r.Context(), claims.UserID, uint(id))
+	row, err := a.inTenant(r).DeletePlatformTokenContext(r.Context(), a.audit(r), claims.UserID, uint(id))
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return

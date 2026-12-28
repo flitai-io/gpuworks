@@ -60,6 +60,9 @@ func SyncSeed(st CatalogStore) (manifest.Result, error) {
 	return manifest.ImportOfficial(m, manifestSink{store: st}, manifest.ImportOptions{SkipConflicts: true})
 }
 
+// ManifestResult is the summary of an official image catalog import.
+type ManifestResult = manifest.Result
+
 // ImportManifest parses a system catalog manifest and applies it. This is the
 // operator path ("check for updates", an uploaded manifest): a conflict with a
 // community or custom row fails the whole import before anything is written.

@@ -1,9 +1,13 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+
+	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -77,4 +81,27 @@ func (s *Store) SetNodeAcceleratorPreference(uuid, preference string) error {
 	}
 	s.publishNode(uuid, "accelerator_preference")
 	return nil
+}
+
+// SetNodeAcceleratorPreferenceAudited stores the operator's accelerator vendor
+// choice and records the audit event in the same transaction.
+func (s *Store) SetNodeAcceleratorPreferenceAudited(ctx context.Context, by Audit, uuid, preference string) error {
+	stored, ok := NormalizeAcceleratorPreference(preference)
+	if !ok {
+		return fmt.Errorf("invalid accelerator preference %q", preference)
+	}
+	return s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		var n Node
+		if err := tx.Where("uuid = ?", uuid).First(&n).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if err := tx.Model(&Node{}).Where("id = ?", n.ID).Update("accelerator_preference", stored).Error; err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.publishNode(uuid, "accelerator_preference") })
+		return rec.ok(NodeAuditObject(&n))
+	})
 }

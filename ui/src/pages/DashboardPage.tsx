@@ -236,7 +236,7 @@ export default function DashboardPage() {
   const blocks: ReactNode[] = [computeBlock, servicesBlock, storageBlock];
 
   return <div className="dashboard-overview">
-    <PageHeader title={t("title")} description={t("overview.description")} extra={<div className="dashboard-header-meta">
+    <PageHeader title={t("title")} extra={<div className="dashboard-header-meta">
       <span className="dashboard-header-service">{t("overview.managementService")} {controlStatus === "ok"
         // A light green pill with a bright dot: the dark success text alone read as black.
         ? <Badge status="success" size="sm" leadingIcon={<span className="size-1.5 rounded-full bg-success-strong" />}>{t("overview.normal")}</Badge>

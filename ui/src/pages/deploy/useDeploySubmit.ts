@@ -1,6 +1,6 @@
+import { message } from "../../ui-kit/feedback";
+import { type DeployFormInstance } from "../../ui-kit/form/DeployForm";
 import { useRef, useState } from "react";
-import { message } from "antd";
-import type { FormInstance } from "antd";
 import { useTranslation } from "react-i18next";
 import type { CommunityEvaluation, EngineProfile, Model, Node } from "../../api";
 import { api } from "../../api";
@@ -32,7 +32,7 @@ export default function useDeploySubmit({
   evaluating,
   onCreated,
 }: {
-  form: FormInstance;
+  form: DeployFormInstance;
   nodes: Node[];
   engineProfile?: EngineProfile;
   selectedModel?: Model;
@@ -77,7 +77,7 @@ export default function useDeploySubmit({
     try {
       await form.validateFields();
     } catch (error) {
-      // AntD has already placed these validation errors at their fields.
+      // The form has already placed these validation errors at their fields.
       // The button does not consume a rejected submit promise.
       if (
         error && typeof error === "object" &&

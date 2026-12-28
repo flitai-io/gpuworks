@@ -28,12 +28,12 @@ import subprocess
 import sys
 import time
 import traceback
-from urllib.parse import urlsplit, unquote
+from urllib.parse import parse_qs, unquote, urlsplit
 import uuid
 
 from playwright.sync_api import expect, sync_playwright
 from benchmark_fixture import BenchmarkEndpoint
-from benchmark_support import strings, format_text, finish_environment, close_browser
+from benchmark_support import strings, format_text, spelled, finish_environment, close_browser
 from local_browser_fixture import Artifacts, LocalServer, ROOT, digest, ADMIN_PASSWORD
 from platform_token_read_revoke import button, check
 
@@ -85,9 +85,10 @@ def seed_runs(context, server, fixture, artifacts, report):
 
     The tokenizer is imported through the route the wizard's upload control uses,
     so a generated token-length workload runs offline instead of downloading
-    somebody else's repository. The five failed runs get a local path that does
-    not exist: the run is still accepted with 202 and then ends in failed, which
-    is what a mixed batch needs.
+    somebody else's repository. The five failed runs name a model the
+    endpoint does not serve and warm up first: the run is still accepted with
+    202 and ends in failed when its warmup is refused, which is what a mixed
+    batch needs. Without a warmup it would end in done, every request failed.
     """
     vocabulary = {character: index for index, character in enumerate(
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,!?-")}
@@ -99,9 +100,8 @@ def seed_runs(context, server, fixture, artifacts, report):
                                     headers={"Content-Type": "application/json"})
     check(imported.status == 200, f"tokenizer import failed: {imported.status}")
     tokenizer = imported.json()["tokenizer_ref"]
-    check(str(tokenizer).startswith(str(artifacts.private)),
-          f"the imported tokenizer is not a server-local path: {tokenizer}")
-    missing = str(artifacts.directory / "absent-tokenizer" / "tokenizer.json")
+    check(str(tokenizer).startswith("artifact://"),
+          f"the imported tokenizer is not named by its content: {tokenizer}")
     done, failed = [], []
     for index in range(DONE_RUNS):
         name = f"sel-{report['run_id']}-ok-{index:02d}"
@@ -111,8 +111,10 @@ def seed_runs(context, server, fixture, artifacts, report):
         done.append(response.json()["id"])
     for index in range(FAILED_RUNS):
         name = f"sel-{report['run_id']}-bad-{index:02d}"
-        response = context.request.post(server.base + BENCHMARKS,
-                                        data=json.dumps(seed_body(fixture, name, missing)))
+        body = seed_body(fixture, name, tokenizer)
+        body["model"] = "absent-model"
+        body["search"]["warmup_requests"] = 1
+        response = context.request.post(server.base + BENCHMARKS, data=json.dumps(body))
         check(response.status == 202, f"seeding {name} failed: {response.status}")
         failed.append(response.json()["id"])
     deadline = time.time() + 180
@@ -211,7 +213,7 @@ def test_batch_selection(page, context, server, artifacts, report, locale, fixtu
 
     def total_text():
         """The footer's total, which DataTablePagination rewrites as the count changes."""
-        return page.get_by_text(re.compile(r"^\d+ (items?|条)$")).first
+        return page.get_by_text(spelled(total_template, common["resourceTable"]["total_one"])).first
 
     expect(total_text()).to_have_text(format_text(total_template, count=total_rows))
     prefix, suffix = compare_template.split("{{count}}")
@@ -317,6 +319,32 @@ def test_batch_selection(page, context, server, artifacts, report, locale, fixtu
     check(compare.first.inner_text() == format_text(compare_template, count=0),
           "clearing the last row does not read as zero")
 
+    # The search box asks the server, which searches every page: a run of the last
+    # page is found from the first, and the footer counts what the API counts.
+    search = page.get_by_role("searchbox", name=ui["list"]["search"], exact=True)
+    wanted = min(list_runs(context, server)["items"], key=lambda run: run["id"])
+    check(wanted["id"] not in page1, "the oldest run is already on the first page")
+
+    def searched(value):
+        with page.expect_response(lambda r: urlsplit(r.url).path == "/api/v1/benchmarks"
+                                  and parse_qs(urlsplit(r.url).query).get("q") == [value]) as caught:
+            search.fill(value)
+        check(caught.value.status == 200, f"the search answered {caught.value.status}")
+        return caught.value.json()["total"]
+
+    matches = searched(wanted["name"])
+    expect(box(wanted["id"])).to_be_visible()
+    expect(total_text()).to_have_text(re.compile(rf"(^|\s){matches}\s"))
+    check(matches < total_rows, "the search narrowed nothing")
+    check(searched("no-such-evaluation") == 0, "an unmatched search found runs")
+    expect(page.get_by_text(ui["list"]["noMatch"], exact=True)).to_be_visible()
+    page.locator('[data-slot="table-body"]').get_by_role(
+        "button", name=common["picker"]["clear"], exact=True).click()
+    expect(search).to_have_value("")
+    expect(total_text()).to_have_text(format_text(total_template, count=total_rows))
+    check(row_keys() == page1, "clearing the search did not bring the first page back")
+    report["search"] = {"found": wanted["id"], "matches": matches, "cleared": True}
+
     # 11.5 select all: the measured scope answer. The header box is pressed while
     # the list holds twenty-one rows and the page shows ten of them.
     header().check()
@@ -419,6 +447,9 @@ def test_batch_selection(page, context, server, artifacts, report, locale, fixtu
     check(set(cross_ids) == set(kept) | {added},
           f"compare emitted {cross_ids} for the selection {kept} + {added}")
     report["paging"]["emitted_ids"] = cross_ids
+    # The address changes before the comparison is loaded; going back earlier never leaves the list.
+    expect(page.get_by_role("heading", level=3).filter(
+        has_text=report["seeded"]["names"][added])).to_have_count(1)
     page.go_back()
     page.wait_for_timeout(700)
     check(compare_count() == 0, "coming back from a comparison kept a stale selection")
@@ -473,9 +504,9 @@ def test_batch_selection(page, context, server, artifacts, report, locale, fixtu
     check(set(hidden_ids) == set(filtered_page[:2]),
           f"compare emitted {hidden_ids} instead of the hidden selection {filtered_page[:2]}")
     for run_id in filtered_page[:2]:
-        expect(page.locator(".ant-card-head-title").filter(
+        expect(page.get_by_role("heading", level=3).filter(
             has_text=report["seeded"]["names"][run_id])).to_have_count(1)
-    check(page.locator(".ant-alert-error").count() == 0,
+    check(page.locator("[data-slot=alert][data-status=danger]").count() == 0,
           "a readable hidden selection reported a load failure")
     report["compare_hidden_selection"] = {"ids": hidden_ids,
                                           "visible": narrowed, "url": page.url}
@@ -502,7 +533,7 @@ def test_batch_selection(page, context, server, artifacts, report, locale, fixtu
     check(compare_count() == 2, "the deleted run silently left the selection")
     compare.first.click()
     page.wait_for_url(re.compile(r".*/evaluations/compare\?.*"))
-    alert = page.locator(".ant-alert-error")
+    alert = page.locator("[data-slot=alert][data-status=danger]")
     expect(alert).to_be_visible(timeout=15000)
     alert_text = alert.first.inner_text()
     check(alert_text.splitlines()[0].strip() == ui["compare"]["loadFailed"],

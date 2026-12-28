@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -67,6 +68,16 @@ func (s *Store) DrainingNodeIDs() (map[uint]bool, error) {
 // changes nothing. Cordoning or draining a held node is the operator's to
 // do, as on any other.
 func (s *Store) SetNodeScheduling(uuid string, scheduling NodeScheduling) (*Node, error) {
+	return s.setNodeScheduling(context.Background(), nil, uuid, scheduling)
+}
+
+// SetNodeSchedulingAudited sets a node's scheduling state and records the audit
+// event in the same transaction. An unchanged state records no event.
+func (s *Store) SetNodeSchedulingAudited(ctx context.Context, by Audit, uuid string, scheduling NodeScheduling) (*Node, error) {
+	return s.setNodeScheduling(ctx, &by, uuid, scheduling)
+}
+
+func (s *Store) setNodeScheduling(ctx context.Context, audit *Audit, uuid string, scheduling NodeScheduling) (*Node, error) {
 	if !scheduling.Valid() {
 		return nil, fmt.Errorf("node scheduling %q is not one of schedulable, cordoned, draining", scheduling)
 	}
@@ -74,9 +85,9 @@ func (s *Store) SetNodeScheduling(uuid string, scheduling NodeScheduling) (*Node
 	if scheduling == NodeSchedulable {
 		by = SchedulingBySelf
 	}
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB, rec *auditTx) error {
 		var n Node
-		if err := tx.Select(holdFactColumns).
+		if err := tx.Select(append([]string{"uuid", "name", "hostname", "scheduling", "scheduling_by"}, holdFactColumns...)).
 			Where("uuid = ?", uuid).Take(&n).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
@@ -88,13 +99,32 @@ func (s *Store) SetNodeScheduling(uuid string, scheduling NodeScheduling) (*Node
 				return fmt.Errorf("%w: %w", ErrNodeHeld, hold.ProductError())
 			}
 		}
-		return tx.Model(&Node{}).Where("id = ?", n.ID).
-			Updates(map[string]any{"scheduling": scheduling, "scheduling_by": by}).Error
-	})
+		if rec != nil && n.Scheduling == scheduling && n.SchedulingBy == by {
+			rec.unchanged()
+			return nil
+		}
+		if err := tx.Model(&Node{}).Where("id = ?", n.ID).
+			Updates(map[string]any{"scheduling": scheduling, "scheduling_by": by}).Error; err != nil {
+			return err
+		}
+		if rec != nil {
+			rec.afterCommit(func() { s.publishNode(uuid, NodeChangeScheduling) })
+			return rec.ok(NodeAuditObject(&n))
+		}
+		return nil
+	}
+	var err error
+	if audit != nil {
+		err = s.auditedTx(ctx, *audit, txOn(s.db), write)
+	} else {
+		err = s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
+		if err == nil {
+			s.publishNode(uuid, NodeChangeScheduling)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	s.publishNode(uuid, NodeChangeScheduling)
 	return s.NodeWithGPUs(uuid)
 }
 

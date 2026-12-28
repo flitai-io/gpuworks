@@ -14,8 +14,9 @@ import { createI18n, dom } from "./helpers/dom.ts";
 
 const { i18n, locale } = await createI18n(["deploy", "images"], "en");
 const { cleanup, render, screen, fireEvent, waitFor } = await import("@testing-library/react");
-const { Form } = await import("antd");
 const { MemoryRouter } = await import("react-router-dom");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployQuickForm = (await import("../src/pages/deploy/DeployQuickForm.tsx")).default;
 const { draftPartitionCapability } = await import("../src/pages/deploy/deployHelpers.ts");
 type EvaluateResponse = import("../src/api.ts").EvaluateResponse;
@@ -60,12 +61,12 @@ const profile = { name: "vllm", sleep: { supported: false }, quick_form_keys: []
 const model = { id: 1, name: "org/model", source_id: "org/model", input_modalities: ["text"] } as never;
 
 function renderQuick(mode: string, result: EvaluateResponse, node?: Node) {
-  let formRef: import("antd").FormInstance | undefined;
+  let formRef: DeployFormInstance | undefined;
   function Host() {
-    const [form] = Form.useForm();
+    const form = useDeployForm({ engine: "vllm", image_mode: "auto", command_mode: "engine", node_selection_mode: mode, target_vendor: "nvidia" });
     formRef = form;
     return (
-      <Form form={form} initialValues={{ engine: "vllm", image_mode: "auto", command_mode: "engine", node_selection_mode: mode, target_vendor: "nvidia" }}>
+      <DeploymentForm form={form}>
         <DeployQuickForm
           templates={[]}
           knownNodes={new Map()}
@@ -78,7 +79,7 @@ function renderQuick(mode: string, result: EvaluateResponse, node?: Node) {
           result={result}
           loading={false}
         />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(<MemoryRouter><I18nextProvider i18n={i18n}><Host /></I18nextProvider></MemoryRouter>);

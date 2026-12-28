@@ -117,25 +117,61 @@ var actionsByName = func() map[string]Action {
 }()
 
 // Audit-only names: they name the audit events of signing in and out, of what
-// people do to their own account, and of the trimming of the audit log (ADR
-// 0104), and grant or refuse nothing. They are not actions: ParseAction does
-// not know them and no route names them.
+// people do to their own account, of what an administrator does to an account
+// or a tenant,
+// and of the trimming of the audit log (ADR 0104), and grant or refuse nothing.
+// They are not actions: ParseAction does not know them, and a route whose
+// events have one of the finer names is still allowed by its own action.
 const (
-	AuditSignIn           = "auth.sign_in"
+	AuditSignIn    = "auth.sign_in"
+	AuditMFASignIn = "auth.mfa_sign_in"
+	// AuditPasswordAccepted is a right password that still needs a second
+	// factor: there is no session yet.
+	AuditPasswordAccepted = "auth.password_accepted"
 	AuditSignOut          = "auth.sign_out"
 	AuditPassword         = "auth.password"
-	AuditDisplayName      = "auth.display_name"
 	AuditMFAEnrollStart   = "auth.mfa_enroll_start"
 	AuditMFAEnrollConfirm = "auth.mfa_enroll_confirm"
 	AuditMFARemove        = "auth.mfa_remove"
 	AuditNoticesRead      = "auth.notices_read"
 	AuditTrim             = "audit.trim"
+	AuditTrimSize         = "audit.trim_size"
+	AuditRestore          = "audit.restore"
+
+	// Each part of users.manage by itself: who disabled an account must not
+	// read like who renamed it.
+	AuditUserCreate         = "users.create"
+	AuditUserRename         = "users.rename"
+	AuditUserDisable        = "users.disable"
+	AuditUserEnable         = "users.enable"
+	AuditUserLock           = "users.lock"
+	AuditUserUnlock         = "users.unlock"
+	AuditUserGrantAdmin     = "users.grant_admin"
+	AuditUserRevokeAdmin    = "users.revoke_admin"
+	AuditUserResetPassword  = "users.reset_password"
+	AuditUserResetMFA       = "users.reset_mfa"
+	AuditUserRevokeAPIKeys  = "users.revoke_api_keys"
+	AuditUserSetDisplayName = "users.set_display_name"
+	AuditUserLinkIdentity   = "users.link_identity"
+	AuditUserUnlinkIdentity = "users.unlink_identity"
+	AuditUserSetQuota       = "users.set_compute_container_quota"
+	AuditUserResetQuota     = "users.reset_compute_container_quota"
+
+	// The parts of tenants.manage.
+	AuditTenantCreate  = "tenants.create"
+	AuditTenantRename  = "tenants.rename"
+	AuditTenantDisable = "tenants.disable"
+	AuditTenantEnable  = "tenants.enable"
 )
 
 // AuditOnlyActions lists the audit-only names.
 func AuditOnlyActions() []string {
 	return []string{
-		AuditSignIn, AuditSignOut, AuditPassword, AuditDisplayName,
-		AuditMFAEnrollStart, AuditMFAEnrollConfirm, AuditMFARemove, AuditNoticesRead, AuditTrim,
+		AuditSignIn, AuditMFASignIn, AuditPasswordAccepted, AuditSignOut, AuditPassword,
+		AuditMFAEnrollStart, AuditMFAEnrollConfirm, AuditMFARemove, AuditNoticesRead, AuditTrim, AuditTrimSize, AuditRestore,
+		AuditUserCreate, AuditUserRename, AuditUserDisable, AuditUserEnable, AuditUserLock, AuditUserUnlock, AuditUserGrantAdmin, AuditUserRevokeAdmin,
+		AuditUserResetPassword, AuditUserResetMFA, AuditUserRevokeAPIKeys, AuditUserSetDisplayName, AuditUserLinkIdentity, AuditUserUnlinkIdentity,
+		AuditUserSetQuota, AuditUserResetQuota,
+		AuditTenantCreate, AuditTenantRename, AuditTenantDisable, AuditTenantEnable,
 	}
 }

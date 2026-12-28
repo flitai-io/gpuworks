@@ -97,14 +97,29 @@ func (s *Settings) SetUpdateChannel(channel string) error {
 	return save(s.channel, channel)
 }
 
+// SetUpdateChannelThrough saves the channel for the whole cluster through write.
+func (s *Settings) SetUpdateChannelThrough(ctx context.Context, channel string, write replicated.Write) error {
+	return saveThrough(ctx, s.channel, channel, write)
+}
+
 // SetAutoCheckUpdates saves the automatic update checks for the cluster.
 func (s *Settings) SetAutoCheckUpdates(on bool) error {
 	return save(s.autoCheck, on)
 }
 
+// SetAutoCheckUpdatesThrough saves the automatic update checks for the cluster through write.
+func (s *Settings) SetAutoCheckUpdatesThrough(ctx context.Context, on bool, write replicated.Write) error {
+	return saveThrough(ctx, s.autoCheck, on, write)
+}
+
 // SetUsageReport saves the usage report switch for the cluster.
 func (s *Settings) SetUsageReport(on bool) error {
 	return save(s.usage, on)
+}
+
+// SetUsageReportThrough saves the usage report switch for the cluster through write.
+func (s *Settings) SetUsageReportThrough(ctx context.Context, on bool, write replicated.Write) error {
+	return saveThrough(ctx, s.usage, on, write)
 }
 
 // ReplaceOutbound saves next for the cluster when the policy in effect has
@@ -116,6 +131,15 @@ func (s *Settings) ReplaceOutbound(next OutboundPolicy, revision string) error {
 	return s.outbound.Replace(ctx, normalized(next), func(current OutboundPolicy) bool {
 		return serverconfig.OutboundPolicyRevision(current.RestrictPrivateHosts, current.AllowPrivateHosts) == revision
 	})
+}
+
+// ReplaceOutboundThrough is ReplaceOutbound through write.
+func (s *Settings) ReplaceOutboundThrough(ctx context.Context, next OutboundPolicy, revision string, write replicated.ReplaceWrite) error {
+	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
+	defer cancel()
+	return s.outbound.ReplaceThrough(ctx, normalized(next), func(current OutboundPolicy) bool {
+		return serverconfig.OutboundPolicyRevision(current.RestrictPrivateHosts, current.AllowPrivateHosts) == revision
+	}, write)
 }
 
 // SetAuthPolicy validates and saves the sign-in policy for the whole cluster
@@ -137,6 +161,12 @@ func save[T any](setting *replicated.Setting[T], v T) error {
 	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 	defer cancel()
 	return setting.Save(ctx, v)
+}
+
+func saveThrough[T any](ctx context.Context, setting *replicated.Setting[T], v T, write replicated.Write) error {
+	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
+	defer cancel()
+	return setting.SaveThrough(ctx, v, write)
 }
 
 // differFrom names the rows whose value is not local's.

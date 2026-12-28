@@ -6,11 +6,13 @@ import { I18nextProvider } from "react-i18next";
 import { installFleet } from "./helpers/fakeFleet.ts";
 import { list } from "./helpers/listPage.ts";
 const { cleanup, render, screen, fireEvent } = await import("@testing-library/react");
-const { message } = await import("antd");
+const { message } = await import("../src/ui-kit/feedback");
 const { APIError } = await import("../src/apiError.ts");
 const { directoryRejected, forceableRefusal, localRegistrationErrorText, storageImportErrorText } = await import("../src/pages/models/localRegistrationError.ts");
 const { RegisterModal } = await import("../src/pages/models/RegisterModelModal.tsx");
 const { api } = await import("../src/api.ts");
+const { chooseOption } = await import("./helpers/zeronSelect.ts");
+const { pickNodes } = await import("./helpers/nodePicker.ts");
 const original = { nodes: api.nodes, nodesPage: api.nodesPage, storages: api.storages, imageVersions: api.imageVersions, previewLocalModel: api.previewLocalModel, registerLocalModel: api.registerLocalModel };
 afterEach(() => { cleanup(); Object.assign(api, original); });
 
@@ -52,6 +54,17 @@ for (const lng of ["zh", "en"] as const) {
     assert.equal(storageImportErrorText(t, detail, "fallback"), rendered, "a storage import's refusal reads the same");
   });
 
+  test(`${lng} recommends upgrading an older agent without losing the force option`, async () => {
+    const { i18n, locale } = await createI18n(["models", "storage"], lng);
+    const t = i18n.getFixedT(lng, "models");
+    const params = { findings: [findings[0], { check: "agent_upgrade_recommended", status: "warn" }], forceable: true };
+    const refusal = new APIError("MODEL_DIRECTORY_REJECTED", params, "fallback", 400);
+    const rendered = localRegistrationErrorText(t, refusal);
+    assert.ok(forceableRefusal(refusal));
+    assert.equal(rendered.split("\n").at(-1), `- ${locale.models.register.finding.agent_upgrade_recommended}`);
+    assert.equal(storageImportErrorText(t, { code: refusal.code, params, message: "fallback" }, undefined), rendered);
+  });
+
   test(`${lng} shows refused previews and registrations in the dialog without an error toast`, async (testContext) => {
     const { i18n, locale } = await createI18n(["models", "storage"], lng);
     const text = locale.models;
@@ -65,10 +78,8 @@ for (const lng of ["zh", "en"] as const) {
     api.registerLocalModel = (async () => { throw refusal(); }) as never;
     const errorToast = testContext.mock.method(message, "error", () => {});
     render(<I18nextProvider i18n={i18n}><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
-    fireEvent.mouseDown(screen.getByRole("combobox", { name: text.column.source }));
-    fireEvent.click(await screen.findByText(text.register.localPath));
-    fireEvent.mouseDown(await screen.findByRole("combobox", { name: text.detail.node }));
-    fireEvent.click(await screen.findByText("diagnostic-node"));
+    await chooseOption(screen.getByRole("combobox", { name: text.column.source }), text.register.localPath);
+    await pickNodes(await screen.findByRole("combobox", { name: text.detail.node }), "diagnostic-node");
     const path = screen.getByPlaceholderText("/models/Qwen/Qwen3-8B");
     fireEvent.change(path, { target: { value: "/models/broken" } });
     fireEvent.click(screen.getByRole("button", { name: text.register.parsePreview }));

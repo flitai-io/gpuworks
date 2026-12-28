@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { DatePicker, Select } from "antd";
-import type { Dayjs } from "dayjs";
+import { OptionSelect } from "../ui-kit/OptionSelect";
 import dayjs from "dayjs";
 import { useTranslation } from "react-i18next";
-import { RANGE_KEYS, type AbsoluteWindow, type RangeKey } from "./logsPageRange";
+import { RANGE_KEYS, RANGE_MS, type AbsoluteWindow, type RangeKey } from "./logsPageRange";
+import { DateTimeRange } from "../ui-kit/DateTimeRange";
 
 interface Props {
   range: RangeKey;
@@ -12,45 +12,48 @@ interface Props {
   onWindow: (window: AbsoluteWindow) => void;
 }
 
+// The window in view is where the picker opens; "all" has no start, so it opens at the last day.
+function startFrom(range: RangeKey): AbsoluteWindow {
+  const now = Date.now();
+  return { from: now - (range === "custom" || range === "all" ? RANGE_MS["24h"] : RANGE_MS[range]), to: now };
+}
+
 // LogsRangeControl is the log console's time-range control: the presets,
-// plus 自定义 revealing an absolute start/end picker. Picking 自定义 only
-// reveals the picker; the query keeps its current window until both ends
-// are confirmed there. A deep link's from/to arrives as the same custom
+// plus 自定义 opening an absolute start/end picker. Picking 自定义 only
+// opens the picker; the query keeps its current window until both ends
+// are confirmed there, and closing it unconfirmed goes back to the preset. A deep link's from/to arrives as the same custom
 // window, so it shows in the picker and can be adjusted.
 export default function LogsRangeControl({ range, window, onPreset, onWindow }: Props) {
   const { t } = useTranslation("logs");
   const [drafting, setDrafting] = useState(false);
   const custom = range === "custom";
   return (
-    <>
-      <Select
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <OptionSelect
         data-testid="range-select"
         aria-label={t("search.rangeLabel")}
         style={{ minWidth: 130 }}
         value={drafting ? "custom" : range}
-        onChange={(next: RangeKey) => {
+        onChange={(next) => {
           setDrafting(next === "custom" && !custom);
-          if (next !== "custom") onPreset(next);
+          if (next !== "custom") onPreset(next as RangeKey);
         }}
         options={[...RANGE_KEYS, "custom" as const].map((r) => ({ value: r, label: t(`range.${r}`) }))}
       />
       {(drafting || custom) && (
-        <DatePicker.RangePicker
-          id={{ start: "logs-range-start", end: "logs-range-end" }}
-          showTime={{ format: "HH:mm:ss" }}
-          format="YYYY-MM-DD HH:mm:ss"
-          allowClear={false}
-          value={custom && window ? [dayjs(window.from), dayjs(window.to)] : null}
-          disabledDate={(d: Dayjs) => d.isAfter(dayjs().endOf("day"))}
-          onOk={(dates) => {
-            const [from, to] = (dates ?? []) as Array<Dayjs | null>;
-            if (from && to && to.valueOf() > from.valueOf()) {
-              setDrafting(false);
-              onWindow({ from: from.valueOf(), to: to.valueOf() });
-            }
+        <DateTimeRange
+          label={t("range.custom")}
+          value={custom ? window : null}
+          startFrom={startFrom(range)}
+          defaultOpen={drafting}
+          onDismiss={() => setDrafting(false)}
+          limits={() => ({ max: dayjs().endOf("day").valueOf() })}
+          onChange={(next) => {
+            setDrafting(false);
+            onWindow(next);
           }}
         />
       )}
-    </>
+    </span>
   );
 }

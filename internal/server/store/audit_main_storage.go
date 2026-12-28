@@ -21,11 +21,13 @@ var (
 	_ auditlog.Storage   = mainAuditStorage{}
 	_ transactionalAudit = mainAuditStorage{}
 	_ chainedAudit       = mainAuditStorage{}
+	_ sizeTrimmedAudit   = mainAuditStorage{}
 )
 
-// Capabilities are what this storage can do today.
+// Capabilities are what this storage can do: transactional writes in the main
+// database, global SHA-256 hash chain with anchors, and row-count size trim.
 func (mainAuditStorage) Capabilities() auditlog.Capabilities {
-	return auditlog.Capabilities{Transactional: true, Chain: true}
+	return auditlog.Capabilities{Transactional: true, Chain: true, TrimBySize: true}
 }
 
 // Append stores events in a transaction of their own, for what no business
@@ -66,8 +68,10 @@ func (s *Store) auditWriteTx(ctx context.Context, fn func(tx *gorm.DB) error) er
 		if !letGo() {
 			return ctx.Err()
 		}
-		if err := takeWriteLock(ctx, tx); err != nil {
-			return fmt.Errorf("take the write lock: %w", err)
+		if !s.backend.Replicated() {
+			if err := takeWriteLock(ctx, tx); err != nil {
+				return fmt.Errorf("take the write lock: %w", err)
+			}
 		}
 		if err := fn(tx); err != nil {
 			return err

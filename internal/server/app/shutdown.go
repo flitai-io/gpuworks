@@ -11,18 +11,34 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
+var (
+	httpShutdownGrace = 5 * time.Second
+	forcedCutoffGrace = 250 * time.Millisecond
+)
+
 // stopRun is the one stop/drain order for cancellation and listener failure.
 // App resources stay open after it; Close owns their final release.
-func (a *App) stopRun(lns []*trackingListener, waitRequests func(), workers *businessWorkers) {
+func (a *App) stopRun(lns []*trackingListener, waitRequests func(), workers *businessWorkers, planned bool) {
 	// Before any connection closes: the agents' sessions end as stopping and
 	// leave their nodes' state for the next process (Hub.MarkStopping).
 	a.hub.MarkStopping()
+	if planned {
+		if announcer, ok := a.ha.(interface{ announceStop() }); ok {
+			announcer.announceStop()
+		}
+	}
 	a.proxy.StopHolding()
 	a.stopLeaderEventStreams()
-	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	shutCtx, cancel := context.WithTimeout(context.Background(), httpShutdownGrace)
 	defer cancel()
 	if err := a.http.Shutdown(shutCtx); err != nil {
-		_ = a.http.Close()
+		a.lifetime.forcedClose.Store(true)
+		a.proxy.AbortInFlight(0)
+		drainCtx, drainCancel := context.WithTimeout(context.Background(), forcedCutoffGrace)
+		defer drainCancel()
+		if a.http.Shutdown(drainCtx) != nil {
+			_ = a.http.Close()
+		}
 		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 			a.log.Warn("forced HTTP shutdown", "err", err)
 		}
@@ -33,52 +49,31 @@ func (a *App) stopRun(lns []*trackingListener, waitRequests func(), workers *bus
 	workers.stop()
 }
 
-// backgroundGroup tracks the loops Run starts on its shared ctx (other than
-// accounting and ingest, which have their own established stop
-// ordering - see stopProxyAccounting/stopMetricsIngest), so Run can wait for
-// every one of them to actually return, on every exit path, before its
-// deferred a.proxy.Close() runs (runPDVerifier uses a.proxy).
+// backgroundGroup tracks loops Run starts on its shared ctx (other than
+// accounting and ingest, which stop in order below) so all return before Close.
 type backgroundGroup struct {
 	wg sync.WaitGroup
 }
 
-// start runs fn in a goroutine tracked by the group.
 func (g *backgroundGroup) start(fn func()) {
 	g.wg.Add(1)
-	go func() {
-		defer g.wg.Done()
-		fn()
-	}()
+	go func() { defer g.wg.Done(); fn() }()
 }
 
-// wait blocks until every goroutine started by start has returned.
-func (g *backgroundGroup) wait() {
-	g.wg.Wait()
-}
+func (g *backgroundGroup) wait() { g.wg.Wait() }
 
-// stopProxyAccounting waits for the proxy accounting flush loop to
-// return after ctx is done, so its final flush is fully enqueued into the
-// metrics ingest queue before this App's caller is free to close the metrics
-// store out from under it. It does NOT by itself guarantee that flush has
-// reached tsdb: RunMetrics runs on its own context precisely so it
-// can be stopped afterward (see stopMetricsIngest), once this enqueue is
-// known to have already happened. The grace period is diagnostic; returning
-// while a writer still uses an App-owned store would make final Close unsafe.
+// stopProxyAccounting waits for the proxy accounting flush loop so its final
+// flush is enqueued into metrics ingest before stopMetricsIngest closes tsdb.
 func (a *App) stopProxyAccounting(done <-chan struct{}) {
 	if awaitWithTimeout(done, 2*time.Second) {
 		a.log.Warn("proxy accounting did not stop within the shutdown grace period")
 		<-done
 	}
-	a.proxyAcct.Wait() // Run's bounded grace can leave its final sink enqueue pending.
+	a.proxyAcct.Wait()
 }
 
-// stopMetricsIngest cancels RunMetrics's own context and waits
-// for its final drain, so a proxy-accounting flush enqueued during
-// stopProxyAccounting's wait is not silently dropped by an ingest loop that
-// had already exited on the shared shutdown context. Must be called after
-// stopProxyAccounting returns, never before or concurrently with it - see
-// Run's metricsCtx comment for why the ordering itself is the fix. The wait
-// is diagnostic: stores stay open until their ingest loop has returned.
+// stopMetricsIngest cancels RunMetrics's own context and drains it after
+// stopProxyAccounting so the final accounting flush is not dropped.
 func (a *App) stopMetricsIngest(cancel context.CancelFunc, done <-chan struct{}) {
 	cancel()
 	if awaitWithTimeout(done, 2*time.Second) {

@@ -7,9 +7,10 @@ import { I18nextProvider } from "react-i18next";
 import type { EngineProfile, Node, PartitionCapability } from "../src/api.ts";
 
 const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
-const { Form } = await import("antd");
 const { api } = await import("../src/api.ts");
 const { installFleet } = await import("./helpers/fakeFleet.ts");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const ExpertTabs = (await import("../src/pages/deploy/DeployExpertTabs.tsx")).default;
 const { i18n, locale } = await createI18n(["deploy"]);
 const profiles = JSON.parse(fs.readFileSync(new URL("./fixtures/engines.json", import.meta.url), "utf8")) as EngineProfile[];
@@ -27,27 +28,28 @@ const node = { uuid: "owned-node", name: "owned-A100", state: "online", gpu_coun
   gpus: [{ index: 0, uuid: "GPU-FAKE-0", name: "A100", vendor: "nvidia",
     memory_total_bytes: 24576 * 2 ** 20, partition_capabilities: [capability] }] } as Node;
 const originalApi = { ...api };
-let form: import("antd").FormInstance;
+let form: DeployFormInstance;
 function Host({ profile, values }: { profile: EngineProfile; values: Record<string, unknown> }) {
-  [form] = Form.useForm();
-  return <Form form={form} initialValues={{ engine: profile.name, node_selection_mode: "auto", nnodes: 1, replicas: 1, ...values }}>
+  form = useDeployForm({ engine: profile.name, node_selection_mode: "auto", nnodes: 1, replicas: 1, ...values });
+  return <DeploymentForm form={form}>
     {/* The real parent receives the same profile as Quick; exercise its real
         ResourceStep wiring instead of adding invented profile props to it. */}
     <ExpertTabs engineProfile={profile} selectedEngine={profile.name}
       selectedNode={node} selectedPartitionCapability={capability}
       engines={{ data: [profile], loading: false }} images={[]} imageMode="custom"
       imageSeriesLoading={false} inferenceSeries={[]} autoResolutionText="" evalResult={null} />
-  </Form>;
+  </DeploymentForm>;
 }
 function mount(engine: string, tab: "resource" | "performance", values: Record<string, unknown> = {}) {
   installFleet(api as never, [node]);
   render(<I18nextProvider i18n={i18n}><Host profile={profileFor(engine)} values={values} /></I18nextProvider>);
   fireEvent.click(screen.getByRole("tab", { name: locale.deploy.page.step[tab], exact: true }));
 }
-function nativeSwitch(name: string): HTMLButtonElement {
+function nativeSwitch(name: string) {
   const element = screen.getByRole("switch", { name, exact: true });
-  assert.ok(element instanceof dom.window.HTMLButtonElement, "observe the actual native Switch button");
-  return element as HTMLButtonElement;
+  const input = element.closest('[data-slot=switch]')!.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  assert.ok(input, "observe the switch's native input");
+  return element;
 }
 afterEach(() => { cleanup(); Object.assign(api, originalApi); });
 after(() => dom.window.close());
@@ -56,7 +58,7 @@ test("Expert Resource disables sleep for the actual unsupported SGLang profile",
   assert.equal(profileFor("sglang").sleep.supported, false);
   mount("sglang", "resource");
   const sleep = nativeSwitch(locale.deploy.resource.sleepable);
-  assert.equal(sleep.disabled, true, "unsupported SGLang sleep must be natively disabled like Quick");
+  assert.equal(sleep.closest('[data-slot=switch]')!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.disabled, true, "unsupported SGLang sleep must be natively disabled like Quick");
   assert.ok(screen.queryByText(locale.deploy.workbench.engineUnsupported, { exact: true }),
     "the unsupported switch must show the exact existing unsupported reason");
 });
@@ -65,7 +67,7 @@ test("Expert Resource keeps supported vLLM sleep enabled and writes the real For
   assert.equal(profileFor("vllm").sleep.supported, true);
   mount("vllm", "resource");
   const sleep = nativeSwitch(locale.deploy.resource.sleepable);
-  assert.equal(sleep.disabled, false);
+  assert.equal(sleep.closest('[data-slot=switch]')!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.disabled, false);
   fireEvent.click(sleep);
   assert.equal(form.getFieldValue("sleepable"), true);
   assert.equal(sleep.getAttribute("aria-checked"), "true");
@@ -75,7 +77,7 @@ test("Expert Resource keeps supported vLLM sleep enabled and writes the real For
 test("Expert disk offload explains its actual disabled memory prerequisite", () => {
   mount("vllm", "performance", { kv_offloading_size: 8, kv_memory_tier_enabled: false });
   assert.equal(nativeSwitch(locale.deploy.performance.cpuTier).getAttribute("aria-checked"), "false");
-  assert.equal(nativeSwitch(locale.deploy.performance.diskTier).disabled, true);
+  assert.equal(nativeSwitch(locale.deploy.performance.diskTier).closest('[data-slot=switch]')!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.disabled, true);
   assert.ok(screen.queryByText(locale.deploy.workbench.kv.memoryRequired, { exact: true }),
     "disabled disk offload must state Enable the memory tier first, not only generic transport help");
 });
@@ -84,10 +86,10 @@ test("enabling the real CPU tier unlocks disk offload and removes the disabled-o
   mount("vllm", "performance", { kv_offloading_size: 8, kv_memory_tier_enabled: false });
   const cpu = nativeSwitch(locale.deploy.performance.cpuTier);
   const disk = nativeSwitch(locale.deploy.performance.diskTier);
-  assert.equal(disk.disabled, true);
+  assert.equal(disk.closest('[data-slot=switch]')!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.disabled, true);
   fireEvent.click(cpu);
   assert.equal(form.getFieldValue("kv_memory_tier_enabled"), true);
-  assert.equal(disk.disabled, false);
+  assert.equal(disk.closest('[data-slot=switch]')!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.disabled, false);
   fireEvent.click(disk);
   assert.equal(form.getFieldValue("kv_disk_offload"), true);
   assert.equal(disk.getAttribute("aria-checked"), "true");

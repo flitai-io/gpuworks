@@ -22,7 +22,7 @@ type BoardNode struct {
 // BoardGPU is one GPU as the ledger charges it: AwakeBytes is what awake
 // instances claim, SleepingBytes the residue sleepers keep, FreeBytes the
 // rest. State is the card's state as the overview gives it (one of
-// SchedulingOverview.States: offline, unhealthy, held_outside, awake, asleep,
+// SchedulingOverview.States: offline, unhealthy, compute container, held_outside, awake, asleep,
 // free). HeldOutside is a process outside the platform on the card, whatever
 // the state; Switching an instance on it starting, going to sleep, waking or
 // draining.

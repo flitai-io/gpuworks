@@ -57,7 +57,8 @@ func SplitByCards(insts []store.Instance, cards map[Card]bool) (off, on []store.
 
 // HeldGPUs is which GPUs a deployment of yield policy being placed cannot
 // take, by node, for ranking nodes and choosing them for units before the
-// ledger is asked: those awake instances hold (store.AwakeGPUHolders) and
+// ledger is asked: those compute containers hold (store.CardClaimsByNode),
+// those awake instances hold (store.AwakeGPUHolders) and
 // those sleepers keep for a request's wake against the policy, by the
 // ledger's own rule (reservedAgainst). The sleepers are read only when a
 // deployment shares cards by yield policy.
@@ -65,6 +66,15 @@ func HeldGPUs(st HeldGPUsReader, policy string) (map[uint]map[int]bool, error) {
 	held, err := st.AwakeGPUHolders()
 	if err != nil {
 		return nil, err
+	}
+	claims, err := st.CardClaimsByNode()
+	if err != nil {
+		return nil, err
+	}
+	for node, cards := range claims {
+		for index := range cards {
+			markHeld(held, node, index)
+		}
 	}
 	reserved := reservedAgainst(st, policy)
 	if reserved == nil {
@@ -79,14 +89,18 @@ func HeldGPUs(st HeldGPUsReader, policy string) (map[uint]map[int]bool, error) {
 		if !reserved(in) {
 			continue
 		}
-		if held[in.NodeID] == nil {
-			held[in.NodeID] = map[int]bool{}
-		}
 		for _, index := range parseInts(in.GPUIndexes) {
-			held[in.NodeID][index] = true
+			markHeld(held, in.NodeID, index)
 		}
 	}
 	return held, nil
+}
+
+func markHeld(held map[uint]map[int]bool, node uint, index int) {
+	if held[node] == nil {
+		held[node] = map[int]bool{}
+	}
+	held[node][index] = true
 }
 
 // reservedAgainst is the ledger's reservation for a deployment of yield

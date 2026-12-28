@@ -28,7 +28,7 @@ func TestDashboardSummaryCardsAreTheSchedulingOverviewSummary(t *testing.T) {
 	if summary.Cards == nil {
 		t.Fatal("cards = null, want the overview summary")
 	}
-	if !reflect.DeepEqual(summary.Cards.OverviewSummary, overview.Summary) || summary.Cards.Allocated != overview.Summary.Awake+overview.Summary.Asleep {
+	if !reflect.DeepEqual(summary.Cards.OverviewSummary, overview.Summary) || summary.Cards.Allocated != overview.Summary.Awake+overview.Summary.Asleep+overview.Summary.ComputeContainer {
 		t.Fatalf("dashboard cards = %+v, scheduling overview summary = %+v", *summary.Cards, overview.Summary)
 	}
 	if summary.Cards.Cards == 0 {

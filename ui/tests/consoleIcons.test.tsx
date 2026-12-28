@@ -1,3 +1,5 @@
+import Moon01 from "@hugeicons/core-free-icons/Moon01Icon";
+import { HugeiconsIcon } from "@hugeicons/react";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import React from "react";
@@ -10,6 +12,12 @@ afterEach(() => cleanup());
 
 const drawing = (svg: SVGSVGElement) => [...svg.querySelectorAll("path, circle, rect, line, polyline, polygon")]
   .map((shape) => shape.outerHTML).join("");
+
+test("sleep uses the crescent moon", () => {
+  const { container } = render(<><ConsoleIcon.sleep /><HugeiconsIcon icon={Moon01} /></>);
+  const [actual, moon] = container.querySelectorAll("svg");
+  assert.equal(drawing(actual), drawing(moon));
+});
 
 test("every console icon draws an svg at the size its slot gives", () => {
   for (const [name, Icon] of Object.entries(ConsoleIcon)) {
@@ -47,6 +55,14 @@ test("the icons the external platforms page names exist: edit for an account's p
   for (const name of ["edit", "external", "chevronDown", "chevronRight", "kubernetes"] as const) {
     const { container, unmount } = render(React.createElement(ConsoleIcon[name], { size: 14 }));
     assert.equal(container.querySelector("svg")?.getAttribute("width"), "14", name);
+    unmount();
+  }
+});
+
+test("the calendar and log toolbar icons render at the small control size", () => {
+  for (const name of ["calendar", "download", "fullscreen", "exitFullscreen"] as const) {
+    const { container, unmount } = render(React.createElement(ConsoleIcon[name], { size: 16 }));
+    assert.equal(container.querySelector("svg")?.getAttribute("height"), "16", name);
     unmount();
   }
 });
