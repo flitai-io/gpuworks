@@ -135,7 +135,11 @@ func unusablePhysicalCardCount(n *store.Node, owned []store.GPU) int {
 	return max(0, store.OwnedPhysicalCardCount(owned)-store.OwnedPhysicalCardCount(workable))
 }
 
-// capacityOfOwned sums what one node's owned cards can actually run on.
+// capacityOfOwned sums what one node's owned cards can actually run on. Cards
+// owned elsewhere (passed through, or with no driver) are part of the node's
+// hardware and are shown in its detail, but they are nobody's capacity and
+// counting them as unhealthy would report a fleet-wide fault that is not
+// there.
 func capacityOfOwned(n *store.Node, owned []store.GPU) nodeCapacity {
 	c := nodeCapacity{
 		gpus:     n.GPUCount,
@@ -145,15 +149,6 @@ func capacityOfOwned(n *store.Node, owned []store.GPU) nodeCapacity {
 		c.vramGiB += float64(owned[i].MemoryTotal) / bytesPerGiB
 	}
 	return c
-}
-
-// capacityOf sums what the fleet can actually run on. Cards owned
-// elsewhere (passed through, or with no driver) are part of the node's
-// hardware and are shown in its detail, but they are nobody's capacity and
-// counting them as unhealthy would report a fleet-wide fault that is not
-// there.
-func capacityOf(n *store.Node) nodeCapacity {
-	return capacityOfOwned(n, n.OwnedGPUs())
 }
 
 // summarizeNodes counts the fleet and groups its capacity by vendor and by

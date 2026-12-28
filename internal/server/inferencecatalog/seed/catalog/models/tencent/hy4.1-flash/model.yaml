@@ -1298,6 +1298,183 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+- name: int4-vllm-rtx4090-24g-tp4-pp2-throughput
+  display_name_zh_cn: RTX 4090 24 GB × 8 · TP4 PP2 · 256K 高并发
+  display_name_en: RTX 4090 24 GB × 8 · TP4 PP2 · 256K throughput
+  scenario: throughput
+  engine: vllm
+  image: docker.io/lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e
+  image_sources:
+  - docker.m.daocloud.io/lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e
+  - mirror.gcr.io/lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e
+  weights:
+    quantization: int4
+    sources:
+    - huggingface:
+        repo_id: tencent/Hy4.1-flash-INT4
+        revision: 511b3709fccd1889fbc2f5abb8b957fbdbaf1872
+    - modelscope:
+        repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
+        revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
+  weight_bytes: 215401420050
+  gpus:
+    vendor: nvidia
+    cc: '>=8.9'
+    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  start_timeout_sec: 3600
+  args:
+  - --dtype
+  - bfloat16
+  - --tensor-parallel-size
+  - ${TP_SIZE}
+  - --pipeline-parallel-size
+  - '2'
+  - --engram-config
+  - '{"cpu_offload":true}'
+  - --max-model-len
+  - '262144'
+  - --gpu-memory-utilization
+  - '0.9'
+  - --max-num-batched-tokens
+  - '1024'
+  - --max-num-seqs
+  - '96'
+  - --enable-chunked-prefill
+  - --enable-prefix-caching
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - hy_v4
+  - --reasoning-parser
+  - hy_v4
+  - --kv-cache-dtype
+  - fp8_ds_mla
+  - --speculative-config
+  - '{"method":"dfly","num_speculative_tokens":3}'
+  env:
+    GLOO_SOCKET_IFNAME: lo
+    NCCL_SOCKET_IFNAME: lo
+    NCCL_IB_DISABLE: '1'
+    NCCL_P2P_DISABLE: '1'
+    OMP_NUM_THREADS: '4'
+    HF_HUB_OFFLINE: '1'
+    TRANSFORMERS_OFFLINE: '1'
+    VLLM_NO_USAGE_STATS: '1'
+    VLLM_HOST_IP: 127.0.0.1
+    VLLM_ENGINE_READY_TIMEOUT_S: '3600'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '900'
+    VLLM_WORKER_MULTIPROC_METHOD: spawn
+    NCCL_MAX_NCHANNELS: '2'
+    NCCL_BUFFSIZE: '1048576'
+    PYTORCH_KERNEL_CACHE_PATH: /tmp
+    VLLM_PP_LAYER_PARTITION: 24,18
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    if gpu.count != 8 or gpu.nnodes != 1:\n        return reject(\"One host with 8 GeForce RTX 4090 cards required\")\n    if gpu.min_memory_gib < 23:\n        return reject(\"24 GB RTX 4090 cards required\")\n    return accept(gpu_memory_mib_per_device=22107, prefer=100, variables={\"TP_SIZE\": 4})\n"
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+- name: int4-vllm-rtx4090-24g-tp4-pp2-1m
+  display_name_zh_cn: RTX 4090 24 GB × 8 · TP4 PP2 · 1M 长上下文
+  display_name_en: RTX 4090 24 GB × 8 · TP4 PP2 · 1M context
+  scenario: latency
+  engine: vllm
+  image: docker.io/lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e
+  image_sources:
+  - docker.m.daocloud.io/lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e
+  - mirror.gcr.io/lazymio/vllm-backport:v0.14.5-sm89@sha256:90a0eb2a7d21550b3fb2f03f8c7bba5006e798c749e6228a507d2636ed8d1d7e
+  weights:
+    quantization: int4
+    sources:
+    - huggingface:
+        repo_id: tencent/Hy4.1-flash-INT4
+        revision: 511b3709fccd1889fbc2f5abb8b957fbdbaf1872
+    - modelscope:
+        repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
+        revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
+  weight_bytes: 215401420050
+  gpus:
+    vendor: nvidia
+    cc: '>=8.9'
+    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  start_timeout_sec: 3600
+  assets:
+  - file: assets/hy41-flash-rtx4090-int4.tar.gz
+    sha256: 6bc07aa5f0ef583b5df9d3431a463b2df38ca62df38124fa6c4e204daacb8caa
+    size_bytes: 3712
+    unpack_to: /opt/gpuworks/hy41-flash-rtx4090-int4
+  pre_start_argv:
+  - python3
+  - /opt/gpuworks/hy41-flash-rtx4090-int4/apply_patch.py
+  args:
+  - --dtype
+  - bfloat16
+  - --tensor-parallel-size
+  - ${TP_SIZE}
+  - --pipeline-parallel-size
+  - '2'
+  - --engram-config
+  - '{"cpu_offload":true}'
+  - --max-model-len
+  - '1048576'
+  - --gpu-memory-utilization
+  - '0.94'
+  - --max-num-batched-tokens
+  - '2048'
+  - --max-num-seqs
+  - '1'
+  - --enable-chunked-prefill
+  - --enable-prefix-caching
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - hy_v4
+  - --reasoning-parser
+  - hy_v4
+  - --kv-cache-dtype
+  - fp8_ds_mla
+  - --speculative-config
+  - '{"method":"dfly","num_speculative_tokens":5}'
+  performance_tradeoffs:
+  - param: --max-num-seqs
+    reason: memory_fit
+    detail_zh: 在 24 GB 版 RTX 4090 上，每个副本一次只运行一条序列，避免多个接近 1M 上下文上限的请求同时占用 KV 缓存块。额外请求会排队。
+    detail_en: On 24 GB RTX 4090 cards, each replica runs one sequence at a time so that requests near the 1M context limit do not compete for KV cache blocks. Additional requests queue.
+  env:
+    GLOO_SOCKET_IFNAME: lo
+    NCCL_SOCKET_IFNAME: lo
+    NCCL_IB_DISABLE: '1'
+    NCCL_P2P_DISABLE: '1'
+    OMP_NUM_THREADS: '4'
+    HF_HUB_OFFLINE: '1'
+    TRANSFORMERS_OFFLINE: '1'
+    VLLM_NO_USAGE_STATS: '1'
+    VLLM_HOST_IP: 127.0.0.1
+    VLLM_ENGINE_READY_TIMEOUT_S: '3600'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '900'
+    VLLM_WORKER_MULTIPROC_METHOD: spawn
+    NCCL_MAX_NCHANNELS: '2'
+    NCCL_BUFFSIZE: '1048576'
+    PYTORCH_KERNEL_CACHE_PATH: /tmp
+    VLLM_SPARSE_INDEXER_MAX_LOGITS_MB: '576'
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    if gpu.count != 8 or gpu.nnodes != 1:\n        return reject(\"One host with 8 GeForce RTX 4090 cards required\")\n    if gpu.min_memory_gib < 23:\n        return reject(\"24 GB RTX 4090 cards required\")\n    return accept(gpu_memory_mib_per_device=23090, prefer=100, variables={\"TP_SIZE\": 4})\n"
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
 # Eight Huawei Ascend 910B (64 GiB HBM2e/card, HCCS, CANN 9.3) running the
 # GPUWorks MSE-W4A8 + Group-16 INT8 Engram checkpoint (156.67 GiB) with
 # HBM-resident INT8 Engram (22.62 GiB/card weights), built-in 5-layer DFly 2.1
