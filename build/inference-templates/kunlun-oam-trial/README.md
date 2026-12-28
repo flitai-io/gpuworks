@@ -5,7 +5,7 @@
 | 网页导入文件 | 模型和精度 | 一台节点 | 两台节点 |
 | --- | --- | --- | --- |
 | qwen06-oam.tgz | Qwen3-0.6B，原版 BF16，FP16 计算，SWR XRE r3 | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
-| qwen27-oam.tgz | Qwen3.8-27B，原版 BF16，FP16 计算，SWR XRE r2（整卡与 r3 一致） | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
+| qwen27-oam.tgz | Qwen3.8-27B，原版 BF16，FP16 计算；两套多卡档位固定 SWR XRE r2（整卡与 r3 一致），单卡档（`bf16-vllm-kunlun-oam-qwen27-single-card`）固定 Docker Hub XRE r1 | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
 | qwen4-oam.tgz | Qwen4-35B-A3B，原版 FP8，FP16 计算，SWR XRE r2 | 1 卡 | — |
 | 可选的 flash-oam.tgz | Qwen3.8-Flash-Next，原版 BF16，BF16 计算，另备已验证的定制 Qwen4Exp 镜像 | 8 卡 | 每机 4 卡 |
 

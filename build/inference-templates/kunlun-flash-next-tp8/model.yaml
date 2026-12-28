@@ -30,6 +30,7 @@ specs:
           if (gpu.nnodes, gpu.count) not in [(1, 8), (2, 4)] or gpu.min_memory_gib < 95:
               return reject("requires eight 96 GiB P800 OAM cards on one node or four on each of two nodes")
           return {"TP_SIZE": 8}
+  shm_bytes: 17179869184
   entrypoint: [/opt/vllm025-venv/bin/vllm, serve]
   args:
   - --tensor-parallel-size
@@ -70,9 +71,6 @@ specs:
     BKCL_ENABLE_TREE: '1'
     BKCL_LAUNCH_TURBO: '1'
     XPU_USE_FAST_SWIGLU: '1'
-  docker_args:
-  - --ipc=host
-  - --device=/dev/infiniband
   api:
     health_endpoint: /health
     operations:

@@ -34,6 +34,13 @@ def pinned_image(value):
     return f"{match['repo']}@{match['digest']}"
 
 
+def render_model_yaml(template, image):
+    """Substitute the single @RUNNER@ placeholder with a JSON-encoded pinned ref."""
+    if template.count("@RUNNER@") != 1:
+        raise ValueError(f"expected exactly one @RUNNER@ placeholder, found {template.count('@RUNNER@')}")
+    return template.replace("@RUNNER@", json.dumps(image))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, help="repository@sha256:<manifest digest>")
@@ -50,9 +57,9 @@ def main():
         catalog = Path(directory)
         model = catalog / "models/qwen/qwen3.8-flash-next/model.yaml"
         model.parent.mkdir(parents=True)
-        template = (source / "model.yaml").read_text()
-        model.write_text(template.replace("@RUNNER@", json.dumps(image)))
-        (catalog / "manifest.yaml").write_text((source / "manifest.yaml").read_text())
+        template = (source / "model.yaml").read_text(encoding="utf-8")
+        model.write_text(render_model_yaml(template, image), encoding="utf-8")
+        (catalog / "manifest.yaml").write_text((source / "manifest.yaml").read_text(encoding="utf-8"), encoding="utf-8")
         packer = args.packer or source / "gpuworks-pack-catalog"
         if args.packer or packer.is_file():
             command, workdir = [str(packer.resolve())], directory

@@ -9,7 +9,7 @@ specs:
   display_name_en: P800 OAM · single-node TP8 · moe-w8a8-mtp4 · 256K
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-glm53-w8a8-v2
+  image: registry.example.invalid/gpuworks/glm53-w8a8:v2
   weights:
     quantization: bf16
     sources:

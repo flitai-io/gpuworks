@@ -5,7 +5,15 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from collect import graph_request, engine_startup_facts, collect, mamba_diagnosis, startup_diagnosis, xdr_character_device
+from collect import (
+    collect,
+    container_facts,
+    engine_startup_facts,
+    graph_request,
+    mamba_diagnosis,
+    startup_diagnosis,
+    xdr_character_device,
+)
 
 
 class RankLogTest(unittest.TestCase):
@@ -77,6 +85,12 @@ class RankLogTest(unittest.TestCase):
         self.assertEqual(startup_diagnosis('', {'OOMKilled': True})['code'], 'CONTAINER_OOM_KILLED')
         self.assertEqual(startup_diagnosis('RuntimeError: XPU out of memory', {})['code'], 'DEVICE_OUT_OF_MEMORY')
         self.assertEqual(startup_diagnosis('BKCL init failed', {})['code'], 'COLLECTIVE_FAILURE')
+
+    def test_container_facts_handles_null_or_missing_labels(self):
+        for config in ({'Labels': None}, {}):
+            with self.subTest(config=config):
+                facts = container_facts({'Config': config, 'HostConfig': {}, 'State': {}})
+                self.assertIsNone(facts['node'])
 
     def test_lost_instance_never_selects_another_container(self):
         args = SimpleNamespace(instance='inst-lost', deployment=7, minutes=45, socket='/tmp/trial.sock')

@@ -103,7 +103,7 @@ def container_facts(info):
     return dict(image_id=info.get('Image'), image=config.get('Image'), flags=flags,
                 graph_requested=graph, max_num_seqs_arguments=seq_values,
                 enforce_eager_requested='--enforce-eager' in args or '--enforce_eager' in args,
-                headless='--headless' in args, node=config['Labels'].get('gpuworks.node'),
+                headless='--headless' in args, node=(config.get('Labels') or {}).get('gpuworks.node'),
                 env={k: v for k, _, v in (s.partition('=') for s in config.get('Env') or []) if k in ENV},
                 state={k: state.get(k) for k in ('Status','ExitCode','OOMKilled','StartedAt','FinishedAt')},
                 devices=[d['PathOnHost'] for d in host.get('Devices') or []],
