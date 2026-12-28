@@ -1,17 +1,22 @@
 # gpuworks-runner: Project Maya
 
-`gpuworks/gpuworks-runner:cuda13.0-maya<version>-rN` is [Project Maya](https://github.com/mw00/project-maya)
-(MIT) at a release commit, with only its `maya-ds4` engine (DeepSeek-V4.1-Flash; the vision tower and the DSpark
-drafter are part of that binary) compiled for CUDA 13.0, on `nvidia/cuda:13.0.3-runtime-ubuntu24.04` (compiled with the 13.0.0 devel image, as upstream does), with the
-server's Python environment and a GPUWorks callable adapter as the entrypoint. The matrix entry is
-`cuda13.0-maya1.2.19` in [../runner-images/matrix.yaml](../runner-images/matrix.yaml) (`catalog: false`: the image
-holds one model family's engine, so inference templates reference it by `image` instead of the system image
-catalog).
+These images are [Project Maya](https://github.com/mw00/project-maya) (MIT) at a release commit with one model
+family's engine compiled for CUDA, the server's Python environment and a GPUWorks callable adapter as the entrypoint:
+
+| Image | Engine | Model | CUDA, compiled architectures |
+| --- | --- | --- | --- |
+| `gpuworks/gpuworks-runner:cuda13.0-maya1.2.19-rN` | `maya-ds4` | DeepSeek-V4.1-Flash (vision tower and DSpark drafter included) | 13.0; `75;80;86;89;120` |
+| `gpuworks/gpuworks-runner:cuda12.8-maya1.2.45-rN` | `maya-hy4` | Hy4.1-Flash (vision tower and DFly2.1 drafter included) | 12.8; `70;75;80;86;89;90;120` |
+
+The matrix entries are `cuda13.0-maya1.2.19` and `cuda12.8-maya1.2.45` in
+[../runner-images/matrix.yaml](../runner-images/matrix.yaml) (`catalog: false`: an image holds one model family's
+engine, so inference templates reference it by `image` instead of the system image catalog).
 
 The compile follows upstream's `docker/Dockerfile` (`docs/DOCKER.md`): `-DMAYA_ENABLE_CUDA=ON`,
-`CMAKE_CUDA_ARCHITECTURES=75;80;86;89;120` (RTX 20 / A100 / RTX 30 and A-series / RTX 40 / RTX 50 and PRO 6000),
+`CMAKE_CUDA_ARCHITECTURES` as listed above (70 V100, 75 RTX 20 and T4, 80 A100, 86 RTX 30 and A-series, 89 RTX 40,
+90 H100, 120 RTX 50 and PRO 6000),
 `-DMAYA_NATIVE_EXPERTS=ON -DMAYA_PORTABLE=ON` (an AVX2 CPU baseline), llama.cpp at the commit `setup.py` pins. The
-host needs an R580 driver or newer and an x86-64 CPU with AVX2. `maya.py` setup does not run in the image (it needs
+host needs an x86-64 CPU with AVX2 and, for the CUDA 13.0 image, an R580 driver or newer. `maya.py` setup does not run in the image (it needs
 nvcc and calibrates); the adapter does the two steps the setup does non-interactively.
 
 ## Adapter
@@ -50,20 +55,49 @@ gpuworks-entrypoint.sh --model <model mount> --host <bind> --port <api port> --s
   times) across container re-creation.
 - Prometheus text is at `/metrics/prometheus` (`llamacpp:*` and `maya:*` names).
 
-`python3 -B build/maya-runner/test_adapter.py` tests the argument handling, the config and the pack reuse offline.
+### Hy4.1-Flash
+
+`gpuworks_hy4.py` holds what differs when the model mount has a `*-00001-of-00002.gguf` trunk of Hy4.1-Flash:
+
+- The model is `peasantsmith/Hy4.1-Flash-Maya-GGUF`: one folder per size (`Maya-XS`, `Maya-XS-8GB`, ...) next to
+  `Engram/`, `drafter/` and `vision/`. The repository is about 619 GB with every size, so a template mounts only the
+  parts it needs, each at its own path: `--model` is one, and every `--part DIR` adds another. `--quant SIZE` picks the
+  size folder when several are there.
+- The adapter links the parts into one folder in the state directory under the names the engine expects and runs
+  `tools/hy4/pack_gguf.py` on it; the mounts are only read.
+- `--drafting auto|on|off|dfly2` (default off) replaces `--dspark`. With `auto` the engine measures at its first start
+  whether the drafter pays on this machine.
+- `Maya-XS-8GB` is the layout for cards of 8 to 12 GB; the adapter then adds upstream's small-card arguments unless the
+  command line sets them.
+
+`python3 -B build/maya-runner/test_adapter.py` and `python3 -B build/maya-runner/test_hy4.py` test the argument
+handling, the config, the folder of links and the pack reuse offline.
 
 ## Build and publish
 
 ```sh
 TAG=cuda13.0-maya1.2.19-r4
 docker build -t gpuworks/gpuworks-runner:$TAG build/maya-runner
+
+# or, for Hy4.1-Flash:
+TAG=cuda12.8-maya1.2.45-r1
+docker build -t gpuworks/gpuworks-runner:$TAG \
+  --build-arg CUDA_DEVEL_VERSION=12.8.1 \
+  --build-arg CUDA_RUNTIME_IMAGE=nvidia/cuda:12.8.1-base-ubuntu24.04 \
+  --build-arg CUDA_LIBRARY_PACKAGES=libcublas-12-8 \
+  --build-arg CUDA_ARCHITECTURES="70;75;80;86;89;90;120" \
+  --build-arg RUNNER_BACKEND=cuda12.8 \
+  --build-arg MAYA_VERSION=1.2.45 \
+  --build-arg MAYA_COMMIT=db0d0a23bd89298e04249e95fef00c9a44aa09bc \
+  --build-arg MAYA_ENGINES=maya-hy4 build/maya-runner
+
 for ref in docker.io quay.io swr.cn-southwest-2.myhuaweicloud.com; do
   docker tag gpuworks/gpuworks-runner:$TAG $ref/gpuworks/gpuworks-runner:$TAG
   docker push $ref/gpuworks/gpuworks-runner:$TAG
 done
 ```
 
-The build compiles `maya-ds4` for five architectures (`--build-arg JOBS=N` sets the compile jobs: nvcc takes 2-4 GB
+The build compiles one engine for five to seven architectures (`--build-arg JOBS=N` sets the compile jobs: nvcc takes 2-4 GB
 a job) and caches its objects with ccache in a BuildKit cache mount, so a changed adapter or recipe revision rebuilds
 in minutes. The source is fetched by commit (`--build-arg MAYA_COMMIT=...` with the matching
 `LLAMA_CPP_COMMIT` from that release's `setup.py`). After publishing, pin the digest in the matrix entry's `artifact`
