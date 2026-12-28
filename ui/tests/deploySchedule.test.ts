@@ -447,3 +447,16 @@ test("a node whose runtime cannot enforce container limits says so instead of as
   const { unavailable_code: _code, runtime: _runtime, ...old } = cgroup.params;
   assert.match(scheduleText(i18n.getFixedT("en", "deploy"), { code: "agent_capability_missing", params: old }), /older than this launch needs: it does not provide launch\.resource_limits/);
 });
+
+for (const lng of ["en", "zh"]) {
+  test(`DEPLOYMENT_NEVER_FITS explains the template rule and handles an empty pool in ${lng}`, () => {
+    const t = i18n.getFixedT(lng, "common") as never;
+    const explain = (params: Record<string, unknown>) => apiErrorText(t, new APIError("DEPLOYMENT_NEVER_FITS", params, "never fits", 400));
+    const refusal = explain({ pool: 1, shapes: 1, node: "npu", reason: "placement_rejected", reason_params: { detail: "at least 64 GiB" } });
+    assert.match(refusal, /at least 64 GiB/);
+    assert.doesNotMatch(refusal, /placement_rejected/);
+    const empty = explain({ pool: 0, shapes: 0, detail: "no Ascend nodes" });
+    assert.match(empty, /no Ascend nodes/);
+    assert.doesNotMatch(empty + explain({ pool: 0, shapes: 0 }), /\{\{/);
+  });
+}

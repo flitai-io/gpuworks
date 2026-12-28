@@ -447,11 +447,12 @@ var catalog = func() []GPU {
 	result = append(result, apple("M1", "", "Pro", "Max", "Ultra")...)
 
 	result = append(result, withAliases(domestic(accelerator.VendorAscend,
-		"Ascend 310P", "Ascend 910B", "Ascend 910C", "Ascend 950PR", "Ascend 950DT"),
+		"Ascend 310P", "Ascend 910B", "Ascend 910B4", "Ascend 910C", "Ascend 950PR", "Ascend 950DT"),
 		map[string][]string{
-			"Ascend 310P": {"310P3", "Ascend310P"},
-			"Ascend 910B": {"Ascend910B", "910B4"},
-			"Ascend 910C": {"Ascend910C"},
+			"Ascend 310P":  {"310P3", "Ascend310P"},
+			"Ascend 910B":  {"Ascend910B"},
+			"Ascend 910B4": {"910B4", "Ascend910B4"},
+			"Ascend 910C":  {"Ascend910C"},
 		})...)
 	result = append(result, withAliases(domestic(accelerator.VendorHygon,
 		"Hygon K100", "Hygon K100_AI", "Hygon K500", "Hygon K500SM_AI", "Hygon Z100",

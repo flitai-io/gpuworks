@@ -72,7 +72,9 @@ export default function NodeSection({
   loading,
   profile,
   onNodeMode,
+  templateModelId,
 }: {
+  templateModelId?: string;
   fleet?: NodeFacets | null;
   knownNodes: Map<string, Node>;
   eligibleNodes?: EligibleNode[];
@@ -269,7 +271,7 @@ export default function NodeSection({
               </div>
             ) : (
               ready && !loading && refusals.length > 0 ? (
-                <DeployNodeRefusals refusals={refusals} conditions={conditions} />
+                <DeployNodeRefusals refusals={refusals} conditions={conditions} templateModelId={templateModelId} />
               ) : (
                 <Alert
                   type="info"

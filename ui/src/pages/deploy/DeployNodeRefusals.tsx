@@ -11,8 +11,9 @@ function RefusalList({ items }: { items: NodeRefusal[] }) {
   </ul>;
 }
 
-export default function DeployNodeRefusals({ refusals, conditions }: {
+export default function DeployNodeRefusals({ refusals, conditions, templateModelId }: {
   refusals: NodeRefusal[];
+  templateModelId?: string;
   conditions: ReturnType<typeof nodeConditionSummary>;
 }) {
   const { t } = useTranslation("deploy");
@@ -29,6 +30,10 @@ export default function DeployNodeRefusals({ refusals, conditions }: {
     {conditions && <p style={{ marginBottom: 8 }}>
       {t(conditions.matched.length === 0 ? "workbench.node.conditionsEmpty"
         : conditions.hardwareOnly ? "workbench.node.conditionsHardwareRejected" : "workbench.node.conditionsFurtherRejected")}
+    </p>}
+    {templateModelId && primary.some((node) => node.templateMismatch) && <p style={{ marginBottom: 8 }}>
+      {t("workbench.node.templateMismatch")}{" "}
+      <a href={"/inference-templates/" + templateModelId.split("/").map(encodeURIComponent).join("/")} target="_blank" rel="noopener noreferrer">{t("workbench.node.chooseAnotherSpec")}</a>
     </p>}
     <RefusalList items={primary.slice(0, SHOWN)} />
     {(more.length > 0 || others.length > 0) && <Accordion type="multiple">{[

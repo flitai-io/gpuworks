@@ -148,6 +148,8 @@ function scheduleNote(t: TFunction<"deploy">, value: Exclude<ScheduleMessageLike
     // part that says whether a retry can work.
     case "model_unavailable":
       return note(t, "scheduleNote.model_unavailable_detail", "detail", value.params?.detail);
+    case "placement_rejected":
+      return note(t, "scheduleNote.plan_failed_detail", "detail", typeof value.params?.detail === "string" ? value.params.detail.trim() : "");
     // The planner's own error for a node it could not plan.
     case "plan_failed":
       return note(t, "scheduleNote.plan_failed_detail", "detail", value.message?.trim());
