@@ -5,22 +5,14 @@ parameter_count: 26B
 architecture: moe
 context_length: 1048576
 release_date: '2026-11-20'
-# Measured on an RTX 5090 with the image below at --max-model-len 65536:
+# Measured on an RTX 5090 with the original nightly at --max-model-len 65536:
 # 7.73 GiB of KV held 87,175 tokens. 20 of the 24 layers attend within a
 # 1,024-token window, so a longer context costs less per token.
 kv_bytes_per_token:
   vllm: 95211
 model_config: {model_type: inkling2_loop, num_hidden_layers: 24, hidden_size: 2304, num_attention_heads: 24, num_key_value_heads: 8, head_dim: 128, max_position_embeddings: 1048576, vision_config: {patch_size: 20}}
-# Inkling 2 Mini (Inkling2LoopForConditionalGeneration) is not in a vLLM
-# release; the upstream recipe (vllm-project/vllm recipes/models/
-# thinkingmachines/Inkling-2-Mini.yaml, date_updated 2026-11-20) asks for
-# vLLM >= 0.35 or a nightly. The specs use the commit-tagged nightly
-# vllm/vllm-openai:nightly-647a768 rather than the recipe's
-# vllm/vllm-openai:inkling-2-mini: that tag is mutable, ships amd64 kernels
-# for sm100/sm103 only (TORCH_CUDA_ARCH_LIST "10.0+PTX 10.3+PTX"), while the
-# nightly is multi-arch, builds 7.5 through 12.0 and carries the same Inkling
-# 2 model code, including the sm90 (Humming) and sm12x (Triton) expert paths.
-# The platform runners (vLLM 0.30) predate the architecture.
+# vLLM 0.35 ships Inkling2LoopForConditionalGeneration and its DSpark path.
+# The amd64 runner includes sm90 and sm120 kernels. The original nightly was removed.
 #
 # The checkpoint keeps the routed experts in NVFP4 and MXFP8. Its
 # quantization method (inkling2) declares a minimum compute capability of
@@ -32,7 +24,7 @@ model_config: {model_type: inkling2_loop, num_hidden_layers: 24, hidden_size: 23
 # on the device"), and the remaining expert and attention paths are sm90,
 # sm100 or sm12x only. No spec is offered for them.
 specs:
-# Verified on an RTX 5090 (32 GB, driver 610.57) with this exact command at
+# Original nightly verified on an RTX 5090 (32 GB, driver 610.57) at
 # the deployment's 0.9 memory share: 18.24 GiB of weights, 72,030 tokens of KV
 # (1.1 requests of 64K), 178 tokens/s single-stream decode, 493 tokens/s at 4
 # streams and 1,307 at 16. Reasoning is split out by the inkling parser; image
@@ -48,7 +40,7 @@ specs:
   display_name_en: RTX 5090 / RTX PRO · NVFP4 · 64K context
   scenario: balanced
   engine: vllm
-  image: vllm/vllm-openai:nightly-647a76866b4559a74e27d1c6b55fbffe85c07ce4
+  image: gpuworks/gpuworks-runner:cuda13.2-vllm0.35.0-r1
   weights:
     quantization: nvfp4
     sources:
@@ -92,16 +84,13 @@ specs:
     metrics:
       endpoint: /metrics
       inherit: vllm
-# Not verified by us: the recipe's own command for Hopper and Blackwell data
-# centre cards (verified upstream on H100, H200, GB200, B300 and GB300), with
-# DSpark and the 262,144-token cap the recipe sets on H100 so one spec fits
-# every 80 GB-and-larger card in the range.
+# Verified with the release runner on H20-3e, TP1 and DSpark at 262,144 tokens.
 - name: nvfp4-vllm-nvidia-hopper-blackwell
   display_name_zh_cn: Hopper / Blackwell · NVFP4 · 256K 上下文 · 投机解码
   display_name_en: Hopper / Blackwell · NVFP4 · 256K context · Speculative
   scenario: throughput
   engine: vllm
-  image: vllm/vllm-openai:nightly-647a76866b4559a74e27d1c6b55fbffe85c07ce4
+  image: gpuworks/gpuworks-runner:cuda13.2-vllm0.35.0-r1
   weights:
     quantization: nvfp4
     sources:

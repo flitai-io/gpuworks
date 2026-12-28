@@ -12,10 +12,7 @@ import (
 
 const inkling2MiniModel = "thinkingmachines/inkling-2-mini"
 
-// The architecture is only in vLLM nightlies; the recipe's own
-// vllm/vllm-openai:inkling-2-mini is a mutable tag with sm100/sm103 kernels
-// only, so the specs pin the multi-arch nightly they were measured with.
-const inkling2MiniImage = "vllm/vllm-openai:nightly-647a76866b4559a74e27d1c6b55fbffe85c07ce4"
+const inkling2MiniImage = "gpuworks/gpuworks-runner:cuda13.2-vllm0.35.0-r1"
 
 var inkling2MiniSpecs = []string{
 	"nvfp4-vllm-nvidia-rtx-5090",
@@ -24,7 +21,7 @@ var inkling2MiniSpecs = []string{
 
 const inkling2MiniDSpark = `{"method":"dspark","num_speculative_tokens":7,"draft_sample_method":"probabilistic"}`
 
-func TestInkling2MiniSpecsPinTheNightlyAndTheCheckpoint(t *testing.T) {
+func TestInkling2MiniSpecsPinTheReleaseRunnerAndTheCheckpoint(t *testing.T) {
 	model, _ := catalogSpec(t, inkling2MiniModel, inkling2MiniSpecs[0])
 	// The vLLM specs, the two Apple silicon ones (Splash and mlx-vlm,
 	// inkling2_mini_mlx_test.go) and the V100 one (volta_vllm_test.go).

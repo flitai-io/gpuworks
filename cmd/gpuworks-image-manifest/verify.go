@@ -351,7 +351,9 @@ func splitRef(ref string) (host, repo, reference string, err error) {
 	full := pullref.NormalizeRef(ref)
 	host, path, _ := strings.Cut(full, "/")
 	if at := strings.LastIndex(path, "@"); at >= 0 {
-		return host, path[:at], path[at+1:], nil
+		// A display tag before the digest is not part of the registry repository.
+		repo, _, _ = strings.Cut(path[:at], ":")
+		return host, repo, path[at+1:], nil
 	}
 	slash := strings.LastIndex(path, "/")
 	colon := strings.LastIndex(path, ":")
