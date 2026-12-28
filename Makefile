@@ -312,6 +312,8 @@ test-runner-image-scripts:
 	python3 -B build/runner-images/test_hggc_sglang_fixes.py
 	python3 -B build/runner-images/test_maca_vllm032_fixes.py
 	python3 -B build/runner-images/test_xre_kunlun_perf_fixes.py
+	python3 -B build/runner-images/test_xre_kunlun_moe_mtp_fixes.py
+	python3 -B build/runner-images/test_xre_sglang_perf_fixes.py
 	python3 -B build/runner-images/test_assert_requires.py
 	python3 -B build/maya-runner/test_adapter.py
 	python3 -B -m unittest discover -s build/runner-images/strata-deepseek -p 'test_*.py'

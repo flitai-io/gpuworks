@@ -34,6 +34,7 @@ from __future__ import annotations
 import importlib.abc
 import os
 import sys
+import threading
 
 from .attention_ops import (
     patch_gdn_noninterleaved,
@@ -50,7 +51,7 @@ from .moe_mtp_ops import (
 
 _INSTALLED = False
 _PATCHED_MODULES: set[str] = set()
-_IN_FINDER = False
+_FINDER_STATE = threading.local()
 
 
 def parse_int_env(name: str, default: int) -> int:
@@ -104,6 +105,9 @@ class _WrappedLoader(importlib.abc.Loader):
         self._hook = hook_fn
         self._name = fullname
 
+    def __getattr__(self, name: str):
+        return getattr(self._orig, name)
+
     def create_module(self, spec):
         if hasattr(self._orig, "create_module"):
             return self._orig.create_module(spec)
@@ -119,21 +123,30 @@ class _WrappedLoader(importlib.abc.Loader):
 
 class _KunlunPerfFinder(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path, target=None):
-        global _IN_FINDER
-        if _IN_FINDER or fullname not in _HOOKS:
+        if fullname not in _HOOKS:
             return None
-        _IN_FINDER = True
+        busy = getattr(_FINDER_STATE, "busy", None)
+        if busy is None:
+            busy = set()
+            _FINDER_STATE.busy = busy
+        if fullname in busy:
+            return None
+        busy.add(fullname)
         try:
-            for finder in sys.meta_path:
+            for finder in list(sys.meta_path):
                 if finder is self:
                     continue
                 if hasattr(finder, "find_spec"):
                     spec = finder.find_spec(fullname, path, target)
-                    if spec is not None and spec.loader is not None:
+                    if (
+                        spec is not None
+                        and spec.loader is not None
+                        and hasattr(spec.loader, "exec_module")
+                    ):
                         spec.loader = _WrappedLoader(spec.loader, _HOOKS[fullname], fullname)
                         return spec
         finally:
-            _IN_FINDER = False
+            busy.discard(fullname)
         return None
 
 
@@ -145,6 +158,13 @@ def install() -> bool:
         return False
     _INSTALLED = True
     sys.meta_path.insert(0, _KunlunPerfFinder())
+    for fullname, hook_fn in _HOOKS.items():
+        mod = sys.modules.get(fullname)
+        if mod is not None:
+            try:
+                hook_fn(mod)
+            except Exception as exc:
+                log(f"Hook {fullname} failed (graceful fallback): {exc}")
     return True
 
 

@@ -23,6 +23,12 @@ def install_all(site_packages: Path, dry_run: bool = False) -> dict[str, str]:
 
     dst_mod = site_packages / MODULE_FILENAME
     dst_pth = site_packages / PTH_FILENAME
+    if dst_mod.is_symlink():
+        raise ValueError(f"refusing to overwrite symlink module target: {dst_mod}")
+    if dst_pth.is_symlink():
+        raise ValueError(f"refusing to overwrite symlink .pth target: {dst_pth}")
+    if dst_mod.resolve() == src_mod.resolve():
+        raise ValueError(f"target module resolves to source file: {dst_mod}")
     status = "dry_run"
     if not dry_run:
         shutil.copy2(src_mod, dst_mod)

@@ -27,10 +27,11 @@ from __future__ import annotations
 import importlib.abc
 import os
 import sys
+import threading
 
 _INSTALLED = False
 _PATCHED_MODULES: set[str] = set()
-_IN_FINDER = False
+_FINDER_STATE = threading.local()
 
 
 def _flag(name: str, default: str = "1") -> bool:
@@ -52,7 +53,7 @@ def _patch_deepseek_v4_backend(mod) -> None:
     if cls is None:
         return
     orig_fused = getattr(cls, "_low_ratio_compress_fused", None)
-    if orig_fused is None:
+    if orig_fused is None or getattr(cls, "_low_ratio_compress_torch", None) is None:
         return
 
     def _safe_low_ratio_compress_fused(
@@ -62,6 +63,10 @@ def _patch_deepseek_v4_backend(mod) -> None:
             return self._low_ratio_compress_torch(
                 layer, x, req, pos, fuse_index_store=False
             )
+        if args:
+            return orig_fused(
+                self, layer, x, req, pos, draft_len, extend_offsets, *args, **kwargs
+            )
         return orig_fused(
             self,
             layer,
@@ -70,7 +75,6 @@ def _patch_deepseek_v4_backend(mod) -> None:
             pos,
             draft_len=draft_len,
             extend_offsets=extend_offsets,
-            *args,
             **kwargs,
         )
 
@@ -88,61 +92,90 @@ def _patch_deepseek_v4_model(mod) -> None:
         return
     _PATCHED_MODULES.add("deepseek_v4_model")
 
-    cls = getattr(mod, "MQALayer", None) or getattr(mod, "DeepseekV4Attention", None)
-    if cls is None:
-        return
-    orig_ms = getattr(cls, "_forward_prepare_multi_stream", None)
-    low_ratio_ms = getattr(cls, "_forward_prepare_low_ratio_multi_stream", None)
-    if orig_ms is None:
-        return
-
     use_low_ratio_ms = _flag("KL_SGL_LOW_RATIO_MULTI_STREAM_EXEC", "1")
+    patched_names: list[str] = []
+    seen_classes: set[type] = set()
 
-    def _safe_forward_prepare_multi_stream(
-        self,
-        x,
-        positions,
-        forward_batch,
-        attn_backend,
-        q_out=None,
-        x_quant=None,
-        *args,
-        **kwargs,
-    ):
-        if getattr(self, "compress_ratio", None) in (1, 2):
-            if (
-                use_low_ratio_ms
-                and low_ratio_ms is not None
-                and getattr(self, "alt_streams", None) is not None
-                and (
-                    forward_batch.forward_mode.is_decode()
-                    or forward_batch.forward_mode.is_target_verify()
-                )
+    for cls_name in ("MQALayer", "DeepseekV4Attention"):
+        cls = getattr(mod, cls_name, None)
+        if cls is None or cls in seen_classes:
+            continue
+        orig_ms = getattr(cls, "_forward_prepare_multi_stream", None)
+        if orig_ms is None or getattr(cls, "_forward_prepare", None) is None:
+            continue
+        low_ratio_ms = getattr(cls, "_forward_prepare_low_ratio_multi_stream", None)
+        seen_classes.add(cls)
+
+        def _make_safe_ms(orig_fn, has_low_ratio_ms: bool):
+            def _safe_forward_prepare_multi_stream(
+                self,
+                x,
+                positions,
+                forward_batch,
+                attn_backend,
+                q_out=None,
+                x_quant=None,
+                *args,
+                **kwargs,
             ):
-                return self._forward_prepare_low_ratio_multi_stream(
-                    x, positions, forward_batch, attn_backend, q_out, x_quant=x_quant
+                if getattr(self, "compress_ratio", None) in (1, 2):
+                    fm = getattr(forward_batch, "forward_mode", None)
+                    is_decode_or_verify = fm is not None and (
+                        fm.is_decode() or fm.is_target_verify()
+                    )
+                    if (
+                        use_low_ratio_ms
+                        and has_low_ratio_ms
+                        and getattr(self, "alt_streams", None) is not None
+                        and is_decode_or_verify
+                    ):
+                        return self._forward_prepare_low_ratio_multi_stream(
+                            x,
+                            positions,
+                            forward_batch,
+                            attn_backend,
+                            q_out,
+                            x_quant=x_quant,
+                        )
+                    q, _kv = self._forward_prepare(
+                        x, positions, forward_batch, attn_backend, q_out, x_quant=x_quant
+                    )
+                    return q
+                if args:
+                    return orig_fn(
+                        self,
+                        x,
+                        positions,
+                        forward_batch,
+                        attn_backend,
+                        q_out,
+                        x_quant,
+                        *args,
+                        **kwargs,
+                    )
+                return orig_fn(
+                    self,
+                    x,
+                    positions,
+                    forward_batch,
+                    attn_backend,
+                    q_out,
+                    x_quant=x_quant,
+                    **kwargs,
                 )
-            q, _kv = self._forward_prepare(
-                x, positions, forward_batch, attn_backend, q_out, x_quant=x_quant
-            )
-            return q
-        return orig_ms(
-            self,
-            x,
-            positions,
-            forward_batch,
-            attn_backend,
-            q_out,
-            x_quant=x_quant,
-            *args,
-            **kwargs,
-        )
 
-    cls._forward_prepare_multi_stream = _safe_forward_prepare_multi_stream
-    _log(
-        f"Enabled KL_SGL_LOW_RATIO_MULTI_STREAM "
-        f"(low_ratio_exec={use_low_ratio_ms}, safe fallback for compress_ratio in (1, 2))"
-    )
+            return _safe_forward_prepare_multi_stream
+
+        cls._forward_prepare_multi_stream = _make_safe_ms(
+            orig_ms, low_ratio_ms is not None
+        )
+        patched_names.append(cls_name)
+
+    if patched_names:
+        _log(
+            f"Enabled KL_SGL_LOW_RATIO_MULTI_STREAM on {','.join(patched_names)} "
+            f"(low_ratio_exec={use_low_ratio_ms}, safe fallback for compress_ratio in (1, 2))"
+        )
 
 
 _HOOKS = {
@@ -156,6 +189,9 @@ class _WrappedLoader(importlib.abc.Loader):
         self._orig = orig_loader
         self._hook = hook_fn
         self._name = fullname
+
+    def __getattr__(self, name: str):
+        return getattr(self._orig, name)
 
     def create_module(self, spec):
         if hasattr(self._orig, "create_module"):
@@ -172,21 +208,30 @@ class _WrappedLoader(importlib.abc.Loader):
 
 class _KunlunSglangPerfFinder(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path, target=None):
-        global _IN_FINDER
-        if _IN_FINDER or fullname not in _HOOKS:
+        if fullname not in _HOOKS:
             return None
-        _IN_FINDER = True
+        busy = getattr(_FINDER_STATE, "busy", None)
+        if busy is None:
+            busy = set()
+            _FINDER_STATE.busy = busy
+        if fullname in busy:
+            return None
+        busy.add(fullname)
         try:
-            for finder in sys.meta_path:
+            for finder in list(sys.meta_path):
                 if finder is self:
                     continue
                 if hasattr(finder, "find_spec"):
                     spec = finder.find_spec(fullname, path, target)
-                    if spec is not None and spec.loader is not None:
+                    if (
+                        spec is not None
+                        and spec.loader is not None
+                        and hasattr(spec.loader, "exec_module")
+                    ):
                         spec.loader = _WrappedLoader(spec.loader, _HOOKS[fullname], fullname)
                         return spec
         finally:
-            _IN_FINDER = False
+            busy.discard(fullname)
         return None
 
 
@@ -198,6 +243,13 @@ def install() -> bool:
         return False
     _INSTALLED = True
     sys.meta_path.insert(0, _KunlunSglangPerfFinder())
+    for fullname, hook_fn in _HOOKS.items():
+        mod = sys.modules.get(fullname)
+        if mod is not None:
+            try:
+                hook_fn(mod)
+            except Exception as exc:
+                _log(f"Hook {fullname} failed (graceful fallback): {exc}")
     return True
 
 

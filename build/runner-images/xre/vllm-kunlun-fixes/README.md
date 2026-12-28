@@ -4,6 +4,16 @@ Opt-in runtime hook package (`gpuworks_vllm_kunlun_perf`) installed via
 `zzz_gpuworks_kunlun_perf.pth` into the vLLM virtual environment. All hooks stay
 inert unless `ENABLE_KUNLUN_PERF_PATCHES=1` is explicitly set.
 
+## Installation
+
+```bash
+# Dry-run against the active interpreter's site-packages (purelib)
+python3 install_vllm_kunlun_fixes.py --dry-run
+
+# Install into a specific site-packages directory
+python3 install_vllm_kunlun_fixes.py --site-packages /path/to/site-packages
+```
+
 ## Environment Switches
 
 | Variable | Default (when master=1) | Purpose |
@@ -21,6 +31,15 @@ inert unless `ENABLE_KUNLUN_PERF_PATCHES=1` is explicitly set.
 | `KL_OPT_MERGED_GDN_PROJ` | `0` | Opt-in single-GEMM GDN projection merge (disabled by default; regresses at `M > 1`). |
 | `KL_OPT_MTP_VERIFIER` | `1` | Register Kunlun XPU verifier ops and unwrap Triton batch update helper. |
 | `KL_OPT_MTP_FULL_GRAPH` | `0` | Opt-in `FULL_AND_PIECEWISE` cudagraph keys for MTP draft models. |
+
+### Numeric Tuning Variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `KL_OPT_KL_LINEAR_MAX_N` | `65536` | Maximum output projection width `N` routed through `kunlun_ops.matmul` when `KL_OPT_KL_LINEAR=1`. |
+| `KL_OPT_FUSED_SNR_MAX_TOKENS` | `256` | Maximum tokens per `xspeedgate_ops.split_norm_rope_neox` chunk (clamped to `>= 1`) when `KL_OPT_FUSED_SNR=1`. |
+| `KL_OPT_FUSED_MOE_MAX_M_TOPK` | `400` | Upper bound (exclusive) on `M * moe_top_k` for FP16 Path A (`xspeedgate_ops.fused_moe`) when `KL_OPT_FUSED_MOE_DECODE=1`. |
+| `KL_OPT_MOE_DECODE_MAX_M` | `256` | Maximum token batch `M` for Path B clean `act=None + silu_and_mul` MoE decode when `KL_OPT_FUSED_MOE_DECODE=1`. |
 
 ## Hardware-Verified Safety Guards
 

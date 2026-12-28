@@ -23,6 +23,12 @@ def install_all(site_packages: Path, dry_run: bool = False) -> dict[str, str]:
 
     dst_pkg = site_packages / PKG_NAME
     dst_pth = site_packages / PTH_FILENAME
+    if dst_pkg.is_symlink():
+        raise ValueError(f"refusing to overwrite symlink package target: {dst_pkg}")
+    if dst_pth.is_symlink():
+        raise ValueError(f"refusing to overwrite symlink .pth target: {dst_pth}")
+    if dst_pkg.resolve() == src_pkg.resolve():
+        raise ValueError(f"target package resolves to source directory: {dst_pkg}")
     status = "dry_run"
     if not dry_run:
         if dst_pkg.exists():
